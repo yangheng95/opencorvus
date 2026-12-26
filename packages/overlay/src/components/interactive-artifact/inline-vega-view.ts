@@ -11,7 +11,12 @@ import { localeTag, sanitizeLocale, t } from "../../utils/i18n"
 import { topLayerPortalMount } from "../../utils/top-layer"
 import { captureApiAuthority } from "../../services/api-state"
 import { artifactVegaInteractionChanges, artifactVegaInteractionState, artifactVegaReadingState } from "../../services/artifact-vega-state"
-import { artifactVegaResponsiveConfig, isCompactVegaLayout } from "../../services/artifact-vega-layout"
+import {
+  artifactVegaResponsiveConfig,
+  isCompactVegaLayout,
+  resolveResponsiveCategoryAxisLayout,
+  type ResponsiveCategoryAxisLayout,
+} from "../../services/artifact-vega-layout"
 import { artifactVegaPosition, setArtifactVegaPosition } from "../../store/conversation-ui"
 
 type Size = { width: number; height: number }
@@ -21,6 +26,7 @@ function artifactVegaConfig(
   label: string,
   containerSized: boolean,
   compact: boolean,
+  axisLayout: ResponsiveCategoryAxisLayout,
   source: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const responsive = artifactVegaResponsiveConfig(compact, containerSized)
@@ -49,6 +55,8 @@ function artifactVegaConfig(
       titleFontWeight: 500,
       titlePadding: 12,
     },
+    ...(axisLayout.axisX ? { axisX: axisLayout.axisX } : {}),
+    ...(axisLayout.axisBand ? { axisBand: axisLayout.axisBand } : {}),
     legend: {
       labelColor: theme.muted,
       labelFont: theme.font,
@@ -102,6 +110,7 @@ export function createInlineVegaView(input: {
   let data: Record<string, unknown>[] | undefined
   let size: Size | undefined
   let compactLayout: boolean | undefined
+  let axisLayoutKey: string | undefined
   let disposed = false
   let repaint = true
   let running = false
@@ -159,7 +168,20 @@ export function createInlineVegaView(input: {
       const normalized = normalize(nextSource as unknown as TopLevelSpec)
       const containerSized = "mark" in normalized || "layer" in normalized
       const nextCompact = isCompactVegaLayout(measured.width, containerSized)
-      if (!current || repaint || source !== nextSource || data !== nextData || compactLayout !== nextCompact) {
+      const nextAxisLayout = resolveResponsiveCategoryAxisLayout({
+        spec: nextSource,
+        data: nextData,
+        measuredWidth: measured.width,
+        containerSized,
+      })
+      if (
+        !current ||
+        repaint ||
+        source !== nextSource ||
+        data !== nextData ||
+        compactLayout !== nextCompact ||
+        axisLayoutKey !== nextAxisLayout.key
+      ) {
         const state = current && source === nextSource && data === nextData
           ? artifactVegaInteractionState(current)
           : artifactVegaReadingState(position, nextSource, nextData)
@@ -177,8 +199,14 @@ export function createInlineVegaView(input: {
             width: nextSource.width ?? measured.width,
             height: nextSource.height ?? measured.height,
           } : {}),
-          config: artifactVegaConfig(artifactVisualTheme(host), input.label(), containerSized, nextCompact,
-            config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {}),
+          config: artifactVegaConfig(
+            artifactVisualTheme(host),
+            input.label(),
+            containerSized,
+            nextCompact,
+            nextAxisLayout,
+            config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {},
+          ),
         } as unknown as Parameters<typeof vegaEmbed>[1], {
           ...INLINE_VEGA_EMBED_OPTIONS,
           downloadFileName: artifactLabelFilename(input.label()),
@@ -199,6 +227,7 @@ export function createInlineVegaView(input: {
         source = nextSource
         data = nextData
         compactLayout = nextCompact
+        axisLayoutKey = nextAxisLayout.key
         if (state) {
           current.view.setState(artifactVegaInteractionChanges(state, current.view.getState()))
           await current.view.runAsync()

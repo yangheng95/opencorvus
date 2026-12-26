@@ -3,6 +3,7 @@ import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import type { ArtifactSpaceItem } from "../services/artifact-space"
 import {
   artifactSpaceCategoryIcon,
+  artifactSpaceProjectDisplayName,
   artifactSpaceSubtitle,
   artifactSpaceCategoryLabelKey,
   artifactSpaceFormatBadge,
@@ -145,6 +146,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
     Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
 
   const ownerTitle = () => formatLocalizedSessionTitle(props.item.ownerTitle)
+  const projectLabel = () => artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName)
 
   const forkCopyLabel = () => {
     if (!props.item.isForkCopy) return null
@@ -154,7 +156,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
   }
 
   const metaLine = () => {
-    const parts = [props.item.projectName, ownerTitle(), forkCopyLabel(), artifactSpaceSubtitle(props.item)]
+    const parts = [projectLabel(), ownerTitle(), forkCopyLabel(), artifactSpaceSubtitle(props.item)]
     if (props.item.byteSize !== null && props.item.byteSize > 0) {
       parts.push(artifactByteCount(props.item.byteSize))
     }
@@ -206,7 +208,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
                 <strong title={props.item.title}>{props.item.title}</strong>
               </div>
               <div class="artifact-space-card__meta-row" title={metaLine()}>
-                <span class="artifact-space-card__project">{props.item.projectName}</span>
+                <span class="artifact-space-card__project">{projectLabel()}</span>
                 <span aria-hidden="true">·</span>
                 <span class="artifact-space-card__owner">{ownerTitle()}</span>
               </div>

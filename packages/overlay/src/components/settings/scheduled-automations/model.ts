@@ -343,3 +343,39 @@ export const modelOptionLabel = (option: AutomationModelOption): string =>
     : option.retained
       ? `${option.modelLabel} · ${t("automations.saved_value")}`
       : `${option.providerLabel} · ${option.modelLabel}`
+
+/**
+ * Resolve a saved automation's model pair through the same option projection as
+ * the editor so details and editing stay consistent across connected and
+ * retained models.
+ */
+export function resolveAutomationModelDisplay(
+  model: AutomationView["model"] | undefined,
+  scope: AutomationScope,
+  available: readonly ConnectedModelOption[],
+): { primary: string; secondary?: string } {
+  if (!model) {
+    return {
+      primary: t(scope === "global" ? "automations.model_global_default" : "automations.model_default"),
+    }
+  }
+  const key = `${model.providerID}/${model.modelID}`
+  const matched = available.find(
+    (option) => option.providerID === model.providerID && option.modelID === model.modelID,
+  )
+  if (matched) {
+    const primary = modelOptionLabel(matched)
+    return { primary, secondary: primary !== key ? key : undefined }
+  }
+  return {
+    primary: modelOptionLabel({
+      value: key,
+      providerID: model.providerID,
+      providerLabel: model.providerID,
+      modelID: model.modelID,
+      modelLabel: key,
+      variants: [],
+      retained: true,
+    }),
+  }
+}

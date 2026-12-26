@@ -26,7 +26,7 @@ import {
   useDiscoveredModel,
 } from "../../../services/provider-discovery"
 import {
-  connectionResult, providerStatusTone, type ProvidersController,
+  customProviderDisplayStatus, providerStatusTone, type ProvidersController,
   discoveryBadgeTone, discoveryStatusText, discoveryModelCountText,
 } from "./model"
 import { createProviderViewModel, RefreshTimestamp, ProviderMessages, ProviderMark, ConnectionFeedback } from "./provider-view-model"
@@ -325,6 +325,14 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 {(item) => {
                   const busy = () => isDiscoveryProviderBusy(item.providerID)
                   const modelCountLabel = () => discoveryModelCountText(item)
+                  const customRow = () => providerEntries().get(item.providerID)
+                  const discoveryDisplay = () => {
+                    if (item.status === "ready" && customRow()) {
+                      const customStatus = customProviderDisplayStatus(customRow()!.status, testResults().get(item.providerID))
+                      if (customStatus) return customStatus
+                    }
+                    return { tone: discoveryBadgeTone(item.status), label: discoveryStatusText(item.status) }
+                  }
                   return (
                     <SettingsRow
                       class="provider-settings-row provider-discovery-row"
@@ -335,15 +343,15 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                       interactive
                     >
                       <div class="provider-row-main">
-                        <ProviderMark id={item.providerID} name={item.providerName} tone={discoveryBadgeTone(item.status)} />
+                        <ProviderMark id={item.providerID} name={item.providerName} tone={discoveryDisplay().tone} />
                         <div class="provider-row-copy">
                           <div class="provider-row-title-line">
                             <strong class="provider-row-title">
                               {item.providerID === GOOGLE_AI_PLAN ? providerLabel(item.providerID) : item.providerName}
                             </strong>
                             <span class="provider-row-id">{item.providerID}</span>
-                            <Badge class="provider-auth-status" size="sm" tone={discoveryBadgeTone(item.status)}>
-                              {discoveryStatusText(item.status)}
+                            <Badge class="provider-auth-status" size="sm" tone={discoveryDisplay().tone}>
+                              {discoveryDisplay().label}
                             </Badge>
                           </div>
                           <div class="provider-row-meta">
@@ -446,14 +454,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 {(providerID) => (
                   <Show when={providerEntries().get(providerID)}>
                     {(row) => {
-                      const probeFailed = () => {
-                        const obs = testResults().get(providerID)
-                        if (!obs || obs.targetModelID) return false
-                        const result = connectionResult(obs)
-                        return obs.kind === "error" || result?.ok === false
-                      }
-                      const effectiveTone = () => probeFailed() ? "bad" : providerStatusTone(row().status?.tone)
-                      const effectiveStatusText = () => probeFailed() ? t("provider.test.failed") : row().statusText
+                      const displayStatus = () => customProviderDisplayStatus(row().status, testResults().get(providerID))
+                      const effectiveTone = () => displayStatus()?.tone ?? "neutral"
+                      const effectiveStatusText = () => displayStatus()?.label ?? ""
                       return (
                       <SettingsRow
                         class="provider-settings-row provider-custom-row"
@@ -467,7 +470,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             <div class="provider-row-title-line">
                               <strong class="provider-row-title">{row().name}</strong>
                               <span class="provider-row-id">{providerID}</span>
-                              <Show when={row().status || probeFailed()}>
+                              <Show when={displayStatus()}>
                                 <Badge class="provider-auth-status" size="sm" tone={effectiveTone()}>
                                   {effectiveStatusText()}
                                 </Badge>

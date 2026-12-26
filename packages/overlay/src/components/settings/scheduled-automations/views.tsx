@@ -10,9 +10,10 @@ import { SearchField } from "../../ui/SearchField"
 import { SegmentedControl } from "../../ui/SegmentedControl"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "../layout"
 import { handleInlineFormEscape } from "../inline-form-escape"
+import { connectedModelOptions } from "../../../services/llm"
 import {
   type ScheduledAutomationsController, automationSuggestions, reasoningLabel, formatTimestamp,
-  automationTiming, recurrenceTiming, recurrenceSummary, statusTone, outcomeTone,
+  automationTiming, recurrenceTiming, recurrenceSummary, statusTone, outcomeTone, resolveAutomationModelDisplay,
 } from "./model"
 import { createAutomationViewModel } from "./automation-view-model"
 import { AutomationEditor } from "./AutomationEditor"
@@ -432,15 +433,28 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         </div>
                         <div>
                           <span>{t("automations.model")}</span>
-                          <strong class="automation-detail-model">
-                            {automation().model
-                              ? `${automation().model!.providerID}/${automation().model!.modelID}`
-                              : t(
-                                  automation().target.scope === "global"
-                                    ? "automations.model_global_default"
-                                    : "automations.model_default",
-                                )}
-                          </strong>
+                          {(() => {
+                            const modelDisplay = createMemo(() =>
+                              resolveAutomationModelDisplay(
+                                automation().model,
+                                automation().target.scope,
+                                connectedModelOptions(),
+                              ),
+                            )
+                            return (
+                              <>
+                                <strong
+                                  class="automation-detail-model"
+                                  title={modelDisplay().secondary ?? modelDisplay().primary}
+                                >
+                                  {modelDisplay().primary}
+                                </strong>
+                                <Show when={modelDisplay().secondary}>
+                                  {(modelKey) => <span class="automation-detail-model-id">{modelKey()}</span>}
+                                </Show>
+                              </>
+                            )
+                          })()}
                         </div>
                         <div>
                           <span>{t("automations.reasoning")}</span>

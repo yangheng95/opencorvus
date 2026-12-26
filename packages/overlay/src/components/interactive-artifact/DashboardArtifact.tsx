@@ -109,6 +109,9 @@ export function DashboardArtifact(props: { payload: DashboardPayload; stateKey: 
   const selectedFilter = (id: string) => Object.hasOwn(filters(), id) ? filters()[id] : undefined
   const setFilters = (dashboardFilters: Record<string, DashboardRow[string] | undefined>) =>
     setConversationArtifactDisplayState(props.stateKey, { dashboardFilters })
+  const hasActiveFilters = createMemo(() =>
+    props.payload.filters.some((filter) => selectedFilter(filter.id) !== undefined),
+  )
   const filtered = createMemo(() =>
     props.payload.data.filter((row) =>
       props.payload.filters.every((filter) => {
@@ -122,6 +125,13 @@ export function DashboardArtifact(props: { payload: DashboardPayload; stateKey: 
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Dashboard">
       <div class="msg-artifact-dashboard">
         <Show when={props.payload.metrics.length}>
+          <Show when={props.payload.filters.length > 0 && hasActiveFilters()}>
+            <p class="msg-artifact-dashboard__metrics-scope" role="note" data-ui="dashboard-metrics-scope">
+              {t("artifact.dashboard.metrics_unfiltered_scope", {
+                total: numbers().format(props.payload.data.length),
+              })}
+            </p>
+          </Show>
           <div class="msg-artifact-dashboard__metrics">
             <For each={props.payload.metrics}>
               {(metric) => (

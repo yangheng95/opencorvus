@@ -3,6 +3,7 @@ import type { InteractionData } from "./InteractionCard"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { localeTag, t, tc } from "../utils/i18n"
 import { TextPart } from "./TextPart"
+import { distinctOptionDescription } from "../utils/question-option"
 import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
 
@@ -72,8 +73,8 @@ export function QuestionRequestContent(props: { interaction: InteractionData }) 
                                 <span class="question-request-history__unavailable">{t("interaction.option_unavailable")}</span>
                               </Show>
                             </div>
-                            <Show when={option.description}>
-                              <TextPart text={option.description!} />
+                            <Show when={distinctOptionDescription(option.label, option.description)}>
+                              {(description) => <TextPart text={description()} />}
                             </Show>
                           </li>
                         )}

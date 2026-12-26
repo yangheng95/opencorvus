@@ -17,6 +17,7 @@ import {
   providerState,
   providerTestMessages,
   readProviderTestResult,
+  type ProviderStatusInfo,
   type ProviderTestResult,
 } from "../../../services/llm"
 import type { BadgeTone } from "../../ui/Badge"
@@ -290,6 +291,29 @@ export function catalogProviderEntries(configuredProviderIDs: ReadonlySet<string
         Number(right.status?.tone === "active") - Number(left.status?.tone === "active") ||
         Number(right.configured) - Number(left.configured) || left.name.localeCompare(right.name),
     )
+}
+
+export function customProviderDisplayStatus(
+  rawStatus: ProviderStatusInfo | null | undefined,
+  observation?: ProviderTestObservation,
+): { tone: BadgeTone; label: string } | null {
+  if (observation && !observation.targetModelID) {
+    const result = connectionResult(observation)
+    if (observation.kind === "error" || result?.ok === false) {
+      return { tone: "bad", label: t("provider.test.failed") }
+    }
+    if (result?.ok === true) {
+      return { tone: "ok", label: t("llm.status.verified") }
+    }
+  }
+  if (!rawStatus) return null
+  if (rawStatus.tone === "active" || rawStatus.tone === "ready") {
+    return { tone: "neutral", label: t("llm.status.configured_untested") }
+  }
+  return {
+    tone: providerStatusTone(rawStatus.tone),
+    label: rawStatus.label === rawStatus.detail ? rawStatus.label : `${rawStatus.label}: ${rawStatus.detail}`,
+  }
 }
 
 export function discoveryBadgeTone(status: ProviderDiscoveryItem["status"]): BadgeTone {
