@@ -86,6 +86,7 @@ describe("MCP credential lease generation", () => {
     const runtime = { definition: after, isCurrent: async () => true }
     const committed = await McpAuth.invalidate(AUTH_KEY, undefined, runtime)
     expect(committed).toEqual(expect.any(String))
+    if (!committed) throw new Error("Expected a committed credential revision")
     expect(await McpAuth.ensureRevision(AUTH_KEY, async () => after)).toBe(committed)
     await expect(McpAuth.updateCodeVerifier(AUTH_KEY, "expired-verifier", original)).rejects.toThrow(
       `MCP auth lease was revoked: ${AUTH_KEY}`,

@@ -16,7 +16,7 @@ test("canonical original responses use their published media and download policy
       const app = new Hono().route("/attachment", AttachmentRoutes())
       const server = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => await Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#3660ff" } }).png().toBuffer()

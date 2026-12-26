@@ -38,16 +38,16 @@ test("Scheduler and delegated recovery share the Session completed-step, typed-c
         { name: "summary", finish: "stop", summary: true, expected: "needs_reply" },
         { name: "missing-finish", expected: "needs_reply" },
         { name: "normal-stop", finish: "stop", expected: "succeeded" },
-        { name: "empty-handoff", finish: "stop", text: "  ", expected: "succeeded", managed: "error" },
-        { name: "output-limit", finish: "length", expected: "succeeded", managed: "error" },
-        { name: "filtered", finish: "content-filter", expected: "succeeded", managed: "error", batch: true },
-        { name: "unrecognized", finish: "other", expected: "succeeded", managed: "error" },
+        { name: "empty-handoff", finish: "stop", text: "  ", expected: "succeeded", managed: "error" as const },
+        { name: "output-limit", finish: "length", expected: "succeeded", managed: "error" as const },
+        { name: "filtered", finish: "content-filter", expected: "succeeded", managed: "error" as const, batch: true },
+        { name: "unrecognized", finish: "other", expected: "succeeded", managed: "error" as const },
         { name: "error-finish", finish: "error", expected: "settled_failure" },
-        { name: "provider-error", finish: "error", error: { name: "UnknownError", data: { message: "Provider failed" } }, expected: "settled_failure" },
-        { name: "interrupted-process", finish: "error", error: { name: "ProcessExecutionInterruptedError", data: { message: "Original process ended" } }, expected: "settled_failure", recovery: "needs_recovery", managed: "aborted" },
+        { name: "provider-error", finish: "error", error: { name: "UnknownError" as const, data: { message: "Provider failed" } }, expected: "settled_failure" },
+        { name: "interrupted-process", finish: "error", error: { name: "ProcessExecutionInterruptedError" as const, data: { message: "Original process ended" } }, expected: "settled_failure", recovery: "needs_recovery", managed: "aborted" as const },
         { name: "unfinished-reply", finish: "stop", incomplete: true, expected: "needs_reply" },
         { name: "accepted-batch", finish: "stop", batch: true, expected: "succeeded" },
-        { name: "accepted-error-batch", finish: "error", batch: true, error: { name: "UnknownError", data: { message: "Batch failed" } }, expected: "settled_failure" },
+        { name: "accepted-error-batch", finish: "error", batch: true, error: { name: "UnknownError" as const, data: { message: "Batch failed" } }, expected: "settled_failure" },
       ]
       for (const item of cases) {
         const session = await Session.createNext({
@@ -153,7 +153,7 @@ test("Scheduler and delegated recovery share the Session completed-step, typed-c
         }
       }
       const expected = cases.map((item) => {
-        const status = item.managed ?? (item.expected === "succeeded" ? "completed" :
+        const status: "completed" | "aborted" | "error" = item.managed ?? (item.expected === "succeeded" ? "completed" :
           item.expected === "needs_reply" ? "aborted" : "error")
         return { title: item.name, status, handoff: status === "completed" ? item.name : undefined }
       })

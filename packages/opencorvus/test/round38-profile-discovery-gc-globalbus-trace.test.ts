@@ -92,7 +92,7 @@ describe("GlobalBus durableID validation, deterministic snapshots, and Aggregate
     }
     GlobalBus.on("event", failingListener)
     try {
-      const delivered = await GlobalBus.emit("event", { payload: { type: marker } })
+      const delivered = await GlobalBus.emit("event", { payload: { type: marker, properties: {} } })
       expect(delivered).toBe(true)
     } finally {
       GlobalBus.off("event", failingListener)
@@ -131,7 +131,7 @@ describe("GlobalBus durableID validation, deterministic snapshots, and Aggregate
     GlobalBus.on("event", lower, { durableID: "round38.a.sub", effect: "idempotent_by_occurrence" })
     GlobalBus.on("event", upper, { durableID: "round38.B.sub", effect: "idempotent_by_occurrence" })
     try {
-      const pendingEmit = GlobalBus.emitAndWait("event", { payload: { occurrenceID } })
+      const pendingEmit = GlobalBus.emitAndWait("event", { payload: { type: "round38.activity", properties: {}, occurrenceID } })
       await bothEntered.promise
       const snapshot = GlobalBus.deliveryActivitySnapshot(occurrenceID)
       expect(snapshot).toHaveLength(1)

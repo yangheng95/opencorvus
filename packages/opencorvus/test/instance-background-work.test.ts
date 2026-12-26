@@ -51,7 +51,7 @@ describe("instance background work", () => {
       const gate = closing === "settlement" ? Instance.acquireProcessSettlementGate() : undefined
       try {
         const probes = await Promise.allSettled([pending, enterFirst(record), enterSecond(record)])
-        expect(probes).toEqual(Array.from({ length: 3 }, () => ({ status: "fulfilled", value: undefined })))
+        expect([...probes]).toEqual(Array.from({ length: 3 }, () => ({ status: "fulfilled" as const, value: undefined })))
         expect(await pendingScan).toBe("declined")
         expect(await scan()).toBe("declined")
       } finally {
@@ -125,7 +125,7 @@ describe("instance background work", () => {
         expect(trace).toEqual([`cleanup:${projectID}`, "completion", "disposed"])
         expect(ownerReason).toBeInstanceOf(Error)
         expect(fault).toBeInstanceOf(Error)
-        expect(warn.mock.calls.find((call) => call[1]?.label === label)).toEqual([
+        expect(warn.mock.calls.find((call) => call[1] && "label" in call[1] && call[1].label === label)).toEqual([
           "instance background work did not complete",
           { label, directory: project.path, error: fault!.message },
         ])

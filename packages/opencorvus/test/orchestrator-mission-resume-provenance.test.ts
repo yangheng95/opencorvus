@@ -123,6 +123,15 @@ test("agent lifecycle delivery projects its exact current occurrence", () => {
     sessionID: "ses_worker_terminal_delivery",
     source: "session.status",
     sequence: 1,
+    interactionID: undefined,
+    streamID: undefined,
+    target: undefined,
+    causationID: undefined,
+    correlationID: undefined,
+    replyTo: undefined,
+    liveSequence: undefined,
+    liveEpoch: undefined,
+    deadlineMs: undefined,
     orderKey: "session:0000000000001:msg_worker_terminal_delivery",
     summary: "Worker completed exact inspection",
     payload: {
@@ -131,7 +140,7 @@ test("agent lifecycle delivery projects its exact current occurrence", () => {
       status: { type: "terminal", reason: "completed", final_message_id: "msg_worker_final_delivery" },
     },
     time: { emitted: 1, created: 1, updated: 1 },
-  } as ReturnType<typeof ProtocolStore.requireEvent>)
+  })
   const notice = renderWakeProvenanceNotice(
     OrchestratorEventSchema.parse({
       agentLifecycleDelivery: {

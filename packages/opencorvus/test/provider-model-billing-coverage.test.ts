@@ -84,7 +84,7 @@ describe("Provider model billing coverage", () => {
         "catalog-model": {
           id: "catalog-model",
           providerID: "github-copilot",
-          api: { id: "remote-model", url: "https://api.githubcopilot.com", npm: "@ai-sdk/openai-compatible" },
+          api: { protocol: "openai-chat", id: "remote-model", url: "https://api.githubcopilot.com", npm: "@ai-sdk/openai-compatible" },
           name: "Catalog model",
           family: "catalog",
           capabilities: {

@@ -46,7 +46,6 @@ async function nativeTask(directory: string) {
         request: "Preserve complete argv",
         priority: "normal",
         time_created: now,
-        time_updated: now,
       })
       .run()
     insertTaskProcessBinding({ db, payload })

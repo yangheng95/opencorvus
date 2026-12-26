@@ -3,10 +3,63 @@ import { publicationFamilies } from "../../src/rsi/generalization"
 import { intervention } from "../../src/rsi/skill-exposure"
 import type { FrozenPlan } from "../../src/rsi/evaluation-plan"
 
-const plan = {
+const deployment = {
+  scopeKey: "global",
+  activationID: "active",
+  commitSha: "base",
+  revision: 1,
+}
+
+const plan: FrozenPlan = {
+  id: "test",
+  operationID: "publication",
   purpose: "publication",
-  basis: { deploymentChangedAssets: [{ kind: "skill", key: "skills/proof/SKILL.md" }] },
-} as FrozenPlan
+  baseTreeOID: "base",
+  candidateTreeOID: "candidate",
+  capsuleRevisionIDs: [],
+  modelProviderID: "local",
+  modelID: "test",
+  apiModelID: "test",
+  runtimeProfileID: "fixture",
+  verifierRevision: "v1",
+  priceRevision: "v1",
+  randomizationSeed: "seed",
+  stepLimits: { regular: 1, long: 2 },
+  deadlineMs: 1000,
+  costCapMicroUsd: 1000,
+  basis: {
+    scope: { scope: "global", projectID: null },
+    operationID: "publication",
+    correlationID: "test",
+    searchParent: "base",
+    deploymentBase: deployment,
+    globalBase: deployment,
+    projectBase: null,
+    gitParent: null,
+    factoryRevision: "v1",
+    modelFamily: "test",
+    modelID: "test",
+    apiModelID: "test",
+    modelProviderID: "local",
+    priceRevision: "v1",
+    configRevision: "v1",
+    operatorPolicyRevision: 1,
+    candidateTreeOID: "candidate",
+    searchChangedAssets: [],
+    effectiveChangedAssets: [],
+    effectiveTier: 2,
+    effectiveModules: ["skill"],
+    logicalAssetCount: 1,
+    netBytesDelta: 1,
+    deploymentChangedAssets: [{
+      kind: "skill",
+      key: "skills/proof/SKILL.md",
+      action: "added",
+      bytesDelta: 1,
+    }],
+  },
+}
+
 function run(arm: "base" | "candidate", bucket: string, rep: number, exposure: boolean) {
   const skill =
     arm === "candidate"
@@ -34,10 +87,14 @@ test("a skill intervention requires a complete family in both development and ho
 })
 
 test("micro-tool intervention follows completed calls in both sample groups", () => {
-  const change = {
+  const change: FrozenPlan = {
     ...plan,
-    basis: { ...plan.basis, deploymentChangedAssets: [{ kind: "micro_tool", key: "micro-tools/count.ts" }] },
-  } as FrozenPlan
+    basis: {
+      ...plan.basis,
+      effectiveModules: ["micro_tool"],
+      deploymentChangedAssets: [{ kind: "micro_tool", key: "micro-tools/count.ts", action: "added", bytesDelta: 1 }],
+    },
+  }
   const rows = ["hot", "anchor_holdout"].flatMap((bucket) =>
     (["base", "candidate"] as const).map((arm) => ({
       ...run(arm, bucket, 1, false),
@@ -58,7 +115,19 @@ test("micro-tool intervention follows completed calls in both sample groups", ()
 })
 
 test("publication measures independent families that used the skill in every comparison", () => {
-  const tested = { ...plan, basis: { ...plan.basis, limits: { minEvidence: 20 } } } as FrozenPlan
+  const tested: FrozenPlan = {
+    ...plan,
+    basis: {
+      ...plan.basis,
+      limits: {
+        minEvidence: 20,
+        maxCost: 1000,
+        allowedModules: ["skill"],
+        minProjects: 1,
+        allowBuiltinToolEvolution: false,
+      },
+    },
+  }
   const families = Array.from({ length: 21 }, (_, i) => String(i))
   const rows = families.flatMap((familyID, i) => {
     const bucket = i < 10 ? "hot" : "anchor_holdout"

@@ -104,9 +104,9 @@ test("actual HTTP sources retain readable excerpts and complete UTF-8 prefixes",
             snippet: `Attachment excerpt\n\nArticle attachment:webfetch-embedded-${articleIndex}\n\nAgain attachment:webfetch-embedded-${articleIndex}`,
           })
           const attachments = [
-            ...(format === "text" ? [] : [{ type: "file", mime: "image/gif", url: inlineImage }]),
-            { type: "file", mime: "text/plain", url: navigationData },
-            { type: "file", mime: "text/plain", url: articleData },
+            ...(format === "text" ? [] : [{ type: "file" as const, mime: "image/gif", url: inlineImage }]),
+            { type: "file" as const, mime: "text/plain", url: navigationData },
+            { type: "file" as const, mime: "text/plain", url: articleData },
           ]
           expect(result.attachments).toEqual(attachments)
           expect(result.metadata).toMatchObject({ webfetchEmbeddedAttachmentCount: articleIndex })

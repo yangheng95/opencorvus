@@ -58,7 +58,7 @@ for (const callbackFailure of [false, true]) {
         boundary: "provider-source-reader",
         state: "fetch_failed",
         fetchError: { type: "TypeError", code: nativeCode },
-      }
+      } as const
       expect(audit.requests).toEqual([{
         model: "authorized-model", streaming: true,
         response_reader: { ...reader, ...(callbackFailure ? { observationError: "callback_failed" } : {}) },

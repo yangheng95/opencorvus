@@ -77,11 +77,11 @@ for (const mode of ["catalog", "scoped-definition", "scoped-direct"] as const) {
               processAuthority: connection.processAuthority,
             })
             execute = async () =>
-              definition.execute!({}, { toolCallId: `call_${mode}`, messages: [], abortSignal: controller.signal })
+              definition.execute!({}, { toolCallId: `call_${mode}`, messages: [], context: {}, abortSignal: controller.signal })
           } else if (mode === "scoped-definition") {
             const definition = await MCP.scopedTool(connection)
             execute = async () =>
-              definition.execute!({}, { toolCallId: `call_${mode}`, messages: [], abortSignal: controller.signal })
+              definition.execute!({}, { toolCallId: `call_${mode}`, messages: [], context: {}, abortSignal: controller.signal })
           } else {
             await MCP.scopedToolInfo(connection)
             execute = () => MCP.callScopedTool({ ...connection, args: {}, signal: controller.signal })

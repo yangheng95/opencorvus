@@ -69,12 +69,15 @@ test("each Project hydrates its own pending requests after runtime and database 
       const sdk = createOpenCorvusClient({
         baseUrl: "http://opencorvus.internal",
         directory,
-        fetch: (input, init) => Server.App().fetch(new Request(input, init)),
+        fetch: Object.assign(
+          async (input: RequestInfo | URL, init?: RequestInit) => Server.App().fetch(new Request(input, init)),
+          { preconnect: globalThis.fetch.preconnect },
+        ),
       })
       const peer = owners[0].directory === directory ? owners[1] : owners[0]
       for (const requestID of [peer.request.id, Identifier.ascending("permission")]) {
         const reply = await sdk.permission.reply({ requestID, directory, decision: "deny", actorID: "operator" })
-        expect(reply.response.status).toBe(404)
+        expect(reply.response?.status).toBe(404)
         expect(reply.error).toMatchObject({ name: "NotFoundError" })
         await expect(PermissionAuthority.settleStale(requestID, "input changed"))
           .rejects.toMatchObject({ name: "NotFoundError" })

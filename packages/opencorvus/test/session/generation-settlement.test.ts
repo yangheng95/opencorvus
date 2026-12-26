@@ -26,7 +26,10 @@ test("normal worktree failure settles both the closing generation and its succes
     expect(SessionPromptState.beginTermination(id, signal, directory)).toBe(true)
     const waiter = SessionPromptState.startExclusive(id, directory, AbortSignal.timeout(5000))
     const result = await Promise.allSettled([waiter, SessionPromptState.finish(id, signal, directory)])
-    expect(result).toEqual(Array(2).fill({ status: "rejected", reason: failure }))
+    expect(result).toEqual([
+      { status: "rejected", reason: failure },
+      { status: "rejected", reason: failure },
+    ])
     const successor = await SessionPromptState.startExclusive(id, directory)
     expect(SessionPromptState.promptOwner(id)).toBe(successor!)
     await SessionPromptState.finish(id, successor, directory)

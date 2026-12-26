@@ -390,7 +390,7 @@ describe("package installation readiness is a receipt, not a directory", () => {
         const originalAppend = DurablePublicationStore.prototype.appendPhase
         let phases = 0
         const append = spyOn(DurablePublicationStore.prototype, "appendPhase").mockImplementation(
-          async function (kind, input) {
+          async function (this: DurablePublicationStore, kind, input) {
             phases += 1
             if (phases === 2) throw new Error("simulated resolved phase failure")
             return originalAppend.call(this, kind, input)
@@ -415,7 +415,7 @@ describe("package installation readiness is a receipt, not a directory", () => {
             result,
             openForPackage: open
               .filter((entry) => (entry.intent.payload as { package?: string }).package === PKG)
-              .map((entry) => entry.occurrenceID),
+              .map((entry) => entry.intent.occurrenceID),
           }).toEqual({
             result: { name: "Error", message: "Error: simulated resolved phase failure" },
             openForPackage: [],

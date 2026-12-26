@@ -70,6 +70,7 @@ test("project Office reads capture exact immutable bytes, names, profiles and lo
         expect(snapshot.bytes).toEqual(bytes)
         expect(await fs.readFile(filePath)).toEqual(bytes)
         const canonical = await reader.execute({ filePath: payload.source.url }, ctx)
+        if (!("source" in canonical.metadata)) throw new Error("Expected the canonical Office source")
         expect(canonical.metadata.source).toEqual(payload.source)
         expect(canonical.sources![0]).toMatchObject({ origin: "attachment", title: filename })
 
@@ -80,11 +81,15 @@ test("project Office reads capture exact immutable bytes, names, profiles and lo
           (await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: payload.source.url }))
             .bytes,
         ).toEqual(bytes)
+        const source = "source" in next.metadata ? next.metadata.source : undefined
+        if (!source || typeof source !== "object" || !("url" in source) || typeof source.url !== "string") {
+          throw new Error("Expected an updated Office source URL")
+        }
         expect(
           (
             await AttachmentStore.readVerifiedReference({
               projectID: Instance.project.id,
-              url: next.metadata.source.url,
+              url: source.url,
             })
           ).bytes,
         ).toEqual(updated)

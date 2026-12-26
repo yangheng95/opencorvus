@@ -15,6 +15,12 @@ import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
+function infrastructureFailure(input: Parameters<typeof DispatchOutcome.infrastructureFailure>[0]) {
+  const outcome = DispatchOutcome.infrastructureFailure(input)
+  if (outcome.kind !== "infrastructure_failure") throw new Error("Expected infrastructure failure")
+  return outcome
+}
+
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
@@ -58,7 +64,7 @@ async function reportInfrastructureFailure(taskID: string, dispatchID: string, s
       note: `Worker for dispatch ${dispatchID} failed`,
       dispatchInfrastructureFailure: {
         infrastructureFactID: artifactID,
-        outcome: DispatchOutcome.infrastructureFailure({
+        outcome: infrastructureFailure({
           operation: "recover-abandoned-dispatch",
           message: `Worker for dispatch ${dispatchID} failed`,
           errorName: "AbandonedDispatchError",
@@ -154,7 +160,7 @@ describe("infrastructure-failure retry budget", () => {
           note: "Worker lost its delivery owner",
           dispatchInfrastructureFailure: {
             infrastructureFactID: artifactID,
-            outcome: DispatchOutcome.infrastructureFailure({
+            outcome: infrastructureFailure({
               operation: "recover-abandoned-dispatch",
               message: "Worker lost its delivery owner",
               errorName: "AbandonedDispatchError",

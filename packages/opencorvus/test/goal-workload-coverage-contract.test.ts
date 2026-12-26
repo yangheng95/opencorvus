@@ -5,6 +5,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
+import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { Identifier } from "@/id/id"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -1220,7 +1221,11 @@ describe("Goal Workload coverage contract", () => {
         })
         const rows = listGoalWorkloadArtifacts(taskID)
         expect(published.locator.artifact_id.length).toBe(Identifier.MAX_LENGTH)
-        expect(published.locator.expected_sha256).toMatch(/^[a-f0-9]{64}$/)
+        expect(rows).toHaveLength(1)
+        const stored = exactEngineArtifactLocator({ taskID, artifactID: rows[0].id })
+        expect(published.locator.expected_sha256).toBe(stored.expected_sha256)
+        expect(published.locator).toEqual(stored)
+        expect(replay.locator).toEqual(stored)
         expect({
           published,
           replay,

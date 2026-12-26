@@ -30,7 +30,7 @@ test("the public reference projects verified original media, names and bytes for
         const reference = await AttachmentStore.write(Instance.project.id, input.bytes, input.mime, input.filename)
         const name = AttachmentStore.nameFromUrl(reference.url)!.name
         const result = await sdk.attachment.reference({ projectID: Instance.project.id, name }, { throwOnError: true })
-        expect({ status: result.response.status, reference: result.data }).toEqual({ status: 200, reference })
+        expect({ status: result.response.status, reference: result.data }).toEqual({ status: 200, reference: { ...reference, filename: input.filename } })
         expect(routeRequiresProjectDirectory(`${reference.url}/reference`, "GET")).toBe(false)
         const downloaded = await fetch(new URL(result.data!.url, server.url))
         expect(downloaded.status).toBe(200)

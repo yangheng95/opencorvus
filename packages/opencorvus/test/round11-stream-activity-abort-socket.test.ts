@@ -49,7 +49,7 @@ describe("Round 11 withStreamActivity and abortableIterable lifecycle contracts"
       if (mode === "manual") monitor.abort(reason)
       else controller.abort(reason)
       expect(monitor.signal.reason).toBe(reason)
-      expect(clear.mock.calls.at(-1)?.[0]).toBe(active)
+      expect(active).toBe(clear.mock.calls.at(-1)?.[0])
     } finally {
       monitor.dispose()
       clear.mockRestore()

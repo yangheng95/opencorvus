@@ -99,7 +99,7 @@ describe("runtime startup recovery", () => {
       order.push("bind")
       return originalListen(options, disposeInstances)
     })
-    let sharedOccurrenceObserver: unknown
+    let sharedOccurrenceObserver: Parameters<typeof ProcessSupervisor.recoverOrphanedWindowsRequests>[0]["observeProcessOccurrence"]
     const promotions = spyOn(ImplicitProject, "recoverPromotions").mockImplementation(async () => {
       order.push("project-promotions-recovered")
       return { forward: 0, backward: 0, failures: [] }
@@ -449,7 +449,7 @@ describe("runtime startup recovery", () => {
       settleRecoveringServerRuntime({
         reason: "held startup recovery settlement contract",
         recovery,
-        disposeInstances: async () => events.push("instances:disposed"),
+        disposeInstances: async () => { events.push("instances:disposed") },
         onRuntimeCancellationRequested: () => events.push("cancellation:requested"),
       }),
       "held application recovery settlement",

@@ -27,7 +27,7 @@ const CWD = path.join(import.meta.dir, "..")
 
 async function isolatedRuntimeRoot(label: string) {
   const root = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), label))
-  const env = { ...process.env, OPENCORVUS_HOME: root }
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: root }
   delete env.OPENCORVUS_TEST_HOME
   delete env.OPENCORVUS_TEST_PROCESS_ROOT
   return { root, env, store: new DurablePublicationStore(path.join(root, "data", "durable-publications")) }
@@ -407,6 +407,7 @@ describe("anonymous Project creation journal", () => {
         journalState: "open",
       })
 
+      // Compromise is reported by release(), so the worker must stay parked through lock renewal.
       await Bun.sleep(12_000)
       await fs.writeFile(registrationRelease, "release")
       const registered = await collectChild(registration)

@@ -137,7 +137,12 @@ describe("Plugin materialization revision", () => {
       )
       const entry = path.join(root, "index.js")
       await writeFile(entry, "export const plugin = true\n")
-      await expect(Plugin.TestHooks.moduleRevision(pathToFileURL(entry).href)).resolves.toMatch(/^[a-f0-9]{64}$/)
+      const specifier = pathToFileURL(entry).href
+      const before = await Plugin.TestHooks.moduleRevision(specifier)
+      expect(await Plugin.TestHooks.moduleRevision(specifier)).toBe(before)
+      await writeFile(entry, "export const plugin = false\n")
+      const after = await Plugin.TestHooks.moduleRevision(specifier)
+      expect(new Set([before, after]).size).toBe(2)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

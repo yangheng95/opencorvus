@@ -82,9 +82,7 @@ test("Task Work Artifact runtime workspace is admitted by the immutable native p
             title: "Work Artifact process authority",
             request: "Run the Office runtime inside the Task-owned workspace",
             priority: "normal",
-            time_started: now,
             time_created: now,
-            time_updated: now,
           })
           .run()
         insertTaskProcessBinding({ db, payload: binding })
@@ -117,7 +115,7 @@ test("Work Artifact runtime issues retain informational diagnostics", () => {
       {
         id: "C1",
         type: 1,
-        severity: 2,
+        severity: 2 as const,
         path: "/body/p[1]",
         message: "Mixed CJK/Latin punctuation",
         context: "来源 sales.csv，净金额35.60。",
@@ -125,7 +123,7 @@ test("Work Artifact runtime issues retain informational diagnostics", () => {
       {
         id: "C2",
         type: 1,
-        severity: 2,
+        severity: 2 as const,
         path: "/body/p[2]",
         message: "Editorial information",
         suggestion: "Review the wording",

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { text } from "node:stream/consumers"
 import { ProcessSupervisor } from "../src/shell/process-supervisor"
 
 test("concurrent terminal consumers retain one native exit and complete output", async () => {
@@ -10,9 +11,10 @@ test("concurrent terminal consumers retain one native exit and complete output",
     ],
     owner: "physical-settlement-multiple-consumers",
   })
-  const stdout = new Response(handle.stdout).text()
-  const stderr = new Response(handle.stderr).text()
   try {
+    if (!handle.stdout || !handle.stderr) throw new Error("Expected both process output pipes")
+    const stdout = text(handle.stdout)
+    const stderr = text(handle.stderr)
     expect(await handle.exited).toBe(7)
     const consumers = await Promise.all([handle.settled, handle.dispose(), handle.dispose()])
     expect(consumers).toEqual([undefined, undefined, undefined])

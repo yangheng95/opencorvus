@@ -169,7 +169,6 @@ test("J-01, J-07, J-09 & K-15: DELETE message under PersistedProjectContext, arc
         parentID: userID,
         time: { created: now + 1, completed: now + 2 },
         agent: "build",
-        mode: "build",
         modelID: "deepseek-flash",
         providerID: "deepseek",
         path: { cwd: project.path, root: project.path },
@@ -189,6 +188,7 @@ test("J-01, J-07, J-09 & K-15: DELETE message under PersistedProjectContext, arc
             sessionID: session.id,
             messageID: assistantID,
             payload: {
+              schemaVersion: "1",
               renderer: "document@1",
               title: "Brief Analysis",
               markdown: "# Brief\n\nTotal is **84**.\n\n| City | Sales |\n|---|---:|\n| Beijing | 39 |\n",
@@ -296,6 +296,8 @@ test("J-08: deleteProject publishes Project.Event.Deleted on GlobalBus", async (
   GlobalBus.on("event", listener)
   try {
     const result = await deleteProject(info, {
+      source: "project.delete",
+      requestID: "round4-delete",
       actor: "user",
       surface: "api",
       reason: "round4 test deletion",
@@ -554,7 +556,7 @@ test("I-10 & I-11: sandbox CLI help requires subcommand and overlay-server parse
   const indexEntry = path.resolve(import.meta.dir, "../src/index.ts")
   const overlayEntry = path.resolve(import.meta.dir, "../src/overlay-server.ts")
 
-  const sandboxHelp = Bun.spawn(["bun", indexEntry, "--help"], { stdout: "pipe", stderr: "pipe" })
+  const sandboxHelp = Bun.spawn([process.execPath, indexEntry, "--help"], { stdout: "pipe", stderr: "pipe" })
   const [sandboxOut, , sandboxExit] = await Promise.all([
     new Response(sandboxHelp.stdout).text(),
     new Response(sandboxHelp.stderr).text(),
@@ -563,7 +565,7 @@ test("I-10 & I-11: sandbox CLI help requires subcommand and overlay-server parse
   expect(sandboxExit).toBe(0)
   expect(sandboxOut).toContain("sandbox <subcommand>")
 
-  const proc = Bun.spawn(["bun", overlayEntry, "--log-level", "INFO", "serve", "--help"], {
+  const proc = Bun.spawn([process.execPath, overlayEntry, "--log-level", "INFO", "serve", "--help"], {
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env, HTTP_PROXY: "http://127.0.0.1:0", HTTPS_PROXY: "http://127.0.0.1:0" },
@@ -678,7 +680,7 @@ test("I-05: headless run validates missing --file before creating a ghost sessio
   const indexEntry = path.resolve(import.meta.dir, "../src/index.ts")
   const proc = Bun.spawn(
     [
-      "bun",
+      process.execPath,
       indexEntry,
       "run",
       "--dir",

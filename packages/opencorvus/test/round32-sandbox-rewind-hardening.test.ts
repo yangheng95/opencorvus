@@ -180,7 +180,7 @@ describe("Round 32 sandbox and session rewind hardening", () => {
         model: { providerID: "test", modelID: "rewind" }, time: { created: Date.now() },
       })
       const checkpoint = async (messageID: string, changes: Record<string, string | null>) => {
-        const files = []
+        const files: Array<Parameters<typeof FileCheckpoints.record>[0]["files"][number]> = []
         for (const [name, value] of Object.entries(changes)) {
           const original = await read(name)
           if (value === null) await unlink(file(name))
@@ -468,6 +468,7 @@ describe("Round 32 sandbox and session rewind hardening", () => {
           const step = await snapshotStep(session.id, msg2.id, baseHash)
           expect(step[1].files).toEqual(["notes.txt"])
           for (const part of step) await Session.updatePart(part)
+          if (msg2.role !== "assistant") throw new Error("Expected an assistant snapshot message")
           await Session.updateMessage({ ...msg2, time: { created: 200, completed: 210 } })
 
           const [checkpoint] = await FileCheckpoints.list(session.id)

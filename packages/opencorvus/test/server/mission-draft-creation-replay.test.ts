@@ -18,7 +18,7 @@ test("a concurrent Mission draft replay joins the complete committed Session bef
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) => Instance.provide({
+    fetch: async (request) => await Instance.provide({
       directory: new URL(request.url).searchParams.get("directory") ?? project.path,
       fn: async () => app.fetch(request),
     }),

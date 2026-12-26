@@ -265,7 +265,7 @@ test("recovery settles orphaned queued and staged operations exactly once across
       reasonCode: "project_deleted",
       auditID: expect.any(String),
     })
-  expect(Database.use((db) => db.get(sql`SELECT count(*) n FROM rsi_event`))).toEqual({ n: 3 })
+  expect(Database.use((db) => db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_event`))).toEqual({ n: 3 })
 })
 
 test("refinement changes only request text and attribution uses verification after the entire tool set", async () => {

@@ -100,12 +100,12 @@ test("returns a typed owner conflict for one provider name with a different immu
   registerMcpAppToolLifecycleController(registry, "render", first)
 
   expect(() => registerMcpAppToolLifecycleController(registry, "render", conflicting)).toThrow(
-    expect.objectContaining<Partial<McpAppToolLifecycleOwnerConflictError>>({
+    expect.objectContaining({
       name: "McpAppToolLifecycleOwnerConflictError",
       tool_name: "render",
       existing_identity: expect.objectContaining({ config_digest: "a".repeat(64) }),
       candidate_identity: expect.objectContaining({ config_digest: "b".repeat(64) }),
-    }),
+    } satisfies Partial<McpAppToolLifecycleOwnerConflictError>),
   )
 })
 

@@ -57,7 +57,7 @@ test("a real post-persist failure retains the committed definition and promotes 
 
 async function processCase() {
   const root = await fs.mkdtemp(path.join(Global.Path.temporary, "mcp-commit-process-"))
-  const env = { ...process.env, OPENCORVUS_HOME: root }
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: root }
   delete env.OPENCORVUS_TEST_HOME
   delete env.OPENCORVUS_TEST_PROCESS_ROOT
   const children: ReturnType<typeof Bun.spawn>[] = []

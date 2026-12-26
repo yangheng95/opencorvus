@@ -34,11 +34,15 @@ test("native upgrades follow each runtime bin directory and recognize existing l
 
 test("the local installer persists a usable PATH through spaces and single quotes", async () => {
   await using directory = await memoryDirectory()
-  const bash = process.platform === "win32" ? Shell.acceptable() : "bash"
+  const bash = process.platform === "win32" ? Shell.acceptable() : Bun.which("bash")
+  if (!bash || !/^bash(?:\.exe)?$/i.test(path.basename(bash))) {
+    throw new Error(`Installer verification requires Bash, resolved ${bash}`)
+  }
   await fs.copyFile(path.resolve(import.meta.dir, "../../../install"), path.join(directory.path, "install"))
   const { artifact } = await nativeInstallBundle(directory.path)
   await fs.rename(artifact.bundleDir, path.join(directory.path, "bundle"))
   const child = Bun.spawn([bash, "--noprofile", "--norc", "-ec", `
+    test -n "$BASH_VERSION"
     export HOME="$PWD/test home" SHELL=/bin/bash GITHUB_ACTIONS=false
     export OPENCORVUS_HOME="$HOME/Library/Application Support/dev's opencorvus"
     mkdir -p "$HOME"
@@ -94,7 +98,7 @@ async function failure(
 
 describe("native installation upgrade verification", () => {
   test("returns an observed exact-version receipt after installer and executable probe succeed", async () => {
-    const calls: Array<{ stage: string; target: string; executable: string }> = []
+    const calls: Array<{ stage: string; target: string; executable: string; stdin?: string }> = []
     const command: Runner = async (input) => {
       calls.push(input)
       if (input.stage === "installer_download") return success("#!/usr/bin/env bash\n")

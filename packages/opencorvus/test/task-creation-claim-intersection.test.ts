@@ -231,6 +231,9 @@ describe("Task creation identity intersection", () => {
     ).rejects.toMatchObject({
       name: "TaskChannelBindingProjectConflictError",
       data: { taskID: winner },
-    } satisfies Partial<InstanceType<typeof TaskChannelBindingProjectConflictError>>)
+    } satisfies {
+      name: string
+      data: Partial<InstanceType<typeof TaskChannelBindingProjectConflictError>["data"]>
+    })
   }, 120_000)
 })

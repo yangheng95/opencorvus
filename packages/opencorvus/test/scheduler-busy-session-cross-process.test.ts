@@ -109,16 +109,30 @@ function removeFixture(root: string) {
   }
 }
 
+const testBudgetMs = 60_000
+
 test("a peer poller retains one busy Session due occurrence before one successor Fire", async () => {
+  const deadline = performance.now() + testBudgetMs
+  const startedAt = Date.now()
   const input = fixture()
   const worker = path.join(import.meta.dir, "fixture", "scheduler-busy-session-process-worker.ts")
   let holder: ReturnType<typeof startWorker> | undefined
   try {
     const seeded = await runWorker(worker, "seed", input)
     if (!seeded.automationID || !seeded.nextRun) throw new Error("Seed worker returned no Automation identity")
+    // The worker schedules four seconds ahead and writes DTSTART with whole-second precision.
+    if (!Number.isSafeInteger(seeded.nextRun) || seeded.nextRun < startedAt + 3_000 || seeded.nextRun > Date.now() + 4_000) {
+      throw new Error(`Unexpected first due time for the four-second schedule: ${seeded.nextRun}`)
+    }
     holder = startWorker(worker, "hold", input)
     await waitForFile(path.join(input.barrier, "ready.json"), holder)
-    while (Date.now() <= seeded.nextRun) await Bun.sleep(25)
+    while (Date.now() <= seeded.nextRun) {
+      const remaining = Math.max(1, seeded.nextRun - Date.now() + 1)
+      if (remaining > 4_001 || performance.now() + remaining >= deadline) {
+        throw new Error(`First scheduled fire at ${seeded.nextRun} exceeds the remaining test budget`)
+      }
+      await Bun.sleep(remaining)
+    }
 
     const delayed = await runWorker(worker, "poll", input)
     const delayOwner = Identifier.deterministic(
@@ -169,6 +183,8 @@ test("a peer poller retains one busy Session due occurrence before one successor
     }
 
     const completed = await runWorker(worker, "poll", input)
+    const firstFire = completed.facts?.fires[0]
+    if (!firstFire) throw new Error("Expected the scheduled fire after the busy session released")
     expect({
       automationID: completed.frontier?.id,
       fireFacts: completed.facts?.fires.map((fire) => ({ due: fire.scheduled_due_at, origin: fire.origin })),
@@ -184,8 +200,8 @@ test("a peer poller retains one busy Session due occurrence before one successor
         { due: seeded.nextRun, origin: "scheduled" },
         { due: seeded.nextRun + 120_000, origin: "scheduled" },
       ],
-      attempts: [{ fireID: completed.facts?.fires[0]?.id, ordinal: 1 }],
-      runFireIDs: [completed.facts?.fires[0]?.id],
+      attempts: [{ fireID: firstFire.id, ordinal: 1 }],
+      runFireIDs: [firstFire.id],
       receipts: ["succeeded"],
     })
   } finally {
@@ -195,4 +211,4 @@ test("a peer poller retains one busy Session due occurrence before one successor
     }
     removeFixture(input.root)
   }
-}, 60_000)
+}, testBudgetMs)

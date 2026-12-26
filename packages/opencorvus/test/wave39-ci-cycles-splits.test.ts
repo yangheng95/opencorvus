@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
+import { z } from "zod"
 import { ChannelCatalog, ChannelId, channelEnv, channelInfo, channelState } from "@opencorvus-ai/channel-config"
 import { resolveComposerIntentRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
@@ -155,7 +156,8 @@ test("the exact management tool and task transcript route resolve the same persi
         dispatchAgents: [],
       })
       const action = { action: "delete_goal", goalID: "goal_replaced", reason: "Replaced in the review" }
-      expect((tool.inputSchema as { parse(value: unknown): unknown }).parse(action)).toEqual(action)
+      if (!(tool.inputSchema instanceof z.ZodType)) throw new Error("Expected the manage_task Zod input schema")
+      expect(tool.inputSchema.parse(action)).toEqual(action)
       expect(toolExecutionModeOf(tool)).toBe("turn_control_exclusive")
       const transcript = await EngineRoutes().request("/task/" + taskID + "/transcript")
       expect({ status: transcript.status, entries: await transcript.json() }).toEqual({ status: 200, entries: [] })

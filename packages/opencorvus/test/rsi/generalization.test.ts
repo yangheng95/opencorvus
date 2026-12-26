@@ -55,7 +55,7 @@ test("a project skill must earn its overhead against the same memory even for as
   const n = releaseRequirements.assistedPerGroup
   const repeats = KernelLimits.regularRepeats
   const usage = {
-    calls: 10, attempts: repeats, successes: repeats, uncachedInput: 100, cacheRead: 900,
+    calls: 10, attempts: repeats, successes: repeats as number, uncachedInput: 100, cacheRead: 900,
     cacheWrite: 0, output: 100, elapsedMs: 500, micro: 0,
   }
   const members = Array.from({ length: 2 * n }, (_, i) => ({

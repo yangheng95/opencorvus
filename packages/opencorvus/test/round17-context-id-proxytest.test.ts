@@ -124,10 +124,10 @@ describe("Round 17: util/network-proxy-test error and response-body cleanup cont
       )
 
     let call = 0
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => {
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => {
       call += 1
       return call === 1 ? makeStreamResponse(200, "OK") : makeStreamResponse(502, "Bad Gateway")
-    }) as typeof globalThis.fetch)
+    }, { preconnect: globalThis.fetch.preconnect }))
 
     try {
       const okResult = await testNetworkProxy({ url: "http://127.0.0.1:8080" })

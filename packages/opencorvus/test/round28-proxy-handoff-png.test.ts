@@ -113,7 +113,7 @@ describe("Round 28: server/restart-handoff root containment and port bounds", ()
   test("normalizes valid supervisor root with trailing separator and rejects invalid ports or escaped roots", () => {
     const canonicalRoot = path.join(path.resolve(Global.Path.temporary), "supervisor-round28")
     const basePayload = {
-      protocol: 1,
+      protocol: 1 as const,
       requestID: "req-round28",
       root: `${canonicalRoot}${path.sep}`,
       owner: { occurrenceID: "occ-1", pid: 1234, processInstanceID: "win32:1" },

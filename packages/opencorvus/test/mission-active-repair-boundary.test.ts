@@ -106,7 +106,7 @@ test("Mission inspects active repair evidence while formal mutation retains its 
     fn: async () => {
       const observedResume = Promise.withResolvers<OrchestratorEvent>()
       using _taskLoop = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async ({ event }) => {
-        if (event.missionAcceptanceResume || event.rootMessage?.kind === "mission") observedResume.resolve(event)
+        if (event?.missionAcceptanceResume || event?.rootMessage?.kind === "mission") observedResume.resolve(event)
         return {}
       } })
       const mission = await ensureMissionSession({

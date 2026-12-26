@@ -32,7 +32,7 @@ async function ownedInput(session: Session.Info) {
   if (!owner) throw new Error("Expected the original Prompt owner")
   SessionStatus.beginExecutionOccurrence(session.id, input.id, owner)
   await publishSessionStatus(session, { type: "streaming" }, { inputMessageID: input.id, promptGenerationOwner: owner })
-  let finished: Promise<void> | undefined
+  let finished: Promise<boolean> | undefined
   owner.addEventListener("abort", () => {
     finished = SessionPromptState.finish(session.id, owner, session.directory, owner.reason)
   }, { once: true })

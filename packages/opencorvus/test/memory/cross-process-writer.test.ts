@@ -45,7 +45,7 @@ test("independent writers return one stable keyed identity per project and commi
       const files = Memory.listFiles({ projectId, kinds: ["fact"] })
       expect(files).toHaveLength(1)
       const file = files[0]!
-      const finalTitles = []
+      const finalTitles: string[] = []
       for (const [index, worker] of writers.entries()) {
         if (worker.projectId !== projectId) continue
         finalTitles.push(`handoff ${worker.writer} revision 16`)

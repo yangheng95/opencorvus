@@ -189,7 +189,7 @@ test("saved session comparison persists version-2 records and reads them back at
       const publish = (diff: typeof current[]) => SessionSummary.publishDiff({ sessionID, diff })
       expect(await SessionSummary.readDiff(sessionID)).toEqual([])
       expect(await publish([current])).toEqual({ stored: true })
-      expect(await Filesystem.readJson(target)).toEqual({ version: 2, changes: [current] })
+      expect(await Filesystem.readJson<{ version: number; changes: typeof current[] }>(target)).toEqual({ version: 2, changes: [current] })
 
       const next = [current, { ...current, file: "second.txt" }]
       const saved = target + ".preserved"

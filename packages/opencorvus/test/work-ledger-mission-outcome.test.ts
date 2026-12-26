@@ -89,7 +89,6 @@ test("the public ledger projects current Mission acceptance and the next operato
         executionSurface: Tool.executionSurface([id], []),
         extra: { surface: "panel" },
         metadata() {},
-        async ask() {},
       })
       await Session.updatePart({
         id: partID,
@@ -154,7 +153,7 @@ test("Mission board and work ledger project pending Mission-session questions an
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      await Config.update({ permission_mode: "ask" })
+      await Config.update(Config.Info.parse({ permission_mode: "ask" }))
       const mission = await ensureMissionSession({
         missionID: "ledger-session-attention",
         defaultCwd: project.path,

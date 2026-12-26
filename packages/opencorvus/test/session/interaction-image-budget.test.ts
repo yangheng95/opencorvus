@@ -78,7 +78,7 @@ test("cross-turn projection keeps current desktop and tab canvases plus the newe
           throw new Error("Expected measured image evidence")
         }
         const sent = Buffer.from(image.data.data, "base64")
-        expect(sent).toEqual(bytes)
+        expect(sent).toEqual(Buffer.from(bytes))
         const { width, height } = readModelImageDimensions(sent)!
         expect(text.text).toContain(JSON.stringify({ presentedWidth: width, presentedHeight: height }))
       }

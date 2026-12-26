@@ -19,7 +19,7 @@ const digest = "b".repeat(64)
 
 describe("model-facing Artifact locator inputs", () => {
   test("name an exact Engine Artifact revision without restating its digest", () => {
-    const named = { source: "engine_artifact", artifact_id: "art_test", catalog_revision: 12 }
+    const named = { source: "engine_artifact", artifact_id: "art_test", catalog_revision: 12 } as const
 
     expect(EvidenceLocatorInputListSchema.parse([named])).toEqual([named])
     expect(ArtifactReadLocatorInputListSchema.parse([named])).toEqual([named])
@@ -31,7 +31,7 @@ describe("model-facing Artifact locator inputs", () => {
   })
 
   test("name an exact snapshot resource without restating its content facts", () => {
-    const named = { source: "task_artifact_resource", ref: { snapshot, tree: "resources", path: "report.md" } }
+    const named = { source: "task_artifact_resource", ref: { snapshot, tree: "resources", path: "report.md" } } as const
 
     expect(EvidenceLocatorInputListSchema.parse([named])).toEqual([named])
     expect(ArtifactReadLocatorInputListSchema.parse([named])).toEqual([named])
@@ -45,19 +45,24 @@ describe("model-facing Artifact locator inputs", () => {
 
   test("reject a transcribed digest instead of silently trusting it", () => {
     for (const schema of [EvidenceLocatorInputListSchema, ArtifactReadLocatorInputListSchema]) {
-      expect(
-        schema.safeParse([
-          { source: "engine_artifact", artifact_id: "art_test", catalog_revision: 12, expected_sha256: digest },
-        ]).success,
-      ).toBe(false)
-      expect(
-        schema.safeParse([
-          {
-            source: "task_artifact_resource",
-            ref: { snapshot, tree: "resources", path: "report.md", media_type: "text/markdown", bytes: 1, sha256: digest },
-          },
-        ]).success,
-      ).toBe(false)
+      const issuesFor = (locator: unknown) => {
+        const result = schema.safeParse([locator])
+        if (result.success) throw new Error("Expected the host-owned locator fields to be rejected")
+        return result.error.issues.map((issue) => ({
+          code: issue.code,
+          path: issue.path,
+          keys: issue.code === "unrecognized_keys" ? issue.keys : [],
+        }))
+      }
+      expect(issuesFor({
+        source: "engine_artifact", artifact_id: "art_test", catalog_revision: 12, expected_sha256: digest,
+      })).toEqual([{ code: "unrecognized_keys", path: [0], keys: ["expected_sha256"] }])
+      expect(issuesFor({
+        source: "task_artifact_resource",
+        ref: { snapshot, tree: "resources", path: "report.md", media_type: "text/markdown", bytes: 1, sha256: digest },
+      })).toEqual([
+        { code: "unrecognized_keys", path: [0, "ref"], keys: ["media_type", "bytes", "sha256"] },
+      ])
     }
   })
 
@@ -79,9 +84,9 @@ describe("model-facing Artifact locator inputs", () => {
 
   test("digest-free evidence sources are unchanged", () => {
     const locators = [
-      { source: "session", session_id: "ses_test" },
-      { source: "goal_revision", goal_id: "gol_test" },
-      { source: "coordination_request", request_id: "req_test" },
+      { source: "session" as const, session_id: "ses_test" },
+      { source: "goal_revision" as const, goal_id: "gol_test" },
+      { source: "coordination_request" as const, request_id: "req_test" },
     ]
     expect(EvidenceLocatorInputListSchema.parse(locators)).toEqual(locators)
   })

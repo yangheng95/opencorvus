@@ -515,7 +515,7 @@ test("OpenAI strict mode folds representable allOf constraints and both strict a
   expect(normalizedStrict.properties?.count).toEqual({ type: "integer", minimum: 1, maximum: 4 })
 
   // W6A-15: root union with descendant branch pointer #/anyOf/0 compiles cleanly in both strict and flat modes
-  const branchRefUnion = {
+  const branchRefUnion: Parameters<typeof ProviderSchema.normalize>[1] = {
     anyOf: [
       {
         type: "object" as const,

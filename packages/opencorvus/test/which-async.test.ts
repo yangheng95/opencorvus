@@ -89,7 +89,7 @@ test("Windows resolves each pending command in its own working directory across 
     process.chdir(locations[1]!)
     const second = whichAsync(command, env)
     process.chdir(root.path)
-    expect(await Promise.all([first, second])).toEqual(files)
+    expect([...(await Promise.all([first, second]))]).toEqual(files)
     expect(await whichAsync(command, { PATH: '"乙";甲', PATHEXT: ".EXE" })).toBe(path.join("乙", command + ".EXE"))
   } finally {
     process.chdir(initial)

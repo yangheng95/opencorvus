@@ -142,13 +142,13 @@ beforeEach(async () => {
   await replaceAuth("{}")
   for (const id of ownedIDs) await Auth.set(id, { type: "api", key: savedKey })
   await resetReaders()
-  await Config.writeGlobal({
+  await Config.writeGlobal(Config.Info.parse({
     enabled_providers: ownedIDs,
     disabled_providers: [disabledID],
     provider: Object.fromEntries(
       ownedIDs.map((id) => [id, { api: endpoint("global"), models: {}, options: { baseURL: endpoint("global") } }]),
     ),
-  })
+  }))
   await Instance.provide({
     directory: project.path,
     fn: () =>

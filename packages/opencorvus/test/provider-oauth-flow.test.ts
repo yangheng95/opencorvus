@@ -314,12 +314,14 @@ describe.serial("Provider OAuth flow occurrence", () => {
       oauthHook({ onCallback: async () => ({ type: "success", key: "renewed-owner-key" }) }),
     )
     const authorization = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
+    const renewed = Promise.withResolvers<void>()
     let renewalAttempts = 0
     ProviderOAuthFlowStore.TestHooks.beforeRenewPending = async () => {
       renewalAttempts++
       if (renewalAttempts === 1) throw new Error("transient shared-file observation fault")
+      renewed.resolve()
     }
-    for (let attempt = 0; renewalAttempts < 2 && attempt < 100; attempt++) await Bun.sleep(5)
+    await withTimeout(renewed.promise, 2_000, "Pending authorization renewal retry")
 
     await ProviderAuth.callback({
       providerID: PROVIDER,
@@ -372,7 +374,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
     using _hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest(
       oauthHook({
-        onDispose: () => disposalAttempts++,
+        onDispose: () => { disposalAttempts++ },
         onCallback: async () => ({ type: "success", key: "replacement-key" }),
       }),
     )
@@ -402,7 +404,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     let disposals = 0
     using _hooks = ProviderAuth.TestHooks.installProjectAuthHooksForTest(
       oauthHook({
-        onDispose: () => disposals++,
+        onDispose: () => { disposals++ },
         onCallback: async () => ({ type: "success", key: "next-owner-key" }),
       }),
     )
@@ -434,19 +436,21 @@ describe.serial("Provider OAuth flow occurrence", () => {
 
   test("expired pending-owner cleanup retries a transient executor disposal fault", async () => {
     ProviderAuth.TestHooks.pendingRenewalIntervalMs = 5
+    const disposed = Promise.withResolvers<void>()
     let disposalAttempts = 0
     using _hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest(
       oauthHook({
         onDispose: () => {
           disposalAttempts++
           if (disposalAttempts === 1) throw new Error("transient executor disposal fault")
+          disposed.resolve()
         },
         onCallback: async () => ({ type: "success", key: "replacement-key" }),
       }),
     )
     const expired = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
     await ProviderOAuthFlowStore.TestHooks.expirePending(expired.flowID)
-    for (let attempt = 0; disposalAttempts < 2 && attempt < 100; attempt++) await Bun.sleep(5)
+    await withTimeout(disposed.promise, 2_000, "Expired owner disposal retry")
     const replacement = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
 
     expect({
@@ -1055,10 +1059,12 @@ describe.serial("Provider OAuth flow occurrence", () => {
 
   test("a slow runtime refresh retries a transient exchange-renewal fault before committing", async () => {
     ProviderCredentialExchange.TestHooks.exchangeRenewalIntervalMs = 5
+    const renewed = Promise.withResolvers<void>()
     let renewalAttempts = 0
     ProviderOAuthFlowStore.TestHooks.beforeRenewExchange = async () => {
       renewalAttempts++
       if (renewalAttempts === 1) throw new Error("transient exchange renewal observation fault")
+      renewed.resolve()
     }
     const current: Extract<Auth.Info, { type: "oauth" }> = {
       type: "oauth",
@@ -1072,7 +1078,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       providerID: PROVIDER,
       current,
       exchange: async () => {
-        for (let attempt = 0; renewalAttempts < 2 && attempt < 100; attempt++) await Bun.sleep(5)
+        await withTimeout(renewed.promise, 2_000, "Credential exchange renewal retry")
         return { type: "oauth", access: "new-access", refresh: "new-refresh", expires: 2 }
       },
     })
@@ -1303,12 +1309,27 @@ describe.serial("Provider OAuth flow occurrence", () => {
         },
       })
 
+    const joined = Promise.withResolvers<void>()
+    const openRefresh = ProviderOAuthFlowStore.openRefresh
+    using _observe = spyOn(ProviderOAuthFlowStore, "openRefresh").mockImplementation(async (input) => {
+      try {
+        return await openRefresh(input)
+      } catch (error) {
+        if (ProviderOAuthFlowStore.ExchangeActiveError.isInstance(error)) joined.resolve()
+        throw error
+      }
+    })
     const first = refresh()
-    await exchangeStarted
-    const second = refresh()
-    await Bun.sleep(50)
-    release()
-    const credentials = await Promise.all([first, second])
+    const pending = [first]
+    try {
+      await withTimeout(exchangeStarted, 2_000, "First credential exchange")
+      pending.push(refresh())
+      await withTimeout(joined.promise, 2_000, "Second refresh observing the active exchange")
+    } finally {
+      release()
+      await Promise.allSettled(pending)
+    }
+    const credentials = await Promise.all(pending)
     const occurrence = await ProviderOAuthFlowStore.TestHooks.latestFor(PROVIDER, "refresh")
 
     expect({ exchangeCount, credentials, stored: await Auth.get(PROVIDER), occurrence }).toEqual({

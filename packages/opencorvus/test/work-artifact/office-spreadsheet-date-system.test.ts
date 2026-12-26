@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
+import { z } from "zod"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
@@ -59,10 +60,17 @@ test("native 1904 inspection preserves the workbook epoch, numeric dates and lit
       },
     })
     expect(reads).toEqual([["view", "text", "--json"], ["get", "/", "--depth", "3", "--json"]])
-    const data = inspected.content.data as {
-      dateSystem: string
-      sheets: Array<{ name: string; cells: unknown[]; rows: Array<{ row: number; cells: Record<string, string> }> }>
-    }
+    const data = z.object({
+      dateSystem: z.string(),
+      sheets: z.array(z.object({
+        name: z.string(),
+        cells: z.array(z.unknown()),
+        rows: z.array(z.object({
+          row: z.number().int(),
+          cells: z.record(z.string(), z.string()),
+        })),
+      })),
+    }).parse(inspected.content.data)
     expect(data.dateSystem).toBe("1904")
     expect(data.sheets.map(sheet => sheet.name)).toEqual(["原始明细", "交接说明"])
     expect(data.sheets[0]!.rows.find(row => row.row === 5)!.cells).toEqual({

@@ -191,7 +191,7 @@ describe("EvidenceLocator", () => {
 describe("CrossTaskArtifactSource", () => {
   test("binds each exact locator to its source Task", () => {
     const sources = ["first-task", "second-task"].map((source_task_id) => ({
-      authority: "task_artifact", source_task_id, locator: engineLocator,
+      authority: "task_artifact" as const, source_task_id, locator: engineLocator,
     }))
     expect(CrossTaskArtifactSourceListSchema.parse(sources)).toEqual(sources)
   })

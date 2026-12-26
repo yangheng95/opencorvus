@@ -1,6 +1,6 @@
 import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, beforeEach, expect, test } from "bun:test"
-import { GlobalBus } from "../../src/bus/global"
+import { GlobalBus, type GlobalEvent } from "../../src/bus/global"
 import { RsiPublicationAuthority } from "../../src/rsi/publication-authority"
 import { RsiRuntimeHealth } from "../../src/rsi/runtime-health"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
@@ -744,8 +744,11 @@ test("E2 + F1 recovery settles queued, interrupted and cancelling work while ret
 test("F4 + F5 committed wakes match durable cursors and scoped audit filters after reopening", async () => {
   await Repo.ensureInitialized(globalScope)
   const wake: Array<{ scopeKey: string; seq: number }> = []
-  const listener = ({ payload }: { payload: { type: string; properties: { scopeKey: string; seq: number } } }) => {
-    if (payload.type === "rsi.changed") wake.push(payload.properties)
+  const listener = ({ payload }: GlobalEvent) => {
+    if (payload.type !== "rsi.changed") return
+    const { scopeKey, seq } = payload.properties
+    if (typeof scopeKey !== "string" || typeof seq !== "number") throw new Error("Invalid RSI wake cursor")
+    wake.push({ scopeKey, seq })
   }
   GlobalBus.on("event", listener)
   try {

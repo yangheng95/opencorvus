@@ -23,7 +23,7 @@ test.each(["runtime", "identity"] as const)("a persistent watcher callback owns 
   const globalEvents: Array<{ directory?: string; payload: { type?: string } }> = []
   const onGlobalEvent = (event: { directory?: string; payload: { type?: string } }) => globalEvents.push(event)
   GlobalBus.on("event", onGlobalEvent)
-  let unsubscribe = () => undefined
+  let unsubscribe: () => void = () => undefined
   let publication!: Promise<void>
   const subscriberProjects: string[] = []
   try {
@@ -186,6 +186,7 @@ test("a GlobalBus publication retains its exact owner abort through physical lis
       const onGlobalEvent = async (envelope: Parameters<typeof GlobalBus.emitAndWait>[1]) => {
         if (
           envelope.payload.type !== FileWatcher.Event.Updated.type ||
+          typeof envelope.payload.properties.file !== "string" ||
           !envelope.payload.properties.file.endsWith("global-owned.ts")
         ) {
           return

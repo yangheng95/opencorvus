@@ -23,11 +23,11 @@ test("sequential checkpoints return a backfilled real database", async () => {
   const db = new SQLite(filename, { create: true })
   try {
     db.exec("PRAGMA journal_mode=WAL; CREATE TABLE sample(value INTEGER)")
-    const samples = []
+    const samples: ReturnType<typeof usage>[] = []
     for (let i = 0; i <= 320; i++) {
       if (i % 80 === 0) samples.push(usage())
       if (i === 320) break
-      db.run("INSERT INTO sample VALUES (?)", i)
+      db.run("INSERT INTO sample VALUES (?)", [i])
       const result = await startCheckpoint(filename).exited
       expect(result.checkpointed).toEqual(result.log)
     }

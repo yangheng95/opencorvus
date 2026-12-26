@@ -59,7 +59,7 @@ async function seedReconciliationGate(projectPath: string) {
       },
       eventSource: "task-control.activity-reconciliation",
       eventSummary: "External activity outcome requires operator reconciliation",
-      now,
+      timeCreated: now,
     })
   })
   void projectPath

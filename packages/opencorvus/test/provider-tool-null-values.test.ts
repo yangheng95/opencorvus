@@ -12,8 +12,9 @@ const model = toolSchemaModel("gpt-6.1-sol")
 const options = {
   toolCallId: "call_null_value_contract",
   messages: [],
+  context: {},
   abortSignal: new AbortController().signal,
-} as ToolExecutionOptions
+} satisfies ToolExecutionOptions<Record<string, never>>
 
 async function captureStructured(schema: Record<string, unknown>, value: Record<string, unknown>) {
   let captured: unknown

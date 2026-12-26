@@ -141,7 +141,8 @@ test("global skill promotion follows the source project revision across restart"
   await Daemon.stop()
   Database.close()
   expect(Store.get(op.id)).toMatchObject({ state: "superseded", reasonCode: "staged_superseded" })
-  expect(RsiEventFeed.page({ scope: "global", operationID: op.id, limit: 10 }).events.map((e) => e.kind))
+  const filter = { scope: "global", operationID: op.id, limit: 10 } as const
+  expect(RsiEventFeed.page(filter).events.map((e) => e.kind))
     .toEqual(["stage", "supersede"])
 }, 30000)
 

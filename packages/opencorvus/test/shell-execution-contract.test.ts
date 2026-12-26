@@ -181,7 +181,7 @@ test("persistent shell permissions and the single execution policy use its obser
       const descriptor = await permissionDescriptor({
         providerKind: "builtin", providerID: "bash", toolName: "bash", args, sessionID: ctx.sessionID,
       }, await Config.get())
-      expect(descriptor?.scope.resource.working_directory).toBe(nested)
+      expect(descriptor?.scope.resource).toMatchObject({ working_directory: nested })
       const resolve = spyOn(Sandbox, "resolvePolicy")
       try {
         const result = await bash.execute(args, ctx)

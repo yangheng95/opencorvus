@@ -182,7 +182,7 @@ describe("TaskArtifact bootstrap batch digest verification and recovery", () => 
         const stageDir = path.join(ProjectRuntimePaths.taskRoot(project.path, taskID), "tamper-inputs")
         await fs.mkdir(stageDir, { recursive: true })
 
-        const files = []
+        const files: { sourcePath: string; resourcePath: string; mediaType: string }[] = []
         for (let index = 0; index < 20; index++) {
           const name = `item-${String(index).padStart(2, "0")}.bin`
           const src = path.join(stageDir, name)

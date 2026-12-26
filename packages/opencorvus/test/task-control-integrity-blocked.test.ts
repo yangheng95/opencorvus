@@ -10,6 +10,7 @@ import {
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import type { Message } from "@/session/message"
 import { MessageTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -89,26 +90,27 @@ async function seedCorruptActivation(projectPath: string) {
   // goes in directly, standing in for evidence left by an older binary, a
   // crash mid-write or a concurrent writer. Reduction must survive it.
   const assistantID = Identifier.ascending("message")
+  const data: Omit<Message.Assistant, "id" | "sessionID"> = {
+    parentID: Identifier.ascending("message"),
+    role: "assistant",
+    author: "orchestrator",
+    time: { created: now + 3, completed: now + 4 },
+    agent: "orchestrator",
+    providerID: "openai",
+    modelID: "gpt-5.6-terra",
+    path: { cwd: projectPath, root: projectPath },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    finish: "stop",
+    activationID,
+  }
   Database.immediateTransaction((db) => {
     db.insert(MessageTable)
       .values({
         id: assistantID,
         session_id: root.id,
         time_created: now + 3,
-        data: {
-          parentID: Identifier.ascending("message"),
-          role: "assistant",
-          author: "orchestrator",
-          time: { created: now + 3, completed: now + 4 },
-          agent: "orchestrator",
-          providerID: "openai",
-          modelID: "gpt-5.6-terra",
-          path: { cwd: projectPath, root: projectPath },
-          cost: 0,
-          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          finish: "stop",
-          activationID,
-        },
+        data,
       })
       .run()
   })

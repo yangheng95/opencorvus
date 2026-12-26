@@ -283,7 +283,6 @@ test("Task-owned Goals preserve the actual Task session title", async () => {
             title: "Work",
             request: "Task's own request",
             time_created: Date.now(),
-            time_updated: Date.now(),
           })
           .run()
       })
@@ -304,17 +303,17 @@ test("parallel project inputs retain their own human title and ownership", async
   await using firstProject = await memoryProject("opening-project-first")
   await using secondProject = await memoryProject("opening-project-second")
   const results = await Promise.all(
-    [
+    ([
       [firstProject, "第一项目成果"],
       [secondProject, "第二项目成果"],
-    ].map(async ([project, title]) => {
-      const directory = (project as typeof firstProject).path
+    ] as const).map(async ([project, title]) => {
+      const directory = project.path
       return Instance.provide({
         directory,
         fn: async () => {
           const session = await createRightSidebarConversationSession("chat")
           await message(session.id, "scheduler", "Runtime delivery")
-          const human = await message(session.id, "user", title as string)
+          const human = await message(session.id, "user", title)
           await setSessionTitleFromFirstUserMessage(human)
           return { expected: title, current: await Session.get(session.id), directory }
         },

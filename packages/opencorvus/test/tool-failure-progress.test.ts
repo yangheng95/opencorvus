@@ -224,6 +224,7 @@ test.each(["progress", "outcome"])("a failed script keeps committed originals fr
     if (!Array.isArray(files)) throw new Error("Expected committed comparisons in final progress")
     await Session.appendToolProgress({ ...owner, partID, metadata: { files: files.slice(0, 1) } })
     if (source === "progress") await Session.appendToolProgress({ ...owner, partID, metadata: latest })
+    if (running.type !== "tool") throw new Error("Expected a running tool part")
     await Session.updatePart({ ...running, state: {
       status: "error", input, time: { start, end: Date.now() }, metadata: source === "progress" ? { phase: "stopped" } : latest,
       failure: { kind: "tool-execution", name: "Error", message: "after writes", originSite: "run_script", classification: "tool-execution" },

@@ -167,6 +167,7 @@ test.each(["conversation", "task"] as const)(
             time: { start: 1, end: 2 },
           },
         })
+        if (assistant.role !== "assistant") throw new Error("Expected the tool owner assistant message")
         await Session.updateMessage({
           ...assistant,
           finish: "stop",

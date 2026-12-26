@@ -162,9 +162,11 @@ for (const is_error of [false, true]) {
         const lookup = MessageStore.toolPartByCall({
           sessionID: owner.id, messageID: tool.messageID, callID: tool.callID,
         })
-        expect(lookup).toEqual(await MessageStore.part({
+        const persisted = await MessageStore.part({
           sessionID: owner.id, messageID: tool.messageID, partID: tool.id,
-        }))
+        })
+        if (!lookup || persisted?.type !== "tool") throw new Error("Expected a persisted tool invocation by call and part")
+        expect(persisted).toEqual(lookup)
         expect(lookup).toMatchObject({ id: tool.id, orderKey: tool.orderKey, state: { output: text } })
         expect(tool.contextPruning).toMatchObject({ sourceMessageID: tool.messageID, charsBefore: chars })
         expect(tool.state).toMatchObject({ status: "completed", output: text, metadata: metadata(is_error) })

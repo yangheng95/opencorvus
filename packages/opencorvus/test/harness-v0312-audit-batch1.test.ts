@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { Hono } from "hono"
 import z from "zod"
+import { Config } from "../src/config/config"
 import { ConfigCandidateValidationError } from "../src/config/candidate-error"
 import { EngineProtocol } from "../src/engine/protocol"
 import { EngineTaskTable } from "../src/engine/engine.sql"
@@ -108,7 +109,7 @@ describe("v0.3.12 271-audit Batch 1 remediation contracts", () => {
           resolveSessionMessageIdentity({
             session,
             requestedAgentID: "nonexistent-agent-id",
-            config: {},
+            config: Config.Info.parse({}),
           }),
         ).rejects.toBeInstanceOf(ConfigCandidateValidationError)
 
@@ -272,11 +273,13 @@ describe("v0.3.12 271-audit Batch 1 remediation contracts", () => {
       probeWebEmbedUrl({
         url: "https://public.example.test/start",
         selfOrigin: "http://127.0.0.1:7878",
-        fetchImpl: async () =>
-          new Response(null, {
+        fetchImpl: Object.assign(
+          async () => new Response(null, {
             status: 302,
             headers: { location: "http://127.0.0.1:7878/global/health" },
           }),
+          { preconnect: globalThis.fetch.preconnect },
+        ),
       }),
     ).rejects.toBeInstanceOf(WebEmbedProbeInvalidUrlError)
   })

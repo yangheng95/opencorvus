@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { rm } from "node:fs/promises"
 import { builtInPackageSources } from "../../src/expert-squad/builtin"
 import { ExpertSquadArchive } from "../../src/expert-squad/archive"
+import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { payloadPackageSources } from "../../generated/expert-squad-payload"
 import { Global } from "../../src/global"
@@ -21,8 +22,9 @@ describe("Expert Squad static distribution archives", () => {
       identities.add(identity)
       expect(second.bytes).toEqual(first.bytes)
       expect(second.archiveSha256).toBe(first.archiveSha256)
-      expect(first.archiveSha256).toMatch(/^[a-f0-9]{64}$/)
-      expect(first.packageDigest).toMatch(/^[a-f0-9]{64}$/)
+      expect(first.archiveSha256).toBe(ExpertSquadArchive.sha256(first.bytes))
+      const captured = await ExpertSquadRegistry.materializeEmbeddedPackageSnapshot(source)
+      expect(first.packageDigest).toBe(await ExpertSquadRegistry.packageDigest(captured.root))
       expect(first.fileCount).toBe(Object.keys(source.files).length)
     }
     expect(identities.size).toBe(sources.length)

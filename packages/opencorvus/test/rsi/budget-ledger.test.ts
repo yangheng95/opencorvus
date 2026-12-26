@@ -123,7 +123,7 @@ test("paid admission at zero is exhausted, proven free still binds and cancels",
   expect(Store.get(op.id)).toMatchObject({ state: "cancelled", costMicro: 0 })
   expect(
     Database.use((db) =>
-      db.get(sql`SELECT state,micro FROM rsi_budget_reservation JOIN rsi_usage_link USING(call_id)`),
+      db.get<{ state: string; micro: number }>(sql`SELECT state,micro FROM rsi_budget_reservation JOIN rsi_usage_link USING(call_id)`),
     ),
   ).toEqual({ state: "settled", micro: 0 })
 })
@@ -144,7 +144,7 @@ test("a paid receipt and its consumer commit once before cancellation", async ()
     Database.immediateTransaction((db) => Store.cancel(db, op.id, ctx.scopeKey))
   })
   expect(Store.get(op.id)).toMatchObject({ state: "cancelled", costMicro: 40000, pendingMicro: 0 })
-  expect(Database.use((db) => db.get(sql`SELECT usage_id,micro FROM rsi_usage_link`))).toEqual({
+  expect(Database.use((db) => db.get<{ usage_id: string; micro: number }>(sql`SELECT usage_id,micro FROM rsi_usage_link`))).toEqual({
     usage_id: hookID,
     micro: 40000,
   })

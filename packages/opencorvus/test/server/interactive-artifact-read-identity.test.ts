@@ -28,7 +28,7 @@ async function publish(directory: string, title: string, payload?: InteractiveAr
       const message = await Session.updateMessage({
         id: Identifier.ascending("message"), sessionID: session.id, role: "assistant", author: "test-agent",
         time: { created: 1, completed: 2 }, parentID: user.id, modelID: "historical", providerID: "historical",
-        mode: "test", agent: "test-agent", path: { cwd: directory, root: directory }, cost: 0,
+        agent: "test-agent", path: { cwd: directory, root: directory }, cost: 0,
         tokens: { total: 3, input: 1, output: 1, reasoning: 1, cache: { read: 0, write: 0 } },
       })
       return publishInteractiveArtifact({

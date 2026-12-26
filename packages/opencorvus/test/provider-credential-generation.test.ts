@@ -12,10 +12,10 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 afterAll(resetMemoryDatabase)
 
 test("local model overrides inherit the catalog reasoning field for kimi-k2-thinking", async () => {
-  const config: Config.Info = {
+  const config = Config.Info.parse({
     enabled_providers: ["moonshotai"],
     provider: { moonshotai: { models: { "kimi-k2-thinking": { name: "Local Kimi" } } } },
-  }
+  })
   const catalog = await Provider.catalogGlobal(config)
   expect(catalog.database.moonshotai.models["kimi-k2-thinking"]).toMatchObject({
     name: "Local Kimi",
@@ -30,14 +30,14 @@ test("global credential generations refresh two live projects and the global cat
   using hooks = ProviderAuth.TestHooks.installProjectAuthHooksForTest([
     { auth: { provider: id, methods: [{ type: "api", label: "Test key" }] } },
   ])
-  const config: Config.Info = {
+  const config = Config.Info.parse({
     enabled_providers: [id],
     provider: { [id]: {
       npm: "@ai-sdk/openai-compatible",
       api: "https://example.invalid/v1",
       models: { fixture: { name: "Generation" } },
     } },
-  }
+  })
   const projectKeys = (directory: string) => Instance.provide({
     directory,
     fn: async () => {

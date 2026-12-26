@@ -95,7 +95,7 @@ test("cold directory capture returns the canonical local-directory manifest", as
   const manifest = await request(project.path, reference.url)
   expect(manifest.status).toBe(200)
   const original = await manifest.text()
-  const expected = { version: 1, kind: "directory", path: canonical }
+  const expected = { version: 1, kind: "directory", path: canonical } as const
   expect(original).toBe(JSON.stringify(expected))
   expect(DirectoryReferenceManifestSchema.parse(JSON.parse(original))).toEqual(expected)
   const contents = await request(project.path, `/file?${new URLSearchParams({ path: relative })}`)

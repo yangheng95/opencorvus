@@ -48,13 +48,13 @@ test.each(aliases)("scenario fixture naming returns its portable-path error for 
 
 test.each(aliases)("upstream Skill bundle parsing returns its named error for device alias %s", async (name) => {
   const originalFetch = globalThis.fetch
-  globalThis.fetch = (async () =>
+  globalThis.fetch = Object.assign(async () =>
     Response.json({
       files: [
         { path: "SKILL.md", contents: "# Original root skill\n" },
         { path: `notes/${name}.md`, contents: "Original note\n" },
       ],
-    })) as typeof fetch
+    }), { preconnect: originalFetch.preconnect })
   try {
     await expect(SkillMarket.download("example/project/safe")).rejects.toMatchObject({
       name: "SkillMarketUpstreamError",
@@ -102,7 +102,7 @@ test("upstream ordinary Unicode note metadata retains its exact path and bytes",
     { path: "SKILL.md", contents: "# Original root skill\n" },
     { path: "notes/资料-25.md", contents: "原始资料\r\n" },
   ]
-  globalThis.fetch = (async () => Response.json({ files })) as typeof fetch
+  globalThis.fetch = Object.assign(async () => Response.json({ files }), { preconnect: originalFetch.preconnect })
   try {
     const result = await SkillMarket.download("example/project/safe")
     expect({ id: result.id, source: result.source, skillID: result.skill_id, files: result.files }).toEqual({

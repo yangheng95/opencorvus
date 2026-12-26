@@ -88,7 +88,7 @@ test("v19 upgrade keeps user history, active work and cursors while retiring old
     const before = fs.statSync(file).size
     const beforeTip = db.query("SELECT max(rowid) AS tip FROM bus_publication_outbox").get()
     let cursor = 0
-    const retired = []
+    const retired: number[] = []
     for (let run = 0; run < 18; run++) {
       const { maintenance } = await startCheckpoint(file, cursor).exited
       if (!maintenance) throw new Error("Expected real maintenance receipt")

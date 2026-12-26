@@ -96,10 +96,11 @@ test.each([
       expect(result.metadata.startupCandidates).toContainEqual({
         source: "process-output", url: blockedUrl, reachable: false, skipReason: reason,
       })
+      if (!result.metadata.targetUrl || !result.metadata.targetID) throw new Error("Expected a persisted preview target")
       expect(result.metadata.startupCandidates).toContainEqual({
         source: "process-output", url: result.metadata.targetUrl, reachable: true, persistedTargetID: result.metadata.targetID,
       })
-      const response = await fetch(new URL("/cwd", result.metadata.targetUrl!), { signal: AbortSignal.timeout(3000) })
+      const response = await fetch(new URL("/cwd", result.metadata.targetUrl), { signal: AbortSignal.timeout(3000) })
       expect(await realpath(await response.text())).toBe(await realpath(serviceDirectory))
       await ProcessSupervisor.withTaskCheckpointLease(taskID, async () => {})
       const target = await resolveBrowserPreviewTarget({ taskID, projectRoot: primary.path })

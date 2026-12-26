@@ -163,7 +163,6 @@ describe("Harness Slices I–J real-machine audit positive contract regressions"
           messages: [],
           executionSurface,
           metadata() {},
-          ask: async () => {},
         }
         const caught = await tool
           .execute({ code: "return await tools.guarded_write({});", allow_mutations: true }, ctx)

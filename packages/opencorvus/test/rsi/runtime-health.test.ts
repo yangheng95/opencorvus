@@ -34,7 +34,7 @@ test("A to B to A keeps stale outcomes separate across reopen", async () => {
   const first = await Health.record(input)
   Database.close()
   expect(await Health.record(input)).toEqual(first)
-  expect(Database.use((db) => db.get(sql`SELECT count(*) n FROM rsi_runtime_health_event`))).toEqual({ n: 1 })
+  expect(Database.use((db) => db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_runtime_health_event`))).toEqual({ n: 1 })
   const sha = createGitCommitPlumbing({
     repoDir: initial.repoPath,
     tree: new Map([["prompts/system.txt", "Historical B"]]),
@@ -143,7 +143,7 @@ for (const scenario of ["boot", "integrity"])
           await Database.awaitEffectIdle(15000)
           expect(
             Database.use((db) =>
-              db.get(
+              db.get<{ class: string; evidence_ref: string }>(
                 sql`SELECT class,evidence_ref FROM rsi_runtime_health_event WHERE activation_id=${active.activationID}`,
               ),
             ),

@@ -13,7 +13,7 @@ const model: Provider.Model = {
   id: "ledger-model",
   providerID: "ledger-provider",
   name: "Ledger model",
-  api: { id: "ledger-model", npm: "@ai-sdk/openai-compatible", url: "https://provider.test/v1" },
+  api: { protocol: "openai-chat", id: "ledger-model", npm: "@ai-sdk/openai-compatible", url: "https://provider.test/v1" },
   status: "active",
   headers: {},
   options: {},

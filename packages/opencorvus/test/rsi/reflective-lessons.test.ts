@@ -114,7 +114,7 @@ test("rollback and breaker lessons describe the prior activation's withdrawn gen
   })
   event("undo", "rolled_back", "rollback")
   event("break", "circuit_breaker_rollback", "circuit_break")
-  const facts = { modules: ["skill"], tier: 2, origin: "slow_evolve", criticVerdict: "approved", count: 1, ageDays: 0 }
+  const facts: Omit<ReturnType<typeof reflectiveLessons>[number], "reasonCode" | "kind"> = { modules: ["skill"], tier: 2, origin: "slow_evolve", criticVerdict: "approved", count: 1, ageDays: 0 }
   expect(reflectiveLessons("global", "active")).toEqual([
     { kind: "circuit_break", reasonCode: "circuit_breaker_rollback", ...facts },
     { kind: "rollback", reasonCode: "rolled_back", ...facts },

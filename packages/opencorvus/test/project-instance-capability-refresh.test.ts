@@ -6,6 +6,7 @@ import { markConversationCapabilityTransactionalInit } from "@/conversation/capa
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
+import { withTimeout } from "@/util/await-with-timeout"
 import { hostGit } from "@/util/git"
 import { resetMemoryDatabase } from "./fixture/memory"
 
@@ -50,16 +51,15 @@ test("a non-Git to Git refresh revalidates capability authority before admitting
         markRefreshed()
         await outerReleased
       },
-    })
+    }).then(() => undefined)
     await Promise.race([refreshed, outer])
 
     peer = Instance.provide({ directory, init, fn: () => "peer-ready" })
-    const outcome = await Promise.race([
+    const outcome = await withTimeout(
       peer.then((value) => ({ status: "completed" as const, value })),
-      new Promise<{ status: "timeout" }>((resolve) => {
-        setTimeout(() => resolve({ status: "timeout" }), 1_000)
-      }),
-    ])
+      1_000,
+      "Peer admission after project capability refresh",
+    )
 
     expect({
       outcome,
@@ -72,7 +72,7 @@ test("a non-Git to Git refresh revalidates capability authority before admitting
     })
   } finally {
     releaseOuter()
-    await Promise.allSettled([outer, peer].filter((value): value is Promise<unknown> => value !== undefined))
+    await Promise.allSettled([outer, peer])
     await Instance.disposeAll()
     await fs.chmod(directory, 0o700).catch(() => undefined)
     await removeManagedDirectoryTree(directory)

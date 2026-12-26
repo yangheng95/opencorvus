@@ -30,7 +30,7 @@ afterEach(async () => {
 
 describe("Harness Slices I-J Backend & CLI Remediation Contracts", () => {
   test("I-01: full-access with explicit allow_network=false enforces proxy consistently in report and bash network", async () => {
-    const winBackend: Sandbox.SandboxBackendInfo = {
+    const winBackend: NonNullable<Parameters<typeof Sandbox.describeEnforcement>[1]> = {
       platform: "win32",
       backend: "windows-restricted-token",
       kernelFilesystemIsolation: false,
@@ -96,7 +96,6 @@ describe("Harness Slices I-J Backend & CLI Remediation Contracts", () => {
           description: "long running server",
           cwd: project.path,
           tty: false,
-          leaseTimeoutMs: 60_000,
           stop: async () => {
             await child.terminate()
             return child.exited.then((code) => code ?? 0).catch(() => 0)

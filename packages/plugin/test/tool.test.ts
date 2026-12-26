@@ -14,7 +14,8 @@ describe("package tool definition", () => {
       },
     })
 
-    expect(definition.introspect()).toEqual({
+    const actual: { description: string; inputSchema: object } = definition.introspect()
+    expect(actual).toEqual({
       description: "Publish one named result.",
       inputSchema: {
         $schema: "https://json-schema.org/draft/2020-12/schema",

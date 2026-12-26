@@ -240,9 +240,9 @@ test("concurrent resume callers join the committing ingress and validate their o
       const join: Array<() => void> = []
       const ingress = SessionPromptState.runTaskRootIngress
       let owner: Promise<unknown> | undefined
-      using barrier = spyOn(SessionPromptState, "runTaskRootIngress").mockImplementation(input => {
+      using barrier = spyOn(SessionPromptState, "runTaskRootIngress").mockImplementation(<T>(input: Parameters<typeof ingress<T>>[0]) => {
         if (!owner) {
-          owner = ingress({
+          const own = ingress({
             ...input,
             run: async () => {
               ownerReady.resolve()
@@ -250,12 +250,13 @@ test("concurrent resume callers join the committing ingress and validate their o
               return input.run()
             },
           })
-          return owner
+          owner = own
+          return own
         }
-        const result = Promise.withResolvers<unknown>()
+        const result = Promise.withResolvers<T>()
         join.push(() => {
           const shared = ingress(input)
-          expect(shared).toBe(owner!)
+          expect(owner).toBe(shared)
           result.resolve(shared)
         })
         if (join.length === 3) peersReady.resolve()

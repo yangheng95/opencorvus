@@ -134,6 +134,7 @@ test("an already cancelled parent delivers the original cancellation once", asyn
       },
     }),
     cancelSession({ origin }) {
+      if (!origin.targetSessionID) throw new Error("Expected a cancellation target session")
       events.push(origin.targetSessionID)
     },
   })

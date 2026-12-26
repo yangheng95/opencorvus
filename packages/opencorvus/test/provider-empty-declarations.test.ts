@@ -77,7 +77,7 @@ beforeEach(async () => {
   await writeFile(ModelsDev.catalogPath(), JSON.stringify(catalog))
   await writeFile(projectFile, "{}")
   await resetReaders()
-  await Config.writeGlobal({ enabled_providers: ids })
+  await Config.writeGlobal(Config.Info.parse({ enabled_providers: ids }))
 })
 
 afterEach(async () => {

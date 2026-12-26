@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test"
+import { createHash } from "node:crypto"
 import * as nativeFiles from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -133,13 +134,14 @@ export default tool({
       )
 
       const compilationCountBefore = PackageToolBundle.processPluginRuntimeCompilationCountForTest()
-      const prepared = await PackageToolBundle.prepare({
+      const input: PackageToolBundle.PrepareInput = {
         packageID: "files-probe",
         packageRoot,
         ref: "files-probe/shared/files-probe",
         owner: "shared",
         sourcePath,
-      })
+      }
+      const prepared = await PackageToolBundle.prepare(input)
       const compilationCountAfterFirstPreparation = PackageToolBundle.processPluginRuntimeCompilationCountForTest()
       const secondPrepared = await PackageToolBundle.prepare({
         packageID: "files-probe",
@@ -148,38 +150,45 @@ export default tool({
         owner: "shared",
         sourcePath: secondSourcePath,
       })
+      const repeated = await PackageToolBundle.prepare(input)
+      expect(repeated).toEqual(prepared)
       expect(compilationCountAfterFirstPreparation).toBeGreaterThanOrEqual(compilationCountBefore)
       expect(compilationCountAfterFirstPreparation).toBeLessThanOrEqual(compilationCountBefore + 1)
       expect(PackageToolBundle.processPluginRuntimeCompilationCountForTest()).toBe(
         compilationCountAfterFirstPreparation,
       )
-      expect(prepared.snapshot.coreImports).toEqual([
-        { specifier: "@opencorvus-ai/plugin", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
-        { specifier: PACKAGE_TOOL_FILES_FACADE_IMPORT, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      expect(prepared.snapshot.coreImports.map(({ specifier }) => specifier)).toEqual([
+        "@opencorvus-ai/plugin",
+        PACKAGE_TOOL_FILES_FACADE_IMPORT,
       ])
-      expect(secondPrepared.snapshot.coreImports).toEqual([
-        prepared.snapshot.coreImports.find((entry) => entry.specifier === "@opencorvus-ai/plugin")!,
-      ])
+      const [plugin, facade] = prepared.snapshot.coreImports
+      if (!plugin.sha256 || !facade.sha256) throw new Error("Expected both runtime and filesystem import digests")
+      expect(new Set([plugin.sha256, facade.sha256]).size).toBe(2)
+      expect(secondPrepared.snapshot.coreImports).toEqual([plugin])
       expect(prepared.snapshot.files).toEqual([
         {
           path: "tools/files-probe.ts",
           extension: ".ts",
-          sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+          sha256: createHash("sha256").update(await nativeFiles.readFile(sourcePath)).digest("hex"),
         },
       ])
-      expect(prepared.snapshot.compiledBundleSHA256).toMatch(/^[a-f0-9]{64}$/)
-      expect(secondPrepared.snapshot.compiledBundleSHA256).toMatch(/^[a-f0-9]{64}$/)
-      expect(secondPrepared.snapshot.compiledBundleSHA256).not.toBe(prepared.snapshot.compiledBundleSHA256)
+      const firstDigest = prepared.snapshot.compiledBundleSHA256
+      const secondDigest = secondPrepared.snapshot.compiledBundleSHA256
+      const firstBytes = await nativeFiles.readFile(prepared.bundlePath)
+      const secondBytes = await nativeFiles.readFile(secondPrepared.bundlePath)
+      expect(firstDigest).toBe(createHash("sha256").update(firstBytes).digest("hex"))
+      expect(secondDigest).toBe(createHash("sha256").update(secondBytes).digest("hex"))
+      expect(new Set([firstDigest, secondDigest]).size).toBe(2)
     } finally {
       await nativeFiles.rm(packageRoot, { recursive: true, force: true })
     }
   })
 
   test("compiles every repository package-tool closure through the current plugin runtime", async () => {
-    const expectedBundles = [
+    const expectedBundles: Array<[string, number]> = [
       ["expert-squads/builtin/frontend-innovate", 1],
       ["expert-squads/builtin/frontend-replica", 2],
-    ] as const
+    ]
     const loadedBundles: Array<[string, number]> = []
     for (const [relativeRoot] of expectedBundles) {
       const loaded = await ExpertSquadRegistry.loadSourcePackage(

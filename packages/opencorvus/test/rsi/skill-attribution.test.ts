@@ -96,7 +96,7 @@ test("the committed tool receipt is the unique activation-bound load and settles
       await Session.persistCompletedToolResult({ tool })
       await Session.updateMessage({ ...assistant, time: { created: now + 1, completed: now + 4 }, finish: "stop" })
       const loads = Database.use((db) =>
-        db.all(
+        db.all<{ activation_id: string; bundle_oid: string; request: string }>(
           sql`SELECT u.activation_id,u.bundle_oid,o.request FROM rsi_skill_usage_event u JOIN rsi_operation o ON o.idem=u.occurrence_id WHERE u.session_id=${sessionID}`,
         ),
       )

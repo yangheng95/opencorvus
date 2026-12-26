@@ -4,6 +4,7 @@ import { dynamicTool, tool } from "ai"
 import z from "zod"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { withTimeout } from "@/util/await-with-timeout"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
@@ -847,7 +848,7 @@ for (const boundary of ["complete", "cancel"] as const) {
         yield { type: "text-start", id: "b" }
         yield { type: "text-delta", id: "b", text: "second\n" }
         yield { type: "text-end", id: "b", providerMetadata: { local: { itemId: "b" } } }
-        observed = await Promise.race([snapshot.promise, Bun.sleep(1500).then(() => undefined)])
+        observed = await withTimeout(snapshot.promise, 1_500, `First text snapshot before ${boundary}`)
         yield { type: "text-delta", id: "a", text: " piece\t" }
         yield { type: "reasoning-delta", id: "a", text: " \n" }
         if (boundary === "cancel") {
@@ -1043,11 +1044,14 @@ test("slow reasoning publication keeps batch values aligned and delivers new del
       yield { type: "reasoning-start", id: "second" }
       yield { type: "reasoning-delta", id: "constructor", text: "early" }
       yield { type: "reasoning-delta", id: "second", text: "other" }
-      await Promise.race([started.promise, Bun.sleep(2000)])
-      yield { type: "reasoning-delta", id: "constructor", text: "-latest" }
-      yield { type: "reasoning-delta", id: "second", text: "-later" }
-      release.resolve()
-      await Promise.race([delivered.promise, Bun.sleep(2000)])
+      try {
+        await withTimeout(started.promise, 2_000, "Early reasoning delta subscriber")
+        yield { type: "reasoning-delta", id: "constructor", text: "-latest" }
+        yield { type: "reasoning-delta", id: "second", text: "-later" }
+      } finally {
+        release.resolve()
+      }
+      await withTimeout(delivered.promise, 2_000, "Latest reasoning delta delivery")
       live = events.slice()
       yield { type: "reasoning-end", id: "constructor" }
       yield { type: "reasoning-end", id: "second" }
@@ -1096,18 +1100,21 @@ test("a delta received during slow draft publication produces a complete latest 
     }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
     const running = process({})
     try {
-      await lastDelta.promise
+      await withTimeout(lastDelta.promise, 2_000, "Final tool input delta during draft publication")
       subscriberRelease.resolve()
-      await Promise.race([latest.promise, Bun.sleep(1_000)])
+      await withTimeout(latest.promise, 1_000, "Latest tool input snapshot delivery")
       expect(rawValues).toContain('{"value":"first-last')
     } finally {
       subscriberRelease.resolve()
       publishing.resolve()
       controller.abort(new DOMException("End partial input test", "AbortError"))
       providerRelease.resolve()
-      await running
-      stop()
-      stream.mockRestore()
+      try {
+        await running
+      } finally {
+        stop()
+        stream.mockRestore()
+      }
     }
   })
 }, 30_000)
@@ -1362,7 +1369,7 @@ test.each(["cancelled", "fatal"])("%s local batch persists the observed provider
     await process({
       cancel: tool({
         inputSchema: z.object({}),
-        execute: async () => {
+        execute: async (): Promise<string> => {
           if (exit === "fatal") {
             throw Object.assign(new Error("catalog changed"), { name: "McpCatalogBindingStaleError" })
           }

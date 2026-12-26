@@ -171,6 +171,7 @@ describe("Harness Round 3: full closure verification", () => {
           })
           const step = await snapshotStep(session.id, m2.id, baseHash)
           for (const part of step) await Session.updatePart(part)
+          if (m2.role !== "assistant") throw new Error("Expected an assistant snapshot message")
           await Session.updateMessage({ ...m2, time: { created: 200, completed: 210 } })
 
           const result = await SessionRewind.rewindAndFork({

@@ -112,6 +112,18 @@ function removeFixture(root: string) {
   }
 }
 
+async function waitUntilDue(label: string, timestamp: number, horizonMs: number) {
+  const now = Date.now()
+  if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > now + horizonMs) {
+    throw new Error(`${label} timestamp ${timestamp} exceeds the expected ${horizonMs}ms horizon at ${now}`)
+  }
+  const deadline = performance.now() + horizonMs + 1_000
+  while (Date.now() <= timestamp) {
+    if (performance.now() >= deadline) throw new Error(`Timed out waiting for ${label} at ${timestamp}`)
+    await Bun.sleep(Math.min(50, Math.max(1, timestamp - Date.now())))
+  }
+}
+
 test("due wait and operator ingress converge once across a killed owner while another Project progresses", async () => {
   const input = fixture()
   const worker = path.join(import.meta.dir, "fixture", "task-wait-ingress-race-process-worker.ts")
@@ -132,7 +144,10 @@ test("due wait and operator ingress converge once across a killed owner while an
       home: input.home,
     })
     if (!seedA.wait || !seedB.wait) throw new Error("Task wait race seed returned no durable wait")
-    await Bun.sleep(Math.max(0, Math.max(seedA.wait.dueAt, seedB.wait.dueAt) - Date.now() + 100))
+    await Promise.all([
+      waitUntilDue("Project A wait", seedA.wait.dueAt, 1_500),
+      waitUntilDue("Project B wait", seedB.wait.dueAt, 1_500),
+    ])
 
     blocked = startWorker({
       worker,
@@ -179,7 +194,7 @@ test("due wait and operator ingress converge once across a killed owner while an
       .get(claimed.activationID)
     leaseDatabase.close()
     if (!killedLease) throw new Error(`Killed activation ${claimed.activationID} was not persisted`)
-    await Bun.sleep(Math.max(0, killedLease.expiresAt - Date.now() + 75))
+    await waitUntilDue(`Activation ${claimed.activationID} lease expiry`, killedLease.expiresAt, 500)
 
     const restarted = await runWorker({
       worker,
@@ -224,6 +239,9 @@ test("due wait and operator ingress converge once across a killed owner while an
           [string]
         >("SELECT COUNT(*) AS count FROM engine_control_activation_lease WHERE target='task_root_ingress' AND target_id=?")
         .get(claimed.wakeID)!.count
+      if (!operatorIngressID || !seedA.taskID || !dueIngressesA[0] || !dueIngressesB[0]) {
+        throw new Error("Expected the operator ingress, its Task and a due ingress for each Project")
+      }
       expect({
         isolatedProjects: [seedA.projectID, seedB.projectID],
         claimed,
@@ -246,14 +264,14 @@ test("due wait and operator ingress converge once across a killed owner while an
         claimed: {
           taskID: seedA.taskID,
           waitID: seedA.wait.id,
-          wakeID: dueIngressesA[0]?.id,
+          wakeID: dueIngressesA[0].id,
           activationID: claimed.activationID,
         },
         projectB: {
-          activatedWakeIDs: [dueIngressesB[0]?.id],
-          wait: [{ id: seedB.wait.id, status: "due_ingress_accepted", ingressID: dueIngressesB[0]?.id }],
-          settlement: [{ waitID: seedB.wait.id, ingressID: dueIngressesB[0]?.id, disposition: "due_ingress_accepted" }],
-          dueIngresses: [{ id: dueIngressesB[0]?.id }],
+          activatedWakeIDs: [dueIngressesB[0].id],
+          wait: [{ id: seedB.wait.id, status: "due_ingress_accepted", ingressID: dueIngressesB[0].id }],
+          settlement: [{ waitID: seedB.wait.id, ingressID: dueIngressesB[0].id, disposition: "due_ingress_accepted" }],
+          dueIngresses: [{ id: dueIngressesB[0].id }],
         },
         operator: {
           wakeStatus: "accepted",

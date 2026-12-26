@@ -102,8 +102,13 @@ describe("Harness Round 17: TurnBudget Bounded Isolated Ajv, Invocation Path/Lis
 
       if (process.platform === "win32") {
         const driveMatch = /^([A-Za-z]):[\\/](.*)$/.exec(insideFile)
-        expect(driveMatch).not.toBeNull()
-        const gitBashPath = `/${driveMatch![1]!.toLowerCase()}/${driveMatch![2]!.replaceAll("\\", "/")}`
+        if (!driveMatch) throw new Error(`Expected an absolute Windows path, got ${insideFile}`)
+        const drive = driveMatch[1].toLowerCase()
+        const gitBashPath = `/${drive}/${driveMatch[2].replaceAll("\\", "/")}`
+        const root = path.parse(workspaceRoot).root
+        const workspacePath = path.relative(root, workspaceRoot).replaceAll("\\", "/")
+        expect(drive).toBe(root[0].toLowerCase())
+        expect(gitBashPath).toBe(path.posix.join("/", drive, workspacePath, "src/main.ts"))
         expect(isSpeculativeStreamReadOnlyBuiltin("read", { filePath: gitBashPath }, workspaceRoot)).toBe(true)
       }
     } finally {
@@ -191,11 +196,11 @@ describe("Harness Round 17: TurnBudget Bounded Isolated Ajv, Invocation Path/Lis
         parentID: "msg_r17_user",
         modelID: "test-model",
         providerID: "test-provider",
-        mode: "compaction",
+        author: "agent",
         agent: "compaction",
         path: { cwd: process.cwd(), root: process.cwd() },
         cost: 0,
-        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: Date.now(), completed: Date.now() },
         error: cyclicError as never,
       },

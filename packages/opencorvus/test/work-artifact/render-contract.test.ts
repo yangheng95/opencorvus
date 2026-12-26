@@ -52,14 +52,16 @@ test("private Office setup cancellation and completion both retire their own wor
         const root = workArtifactWorkspaceRoot({ projectRoot: Instance.project.worktree, executionAuthority })
         const create = fs.mkdtemp.bind(fs)
         const created: string[] = []
-        const setup = spyOn(fs, "mkdtemp").mockImplementation(async (prefix) => {
-          const directory = await create(prefix)
-          if (path.dirname(directory) === root) {
-            created.push(directory)
-            owner.abort(new Error("workspace setup retired"))
-          }
-          return directory
-        })
+        const setup = spyOn(fs, "mkdtemp").mockImplementation(new Proxy(create, {
+          async apply(target, receiver, args) {
+            const directory = await Reflect.apply(target, receiver, args)
+            if (typeof directory === "string" && path.dirname(directory) === root) {
+              created.push(directory)
+              owner.abort(new Error("workspace setup retired"))
+            }
+            return directory
+          },
+        }))
         try {
           await expect(
             withOfficeWorkspace({ executionAuthority, projectID, signal: owner.signal }, async () => 1),
