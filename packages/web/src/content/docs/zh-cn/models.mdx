@@ -13,7 +13,7 @@ OpenCorvus 从明确的身份层解析模型。底层 provider 列表见 [Provid
 | 固定 Primary/Helper/Host 身份 | `agent.<fixed-id>.model` |
 | worker 运行模板种子 | `runtime_templates.<base-role>.model` |
 | 精确投影 worker | `expert_squads.<squad-id>.agents.<agent-id>.runtime.model` |
-| Vision / 截图理解 | `OPENCORVUS_VISION_MODEL` 环境变量 |
+| 渠道图像分析 | `OPENCORVUS_VISION_MODEL` 仅为渠道运行时选择 DashScope 模型。 |
 
 精确投影 worker 覆盖其运行模板，运行模板覆盖项目默认值。`base_role` 永远不表示 worker 身份。
 
@@ -60,6 +60,6 @@ opencorvus models openai --verbose
 
 ## 选型建议
 
-- **Reasoning 模型**（Claude reasoning、o-系列、qwq）适合规划，但**必须用 `streamText` + `toolChoice: "auto"`**，详见 [Providers](../providers/)。
+- **推理模型**使用 `streamText` 流式调用。运行时通常省略 `toolChoice`，由模型选择工具。最后一步可用 `"none"` 禁用工具。需要结构化输出且对应工具可用时，运行时可以强制调用该工具。提供方适配器会为强制调用关闭不兼容的推理选项。
 - **便宜的快模型**通常足以执行；build evidence 与最终 integrity review 会捕获回归。
-- **Vision** — 把 `OPENCORVUS_VISION_MODEL` 设为多模态模型（如 `anthropic/claude-sonnet-4-6`），仅在有截图/图像输入时触发。
+- 渠道运行时使用 `OPENCORVUS_VISION_MODEL` 指定的 DashScope 上游模型标识分析图像。需保存 `alibaba-cn` 的应用程序接口（API）密钥，且该密钥对应的 DashScope 端点必须支持所选模型。缺少密钥或模型设置时，视觉管线保持关闭。Overlay 独立选择模型。

@@ -1,14 +1,16 @@
 .oc-arch-explorer {
   max-width: 1180px;
-  --oc-panel: #fffdf8;
-  --oc-panel-strong: #ffffff;
-  --oc-ink: #1c1d1f;
-  --oc-muted: #5d6066;
-  --oc-faint: #8a8d94;
-  --oc-line: #d9d3c4;
-  --oc-line-strong: #b9b09e;
-  --oc-control: #263238;
-  --oc-engine: #2f6f73;
+  color-scheme: light dark;
+  background: light-dark(#fdfcfc, #141010);
+  --oc-panel: light-dark(#fffdf8, #202127);
+  --oc-panel-strong: light-dark(#ffffff, #2b2e36);
+  --oc-ink: light-dark(#1c1d1f, #f4f4f5);
+  --oc-muted: light-dark(#5d6066, #c4c7cf);
+  --oc-faint: light-dark(#8a8d94, #adb0bd);
+  --oc-line: light-dark(#d9d3c4, #414650);
+  --oc-line-strong: light-dark(#b9b09e, #767c8a);
+  --oc-control: light-dark(#263238, #c6e2ec);
+  --oc-engine: light-dark(#2f6f73, #8bd7da);
   --oc-agent: #9b6b1d;
   --oc-exec: #596bb3;
   --oc-evidence: #a94f68;
@@ -22,6 +24,24 @@
   letter-spacing: 0;
   margin: 2rem 0 2.5rem;
   width: 100%;
+}
+
+:root[data-theme="light"] .oc-arch-explorer {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] .oc-arch-explorer {
+  color-scheme: dark;
+}
+
+/* The explorer grids own their gaps, including headings inside buttons. */
+.sl-markdown-content .oc-arch-explorer * + :not(.oc-arch-evidence) {
+  margin-top: 0;
+}
+
+.oc-arch-search input::placeholder {
+  color: var(--oc-muted);
+  opacity: 1;
 }
 
 .oc-arch-explorer *,
@@ -144,7 +164,7 @@
 .oc-arch-view-tab[aria-pressed="true"] {
   border-color: var(--oc-control);
   background: var(--oc-control);
-  color: #fff;
+  color: var(--oc-panel-strong);
 }
 
 .oc-arch-stats {
@@ -159,7 +179,7 @@
   border: 1px solid var(--oc-line);
   border-radius: 7px;
   padding: 0.65rem 0.75rem;
-  background: rgba(255, 253, 248, 0.82);
+  background: var(--oc-panel);
 }
 
 .oc-arch-stat strong {
@@ -193,7 +213,7 @@
 .oc-arch-evidence {
   border: 1px solid var(--oc-line);
   border-radius: 8px;
-  background: rgba(255, 253, 248, 0.9);
+  background: var(--oc-panel);
   box-shadow: var(--oc-shadow);
 }
 
@@ -254,10 +274,9 @@
 .oc-arch-flow-card[aria-pressed="true"] {
   border-color: var(--domain-color, var(--oc-control));
   box-shadow: inset 4px 0 0 var(--domain-color, var(--oc-control));
-  background: #fff;
+  background: var(--oc-panel-strong);
 }
 
-.oc-arch-domain-button[data-match="false"],
 .oc-arch-domain-card[data-focused="false"]:not([data-selected="true"]) {
   border-color: color-mix(in srgb, var(--oc-line) 55%, transparent);
   box-shadow: none;
@@ -277,7 +296,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: var(--domain-color, var(--oc-control));
+  background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 80%, black);
   color: #fff;
   font-size: 0.72rem;
   font-weight: 800;
@@ -370,8 +389,8 @@
   border: 1px solid color-mix(in srgb, var(--domain-color, var(--oc-control)) 40%, var(--oc-line));
   border-radius: 999px;
   padding: 0.18rem 0.45rem;
-  background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 12%, #fff);
-  color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 80%, black);
+  background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 12%, var(--oc-panel-strong));
+  color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 35%, var(--oc-ink));
   font-size: 0.68rem;
   font-weight: 800;
   line-height: 1.2;
@@ -475,8 +494,8 @@
   max-width: 100%;
   border-radius: 999px;
   padding: 0.22rem 0.5rem;
-  background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 14%, #fff);
-  color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 80%, black);
+  background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 14%, var(--oc-panel-strong));
+  color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 35%, var(--oc-ink));
   font-size: 0.7rem;
   font-weight: 820;
 }
@@ -532,8 +551,8 @@
   border: 1px solid var(--oc-line);
   border-radius: 6px;
   padding: 0.35rem 0.45rem;
-  background: #f4f0e7;
-  color: #3a3d42;
+  background: light-dark(#f4f0e7, #30333b);
+  color: var(--oc-ink);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 

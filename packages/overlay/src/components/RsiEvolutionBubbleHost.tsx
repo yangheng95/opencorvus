@@ -118,18 +118,21 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
     dismiss(() => dismissProactiveOpportunity(props.opportunity))
   }
 
-  function openInDock(showDetails = false) {
-    if (busy()) return
-    const opp = props.opportunity
-    void openRsiDock({
+  async function navigateToOpportunity(opp: RsiProactiveOpportunity) {
+    await openRsiDock({
       projectID: opp.projectID,
       scope: opp.scope,
       projectDirectory: opp.projectDirectory || undefined,
-      subTab: showDetails ? spec().targetSubTab : undefined,
-    }).then(
-      () => { if (!disposed) dismissProactiveOpportunity(opp) },
-      (error) => { if (!disposed) setErrorText(bubbleFailure(error)) },
-    )
+      subTab: proactiveScenarioSpec(opp.id).targetSubTab,
+    })
+    if (!disposed) dismissProactiveOpportunity(opp)
+  }
+
+  function openInDock() {
+    if (busy()) return
+    void navigateToOpportunity(props.opportunity).catch(error => {
+      if (!disposed) setErrorText(bubbleFailure(error))
+    })
   }
 
   async function runPrimaryAction() {
@@ -150,7 +153,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
       if (!owns()) return
       const current = scopedOpportunities(overview, opp.scope, opp.projectDirectory, authority.revision)
       if (!pointer || !current.some(candidate => candidate.signature === opp.signature)) {
-        openInDock()
+        await navigateToOpportunity(opp)
         return
       }
       const op = await triggerRsiEvolution({
@@ -240,7 +243,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               tone="neutral"
               aria-disabled={busy() || undefined}
               data-ui="rsi-proactive-open-dock"
-              onClick={() => openInDock(true)}
+              onClick={openInDock}
             >
               {t(spec().secondaryActionKey)}
             </Button>

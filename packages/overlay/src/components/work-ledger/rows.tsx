@@ -155,6 +155,8 @@ export function WorkLedgerRowView(props: {
   const [missionFocused, setMissionFocused] = createSignal(false)
   const missionTaskCount = () => missionChildren().length
   const hasMissionTasks = () => missionTaskCount() > 0
+  const taskTotal = () => formatNumber((row() as WorkLedgerMissionRow).taskStats.total)
+  const taskDescription = () => [t("mission.ledger.tasks_label"), taskTotal()].join(" · ")
   const [pointerWithinMission, setPointerWithinMission] = createSignal(false)
   const hasSelectedMissionTask = () => selectedChildIndex() >= 0
   const showChildren = () => hasMissionTasks() && (hasSelectedMissionTask() || pointerWithinMission() || missionFocused())
@@ -241,6 +243,7 @@ export function WorkLedgerRowView(props: {
               class="work-row-main"
               ref={(el) => rowActions.setMainButtonRef(el)}
               aria-current={props.selected ? "page" : undefined}
+              aria-description={hasMissionTasks() ? taskDescription() : undefined}
               aria-keyshortcuts={hasActions() ? "ArrowRight" : undefined}
               onPointerEnter={props.tooltipInput.trackPointer}
               onKeyDown={rowActions.openActionsFromKeyboard}
@@ -256,10 +259,10 @@ export function WorkLedgerRowView(props: {
                   <span
                     class="work-row-task-disclosure"
                     data-ui="mission-task-disclosure"
-                    title={t("mission.ledger.tasks_label")}
+                    title={taskDescription()}
                     aria-hidden="true"
                   >
-                    <span>{formatNumber((row() as WorkLedgerMissionRow).taskStats.total)}</span>
+                    <span>{taskTotal()}</span>
                     <Icon name="chevron" />
                   </span>
                 </Show>

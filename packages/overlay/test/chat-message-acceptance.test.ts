@@ -1,5 +1,5 @@
-import { testMessageOrderKey, testPartOrderKey } from "./fixtures/timeline-order"
-import type { MissionWakeData, SessionInboxEnqueueData, SessionPromptData, TaskMessageData } from "@opencorvus-ai/sdk"
+import { testMessageOrderKey, testPartOrderKey, testSessionOrderKey } from "./fixtures/timeline-order"
+import type { MissionWakeData, SessionInboxEnqueueData, SessionInboxEnqueueResponse, SessionPromptData, TaskMessageData } from "@opencorvus-ai/sdk"
 import { isRecord } from "../src/services/tree/event-identity"
 import { useDraftRecord } from "./fixtures/draft-record"
 import { retireChatRequestProjection } from "../src/store/messages"
@@ -181,7 +181,23 @@ test.each(["next_turn", "next_step"] as const)("unconfirmed %s retains its queue
   transport(request => {
     sent.push({ path: request.path, payload: promptBody(request) })
     if (sent.length <= 2) return response({ message: "receipt lost" }, 502)
-    return response({ accepted: true, deduplicated: sent.length === 3, position: -1 })
+    // A replay acknowledges the persisted item even when it has already been claimed.
+    const deduplicated = sent.length === 3
+    const { requestID, parts } = sent.at(-1)!.payload
+    const item = {
+      id: `item_${requestID}`, requestID, sessionID: input.sessionID, lane: queueLane,
+      agent: "chat", author: "user", sourceKind: "user" as const, editable: true,
+      parts, model, textPreview: input.text, attachmentCount: 0, timeCreated: 1, timeUpdated: 1,
+    }
+    return response({
+      accepted: true, deduplicated, item, position: deduplicated ? -1 : 0,
+      view: {
+        sessionID: input.sessionID, revision: sent.length, parked: false,
+        nextTurn: !deduplicated && queueLane === "next_turn" ? [item] : [],
+        nextStep: !deduplicated && queueLane === "next_step" ? [item] : [],
+        capabilities: { enqueue: true, edit: true, remove: true, reorder: true, steer: true, resume: false, clear: true },
+      },
+    } satisfies SessionInboxEnqueueResponse)
   })
   for (let attempt = 0; attempt < 2; attempt++) {
     const failure = await promptSessionMessage({ ...input, queueLane }).catch(error => error)
@@ -198,7 +214,8 @@ test.each(["next_turn", "next_step"] as const)("unconfirmed %s retains its queue
   expect(sent[2]).toEqual(sent[0])
   expect(await clearComposerDraftRevision(source)).toBe(true)
   seedDrafts({ current: { text: input.text, updated: 200 } })
-  await promptSessionMessage({ ...input, queueLane })
+  const appended = await promptSessionMessage({ ...input, queueLane })
+  expect(appended).toMatchObject({ deduplicated: false, position: 0, item: { lane: queueLane, requestID: sent[3].payload.requestID } })
   expect(new Set(sent.map((entry) => entry.payload.requestID)).size).toBe(2)
 })
 
@@ -427,7 +444,12 @@ test("dispatched Session receipt survives navigation and clears draft when snaps
   }
   hydrateConversationView(
     {
-      sessions: [{ sessionID: "ses_a", agentID: "work", messageIDs: [sent!.messageID!] }],
+      topLevelSessionIDs: ["ses_a"],
+      sessions: [{
+        sessionID: "ses_a", agentID: "work", messageIDs: [sent!.messageID!], stage: "user", placement: "top_level",
+        orderKey: testSessionOrderKey("ses_a", 200), firstMessageTime: 200, lastMessageTime: 200,
+        activity: [], todos: [], todoUpdatedAt: 200,
+      }],
       messages: [
         {
           messageID: sent!.messageID!,
@@ -436,6 +458,7 @@ test("dispatched Session receipt survives navigation and clears draft when snaps
           sessionAgentID: "work",
           agentID: "user",
           stage: "user",
+          placement: "top_level",
           time: 200,
           orderKey,
         },

@@ -1,3 +1,4 @@
+import { modelLimitMessageKey } from "./fields"
 import { modelLimitFields } from "../../../services/provider-form"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
@@ -352,12 +353,7 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
         <Show when={modelLimitError()}>
           {(err) => (
             <Feedback tone="error">
-              {t(
-                err().reason === "exceeds_context"
-                  ? `provider.form.model_limits_exceeds_context.${err().field}`
-                  : `provider.form.model_limits_invalid.${err().field}`,
-                { id: err().modelID },
-              )}
+              {t(modelLimitMessageKey(err()), { id: err().modelID })}
             </Feedback>
           )}
         </Show>

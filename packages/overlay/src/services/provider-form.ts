@@ -199,9 +199,9 @@ export function providerFormValues(
   const modelLimits = new Map<string, ProviderModelLimitFields>()
   for (const [id, model] of Object.entries(config.models ?? {})) {
     if (model?.provider?.protocol) modelProtocols.set(id, model.provider.protocol)
-    const input = positiveLimitText(model?.limit?.input)
-    const context = positiveLimitText(model?.limit?.context)
-    const output = positiveLimitText(model?.limit?.output)
+    const input = String(model?.limit?.input ?? "")
+    const context = String(model?.limit?.context ?? "")
+    const output = String(model?.limit?.output ?? "")
     if (input || context || output) modelLimits.set(id, { input, context, output })
   }
   return {
@@ -229,6 +229,7 @@ export class ProviderModelLimitError extends Error {
     readonly modelID: string,
     readonly field: keyof ProviderModelLimitFields,
     readonly reason: "invalid" | "exceeds_context" = "invalid",
+    readonly limit?: Readonly<ModelLimit>,
   ) {
     super(`${modelID}.${field}`)
     this.name = "ProviderModelLimitError"
@@ -249,6 +250,28 @@ function parseModelLimitField(
   return value
 }
 
+function validateModelLimit(modelID: string, limit: ModelLimit) {
+  for (const field of modelLimitFields) {
+    const value = limit[field]
+    if (value === undefined) continue
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new ProviderModelLimitError(modelID, field, "invalid", limit)
+    }
+    if (field !== "context" && limit.context !== undefined && value > limit.context) {
+      throw new ProviderModelLimitError(modelID, field, "exceeds_context", limit)
+    }
+  }
+}
+
+// Historical fields are comparison data. A removed model must never be parsed,
+// and even a malformed saved number must be distinguishable from a blank edit.
+function changedLimitFields(initial: ProviderFormValues | null, id: string, values: ProviderFormValues) {
+  const before = initial?.modelLimits.get(id)
+  const submitted = values.modelLimits.get(id)
+  const normalize = (value?: string) => (value ?? "").trim().replace(/^0+(?=\d)/, "")
+  return modelLimitFields.filter(field => normalize(before?.[field]) !== normalize(submitted?.[field]))
+}
+
 export function parseProviderModelLimits(
   modelIDs: Iterable<string>,
   limits: ReadonlyMap<string, ProviderModelLimitFields> | undefined,
@@ -263,12 +286,7 @@ export function parseProviderModelLimits(
       const value = parseModelLimitField(modelID, field, entry[field])
       if (value !== undefined) limit[field] = value
     }
-    if (limit.context !== undefined && limit.input !== undefined && limit.input > limit.context) {
-      throw new ProviderModelLimitError(modelID, "input", "exceeds_context")
-    }
-    if (limit.context !== undefined && limit.output !== undefined && limit.output > limit.context) {
-      throw new ProviderModelLimitError(modelID, "output", "exceeds_context")
-    }
+    validateModelLimit(modelID, limit)
     if (Object.keys(limit).length) parsed.set(modelID, limit)
   }
   return parsed
@@ -393,13 +411,12 @@ export function applyProviderForm(input: {
 
   const initialIDs = new Set(initial ? providerModelIDs(initial.models) : [])
   const selectedIDs = new Set(providerModelIDs(values.models))
-  const initialLimits = parseProviderModelLimits(initialIDs, initial?.modelLimits)
   const submittedLimits = parseProviderModelLimits(selectedIDs, values.modelLimits)
   const changedModels =
     !initial || initialIDs.size !== selectedIDs.size || [...selectedIDs].some((modelID) =>
       !initialIDs.has(modelID) ||
       initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID) ||
-      modelLimitFields.some(field => initialLimits.get(modelID)?.[field] !== submittedLimits.get(modelID)?.[field]))
+      changedLimitFields(initial, modelID, values).length > 0)
   if (changedModels) {
     const models = next.models ?? {}
     for (const modelID of initialIDs) {
@@ -430,9 +447,8 @@ export function applyProviderForm(input: {
         if (Object.keys(provider).length) model.provider = provider
         else delete model.provider
       }
-      const prevLimit = initialLimits.get(modelID)
       const nextLimit = submittedLimits.get(modelID)
-      const changes = modelLimitFields.filter(field => prevLimit?.[field] !== nextLimit?.[field])
+      const changes = changedLimitFields(initial, modelID, values)
       if (changes.length) {
         const limit: ModelLimit = { ...model.limit }
         for (const field of changes) {
@@ -445,6 +461,9 @@ export function applyProviderForm(input: {
       }
     }
     next.models = models
+  }
+  for (const [modelID, model] of Object.entries(next.models ?? {})) {
+    if (model?.limit) validateModelLimit(modelID, model.limit)
   }
   return next
 }
@@ -474,18 +493,10 @@ export function isProviderFormDirty(input: {
   const initialIDs = new Set(providerModelIDs(initial.models))
   const selectedIDs = new Set(providerModelIDs(values.models))
   if (initialIDs.size !== selectedIDs.size) return true
-  let initialLimits: Map<string, ModelLimit>
-  let submittedLimits: Map<string, ModelLimit>
-  try {
-    initialLimits = parseProviderModelLimits(initialIDs, initial.modelLimits)
-    submittedLimits = parseProviderModelLimits(selectedIDs, values.modelLimits)
-  } catch {
-    return true
-  }
   for (const modelID of selectedIDs) {
     if (!initialIDs.has(modelID)) return true
     if (initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID)) return true
-    if (modelLimitFields.some(field => initialLimits.get(modelID)?.[field] !== submittedLimits.get(modelID)?.[field])) return true
+    if (changedLimitFields(initial, modelID, values).length > 0) return true
   }
   return false
 }

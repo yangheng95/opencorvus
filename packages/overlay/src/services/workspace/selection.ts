@@ -136,13 +136,16 @@ export function isWorkspaceSelectionReady(target: BoardSource): boolean {
 }
 
 /** Admit a user navigation before either its file owner or workspace changes. */
-export function requestWorkspaceSelection(target?: BoardSource | "project-launch"): Promise<WorkspaceAdmission> {
-  return admitWorkspaceSelection(target)
+export function requestWorkspaceSelection(
+  target?: BoardSource | "project-launch",
+  preflight?: () => Promise<void>,
+): Promise<WorkspaceAdmission> {
+  return admitWorkspaceSelection(target, { preflight })
 }
 
 export async function admitWorkspaceSelection(
   target?: BoardSource | "project-launch",
-  observer?: { requested?: (sequence: number) => void; committed?: (epoch: number) => void },
+  observer?: { preflight?: () => Promise<void>; requested?: (sequence: number) => void; committed?: (epoch: number) => void },
 ): Promise<WorkspaceAdmission> {
   if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
   const sequence = ++workspaceAdmissionSequence
@@ -155,17 +158,28 @@ export async function admitWorkspaceSelection(
       ? (target.directory || "").trim()
       : ""
   const previousEpoch = boardStore.selectEpoch
+  const authority = captureApiAuthority()
+  const isCurrent = () => sequence === workspaceAdmissionSequence &&
+    ownsWorkspaceSelection(previousEpoch) && isApiAuthorityCurrent(authority)
+  if (observer?.preflight) {
+    try {
+      await observer.preflight()
+    } catch (error) {
+      if (isCurrent()) throw error
+    }
+    if (!isCurrent()) throw new DOMException("Workspace selection superseded", "AbortError")
+  }
   let epoch = previousEpoch
   const accepted = targetDirectory
     ? await reconcileFileTabsForProject(targetDirectory, {
-        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
+        isCurrent,
         commit: () => {
           epoch = beginWorkspaceSelection()
           observer?.committed?.(epoch)
         },
       })
     : await closeFileEditor({
-        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
+        isCurrent,
         commit: () => {
           epoch = beginWorkspaceSelection()
           observer?.committed?.(epoch)

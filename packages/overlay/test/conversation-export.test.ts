@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { lexer } from "marked"
+import { lexer, type Tokens } from "marked"
 import { conversationAttachmentUrls, conversationExport, ConversationExportError, type ConversationExportLabels } from "../src/services/conversation-export"
 import { attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 
@@ -17,7 +17,7 @@ test.each(["Image/PNG; profile=brand-original", " \tIMAGE/PNG ; profile=brand-or
     const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: [file] }] }
     const markdown = conversationExport(snapshot, { ...options, format: "markdown" })
     const images = lexer(markdown.text).flatMap(token => token.type === "paragraph" ? token.tokens : [])
-      .filter(token => token.type === "image").map(token => token.href)
+      .filter((token): token is Tokens.Image => token.type === "image").map(token => token.href)
     expect(images).toEqual([`https://review.example.test/corvus${attachmentDownloadUrl(file)}`])
     expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
   },
@@ -48,7 +48,7 @@ test("uploaded File Parts retain each caller filename in readable download desti
   expect(conversationAttachmentUrls(snapshot, options.sessionID)).toEqual(destinations)
   const markdown = conversationExport(snapshot, { ...options, format: "markdown" })
   const links = lexer(markdown.text).flatMap(token => token.type === "paragraph" ? token.tokens : [])
-    .filter(token => token.type === "link").map(token => token.href)
+    .filter((token): token is Tokens.Link => token.type === "link").map(token => token.href)
   expect(links).toEqual(destinations.map(url => `https://review.example.test/corvus${url}`))
   expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
 })
@@ -73,7 +73,7 @@ const original = {
 
 test("Markdown preserves actual authors, original text and round-trippable session/message records", () => {
   const file = conversationExport(original, { ...options, format: "markdown" })
-  const records = lexer(file.text).filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))
+  const records = lexer(file.text).filter((token): token is Tokens.Code => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))
   expect({ filename: file.filename, mime: file.mime }).toEqual({ filename: "交接 _说明_ _draft_ - ses_export.md", mime: "text/markdown;charset=utf-8" })
   expect(records).toEqual([original.session, ...original.messages])
   expect(file.text.split("\n\n").slice(0, 4)).toEqual([
@@ -100,11 +100,11 @@ test.each(["Tool failed", "工具执行失败"])("Markdown exports the complete 
   const snapshot = { session: original.session, messages: [record] }
   const markdown = conversationExport(snapshot, { ...options, labels: { ...labels, toolFailure }, format: "markdown" })
   const tokens = lexer(markdown.text)
-  expect(tokens.filter(token => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
+  expect(tokens.filter((token): token is Tokens.Code => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
     'tool-execution/Error at session.processor.tool-error: 完整诊断\n`````json\n<angle>& [示例](/attachment/project/example.txt)\n`````\n尾标🚀; data={"toolCallId":"call_original"}',
   ])
-  expect(tokens.filter(token => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([`${toolFailure}: \` run_script \``])
-  expect(tokens.filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))).toEqual([snapshot.session, JSON.parse(JSON.stringify(record))])
+  expect(tokens.filter((token): token is Tokens.Heading => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([`${toolFailure}: \` run_script \``])
+  expect(tokens.filter((token): token is Tokens.Code => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))).toEqual([snapshot.session, JSON.parse(JSON.stringify(record))])
   expect(conversationAttachmentUrls(snapshot, options.sessionID)).toEqual([file.url])
   expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(JSON.parse(JSON.stringify(snapshot)))
 })
@@ -119,10 +119,10 @@ test("Markdown preserves typed cancellations, skipped calls and failures in part
     type: "tool", tool: `tool_${i}`, state: { status: "error", failure },
   })) }] }
   const tokens = lexer(conversationExport(snapshot, { ...options, format: "markdown" }).text)
-  expect(tokens.filter(token => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([
+  expect(tokens.filter((token): token is Tokens.Heading => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([
     "Stopped: ` tool_0 `", "Tool failed: ` tool_1 `", "Repeated call skipped: ` tool_2 `",
   ])
-  expect(tokens.filter(token => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
+  expect(tokens.filter((token): token is Tokens.Code => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
     "MessageAbortedError/MessageAbortedError at tool.execution: 停止原任务",
     "tool-execution/Error at tool.execution: MessageAbortedError is literal input",
     "repeated-tool-call-warning/RepeatedToolCallSoftWarningError at tool.execution: Repeated call",
@@ -145,7 +145,7 @@ test.each([
   const detail = file.text.indexOf('<details>\n<summary>Original message data</summary>')
   const body = file.text.slice(file.text.indexOf('**Created:** Oct 28, 2026, 4:00 AM', file.text.indexOf('## goal'))).split('\n\n').slice(1).join('\n\n')
   expect(body.slice(0, body.indexOf('<details>'))).toBe(expected + '\n\n')
-  expect(JSON.parse(lexer(file.text.slice(detail)).find(token => token.type === "code" && token.lang === "json")!.text)).toEqual(message)
+  expect(JSON.parse(lexer(file.text.slice(detail)).find((token): token is Tokens.Code => token.type === "code" && token.lang === "json")!.text)).toEqual(message)
   expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
 })
 
@@ -153,7 +153,7 @@ test("attachment export uses the exact local server root and rejects credentials
   const text = '[原件](/attachment/prj/a.xlsx)'
   const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: [{ type: "text", text }] }] }
   const file = conversationExport(snapshot, { ...options, attachmentDestination: { kind: "server", url: 'http://127.0.0.1:53710/' }, format: "markdown" })
-  expect(lexer(file.text).flatMap(token => token.type === "paragraph" ? token.tokens : []).filter(token => token.type === "link").map(token => token.href))
+  expect(lexer(file.text).flatMap(token => token.type === "paragraph" ? token.tokens : []).filter((token): token is Tokens.Link => token.type === "link").map(token => token.href))
     .toEqual(['http://127.0.0.1:53710/attachment/prj/a.xlsx'])
   expect(() => conversationExport(snapshot, { ...options, attachmentDestination: { kind: "server", url: 'https://user:password@review.example.test/' }, format: "markdown" }))
     .toThrow(expect.objectContaining({ name: "ServerBaseUrlError", reason: "user_info" }))
@@ -164,7 +164,7 @@ test.each([null, false, 0, {}, { netAmount: 17.65, marker: { currency: null, tex
     const message = { info: { id: "msg_result", sessionID: "ses_export", role: "assistant", author: "chat", time: { created: now }, structured }, parts: [] }
     const snapshot = { session: original.session, messages: [message] }
     const markdown = conversationExport(snapshot, { ...options, format: "markdown" })
-    const records = lexer(markdown.text).filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))
+    const records = lexer(markdown.text).filter((token): token is Tokens.Code => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))
     expect(records).toEqual([snapshot.session, structured, message])
     expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(snapshot)
   },
@@ -208,7 +208,7 @@ test("a conversation beyond a history page preserves every original message in o
   }))
   const snapshot = { session: original.session, messages }
   const file = conversationExport(snapshot, { ...options, format: "markdown" })
-  expect(lexer(file.text).filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text)))
+  expect(lexer(file.text).filter((token): token is Tokens.Code => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text)))
     .toEqual([snapshot.session, ...messages])
 })
 
@@ -217,7 +217,7 @@ test("an empty conversation exports its original session metadata and localized 
   const file = conversationExport(snapshot, { ...options, format: "markdown", locale: "zh-CN", labels: { ...labels, empty: "此对话还没有消息。" } })
   expect(file.filename).toBe("空对话 - ses_export.md")
   expect(file.text.split("\n\n").at(-1)).toBe("此对话还没有消息。\n")
-  expect(lexer(file.text).filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))).toEqual([snapshot.session])
+  expect(lexer(file.text).filter((token): token is Tokens.Code => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))).toEqual([snapshot.session])
 })
 
 test("a source snapshot belonging to another session returns the explicit identity error", () => {

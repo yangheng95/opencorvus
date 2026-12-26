@@ -1,28 +1,33 @@
 ---
 title: Permissions
-description: Choose Full access or Ask me and manage exact-scope approvals.
+description: Choose an authorization mode and review what a reusable approval covers.
 ---
 
-OpenCorvus has one authorization setting for new Tasks and direct Sessions:
+## Authorization modes
 
-- **Full access** is the default. Permission-bearing Tool, Model Context Protocol (MCP), Browser, Computer, plugin, network, process, write, publication, schedule, and external-service invocations execute without an OpenCorvus approval prompt.
-- **Ask me** is an explicit operator choice. Permission-bearing invocations pause before execution.
+Each permission-bearing call uses the current `permission_mode`. Changes apply to the next call in an active Session. The ledger keeps the policy and decision recorded for each earlier request.
 
-Identity, authentication, canonical-path, stale-runtime, Task ownership, and data-integrity checks remain active in both modes. Tool installation and agent capability assignment are separate controls; they decide what can be offered, not whether a concrete invocation is approved.
+| Mode | When OpenCorvus asks |
+| --- | --- |
+| **Full access** (`full_access`, default) | Ordinary tool calls proceed without a prompt. Explicit deny rules and restrictions on elevation still apply. |
+| **Workspace auto** (`workspace_auto`) | Non-destructive `edit`, `write` and `apply_patch` operations can proceed when every canonical path stays inside the project. Parsed, safe read-only commands can also run. Standard commands that can modify files require operating-system filesystem isolation to run automatically. Without that isolation, expect a prompt. |
+| **Ask me** (`ask`) | Writes, processes, network access, external effects, credential release, destructive operations and reads outside the project require approval unless an applicable grant covers the call. Ordinary reads inside the project and host observations proceed directly. |
+
+Workspace auto still asks about external paths, network access, Model Context Protocol (MCP) calls, external effects, destructive actions, unparsed commands and elevation requests. All modes retain identity, authentication, path, runtime, ownership and integrity checks. Tool availability and sandbox policy are separate settings.
 
 ## Ask me decisions
 
-Each request displays the provider, Tool, effect class, normalized arguments with secrets redacted, and the owning Task or Session. Depending on the effect, it offers:
+Check the tool, provider, redacted arguments and owning Task or Session. **Allow Once** covers the displayed invocation. **Deny** rejects it. **Allow for Task** can cover matching calls within that Task. A project approval can apply across Tasks in the same project.
 
-- **Allow once** for this exact invocation;
-- **Allow for this Task** for the exact typed scope and current Task;
-- **Always allow this exact scope** for eligible project-scoped reads, writes, processes, and network reads;
-- **Deny**.
+Reuse requires the same provider identity and digest, tool, effect class and structured grant pattern. Arguments may change within that boundary. The eligible built-in project patterns are listed below.
 
-Changed arguments, destination, path, provider digest, Tool, or effect class create a new request. Destructive, credential-release, and external-effect calls cannot receive a project-wide grant.
+- **Workspace operation** covers the same file operation anywhere under the recorded workspace root. A later edit may target a different file.
+- **Path read** covers the recorded read operation and canonical paths.
+- **Shell prefix** matches the parsed executable and subcommand prefixes, working directory, redirection presence and elevation setting. Later arguments can differ.
+- **Network origin** covers `webfetch` on the same scheme, host and port. The URL path and query may change.
+
+Task patterns can also identify a tool action, provider tool, browser session or computer window session. Calls without a reusable pattern need individual approval. Destructive operations and credential release are never eligible for project grants. Choose **Allow Once** if you only intend the current operation.
 
 ## Durable history and recovery
 
-Requests, decisions, grant uses, revocations, and execution outcomes are appended to the permission ledger. The settings page lists active grants and recent history and can revoke a grant. Pending requests survive runtime restart; they do not time out or silently change mode. If a runtime stops after an effect starts but before its outcome is known, OpenCorvus records an unknown outcome and will not blindly repeat it.
-
-The mode is frozen when a Session first performs a permission-bearing invocation. Changing the setting affects new work.
+Requests, decisions, grant uses, revocations, and execution outcomes are appended to the permission ledger. The settings page lists active grants and recent history and can revoke a grant. Pending requests survive runtime restart. They do not time out or silently change mode. If a runtime stops after an effect starts but before its outcome is known, OpenCorvus records an unknown outcome and will not blindly repeat it.

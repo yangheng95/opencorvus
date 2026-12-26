@@ -144,9 +144,9 @@ export async function selectWorkLedgerProject(directory: string): Promise<void> 
   const authority = captureApiAuthority()
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
-  // F-08: Preflight missing-directory historical projects before clearing the
-  // active workspace or firing a 14-request reloadProjectScope 400 storm.
-  if (appStore.connected) {
+  // Reserve the same intent as Task/Session navigation before reading the path.
+  const admission = await requestWorkspaceSelection(undefined, async () => {
+    if (!appStore.connected) return
     try {
       await apiJson(`path?${new URLSearchParams({ directory: projectDirectory })}`, { authority })
     } catch (error) {
@@ -155,9 +155,7 @@ export async function selectWorkLedgerProject(directory: string): Promise<void> 
       }
       throw error
     }
-    assertApiAuthorityCurrent(authority)
-  }
-  const admission = await requestWorkspaceSelection()
+  })
   if (admission.kind === "unchanged") return
   await closeConfigDialog()
   assertApiAuthorityCurrent(authority)

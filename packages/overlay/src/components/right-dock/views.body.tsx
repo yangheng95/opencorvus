@@ -1,5 +1,5 @@
 import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "../../store/right-dock"
-import { For, Show, createMemo } from "solid-js"
+import { For, Show, createMemo, onCleanup } from "solid-js"
 import { t } from "../../utils/i18n"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
@@ -169,16 +169,39 @@ export function renderDockBody(controller: DockController, props: RightDockProps
             />
             <header class="right-dock-split-header" data-ui="right-dock-split-header">
               {(() => {
-                let openedByPointerAt = 0
-                const ignoreImmediateRelease = () =>
-                  openedByPointerAt > 0 && performance.now() - openedByPointerAt < 180
+                let release: AbortController | undefined
+                let menu: HTMLElement | undefined
+                const clearOpeningGesture = () => {
+                  release?.abort()
+                  release = undefined
+                }
+                onCleanup(clearOpeningGesture)
+                function trackOpeningGesture(event: PointerEvent) {
+                  clearOpeningGesture()
+                  if (event.button !== 0) return
+                  const pointer = event.pointerId
+                  const owner = event.currentTarget as HTMLElement
+                  release = new AbortController()
+                  const options = { capture: true, signal: release.signal }
+                  const finish = (end: PointerEvent) => {
+                    if (end.pointerId !== pointer) return
+                    clearOpeningGesture()
+                    // Kobalte selects and closes on pointerup, even with a different press origin.
+                    if (end.type === "pointerup" && menu && end.composedPath().includes(menu)) {
+                      end.stopPropagation()
+                    }
+                  }
+                  owner.ownerDocument.addEventListener("pointerup", finish, options)
+                  owner.ownerDocument.addEventListener("pointercancel", finish, options)
+                  owner.ownerDocument.addEventListener("pointerdown", finish, options)
+                }
                 return (
                   <DropdownMenu.Root
                     placement="bottom-start"
                     gutter={4}
                     fitViewport
                     onOpenChange={(open) => {
-                      if (!open) openedByPointerAt = 0
+                      if (!open) clearOpeningGesture()
                     }}
                   >
                     <DropdownMenu.Trigger
@@ -188,9 +211,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                       data-ui="right-dock-split-picker"
                       title={t("right_dock.split.switch_pane")}
                       aria-label={t("right_dock.split.switch_pane")}
-                      onPointerDown={() => {
-                        openedByPointerAt = performance.now()
-                      }}
+                      onPointerDown={trackOpeningGesture}
                     >
                       <Icon name={tabIcon(secondary())} size="compact" />
                       <span class="right-dock-split-header__title">{tabLabel(secondary())}</span>
@@ -198,6 +219,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Portal>
                       <DropdownMenu.Content
+                        ref={(element) => { menu = element }}
                         class="right-dock-menu right-dock-split-picker-menu"
                         data-ui="right-dock-split-picker-menu"
                       >
@@ -214,7 +236,6 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                                 data-tab={candidate.id}
                                 data-checked={isCurrent() ? "" : undefined}
                                 onSelect={() => {
-                                  if (ignoreImmediateRelease()) return
                                   props.onSplitTab?.(candidate.id)
                                 }}
                               >
@@ -248,7 +269,6 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                                       class="right-dock-menu-item"
                                       data-ui={`right-dock-split-open-${meta.id}`}
                                       onSelect={() => {
-                                        if (ignoreImmediateRelease()) return
                                         openInSplit()(meta.id)
                                       }}
                                     >

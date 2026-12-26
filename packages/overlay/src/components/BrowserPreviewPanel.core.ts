@@ -517,6 +517,11 @@ export function createBrowserCore(
   const addressNavigationReady = createMemo(() =>
     addressNavigationSupported() && (!isLive() || liveEnabled()),
   )
+  createEffect(() => {
+    if (addressNavigationReady() && addressFeedback()?.key === "not_connected") {
+      setAddressFeedback(undefined)
+    }
+  })
   const addressInputAvailable = createMemo(
     () => addressInputSupported() && !addressActionBusy(),
   )

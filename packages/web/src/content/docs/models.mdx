@@ -13,7 +13,7 @@ OpenCorvus resolves models from explicit identity layers. See [Providers](../pro
 | Fixed Primary/Helper/Host identity | `agent.<fixed-id>.model` |
 | Worker runtime-template seed | `runtime_templates.<base-role>.model` |
 | Exact projected worker | `expert_squads.<squad-id>.agents.<agent-id>.runtime.model` |
-| Vision / screenshot understanding | `OPENCORVUS_VISION_MODEL` environment variable |
+| Channel image analysis | `OPENCORVUS_VISION_MODEL` selects a DashScope model for the channel runtime only. |
 
 The exact projected worker wins over its runtime template, which wins over the project default. `base_role` never identifies a worker.
 
@@ -62,6 +62,6 @@ Some providers expose model variants (e.g. with/without extended context). ACP e
 
 Practical guidance:
 
-- **Reasoning models** (Claude reasoning, o-series, qwq) are great for planning but **must be invoked via `streamText` with `toolChoice: "auto"`**. See [Providers](../providers/) for the constraints.
+- **Reasoning models** use streaming via `streamText`. The runtime normally leaves `toolChoice` unset so the model can choose. The final step can disable tools with `"none"`. If structured output is required and its tool is available, the runtime can force that specific tool. Provider adapters disable incompatible reasoning options for forced calls.
 - **Cheap fast models** are usually fine for execution; build evidence plus final integrity review catches regressions.
-- **Vision** — set `OPENCORVUS_VISION_MODEL` to a multimodal model (e.g. `anthropic/claude-sonnet-4-6`). It is only invoked for screenshot / image inputs.
+- Channel image analysis uses the upstream DashScope model ID in `OPENCORVUS_VISION_MODEL`. The channel runtime needs a saved `alibaba-cn` API key and a model available at the DashScope endpoint selected for that key. Without either the key or the model setting, the pipeline stays disabled. Overlay model selection is independent.

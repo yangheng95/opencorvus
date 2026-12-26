@@ -37,13 +37,13 @@ Orchestrator.runTaskLoop
 
 ## 关键约束
 
-### 1. 必须 `streamText`，不能 `generateText`
+### 1. 所有模型响应均使用流式传输
 
-`session/loop.ts` 的 LLM 调用使用 Vercel AI SDK 的 `streamText`。**不能改成 `generateText`**，否则 reasoning 模型（DashScope 的 qwq、claude reasoning 等）会在等待 reasoning tokens 时超时。
+智能体循环使用 `streamText` 增量接收推理、正文和工具调用。
 
-### 2. `toolChoice: "auto"`
+### 2. 按步骤选择工具
 
-reasoning 模型必须用 `toolChoice: "auto"`，不能用 `"required"`。用 required 时模型会把 reasoning tokens 挤占 tool-call 名额，导致格式错乱。
+运行时通常省略 `toolChoice`，由模型选择工具。最后一步可用 `"none"` 禁用工具。需要结构化输出且对应工具可用时，运行时可以强制调用该工具。提供方适配器会为强制调用关闭不兼容的推理选项。
 
 ### 3. 无活动超时，不是总时长超时
 

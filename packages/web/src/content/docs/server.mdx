@@ -49,7 +49,7 @@ Each module owns a related slice of the API (e.g. `permission.ts` exposes `/perm
 
 ## Streaming
 
-Long-running events stream over SSE on `/event`. The SDK exposes this as `client.event.subscribe()`. Reconnect logic with exponential backoff (max 60 s) lives client-side.
+Subscribe to Server-Sent Events (SSE) at `/event` with `client.event.subscribe()`. The client retries with exponential backoff starting at 3 seconds and capped at 30 seconds by default. Set `sseDefaultRetryDelay` and `sseMaxRetryDelay` in milliseconds, and `sseMaxRetryAttempts` to limit attempts.
 
 ## Authentication
 
@@ -60,8 +60,13 @@ When `OPENCORVUS_SERVER_PASSWORD` is set, requests must use HTTP Basic Auth. The
 ```ts
 import { createOpenCorvus } from "@opencorvus-ai/sdk"
 const { client, server } = await createOpenCorvus({ directory: "/path/to/repo" })
+try {
+  await client.global.health()
+} finally {
+  await server.close()
+}
 ```
 
-This boots a server in-process on a random port and returns a client connected to it. Use this when you don't want a separate `opencorvus serve` process.
+`createOpenCorvus()` starts and owns an `opencorvus serve` child process and returns a client connected to it. The default address is `127.0.0.1:7878`. The `port` option overrides `config.server.port`. Pass `port: 0` for an available port and read `server.url` for the actual address. Await `server.close()` when finished so the child exits even if a request fails.
 
 See [SDK](../sdk/) for the full client surface.

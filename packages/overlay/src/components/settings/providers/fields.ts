@@ -16,6 +16,12 @@ import {
   type ProviderTransportFields,
 } from "../../../services/provider-form"
 
+export function modelLimitMessageKey(error: ProviderModelLimitError) {
+  return error.reason === "exceeds_context"
+    ? `provider.form.model_limits_exceeds_context.${error.field}`
+    : `provider.form.model_limits_invalid.${error.field}`
+}
+
 export function createProviderFields(invalidateDiscovery: () => void) {
   const [formId, setFormId] = createSignal("")
   const [formName, setFormName] = createSignal("")
@@ -33,7 +39,7 @@ export function createProviderFields(invalidateDiscovery: () => void) {
       return undefined
     } catch (error) {
       if (error instanceof ProviderModelLimitError) {
-        return { modelID: error.modelID, field: error.field, reason: error.reason }
+        return error
       }
       throw error
     }

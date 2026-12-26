@@ -176,7 +176,7 @@ function TerminalPane(props: TerminalPaneProps) {
     primary, operationFailure, selectedProfileID, status, exitCode, errorDetails, errorSummary, searchOpen,
     searchQuery, updateSearchQuery, searchCaseSensitive, setSearchCaseSensitive, searchRegex,
     setSearchRegex, searchRegexError, scrolledUp, setScrolledUp, resolvedTitle, searchStatusText,
-    sendTerminalToChat, outputOwner, startSession, retrySession, truncationNotice, runSearch, toggleSearch,
+    sendTerminalToChat, outputOwner, startSession, retrySession, truncationNotice, runSearch, refreshSearchHighlights, toggleSearch,
     statusLabel, bindings,
   } = controller
 
@@ -265,7 +265,7 @@ function TerminalPane(props: TerminalPaneProps) {
             aria-label={t("workspace_search.case_sensitive")}
             onClick={() => {
               setSearchCaseSensitive((value) => !value)
-              if (searchQuery()) runSearch("next", false)
+              refreshSearchHighlights()
             }}
           >
             Aa
@@ -282,7 +282,7 @@ function TerminalPane(props: TerminalPaneProps) {
             aria-label={t("workspace_search.use_regex")}
             onClick={() => {
               setSearchRegex((value) => !value)
-              if (searchQuery()) runSearch("next", false)
+              refreshSearchHighlights()
             }}
           >
             .*

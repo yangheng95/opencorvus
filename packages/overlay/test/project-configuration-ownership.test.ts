@@ -1,3 +1,4 @@
+import { decodeNativeResult, type NativeCommand, type NativeResult } from "@opencorvus-ai/transport-protocol"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { createComputed, createRoot } from "solid-js"
 import { isServer } from "solid-js/web"
@@ -33,6 +34,16 @@ function jsonBody(request: TransportRequest): Record<string, unknown> {
   if (request.body?.kind !== "json") throw new Error("Expected canonical JSON request")
   return request.body.value as Record<string, unknown>
 }
+async function settingsCommand(command: NativeCommand): Promise<PersistedOverlaySettings> {
+  if (command.kind === "settings.load") return structuredClone(persisted)
+  if (command.kind === "settings.save") {
+    await persist(command.payload)
+    persisted = structuredClone(command.payload)
+    return command.payload
+  }
+  throw new Error(`Unexpected configuration fixture command ${command.kind}`)
+}
+
 function install() {
   __setHostTransportForTest({
     kind: "tauri", capabilities: HOST_CAPABILITIES.tauri,
@@ -41,19 +52,16 @@ function install() {
       return await reply(request) as TransportResponse<T>
     },
     openStream() { throw new Error("This fixture only implements configuration requests") },
-    async native(command) {
-      if (command.kind === "settings.load") return structuredClone(persisted)
-      if (command.kind === "settings.save") {
-        await persist(command.payload)
-        persisted = structuredClone(command.payload)
-        return command.payload
-      }
-      throw new Error(`Unexpected configuration fixture command ${command.kind}`)
+    async native<C extends NativeCommand>(command: C): Promise<NativeResult<C>> {
+      return decodeNativeResult(command.kind, await settingsCommand(command))
     },
   } satisfies HostTransport)
 }
 function selectFixture(source: typeof sourceA) {
-  setBoardStore({ selectedSource: source, board: { kind: "session", sessionID: source.id }, taskSwitching: false })
+  setBoardStore({ selectedSource: source, board: {
+    kind: "session", sessionID: source.id, directory: source.directory, status: "idle", changes: [],
+    composerReferences: { expertSquadIDs: [], missionSkillNames: [], skillNames: [] },
+  }, taskSwitching: false })
 }
 async function projectABA() {
   await requestWorkspaceSelection(sourceB)
@@ -121,7 +129,7 @@ test("reselecting the saved project publishes missing configuration for the curr
   const selection = await requestWorkspaceSelection()
   expect(selection.kind).toBe("admitted")
   if (selection.kind !== "admitted") throw new Error("Expected the current project to admit selection")
-  const accepted = { permission_mode: "ask", locale: "zh-CN" }
+  const accepted = { permission_mode: "ask", locale: "zh-CN" } as const
   const channels = [{ id: "reselected-channel", status: "missing" }]
   requests = []
   reply = async (request) => ok(request.path === "config" ? accepted : channels)
@@ -157,8 +165,11 @@ test.each([
   const directoryEpoch = settingsStore.directoryEpoch
   const globalConfig = { marker: "accepted-global" }
   const revision = captureApiAuthority().revision
-  const catalog = { all: [{ id: "global-provider" }], connected: [] }
-  const auth = { "global-provider": [{ type: "api", label: "API" }] }
+  const catalog = {
+    all: [{ id: "global-provider", name: "global-provider", source: "config" as const, models: {}, env: [], options: {} }],
+    connected: [], default: {}, issues: [], accountUsage: {},
+  }
+  const auth = { "global-provider": [{ type: "api" as const, label: "API" }] }
   reply = async ({ path }) => {
     switch (path) {
       case "global/providers": return ok({ catalog })
@@ -211,7 +222,10 @@ test.each([
 
 test("a late project catalog leaves the accepted global catalog and configuration current after close", async () => {
   const pendingProjectCatalog = Promise.withResolvers<TransportResponse<unknown>>()
-  const globalCatalog = { all: [{ id: "global-provider" }], connected: [] }
+  const globalCatalog = {
+    all: [{ id: "global-provider", name: "global-provider", source: "config" as const, models: {}, env: [], options: {} }],
+    connected: [], default: {}, issues: [], accountUsage: {},
+  }
   const globalConfig = { marker: "accepted-global" }
   reply = async (request) => {
     switch (request.path) {
@@ -228,7 +242,10 @@ test("a late project catalog leaves the accepted global catalog and configuratio
     await closeProject()
     expect(await loadProviderInfo()).toEqual([])
   } finally {
-    pendingProjectCatalog.resolve(ok({ all: [{ id: "project-provider" }], connected: [] }))
+    pendingProjectCatalog.resolve(ok({
+    all: [{ id: "project-provider", name: "project-provider", source: "config" as const, models: {}, env: [], options: {} }],
+    connected: [], default: {}, issues: [], accountUsage: {},
+  }))
     await projectRead
   }
   expect({ directory: activeDirectory(), catalog: appStore.providerCatalog, config: appStore.config }).toEqual({
@@ -237,7 +254,7 @@ test("a late project catalog leaves the accepted global catalog and configuratio
 })
 
 test("stable project config projects and returns its exact accepted response", async () => {
-  const response = { marker: "accepted-A", locale: "zh-CN" }
+  const response = { marker: "accepted-A", locale: "zh-CN" } as const
   reply = async () => ok(response)
   expect(await patchConfig({ locale: "zh-CN" }, currentProjectConfigRequestOptions())).toEqual(response)
   expect(appStore.config).toEqual(response)
@@ -246,8 +263,8 @@ test("stable project config projects and returns its exact accepted response", a
 test.each(["delayed", "already accepted"] as const)("a project commit keeps its accepted configuration with an %s read and a pending channel", async (timing) => {
   const earlierConfig = Promise.withResolvers<TransportResponse<unknown>>()
   const pendingChannel = Promise.withResolvers<TransportResponse<unknown>>()
-  const previous = { locale: "en-US" }
-  const saved = { locale: "zh-CN" }
+  const previous = { locale: "en-US" } as const
+  const saved = { locale: "zh-CN" } as const
   const channels = [{ id: "owned-channel", status: "missing" }]
   const observed: Record<string, unknown>[] = []
   reply = async (request) => {
@@ -271,15 +288,15 @@ test.each(["delayed", "already accepted"] as const)("a project commit keeps its 
   expect(appStore.config).toEqual(saved)
   expect(appStore.channelCatalog?.entries).toEqual(channels)
 
-  const current = { locale: "zh-CN", model: "review/one" }
+  const current = { locale: "zh-CN", model: "review/one" } as const
   reply = async (request) => ok(request.path === "channel" ? channels : current)
   await loadConfigInfo(undefined, { onAcceptedConfig: (config) => { observed.push(config) } })
   expect({ config: appStore.config, receipts: observed }).toEqual({ config: current, receipts: [current] })
 })
 
 test("a global save returns its receipt while the selected project's configuration keeps ownership", async () => {
-  const current = { locale: "en-US", marker: "active-project" }
-  const global = { locale: "zh-CN", marker: "global" }
+  const current = { locale: "en-US", marker: "active-project" } as const
+  const global = { locale: "zh-CN", marker: "global" } as const
   setSettingsStore("directory", "")
   setAppStore("config", current)
   reply = async () => ok(global)
@@ -292,7 +309,7 @@ test("a global update keeps its accepted configuration when an earlier global re
   setSettingsStore("directory", "")
   configure({ directory: "" })
   const earlierConfig = Promise.withResolvers<TransportResponse<unknown>>()
-  const saved = { locale: "zh-CN" }
+  const saved = { locale: "zh-CN" } as const
   let reads = 0
   reply = async (request) => {
     expect(request.path).toBe("global/config")
@@ -310,8 +327,8 @@ test("a global update keeps its accepted configuration when an earlier global re
 })
 
 test("an unchanged project update returns its own read while the accepted commit remains current", async () => {
-  const previous = { locale: "en-US" }
-  const saved = { locale: "zh-CN" }
+  const previous = { locale: "en-US" } as const
+  const saved = { locale: "zh-CN" } as const
   const earlierConfig = Promise.withResolvers<TransportResponse<unknown>>()
   reply = async (request) => request.method === "GET" ? earlierConfig.promise : ok(saved)
   const checking = updateConfig(() => {}, currentProjectConfigRequestOptions())
@@ -329,7 +346,7 @@ test("a committed global error preserves its typed receipt and accepted snapshot
   setSettingsStore("directory", "")
   configure({ directory: "" })
   const earlierConfig = Promise.withResolvers<TransportResponse<unknown>>()
-  const accepted = { locale: "zh-CN" }
+  const accepted = { locale: "zh-CN" } as const
   const receipt = {
     name: "GlobalConfigCommittedReconcileError",
     data: { committed: true, message: "Runtime reconciliation failed", config: accepted, failures: ["runtime"] },
@@ -359,8 +376,8 @@ test.each(["project", "global"] as const)("reversed %s write responses preserve 
   const options = project ? currentProjectConfigRequestOptions() : undefined
   const earlierResponse = Promise.withResolvers<TransportResponse<unknown>>()
   const refreshedResponse = Promise.withResolvers<TransportResponse<unknown>>()
-  const original = { locale: "zh-CN", name: "Before" }
-  const later = { locale: "zh-CN", name: "After" }
+  const original = { locale: "zh-CN", name: "Before" } as const
+  const later = { locale: "zh-CN", name: "After" } as const
   const refreshed = { ...later, marker: "current-server-value" }
   let reads = 0
   reply = async (request) => {
@@ -388,7 +405,7 @@ test.each(["project", "global"] as const)("reversed %s write responses preserve 
 test("an overlapping committed project error keeps the current read and reports the actual refresh failure", async () => {
   const delayed = Promise.withResolvers<TransportResponse<unknown>>()
   const pendingChannel = Promise.withResolvers<TransportResponse<unknown>>()
-  const accepted = { locale: "zh-CN", name: "Latest read" }
+  const accepted = { locale: "zh-CN", name: "Latest read" } as const
   const channels = [{ id: "owned-channel", status: "missing" }]
   const receipt = {
     name: "ProjectConfigCommittedReconcileError",

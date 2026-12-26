@@ -61,6 +61,23 @@ import {
 import { createTerminalInput } from "./input"
 import { createTerminalSearch } from "./search"
 
+/** Track authority even before the first activation. A retained tab may still
+ * have an attachment from its original connection while it is hidden. */
+export function createTerminalBinding(start: (directory: string) => void, retire: () => void) {
+  let scope: { directory: string; revision: number } | undefined
+  let bound = false
+  return ([active, directory, revision]: readonly [boolean, string, number]) => {
+    if (scope && (scope.directory !== directory || scope.revision !== revision)) {
+      bound = false
+      retire()
+    }
+    scope = { directory, revision }
+    if (!active || !directory || bound) return
+    bound = true
+    start(directory)
+  }
+}
+
 export function createPaneSession(props: TerminalPaneProps) {
   const primary = props.paneIndex === 0
   const pane: {
@@ -292,6 +309,7 @@ export function createPaneSession(props: TerminalPaneProps) {
   function resetTerminalOutput() {
     pane.terminal?.clearSelection()
     pane.terminal?.reset()
+    if (!disposed) search.refreshSearchHighlights()
     setOutputRange(undefined)
     setCopiedSelection(false)
     setScrolledUp(false)
@@ -701,36 +719,41 @@ export function createPaneSession(props: TerminalPaneProps) {
     }
   }
 
-  function updateSession(directory: string, scopeChanged: boolean) {
-    if (scopeChanged) pendingBinding = undefined
-    setOperationFailure(undefined)
-    setProfiles([])
-    if (!directory) {
-      ++sessionGeneration
-      teardownActiveSession(true)
-      setSession(null)
-      setStatus("idle")
-      clearTab()
-      return
-    }
+  function updateSession() {
+    if (disposed) return
     void startSession(selectedProfileID() || props.initialProfileID, pendingBinding ? { kind: "attach", ptyID: pendingBinding } : { kind: "create" })
+  }
+
+  function retireSession() {
+    ++sessionGeneration
+    pendingBinding = undefined
+    sentInitialDirectory = false
+    if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
+    fitScheduler.cancel()
+    // The dock owns final primary closure. A reusable pane only retires its binding.
+    teardownActiveSession(!disposed || !primary)
+    setSession(null)
+    setProfiles([])
+    setHistoryOpen(false)
+    setOperationFailure(undefined)
+    setExitCode(null)
+    setErrorKey("")
+    setErrorDetails("")
+    setStatus("idle")
+    clearTab()
   }
 
   function disposeSession() {
     disposed = true
-    if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
-    fitScheduler.cancel()
-    // The dock owns primary reattachment/close. The split belongs only to this mount.
-    teardownActiveSession(!primary)
+    retireSession()
     pane.capture?.dispose()
-    clearTab()
   }
 
   const currentSession = () => activeSessionRef
   const ownsInput = (target: TerminalLaunch) => !disposed && ownsTerminalInput(target, activeSessionRef, sessionGeneration)
 
   return {
-    pane, updateSession, disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
+    pane, updateSession: createTerminalBinding(updateSession, retireSession), disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
     historyOpen, setHistoryOpen, operationFailure, publishReceipt, profiles, selectedProfileID, customTitle,
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,

@@ -1,6 +1,6 @@
 import { isRecord } from "./tree/event-identity"
 import { decodeProviderAuth } from "./llm"
-import type { GlobalProvidersListResponse, ProviderListResponse, ProviderAuthResponse } from "@opencorvus-ai/sdk"
+import type { ProviderAccountUsageResponse, GlobalProvidersListResponse, ProviderListResponse, ProviderAuthResponse } from "@opencorvus-ai/sdk"
 import { directoryOwnedPath } from "./task-path"
 import { batch } from "solid-js"
 import { appStore, currentConfigCommitRevision, setAppStore, setConfigSnapshot, type ConfigLoadIssue, type ProviderLoadIssue } from "../store/app"
@@ -212,6 +212,19 @@ export async function loadConfigInfo(
   }
   if (channel?.issue) issues.push(channel.issue)
   return issues
+}
+
+type UsageFailure = Extract<ProviderAccountUsageResponse, { ok: false }>["error"]
+
+/** Only a changed scope or a manual retry can restore a missing credential or capability. */
+export function providerUsagePollDelay(failures: number, reason?: UsageFailure["code"] | number): number | null {
+  if (reason === "PROVIDER_CREDENTIAL_REQUIRED" || reason === "PROVIDER_USAGE_UNSUPPORTED" ||
+      reason === 401 || reason === 403) return null
+  return Math.min(300_000, 60_000 * 2 ** Math.min(failures, 3))
+}
+
+export function requireProviderReload(issues: readonly ProviderLoadIssue[]): void {
+  if (issues.length) throw new Error(issues.map(issue => issue.message).join("\n"))
 }
 
 export async function loadProviderInfo(

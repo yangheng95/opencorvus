@@ -378,7 +378,7 @@
   justify-content: center;
   gap: var(--ui-gap-3xs);
   padding-inline: var(--ui-gap-xs);
-  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+  color: var(--text-muted);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);

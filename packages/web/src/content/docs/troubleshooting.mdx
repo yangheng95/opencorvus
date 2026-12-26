@@ -47,7 +47,7 @@ Root cause almost always: **missing provider API key**. Because `Env.state()` sn
 | Symptom                           | Check                                                                                                                                                                                                                                       |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No events at all                  | LLM provider connectivity                                                                                                                                                                                                                   |
-| Reasoning tokens but no tool-call | Reasoning models must use `toolChoice: "auto"`                                                                                                                                                                                              |
+| Reasoning tokens but no tool call | Verify that the response streams and the tool is available. The model usually decides. Check for final-step `"none"` or a forced structured-output tool and its provider reasoning settings. |
 | Worker session quiet for long     | Inspect the persisted `dispatch_agent` result, child-session terminal status, and whether its exact `dispatch.target` remains in the active projection. Tune the decision inactivity timeout only after provider connectivity is confirmed. |
 
 ### Task shows an unexpected duplicate dispatch

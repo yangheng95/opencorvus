@@ -37,13 +37,13 @@ Orchestrator.runTaskLoop
 
 ## Key invariants
 
-### 1. Must use `streamText`, never `generateText`
+### 1. Stream every model response
 
-The LLM call in `session/loop.ts` uses Vercel AI SDK's `streamText`. **Do not** swap to `generateText` — reasoning models (DashScope `qwq`, Claude reasoning, o1) will time out while emitting reasoning tokens.
+The agent loop uses `streamText` to receive reasoning, text and tool calls incrementally.
 
-### 2. `toolChoice: "auto"`
+### 2. Tool choice by step
 
-Reasoning models must use `toolChoice: "auto"`, not `"required"`. With `required`, reasoning tokens eat tool-call slots, corrupting output.
+The runtime normally leaves `toolChoice` unset so the model can choose. The final step can disable tools with `"none"`. If structured output is required and its tool is available, the runtime can force that specific tool. Provider adapters disable incompatible reasoning options for forced calls.
 
 ### 3. Stall-based timeouts, not wall-clock timeouts
 

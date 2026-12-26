@@ -47,7 +47,7 @@ description: 按症状定位 OpenCorvus 问题——启动、Provider、orchestr
 | 症状                               | 检查                                                                                                                                                                            |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 没有任何事件                       | LLM provider 连通性                                                                                                                                                             |
-| 有 reasoning tokens 但无 tool-call | 检查 `toolChoice`，reasoning 模型必须 `"auto"`                                                                                                                                  |
+| 有推理内容但未调用工具 | 检查流式响应和可用工具。通常由模型决定是否调用。核对最后一步是否设置了 `"none"`，或是否强制调用结构化输出工具并调整了提供方推理选项。 |
 | worker session 长时间无动静        | 查看持久化的 `dispatch_agent` 结果、子 session 终态，以及其精确 `dispatch.target` 是否仍在 active projection 中。只有确认 provider 连通后，才调整 decision inactivity timeout。 |
 
 ### Task 出现意外的重复 dispatch

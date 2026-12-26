@@ -1,3 +1,4 @@
+import type { ToolPart } from "@opencorvus-ai/sdk"
 import { expect, test } from "bun:test"
 import { reduceToolFileChangeGroups } from "../src/utils/file-change-summary"
 import { resolveConversationFileChangeSource } from "../src/utils/file-change-summary"
@@ -55,14 +56,18 @@ function step(
     type: "tool",
     tool,
     id: partID,
+    callID: `call-${partID}`,
     sessionID,
     messageID,
     state: {
       status: "completed",
+      input: { filePath: pathname },
+      output: after,
+      title: tool,
       metadata,
       time: { start: time + 1, end: time + 2 },
     },
-  }
+  } satisfies ToolPart
   const fact: ProjectedMessageFacts = {
     id: messageID,
     sessionID,

@@ -79,7 +79,9 @@ export ALIBABA_CODING_PLAN_API_KEY=sk-sp-...    # alibaba-coding-plan-cn
 | 固定 Primary/Helper/Host 身份 | `agent.<fixed-id>.model` |
 | worker 运行模板 | `runtime_templates.<base-role>.model` |
 | 精确投影 worker | `expert_squads.<squad-id>.agents.<agent-id>.runtime.model` |
-| Vision / 截图理解 | `OPENCORVUS_VISION_MODEL` |
+| 渠道图像分析 | `OPENCORVUS_VISION_MODEL` 仅为渠道运行时选择 DashScope 模型。 |
+
+渠道运行时使用 `OPENCORVUS_VISION_MODEL` 指定的 DashScope 上游模型标识分析图像。需保存 `alibaba-cn` 的应用程序接口（API）密钥，且该密钥对应的 DashScope 端点必须支持所选模型。缺少密钥或模型设置时，视觉管线保持关闭。Overlay 独立选择模型。
 
 计划阶段与执行阶段分离的目的：**用强但慢的模型规划，用快但够用的模型执行**。典型配置：
 
@@ -99,8 +101,8 @@ export ALIBABA_CODING_PLAN_API_KEY=sk-sp-...    # alibaba-coding-plan-cn
 
 对于 claude reasoning、qwq、o1 等 reasoning 模型：
 
-1. **必须用 `streamText`**，不能 `generateText`（否则 reasoning tokens 期间连接超时）。
-2. **必须用 `toolChoice: "auto"`**，不能 `"required"`。
+1. 所有模型响应都必须通过 `streamText` 流式传输，包括推理和工具调用。
+2. 运行时通常省略 `toolChoice`，由模型选择工具。最后一步可用 `"none"` 禁用工具。需要结构化输出且对应工具可用时，运行时可以强制调用该工具。提供方适配器会为强制调用关闭不兼容的推理选项。
 3. **prompt 缓存**对 Anthropic reasoning 模型有效，有 5 分钟 TTL；尽量让多次 LLM 调用复用 system prompt。
 
 ## 禁用 provider

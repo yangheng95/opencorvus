@@ -3,37 +3,29 @@
 import { Popover } from "./ui/Popover"
 import { ListboxItem, ListboxRoot } from "./ui/Listbox"
 import { Tooltip } from "./ui/Tooltip"
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { appStore } from "../store/app"
 import { boardStore, activeTaskID } from "../store/board"
 import { Icon } from "./ui/Icon"
 import type { Disclosure } from "../solid/disclosure"
-import {
-  getProviderAccountUsage,
-  sessionConfigRefreshToken,
-  type ProviderAccountUsageResponse,
-  type ProviderMonetaryBalanceUsage,
-  type ProviderRateLimitsUsage,
-} from "../services/config"
 import { loadProviderInfo } from "../services/config-load"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { activeDirectory } from "../services/workspace"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
-import { createVisibilityInterval } from "../utils/visibility-interval"
-import { connectedModelOptions, providerAccountUsageCapability, providerLabel } from "../services/llm"
-import { localeTag, t, tc } from "../utils/i18n"
+import { connectedModelOptions } from "../services/llm"
+import { t, tc } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
 import { loadedConnectedModelIDs, orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
-
-interface ModelParts {
-  provider: string
-  name: string
-}
+import {
+  splitModelID,
+  ProviderAccountUsageTooltip,
+  createProviderAccountUsageState,
+} from "./ComposerModelSelector.usage"
 
 interface ProviderGroup {
   providerID: string
@@ -50,36 +42,7 @@ interface ModelOption {
   displayModelID?: string
 }
 
-interface ProviderAccountUsageBaseResourceKey {
-  authorityRevision: number
-  capability: "monetary_balance" | "rate_limits"
-  directory: string
-  model: string
-  providerID: string
-  providerAuthRefresh: number
-  refresh: number
-  taskID: string
-}
-
-interface ProviderAccountUsageResourceKey extends ProviderAccountUsageBaseResourceKey {
-  tick: number
-}
-
-const PROVIDER_ACCOUNT_USAGE_REFRESH_MILLISECONDS = 60_000
 const PROVIDER_CATALOG_OPEN_SOFT_DEBOUNCE_MILLISECONDS = 10_000
-
-function splitModelID(modelID: string): ModelParts {
-  const trimmed = modelID.trim()
-  if (!trimmed) return { provider: "", name: "" }
-  const slash = trimmed.indexOf("/")
-  if (slash <= 0 || slash === trimmed.length - 1) {
-    return { provider: "", name: trimmed }
-  }
-  return {
-    provider: trimmed.slice(0, slash),
-    name: trimmed.slice(slash + 1),
-  }
-}
 
 function errorMessage(error: unknown): string {
   return formatErrorSummary(error)
@@ -137,242 +100,6 @@ function mirrorProviderGroups(): ProviderGroup[] {
     }
   }
   return [...groups.values()].sort((left, right) => left.providerName.localeCompare(right.providerName))
-}
-
-function formatUsageAmount(value: number): string {
-  return new Intl.NumberFormat(localeTag(), {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  }).format(value)
-}
-
-function usageErrorMessage(error: unknown): string {
-  return error ? formatErrorSummary(error) : ""
-}
-
-function parseResourceKey(value: string, label: string): Record<string, unknown> {
-  const parsed = JSON.parse(value) as unknown
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`${label} must be a JSON object`)
-  }
-  return parsed as Record<string, unknown>
-}
-
-function readResourceKeyString(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`${label} must be a non-empty string`)
-  }
-  return value
-}
-
-function readResourceKeyNumber(value: unknown, label: string): number {
-  if (!Number.isFinite(value)) {
-    throw new Error(`${label} must be a finite number`)
-  }
-  return value as number
-}
-
-function encodeProviderAccountUsageBaseKey(input: ProviderAccountUsageBaseResourceKey): string {
-  return JSON.stringify(input)
-}
-
-function parseProviderAccountUsageBaseKey(key: string): ProviderAccountUsageBaseResourceKey {
-  const value = parseResourceKey(key, "Provider account usage base key")
-  const capability = readResourceKeyString(value.capability, "Provider account usage base key capability")
-  if (capability !== "monetary_balance" && capability !== "rate_limits") {
-    throw new Error("Provider account usage base key capability is invalid")
-  }
-  if (typeof value.directory !== "string") {
-    throw new Error("Provider account usage base key directory must be a string")
-  }
-  return {
-    authorityRevision: readResourceKeyNumber(value.authorityRevision, "Provider account usage base key authorityRevision"),
-    capability,
-    directory: value.directory,
-    model: readResourceKeyString(value.model, "Provider account usage base key model"),
-    providerID: readResourceKeyString(value.providerID, "Provider account usage base key providerID"),
-    providerAuthRefresh: readResourceKeyNumber(
-      value.providerAuthRefresh,
-      "Provider account usage base key providerAuthRefresh",
-    ),
-    refresh: readResourceKeyNumber(value.refresh, "Provider account usage base key refresh"),
-    taskID: typeof value.taskID === "string" ? value.taskID : "",
-  }
-}
-
-function encodeProviderAccountUsageKey(input: ProviderAccountUsageResourceKey): string {
-  return JSON.stringify(input)
-}
-
-function parseProviderAccountUsageKey(key: string): ProviderAccountUsageResourceKey {
-  const value = parseResourceKey(key, "Provider account usage key")
-  const base = parseProviderAccountUsageBaseKey(key)
-  return {
-    ...base,
-    tick: readResourceKeyNumber(value.tick, "Provider account usage key tick"),
-  }
-}
-
-function formatUsagePercent(value: number): string {
-  return new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 1 }).format(value)
-}
-
-function ProviderAccountUsageTooltip(props: {
-  providerID: string
-  response: ProviderAccountUsageResponse | undefined
-  loading: boolean
-  error: unknown
-}) {
-  const usage = createMemo(() => (props.response?.ok ? props.response.usage : undefined))
-  const monetary = createMemo(() => {
-    const value = usage()
-    return value?.kind === "monetary_balance" ? (value as ProviderMonetaryBalanceUsage) : undefined
-  })
-  const rateLimits = createMemo(() => {
-    const value = usage()
-    return value?.kind === "rate_limits" ? (value as ProviderRateLimitsUsage) : undefined
-  })
-  const providerError = createMemo(() => {
-    const response = props.response
-    return response?.ok === false ? response.error.message : ""
-  })
-  const transportError = createMemo(() => usageErrorMessage(props.error))
-  const errorDetail = createMemo(() => providerError() || transportError())
-  const balance = createMemo(() => {
-    const monetaryValue = monetary()
-    if (monetaryValue) {
-      return `${monetaryValue.currency} ${formatUsageAmount(monetaryValue.remaining)} / ${formatUsageAmount(monetaryValue.limit)}`
-    }
-    const rateLimitValue = rateLimits()
-    const window = rateLimitValue?.primary ?? rateLimitValue?.secondary
-    if (!window) return ""
-    return `${formatUsagePercent(window.remainingPercent)}% / 100%`
-  })
-  return (
-    <div
-      class="composer-model-usage-card"
-      data-ui="composer-model-account-usage"
-      data-loading={props.loading ? "true" : "false"}
-      data-exceeded={monetary()?.exceeded ? "true" : "false"}
-      role="status"
-      aria-live="polite"
-      aria-label={t("model_selector.account_usage_title", { provider: providerLabel(props.providerID) })}
-    >
-      <span class="composer-model-usage-label">{t("model_selector.account_usage_balance")}</span>
-      <Show when={props.loading}>
-        <span class="composer-model-usage-message">{t("model_selector.account_usage_loading")}</span>
-      </Show>
-      <Show when={!props.loading && balance()} keyed>
-        {(value) => <strong class="composer-model-usage-value">{value}</strong>}
-      </Show>
-      <Show when={!props.loading && !balance() && errorDetail()} keyed>
-        {(detail) => (
-          <span class="composer-model-usage-message composer-model-usage-error" title={detail}>
-            {t("model_selector.account_usage_error")}
-          </span>
-        )}
-      </Show>
-      <Show when={!props.loading && !balance() && !errorDetail()}>
-        <span class="composer-model-usage-message">{t("model_selector.account_usage_empty")}</span>
-      </Show>
-    </div>
-  )
-}
-
-function createProviderAccountUsageState(model: () => string, taskID: () => string) {
-  const [refreshTick, setRefreshTick] = createSignal(0)
-  const [pollingPaused, setPollingPaused] = createSignal(false)
-  let usageController: AbortController | undefined
-  let activeAuthority: ApiAuthority | undefined
-  const abortUsage = () => {
-    usageController?.abort()
-    usageController = undefined
-  }
-  onCleanup(abortUsage)
-  const capability = createMemo(() => providerAccountUsageCapability(splitModelID(model()).provider))
-  const eligible = createMemo(() => !!capability())
-  const baseKey = createMemo(() => {
-    if (!appStore.connected) {
-      activeAuthority = undefined
-      return null
-    }
-    const parts = splitModelID(model())
-    const currentCapability = capability()
-    if (!currentCapability || !parts.provider || !parts.name) {
-      activeAuthority = undefined
-      return null
-    }
-    const authority = captureApiAuthority()
-    activeAuthority = authority
-    return encodeProviderAccountUsageBaseKey({
-      authorityRevision: authority.revision,
-      capability: currentCapability,
-      directory: activeDirectory().trim(),
-      model: parts.name,
-      providerID: parts.provider,
-      providerAuthRefresh: appStore.providerAuthRefreshRevision,
-      refresh: sessionConfigRefreshToken(),
-      taskID: taskID(),
-    })
-  })
-  createEffect(() => {
-    baseKey()
-    setPollingPaused(false)
-  })
-  createEffect(() => {
-    if (!baseKey()) {
-      abortUsage()
-      return
-    }
-    if (pollingPaused()) return
-    const interval = createVisibilityInterval(
-      () => setRefreshTick((value) => value + 1),
-      PROVIDER_ACCOUNT_USAGE_REFRESH_MILLISECONDS,
-      { onVisible: () => setRefreshTick((value) => value + 1) },
-    )
-    interval.start()
-    onCleanup(() => interval.dispose())
-  })
-  const key = createMemo(() => {
-    const current = baseKey()
-    return current
-      ? encodeProviderAccountUsageKey({ ...parseProviderAccountUsageBaseKey(current), tick: refreshTick() })
-      : null
-  })
-  const [accountUsage] = createResource(key, async (currentKey) => {
-    abortUsage()
-    const parsed = parseProviderAccountUsageKey(currentKey)
-    const authority = activeAuthority?.revision === parsed.authorityRevision ? activeAuthority : captureApiAuthority()
-    const controller = new AbortController()
-    usageController = controller
-    try {
-      const response = await getProviderAccountUsage({
-        providerID: parsed.providerID,
-        directory: parsed.directory,
-        authority,
-        signal: controller.signal,
-      })
-      // F-15: Pause periodic polling when the provider reports a deterministic
-      // usage failure (for example uncertain OAuth refresh or missing quota
-      // support) until auth/provider/scope changes reset baseKey().
-      if (response && response.ok === false) setPollingPaused(true)
-      return response
-    } catch (error) {
-      if (
-        controller.signal.aborted ||
-        error instanceof ApiAuthorityChangedError ||
-        (error instanceof DOMException && error.name === "AbortError")
-      ) {
-        return undefined
-      }
-      setPollingPaused(true)
-      throw error
-    } finally {
-      if (usageController === controller) usageController = undefined
-    }
-  })
-  const loading = createMemo(() => eligible() && (!key() || accountUsage.loading))
-  return { eligible, key, accountUsage, loading }
 }
 
 export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?: boolean }) {
@@ -663,6 +390,14 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
               </p>
             </Show>
           </div>
+          <Show when={accountUsage.failed()}>
+            <div class="model-selector-catalog-feedback">
+              <Button type="button" variant="outline" size="sm" tone="neutral" onClick={accountUsage.refresh}>
+                <Icon name="refresh" />
+                {t("common.retry")} · {t("model_selector.account_usage_balance")}
+              </Button>
+            </div>
+          </Show>
           <Show when={catalogIssue() || catalogRetry() || retainedModelList()}>
             <div class="model-selector-catalog-feedback">
               <Show when={retainedModelList() && !catalogIssue()}>

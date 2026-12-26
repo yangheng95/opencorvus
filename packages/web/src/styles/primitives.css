@@ -56,7 +56,7 @@
   padding: var(--oc-space-3) var(--oc-space-4);
   border-radius: var(--oc-radius-pill);
   background: var(--oc-color-bg-contrast);
-  color: var(--oc-color-text-inverse);
+  color: var(--oc-btn-primary-text);
   text-decoration: none;
   transform: translateY(-200%);
 }

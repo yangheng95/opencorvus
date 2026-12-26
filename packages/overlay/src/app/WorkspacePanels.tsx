@@ -477,7 +477,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
         data-split-role={rightDockSplitRole("diff")}
       >
         <div id="solidFileChangesMount" class="center-workbench-activity sidebar-file-changes-panel">
-          <FileChangesPanel active={() => isRightDockPanelOpen("diff")} />
+          <FileChangesPanel visible={() => isRightDockTabVisible("diff")} />
         </div>
       </TabPanel>
       <TabPanel

@@ -96,6 +96,7 @@ export function createTerminalSearch(options: {
     const next = !searchOpen()
     setSearchOpen(next)
     if (next) {
+      refreshSearchHighlights()
       const owns = options.captureFocusOwner()
       queueMicrotask(() => {
         if (!owns() || !searchOpen()) return
@@ -103,22 +104,14 @@ export function createTerminalSearch(options: {
         if (input?.isConnected) input.focus({ preventScroll: true })
       })
     } else {
-      options.addon()?.clearDecorations()
+      resetSearchMatches()
       options.restoreTerminalFocus()
     }
   }
 
   function refreshSearchHighlights() {
-    if (!searchOpen()) return
-    const query = searchQuery()
-    const searchAddon = options.addon()
-    if (!query || !searchAddon || searchRegexError()) return
-    searchAddon.clearDecorations()
-    try {
-      searchAddon.findNext(query, searchOptions(true))
-    } catch {
-      resetSearchMatches()
-    }
+    resetSearchMatches()
+    if (searchOpen() && searchQuery()) runSearch("next", true)
   }
 
   return {

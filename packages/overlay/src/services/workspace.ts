@@ -4,7 +4,6 @@ import { openFileReference, type FileDocumentOrigin } from "./file-workbench"
 import { fileReferenceReveal, type FileReference, type FileReferenceLocation } from "../utils/file-reference"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
-  isMissingProjectDirectoryError,
   readWorkspaceDirectoryFailure,
 } from "../utils/project-directory-error"
 export { isMissingProjectDirectoryError } from "../utils/project-directory-error"
@@ -14,7 +13,7 @@ import {
 import { AppLog } from "../utils/log"
 import { formatErrorSummary } from "../utils/error-details"
 import { t } from "../utils/i18n"
-import { apiJson, ApiError, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "./api"
+import { apiJson, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
 import { type ProjectEditorID } from "./host-transport"
 import { nativeMessage, showAppDialog, type AppDialogOpenOptions } from "./app-dialog"

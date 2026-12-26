@@ -101,6 +101,7 @@
   --oc-color-brand-medium: #3362f0;
   --oc-color-brand-light: #93aef8;
   --oc-color-accent: #2554e8;
+  --oc-color-success-text: #046747;
 
   /* ---- Surfaces: translucent-white family (needs a substrate behind it) ---- */
   --oc-color-bg-surface-1: hsla(0, 0%, 100%, 0.62);
@@ -208,6 +209,7 @@
   --oc-color-brand-medium: #ffffff;
   --oc-color-brand-light: #93b4ff;
   --oc-color-accent: #7494ff;
+  --oc-color-success-text: #34d399;
 
   --oc-color-bg-surface-1: hsla(240, 6%, 96%, 0.055);
   --oc-color-bg-surface-2: hsla(240, 6%, 96%, 0.035);
@@ -275,6 +277,7 @@
     --oc-color-brand-medium: #ffffff;
     --oc-color-brand-light: #93b4ff;
     --oc-color-accent: #7494ff;
+    --oc-color-success-text: #34d399;
 
     --oc-color-bg-surface-1: hsla(240, 6%, 96%, 0.055);
     --oc-color-bg-surface-2: hsla(240, 6%, 96%, 0.035);

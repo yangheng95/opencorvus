@@ -228,7 +228,7 @@ site-search > button > kbd {
 
 h1 a,
 h2 a,
-h3 a,
+:where(.sl-markdown-content) h3:not(.oc-arch-explorer *) a,
 h4 a,
 h5 a,
 h6 a {
@@ -242,21 +242,21 @@ h1 {
   color: var(--color-text-strong) !important;
 }
 
-h2 {
+h2:not(.oc-arch-explorer *) {
   font-size: 22px !important;
   text-transform: none !important;
   font-weight: 500 !important;
   color: var(--color-text-strong) !important;
 }
 
-h3 {
+:where(.sl-markdown-content) h3:not(.oc-arch-explorer *) {
   font-size: 18px !important;
   text-transform: none !important;
   font-weight: 500 !important;
   color: var(--color-text-strong) !important;
 }
 
-h4 {
+h4:not(.oc-arch-explorer *) {
   font-size: 16px !important;
   text-transform: none !important;
   font-weight: 500 !important;

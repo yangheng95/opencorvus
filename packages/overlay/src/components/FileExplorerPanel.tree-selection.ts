@@ -42,6 +42,8 @@ export function createExplorerTreeSelection(
     isPathOrDescendant, setChangedOnly, retireDirectoryReads, hasRequiredRead, observeScope,
   } = listing
 
+  // Invalidate outstanding reads even if a later intent selects the same path.
+  let expansionIntent = 0
   const [selectedItems, setSelectedItems] = createSignal(new Map<string, ExplorerSelection>())
   const [selectionAnchorPath, setSelectionAnchorPath] = createSignal("")
   const [draggedItems, setDraggedItems] = createSignal<ExplorerSelection[]>([])
@@ -57,12 +59,14 @@ export function createExplorerTreeSelection(
   let pendingFocus: { key: string; origin: Element; scope: ExplorerOperationScope; waitingForScroll: boolean } | undefined
 
   onCleanup(() => {
+    ++expansionIntent
     pendingFocus = undefined
   })
 
   createEffect(() => {
     observeScope()
     active()
+    ++expansionIntent
     setSelectedItems(new Map())
     setSelectionAnchorPath("")
     clearExplorerDrag()
@@ -191,6 +195,7 @@ export function createExplorerTreeSelection(
     const selectionEpoch = boardStore.selectEpoch
     if (!active() || !currentDirectory) return
     const scope = { directory: currentDirectory, authority, selectionEpoch }
+    const intent = ++expansionIntent
     const selectedTarget = selectedFileTarget()
     if (!selectedTarget || selectedTarget.directory !== currentDirectory) return
     const selected = selectedTarget.path
@@ -199,7 +204,7 @@ export function createExplorerTreeSelection(
     const parent = parentPath(selectedPath)
     const selection = untrack(selectedItems)
     const selectListed = () => {
-      if (!ownsExplorerOperation(scope) || selectedFileTarget()?.path !== selected || selectedItems() !== selection) return
+      if (intent !== expansionIntent || !active() || !ownsExplorerOperation(scope) || selectedFileTarget()?.path !== selected || selectedItems() !== selection) return
       const node = childrenByPath().get(parent)?.find((item) => item.path === selectedPath)
       if (node) setSingleSelection(selectionFromNode(node))
     }
@@ -455,11 +460,13 @@ export function createExplorerTreeSelection(
     return target && target.directory === directory() ? normalizeExplorerPath(target.path) : ""
   })
   function setSingleSelection(item: ExplorerSelection): void {
+    ++expansionIntent
     setSelectedItems(new Map([[item.path, item]]))
     setSelectionAnchorPath(item.path)
   }
 
   function clearSelection(): void {
+    ++expansionIntent
     setSelectedItems(new Map())
     setSelectionAnchorPath("")
   }
@@ -556,6 +563,7 @@ export function createExplorerTreeSelection(
   }
 
   function selectRangeTo(item: ExplorerSelection): void {
+    ++expansionIntent
     const visible = visibleSelections()
     const targetIndex = visible.findIndex((entry) => entry.path === item.path)
     const anchor = selectionAnchorPath() || item.path
@@ -570,6 +578,7 @@ export function createExplorerTreeSelection(
   }
 
   function toggleSelection(item: ExplorerSelection): void {
+    ++expansionIntent
     setSelectedItems((prev) => {
       const next = new Map(prev)
       if (next.has(item.path)) next.delete(item.path)
@@ -622,6 +631,7 @@ export function createExplorerTreeSelection(
   }
 
   function deselectOutsideSearchResults(): void {
+    ++expansionIntent
     const visible = acceptedSearchPaths()
     if (!visible || searchResults.loading || actions.commandBusy()) return
     const selection = selectedItems()
@@ -642,6 +652,7 @@ export function createExplorerTreeSelection(
   }
 
   const toggleDirectory = (path: string) => {
+    ++expansionIntent
     const normalizedPath = normalizeExplorerPath(path)
     setExpandedPaths((prev) => {
       const next = new Set(prev)
@@ -653,6 +664,7 @@ export function createExplorerTreeSelection(
   }
 
   function collapseAllFolders(): void {
+    ++expansionIntent
     setExpandedPaths(new Set<string>([""]))
   }
 
@@ -672,10 +684,13 @@ export function createExplorerTreeSelection(
     if (changedOnly() && !lookupExplorerGitStatus(gitStatusIndex(), targetPath, false, scope.directory)) {
       setChangedOnly(false)
     }
+    const intent = ++expansionIntent
+    const owns = () => intent === expansionIntent && active() && ownsExplorerOperation(scope) &&
+      activeProjectFilePath() === targetPath && !query()
     const ancestors = parentDirectoryPaths(targetPath)
     for (const dirPath of ancestors) {
       const result = await loadDirectory(dirPath, { required: true, scope })
-      if (!ownsExplorerOperation(scope) || result.status !== "loaded") return
+      if (!owns() || result.status !== "loaded") return
     }
     const windows = isWindowsPath(scope.directory)
     const parent = parentPath(targetPath)
@@ -692,12 +707,14 @@ export function createExplorerTreeSelection(
   }
 
   function toggleChangedOnlyFilter(): void {
+    const intent = ++expansionIntent
     const next = !changedOnly()
     setChangedOnly(next)
     if (next) {
       setQuery("")
       const scope = currentOperationScope()
       if (!scope) return
+      const owns = () => intent === expansionIntent && active() && changedOnly() && !query() && ownsExplorerOperation(scope)
       const index = gitStatusIndex()
       const dirsToExpand = Array.from(index.directoryStatusByKey.keys()).slice(0, 40)
       if (dirsToExpand.length > 0) {
@@ -708,7 +725,7 @@ export function createExplorerTreeSelection(
             let parent = ""
             for (const seg of segments) {
               const res = await loadDirectory(parent, { required: true, scope })
-              if (!ownsExplorerOperation(scope) || res.status !== "loaded") return
+              if (!owns() || res.status !== "loaded") return
               const expected = joinExplorerPath(parent, seg)
               const windows = isWindowsPath(scope.directory)
               const match = childrenByPath()
@@ -719,8 +736,8 @@ export function createExplorerTreeSelection(
               loadedDirs.push(parent)
             }
             if (parent) {
-              await loadDirectory(parent, { required: true, scope })
-              if (!ownsExplorerOperation(scope)) return
+              const result = await loadDirectory(parent, { required: true, scope })
+              if (!owns() || result.status !== "loaded") return
             }
           }
           setExpandedPaths((prev) => new Set([...prev, ...loadedDirs]))
@@ -753,7 +770,11 @@ export function createExplorerTreeSelection(
     selectionCountLabel, contextSelectionDetail, deselectOutsideSearchResults, clearExplorerDrag,
     toggleDirectory, collapseAllFolders, activeProjectFilePath, locateActiveFile, toggleChangedOnlyFilter,
     hasExpandedSubfolders, directoryTarget, setDraggedItems, setDropStatus, folderRevealVisible,
-    setSelectedItems, setSelectionAnchorPath, focusRow, clearSelection, returnFocusFromDirectoryFailure,
+    setSelectedItems: (items: Map<string, ExplorerSelection>) => {
+      ++expansionIntent
+      setSelectedItems(items)
+    },
+    setSelectionAnchorPath, focusRow, clearSelection, returnFocusFromDirectoryFailure,
     reconcileDirectory, refs,
   }
 }

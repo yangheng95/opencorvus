@@ -235,24 +235,10 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     ),
   )
 
-  let boundSessionKey: string | undefined
   createEffect(
     on(
       () => [props.active(), currentDirectory(), captureApiAuthority().revision] as const,
-      ([active, directory, authorityRevision]) => {
-        const nextKey = `${authorityRevision}\0${directory}`
-        if (!active) {
-          if (boundSessionKey !== undefined && boundSessionKey !== nextKey) {
-            disposeSession()
-            boundSessionKey = undefined
-          }
-          return
-        }
-        if (boundSessionKey === nextKey) return
-        const hadPrevious = boundSessionKey !== undefined
-        boundSessionKey = nextKey
-        updateSession(directory, hadPrevious)
-      },
+      updateSession,
     ),
   )
 

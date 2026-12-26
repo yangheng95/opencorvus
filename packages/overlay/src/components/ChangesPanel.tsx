@@ -29,6 +29,7 @@ import {
 import { FileChangesView } from "./FileChangesView"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { hasOlderConversationHistory } from "../services/conversation"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { activeProjectDirectory } from "../services/project-directory"
 import { reviewPanelSessionRequestID, setActiveReviewTabBadge } from "../services/review-focus"
 import { subscribeWorkLedgerChanges } from "../services/sse"
@@ -137,10 +138,15 @@ export function ChangesPanel(props: ChangesPanelProps) {
 
   createEffect(() => {
     if (!panelActive() || scopeMode() === "session") return
+    const project = projectDirectoryKey(projectDirectory())
+    if (!project) return
+    // A hidden tab has no request key. Reactivation reads one fresh snapshot
+    // regardless of the number of events emitted while it was hidden.
     const stop = subscribeWorkLedgerChanges((event) => {
-      if (event.type === "work-ledger.file-changed" || (event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")) {
-        setVcsRefreshToken((value) => value + 1)
-      }
+      if (event.type !== "work-ledger.file-changed" &&
+          !(event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")) return
+      if (event.directory && projectDirectoryKey(event.directory) !== project) return
+      setVcsRefreshToken((value) => value + 1)
     })
     onCleanup(stop)
   })

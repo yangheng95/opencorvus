@@ -79,7 +79,9 @@ Model selection has explicit identity layers:
 | Fixed Primary/Helper/Host identity | `agent.<fixed-id>.model` |
 | Worker template | `runtime_templates.<base-role>.model` |
 | Exact projected worker | `expert_squads.<squad-id>.agents.<agent-id>.runtime.model` |
-| Vision / screenshot understanding | `OPENCORVUS_VISION_MODEL` |
+| Channel image analysis | `OPENCORVUS_VISION_MODEL` selects a DashScope model for the channel runtime only. |
+
+Channel image analysis uses the upstream DashScope model ID in `OPENCORVUS_VISION_MODEL`. The channel runtime needs a saved `alibaba-cn` API key and a model available at the DashScope endpoint selected for that key. Without either the key or the model setting, the pipeline stays disabled. Overlay model selection is independent.
 
 Splitting planning from execution lets you **plan with a strong/slow model and execute with a fast/cheaper one**:
 
@@ -99,8 +101,8 @@ Splitting planning from execution lets you **plan with a strong/slow model and e
 
 For Claude reasoning, qwq, o1, and similar:
 
-1. **Must use `streamText`** — `generateText` hangs while reasoning tokens stream.
-2. **Must use `toolChoice: "auto"`**, not `"required"`.
+1. Stream all model responses with `streamText`, including reasoning and tool calls.
+2. The runtime normally leaves `toolChoice` unset so the model can choose. The final step can disable tools with `"none"`. If structured output is required and its tool is available, the runtime can force that specific tool. Provider adapters disable incompatible reasoning options for forced calls.
 3. **Prompt caching** matters (5-minute TTL for Anthropic reasoning models). Reuse system prompts across turns.
 
 ## Excluding a provider
