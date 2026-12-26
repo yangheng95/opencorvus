@@ -1,7 +1,7 @@
 # OpenCorvus Harness 深度实机审计（CLI / Continuous Goal / Hooks / Workbench，Slices O–P 27 项确认缺陷）源码根因优化与实机复验方案
 
 > **日期**：2026-12-26
-> **状态**：实施中（已完成双路只读 Astra 实机取证与主协调器人工逐图复核，开始分批落地 18 项零冲突根因优化）
+> **状态**：已完成实机复验（已完成双路只读 Astra 实机取证、18 项零冲突根因优化、71/71 后端与 CLI 正向契约测试及隔离端口 `17965` 有头可见 Chromium 双语双主题 9 张截图人工逐图复核）
 > **基线提交**：`b69912fd3` → `7b82830bd`
 > **实机取证基线（严格只读、零仓内修改、零端口/进程/凭据残留）**：
 > - **Slice O（后端 CLI、持续目标、回退、任务与钩子，隔离端口 `17961`）**：511 次真实超文本传输协议（HTTP，Hypertext Transfer Protocol）请求（含 11 路服务端推送事件 SSE）、134 次命令行接口（CLI，Command-Line Interface）实机调用、120 次只读 SQLite 核验、64 次真实 `deepseek/deepseek-flash` 流式模型调用与 2 次冷重启，坐实 **12 项缺陷（1 P1 / 9 P2 / 2 P3）**（`O-01`–`O-12`）；其中 `O-01`/`O-07` 已在实测期间由并行提交修复并复测通过，其余 10 项仍可复现，零残留监听。
@@ -79,7 +79,7 @@
 
 | 阶段 | 提交 SHA | 覆盖项 | 门禁与实机复验状态 |
 | --- | --- | --- | --- |
-| **Spec 落盘** | 待回填 | Slices O–P 27 项实机取证与 18 项零冲突根因整改蓝图 | 待验证 |
-| **Batch A（后端与 CLI 根治）** | 待回填 | `O-02`, `O-06`, `O-08`, `O-09`, `O-10`, `O-11`, `O-12` | 待执行 |
-| **Batch B（Overlay 工作台根治）** | 待回填 | `P-01`, `P-02`, `P-04`, `P-05`, `P-06`, `P-07`, `P-08`, `P-09`, `P-10`, `P-13`, `P-15` | 待执行 |
-| **终局实机复验与推送** | 待回填 | 隔离端口 `17965` + 有头可见 Chromium 双语双主题人工逐图复核 | 待执行 |
+| **Spec 落盘** | `b2f731f09` | Slices O–P 27 项实机取证与 18 项零冲突根因整改蓝图 | 已完成（同步登记至 `specs/README.md` 与 `specs/records/2026-12/README.md`） |
+| **Batch A（后端与 CLI 根治）** | `5ccc51da4` | `O-02`, `O-06`, `O-08`, `O-09`, `O-10`, `O-11`, `O-12` | 71/71 正向契约测试全通过（376 assertions：`harness-slices-op-remediation.test.ts` 7/7、`cli/dispatch.test.ts` 7/7、`cli/run-error.test.ts` 5/5、`cli/execution-contract.test.ts` 18/18、`usage/session-stats.test.ts` 2/2、`declarative-hooks.test.ts` 32/32）；`opencorvus` typecheck 0 错 |
+| **Batch B（Overlay 工作台根治）** | `abcb85b9c` | `P-01` (P1), `P-02`, `P-04`, `P-05`, `P-06`, `P-07`, `P-08`, `P-09`, `P-10`, `P-13`, `P-15` | `overlay` `typecheck` / `check:i18n` (5823 keys) / `check:css-tokens` (14873 refs) / `build:vite` 全通过 |
+| **终局实机复验与台账收口** | 本次提交 | 隔离端口 `17965` + Node.js Playwright 有头可见 Chromium（`headless: false`）双语双主题 9 张高分辨率截图人工逐图复核 | `op01`–`op09` 全数人工复核通过（`zh-CN` 浅色 + `en-US` 深色，`1440×900` & `1280×720`，0 `PATCH` 前置于 `DELETE`，0 页面异常，0 残留监听）；注：`O-01`/`O-07` 已由并行提交关闭，`O-03`/`O-04`/`O-05`/`P-03`/`P-11` 涉及并行轨道脏文件已显式隔离 |
