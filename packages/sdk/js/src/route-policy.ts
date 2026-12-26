@@ -1,4 +1,4 @@
-// Auto-generated from packages/transport-protocol/src/index.ts by script/build.ts.
+// Auto-generated from packages/transport-protocol/src/route-policy.ts by script/build.ts.
 // Do not edit - regenerate via `bun run build`.
 
 // ── Server route directory policy ──

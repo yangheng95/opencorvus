@@ -19,8 +19,6 @@
   "capability_sets": {},
   "capability_projection": {
     "scheduler": {
-      "base_role": "orchestrator",
-      "prompt": "agents/orchestrator/system.md",
       "capability_refs": [
         "capability:capability_set:platform:tool-registry:scheduler-transport",
         "capability:tool:package:portable-template:portable-template%2Fshared%2Freconciliation-policy",
@@ -35,90 +33,92 @@
         "capability:tool:platform:tool-registry:respond_agent_coordination",
         "capability:tool:platform:tool-registry:skill",
         "capability:tool:platform:tool-registry:wait"
-      ]
+      ],
+      "base_role": "orchestrator",
+      "prompt": "agents/orchestrator/system.md"
     },
     "agents": {
       "ledger-requirements": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:requirements-base"
+        ],
         "label": "Ledger Requirements Analyst",
         "description": "Defines source-record, period, currency, tolerance, and close-report requirements.",
         "base_role": "requirements",
-        "prompt": "agents/ledger-requirements/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:requirements-base"
-        ]
+        "prompt": "agents/ledger-requirements/system.md"
       },
       "reconciliation-architect": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:architect-base"
+        ],
         "label": "Reconciliation Architect",
         "description": "Designs deterministic matching rules and evidence-preserving reconciliation architecture.",
         "base_role": "architect",
-        "prompt": "agents/reconciliation-architect/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:architect-base"
-        ]
+        "prompt": "agents/reconciliation-architect/system.md"
       },
       "primary-reconciliation-builder": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:build-base"
+        ],
         "label": "Primary Reconciliation Builder",
         "description": "Implements the read-only source comparison and reconciliation result pipeline.",
         "base_role": "build",
-        "prompt": "agents/primary-reconciliation-builder/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:build-base"
-        ]
+        "prompt": "agents/primary-reconciliation-builder/system.md"
       },
       "exception-remediation-builder": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:build-base"
+        ],
         "label": "Exception Remediation Builder",
         "description": "Implements approved exception classification and auditable remediation outputs.",
         "base_role": "build",
-        "prompt": "agents/exception-remediation-builder/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:build-base"
-        ]
+        "prompt": "agents/exception-remediation-builder/system.md"
       },
       "source-evidence-explorer": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:explore-base"
+        ],
         "label": "Source Evidence Explorer",
         "description": "Locates authoritative ledgers, settlement exports, refund records, and existing close evidence.",
         "base_role": "explore",
-        "prompt": "agents/source-evidence-explorer/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:explore-base"
-        ]
+        "prompt": "agents/source-evidence-explorer/system.md"
       },
       "settlement-researcher": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:deep-research-base"
+        ],
         "label": "Settlement Semantics Researcher",
         "description": "Researches source-system schemas, settlement semantics, refund flows, and audit constraints.",
         "base_role": "deep-research",
-        "prompt": "agents/settlement-researcher/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:deep-research-base"
-        ]
+        "prompt": "agents/settlement-researcher/system.md"
       },
       "close-integrity-reviewer": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:integrity-base"
+        ],
         "label": "Close Integrity Reviewer",
         "description": "Rejects close results that omit evidence, hide exceptions, or change approved rules.",
         "base_role": "integrity",
         "execution_contract": "platform_integrity_review",
-        "prompt": "agents/close-integrity-reviewer/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:integrity-base"
-        ]
+        "prompt": "agents/close-integrity-reviewer/system.md"
       },
       "discrepancy-fact-checker": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:fact-check-base"
+        ],
         "label": "Discrepancy Fact Checker",
         "description": "Verifies sampled matched and unmatched records against the raw source rows.",
         "base_role": "fact-check",
-        "prompt": "agents/discrepancy-fact-checker/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:fact-check-base"
-        ]
+        "prompt": "agents/discrepancy-fact-checker/system.md"
       },
       "close-workload-planner": {
+        "capability_refs": [
+          "capability:capability_set:platform:tool-registry:goal-workload-analyst-base"
+        ],
         "label": "Close Workload Planner",
         "description": "Sizes evidence collection, rule definition, implementation, verification, and delivery work.",
         "base_role": "goal-workload-analyst",
-        "prompt": "agents/close-workload-planner/system.md",
-        "capability_refs": [
-          "capability:capability_set:platform:tool-registry:goal-workload-analyst-base"
-        ]
+        "prompt": "agents/close-workload-planner/system.md"
       }
     },
     "virtual_workflows": {
