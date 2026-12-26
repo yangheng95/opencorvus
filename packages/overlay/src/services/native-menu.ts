@@ -32,12 +32,16 @@ export type OverlayBuildPlatform = "darwin" | "linux" | "win32"
 
 const NATIVE_MENU_ACTION_ID_SET = new Set<string>(NATIVE_MENU_ACTION_IDS)
 
+export function receivesNativeMenuActions(host: HostKind, available = tauriEventApiAvailable()): boolean {
+  return host === "tauri" && available
+}
+
 export function usesNativeMacosMenu(
   platform: OverlayBuildPlatform,
   host: HostKind,
   nativeEventBridgeAvailable = tauriEventApiAvailable(),
 ): boolean {
-  return platform === "darwin" && host === "tauri" && nativeEventBridgeAvailable
+  return platform === "darwin" && receivesNativeMenuActions(host, nativeEventBridgeAvailable)
 }
 
 export async function installNativeMenuListener(onAction: (action: NativeMenuActionID) => void): Promise<() => void> {

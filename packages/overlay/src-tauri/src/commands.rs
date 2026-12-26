@@ -145,6 +145,7 @@ pub(crate) fn overlay_toggle_devtools<R: Runtime>(app: AppHandle<R>) -> Result<b
     }
 }
 
+/// Final window.quit command, dispatched after the main renderer confirms departure.
 #[tauri::command]
 pub(crate) fn overlay_quit<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
     app.exit(0);

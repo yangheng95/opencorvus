@@ -1,11 +1,14 @@
-import { sortReasoningVariants, variantsForModel } from "./reasoning-effort"
+import type { ProviderListResponse } from "@opencorvus-ai/sdk"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { directoryScopedPath } from "./task-path"
+import { sortReasoningVariants } from "./reasoning-effort"
 import { batch } from "solid-js"
 import { appStore, setAppStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
 import { getSessionConfig, patchSessionConfig } from "./config"
 import { taskOwningDirectory } from "./task-directory"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { formatErrorDetails, reportError } from "./diagnostics"
 import { t } from "../utils/i18n"
 
@@ -43,27 +46,93 @@ export interface ComposerModelState {
   unavailable?: boolean
 }
 
-/**
- * Derive the set of runnable `provider/model` IDs from the loaded provider
- * catalog, or `undefined` while the catalog is not loaded or has load issues.
- */
-export function loadedConnectedModelIDs(): ReadonlySet<string> | undefined {
-  const catalog = appStore.providerCatalog
-  if (!catalog || appStore.providerLoadIssues.some((issue) => issue.resource === "catalog")) return undefined
-  const connected = new Set(Array.isArray(catalog.connected) ? catalog.connected : [])
-  const ids = new Set<string>()
-  for (const provider of catalog.all ?? []) {
+type ProjectModelConfig = { model?: unknown; variant?: unknown }
+type ModelCatalog = {
+  directory: string
+  models: ReadonlyMap<string, readonly string[]>
+  config: ProjectModelConfig | null
+}
+
+function projectModels(directory: string, catalog: ProviderListResponse, config: ProjectModelConfig | null): ModelCatalog {
+  const connected = new Set(catalog.connected)
+  const models = new Map<string, readonly string[]>()
+  for (const provider of catalog.all) {
     if (!connected.has(provider.id)) continue
-    for (const [key, rawModel] of Object.entries(provider.models ?? {})) {
-      const modelID =
-        rawModel && typeof rawModel === "object" && "id" in rawModel && typeof rawModel.id === "string" && rawModel.id
-          ? rawModel.id
-          : key
-      ids.add(`${provider.id}/${modelID}`)
-      if (key !== modelID) ids.add(`${provider.id}/${key}`)
+    for (const [key, model] of Object.entries(provider.models)) {
+      const variants = Object.keys(model.variants ?? {})
+      models.set(`${provider.id}/${key}`, variants)
+      if (model.id) models.set(`${provider.id}/${model.id}`, variants)
     }
   }
-  return ids
+  return { directory, models, config }
+}
+
+function currentCatalog(): ModelCatalog | undefined {
+  const catalog = appStore.providerCatalog
+  if (!catalog || appStore.providerLoadIssues.some(issue => issue.resource === "catalog")) return
+  return projectModels(settingsStore.directory, catalog, appStore.config)
+}
+
+function catalogFor(directory: string, catalog: ModelCatalog | undefined) {
+  return catalog && projectDirectoryKey(directory) === projectDirectoryKey(catalog.directory) ? catalog : undefined
+}
+
+export function loadedConnectedModelIDs(): ReadonlySet<string> {
+  const directory = boardStore.selectedSource?.directory ?? settingsStore.directory
+  return new Set(catalogFor(directory, currentCatalog())?.models.keys())
+}
+
+export function resolveTargetModel(input: {
+  directory: string
+  catalog: ModelCatalog | undefined
+  model?: string
+  variant?: string
+  inheritedVariant?: string
+  selectedSource?: boolean
+}) {
+  const owned = catalogFor(input.directory, input.catalog)
+  const state = resolveComposerModelState({
+    selectedSource: !!input.selectedSource,
+    composerModel: input.model ?? "",
+    config: owned?.config ?? null,
+    connectedModelIDs: new Set(owned?.models.keys()),
+  })
+  const model = state.effectiveModel
+  const admitted = !!owned && !!model && state.available && model.indexOf("/") > 0 && !model.endsWith("/") &&
+    (!input.model || input.model === model)
+  const reasoning = resolveComposerVariantState({
+    selectedSource: !!input.selectedSource,
+    effectiveModel: admitted ? model : "",
+    composerVariant: input.variant ?? "",
+    inheritedVariant: input.inheritedVariant,
+    config: owned?.config ?? null,
+    availableVariants: admitted ? owned?.models.get(model) ?? [] : [],
+    catalogLoaded: true,
+  })
+  return { model: admitted ? model : undefined, ...reasoning }
+}
+
+export function resolveProjectModel(input: Omit<Parameters<typeof resolveTargetModel>[0], "catalog">) {
+  return resolveTargetModel({ ...input, catalog: currentCatalog() })
+}
+
+/** Read an exact destination snapshot without publishing it to the active workspace. */
+export async function resolveMissionModel(directory: string, authority: ApiAuthority) {
+  const same = projectDirectoryKey(directory) === projectDirectoryKey(settingsStore.directory)
+  const useComposer = same && !!appStore.composerModel && !appStore.composerModelLoading &&
+    (!boardStore.selectedSource?.directory || projectDirectoryKey(boardStore.selectedSource.directory) === projectDirectoryKey(directory))
+  const model = useComposer ? appStore.composerModel : settingsStore.lastSelectedModel
+  const variant = useComposer ? appStore.composerVariant : settingsStore.lastSelectedVariant
+  const [catalog, config] = await Promise.all([
+    apiJson<ProviderListResponse>(directoryScopedPath("provider", directory), { authority }),
+    apiJson<ProjectModelConfig>(directoryScopedPath("config", directory), { authority }),
+  ])
+  assertApiAuthorityCurrent(authority)
+  const selection = resolveTargetModel({
+    directory, model, variant: model ? variant : "", catalog: projectModels(directory, catalog, config),
+  })
+  if (!selection.model) throw new Error(t("provider.test.model_not_projected"))
+  return { model: selection.model, variant: selection.explicit ? selection.effectiveVariant : undefined }
 }
 
 /**
@@ -126,17 +195,12 @@ export function resolveComposerVariantState(input: {
 
 export function composerVariantState() {
   const selectedSource = !!boardStore.selectedSource
-  const { effectiveModel } = resolveComposerModelState({
-    selectedSource, composerModel: appStore.composerModel, config: appStore.config,
-  })
-  return resolveComposerVariantState({
+  return resolveProjectModel({
+    directory: boardStore.selectedSource?.directory ?? settingsStore.directory,
     selectedSource,
-    effectiveModel,
-    composerVariant: appStore.composerVariant,
+    model: appStore.composerModel,
+    variant: appStore.composerVariant,
     inheritedVariant: selectedSource ? appStore.composerInheritedVariant : undefined,
-    config: appStore.config,
-    availableVariants: variantsForModel(effectiveModel),
-    catalogLoaded: appStore.providerCatalog !== null,
   })
 }
 
@@ -339,8 +403,12 @@ export async function selectComposerModel(model: string): Promise<void> {
     throw new Error("selectComposerModel: model must be a trimmed provider/model reference")
   }
 
-  const clear = appStore.providerCatalog !== null && !!appStore.composerVariant &&
-    !variantsForModel(selected).includes(appStore.composerVariant)
+  const selection = resolveProjectModel({
+    directory: boardStore.selectedSource?.directory ?? settingsStore.directory,
+    model: selected, variant: appStore.composerVariant,
+  })
+  if (!selection.model) throw new Error(t("provider.test.model_not_projected"))
+  const clear = !!appStore.composerVariant && !selection.explicit
   await selectComposerSelection({ model: selected, ...(clear ? { variant: null } : {}) })
 }
 

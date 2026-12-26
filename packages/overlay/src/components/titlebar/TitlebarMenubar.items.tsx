@@ -5,7 +5,7 @@ import { t } from "../../utils/i18n"
 import { Menubar } from "../ui/Menubar"
 
 export type MenuID = "file" | "edit" | "view" | "help"
-export type FileShortcutID = "new-window" | "new-chat" | "quick-chat" | "open-folder" | "close" | "settings" | "exit"
+export type FileShortcutID = "new-window" | "new-chat" | "quick-chat" | "open-folder" | "close" | "settings" | "quit"
 
 export type MenuDef = {
   id: MenuID
@@ -38,7 +38,7 @@ export const FILE_SHORTCUTS: Record<FileShortcutID, FileShortcutDefinition> = {
   "open-folder": { key: "o", ctrl: true, alt: false, shift: false, display: "Ctrl+O", aria: "Control+O" },
   close: { key: "w", ctrl: true, alt: false, shift: false, display: "Ctrl+W", aria: "Control+W" },
   settings: { key: ",", ctrl: true, alt: false, shift: false, display: "Ctrl+,", aria: "Control+," },
-  exit: { key: "q", ctrl: true, alt: false, shift: false, display: "Ctrl+Q", aria: "Control+Q" },
+  quit: { key: "q", ctrl: true, alt: false, shift: false, display: "Ctrl+Q", aria: "Control+Q" },
 }
 
 /* The macOS build keeps AppKit's application menu, and that menu owns the real
@@ -52,7 +52,7 @@ export const MACOS_FILE_SHORTCUTS: Record<FileShortcutID, { display: string; ari
   "open-folder": { display: "⌘O", aria: "Meta+O" },
   close: { display: "⌘W", aria: "Meta+W" },
   settings: { display: "⌘,", aria: "Meta+," },
-  exit: { display: "⌘Q", aria: "Meta+Q" },
+  quit: { display: "⌘Q", aria: "Meta+Q" },
 }
 
 export const SEARCH_SHORTCUT = { key: "g", display: "Ctrl+G", aria: "Control+G" }

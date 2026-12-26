@@ -5,6 +5,8 @@ import { localeTag, t, tc } from "../utils/i18n"
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import {
   LONG_DIFF_RUN,
+  diffLineTarget,
+  type DiffLineTarget,
   resolveUnifiedDiffLineCells,
   type InlineDiffSegment,
   type RichDiffLine,
@@ -128,7 +130,7 @@ function DiffCodeSegments(props: { line: RichDiffLine }) {
 export function DiffLineRow(props: {
   line: RichDiffLine
   activeHunk?: boolean
-  onOpenLine?: (line: number, options?: { split?: boolean }) => void
+  onOpenLine?: (line: number, target: DiffLineTarget) => void
   canComment?: boolean
   activeCommentKey?: string
   onStartComment?: (target: ActiveLineCommentTarget) => void
@@ -197,8 +199,8 @@ export function DiffLineRow(props: {
                 type="button"
                 class="diff-num-btn"
                 data-ui="diff-open-line"
-                title={t("diff.open_line_in_editor", { line: lineNum().toLocaleString(localeTag()) })}
-                onClick={(event) => props.onOpenLine?.(lineNum(), event.altKey ? { split: true } : undefined)}
+                title={t("diff.before_line_hint")}
+                onClick={(event) => props.onOpenLine?.(lineNum(), diffLineTarget("before", lineNum(), event.altKey))}
               >
                 {lineCells().leftLabel}
               </button>
@@ -213,7 +215,7 @@ export function DiffLineRow(props: {
                 class="diff-num-btn"
                 data-ui="diff-open-line"
                 title={t("diff.open_line_in_editor", { line: lineNum().toLocaleString(localeTag()) })}
-                onClick={(event) => props.onOpenLine?.(lineNum(), event.altKey ? { split: true } : undefined)}
+                onClick={(event) => props.onOpenLine?.(lineNum(), diffLineTarget("after", lineNum(), event.altKey))}
               >
                 {lineCells().rightLabel}
               </button>
@@ -245,7 +247,7 @@ export function DiffLineRow(props: {
 export function SplitDiffRowView(props: {
   row: SplitDiffRow
   activeHunk?: boolean
-  onOpenLine?: (line: number, options?: { split?: boolean }) => void
+  onOpenLine?: (line: number, target: DiffLineTarget) => void
   canComment?: boolean
   activeCommentKey?: string
   onStartComment?: (target: ActiveLineCommentTarget) => void
@@ -292,8 +294,8 @@ export function SplitDiffRowView(props: {
                   type="button"
                   class="diff-num-btn"
                   data-ui="diff-open-line"
-                  title={t("diff.open_line_in_editor", { line: num().toLocaleString(localeTag()) })}
-                  onClick={(event) => props.onOpenLine?.(num(), event.altKey ? { split: true } : undefined)}
+                  title={t("diff.before_line_hint")}
+                  onClick={(event) => props.onOpenLine?.(num(), diffLineTarget("before", num(), event.altKey))}
                 >
                   {left()?.left}
                 </button>
@@ -346,7 +348,7 @@ export function SplitDiffRowView(props: {
                   class="diff-num-btn"
                   data-ui="diff-open-line"
                   title={t("diff.open_line_in_editor", { line: num().toLocaleString(localeTag()) })}
-                  onClick={(event) => props.onOpenLine?.(num(), event.altKey ? { split: true } : undefined)}
+                  onClick={(event) => props.onOpenLine?.(num(), diffLineTarget("after", num(), event.altKey))}
                 >
                   {right()?.right}
                 </button>

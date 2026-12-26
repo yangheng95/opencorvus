@@ -53,23 +53,17 @@
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.quick-open-item-row:hover,
-.quick-open-item-row[data-selected="true"] {
+.quick-open-item-row:hover {
   background: var(--surface-hover);
 }
 
 .quick-open-item-row[data-selected="true"] {
+  background: var(--surface-pill-active);
   box-shadow: inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 34%, var(--border));
 }
 
 .quick-open-item-row > .quick-open-item {
   flex: 1 1 auto;
-}
-
-.quick-open-item-row > .quick-open-item:hover,
-.quick-open-item-row > .quick-open-item[data-selected="true"] {
-  background: transparent;
-  box-shadow: none;
 }
 
 .quick-open-item__split-btn {

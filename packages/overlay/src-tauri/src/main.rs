@@ -25,7 +25,7 @@ mod update;
 mod window;
 
 #[cfg(target_os = "macos")]
-use crate::menus::{build_macos_application_menu, NATIVE_MENU_EVENT};
+use crate::menus::{build_macos_application_menu, emit_native_action};
 #[cfg(windows)]
 use crate::window::install_overlay_window_geometry_constraints;
 use crate::{
@@ -36,15 +36,13 @@ use crate::{
     menus::build_tray,
     paths::{ensure_private_dir, overlay_runtime_paths},
     settings::{load_overlay_settings, overlay_settings_path},
-    supervisor::{stop_server, Server},
+    supervisor::Server,
     update::DesktopUpdateCoordinator,
     window::{
         clear_native_notification_attention, overlay_main_size_constraints,
         overlay_main_window_placement, OVERLAY_STARTUP_SURFACE_DARK, OVERLAY_STARTUP_SURFACE_LIGHT,
     },
 };
-#[cfg(target_os = "macos")]
-use tauri::Emitter;
 use tauri::Manager;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -90,9 +88,7 @@ fn main() {
     let builder = builder.on_menu_event(|app, event| {
         let id = event.id().as_ref();
         if id.starts_with("native-menu:") {
-            if let Err(error) = app.emit_to("main", NATIVE_MENU_EVENT, id) {
-                eprintln!("overlay: [native_menu_emit_failed] action={id} {error}");
-            }
+            emit_native_action(app, id);
         }
     });
 
@@ -245,7 +241,7 @@ fn main() {
                 // Keep the WebView2 controller at its configured construction
                 // size. Resizing the native parent before its first document
                 // paint leaves a temporarily uncovered backing surface.
-                let min_size = constraints.min_size;
+                let min_size = constraints.map_err(std::io::Error::other)?.min_size;
                 window.set_min_size(Some(tauri::LogicalSize::new(
                     min_size.width,
                     min_size.height,
@@ -270,8 +266,5 @@ fn main() {
             std::process::exit(1);
         }
     };
-    application.run(|app, event| match event {
-        tauri::RunEvent::Exit => stop_server(app),
-        _ => {}
-    })
+    application.run(lifecycle::handle_application_event)
 }

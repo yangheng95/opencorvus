@@ -16,7 +16,8 @@ import { Button } from "../ui/Button"
 import { SegmentedControl } from "../ui/SegmentedControl"
 import { Switch } from "../ui/Switch"
 import { SelectControl } from "../ui/SelectControl"
-import { reasoningEffortLabel, variantsForModel } from "../../services/reasoning-effort"
+import { resolveProjectModel } from "../../services/composer-model"
+import { reasoningEffortLabel } from "../../services/reasoning-effort"
 import { busyEnterBehavior, setBusyEnterBehavior, type BusyEnterBehavior } from "../../store/session-inbox"
 import { openConfigDialog } from "../../services/config-dialog-control"
 import { PermissionsSettingsGroup } from "./PermissionsPanel"
@@ -49,7 +50,7 @@ export default function GeneralPanel() {
   const [savingReasoning, setSavingReasoning] = createSignal(false)
   const [reasoningError, setReasoningError] = createSignal("")
   const configuredVariant = () => appStore.config?.variant ?? ""
-  const variants = createMemo(() => variantsForModel(appStore.config?.model ?? ""))
+  const variants = createMemo(() => resolveProjectModel({ directory: activeProjectDirectory() }).availableVariants)
   const retainedVariant = () => !!configuredVariant() && !variants().includes(configuredVariant())
   const levels = createMemo(() => [
     "", ...variants(), ...(retainedVariant() ? [configuredVariant()] : []),
@@ -129,7 +130,7 @@ export default function GeneralPanel() {
   })
 
   async function changeReasoning(next: string) {
-    if (savingReasoning() || next === configuredVariant()) return
+    if (savingReasoning() || next === configuredVariant() || (next && !variants().includes(next))) return
     const directory = activeProjectDirectory()
     const authority = captureApiAuthority()
     const generation = ++reasoningGeneration

@@ -1,6 +1,6 @@
 import { formatErrorDetails, reportError } from "./diagnostics"
 import { getTauriWindowHandle } from "./tauri-transport"
-import { quitOverlay } from "./window"
+import { quitOverlayAfterConfirmation } from "./window"
 import { nativeConfirm } from "../utils/native"
 import { t } from "../utils/i18n"
 
@@ -13,14 +13,21 @@ function reportNativeCloseError(error: unknown): void {
   })
 }
 
-export async function confirmOverlayWindowClose(): Promise<void> {
+let departure: Promise<void> | undefined
+
+export function confirmOverlayWindowClose(): Promise<void> {
+  departure ??= requestDeparture().finally(() => { departure = undefined })
+  return departure
+}
+
+async function requestDeparture(): Promise<void> {
   const confirmed = await nativeConfirm(t("titlebar.close_confirm_message"), {
     title: t("titlebar.close_confirm_title"),
     okLabel: t("titlebar.close_confirm_quit"),
     cancelLabel: t("common.cancel"),
     kind: "warning",
   })
-  if (confirmed) await quitOverlay()
+  if (confirmed) await quitOverlayAfterConfirmation()
 }
 
 function observeNativeWindowClose(): void {

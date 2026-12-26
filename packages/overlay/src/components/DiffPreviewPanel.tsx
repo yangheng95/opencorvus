@@ -24,6 +24,9 @@ import {
   sendContextToChat,
 } from "../services/right-dock-chat-bridge"
 import { boardStore } from "../store/board"
+import type { DiffLineTarget } from "../utils/inline-diff"
+import { Dialog } from "./ui/Dialog"
+import { CodeEditor } from "./ui/CodeEditor"
 import { Panel } from "./ui/Panel"
 import { Button } from "./ui/Button"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -139,6 +142,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     return current?.previousPath ? { previousPath: current.previousPath, openPath: current.openPath } : undefined
   })
   const loading = () => change.loading
+  const [historical, setHistorical] = createSignal<DiffLineTarget>()
   const [opening, setOpening] = createSignal(false)
   const [chatUnavailable, setChatUnavailable] = createSignal(false)
   const [openFailure, setOpenFailure] = createSignal<{ error: unknown } | null>(null)
@@ -155,6 +159,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
       () => [request()?.key, props.directory, props.currentFilePath, boardStore.selectEpoch],
       () => {
         setOpening(false)
+        setHistorical(undefined)
         setChatUnavailable(false)
         setOpenFailure(null)
       },
@@ -237,6 +242,16 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     } finally {
       if (current()) setOpening(false)
     }
+  }
+
+  // DiffView forwards its options unchanged. A line without a side cannot identify a document.
+  const openDiffLine = (line: number, target?: Partial<DiffLineTarget>) => {
+    if (!target?.side || target.line !== line) return
+    if (target.side === "before" || !props.currentFilePath) {
+      setHistorical({ side: target.side, line, split: target.split })
+      return
+    }
+    void openCurrentFile(line, target.split)
   }
 
   // Compute header content in a memo keyed only on target presence so switching
@@ -519,26 +534,43 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                       )
                     }
                     fallback={
-                      <DiffView
-                        item={current}
-                        git={props.git}
-                        gitScope={props.gitScope}
-                        onOpenLine={
-                          props.currentFilePath && props.directory.trim()
-                            ? (line, opts) => void openCurrentFile(line, Boolean(opts?.split))
-                            : undefined
-                        }
-                        onCommentLine={(payload) => {
-                          const text = formatDiffLineCommentForChat({
-                            path: current.openPath || current.file,
-                            line: payload.line,
-                            side: payload.side,
-                            lineText: payload.lineText,
-                            comment: payload.comment,
-                          })
-                          return !!text && sendContextToChat(text)
-                        }}
-                      />
+                      <>
+                        <Show when={historical()} keyed>
+                          {(target) => {
+                            const before = target.side === "before"
+                            const path = before ? current.previousPath || current.file : current.file
+                            const title = () => `${t(before ? "diff.recorded_before" : "diff.recorded_after")} · ${path} · ${target.line.toLocaleString(localeTag())}`
+                            return (
+                              <Dialog open wide title={title()} onClose={() => setHistorical(undefined)}>
+                                <CodeEditor
+                                  readOnly
+                                  path={path}
+                                  ariaLabel={title()}
+                                  value={(before ? current.before : current.after) ?? ""}
+                                  lineRange={{ startLine: target.line, endLine: target.line }}
+                                  onValueChange={() => undefined}
+                                />
+                              </Dialog>
+                            )
+                          }}
+                        </Show>
+                        <DiffView
+                          item={current}
+                          git={props.git}
+                          gitScope={props.gitScope}
+                          onOpenLine={openDiffLine}
+                          onCommentLine={(payload) => {
+                            const text = formatDiffLineCommentForChat({
+                              path: current.openPath || current.file,
+                              line: payload.line,
+                              side: payload.side,
+                              lineText: payload.lineText,
+                              comment: payload.comment,
+                            })
+                            return !!text && sendContextToChat(text)
+                          }}
+                        />
+                      </>
                     }
                   >
                     <RecordedToolComparisons item={current} />

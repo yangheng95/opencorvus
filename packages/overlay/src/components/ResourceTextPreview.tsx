@@ -1,5 +1,6 @@
 import { ErrorBoundary, Match, Show, Suspense, Switch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
-import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
+import type { TextDecodingError } from "@opencorvus-ai/util/text-decoding"
+import { decodeResourceText } from "../utils/resource-classification"
 import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import {
   assertApiAuthorityCurrent,
@@ -41,12 +42,8 @@ async function loadText(source: PreparedTextSource, signal: AbortSignal): Promis
   const bytes = new Uint8Array(await blob.arrayBuffer())
   if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError")
   if (source.authority) assertApiAuthorityCurrent(source.authority)
-  try {
-    return { href, blob, readingKey, value: decodeText(bytes, source.mime) }
-  } catch (error) {
-    if (!(error instanceof TextDecodingError)) throw error
-    return { href, blob, readingKey, value: error }
-  }
+  const result = decodeResourceText(bytes, source.mime)
+  return { href, blob, readingKey, value: result.status === "decoded" ? result.text : result.error }
 }
 
 export function createResourceTextRead(source: () => TextSource | undefined) {
@@ -131,7 +128,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
   })
   const decodingError = () => {
     const value = props.read.content()?.value
-    return value instanceof TextDecodingError ? value : undefined
+    return typeof value === "string" ? undefined : value
   }
   const decoded = () => {
     const content = props.read.content()

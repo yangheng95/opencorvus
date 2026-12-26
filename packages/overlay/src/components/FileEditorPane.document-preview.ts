@@ -3,7 +3,6 @@ import {
 } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { baseMediaType } from "@opencorvus-ai/util/mime"
 import {
   assertApiAuthorityCurrent, captureApiAuthority, fetchResourceAsObjectUrl, isApiAuthorityCurrent,
   type ApiAuthority,
@@ -17,7 +16,7 @@ import {
   fileEditorReserved, fileTargetForTab, type FileContent, type FileEditorTarget,
 } from "../services/file-workbench"
 import { downloadBlob } from "../services/file-download"
-import { officeFormat } from "../utils/office-file"
+import { classifyResource } from "../utils/resource-classification"
 import { activeDirectory } from "../services/workspace"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
@@ -39,7 +38,6 @@ import {
   activeDocumentSymbolAtLine, extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol,
 } from "../utils/document-symbols"
 import { createClipboardCopy } from "./ui/clipboard-copy"
-import { isZipArchive } from "../services/zip-archive"
 import {
   type FileEditorFailure, type AcceptedFileContent, type FileEditorPaneProps,
 } from "./FileEditorPane.review"
@@ -264,8 +262,8 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     const loaded = acceptedContent()
     const stored = loaded?.target.attachment
     if (!stored || !isApiAuthorityCurrent(loaded.readerAuthority)) return undefined
-    const mime = baseMediaType(stored.mime)
-    if (!mime.startsWith("image/") || mime === "image/svg+xml") return undefined
+    const view = classifyResource(stored.filename, stored.mime)
+    if (view.kind !== "image" || view.canReadText) return undefined
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     return { url: stored.url, authority: loaded.readerAuthority, signal: controller.signal }
@@ -337,10 +335,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   const pdfSource = createMemo(() => {
     const file = content()
     const stored = acceptedContent()?.target.attachment
-    if (stored) {
-      const mime = baseMediaType(stored.mime)
-      if (mime === "application/pdf" || /\.pdf$/i.test(stored.filename ?? stored.url)) return stored.url
-    }
+    if (stored && classifyResource(stored.filename, stored.mime).pdf) return stored.url
     return file?.encoding === "base64" && file.mimeType === "application/pdf"
       ? `data:${file.mimeType};base64,${file.content}`
       : undefined
@@ -383,7 +378,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     const file = content()
     const resource = contentTarget()
     if (!file || !resource || file.type !== "binary") return
-    const format = officeFormat(resource.attachment?.filename ?? resource.path, file.mimeType)
+    const format = classifyResource(resource.attachment?.filename ?? resource.path, file.mimeType).office
     if (!format) return
     const authority = captureApiAuthority()
     return {
@@ -395,8 +390,9 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   })
   const zipSource = createMemo(() => {
     const file = content()
-    const resource = target()
-    if (!projectBinary() || !file || !resource || !isZipArchive(file.mimeType, resource.path)) return undefined
+    const resource = contentTarget()
+    if (file?.type !== "binary" || !resource ||
+      classifyResource(resource.attachment?.filename ?? resource.path, file.mimeType).kind !== "zip") return undefined
     const authority = captureApiAuthority()
     boardStore.selectEpoch
     return { size: file.sizeBytes, read: async (signal: AbortSignal) => {
@@ -410,7 +406,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     } }
   })
   const originalDownloadOnly = () =>
-    projectBinary() && content()?.encoding !== "base64" && !officeSource() && !pdfSource() && !mediaKind() && !imageSource()
+    projectBinary() && content()?.encoding !== "base64" && !officeSource() && !zipSource() && !pdfSource() && !mediaKind() && !imageSource()
   const binarySizeLabel = createMemo(() => {
     const size = originalDownloadOnly() ? content()?.sizeBytes : undefined
     if (size === undefined) return undefined

@@ -33,6 +33,32 @@ export interface SideChatSource {
   sessionID: string
   directory: string
 }
+export type SideChatConfigOwner = Required<SideChatSource>
+type SideChatConfigResult =
+  | { status: "loading" }
+  | { status: "error"; error: unknown }
+  | { status: "ready"; model: string; variant: string; inheritedVariant: string; writing: boolean }
+
+export type SideChatConfig = { owner: SideChatConfigOwner } & SideChatConfigResult
+
+/** Owner reference distinguishes reopening the same directory/session on the same connection. */
+export function sideChatConfigFor(owner: SideChatConfigOwner, previous?: SideChatConfig): SideChatConfig {
+  return previous?.owner === owner ? previous : { owner, status: "loading" }
+}
+
+export function sideChatConfigReceipt(
+  owner: SideChatConfigOwner,
+  saved: { config: { model?: unknown; variant?: unknown }; origin?: Record<string, unknown> },
+): SideChatConfig {
+  const model = typeof saved.config.model === "string" ? saved.config.model.trim() : ""
+  const variant = typeof saved.config.variant === "string" ? saved.config.variant.trim() : ""
+  const inherited = saved.origin?.variant === "project"
+  return {
+    owner, status: "ready", model, variant: inherited ? "" : variant,
+    inheritedVariant: inherited ? variant : "", writing: false,
+  }
+}
+
 export interface SideChatSession {
   id: string
   title: string

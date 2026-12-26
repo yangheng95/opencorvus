@@ -15,6 +15,12 @@ export interface RichDiffLine {
   hunkIndex?: number
 }
 
+export type DiffLineTarget = { side: "before" | "after"; line: number; split?: boolean }
+
+export function diffLineTarget(side: DiffLineTarget["side"], line: number, split: boolean): DiffLineTarget {
+  return split ? { side, line, split } : { side, line }
+}
+
 export interface UnifiedDiffLineCells {
   leftLabel: number | ""
   rightLabel: number | ""

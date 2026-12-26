@@ -97,7 +97,7 @@ export function createQuickOpenFileSearch(options: {
           return {
             scope,
             baseline,
-            paths: term === "" ? result : mergeQuickOpenWorkspacePaths(result, baseline),
+            paths: mergeQuickOpenWorkspacePaths(result, term ? baseline : [], directory),
           }
         })
       }

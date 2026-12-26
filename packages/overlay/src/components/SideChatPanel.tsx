@@ -31,7 +31,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
   const sessionState = createSideChatSession(props)
   const {
     sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
-    variantBusy, selectVariant, remove, sessionListState,
+    configFailure, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
     listRefreshError, sending, interactions, stopping, error, setError, errorCancelled, tracking, historyKey,
     historyExpanded, session, key, goalCommand, inherited, displayedMessages, history, messages, messageIDs,
     messageByID, sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired, rememberReadingPosition,
@@ -122,6 +122,15 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           owner={{ kind: "chat", id: selected(), directory: props.source!.directory }}
         />
       </Show>
+      <Show when={configFailure()}>{(failure) => (
+        <Feedback tone="error" details={formatErrorDetails(failure().error)} actions={
+          <Button type="button" variant="outline" size="sm" tone="neutral" onClick={retryConfig}>
+            {t("side_chat.retry")}
+          </Button>
+        }>
+          {t("chat.model_config_failed_title")}
+        </Feedback>
+      )}</Show>
       <Show when={error()}>
         <Feedback
           tone={errorCancelled() ? "neutral" : "error"}
@@ -355,7 +364,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                       data-ui="side-chat-reasoning-trigger"
                       data-active={variantState().explicit ? "true" : "false"}
                       data-reasoning-variant={variantState().effectiveVariant || "default"}
-                      disabled={fileEditorReserved() || creating() || deleting() || variantBusy()}
+                      disabled={fileEditorReserved() || creating() || deleting() || sending() || variantBusy()}
                       aria-busy={variantBusy() || undefined}
                       title={t("reasoning.title", { level: reasoningLevel() })}
                       aria-label={t("reasoning.aria_label", { level: reasoningLevel() })}
@@ -412,7 +421,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                   size="icon"
                   class="side-chat-composer__send"
                   data-ui="side-chat-send"
-                  disabled={fileEditorReserved() || !connected() || !composerDraftText(key()).trim()}
+                  disabled={fileEditorReserved() || !connected() || (!goalCommand() && !canSubmit()) || !composerDraftText(key()).trim()}
                   aria-disabled={(creating() || sending()) || undefined}
                   aria-busy={creating() || sending() || undefined}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}

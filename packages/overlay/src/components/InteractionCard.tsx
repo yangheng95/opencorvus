@@ -79,8 +79,7 @@ export function InteractionCard(props: InteractionCardProps) {
     return Array.isArray(q) ? q : []
   })
   const permissionChoices = createMemo<PermissionDecision[]>(() => {
-    const choices = props.interaction?.payload?.choices
-    if (!Array.isArray(choices)) return []
+    const choices = props.interaction.payload?.choices ?? []
     return choices.filter(
       (choice): choice is PermissionDecision =>
         choice === "allow_once" || choice === "allow_task" || choice === "allow_project",
@@ -501,18 +500,20 @@ export function InteractionCard(props: InteractionCardProps) {
               </Button>
             )}
           </For>
-          <Button
-            type="button"
-            variant="outline"
-            size="md"
-            tone="danger"
-            data-action="reject"
-            aria-disabled={busy() || undefined}
-            aria-busy={busy() || undefined}
-            onClick={reject}
-          >
-            {t("interaction.reject")}
-          </Button>
+          <Show when={props.interaction.payload?.choices?.includes("deny")}>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              tone="danger"
+              data-action="reject"
+              aria-disabled={busy() || undefined}
+              aria-busy={busy() || undefined}
+              onClick={reject}
+            >
+              {t("interaction.reject")}
+            </Button>
+          </Show>
         </Show>
       </div>
     </div>

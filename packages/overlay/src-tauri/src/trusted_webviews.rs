@@ -43,15 +43,15 @@ async fn create_webview_window<R: Runtime>(
     Ok(())
 }
 
+fn webview_descriptor(window_label: &str, label: &str) -> serde_json::Value {
+    serde_json::json!({ "windowLabel": window_label, "label": label })
+}
+
 #[tauri::command]
 async fn get_all_webviews<R: Runtime>(app: AppHandle<R>) -> Vec<serde_json::Value> {
     app.webviews()
         .values()
-        .map(|view| {
-            serde_json::json!({
-                "window_label": view.window_ref().label(), "label": view.label()
-            })
-        })
+        .map(|view| webview_descriptor(view.window_ref().label(), view.label()))
         .collect()
 }
 
@@ -121,6 +121,14 @@ pub(crate) fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webview_descriptor_matches_tauri_client() {
+        assert_eq!(
+            webview_descriptor("main", "preview"),
+            serde_json::json!({ "windowLabel": "main", "label": "preview" })
+        );
+    }
 
     #[test]
     fn trusted_menu_configuration_uses_a_local_generation_bound_document() {

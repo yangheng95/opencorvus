@@ -1,5 +1,6 @@
 import { captureApiAuthority, isApiAuthorityCurrent } from "./api-state"
 import { t } from "../utils/i18n"
+import { mailboxPresentation } from "../utils/mailbox-presentation"
 import type { HostPermission } from "@opencorvus-ai/transport-protocol"
 import { settingsStore } from "../store/settings"
 import { formatErrorDetails } from "../utils/error-details"
@@ -55,10 +56,11 @@ async function sendHostNotification(item: MailboxItem): Promise<NotificationDeli
   if (!transport.capabilities.nativeCommands["notification.send"]) return "deferred"
   if (!settingsStore.desktopNotifications) return "deferred"
   try {
+    const message = mailboxPresentation(item)
     const accepted = await transport.native({
       kind: "notification.send",
-      title: item.subject,
-      body: item.body,
+      title: message.kind === "system" && message.sourceKey ? t(message.sourceKey) : item.subject,
+      body: message.kind === "system" && message.summary ? t(message.summary.key, message.summary.vars) : message.body,
       ...(transport.capabilities.ui.notificationReplacementTag ? { tag: `oc:agent-mailbox:${item.id}` } : {}),
     })
     return accepted === true ? "delivered" : "deferred"

@@ -1,6 +1,5 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { apiJson, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
-import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
 import {
   conversationDisclosureExpanded, sideChatReadingPosition, setSideChatReadingPosition,
@@ -8,11 +7,11 @@ import {
 } from "../store/conversation-ui"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
+  sideChatConfigFor, sideChatConfigReceipt, type SideChatConfig,
   createSideChat, deleteSideChat, listSideChats, connectSideChat, sideChatPath, type SideChatSession, type SideChatSource,
 } from "../services/side-chat"
 import { getSessionConfig, patchSessionConfig, sessionConfigRefreshToken } from "../services/config"
-import { resolveComposerVariantState } from "../services/composer-model"
-import { variantsForModel } from "../services/reasoning-effort"
+import { resolveProjectModel } from "../services/composer-model"
 import { showAppDialog } from "../services/app-dialog"
 import {
   composerDraftStore, composerDraftKey, composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
@@ -105,10 +104,9 @@ export function createSideChatSession(props: {
   const [connected, setConnected] = createSignal(false)
   const [creating, setCreating] = createSignal(false)
   const [deleting, setDeleting] = createSignal(false)
-  const [childModel, setChildModel] = createSignal("")
-  const [childVariant, setChildVariant] = createSignal("")
-  const [inheritedVariant, setInheritedVariant] = createSignal("")
-  const [variantBusy, setVariantBusy] = createSignal(false)
+  const [config, setConfig] = createSignal<SideChatConfig>()
+  const [reload, setReload] = createSignal(0)
+  const retryConfig = () => setReload(value => value + 1)
   const [sessionListState, setSessionListState] = createSignal<"idle" | "loading" | "ready" | "error">("idle")
   const [listRefreshError, setListRefreshError] = createSignal<unknown>()
   const [sending, setSending] = createSignal(false)
@@ -165,20 +163,37 @@ export function createSideChatSession(props: {
   const sessionLabel = (item: SideChatSession) =>
     t("side_chat.numbered", { number: sessions().length - sessions().findIndex((entry) => entry.id === item.id) })
   const running = createMemo(() => sending() || active())
-  const effectiveModel = createMemo(
-    () => childModel() || appStore.composerModel.trim() || appStore.config?.model?.trim() || "",
-  )
-  const variantState = createMemo(() =>
-    resolveComposerVariantState({
+  const configOwner = createMemo(() => {
+    occurrence()
+    const source = props.source
+    const sessionID = selected()
+    if (!source || !sessionID || (source.authority && !isApiAuthorityCurrent(source.authority))) return
+    return { authority: captureApiAuthority(), directory: source.directory, sessionID }
+  })
+  const projection = createMemo(() => {
+    const owner = configOwner()
+    return owner && sideChatConfigFor(owner, config())
+  })
+  const readyConfig = createMemo(() => {
+    const value = projection()
+    return value?.status === "ready" ? value : undefined
+  })
+  const configFailure = () => {
+    const value = projection()
+    return value?.status === "error" ? value : undefined
+  }
+  const variantBusy = () => readyConfig()?.writing === true
+  const canSubmit = () => !!readyConfig() && !variantBusy()
+  const variantState = createMemo(() => {
+    const current = readyConfig()
+    return resolveProjectModel({
+      directory: current?.owner.directory ?? "",
       selectedSource: true,
-      effectiveModel: effectiveModel(),
-      composerVariant: childVariant(),
-      inheritedVariant: inheritedVariant(),
-      config: appStore.config,
-      availableVariants: variantsForModel(effectiveModel()),
-      catalogLoaded: appStore.providerCatalog !== null,
-    }),
-  )
+      model: current?.model,
+      variant: current?.variant,
+      inheritedVariant: current?.inheritedVariant,
+    })
+  })
   const submittedDraftAccepted = createMemo(() => {
     if (!running() || !connected() || error()) return false
     const draftKey = key()
@@ -458,41 +473,23 @@ export function createSideChatSession(props: {
     ),
   )
   createEffect(
-    on([occurrence, sessionConfigRefreshToken], () => {
-      const source = props.source
-      const sessionID = selected()
-      if (!source || !sessionID) {
-        batch(() => {
-          setChildModel("")
-          setChildVariant("")
-          setInheritedVariant("")
-          setVariantBusy(false)
-        })
+    on([configOwner, sessionConfigRefreshToken, reload], () => {
+      const owner = configOwner()
+      if (!owner) {
+        setConfig(undefined)
         return
       }
-      const authority = captureApiAuthority()
-      const current = occurrence()
+      // patchSessionConfig publishes an invalidation before it returns its own receipt.
+      if (variantBusy()) return
+      setConfig(sideChatConfigFor(owner))
       const controller = new AbortController()
       onCleanup(() => controller.abort())
-      const owns = () =>
-        !disposed &&
-        !controller.signal.aborted &&
-        current === occurrence() &&
-        selected() === sessionID &&
-        isApiAuthorityCurrent(authority)
-      void getSessionConfig({ sessionID, directory: source.directory, authority }, controller.signal)
-        .then((saved) => {
-          if (!owns()) return
-          const model = typeof saved.config.model === "string" ? saved.config.model.trim() : ""
-          const variant = typeof saved.config.variant === "string" ? saved.config.variant.trim() : ""
-          const isProjectDefault = saved.origin?.variant === "project"
-          batch(() => {
-            setChildModel(model)
-            setChildVariant(isProjectDefault ? "" : variant)
-            setInheritedVariant(isProjectDefault ? variant : "")
-          })
-        })
-        .catch(() => undefined)
+      const owns = () => !disposed && !controller.signal.aborted && configOwner() === owner &&
+        isApiAuthorityCurrent(owner.authority)
+      void getSessionConfig(owner, controller.signal).then(
+        saved => { if (owns()) setConfig(sideChatConfigReceipt(owner, saved)) },
+        error => { if (owns()) setConfig({ owner, status: "error", error }) },
+      )
     }),
   )
   createEffect(() => {
@@ -517,38 +514,19 @@ export function createSideChatSession(props: {
     rememberReadingPosition()
   }
   async function selectVariant(value: string) {
-    if (fileEditorReserved() || creating() || deleting() || variantBusy()) return
-    const source = props.source
-    const sessionID = selected()
-    if (!source || !sessionID) return
+    const current = readyConfig()
+    if (!current || current.writing || fileEditorReserved() || creating() || deleting() || sending()) return
     const normalized = value.trim()
-    const currentExplicit = variantState().explicit ? variantState().effectiveVariant : ""
-    if (normalized === currentExplicit) return
-    const authority = captureApiAuthority()
-    const current = occurrence()
-    const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
-    setVariantBusy(true)
+    if (normalized === current.variant || (normalized && !variantState().availableVariants.includes(normalized))) return
+    const { owner } = current
+    const owns = () => !disposed && configOwner() === owner && isApiAuthorityCurrent(owner.authority)
+    setConfig({ ...current, writing: true })
     setError("")
     try {
-      const saved = await patchSessionConfig({
-        sessionID,
-        directory: source.directory,
-        authority,
-        diff: { variant: normalized || null },
-      })
-      if (!owns()) return
-      const model = typeof saved.config.model === "string" ? saved.config.model.trim() : ""
-      const variant = typeof saved.config.variant === "string" ? saved.config.variant.trim() : ""
-      const isProjectDefault = saved.origin?.variant === "project"
-      batch(() => {
-        setChildModel(model)
-        setChildVariant(isProjectDefault ? "" : variant)
-        setInheritedVariant(isProjectDefault ? variant : "")
-      })
+      const saved = await patchSessionConfig({ ...owner, diff: { variant: normalized || null } })
+      if (owns()) setConfig(sideChatConfigReceipt(owner, saved))
     } catch (error) {
-      if (owns()) report(error)
-    } finally {
-      if (owns()) setVariantBusy(false)
+      if (owns()) setConfig({ owner, status: "error", error })
     }
   }
   async function remove() {
@@ -603,7 +581,9 @@ export function createSideChatSession(props: {
       setGoalOpenRequest((value) => value + 1)
       return
     }
-    const target = { ...source, sessionID: selected() }
+    const submissionConfig = readyConfig()
+    if (!submissionConfig || submissionConfig.writing) return
+    const target = submissionConfig.owner
     const authority = captureApiAuthority()
     const current = occurrence()
     const owns = () => !disposed && current === occurrence() && selected() === target.sessionID && isApiAuthorityCurrent(authority)
@@ -614,7 +594,7 @@ export function createSideChatSession(props: {
     setError("")
     try {
       const submission = await composerSubmission(draftKey, quotedPrompt(text, quoted))
-      if (!owns()) return
+      if (!owns() || readyConfig() !== submissionConfig) return
       const revision = captureComposerDraftRevision(draftKey)
       scrollToLatest()
       await apiJson(sideChatPath(target, "/message"), {
@@ -665,7 +645,7 @@ export function createSideChatSession(props: {
 
   return {
     sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
-    variantBusy, selectVariant, remove, sessionListState,
+    configFailure, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
     listRefreshError, sending, interactions, stopping, error, setError, errorCancelled, tracking, historyKey,
     historyExpanded, session, key, goalCommand, inherited, displayedMessages, history, messages, messageIDs,
     messageByID, sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired, rememberReadingPosition,

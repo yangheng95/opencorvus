@@ -1,6 +1,6 @@
-import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
-import { decodeText } from "@opencorvus-ai/util/text-decoding"
-import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
+import { classifyResource, decodeResourceText } from "../utils/resource-classification"
+import { t } from "../utils/i18n"
 import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { type FileContent, type FileEditorTarget } from "../services/file-workbench"
 import { projectScopedPath } from "../services/project-directory"
@@ -21,14 +21,18 @@ export async function readFileContent(target: FileEditorTarget | null, authority
   if (!target) return null
   if (target.attachment) {
     const { mime, size, filename } = target.attachment
-    if (isDecodableText(mime, filename)) {
+    if (classifyResource(filename, mime).canReadText) {
       const blob = await artifactExportBlob(target.attachment, { authority, signal })
       const bytes = new Uint8Array(await blob.arrayBuffer())
-      try {
-        return { type: "text", content: decodeText(bytes, mime), mimeType: mime, sizeBytes: size }
-      } catch {
-        return { type: "binary", content: "", mimeType: mime, sizeBytes: size }
+      assertApiAuthorityCurrent(authority)
+      signal?.throwIfAborted()
+      const result = decodeResourceText(bytes, mime)
+      if (result.status === "decoding-error") {
+        throw new Error(t("file.text_encoding_failed", { name: filename, encoding: result.encoding.toUpperCase() }), {
+          cause: result.error,
+        })
       }
+      return { type: "text", content: result.text, mimeType: mime, sizeBytes: size }
     }
     return { type: "binary", content: "", mimeType: mime, sizeBytes: size }
   }
@@ -82,19 +86,7 @@ export function textPreviewKind(filePath: string, mimeType?: string) {
 }
 
 export function binaryMediaKind(filePath: string, mimeType?: string): "audio" | "video" | undefined {
-  if (mimeType?.trim()) {
-    try {
-      const mime = baseMediaType(mimeType)
-      if (mime.startsWith("audio/")) return "audio"
-      if (mime.startsWith("video/")) return "video"
-    } catch {
-      // Malformed MIME strings should not block extension-based classification or other binary previews.
-    }
-  }
-  const lower = filePath.trim().toLowerCase()
-  if (/\.(?:mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(lower)) return "audio"
-  if (/\.(?:mp4|webm|mov|m4v|ogv)$/i.test(lower)) return "video"
-  return undefined
+  return classifyResource(filePath, mimeType).media
 }
 
 export type EditableFileSnapshot = FileContent & { revision: string; resourceID: string }

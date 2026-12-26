@@ -1,5 +1,5 @@
 import { previewSubscription } from "./interactive-artifact/preview-lifetime"
-import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { classifyResource } from "../utils/resource-classification"
 import { DIRECTORY_REFERENCE_MIME, LOCAL_DIRECTORY_REFERENCE_MIME, SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-protocol"
 import { createMemo, createResource, createSignal, Show, Switch, Match, lazy, Suspense, onCleanup, type JSX } from "solid-js"
 import { Dynamic } from "solid-js/web"
@@ -12,7 +12,6 @@ import { Disclosure } from "./ui/Disclosure"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { DownloadLink, OriginalFileDownload } from "./OriginalFileDownload"
 import { openAttachmentPreview } from "../services/attachment-preview"
-import { isPreviewDocument } from "../utils/office-file"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
 import { Popover } from "./ui/Popover"
@@ -22,7 +21,6 @@ import { fileIconName } from "../utils/file-icon"
 import { boardStore } from "../store/board"
 import { artifactMediaPosition, setArtifactMediaPosition } from "../store/conversation-ui"
 import { artifactExportBlob } from "../services/file-download"
-import { isZipArchive } from "../services/zip-archive"
 import { ZipPreview } from "./ZipPreview"
 import { FolderReference, LocalTextReference } from "./FilePart.references"
 
@@ -105,21 +103,15 @@ function mimeOf(part: MessageFilePart): string {
   return (part.mime || part.mediaType || "").split(";", 1)[0].trim().toLowerCase()
 }
 
+function fileResource(part: MessageFilePart) {
+  const mime = mimeOf(part) || /^data:([^;,]+)/i.exec(part.url ?? "")?.[1]
+  return classifyResource(part.filename || part.url || "", mime)
+}
+
 function kindOf(part: MessageFilePart): MediaKind {
-  const mime = mimeOf(part)
-  const url = part.url || ""
-  if (mime.startsWith("image/")) return "image"
-  if (mime.startsWith("video/")) return "video"
-  if (mime.startsWith("audio/")) return "audio"
-  if (mime === "application/pdf") return "pdf"
-  if (mime) return "other"
-  // MIME-less probes on file extension. Kept narrow — unknown extensions
-  // fall through to "other" rather than guess wrong and break <video>.
-  if (/^data:image\//i.test(url) || /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)(\?|$)/i.test(url)) return "image"
-  if (/^data:video\//i.test(url) || /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url)) return "video"
-  if (/^data:audio\//i.test(url) || /\.(mp3|wav|ogg|m4a|flac|aac)(\?|$)/i.test(url)) return "audio"
-  if (/\.pdf(\?|$)/i.test(url)) return "pdf"
-  return "other"
+  const resource = fileResource(part)
+  if (resource.kind === "image") return "image"
+  return resource.pdf ? "pdf" : resource.media ?? "other"
 }
 
 export function isImageFilePart(part: unknown): part is MessageFilePart {
@@ -142,11 +134,11 @@ export function compactFileType(name: string, mime: string): string {
 }
 
 export function storedFilePresentation(part: MessageFilePart) {
-  const kind = kindOf(part)
-  if (kind === "image") return "image"
-  if (kind === "pdf" || isPreviewDocument(part.filename ?? part.url, mimeOf(part))) return "document"
-  if (kind !== "other" || isZipArchive(mimeOf(part), part.filename ?? "")) return "content"
-  return isDecodableText(mimeOf(part), part.filename) ? "text" : "download"
+  const resource = fileResource(part)
+  if (resource.kind === "image") return "image"
+  if (resource.office || resource.pdf) return "document"
+  if (resource.kind === "zip" || resource.media) return "content"
+  return resource.canReadText ? "text" : "download"
 }
 
 export function FilePart(props: {
@@ -181,9 +173,9 @@ export function FilePart(props: {
   const folderReference = () => userHistory() &&
     (mimeOf(props.part) === LOCAL_DIRECTORY_REFERENCE_MIME || mimeOf(props.part) === DIRECTORY_REFERENCE_MIME)
   const historicalText = () => userHistory() && url() && kind() === "other" &&
-    isDecodableText(mimeOf(props.part), props.part.filename)
+    fileResource(props.part).canReadText
   const zipSource = createMemo(() => {
-    if (!url() || !isZipArchive(mimeOf(props.part), name())) return undefined
+    if (!url() || fileResource(props.part).kind !== "zip") return undefined
     const resource = { url: url(), filename: name(), mime: mimeOf(props.part) }
     const authority = authed() ? captureApiAuthority() : undefined
     boardStore.selectEpoch

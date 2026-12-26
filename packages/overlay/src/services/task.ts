@@ -30,10 +30,10 @@ import {
   setSelectedSource,
   taskByID,
   activeTaskID,
+  activeTaskSelectionError,
   rootTaskSessionID,
 } from "../store/board"
 import { settingsStore, setSettingsStore, saveSettings, workspaceRestoreDirectory } from "../store/settings"
-import { appStore } from "../store/app"
 import { taskScopedPath } from "./task-path"
 import { taskOwningDirectory } from "./task-directory"
 import { downloadProjectArchive } from "./project-archive"
@@ -57,6 +57,7 @@ import { AppLog } from "../utils/log"
 import { requestTaskCancellation, type TaskCancellationSurface } from "./task-cancellation"
 import {
   clearComposerModelProjection,
+  composerVariantState,
   projectComposerModelFromSession,
   restoreDraftComposerModel,
 } from "./composer-model"
@@ -80,8 +81,7 @@ function taskPath(taskID: string, suffix = ""): string {
 }
 
 export function currentOpenCorvusModel(): string | undefined {
-  const model = appStore.composerModel
-  return typeof model === "string" && model.includes("/") && model.trim() === model ? model : undefined
+  return composerVariantState().model
 }
 
 export { currentOpenCorvusVariant } from "./composer-model"
@@ -203,7 +203,6 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
     )
     setBoardStore("selectEpoch", epoch)
     setBoardStore("taskSwitching", !!nextTaskID)
-    setBoardStore("taskSelectionError", null)
     clearBoard()
     resetConversationProjection({ scrollIntent: "bottom", cause: "task-switch" })
   })
@@ -279,6 +278,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
             resetConversationProjection({ scrollIntent: "bottom", cause: "task-switch-failed" })
           }
           setBoardStore("taskSelectionError", {
+            selectionEpoch: epoch,
             taskID: nextTaskID,
             directory: taskDirectory,
             title: taskTitle,
@@ -308,9 +308,8 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
 
 export async function retrySelectedTaskSelection(): Promise<void> {
   const authority = captureApiAuthority()
-  const failure = boardStore.taskSelectionError
+  const failure = activeTaskSelectionError()
   if (!failure) return
-  if (boardStore.selectedSource?.kind !== "task" || boardStore.selectedSource.id !== failure.taskID) return
   const admission = await requestWorkspaceSelection({ kind: "task", id: failure.taskID, directory: failure.directory })
   if (admission.kind === "unchanged") return
   await selectTask(failure.taskID, { directory: failure.directory, selectionEpoch: admission.epoch, authority })

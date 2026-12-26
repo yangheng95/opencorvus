@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { apiJson, isApiAuthorityCurrent } from "../services/api"
 import { attachmentPreviewState, closeAttachmentPreview } from "../services/attachment-preview"
 import { attachmentDownloadFilename, type StoredAttachmentReference } from "../services/attachment-reference"
@@ -7,10 +7,9 @@ import { boardStore } from "../store/board"
 import { formatErrorDetails } from "../utils/error-details"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
-import { compactFileType, FilePart, storedFilePresentation } from "./FilePart"
+import { compactFileType, storedFilePresentation } from "./FilePart"
 import { openStoredDocument } from "../services/file-workbench"
 import { OriginalFileDownload } from "./OriginalFileDownload"
-import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
@@ -79,7 +78,6 @@ export function AttachmentPreviewHost() {
     const mode = presentation()
     return mode === "document" || mode === "text" || mode === "content"
   }
-  const text = () => presentation() === "text"
   const downloadOnly = () => presentation() === "download"
   createEffect(() => {
     const entry = attachmentPreviewState()
@@ -115,12 +113,6 @@ export function AttachmentPreviewHost() {
       if (untrack(imagePreviewState).revision === revision) closeImagePreview()
     })
   })
-  const textRead = createResourceTextRead(() => {
-    const value = reference()
-    return open() && value && text() && !opensInRightDock()
-      ? { url: value.url, mime: value.mime, authority: attachmentPreviewState()!.authority }
-      : undefined
-  })
   return (
     <Dialog
       open={open() && (!!error() || (!!reference() && presentation() !== "image" && !opensInRightDock()))}
@@ -131,9 +123,6 @@ export function AttachmentPreviewHost() {
       returnFocusTarget={returnFocusTarget}
       onClose={closeAttachmentPreview}
       footer={<>
-        <Show when={reference()}>{(value) => <Show when={text()}>
-          <ResourceTextDownload read={textRead} filename={attachmentDownloadFilename(value())} label={label()} />
-        </Show>}</Show>
         <Button ref={closeButton} type="button" variant="outline" size="sm" tone="neutral" onClick={closeAttachmentPreview}>
           {t("common.close")}
         </Button>
@@ -159,29 +148,21 @@ export function AttachmentPreviewHost() {
               </Button>
             }>{t("file.load_failed", { name: label() })}</Feedback>
           }>
-            <Show when={reference()}>
-              {(value) => <Switch>
-                <Match when={presentation() === "content"}>
-                  <FilePart part={{ type: "file", ...value() }} displayLabel={label()} />
-                </Match>
-                <Match when={text()}>
-                  <ResourceTextPreview read={textRead} filename={value().filename} label={label()} />
-                </Match>
-                <Match when={downloadOnly()}>
-                  <div class="attachment-original">
-                    <span class="attachment-original__icon" aria-hidden="true">
-                      <Icon name={fileIconName(value().filename, value().mime)} size="large" />
-                    </span>
-                    <div>
-                      <div class="attachment-original__facts">
-                        <span title={value().mime}>{compactFileType(value().filename, value().mime)}</span>
-                        <span>{new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value().size)}</span>
-                      </div>
-                      <div class="attachment-original__hint">{t("file_editor.binary_download_hint")}</div>
+            <Show when={downloadOnly() && reference()}>
+              {(value) => (
+                <div class="attachment-original">
+                  <span class="attachment-original__icon" aria-hidden="true">
+                    <Icon name={fileIconName(value().filename, value().mime)} size="large" />
+                  </span>
+                  <div>
+                    <div class="attachment-original__facts">
+                      <span title={value().mime}>{compactFileType(value().filename, value().mime)}</span>
+                      <span>{new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value().size)}</span>
                     </div>
+                    <div class="attachment-original__hint">{t("file_editor.binary_download_hint")}</div>
                   </div>
-                </Match>
-              </Switch>}
+                </div>
+              )}
             </Show>
           </Show>
         </Show>

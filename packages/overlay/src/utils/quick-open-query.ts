@@ -1,4 +1,5 @@
 import fuzzysort from "fuzzysort"
+import { pathWithForwardSeparators } from "./server-path"
 
 export interface ParsedQuickOpenQuery {
   mode: "file" | "line" | "symbol"
@@ -24,8 +25,7 @@ export interface QuickOpenCandidate {
   directoryMatchIndexes?: readonly number[]
 }
 
-function splitPathParts(rawPath: string): { fileName: string; directory: string } {
-  const normalized = rawPath.replace(/\\/g, "/").replace(/^\/+/, "")
+function splitPathParts(normalized: string): { fileName: string; directory: string } {
   const slashIndex = normalized.lastIndexOf("/")
   if (slashIndex < 0) return { fileName: normalized, directory: "" }
   return {
@@ -118,12 +118,12 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
 export function mergeQuickOpenWorkspacePaths(
   latest: readonly string[],
   baseline: readonly string[] = [],
+  directory = "",
 ): string[] {
-  if (baseline.length === 0) return [...latest]
   const seen = new Set<string>()
   const merged: string[] = []
   for (const entry of [...latest, ...baseline]) {
-    const key = entry.replace(/\\/g, "/").replace(/\/+$/, "")
+    const key = pathWithForwardSeparators(entry, directory)
     if (!key || seen.has(key)) continue
     seen.add(key)
     merged.push(entry)
@@ -133,6 +133,7 @@ export function mergeQuickOpenWorkspacePaths(
 
 export function rankQuickOpenCandidates(input: {
   query: string
+  projectDirectory?: string
   openTabs: readonly { tabID: string; path: string; dirty: boolean }[]
   workspacePaths: readonly string[]
   recentTabIDs?: readonly string[]
@@ -153,7 +154,7 @@ export function rankQuickOpenCandidates(input: {
 
   const openByNormalized = new Map<string, { tabID: string; path: string; dirty: boolean }>()
   for (const tab of orderedOpenTabs) {
-    const normalized = tab.path.replace(/\\/g, "/")
+    const normalized = pathWithForwardSeparators(tab.path, input.projectDirectory ?? "")
     if (!openByNormalized.has(normalized)) openByNormalized.set(normalized, tab)
   }
 
@@ -161,13 +162,13 @@ export function rankQuickOpenCandidates(input: {
   const pool: QuickOpenCandidate[] = []
 
   const addCandidate = (rawPath: string) => {
-    const normalized = rawPath.replace(/\\/g, "/").replace(/\/+$/, "")
+    const normalized = pathWithForwardSeparators(rawPath, input.projectDirectory ?? "")
     if (!normalized || seen.has(normalized)) return
     seen.add(normalized)
     const open = openByNormalized.get(normalized)
     const { fileName, directory } = splitPathParts(normalized)
     pool.push({
-      path: normalized,
+      path: rawPath,
       fileName,
       directory,
       isOpen: Boolean(open),
@@ -181,13 +182,13 @@ export function rankQuickOpenCandidates(input: {
     if (!item.endsWith("/")) addCandidate(item)
   }
 
-  const term = input.query.trim()
+  const term = pathWithForwardSeparators(input.query.trim(), input.projectDirectory ?? "")
   if (!term) {
     return pool.slice(0, limit)
   }
 
   const results = fuzzysort.go(term, pool, {
-    keys: ["fileName", "path"],
+    keys: ["fileName", candidate => pathWithForwardSeparators(candidate.path, input.projectDirectory ?? "")],
     limit,
     threshold: -10_000,
   })

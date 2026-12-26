@@ -10,7 +10,8 @@ import {
 } from "../services/artifact-space"
 import { captureApiAuthority, fetchResourceAsBlob, fetchResourceAsObjectUrl } from "../services/api"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
-import { officeFormat } from "../utils/office-file"
+import { classifyResource } from "../utils/resource-classification"
+import { ZipPreview } from "./ZipPreview"
 import { fullStampWithRelative } from "../utils/time"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
@@ -33,11 +34,17 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
     attachmentNameFromUrl(props.item.locator.url)?.projectID === props.item.projectID ? props.item.locator : undefined)
   const mime = () => (fileLocator()?.mime ?? "").toLowerCase()
   const filename = () => fileLocator()?.filename ?? props.item.title
-  const officeKind = () => officeFormat(filename(), mime())
+  const resource = createMemo(() => classifyResource(filename(), mime()))
+  const zipSource = createMemo(() => {
+    const loc = fileLocator()
+    if (!loc || resource().kind !== "zip") return
+    const authority = captureApiAuthority()
+    return { size: loc.bytes, read: (signal: AbortSignal) => fetchResourceAsBlob(loc.url, { authority, signal }) }
+  })
 
   const mediaSource = createMemo(() => {
     const loc = fileLocator()
-    if (!loc || !/^(image|audio|video)\//.test(mime())) return null
+    if (!loc || (resource().kind !== "image" && !resource().media)) return null
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     return { url: loc.url, authority: captureApiAuthority(), signal: controller.signal }
@@ -48,7 +55,7 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
 
   const officeSource = createMemo(() => {
     const loc = fileLocator()
-    const format = officeKind()
+    const format = resource().office
     if (!loc || !format) return null
     const authority = captureApiAuthority()
     return {
@@ -86,7 +93,7 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
             >
               {(src) => (
                 <Switch>
-                  <Match when={mime().startsWith("image/")}>
+                  <Match when={resource().kind === "image"}>
                     <PreviewableImage
                       src={src()}
                       resourceUrl={loc().url}
@@ -96,10 +103,10 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
                       imageClass="artifact-space-inspector__image"
                     />
                   </Match>
-                  <Match when={mime().startsWith("audio/")}>
+                  <Match when={resource().media === "audio"}>
                     <audio controls src={src()} class="artifact-space-inspector__audio" />
                   </Match>
-                  <Match when={mime().startsWith("video/")}>
+                  <Match when={resource().media === "video"}>
                     <video controls src={src()} class="artifact-space-inspector__video" />
                   </Match>
                 </Switch>
@@ -115,26 +122,17 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
           </div>
         )}
       </Match>
-      <Match
-        when={
-          (mime() === "application/pdf" ||
-            mime().startsWith("text/") ||
-            mime() === "application/json" ||
-            mime() === "application/xml" ||
-            mime() === "application/javascript" ||
-            mime() === "application/typescript" ||
-            mime() === "application/yaml" ||
-            mime() === "application/x-yaml") &&
-          fileLocator()
-        }
-      >
+      <Match when={zipSource()}>
+        {(source) => <ZipPreview name={filename()} source={source()} />}
+      </Match>
+      <Match when={(resource().pdf || resource().kind === "text") && fileLocator()}>
         {(loc) => (
           <FilePreviewArtifact
             stateKey={`space:file:${captureApiAuthority().revision}:${props.item.id}`}
             payload={{
               schemaVersion: "1",
               renderer: "file-preview@1",
-              kind: mime() === "application/pdf" ? "pdf" : "text",
+              kind: resource().pdf ? "pdf" : "text",
               title: props.item.title,
               source: {
                 sha: loc().sha,

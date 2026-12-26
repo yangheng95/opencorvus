@@ -22,7 +22,7 @@ import { directoryScopedPath } from "../services/task-path"
 import { cardTreeStore } from "../store/card-tree"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { settingsStore } from "../store/settings"
-import { boardStore, rootTaskSessionID } from "../store/board"
+import { activeTaskSelectionError, boardStore, rootTaskSessionID } from "../store/board"
 
 export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void {
   supersedePendingWorkspaceSelection()
@@ -103,7 +103,7 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
   const owns = () => {
     const selected = boardStore.selectedSource
     return isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && workspace === settingsStore.workspaceEpoch &&
-      primaryWorkspaceSurface() === "conversation" && !boardStore.taskSwitching && !boardStore.taskSelectionError &&
+      primaryWorkspaceSurface() === "conversation" && !boardStore.taskSwitching && !activeTaskSelectionError() &&
       selected?.kind === (task ? "task" : "session") && selected.id === ownerID &&
       projectDirectoryKey(activeDirectory()) === directory
   }

@@ -33,6 +33,7 @@ export type BoardSource =
     }
 
 export interface TaskSelectionError {
+  selectionEpoch: number
   taskID: string
   directory: string
   title: string
@@ -102,9 +103,20 @@ export function currentProjectVcs(directory: string): VcsInfo | null {
   return currentProjectMetadata(directory) ? boardStore.vcs : null
 }
 
+export function activeTaskSelectionError(
+  state: Pick<typeof boardStore, "selectedSource" | "selectEpoch" | "taskSelectionError"> = boardStore,
+): TaskSelectionError | null {
+  const { selectedSource: source, taskSelectionError: failure, selectEpoch } = state
+  return failure && source?.kind === "task" && failure.selectionEpoch === selectEpoch &&
+    source.id === failure.taskID && source.directory === failure.directory ? failure : null
+}
+
 /** A selection is a complete union value; fields from the previous kind retire. */
 export function setSelectedSource(source: BoardSource | null): void {
-  setBoardStore("selectedSource", reconcile(source, { merge: false }))
+  batch(() => {
+    setBoardStore("taskSelectionError", null)
+    setBoardStore("selectedSource", reconcile(source, { merge: false }))
+  })
   if (!source) replaceWorkspaceLocation(null)
 }
 

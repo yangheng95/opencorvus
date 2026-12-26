@@ -10,9 +10,9 @@ import { openConfigDialog } from "../../services/config-dialog-control"
 import { MAX_UI_ZOOM, MIN_UI_ZOOM, toggleDevtools } from "../../services/theme"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
 import { browseDirectory, closeProject } from "../../services/workspace"
-import { quitOverlay } from "../../services/window"
+import { confirmOverlayWindowClose } from "../../services/native-window-lifecycle"
 import { getHostTransport } from "../../services/host-transport-runtime"
-import { installNativeMenuListener, type NativeMenuActionID, usesNativeMacosMenu } from "../../services/native-menu"
+import { installNativeMenuListener, receivesNativeMenuActions, type NativeMenuActionID, usesNativeMacosMenu } from "../../services/native-menu"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
@@ -238,12 +238,9 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     window.dispatchEvent(new CustomEvent("oc:open-command-palette"))
   }
 
-  async function exitApp() {
-    try {
-      await quitOverlay()
-    } finally {
-      closeMenu()
-    }
+  function requestQuit() {
+    closeMenu()
+    return confirmOverlayWindowClose()
   }
 
   const fileShortcutActions: Record<FileShortcutID, () => void | Promise<void>> = {
@@ -253,12 +250,12 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     "open-folder": openFolder,
     close: closeCurrentProject,
     settings: () => openConfig("general"),
-    exit: exitApp,
+    quit: requestQuit,
   }
 
   const nativeMenuActions: Record<NativeMenuActionID, () => void | Promise<void>> = {
     "native-menu:settings": () => openConfig("general"),
-    "native-menu:quit": exitApp,
+    "native-menu:quit": requestQuit,
     "native-menu:new-window": openNewWindow,
     "native-menu:new-chat": startNewChat,
     "native-menu:quick-chat": startNewChat,
@@ -281,12 +278,8 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   }
 
   onMount(() => {
-    // macOS renders this menubar in the window titlebar as well, but AppKit's
-    // application menu stays the one owner of the accelerators there -- it
-    // carries the Command bindings and the Edit items the WebView needs. So
-    // the macOS build wires that menu's events and installs none of the Ctrl
-    // shortcuts or Alt access keys the Windows and Linux builds depend on.
-    if (nativeMacosMenu) {
+    // Tray requests use the same renderer listener on every desktop platform.
+    if (receivesNativeMenuActions(hostTransport.kind)) {
       let disposed = false
       let unlisten: (() => void) | undefined
       void installNativeMenuListener((action) => runTitlebarMenuAction(action, nativeMenuActions[action]))
@@ -306,8 +299,9 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
         disposed = true
         unlisten?.()
       })
-      return
     }
+    // AppKit owns the macOS accelerators.
+    if (nativeMacosMenu) return
 
     const onKeyDown = (event: KeyboardEvent) => {
       // A child editor can consume an Alt chord. Its keydown still means this
@@ -335,7 +329,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       }
       if (shortcutID) {
         if (shortcutID === "open-folder" && !nativeCommands["workspace.pickDir"]) return
-        if (shortcutID === "exit" && !nativeCommands["window.quit"]) return
+        if (shortcutID === "quit" && !nativeCommands["window.quit"]) return
         event.preventDefault()
         altPressedOnly = false
         if (shortcutID === "close" && !settingsStore.directory) return
@@ -525,9 +519,9 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   <Show when={nativeCommands["window.quit"]}>
                     <MenuSeparator />
                     <MenuItem
-                      onClick={exitApp}
-                      meta={shortcut("exit").display}
-                      ariaKeyShortcuts={shortcut("exit").aria}
+                      onClick={requestQuit}
+                      meta={shortcut("quit").display}
+                      ariaKeyShortcuts={shortcut("quit").aria}
                       testid="titlebar-file-exit"
                     >
                       {t("titlebar.file.exit")}

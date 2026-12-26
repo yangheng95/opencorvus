@@ -328,7 +328,7 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
               </div>
             </Show>
             <Show when={cleanupWarning()}>
-              <Feedback tone="warning">{cleanupWarning()}</Feedback>
+              {(warning) => <Feedback tone="warning">{warning()}</Feedback>}
             </Show>
             <Show when={operationError()}>
               {(failure) => (

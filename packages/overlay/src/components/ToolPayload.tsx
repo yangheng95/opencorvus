@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show, untrack } from "solid-js"
 import stripAnsi from "strip-ansi"
-import { decodeNativeToolReceipt } from "@opencorvus-ai/transport-protocol"
+import { parseJsonSource, type JsonSourceValue } from "../services/json-artifact"
 import { conversationUiStore, setToolPayloadDisplayState, toolPayloadDisplayState } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { jsonStringWindow } from "../utils/json-string-window"
@@ -8,13 +8,9 @@ import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conver
 import { t, tc } from "../utils/i18n"
 import {
   formatScalarToken,
-  isInlineEmptyCollection,
   isInlineScalarArray,
-  isPlainObject,
   payloadInitialLimit,
   shouldAutoExpandPayloadNode,
-  summarizePayloadNode,
-  type ToolPayloadScalar,
 } from "../utils/tool-payload-format"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -22,45 +18,36 @@ import { Feedback } from "./ui/Feedback"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { STREAMING_ACTIVE_TEXT_LIMIT } from "./text-part-model"
 
-function scalarDataType(value: unknown): string {
-  if (value === null) return "null"
-  if (value === "") return "empty"
-  return typeof value
+function scalarText(node: JsonSourceValue): string {
+  if (!("value" in node)) return ""
+  return node.type === "string" && typeof node.value === "string" ? stripAnsi(node.value) : node.source
 }
 
-function readableScalar(value: unknown): unknown {
-  return typeof value === "string" ? stripAnsi(value) : value
+function scalarType(node: JsonSourceValue) {
+  return "value" in node && node.value === "" ? "empty" : node.type
 }
 
-function PayloadScalar(props: { value: unknown }) {
-  const value = () => readableScalar(props.value)
-  const multiline = () => typeof value() === "string" && /[\r\n]/.test(String(value()))
+function PayloadScalar(props: { value: JsonSourceValue }) {
+  const value = () => scalarText(props.value)
   return (
-    <Show
-      when={multiline()}
-      fallback={
-        <span class="msg-tool-value" data-type={scalarDataType(value())}>
-          {props.value === null || typeof props.value === "string" || typeof props.value === "number" || typeof props.value === "boolean"
-            ? formatScalarToken(value() as ToolPayloadScalar)
-            : String(value())}
-        </span>
-      }
-    >
-      <pre class="msg-tool-value">{String(value())}</pre>
+    <Show when={/[\r\n]/.test(value())} fallback={
+      <span class="msg-tool-value" data-type={scalarType(props.value)}>{formatScalarToken(value())}</span>
+    }>
+      <pre class="msg-tool-value">{value()}</pre>
     </Show>
   )
 }
 
 function PayloadEntries(props: {
-  value: unknown
-  items: [string, unknown][]
+  value: JsonSourceValue
+  items: [string, JsonSourceValue][]
   depth: number
   stateKey: string
   path: string[]
   limit: number
   onShowMore: () => void
 }) {
-  const isArray = () => Array.isArray(props.value)
+  const isArray = () => props.value.type === "array"
   const visibleItems = () => props.items.slice(0, props.limit)
   return (
     <>
@@ -69,7 +56,7 @@ function PayloadEntries(props: {
         fallback={
           <dl class="msg-tool-fields">
             <For each={visibleItems()}>
-              {([fieldKey, fieldValue]) => (
+              {([fieldKey, fieldValue], index) => (
                 <div class="msg-tool-field">
                   <dt>{fieldKey}</dt>
                   <dd>
@@ -77,7 +64,7 @@ function PayloadEntries(props: {
                       value={fieldValue}
                       depth={props.depth + 1}
                       stateKey={props.stateKey}
-                      path={[...props.path, fieldKey]}
+                      path={[...props.path, fieldKey, String(index())]}
                     />
                   </dd>
                 </div>
@@ -89,7 +76,7 @@ function PayloadEntries(props: {
         <ol class="msg-tool-array">
           <For each={visibleItems()}>
             {([indexKey, itemValue], index) => {
-              const nestedObject = () => isPlainObject(itemValue) && isInlineEmptyCollection(itemValue) === null
+              const nestedObject = () => itemValue.type === "object" && itemValue.entries.length > 0
               return (
                 <li
                   class="msg-tool-array__item"
@@ -124,7 +111,7 @@ function PayloadEntries(props: {
 }
 
 function PayloadValue(props: {
-  value: unknown
+  value: JsonSourceValue
   sectionLabel?: string
   depth: number
   stateKey: string
@@ -132,23 +119,33 @@ function PayloadValue(props: {
   inArray?: boolean
   indexInParent?: number
 }) {
-  const emptyLiteral = createMemo(() => isInlineEmptyCollection(props.value))
-  const inlineArray = createMemo(() => (isInlineScalarArray(props.value) ? props.value : null))
-  const entries = createMemo(() =>
-    props.value !== null && typeof props.value === "object" ? Object.entries(props.value) : null,
-  )
+  const entries = createMemo(() => "entries" in props.value ? props.value.entries : null)
+  const emptyLiteral = () => entries()?.length === 0 ? (props.value.type === "array" ? "[]" : "{}") : null
+  const inlineArray = createMemo(() => {
+    const node = props.value
+    if (node.type !== "array" || !node.entries.every(([, item]) => "value" in item)) return null
+    const items = node.entries.map(([, item]) => item)
+    return isInlineScalarArray(items.map(scalarText)) ? items : null
+  })
   const key = () => JSON.stringify([props.stateKey, props.path])
   const defaultOpen = createMemo(() =>
     !props.sectionLabel && shouldAutoExpandPayloadNode({
-      value: props.value,
+      // Expansion heuristics need only the shape. Ordinals preserve duplicate field counts.
+      value: props.value.type === "array" ? entries() : Object.fromEntries(
+        (entries() ?? []).map(([, item], index) => [index, "value" in item ? item.value : item.entries]),
+      ),
       depth: props.depth,
       inArray: props.inArray,
       indexInParent: props.indexInParent,
     }),
   )
   const open = () => toolPayloadDisplayState(key())?.expanded ?? defaultOpen()
-  const limit = () => toolPayloadDisplayState(key())?.limit ?? payloadInitialLimit(props.depth, Array.isArray(props.value))
-  const preview = createMemo(() => (open() || props.sectionLabel ? "" : summarizePayloadNode(props.value)))
+  const limit = () => toolPayloadDisplayState(key())?.limit ?? payloadInitialLimit(props.depth, props.value.type === "array")
+  const preview = createMemo(() => {
+    if (open() || props.sectionLabel) return ""
+    const source = props.value.source
+    return source.length > 110 ? source.slice(0, 109) + "…" : source
+  })
   const showMore = () => setToolPayloadDisplayState(key(), { limit: limit() + 100 })
 
   return (
@@ -166,8 +163,8 @@ function PayloadValue(props: {
           <div class="msg-tool-scalar-list" role="list">
             <For each={inlineArray()!}>
               {(item) => (
-                <span class="msg-tool-scalar-chip" role="listitem" data-type={scalarDataType(readableScalar(item))}>
-                  {formatScalarToken(readableScalar(item) as ToolPayloadScalar)}
+                <span class="msg-tool-scalar-chip" role="listitem" data-type={scalarType(item)}>
+                  {formatScalarToken(scalarText(item))}
                 </span>
               )}
             </For>
@@ -204,7 +201,7 @@ function PayloadValue(props: {
                 <summary class="msg-tool-object__summary">
                   <Show when={props.sectionLabel}><span>{props.sectionLabel}</span></Show>
                   <span class="msg-tool-object__count">
-                    {tc(Array.isArray(props.value) ? "tool.items" : "tool.fields", items().length)}
+                    {tc(props.value.type === "array" ? "tool.items" : "tool.fields", items().length)}
                   </span>
                   <Show when={preview()}>
                     {(summaryText) => <span class="msg-tool-object__preview">{summaryText()}</span>}
@@ -328,15 +325,14 @@ export function ToolPayload(props: {
     }),
     diagnosticID: "tool-payload",
   })
-  const parsed = createMemo<{ value: unknown; body?: string } | undefined>(() => {
+  const parsed = createMemo<{ value: JsonSourceValue; body?: string } | undefined>(() => {
     if (props.live) return undefined
     const text = props.readableText ?? props.value
-    if (props.nativeReceipt) {
-      const receipt = decodeNativeToolReceipt(text)
-      return receipt && { value: receipt.header, body: receipt.body }
-    }
     try {
-      return { value: JSON.parse(text) as unknown }
+      const separator = props.nativeReceipt ? text.indexOf("\n\n") : -1
+      const value = parseJsonSource(separator < 0 ? text : text.slice(0, separator))
+      if (props.nativeReceipt && value.type !== "object") return undefined
+      return { value, body: separator < 0 ? undefined : text.slice(separator + 2) }
     } catch {
       return undefined
     }

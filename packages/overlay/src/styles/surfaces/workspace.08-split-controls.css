@@ -35,12 +35,11 @@
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.quick-open-item:hover,
-.quick-open-item[data-selected="true"] {
+:not(.quick-open-item-row) > .quick-open-item:hover {
   background: var(--surface-hover);
 }
 
-.quick-open-item[data-selected="true"] {
+:not(.quick-open-item-row) > .quick-open-item[data-selected="true"] {
   background: var(--surface-pill-active);
   box-shadow: none;
 }
@@ -82,6 +81,12 @@
 .quick-open-item__badge[data-dirty="true"] {
   background: var(--warn-dim);
   color: var(--warn);
+}
+
+.quick-open-item[data-selected="true"] .quick-open-item__badge[data-dirty="true"] {
+  background: var(--surface-inset);
+  color: var(--text-strong);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--warn);
 }
 
 .quick-open-match {

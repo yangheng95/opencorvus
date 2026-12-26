@@ -6,14 +6,25 @@ use tauri::menu::{AboutMetadataBuilder, MenuBuilder, SubmenuBuilder};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, Runtime,
+    AppHandle, Emitter, Manager, Runtime,
 };
 
 const TRAY_ID: &str = "main-tray";
 const TRAY_TOOLTIP_DEFAULT: &str = "OpenCorvus";
 
-#[cfg(target_os = "macos")]
-pub(crate) const NATIVE_MENU_EVENT: &str = "oc:native-menu";
+const NATIVE_MENU_EVENT: &str = "oc:native-menu";
+const QUIT_ACTION: &str = "native-menu:quit";
+
+pub(crate) fn emit_native_action<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    if id == QUIT_ACTION {
+        if let Some(window) = app.get_webview_window("main") {
+            show_window(&window);
+        }
+    }
+    if let Err(error) = app.emit_to("main", NATIVE_MENU_EVENT, id) {
+        eprintln!("overlay: [native_menu_emit_failed] action={id} {error}");
+    }
+}
 
 #[cfg(any(target_os = "macos", test))]
 fn native_actions(
@@ -26,7 +37,7 @@ fn native_actions(
             Some("CmdOrCtrl+,"),
         ),
         (
-            "native-menu:quit",
+            QUIT_ACTION,
             locale.text("Quit OpenCorvus", "退出 OpenCorvus"),
             Some("CmdOrCtrl+Q"),
         ),
@@ -269,9 +280,7 @@ pub(crate) fn build_tray<R: Runtime>(
                     }
                 }
                 "restart" => restart(app.clone()),
-                "quit" => {
-                    app.exit(0);
-                }
+                "quit" => emit_native_action(app, QUIT_ACTION),
                 _ => {}
             }
         })

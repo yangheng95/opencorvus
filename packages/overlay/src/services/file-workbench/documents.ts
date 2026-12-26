@@ -5,7 +5,7 @@ import { activeProjectDirectory } from "../project-directory"
 import type { StoredAttachmentReference } from "../attachment-reference"
 import type { FileRevealLocation } from "../../utils/file-reference"
 import { randomUUID } from "../../utils/random-id"
-import { isAbsoluteServerPath, normalizeProjectFilePath } from "../../utils/server-path"
+import { classifyProjectPathInput, isAbsoluteServerPath, normalizeProjectFilePath } from "../../utils/server-path"
 import { relativePathFrom } from "../../utils/tool"
 import {
   sameFileEditorResource, type FileTabRegistry, type TabAdmission, type FileEditorTarget,
@@ -44,7 +44,7 @@ function fileEditorLocation(location?: FileRevealLocation): Pick<FileEditorTarge
   return { range: normalizeFileEditorRange(location) }
 }
 
-function normalizeFileEditorTarget(
+export function normalizeFileEditorTarget(
   path: string,
   scope: FileOperationScope,
   location?: FileRevealLocation,
@@ -52,6 +52,9 @@ function normalizeFileEditorTarget(
   const next = String(path || "")
   const directory = scope.directory.trim()
   if (!next || !directory) throw new Error("openFileEditor: path and directory are required")
+  if (classifyProjectPathInput(next, directory) === "rooted") {
+    return normalizeSourceFileEditorTarget(next, scope, location)
+  }
   return {
     path: normalizeProjectFilePath(next, directory),
     directory,

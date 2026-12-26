@@ -266,6 +266,21 @@ export async function openMissionSession(
     directory: missionDirectory,
     sessionKind: "mission" as const,
   }
+  const ownsSource = () => {
+    const selected = boardStore.selectedSource
+    return owns() && selected?.kind === "session" && selected.sessionKind === "mission" &&
+      selected.id === source.id && selected.directory === source.directory
+  }
+  const retireFailedMission = () => {
+    if (!ownsSource()) return
+    clearComposerModelProjection()
+    batch(() => {
+      resetConversationProjection({ scrollIntent: "bottom", cause: "mission-session-switch-failed" })
+      clearBoard()
+      setSelectedSource(null)
+      setPrimaryCenterPanel("mission")
+    })
+  }
   stopSSE()
   retireChatRequestProjection()
   clearComposerModelProjection()
@@ -286,14 +301,15 @@ export async function openMissionSession(
       selectionEpoch,
       authority,
     })
-    if (!applied || !owns()) {
+    if (!applied) {
+      retireFailedMission()
       return false
     }
+    if (!ownsSource()) return false
     setComposerIntent({ productPillar: result.productPillar, conversationTarget: "mission" })
     void projectComposerModelFromSession(
       { sessionID: result.sessionID, directory: missionDirectory, authority },
-      () =>
-        owns() && boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID,
+      ownsSource,
     )
     await loadConversation(source, {
       scrollIntent: "bottom",
@@ -301,21 +317,14 @@ export async function openMissionSession(
       directory: missionDirectory,
       authority,
     })
-    if (!owns()) return false
+    if (!ownsSource()) return false
     startSSE(source, 0, { directory: missionDirectory, authority, refreshComposerModelOnConnect: false })
     setPrimaryCenterPanel("mission")
     replaceWorkspaceLocation({ kind: "mission", sessionID: result.sessionID, directory: missionDirectory })
     return true
   } catch (error) {
     if (!owns()) return false
-    if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID) {
-      clearComposerModelProjection()
-      batch(() => {
-        resetConversationProjection({ scrollIntent: "bottom", cause: "mission-session-switch-failed" })
-        clearBoard()
-        setPrimaryCenterPanel("mission")
-      })
-    }
+    retireFailedMission()
     throw error
   } finally {
     if (owns()) setBoardStore("taskSwitching", false)

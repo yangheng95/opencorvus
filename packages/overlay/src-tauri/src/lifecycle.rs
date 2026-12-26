@@ -8,8 +8,9 @@ use crate::{
     payload::embedded_payload_total_bytes,
     settings::{load_overlay_settings, overlay_settings_path, OverlaySettings},
     supervisor::{
-        observe_server_process, prepare_server, start_prepared_server, stop_server_state,
-        with_prepared_server, Server, StopPolicy, SERVER_HEALTH_READINESS_TIMEOUT,
+        observe_server_process, prepare_server, start_prepared_server, stop_server,
+        stop_server_state, with_prepared_server, Server, StopPolicy,
+        SERVER_HEALTH_READINESS_TIMEOUT,
     },
     window::show_window,
 };
@@ -27,6 +28,13 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+// Only the final exit event owns shutdown. A quit request can still be cancelled.
+pub(crate) fn handle_application_event<R: Runtime>(app: &AppHandle<R>, event: tauri::RunEvent) {
+    if let tauri::RunEvent::Exit = event {
+        stop_server(app);
+    }
+}
 
 const OVERLAY_STARTUP_LOG_MAX_BYTES: u64 = 512 * 1024;
 

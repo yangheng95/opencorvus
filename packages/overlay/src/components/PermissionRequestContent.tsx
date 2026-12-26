@@ -4,7 +4,7 @@ import { captureApiAuthority } from "../services/api"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { t } from "../utils/i18n"
-import { describePermissionGrantScope, permissionGrantScopeHint } from "../utils/permission-grant-scope"
+import { describePermissionGrantScope, permissionGrantScopeHint, permissionGrantScopeSummary, reusableGrantChoices } from "../utils/permission-grant-scope"
 import { interactionResponseText, permissionRequestTitle } from "../utils/transcript"
 import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
@@ -50,7 +50,15 @@ export function PermissionRequestContent(props: {
   })
   const [historyOpen, setHistoryOpen] = createSignal(false)
   const grantScope = createMemo(() => describePermissionGrantScope(payload()?.scope))
-  const grantScopeHint = createMemo(() => permissionGrantScopeHint(payload()?.scope, payload()?.choices))
+  const offered = createMemo(() => reusableGrantChoices(payload()?.choices ?? []))
+  const grantScopeHint = createMemo(() => permissionGrantScopeHint(payload()?.scope, offered()))
+  const grantSummary = createMemo(() => permissionGrantScopeSummary(payload()?.scope))
+  const matchingFields = createMemo(() => {
+    const value = payload()?.scope
+    if (!value?.grant_pattern) return
+    const { provider_kind, provider_id, provider_digest, tool_name, effect_class, grant_pattern } = value
+    return JSON.stringify({ provider_kind, provider_id, provider_digest, tool_name, effect_class, grant_pattern }, null, 2)
+  })
   const scopeLabel = createMemo(() =>
     grantScope().broad ? t("permission.matching_scope") : t("permission.exact_scope"),
   )
@@ -80,6 +88,7 @@ export function PermissionRequestContent(props: {
     <Disclosure.Content>
       <Show when={props.compact && historyOpen()}>
         <p>{interactionResponseText(props.interaction)}</p>
+        <Show when={grantSummary()}>{(summary) => <p>{summary()}</p>}</Show>
         <Operation />
       </Show>
       <pre tabIndex={0} aria-label={scopeLabel()}>
@@ -107,6 +116,9 @@ export function PermissionRequestContent(props: {
                   {hint()}
                 </p>
               )}
+            </Show>
+            <Show when={offered().length > 0 && matchingFields()}>
+              {(fields) => <pre tabIndex={0} aria-label={scopeLabel()}>{fields()}</pre>}
             </Show>
             <Operation />
             <Disclosure.Root
