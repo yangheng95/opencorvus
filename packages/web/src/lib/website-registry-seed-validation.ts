@@ -1,33 +1,26 @@
-import { createHash } from "node:crypto"
+import { sha256 } from "./website-registry-schema"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
 import { loadEmbeddedPackageDeclaration } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry/embedded.js"
 import type { EmbeddedPackageSource } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry/contract.js"
 import { projectExpertSquadFacts } from "./expert-squad-facts"
-import { projectPublicSquadRecord, type PublicSquadFactInput } from "../content/public-market"
 import {
   WebsiteRegistryIntegrityError,
   canonicalWebsiteRegistryJSON,
+  registryDigest,
+  websiteRegistryFacts,
   type WebsiteRegistrySeed,
   type WebsiteRegistrySeedPackage,
 } from "./website-registry-contract"
-
-function sha256(bytes: Uint8Array | string) {
-  return createHash("sha256").update(bytes).digest("hex")
-}
 
 function distributionFile(sourceRoot: string, publicPath: string) {
   const relative = publicPath.replace(/^\/+/, "")
   const resolved = path.resolve(sourceRoot, ...relative.split("/"))
   const root = `${path.resolve(sourceRoot)}${path.sep}`
-  if (!resolved.startsWith(root)) throw new WebsiteRegistryIntegrityError(`Distribution path escapes its root: ${publicPath}`)
+  if (!resolved.startsWith(root))
+    throw new WebsiteRegistryIntegrityError(`Distribution path escapes its root: ${publicPath}`)
   return resolved
-}
-
-function canonicalPackageProjection(entry: WebsiteRegistrySeedPackage) {
-  const { factsSha256: _factsSha256, ...normalized } = entry
-  return normalized
 }
 
 async function factsFromArchive(entry: WebsiteRegistrySeedPackage, bytes: Uint8Array) {
@@ -43,7 +36,11 @@ async function factsFromArchive(entry: WebsiteRegistrySeedPackage, bytes: Uint8A
         )
       }
       const relativePath = archiveEntry.filename.slice(prefix.length)
-      if (!relativePath || relativePath.includes("\\") || relativePath.split("/").some((part) => !part || part === "." || part === "..")) {
+      if (
+        !relativePath ||
+        relativePath.includes("\\") ||
+        relativePath.split("/").some((part) => !part || part === "." || part === "..")
+      ) {
         throw new WebsiteRegistryIntegrityError(`Archive contains an unsafe package path: ${archiveEntry.filename}`)
       }
       const writer = new Uint8ArrayWriter()
@@ -110,7 +107,9 @@ export async function validateWebsiteRegistrySeed(seed: WebsiteRegistrySeed, sou
     !Array.isArray(catalog.packages) ||
     catalog.packages.length !== seed.resources.total
   ) {
-    throw new WebsiteRegistryIntegrityError("Signed catalog header or resource summary disagrees with the Registry seed")
+    throw new WebsiteRegistryIntegrityError(
+      "Signed catalog header or resource summary disagrees with the Registry seed",
+    )
   }
   const catalogEntries = new Map(catalog.packages.map((item) => [`${item.namespace}/${item.id}`, item] as const))
   if (catalogEntries.size !== catalog.packages.length) {
@@ -120,7 +119,8 @@ export async function validateWebsiteRegistrySeed(seed: WebsiteRegistrySeed, sou
   const validated = []
   for (const entry of seed.packages) {
     const versionKey = `${entry.identity.namespace}/${entry.identity.id}@${entry.identity.version}`
-    if (seenVersions.has(versionKey)) throw new WebsiteRegistryIntegrityError(`Duplicate immutable revision: ${versionKey}`)
+    if (seenVersions.has(versionKey))
+      throw new WebsiteRegistryIntegrityError(`Duplicate immutable revision: ${versionKey}`)
     seenVersions.add(versionKey)
     const archiveBytes = new Uint8Array(await readFile(distributionFile(sourceRoot, entry.archive.path)))
     if (archiveBytes.byteLength !== entry.archive.bytes || sha256(archiveBytes) !== entry.archive.sha256) {
@@ -135,26 +135,25 @@ export async function validateWebsiteRegistrySeed(seed: WebsiteRegistrySeed, sou
       disposition: entry.disposition,
       archive: entry.archive,
     }
-    if (!catalogEntry || canonicalWebsiteRegistryJSON(catalogEntry) !== canonicalWebsiteRegistryJSON(expectedCatalogEntry)) {
+    if (
+      !catalogEntry ||
+      canonicalWebsiteRegistryJSON(catalogEntry) !== canonicalWebsiteRegistryJSON(expectedCatalogEntry)
+    ) {
       throw new WebsiteRegistryIntegrityError(`Signed catalog binding disagrees with the seed for ${versionKey}`)
     }
-    const archiveFacts = await factsFromArchive(entry, archiveBytes)
-    const publicRecord = projectPublicSquadRecord(archiveFacts as PublicSquadFactInput)
-    const reconstructed = {
-      ...archiveFacts,
-      agents: publicRecord.agents,
-      workflows: publicRecord.workflows,
-      disposition: entry.disposition,
-      archive: entry.archive,
-      locales: [
-        { locale: "en", label: publicRecord.displayLabel.root, description: publicRecord.description.root, selectorSummary: publicRecord.selectorSummary.root },
-        { locale: "zh-CN", label: publicRecord.displayLabel["zh-cn"], description: publicRecord.description["zh-cn"], selectorSummary: publicRecord.selectorSummary["zh-cn"] },
-      ],
-    }
-    const reconstructedJSON = canonicalWebsiteRegistryJSON(reconstructed)
-    const reconstructedHash = sha256(reconstructedJSON)
-    if (reconstructedHash !== entry.factsSha256 || reconstructedJSON !== canonicalWebsiteRegistryJSON(canonicalPackageProjection(entry))) {
+    const { projectedCapabilities, ...archiveFacts } = await factsFromArchive(entry, archiveBytes)
+    const intrinsic = websiteRegistryFacts(entry)
+    if (
+      registryDigest(archiveFacts) !== entry.factsSha256 ||
+      canonicalWebsiteRegistryJSON(archiveFacts) !== canonicalWebsiteRegistryJSON(intrinsic) ||
+      canonicalWebsiteRegistryJSON(projectedCapabilities) !== canonicalWebsiteRegistryJSON(entry.projectedCapabilities)
+    ) {
       throw new WebsiteRegistryIntegrityError(`Archive-derived facts disagree with the seed for ${versionKey}`)
+    }
+    // Translations are supplied by the signed website release, independently
+    // of the package ZIP. Keep a deterministic order for storage and replay.
+    if (entry.locales[0]?.locale !== "en" || entry.locales[1]?.locale !== "zh-CN") {
+      throw new WebsiteRegistryIntegrityError(`Expected en and zh-CN projections for ${versionKey}`)
     }
     validated.push({ entry, archiveBytes })
   }

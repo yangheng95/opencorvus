@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto"
 import { statSync } from "node:fs"
 import { Database } from "bun:sqlite"
-import { WebsiteRegistryIntegrityError, WebsiteRegistryStorageError } from "./website-registry-contract"
+import { revisionProjection } from "./website-registry-revisions"
+import {
+  registryDigest,
+  websiteRegistryFacts,
+  WebsiteRegistryIntegrityError,
+  WebsiteRegistryStorageError,
+} from "./website-registry-contract"
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 export const LEGACY_SCHEMA_CHECKSUM = "d9e63ae0d83599605266918d3a2a12c76bfc9d0e941f66b62437eecefdf176f8"
 const LEGACY_SCHEMA_FINGERPRINT = "35f48b3d0a60b66d16389e8e202c1153067c6cbc8edc377271b4dc7ca259cc79"
 
-export const DDL = `
+export const V1_DDL = `
 CREATE TABLE registry_schema (
   version INTEGER PRIMARY KEY,
   checksum TEXT NOT NULL,
@@ -147,7 +153,160 @@ CREATE TABLE site_view_summary (
 CREATE INDEX publication_revision_revision ON publication_revision(revision_id);
 CREATE INDEX squad_revision_identity ON squad_revision(namespace, squad_id);
 `
-export const SCHEMA_CHECKSUM = createHash("sha256").update(DDL).digest("hex")
+
+// Preserve the v1 DDL verbatim. New databases and upgrades run the same
+// versioned transformation, including SQLite's own ALTER TABLE rewrites.
+const V1_CHECKSUM = sha256(V1_DDL)
+const PREPARE_V2 = "CREATE TEMP TABLE publication_key (id INTEGER PRIMARY KEY, projection_sha256 TEXT NOT NULL);"
+const MIGRATE_V2 = `
+CREATE TABLE publication_next (
+  id INTEGER PRIMARY KEY,
+  catalog_sha256 TEXT NOT NULL CHECK (length(catalog_sha256) = 64 AND catalog_sha256 NOT GLOB '*[^0-9a-f]*'),
+  catalog_path TEXT NOT NULL CHECK (catalog_path = '/expert-squads/catalogs/' || catalog_sha256 || '.json'),
+  catalog_bytes INTEGER NOT NULL CHECK (catalog_bytes > 0),
+  resource_total INTEGER NOT NULL CHECK (resource_total > 0),
+  embedded_total INTEGER NOT NULL CHECK (embedded_total >= 0),
+  importable_total INTEGER NOT NULL CHECK (importable_total >= 0),
+  imported_at TEXT NOT NULL,
+  activated_at TEXT,
+  projection_sha256 TEXT NOT NULL CHECK (length(projection_sha256) = 64 AND projection_sha256 NOT GLOB '*[^0-9a-f]*'),
+  UNIQUE (catalog_sha256, projection_sha256),
+  CHECK (embedded_total + importable_total = resource_total)
+);
+INSERT INTO publication_next SELECT p.*, k.projection_sha256 FROM publication p JOIN publication_key k USING (id);
+DROP TABLE publication_key;
+DROP TABLE publication;
+ALTER TABLE publication_next RENAME TO publication;
+
+CREATE TABLE membership (
+  publication_id INTEGER NOT NULL REFERENCES publication(id) ON DELETE CASCADE,
+  revision_id INTEGER NOT NULL REFERENCES squad_revision(id),
+  ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+  projection_sha256 TEXT NOT NULL CHECK (length(projection_sha256) = 64 AND projection_sha256 NOT GLOB '*[^0-9a-f]*'),
+  projected_skills INTEGER NOT NULL CHECK (projected_skills >= 0),
+  projected_tools INTEGER NOT NULL CHECK (projected_tools >= 0),
+  projected_mcp INTEGER NOT NULL CHECK (projected_mcp >= 0),
+  PRIMARY KEY (publication_id, revision_id),
+  UNIQUE (publication_id, ordinal)
+);
+INSERT INTO membership SELECT pr.*, r.facts_sha256, r.projected_skills, r.projected_tools, r.projected_mcp
+  FROM publication_revision pr JOIN squad_revision r ON r.id = pr.revision_id;
+DROP TABLE publication_revision;
+ALTER TABLE membership RENAME TO publication_revision;
+CREATE INDEX publication_revision_revision ON publication_revision(revision_id);
+
+CREATE TABLE publication_locale (
+  publication_id INTEGER NOT NULL,
+  revision_id INTEGER NOT NULL,
+  locale TEXT NOT NULL CHECK (locale IN ('en', 'zh-CN')),
+  label TEXT NOT NULL,
+  description TEXT NOT NULL,
+  selector_summary TEXT NOT NULL,
+  PRIMARY KEY (publication_id, revision_id, locale),
+  FOREIGN KEY (publication_id, revision_id) REFERENCES publication_revision ON DELETE CASCADE
+);
+CREATE TABLE publication_agent_locale (
+  publication_id INTEGER NOT NULL,
+  revision_id INTEGER NOT NULL,
+  agent_id TEXT NOT NULL,
+  en_label TEXT NOT NULL,
+  zh_label TEXT NOT NULL,
+  en_description TEXT,
+  zh_description TEXT,
+  PRIMARY KEY (publication_id, revision_id, agent_id),
+  FOREIGN KEY (publication_id, revision_id) REFERENCES publication_revision ON DELETE CASCADE,
+  FOREIGN KEY (revision_id, agent_id) REFERENCES squad_agent
+);
+CREATE TABLE publication_workflow_locale (
+  publication_id INTEGER NOT NULL,
+  revision_id INTEGER NOT NULL,
+  workflow_id TEXT NOT NULL,
+  en_label TEXT NOT NULL,
+  zh_label TEXT NOT NULL,
+  en_description TEXT NOT NULL,
+  zh_description TEXT NOT NULL,
+  PRIMARY KEY (publication_id, revision_id, workflow_id),
+  FOREIGN KEY (publication_id, revision_id) REFERENCES publication_revision ON DELETE CASCADE,
+  FOREIGN KEY (revision_id, workflow_id) REFERENCES squad_workflow
+);
+CREATE TABLE publication_workflow_node_locale (
+  publication_id INTEGER NOT NULL,
+  revision_id INTEGER NOT NULL,
+  workflow_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  en_description TEXT NOT NULL,
+  zh_description TEXT NOT NULL,
+  PRIMARY KEY (publication_id, revision_id, workflow_id, node_id),
+  FOREIGN KEY (publication_id, revision_id) REFERENCES publication_revision ON DELETE CASCADE,
+  FOREIGN KEY (revision_id, workflow_id, node_id) REFERENCES squad_workflow_node
+);
+
+INSERT INTO publication_locale SELECT pr.publication_id, l.* FROM publication_revision pr JOIN squad_revision_locale l USING (revision_id);
+INSERT INTO publication_agent_locale SELECT pr.publication_id, a.revision_id, a.agent_id, a.label, a.zh_label, a.description, a.zh_description
+  FROM publication_revision pr JOIN squad_agent a USING (revision_id);
+INSERT INTO publication_workflow_locale SELECT pr.publication_id, w.revision_id, w.workflow_id, w.label, w.zh_label, w.description, w.zh_description
+  FROM publication_revision pr JOIN squad_workflow w USING (revision_id);
+INSERT INTO publication_workflow_node_locale SELECT pr.publication_id, n.revision_id, n.workflow_id, n.node_id, n.description, n.zh_description
+  FROM publication_revision pr JOIN squad_workflow_node n USING (revision_id);
+DROP TABLE squad_revision_locale;
+ALTER TABLE squad_agent DROP COLUMN zh_label;
+ALTER TABLE squad_agent DROP COLUMN zh_description;
+ALTER TABLE squad_workflow DROP COLUMN zh_label;
+ALTER TABLE squad_workflow DROP COLUMN zh_description;
+ALTER TABLE squad_workflow_node DROP COLUMN zh_description;
+ALTER TABLE squad_revision DROP COLUMN projected_skills;
+ALTER TABLE squad_revision DROP COLUMN projected_tools;
+ALTER TABLE squad_revision DROP COLUMN projected_mcp;
+`
+export const DDL = V1_DDL + PREPARE_V2 + MIGRATE_V2
+export const SCHEMA_CHECKSUM = sha256(DDL)
+
+function fingerprint(source: Database) {
+  return source
+    .query<
+      { name: string; type: string; sql: string },
+      []
+    >("SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
+    .all()
+}
+
+function verifyObjects(database: Database, ddl: string) {
+  const expected = new Database(":memory:", { strict: true })
+  try {
+    expected.run(ddl)
+    if (JSON.stringify(fingerprint(expected)) !== JSON.stringify(fingerprint(database))) {
+      throw new WebsiteRegistryIntegrityError("Website Registry SQLite objects drifted from the canonical DDL")
+    }
+  } finally {
+    expected.close()
+  }
+}
+
+function schemaState(database: Database) {
+  const rows = database
+    .query<{ version: number; checksum: string }, []>("SELECT version, checksum FROM registry_schema")
+    .all()
+  const schema = rows[0]
+  if (rows.length === 1 && schema) {
+    if (schema.version === SCHEMA_VERSION && schema.checksum === SCHEMA_CHECKSUM) {
+      verifyObjects(database, DDL)
+      return "current"
+    }
+    if (schema.version === 1 && schema.checksum === V1_CHECKSUM) {
+      verifyObjects(database, V1_DDL)
+      return "upgrade"
+    }
+    if (
+      schema.version === 1 &&
+      schema.checksum === LEGACY_SCHEMA_CHECKSUM &&
+      sha256(JSON.stringify(fingerprint(database))) === LEGACY_SCHEMA_FINGERPRINT
+    )
+      return "legacy"
+  }
+  throw new WebsiteRegistryIntegrityError(
+    "Website Registry schema version or DDL fingerprint does not match this release",
+  )
+}
 
 export function inspectWebsiteRegistrySchema(databasePath: string) {
   try {
@@ -159,25 +318,9 @@ export function inspectWebsiteRegistrySchema(databasePath: string) {
   try {
     const database = new Database(databasePath, { readonly: true, strict: true })
     try {
-      const schema = database
-        .query<{ version: number; checksum: string }, []>("SELECT version, checksum FROM registry_schema")
-        .get()
-      if (!schema || schema.version !== SCHEMA_VERSION)
-        throw new WebsiteRegistryIntegrityError("Website Registry schema version is not 1")
-      if (schema.checksum === SCHEMA_CHECKSUM) {
-        assertSchema(database)
-        return "current" as const
-      }
-      if (schema.checksum === LEGACY_SCHEMA_CHECKSUM) {
-        const fingerprint = database
-          .query<
-            { name: string; type: string; sql: string },
-            []
-          >("SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
-          .all()
-        if (sha256(JSON.stringify(fingerprint)) === LEGACY_SCHEMA_FINGERPRINT) return "legacy" as const
-      }
-      throw new WebsiteRegistryIntegrityError("Website Registry v1 DDL fingerprint is not eligible for reset")
+      // The activation protocol distinguishes in-place import from legacy reset.
+      // Read-only inspection accepts the exact upgrade source without mutating it.
+      return schemaState(database) === "legacy" ? ("legacy" as const) : ("current" as const)
     } finally {
       database.close()
     }
@@ -208,32 +351,73 @@ export function sha256(value: string | Uint8Array) {
   return createHash("sha256").update(value).digest("hex")
 }
 
-export function assertSchema(database: Database) {
-  const schema = database
-    .query<{ version: number; checksum: string }, []>("SELECT version, checksum FROM registry_schema")
-    .get()
-  if (!schema || schema.version !== SCHEMA_VERSION || schema.checksum !== SCHEMA_CHECKSUM) {
-    throw new WebsiteRegistryIntegrityError(
-      "Website Registry schema version or DDL fingerprint does not match this release",
-    )
+function migrateV1(database: Database) {
+  if (
+    database.query("PRAGMA foreign_key_check").get() ||
+    database.query("SELECT id FROM squad_revision WHERE id NOT IN (SELECT revision_id FROM publication_revision)").get()
+  ) {
+    throw new WebsiteRegistryIntegrityError("Invalid Website Registry v1 revision references")
   }
-  const expected = new Database(":memory:", { strict: true })
+  database.run(PREPARE_V2)
+  for (const publication of database
+    .query<{ id: number; resource_total: number }, []>("SELECT id, resource_total FROM publication")
+    .all()) {
+    const hashes = database
+      .query<{ facts_sha256: string }, [number]>(
+        `SELECT r.facts_sha256 FROM publication_revision pr JOIN squad_revision r ON r.id = pr.revision_id
+       WHERE pr.publication_id = ? ORDER BY pr.ordinal`,
+      )
+      .all(publication.id)
+    if (hashes.length !== publication.resource_total)
+      throw new WebsiteRegistryIntegrityError(`Invalid v1 membership for publication ${publication.id}`)
+    database.run("INSERT INTO publication_key VALUES (?, ?)", [
+      publication.id,
+      registryDigest(hashes.map((row) => row.facts_sha256)),
+    ])
+  }
+  database.run(MIGRATE_V2)
+  // Verify every original full digest before replacing it with the intrinsic
+  // digest. A corrupt v1 row must roll back the entire schema change.
+  for (const row of database
+    .query<
+      { publication_id: number; revision_id: number },
+      []
+    >("SELECT publication_id, revision_id FROM publication_revision")
+    .all()) {
+    const { projection } = revisionProjection({ sqlite: database }, row.revision_id, row.publication_id)
+    database.run("UPDATE squad_revision SET facts_sha256 = ? WHERE id = ?", [
+      registryDigest(websiteRegistryFacts(projection)),
+      row.revision_id,
+    ])
+  }
+  if (database.query("PRAGMA foreign_key_check").get())
+    throw new WebsiteRegistryIntegrityError("Invalid Website Registry v2 revision references")
+  database.run("UPDATE registry_schema SET version = ?, checksum = ?, applied_at = ? WHERE version = 1", [
+    SCHEMA_VERSION,
+    SCHEMA_CHECKSUM,
+    new Date().toISOString(),
+  ])
+  verifyObjects(database, DDL)
+}
+
+export function assertSchema(database: Database) {
+  const state = schemaState(database)
+  if (state === "current") return
+  if (state !== "upgrade") throw new WebsiteRegistryIntegrityError("Unexpected legacy Website Registry")
+  // Rebuilding the parent tables requires disabling cascades on this
+  // connection only. Recheck under the write lock in case another opener won.
+  database.run("PRAGMA foreign_keys = OFF")
   try {
-    expected.run(DDL)
-    const fingerprint = (source: Database) =>
-      source
-        .query<
-          { name: string; type: string; sql: string },
-          []
-        >("SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
-        .all()
-    if (JSON.stringify(fingerprint(expected)) !== JSON.stringify(fingerprint(database))) {
-      throw new WebsiteRegistryIntegrityError("Website Registry SQLite objects drifted from the canonical DDL")
-    }
+    database
+      .transaction(() => {
+        if (schemaState(database) === "upgrade") migrateV1(database)
+      })
+      .immediate()
   } finally {
-    expected.close()
+    database.run("PRAGMA foreign_keys = ON")
   }
 }
+
 export function provisionSchema(database: Database) {
   database
     .transaction(() => {

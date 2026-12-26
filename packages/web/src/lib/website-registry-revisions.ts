@@ -1,14 +1,26 @@
-import { type PublicSquadRecord } from "../content/public-market"
-import { sha256 } from "./website-registry-schema"
-import { RegistryConnection } from "./website-registry-connection"
+import type { Database } from "bun:sqlite"
+import type { PublicSquadRecord } from "../content/public-market"
 import {
   canonicalWebsiteRegistryJSON,
+  registryDigest,
+  websiteRegistryFacts,
+  websiteRegistryProjection,
   type WebsiteRegistrySeedPackage,
   WebsiteRegistryConflictError,
   WebsiteRegistryIntegrityError,
 } from "./website-registry-contract"
 
+type Reader = { sqlite: Database }
+
 export type BaseRow = {
+  publication_id: number
+  projection_sha256: string
+  facts_sha256: string
+  disposition: WebsiteRegistrySeedPackage["disposition"]
+  archive_path: string
+  archive_sha256: string
+  archive_bytes: number
+  archive_files: number
   revision_id: number
   namespace: string
   squad_id: string
@@ -38,172 +50,20 @@ function indexRows<T extends { revision_id: number }>(rows: T[]) {
   return (id: number) => byRevision.get(id) ?? []
 }
 
-export function revisionProjection(ctx: RegistryConnection, revisionID: number) {
-  const base = ctx.sqlite
-    .query<
-      {
-        namespace: string
-        squad_id: string
-        version: string
-        package_digest: string
-        facts_sha256: string
-        disposition: WebsiteRegistrySeedPackage["disposition"]
-        name: string
-        label: string
-        canonical_description: string
-        canonical_selector_summary: string
-        projected_skills: number
-        projected_tools: number
-        projected_mcp: number
-        package_skills: number
-        package_tools: number
-        package_mcp: number
-        configuration_fields: number
-        configuration_required: number
-        archive_path: string
-        archive_sha256: string
-        archive_bytes: number
-        archive_files: number
-      },
-      [number]
-    >(
-      `SELECT r.namespace, r.squad_id, r.version, r.package_digest, r.facts_sha256, r.disposition,
-      r.name, r.label, r.canonical_description, r.canonical_selector_summary,
-      r.projected_skills, r.projected_tools, r.projected_mcp, r.package_skills, r.package_tools, r.package_mcp,
-      r.configuration_fields, r.configuration_required, r.archive_path,
-      a.sha256 AS archive_sha256, a.bytes AS archive_bytes, a.file_count AS archive_files
-      FROM squad_revision r JOIN archive a ON a.sha256 = r.archive_sha256 WHERE r.id = ?`,
-    )
-    .get(revisionID)
-  if (!base) throw new WebsiteRegistryIntegrityError(`Website Registry revision ${revisionID} is missing`)
-  const locales = ctx.sqlite
-    .query<
-      { locale: "en" | "zh-CN"; label: string; description: string; selector_summary: string },
-      [number]
-    >("SELECT locale, label, description, selector_summary FROM squad_revision_locale WHERE revision_id = ? ORDER BY locale")
-    .all(revisionID)
-  const pillars = ctx.sqlite
-    .query<
-      { pillar: "code" | "work" },
-      [number]
-    >("SELECT pillar FROM squad_revision_pillar WHERE revision_id = ? ORDER BY ordinal")
-    .all(revisionID)
-  const agents = ctx.sqlite
-    .query<
-      {
-        agent_id: string
-        label: string
-        description: string | null
-        base_role: string
-        zh_label: string
-        zh_description: string | null
-      },
-      [number]
-    >("SELECT agent_id, label, description, base_role, zh_label, zh_description FROM squad_agent WHERE revision_id = ? ORDER BY ordinal")
-    .all(revisionID)
-  const workflows = ctx.sqlite
-    .query<
-      { workflow_id: string; label: string; description: string; zh_label: string; zh_description: string },
-      [number]
-    >("SELECT workflow_id, label, description, zh_label, zh_description FROM squad_workflow WHERE revision_id = ? ORDER BY ordinal")
-    .all(revisionID)
-  const nodes = ctx.sqlite
-    .query<
-      { workflow_id: string; node_id: string; agent_id: string; description: string; zh_description: string },
-      [number]
-    >("SELECT workflow_id, node_id, agent_id, description, zh_description FROM squad_workflow_node WHERE revision_id = ? ORDER BY workflow_id, ordinal")
-    .all(revisionID)
-  const dependencies = ctx.sqlite
-    .query<
-      { workflow_id: string; node_id: string; depends_on_node_id: string },
-      [number]
-    >("SELECT workflow_id, node_id, depends_on_node_id FROM squad_workflow_dependency WHERE revision_id = ? ORDER BY workflow_id, node_id, ordinal")
-    .all(revisionID)
-  const projection = {
-    identity: { namespace: base.namespace, id: base.squad_id, version: base.version, digest: base.package_digest },
-    name: base.name,
-    label: base.label,
-    description: base.canonical_description,
-    selectorSummary: base.canonical_selector_summary,
-    pillars: pillars.map((item) => item.pillar),
-    agents: agents.map((agent) => ({
-      id: agent.agent_id,
-      label: agent.label,
-      ...(agent.description === null ? {} : { description: agent.description }),
-      baseRole: agent.base_role,
-      displayLabel: { root: agent.label, "zh-cn": agent.zh_label },
-      localizedDescription: {
-        ...(agent.description === null ? {} : { root: agent.description }),
-        ...(agent.zh_description === null ? {} : { "zh-cn": agent.zh_description }),
-      },
-    })),
-    workflows: workflows.map((workflow) => ({
-      id: workflow.workflow_id,
-      label: workflow.label,
-      description: workflow.description,
-      nodes: nodes
-        .filter((node) => node.workflow_id === workflow.workflow_id)
-        .map((node) => ({
-          id: node.node_id,
-          agentID: node.agent_id,
-          description: node.description,
-          dependsOn: dependencies
-            .filter(
-              (dependency) => dependency.workflow_id === workflow.workflow_id && dependency.node_id === node.node_id,
-            )
-            .map((dependency) => dependency.depends_on_node_id),
-          localizedDescription: { root: node.description, "zh-cn": node.zh_description },
-        })),
-      displayLabel: { root: workflow.label, "zh-cn": workflow.zh_label },
-      localizedDescription: { root: workflow.description, "zh-cn": workflow.zh_description },
-    })),
-    projectedCapabilities: { skills: base.projected_skills, tools: base.projected_tools, mcp: base.projected_mcp },
-    packageOwnedCapabilities: { skills: base.package_skills, tools: base.package_tools, mcp: base.package_mcp },
-    configuration: { fields: base.configuration_fields, required: base.configuration_required },
-    disposition: base.disposition,
-    archive: {
-      path: base.archive_path,
-      sha256: base.archive_sha256,
-      bytes: base.archive_bytes,
-      files: base.archive_files,
-    },
-    locales: locales.map((locale) => ({
-      locale: locale.locale,
-      label: locale.label,
-      description: locale.description,
-      selectorSummary: locale.selector_summary,
-    })),
-  }
-  return { projection, factsSha256: base.facts_sha256 }
-}
-
-export function assertRevisionProjection(
-  ctx: RegistryConnection,
-  revisionID: number,
-  entry?: WebsiteRegistrySeedPackage,
-) {
-  const stored = revisionProjection(ctx, revisionID)
-  const storedJSON = canonicalWebsiteRegistryJSON(stored.projection)
-  if (sha256(storedJSON) !== stored.factsSha256) {
-    throw new WebsiteRegistryIntegrityError(`Normalized Website Registry facts drifted for revision ${revisionID}`)
-  }
-  if (entry) {
-    const { factsSha256, ...expected } = entry
-    if (stored.factsSha256 !== factsSha256 || storedJSON !== canonicalWebsiteRegistryJSON(expected)) {
-      throw new WebsiteRegistryConflictError(
-        `Immutable normalized facts conflict for ${entry.identity.namespace}/${entry.identity.id}@${entry.identity.version}`,
-      )
-    }
-  }
-}
-
 export function selectRevisions(
-  ctx: RegistryConnection,
+  ctx: Reader,
   publicationID: number,
-  identity?: { namespace: string; id: string },
+  identity?: { namespace: string; id: string } | { revisionID: number },
 ) {
-  const select = `SELECT r.id AS revision_id, r.namespace, r.squad_id, r.version, r.package_digest, r.name, r.label, r.canonical_description, r.canonical_selector_summary, r.projected_skills, r.projected_tools, r.projected_mcp, r.package_skills, r.package_tools, r.package_mcp, r.configuration_fields, r.configuration_required
-      FROM squad_revision r JOIN publication_revision pr ON pr.revision_id=r.id WHERE pr.publication_id=?`
+  const select = `SELECT pr.publication_id, pr.projection_sha256, pr.projected_skills, pr.projected_tools, pr.projected_mcp,
+      r.id AS revision_id, r.namespace, r.squad_id, r.version, r.package_digest, r.facts_sha256,
+      r.name, r.label, r.canonical_description, r.canonical_selector_summary, r.package_skills, r.package_tools,
+      r.package_mcp, r.configuration_fields, r.configuration_required, r.disposition, r.archive_path, r.archive_sha256,
+      a.bytes AS archive_bytes, a.file_count AS archive_files
+      FROM squad_revision r JOIN publication_revision pr ON pr.revision_id=r.id
+      JOIN archive a ON a.sha256 = r.archive_sha256 WHERE pr.publication_id=?`
+  if (identity && "revisionID" in identity)
+    return ctx.sqlite.query<BaseRow, [number, number]>(select + " AND r.id=?").all(publicationID, identity.revisionID)
   if (identity)
     return ctx.sqlite
       .query<BaseRow, [number, string, string]>(select + " AND r.namespace=? AND r.squad_id=? LIMIT 1")
@@ -213,16 +73,63 @@ export function selectRevisions(
     .all(publicationID)
 }
 
-export function projectRevisions(ctx: RegistryConnection, bases: BaseRow[]): PublicSquadRecord[] {
+// Both readiness and migration verify the same relational projection served
+// to readers. The v1 facts digest covered this entire projection.
+export function revisionProjection(ctx: Reader, revisionID: number, publicationID: number) {
+  const [base] = selectRevisions(ctx, publicationID, { revisionID })
+  if (!base) throw new WebsiteRegistryIntegrityError(`Missing revision ${revisionID} in publication ${publicationID}`)
+  const record = projectRevisions(ctx, [base])[0]!
+  const projection = websiteRegistryProjection(record, base.disposition, {
+    path: base.archive_path,
+    sha256: base.archive_sha256,
+    bytes: base.archive_bytes,
+    files: base.archive_files,
+  })
+  if (registryDigest(projection) !== base.projection_sha256) {
+    throw new WebsiteRegistryIntegrityError(`Normalized Website Registry facts drifted for revision ${revisionID}`)
+  }
+  return { projection, factsSha256: base.facts_sha256 }
+}
+
+export function assertRevisionProjection(
+  ctx: Reader,
+  revisionID: number,
+  entry?: WebsiteRegistrySeedPackage,
+  publicationID = ctx.sqlite
+    .query<{ active_publication_id: number }, []>("SELECT active_publication_id FROM registry_state WHERE singleton=1")
+    .get()?.active_publication_id,
+) {
+  if (!publicationID) throw new WebsiteRegistryIntegrityError("Missing active publication pointer")
+  const stored = revisionProjection(ctx, revisionID, publicationID)
+  if (registryDigest(websiteRegistryFacts(stored.projection)) !== stored.factsSha256) {
+    throw new WebsiteRegistryIntegrityError(`Immutable Website Registry facts drifted for revision ${revisionID}`)
+  }
+  if (entry) {
+    const { factsSha256, ...expected } = entry
+    if (
+      stored.factsSha256 !== factsSha256 ||
+      canonicalWebsiteRegistryJSON(stored.projection) !== canonicalWebsiteRegistryJSON(expected)
+    ) {
+      throw new WebsiteRegistryConflictError(
+        `Normalized facts conflict for ${entry.identity.namespace}/${entry.identity.id}@${entry.identity.version}`,
+      )
+    }
+  }
+}
+
+export function projectRevisions(ctx: Reader, bases: BaseRow[]): PublicSquadRecord[] {
   if (!bases.length) return []
+  const publicationID = bases[0]!.publication_id
+  if (bases.some((row) => row.publication_id !== publicationID))
+    throw new WebsiteRegistryIntegrityError("Cannot mix publications in a projection")
   const ids = JSON.stringify(bases.map((row) => row.revision_id))
   const locales = indexRows(
     ctx.sqlite
       .query<
         { revision_id: number; locale: "en" | "zh-CN"; label: string; description: string; selector_summary: string },
-        [string]
-      >(`SELECT l.revision_id, l.locale, l.label, l.description, l.selector_summary FROM squad_revision_locale l WHERE l.revision_id IN (SELECT value FROM json_each(?))`)
-      .all(ids),
+        [number, string]
+      >(`SELECT l.revision_id, l.locale, l.label, l.description, l.selector_summary FROM publication_locale l WHERE l.publication_id = ? AND l.revision_id IN (SELECT value FROM json_each(?))`)
+      .all(publicationID, ids),
   )
   const pillars = indexRows(
     ctx.sqlite
@@ -241,14 +148,18 @@ export function projectRevisions(ctx: RegistryConnection, bases: BaseRow[]): Pub
           label: string
           description: string | null
           base_role: string
+          en_label: string
           zh_label: string
+          en_description: string | null
           zh_description: string | null
         },
-        [string]
+        [number, string]
       >(
-        `SELECT a.revision_id, a.agent_id, a.label, a.description, a.base_role, a.zh_label, a.zh_description FROM squad_agent a WHERE a.revision_id IN (SELECT value FROM json_each(?)) ORDER BY a.ordinal`,
+        `SELECT a.revision_id, a.agent_id, a.label, a.description, a.base_role, l.en_label, l.zh_label, l.en_description, l.zh_description
+         FROM squad_agent a JOIN publication_agent_locale l USING (revision_id, agent_id)
+         WHERE l.publication_id = ? AND a.revision_id IN (SELECT value FROM json_each(?)) ORDER BY a.ordinal`,
       )
-      .all(ids),
+      .all(publicationID, ids),
   )
   const workflows = indexRows(
     ctx.sqlite
@@ -258,14 +169,18 @@ export function projectRevisions(ctx: RegistryConnection, bases: BaseRow[]): Pub
           workflow_id: string
           label: string
           description: string
+          en_label: string
           zh_label: string
+          en_description: string
           zh_description: string
         },
-        [string]
+        [number, string]
       >(
-        `SELECT w.revision_id, w.workflow_id, w.label, w.description, w.zh_label, w.zh_description FROM squad_workflow w WHERE w.revision_id IN (SELECT value FROM json_each(?)) ORDER BY w.ordinal`,
+        `SELECT w.revision_id, w.workflow_id, w.label, w.description, l.en_label, l.zh_label, l.en_description, l.zh_description
+         FROM squad_workflow w JOIN publication_workflow_locale l USING (revision_id, workflow_id)
+         WHERE l.publication_id = ? AND w.revision_id IN (SELECT value FROM json_each(?)) ORDER BY w.ordinal`,
       )
-      .all(ids),
+      .all(publicationID, ids),
   )
   const nodes = indexRows(
     ctx.sqlite
@@ -276,13 +191,16 @@ export function projectRevisions(ctx: RegistryConnection, bases: BaseRow[]): Pub
           node_id: string
           agent_id: string
           description: string
+          en_description: string
           zh_description: string
         },
-        [string]
+        [number, string]
       >(
-        `SELECT n.revision_id, n.workflow_id, n.node_id, n.agent_id, n.description, n.zh_description FROM squad_workflow_node n WHERE n.revision_id IN (SELECT value FROM json_each(?)) ORDER BY n.ordinal`,
+        `SELECT n.revision_id, n.workflow_id, n.node_id, n.agent_id, n.description, l.en_description, l.zh_description
+         FROM squad_workflow_node n JOIN publication_workflow_node_locale l USING (revision_id, workflow_id, node_id)
+         WHERE l.publication_id = ? AND n.revision_id IN (SELECT value FROM json_each(?)) ORDER BY n.ordinal`,
       )
-      .all(ids),
+      .all(publicationID, ids),
   )
   const dependencies = indexRows(
     ctx.sqlite
@@ -314,22 +232,22 @@ export function projectRevisions(ctx: RegistryConnection, bases: BaseRow[]): Pub
         label: item.label,
         description: item.description ?? undefined,
         baseRole: item.base_role,
-        displayLabel: { root: item.label, "zh-cn": item.zh_label },
-        localizedDescription: { root: item.description ?? undefined, "zh-cn": item.zh_description ?? undefined },
+        displayLabel: { root: item.en_label, "zh-cn": item.zh_label },
+        localizedDescription: { root: item.en_description ?? undefined, "zh-cn": item.zh_description ?? undefined },
       })),
       workflows: workflows(row.revision_id).map((workflow) => ({
         id: workflow.workflow_id,
         label: workflow.label,
         description: workflow.description,
-        displayLabel: { root: workflow.label, "zh-cn": workflow.zh_label },
-        localizedDescription: { root: workflow.description, "zh-cn": workflow.zh_description },
+        displayLabel: { root: workflow.en_label, "zh-cn": workflow.zh_label },
+        localizedDescription: { root: workflow.en_description, "zh-cn": workflow.zh_description },
         nodes: nodes(row.revision_id)
           .filter((node) => node.workflow_id === workflow.workflow_id)
           .map((node) => ({
             id: node.node_id,
             agentID: node.agent_id,
             description: node.description,
-            localizedDescription: { root: node.description, "zh-cn": node.zh_description },
+            localizedDescription: { root: node.en_description, "zh-cn": node.zh_description },
             dependsOn: dependencies(row.revision_id)
               .filter(
                 (dependency) => dependency.workflow_id === workflow.workflow_id && dependency.node_id === node.node_id,

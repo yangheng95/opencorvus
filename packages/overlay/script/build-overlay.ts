@@ -5,17 +5,17 @@
  *
  * Steps:
  *   0. Preflight — refuse to start while a running overlay locks its binary
- *   1. build:vite — bundle main.tsx + CSS + HTML → dist-vite/
- *   2. Remove stale opencorvus binary — force rebuild on every overlay build
- *   3. Generate OpenCorvus build artifacts consumed while rebuilding the SDK
- *   4. Rebuild SDK — regenerate src/gen/ + src/defaults.ts from live opencorvus spec
+ *   1. Generate server resources and localized Expert Squad descriptions
+ *   2. Rebuild the software development kit (SDK) from the live server spec
+ *   3. build:vite — bundle the frontend with the refreshed resources and SDK
+ *   4. Remove the stale opencorvus binary before the native build
  *   5. Build opencorvus + tauri build --no-bundle — compile Rust → overlay binary
  *   6. Copy binary to dist/<platform>/
  *
  * Usage:
  *   bun run build:overlay                                # full pipeline (host triple)
  *   bun run build:overlay --target <triple>              # explicit Rust triple matching the host OS and architecture
- *   bun run build:overlay --skip-tauri                   # UI only (step 1)
+ *   bun run build:overlay --skip-tauri                   # frontend and its inputs (steps 1–3)
  *   bun run build:overlay --skip-dist-copy               # keep target/release only for an installer bundle
  *   bun run build:overlay --cargo-message-format-json    # locked Cargo artifact diagnostics for native checks
  *
@@ -190,27 +190,7 @@ if (!skipTauri) {
   await assertOverlayBinaryWritable()
 }
 
-// ── Step 1: build:vite ──
-step("Build Vite → dist-vite/")
-await $`bun run build:vite`.cwd(dir)
-
-if (skipTauri) {
-  console.log("\n✓ UI build complete (--skip-tauri). dist-vite/ is ready.")
-  process.exit(0)
-}
-
-// ── Step 2: Remove stale opencorvus binary ──
-//
-// The overlay embeds the opencorvus sidecar payload at build time via OPENCORVUS_EMBED_PATH.
-// If we skip this step, a stale binary from a previous build is reused — the Tauri
-// overlay compiles successfully but runs old runtime code, silently
-// masking source changes. Always delete the binary first to force a fresh rebuild.
-step("Remove stale opencorvus binary")
-const serverDistDir = path.join(opencorvus, "dist", serverDistName)
-await fs.rm(serverDistDir, { recursive: true, force: true })
-console.log(`removed ${serverDistDir}`)
-
-// ── Step 3: Generate OpenCorvus build artifacts ──
+// ── Step 1: Generate OpenCorvus build artifacts ──
 //
 // SDK generation imports the live OpenCorvus server to obtain its OpenAPI document.
 // Generated server modules therefore must already match repository package sources;
@@ -222,14 +202,34 @@ await generateOpencorvusGeneratedBuildArtifacts({
   log: console.log,
 })
 
-// ── Step 4: Rebuild SDK ──
+// ── Step 2: Rebuild SDK ──
 //
 // SDK regenerates src/gen/ from opencorvus's live OpenAPI spec and src/defaults.ts
 // from server-defaults.json. opencorvus imports @opencorvus-ai/sdk, so a stale gen/
 // would compile against an out-of-sync API surface — silent type drift, runtime 404s,
-// or wrong default host/port. Rebuild SDK before the opencorvus build below.
+// or wrong default host/port. Vite and the server build both consume this SDK.
 step("Rebuild SDK")
 await $`bun run build`.cwd(sdk)
+
+// ── Step 3: build:vite ──
+step("Build Vite → dist-vite/")
+await $`bun run build:vite`.cwd(dir)
+
+if (skipTauri) {
+  console.log("\n✓ UI build complete (--skip-tauri). dist-vite/ is ready.")
+  process.exit(0)
+}
+
+// ── Step 4: Remove stale opencorvus binary ──
+//
+// The overlay embeds the opencorvus sidecar payload at build time via OPENCORVUS_EMBED_PATH.
+// If we skip this step, a stale binary from a previous build is reused — the Tauri
+// overlay compiles successfully but runs old runtime code, silently
+// masking source changes. Always delete the binary first to force a fresh rebuild.
+step("Remove stale opencorvus binary")
+const serverDistDir = path.join(opencorvus, "dist", serverDistName)
+await fs.rm(serverDistDir, { recursive: true, force: true })
+console.log(`removed ${serverDistDir}`)
 
 // ── Step 5: Tauri build ──
 step("Tauri build → overlay binary")

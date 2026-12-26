@@ -10,12 +10,14 @@ OpenCorvus resolves models from explicit identity layers. See [Providers](../pro
 | Scenario | Where to set |
 | --- | --- |
 | Project default | `model` |
-| Fixed Primary/Helper/Host identity | `agent.<fixed-id>.model` |
+| Fixed identities (only these eight) `coding`, `chat`, `control`, `mission`, `title`, `summary`, `compaction`, `orchestrator` | `agent.<id>.model` |
 | Worker runtime-template seed | `runtime_templates.<base-role>.model` |
 | Exact projected worker | `expert_squads.<squad-id>.agents.<agent-id>.runtime.model` |
 | Channel image analysis | `OPENCORVUS_VISION_MODEL` selects a DashScope model for the channel runtime only. |
 
-The exact projected worker wins over its runtime template, which wins over the project default. `base_role` never identifies a worker.
+Only the fixed identities listed above accept `agent.<id>.model`. The `work` entry accepts only `agent.work.permission`. A model override at `agent.work.model` or `agent.memory.model` is invalid. The project memory organizer uses the effective top-level `model` of the Task or Session that owns the next queued evidence item.
+
+For a projected package worker, use the exact squad and agent IDs. Its override takes precedence over the `base_role` template, then the project default. The scheduler-only platform worker `universal-build` has no package-specific override.
 
 ```jsonc
 {

@@ -55,11 +55,14 @@ OpenCorvus 内置一组工具供 agent 调用。工具实现位于 `packages/ope
 | `panel_reply_interaction` / `panel_reject_interaction` | `panel_respond_interaction` 必须传明确 `response`；原 `reply: "once" / "always"` 对应 `kind: "allow_once" / "allow_project"` |
 | `panel_select_task` / `panel_select_session` | `panel_select_workspace` 使用 `target.kind` 与 `target.id` |
 
-精确工具 ref、Skill 要求、提示词示例和 `tools`/`permission` 配置键需要一起更新。`todo` 是统一读写接口，原先分别设置的策略应明确收敛。旧名称不再是可执行别名。平台能力集已展开为当前名称，不应在每个专家团复制其成员表。历史对话和已有 Task 冻结的 package revision 保留原始事实；不兼容的冻结能力目录沿用已有的过期目录错误与恢复契约。
+精确工具 ref、Skill 要求、提示词示例、消息级 `tools` 开关与智能体 `permission` 配置键需要一起更新。`todo` 是统一读写接口，原先分别设置的策略应明确收敛。旧名称不再是可执行别名。平台能力集已展开为当前名称，不应在每个专家团复制其成员表。历史对话和已有 Task 冻结的 package revision 保留原始事实；不兼容的冻结能力目录沿用已有的过期目录错误与恢复契约。
 
 模型调用使用带 `panel_` 前缀的工具名，参数中不再加 `action`。向 `/gateway/control/action` 发送结构化 HTTP 请求时，使用不带该前缀的动作名，例如：
 
-```json
+```http
+POST /gateway/control/action HTTP/1.1
+Content-Type: application/json
+
 {
   "action": "respond_interaction",
   "interactionID": "<pending-interaction-id>",
@@ -73,25 +76,26 @@ OpenCorvus 内置一组工具供 agent 调用。工具实现位于 `packages/ope
 
 Task Orchestrator session 从 active expert-squad projection 获得 scheduler 工具；它们不是全局 ToolRegistry 条目：
 
-- `dispatch_agents` 按当前 expert-squad projection 声明的精确 dynamic agent ID 派发成员集合。
+- `dispatch_agents` 按当前 expert-squad projection 声明的精确 dynamic agent ID 一次派发包含一个或多个就绪成员的集合。
 - `manage_task` 通过 `add_goal`、`modify_goal` 和 `delete_goal` 管理交付切片契约。
 
-## 禁用某个工具
+## 工具访问与审批
+
+在 `opencorvus.jsonc` 中，用 `agent.<id>.permission` 允许或拒绝固定智能体的能力。下例为 `coding` 禁用 `write` 和 `bash`。项目级的 `permission_mode` 和 `permission_rules` 决定每次调用是否需要审批。此处符合条件的工作区操作自动放行，`webfetch` 需要审批。
 
 ```jsonc
 {
-  "tools": {
-    "write": false,
-    "bash": false,
+  "agent": {
+    "coding": { "permission": { "write": "deny", "bash": "deny" } },
   },
+  "permission_mode": "workspace_auto",
+  "permission_rules": { "ask": ["WebFetch"] },
 }
 ```
 
-LLM 将拿不到对应工具定义。审查类或沙箱 agent 适用。
+如需限制单条消息，在提示请求（`src/session/prompt/schema.ts`）中传入 `tools: { "write": false, "bash": false }`。这些开关筛选提供给模型的工具，无法授予已拒绝的能力。配置文件不接受顶层 `tools` 键。
 
-## 权限
-
-大多数写/执行类工具走权限系统。详见 [Permissions](../permissions/)。
+审批模式和规则优先级见[权限说明](../permissions/)。
 
 ## 添加新工具
 

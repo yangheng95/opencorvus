@@ -25,7 +25,7 @@ Worker 身份来自 active 专家团项目 package：
 .opencorvus/expert-squads/<namespace>/<squad-id>/
 ```
 
-Manifest 中 `capability_projection.agents.<agent-id>` 的 key 是 package worker 的精确身份。`dispatch_agent.dispatch.target`、持久化的 `WorkerTurnDescriptor`、消息、tool、skill、MCP（Model Context Protocol）provider、catalog row 和 skill mount 都保留同一个 ID。唯一的平台 worker 是 scheduler-only `universal-build`；它不进入 package agent、virtual workflow、catalog member 或公开 `projected_agent_ids`。
+Manifest 中 `capability_projection.agents.<agent-id>` 的 key 是 package worker 的精确身份。`dispatch_agents.dispatches[i].dispatch.target`、持久化的 `WorkerTurnDescriptor`、消息、tool、skill、MCP（Model Context Protocol）provider、catalog row 和 skill mount 都保留同一个 ID。唯一的平台 worker 是 scheduler-only `universal-build`；它不进入 package agent、virtual workflow、catalog member 或公开 `projected_agent_ids`。
 
 每个投影 worker 必须声明 `base_role`。它只选择 core-owned ABI（Application Binary Interface，应用二进制接口）模板种子，为 prompt、model、tool、permission、session 和 adapter 提供默认契约。它不是运行身份或 alias；除非 package 显式声明了同名 agent ID，否则不能把 base role 当 dispatch target。
 
@@ -170,7 +170,9 @@ Expert Squad manifest 版本严格使用 `YYYY.MM.DD.N`，`N` 是该 Squad 当�
 
 ## 调度
 
-只有 Orchestrator 调度投影 worker。它用精确的 active agent ID 调用 `dispatch_agent`。Runner 解析该投影，通过 `base_role` 派生运行模板，创建 worker session，持久化不可变 `WorkerTurnDescriptor`，并为该 Turn 安装进程本地 runtime contract。进程本地 contract 只是执行机械结构：缺失它不能抹除 Session、持久事实或可见消息，也不能代表 Task liveness。
+只有编排器能调度投影成员。它通过一次流式 `dispatch_agents` 调用派发全部相互独立且已就绪的职责。只有一项职责时也使用单成员集合。每个 `team[i].target` 与 `dispatches[i].dispatch.target` 一致，填写当前投影中精确的智能体标识。
+
+对每项新职责，运行器解析相应投影，通过 `base_role` 派生运行模板，创建 worker session，持久化不可变 `WorkerTurnDescriptor`，并为该 Turn 安装进程本地 runtime contract。进程本地 contract 只是执行机械结构：缺失它不能抹除 Session、持久事实或可见消息，也不能代表 Task liveness。
 
 冻结包版本会保留 `virtual_workflows` 作为可选参考。编排器根据任务所需证据确定实际依赖，可以直接派发、选用部分节点或重复使用同一能力。派发与拒绝均通过可见的工具调用记录。
 

@@ -16,13 +16,13 @@ Worker session 内部是一个**标准的 agentic loop**：LLM 产生 tool-call 
 LLM 返回的每个 tool-call 由 `SessionLoop.resolveTools` 路由：
 
 1. **筛选工具**。运行时从已授予执行能力且适用于当前模型的工具中筛选。默认情况下，`input.tools` 允许未指定的工具。将工具名设为 `false` 可禁用该工具。设置 `"*": false` 后，只有显式设为 `true` 的工具才能通过开关筛选。能力规则中的 `deny` 仍然生效。
-2. **权限检查**：中央调用授权器应用会话冻结的 `Full access` 或 `Ask me` 策略（见 [Permissions](../../permissions/)）。
+2. **权限检查**：授权器为每次调用评估当前规则和有效模式（`full_access`、`workspace_auto` 或 `ask`）（见 [Permissions](../../permissions/)）。
 3. **执行**：调对应 tool handler。
 4. **结果回填**：以 `tool-result` part 写回 session messages。
 
 ## 投影调度
 
-Orchestrator 调用 `dispatch_agent`，目标必须是 active 专家团声明的精确动态 agent ID。runner 解析该投影，从 core-owned `base_role` 模板派生运行配置，创建 worker session，并安装不可变的 runtime/tool/skill 合同。`SessionLoop` 不会从 base role 猜测 agent，也不会任意创建嵌套 agent。
+编排器通过一次流式 `dispatch_agents` 调用派发全部相互独立且已就绪的职责。只有一项职责时也使用单成员集合。每个 `team[i].target` 与 `dispatches[i].dispatch.target` 一致，填写当前投影中精确的智能体标识。对每项新职责，运行器解析相应投影，从 core-owned `base_role` 模板派生运行配置，创建 worker session，并安装不可变的 runtime/tool/skill 合同。`SessionLoop` 不会从 base role 猜测 agent，也不会任意创建嵌套 agent。
 
 ## 外层循环的触发
 
@@ -31,8 +31,8 @@ Orchestrator 调用 `dispatch_agent`，目标必须是 active 专家团声明的
 ```
 Orchestrator.runTaskLoop
   └─ Orchestrator.processTask (LLM 决策)
-      └─ dispatch_agent(dispatch.target = 精确投影 agent ID)
-          └─ worker SessionLoop
+      └─ dispatch_agents(team, dispatches)
+          └─ 每个成员的 SessionLoop
 ```
 
 ## 关键约束

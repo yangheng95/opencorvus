@@ -55,11 +55,14 @@ The consolidated names and inputs replace the former split interfaces:
 | `panel_reply_interaction` / `panel_reject_interaction` | `panel_respond_interaction` with a required typed `response`; former `reply: "once" / "always"` becomes `kind: "allow_once" / "allow_project"` |
 | `panel_select_task` / `panel_select_session` | `panel_select_workspace` with `target.kind` and `target.id` |
 
-Update exact tool refs, Skill requirements, prompt examples and `tools`/`permission` keys together. `todo` grants one read/write interface, so reconcile any former separate policies explicitly. The retired names are not executable aliases. Platform capability sets already expand to the current names; do not copy their member lists into every expert-squad package. Older transcripts and frozen Task package revisions remain historical facts. An incompatible frozen capability catalog follows the existing stale-catalog error/recovery contract.
+Update exact tool refs, Skill requirements, prompt examples and message `tools` switches and agent `permission` keys together. `todo` grants one read/write interface, so reconcile any former separate policies explicitly. The retired names are not executable aliases. Platform capability sets already expand to the current names; do not copy their member lists into every expert-squad package. Older transcripts and frozen Task package revisions remain historical facts. An incompatible frozen capability catalog follows the existing stale-catalog error/recovery contract.
 
 Model calls use the `panel_` tool name without an `action` field. A structured HTTP request to `/gateway/control/action` uses the action name without that prefix, for example:
 
-```json
+```http
+POST /gateway/control/action HTTP/1.1
+Content-Type: application/json
+
 {
   "action": "respond_interaction",
   "interactionID": "<pending-interaction-id>",
@@ -73,25 +76,26 @@ Surface authorization still applies: `select_workspace` is local and is unavaila
 
 Task Orchestrator sessions receive scheduler tools from the active expert-squad projection. These are not global ToolRegistry entries:
 
-- `dispatch_agents` dispatches a collection of members using exact dynamic agent IDs declared by the active expert-squad projection.
+- `dispatch_agents` dispatches one or more ready members in a single collection using exact dynamic agent IDs declared by the active expert-squad projection.
 - `manage_task` manages Delivery Slice contracts through `add_goal`, `modify_goal` and `delete_goal`.
 
-## Disabling a tool
+## Tool access and approval
+
+In `opencorvus.jsonc`, use `agent.<id>.permission` to allow or deny capabilities for a fixed agent. This example denies `write` and `bash` for `coding`. The project’s `permission_mode` and `permission_rules` govern approval for individual invocations. Here, eligible workspace operations run automatically and `webfetch` requires approval.
 
 ```jsonc
 {
-  "tools": {
-    "write": false,
-    "bash": false,
+  "agent": {
+    "coding": { "permission": { "write": "deny", "bash": "deny" } },
   },
+  "permission_mode": "workspace_auto",
+  "permission_rules": { "ask": ["WebFetch"] },
 }
 ```
 
-This prevents the LLM from receiving the tool definition. Use it for review-only or sandboxed agents.
+For one message, pass `tools: { "write": false, "bash": false }` in the prompt request (`src/session/prompt/schema.ts`). These switches filter the tools offered to the model. They cannot grant denied capabilities. The configuration file has no top-level `tools` key.
 
-## Permissions
-
-Most write/execute tools route through the permission system. See [Permissions](../permissions/) for `allow / ask / deny` rules.
+See [Permissions](../permissions/) for approval modes and rule precedence.
 
 ## Adding new tools
 

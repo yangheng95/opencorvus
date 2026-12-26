@@ -25,7 +25,7 @@ Worker identities come from the active expert-squad package under:
 .opencorvus/expert-squads/<namespace>/<squad-id>/
 ```
 
-The manifest's `capability_projection.agents.<agent-id>` key is a package worker's exact identity. `dispatch_agent.dispatch.target`, the persisted `WorkerTurnDescriptor`, messages, tools, skills, Model Context Protocol providers, catalog rows, and skill mounts retain that ID. The sole platform worker is scheduler-only `universal-build`; it never appears in package agents, virtual workflows, catalog membership, or public `projected_agent_ids`.
+The manifest's `capability_projection.agents.<agent-id>` key is a package worker's exact identity. `dispatch_agents.dispatches[i].dispatch.target`, the persisted `WorkerTurnDescriptor`, messages, tools, skills, Model Context Protocol providers, catalog rows, and skill mounts retain that ID. The sole platform worker is scheduler-only `universal-build`; it never appears in package agents, virtual workflows, catalog membership, or public `projected_agent_ids`.
 
 Each projected worker declares a required `base_role`. The base role selects a core-owned Application Binary Interface (ABI) template seed for prompt, model, tools, permissions, session, and adapter behavior. It is not the running identity or an alias and cannot be used as a dispatch target unless the package explicitly declares the same string as an agent ID.
 
@@ -166,7 +166,9 @@ Expert-squad manifest versions use `YYYY.MM.DD.N`, where `N` is that Squad's pos
 
 ## Dispatch
 
-Only the Orchestrator dispatches projected workers. It calls `dispatch_agent` with an exact active agent ID. The runner resolves that projection, derives its runtime template from `base_role`, creates the worker session, persists an immutable `WorkerTurnDescriptor`, and installs a process-local runtime contract for that Turn. The process-local contract is execution machinery: its absence cannot erase the Session, durable facts, or visible messages, and it is not Task liveness.
+Only the Orchestrator dispatches projected workers. It sends all independent, ready responsibilities in one streamed `dispatch_agents` call. Use a one-member collection for a single responsibility. Each `team[i].target` matches `dispatches[i].dispatch.target` and names an exact active agent ID.
+
+For each new responsibility, the runner resolves the projection, derives its runtime template from `base_role`, creates the worker session, persists an immutable `WorkerTurnDescriptor`, and installs a process-local runtime contract for that Turn. The process-local contract is execution machinery: its absence cannot erase the Session, durable facts, or visible messages, and it is not Task liveness.
 
 The frozen package retains `virtual_workflows` as optional guidance. The Orchestrator determines actual dependencies from the evidence needed for the Task. It can dispatch directly, use a subset of suggested nodes or reuse a capability. Dispatches and refusals remain visible tool calls.
 

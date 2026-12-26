@@ -36,7 +36,7 @@ Channel / UI / API
 Engine task row
   ↓
 Orchestrator session
-  ├─ scheduler tools: dispatch_agent / manage_task / evidence 与 coordination tools
+  ├─ scheduler tools: dispatch_agents / manage_task / evidence 与 coordination tools
   ├─ active projection: 精确动态 Agent ID + 不可变的绑定 workflow 契约
   ├─ durable artifacts: workflow selection / dispatch execution / domain facts / review / host observations
   └─ explicit user interactions: questions and permissions
@@ -80,7 +80,7 @@ in-flight continuation 需要旧 Runtime；不存在旧 Runtime 时，Orchestrat
 LLM 发出 tool call → tool 执行 → tool result 写回 → 下一轮模型调用
 ```
 
-`dispatch_agent` 为一个精确 active 投影 ID 创建 worker session。其 runtime template 随后调用已声明的 typed adapter；adapter 名仍是实现 ABI，不是 worker 身份。
+编排器通过一次流式 `dispatch_agents` 调用派发全部相互独立且已就绪的职责。只有一项职责时也使用单成员集合。每个 `team[i].target` 与 `dispatches[i].dispatch.target` 一致，填写当前投影中精确的智能体标识。每项新职责都会创建成员会话。运行模板调用声明的类型化适配器，适配器名称仅供内部实现使用。
 
 ## Delivery Slice 与物理执行
 

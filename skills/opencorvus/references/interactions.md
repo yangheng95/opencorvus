@@ -5,8 +5,17 @@ host that never answers them silently changes the outcome of the work.
 
 - **Question**: the assistant asks the operator to choose. Unanswered questions expire at the
   automatic deadline (five minutes by default) and the assistant proceeds on its own assumption.
-- **Permission**: the assistant requests authority to run a permission-bearing tool. Raised only when
-  the project runs in `permission_mode: ask`. In the default `full_access` mode none is ever raised.
+- **Permission** requests authority for a specific tool invocation. Each call uses the current
+  effective `permission_mode` and rules, including changes during a running Session. A matching deny rule wins
+  in every mode. In `ask`, calls need a decision unless an applicable rule or grant authorizes them.
+  With `workspace_auto` and no matching rule, eligible non-destructive workspace edits and safe parsed shell commands
+  run automatically. Other operations can prompt, including writes outside the workspace and shell
+  mutations without kernel filesystem isolation.
+
+  The default `full_access` usually admits calls automatically. A single `require_escalated` shell
+  command can still require separate approval under explicit restrictions or an ask rule. Only a
+  matching escalated grant can cover that review. Pending computer safety checks require approval
+  for the exact call even in `full_access`. Keep polling in every mode.
 
 Both are durable server state, not transport events. A disconnected Server-Sent Events (SSE) stream
 never loses them; poll the list routes after any reconnect.

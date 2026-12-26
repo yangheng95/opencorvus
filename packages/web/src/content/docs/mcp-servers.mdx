@@ -3,7 +3,7 @@ title: MCP servers
 description: Connect OpenCorvus agents to local and remote MCP servers.
 ---
 
-MCP is an open protocol led by Anthropic that defines a standard interface between LLM applications and external tool servers. Spec: [modelcontextprotocol.io](https://modelcontextprotocol.io).
+The Model Context Protocol (MCP) defines a standard interface between language model applications and external tool servers. Spec: [modelcontextprotocol.io](https://modelcontextprotocol.io).
 
 OpenCorvus is an **MCP Client**: it connects to external MCP servers and projects their tools, prompts, and resources into the active expert-squad runtime.
 
@@ -16,7 +16,7 @@ At startup, OpenCorvus reads every `mcp` config entry and connects (`src/mcp/ind
 - `"local"` → `StdioClientTransport` (subprocess stdin/stdout)
 - `"remote"` → requires an explicit `transport`: `streamable-http` for standard remote MCP endpoints, or `sse` for SSE-only servers.
 
-After connecting, `client.listTools()` runs; tool names are sanitized and registered as `{clientName}_{toolName}` on the agent's tool set.
+After connecting, the client lists tools with `client.listTools()` and registers sanitized names as `{clientName}_{toolName}`. It forwards calls with `client.callTool()`.
 
 ## Configuration
 
@@ -28,7 +28,7 @@ After connecting, `client.listTools()` runs; tool names are sanitized and regist
     "my-server": {
       "type": "local",
       "command": ["node", "/path/to/server/index.js"],
-      "environment": { "API_KEY": "sk-..." },
+      "environment": { "API_KEY": "example-placeholder" },
       "enabled": true,
       "timeout": 30000,
     },
@@ -36,7 +36,7 @@ After connecting, `client.listTools()` runs; tool names are sanitized and regist
 }
 ```
 
-Source: `src/config/config.ts`.
+The local `command` includes the executable and its arguments. Use `environment` for additional process variables, `enabled` to control startup and `timeout` for the request limit in milliseconds. See `src/config/mcp-schema.ts`.
 
 **Remote OAuth server:**
 
@@ -47,13 +47,33 @@ Source: `src/config/config.ts`.
       "type": "remote",
       "transport": "streamable-http",
       "url": "https://mcp.example.com/api",
+      "enabled": true,
       "timeout": 30000,
     },
   },
 }
 ```
 
-OAuth is enabled by default for remote servers. Use `oauth: { clientId, clientSecret, scope }` only when the provider requires a pre-registered client. Source: `src/config/config.ts`.
+Set `url` to the MCP endpoint and use `headers` for non-authentication routing or tenant headers. Remote servers use OAuth discovery by default. Omit `oauth.clientId` to attempt dynamic client registration. Set `oauth: false` to disable discovery.
+
+For a **pre-registered client**, supply both `oauth.clientId` and `oauth.issuer`. Use the authorization server’s exact issuer URL, which can differ from the MCP endpoint. Set `scope` as needed and supply `clientSecret` only if the provider requires it. The following values are placeholders.
+
+```jsonc
+{
+  "mcp": {
+    "registered-tools": {
+      "type": "remote",
+      "transport": "streamable-http",
+      "url": "https://mcp.example.com/api",
+      "oauth": {
+        "clientId": "example-client",
+        "issuer": "https://auth.example.com",
+        "scope": "tools.read",
+      },
+    },
+  },
+}
+```
 
 ## Capabilities
 
@@ -85,7 +105,10 @@ Status: `opencorvus mcp list`. Remove credentials: `opencorvus mcp logout <serve
 ```jsonc
 {
   "mcp": {
-    "fs": { "type": "local", "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/user"] },
+    "filesystem": {
+      "type": "local",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/user/projects"],
+    },
   },
 }
 ```
@@ -107,7 +130,7 @@ Status: `opencorvus mcp list`. Remove credentials: `opencorvus mcp logout <serve
 **Disable a configured server:**
 
 ```jsonc
-{ "mcp": { "github": { "type": "remote", "transport": "streamable-http", "url": "...", "enabled": false } } }
+{ "mcp": { "github": { "type": "remote", "transport": "streamable-http", "url": "https://mcp.example.com/api", "enabled": false } } }
 ```
 
 ### Parallel Search (optional, no API key)
@@ -154,6 +177,6 @@ you do not want to use it, or set its `enabled` field to `false`.
 | `disabled`                  | `enabled: false` or manually disconnected   |
 | `failed`                    | Connection failed (see `error` field)       |
 | `needs_auth`                | OAuth required                              |
-| `needs_client_registration` | Server requires a pre-registered `clientId` |
+| `needs_client_registration` | Server requires a pre-registered `clientId` and `issuer` |
 
 Default timeout: 30000 ms (`src/mcp/index.ts`); override via per-server `timeout` or global `experimental.mcp_timeout`.

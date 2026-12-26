@@ -10,12 +10,14 @@ OpenCorvus 从明确的身份层解析模型。底层 provider 列表见 [Provid
 | 场景 | 配置位置 |
 | --- | --- |
 | 项目默认模型 | `model` |
-| 固定 Primary/Helper/Host 身份 | `agent.<fixed-id>.model` |
+| 固定身份（仅以下八个） `coding`、`chat`、`control`、`mission`、`title`、`summary`、`compaction`、`orchestrator` | `agent.<id>.model` |
 | worker 运行模板种子 | `runtime_templates.<base-role>.model` |
 | 精确投影 worker | `expert_squads.<squad-id>.agents.<agent-id>.runtime.model` |
 | 渠道图像分析 | `OPENCORVUS_VISION_MODEL` 仅为渠道运行时选择 DashScope 模型。 |
 
-精确投影 worker 覆盖其运行模板，运行模板覆盖项目默认值。`base_role` 永远不表示 worker 身份。
+只有上表列出的固定身份支持 `agent.<id>.model`。`work` 的配置只接受 `agent.work.permission`。`agent.work.model` 和 `agent.memory.model` 均无效。项目记忆整理器使用队首证据所属任务或会话的有效顶层 `model`。
+
+为包内投影成员设置模型时，使用精确的专家团和成员标识。成员配置优先于 `base_role` 模板，模板优先于项目默认值。仅调度器可用的平台成员 `universal-build` 不接受包级成员覆盖。
 
 ```jsonc
 {

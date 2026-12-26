@@ -2,21 +2,31 @@
 
 import { spawn } from "node:child_process"
 
-export const GENERATED_ARTIFACT_PATHS = [
-  "packages/sdk/openapi.json",
-  "packages/sdk/js/src/gen",
-  "packages/sdk/js/src/defaults.ts",
-  "packages/sdk/js/src/route-policy.ts",
-  "packages/opencorvus/generated/expert-squad-payload.ts",
-  "packages/opencorvus/generated/expert-squad-revisions.ts",
-  "packages/opencorvus/generated/expert-squad-search-localization.ts",
-  "packages/overlay/src/generated/expert-squad-descriptions.ts",
-  "packages/opencorvus/src/skill/builtin-payload.ts",
-  "packages/opencorvus/src/mission-skill/builtin-payload.ts",
-  "templates/portable-expert-squad-template",
-  "packages/web/src/content/docs/reference/api.mdx",
-  "packages/web/src/content/docs/zh-cn/reference/api.mdx",
-] as const
+// The root generator owns this inventory. Producer-formatted output must
+// remain byte-identical to the standalone generator's freshness check.
+const artifacts = [
+  { path: "packages/sdk/openapi.json", format: "producer" },
+  { path: "packages/sdk/js/src/gen", format: "prettier" },
+  { path: "packages/sdk/js/src/defaults.ts", format: "prettier" },
+  { path: "packages/sdk/js/src/route-policy.ts", format: "prettier" },
+  { path: "packages/sdk/js/src/platform-artifact-tool-ids.ts", format: "prettier" },
+  { path: "packages/opencorvus/generated/expert-squad-payload.ts", format: "producer" },
+  { path: "packages/opencorvus/generated/expert-squad-revisions.ts", format: "producer" },
+  { path: "packages/opencorvus/generated/expert-squad-search-localization.ts", format: "producer" },
+  { path: "packages/overlay/src/generated/expert-squad-descriptions.ts", format: "producer" },
+  { path: "packages/opencorvus/src/skill/builtin-payload.ts", format: "producer" },
+  { path: "packages/opencorvus/src/mission-skill/builtin-payload.ts", format: "producer" },
+  { path: "packages/opencorvus/src/work-artifact/qualification-matrix.generated.ts", format: "producer" },
+  { path: "templates/portable-expert-squad-template", format: "producer" },
+  // generate-website-boundary.ts owns declarations and runtime re-exports.
+  // Website builds verify them with --check and own the separate market outputs.
+  { path: "packages/opencorvus/script/website-boundary", format: "producer" },
+  { path: "packages/web/src/content/docs/reference/api.mdx", format: "producer" },
+  { path: "packages/web/src/content/docs/zh-cn/reference/api.mdx", format: "producer" },
+] as const satisfies readonly { path: string; format: "producer" | "prettier" }[]
+
+export const GENERATED_ARTIFACT_PATHS = artifacts.map(({ path }) => path)
+export const PRETTIER_ARTIFACT_PATHS = artifacts.filter(({ format }) => format === "prettier").map(({ path }) => path)
 
 export function isGeneratedArtifactPath(file: string): boolean {
   const normalized = file.replaceAll("\\", "/")

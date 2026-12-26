@@ -36,7 +36,7 @@ Channel / UI / API
 Engine task row
   ↓
 Orchestrator session
-  ├─ scheduler tools: dispatch_agent / manage_task / evidence and coordination tools
+  ├─ scheduler tools: dispatch_agents / manage_task / evidence and coordination tools
   ├─ active projection: exact dynamic agent IDs + immutable binding workflow contracts
   ├─ durable artifacts: workflow selection / dispatch execution / domain facts / review / host observations
   └─ explicit user interactions: questions and permissions
@@ -81,7 +81,7 @@ without it, the Orchestrator can visibly choose a fresh worker Turn.
 LLM emits tool call → tool executes → tool result is appended → next model turn
 ```
 
-`dispatch_agent` creates a worker session for one exact active projected ID. Its runtime template then invokes the declared typed adapter; the adapter name remains an implementation ABI, not the worker identity.
+The Orchestrator sends all independent, ready responsibilities in one streamed `dispatch_agents` call. Use a one-member collection for a single responsibility. Each `team[i].target` matches `dispatches[i].dispatch.target` and names an exact active agent ID. Each new responsibility gets a worker session. Its runtime template invokes the typed adapter, whose name is internal to the implementation.
 
 ## Delivery Slice and physical execution
 

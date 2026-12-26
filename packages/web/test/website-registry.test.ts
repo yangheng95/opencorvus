@@ -1,10 +1,21 @@
+import { configure } from "@zip.js/zip.js"
+import { Database } from "bun:sqlite"
+import { V1_DDL, sha256 } from "../src/lib/website-registry-schema"
+import { createWebsiteRegistrySeed } from "../script/generate-public-market"
+import { shippedDistributionSources } from "../../opencorvus/script/website-boundary/script/expert-squad-shipped-inventory.js"
 import { rejected } from "./rejected"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { access, mkdtemp, readFile, rename, rm } from "node:fs/promises"
 import { createHash } from "node:crypto"
 import os from "node:os"
 import path from "node:path"
-import { LEGACY_SCHEMA_CHECKSUM, SCHEMA_CHECKSUM, WebsiteRegistry, inspectWebsiteRegistrySchema, readWebsiteRegistrySeed } from "../src/lib/website-registry"
+import {
+  LEGACY_SCHEMA_CHECKSUM,
+  SCHEMA_CHECKSUM,
+  WebsiteRegistry,
+  inspectWebsiteRegistrySchema,
+  readWebsiteRegistrySeed,
+} from "../src/lib/website-registry"
 import { importWebsiteRegistryPublication } from "../src/lib/website-registry-import"
 import {
   WebsiteRegistryMissingError,
@@ -13,78 +24,59 @@ import {
   WebsiteRegistryConflictError,
   WebsiteRegistryIntegrityError,
 } from "../src/lib/website-registry-contract"
-import { canonicalWebsiteRegistryJSON } from "../src/lib/website-registry-contract"
+import { registryDigest, websiteRegistryFacts } from "../src/lib/website-registry-contract"
 import { validateWebsiteRegistrySeed } from "../src/lib/website-registry-seed-validation"
 import { ExpertSquadRegistry } from "../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
 import { builtInPackageSources } from "../../opencorvus/script/website-boundary/src/expert-squad/builtin/index.js"
 import { payloadPackageSources } from "../../opencorvus/script/website-boundary/generated/expert-squad-payload.js"
-import { projectExpertSquadFacts } from "../src/lib/expert-squad-facts"
 import { projectPublicSquadRecord } from "../src/content/public-market"
+import { projectExpertSquadFacts } from "../src/lib/expert-squad-facts"
 import { generateExpertSquadDistribution } from "../script/generate-expert-squad-distribution"
 import type { WebsiteRegistrySeed } from "../src/lib/website-registry-contract"
 
-const exists = (target: string) => access(target).then(() => true).catch(() => false)
+const exists = (target: string) =>
+  access(target)
+    .then(() => true)
+    .catch(() => false)
 
 const webRoot = path.resolve(import.meta.dir, "..")
-const generatedRoot = path.join(webRoot, ".generated")
-const distributionRoot = path.join(webRoot, ".generated")
+let distributionRoot: string
 let root = ""
 let registry: WebsiteRegistry
 
-async function singlePackagePublication(
-  source: ExpertSquadRegistry.EmbeddedPackageSource,
+async function makeSeed(
+  options: ReturnType<typeof shippedDistributionSources>,
   sourceRoot: string,
 ): Promise<WebsiteRegistrySeed> {
   const distribution = await generateExpertSquadDistribution(
     path.join(sourceRoot, "expert-squads"),
     path.join(sourceRoot, "distribution-metadata.ts"),
     [],
-    { sources: [source], embeddedIdentities: new Set() },
+    options,
   )
-  const facts = projectExpertSquadFacts(ExpertSquadRegistry.loadEmbeddedPackageDeclaration(source))
-  const publicRecord = projectPublicSquadRecord(facts)
-  const archive = distribution.catalog.packages[0]!
-  const disposition = (() => {
-    if (archive.disposition === "embedded_already_available") return "embedded_already_available" as const
-    if (archive.disposition === "bundled_market_importable") return "bundled_market_importable" as const
-    throw new Error(`Unexpected distribution disposition: ${archive.disposition}`)
-  })()
-  const normalized = {
-    ...facts,
-    agents: [...publicRecord.agents],
-    workflows: publicRecord.workflows.map((workflow) => ({
-      ...workflow,
-      nodes: workflow.nodes.map((node) => ({ ...node, dependsOn: [...node.dependsOn] })),
-    })),
-    disposition,
-    archive: archive.archive,
-    locales: [
-      { locale: "en" as const, label: publicRecord.displayLabel.root, description: publicRecord.description.root, selectorSummary: publicRecord.selectorSummary.root },
-      { locale: "zh-CN" as const, label: publicRecord.displayLabel["zh-cn"], description: publicRecord.description["zh-cn"], selectorSummary: publicRecord.selectorSummary["zh-cn"] },
-    ],
-  }
-  return {
-    protocol: "opencorvus/website-registry-seed@1",
-    schemaVersion: 1,
-    catalog: {
-      path: distribution.catalogPath,
-      sha256: distribution.catalogSha256,
-      bytes: Buffer.byteLength(`${JSON.stringify(distribution.catalog, null, 2)}\n`),
-    },
-    resources: distribution.catalog.resources,
-    packages: [{
-      ...normalized,
-      factsSha256: createHash("sha256").update(canonicalWebsiteRegistryJSON(normalized)).digest("hex"),
-    }],
-  }
+  const records = options.sources.map((source) =>
+    projectPublicSquadRecord(projectExpertSquadFacts(ExpertSquadRegistry.loadEmbeddedPackageDeclaration(source))),
+  )
+  return createWebsiteRegistrySeed(records, distribution)
+}
+
+function singlePackagePublication(source: ExpertSquadRegistry.EmbeddedPackageSource, sourceRoot: string) {
+  return makeSeed({ sources: [source], embeddedIdentities: new Set() }, sourceRoot)
 }
 
 beforeAll(async () => {
+  // Thousands of small files are processed serially. Keep the real ZIP codec
+  // on this thread instead of paying the worker handoff cost for each entry.
+  configure({ useWebWorkers: false })
   root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-website-registry-"))
+  distributionRoot = path.join(root, "distribution")
+  const seed = await makeSeed(shippedDistributionSources(path.resolve(webRoot, "../..")), distributionRoot)
+  await Bun.write(path.join(distributionRoot, "website-registry-seed.json"), JSON.stringify(seed))
   registry = await WebsiteRegistry.provision(path.join(root, "registry.sqlite3"), path.join(root, "data"))
-})
+}, 360_000)
 
 afterAll(async () => {
+  configure({ useWebWorkers: true })
   registry?.close()
   registry = undefined!
   Bun.gc(true)
@@ -93,14 +85,22 @@ afterAll(async () => {
 })
 
 test("projects every embedded package from its indexed authoring root into the Registry seed", async () => {
-  const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
+  const seed = await readWebsiteRegistrySeed(path.join(distributionRoot, "website-registry-seed.json"))
   const embedded = seed.packages.filter((entry) => entry.disposition === "embedded_already_available")
   expect(embedded.map((entry) => entry.identity.id).sort()).toEqual([
-    "advanced", "base", "dynamic", "research-studio", "squad-sdk",
+    "advanced",
+    "base",
+    "dynamic",
+    "research-studio",
+    "squad-sdk",
   ])
   const dynamic = embedded.find((entry) => entry.identity.id === "dynamic")!
   expect(dynamic.identity.namespace).toBe("builtin")
-  expect(dynamic.agents.map((agent) => agent.id).sort()).toEqual(["dynamic-builder", "dynamic-generalist", "dynamic-verifier"])
+  expect(dynamic.agents.map((agent) => agent.id).sort()).toEqual([
+    "dynamic-builder",
+    "dynamic-generalist",
+    "dynamic-verifier",
+  ])
   expect((await readFile(path.join(distributionRoot, dynamic.archive.path))).byteLength).toBe(dynamic.archive.bytes)
 })
 
@@ -110,22 +110,241 @@ test("projects a valid package with optional static workflows as an empty workfl
   )
   delete loaded.manifest.capability_projection.virtual_workflows
   const facts = projectExpertSquadFacts(loaded)
-  expect({ identity: facts.identity.id, agents: facts.agents.map((agent) => agent.id).sort(), workflows: facts.workflows })
-    .toEqual({ identity: "dynamic", agents: ["dynamic-builder", "dynamic-generalist", "dynamic-verifier"], workflows: [] })
+  expect({
+    identity: facts.identity.id,
+    agents: facts.agents.map((agent) => agent.id).sort(),
+    workflows: facts.workflows,
+  }).toEqual({
+    identity: "dynamic",
+    agents: ["dynamic-builder", "dynamic-generalist", "dynamic-verifier"],
+    workflows: [],
+  })
 })
 
 test("rejects a seed whose disposition facts were swapped outside the signed catalog", async () => {
-  const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
+  const seed = await readWebsiteRegistrySeed(path.join(distributionRoot, "website-registry-seed.json"))
   const tampered = structuredClone(seed)
   const embedded = tampered.packages.find((entry) => entry.disposition === "embedded_already_available")!
   const importable = tampered.packages.find((entry) => entry.disposition === "bundled_market_importable")!
   ;[embedded.disposition, importable.disposition] = [importable.disposition, embedded.disposition]
-  for (const entry of [embedded, importable]) {
-    const { factsSha256: _factsSha256, ...projection } = entry
-    entry.factsSha256 = createHash("sha256").update(canonicalWebsiteRegistryJSON(projection)).digest("hex")
-  }
-  expect(await rejected(validateWebsiteRegistrySeed(tampered, distributionRoot))).toBeInstanceOf(WebsiteRegistryIntegrityError)
+  expect(await rejected(validateWebsiteRegistrySeed(tampered, distributionRoot))).toBeInstanceOf(
+    WebsiteRegistryIntegrityError,
+  )
 })
+
+const frontendSource = payloadPackageSources.find((source) => source.id === "frontend-replica")!
+
+test("publishes translated copy under the same catalog while retaining the revision, history and counter", async () => {
+  const sourceRoot = path.join(root, "translated")
+  const db = await WebsiteRegistry.provision(path.join(root, "translated.sqlite3"), path.join(root, "translated-data"))
+  try {
+    const first = await singlePackagePublication(frontendSource, sourceRoot)
+    const original = first.packages[0]!
+    const { namespace, id, version, digest } = original.identity
+    const firstID = await importWebsiteRegistryPublication(db, first, sourceRoot)
+    const prior = db.squad(namespace, id)!
+    const descriptor = db.archive(namespace, id, version, digest)!
+    await db.archiveResponse(descriptor)
+
+    const next = structuredClone(first)
+    const entry = next.packages[0]!
+    entry.locales[0]!.description = "A new English description"
+    entry.locales[1]!.description = "更新后的中文说明"
+    const secondID = await importWebsiteRegistryPublication(db, next, sourceRoot)
+    expect(secondID).toBe(firstID + 1)
+    expect(await importWebsiteRegistryPublication(db, next, sourceRoot)).toBe(secondID)
+    for (const [locale, description] of [
+      ["root", "A new English description"],
+      ["zh-cn", "更新后的中文说明"],
+    ] as const) {
+      expect(db.representation(locale, { limit: 1, offset: 0 })?.records).toMatchObject([{ description }])
+      expect(db.representation(locale, { namespace, id })?.record).toMatchObject({ description })
+    }
+
+    const nested = structuredClone(next)
+    const translated = nested.packages[0]!
+    translated.agents[0]!.displayLabel.root = "Updated agent"
+    translated.agents[0]!.localizedDescription["zh-cn"] = "新成员说明"
+    translated.workflows[0]!.displayLabel["zh-cn"] = "新工作流"
+    translated.workflows[0]!.nodes[0]!.localizedDescription.root = "Updated node"
+    const thirdID = await importWebsiteRegistryPublication(db, nested, sourceRoot)
+    expect(thirdID).toBe(secondID + 1)
+    expect(db.squad(namespace, id)).toMatchObject({
+      identity: original.identity,
+      agents: translated.agents,
+      workflows: translated.workflows,
+    })
+    expect(await db.readiness()).toMatchObject({ publication: { id: thirdID, catalogSha256: first.catalog.sha256 } })
+    expect(db.archive(namespace, id, version, digest)).toEqual(descriptor)
+    expect(
+      db.sqlite
+        .query(
+          "SELECT id, package_digest, archive_sha256, facts_sha256, response_count FROM squad_revision r JOIN revision_download_counter c ON c.revision_id = r.id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: descriptor.revisionID,
+        package_digest: digest,
+        archive_sha256: original.archive.sha256,
+        facts_sha256: original.factsSha256,
+        response_count: 1,
+      },
+    ])
+    expect(await importWebsiteRegistryPublication(db, first, sourceRoot)).toBe(firstID)
+    expect(db.squad(namespace, id)).toEqual(prior)
+    expect(await importWebsiteRegistryPublication(db, nested, sourceRoot)).toBe(thirdID)
+    expect(db.sqlite.query("SELECT publication_id FROM publication_revision ORDER BY publication_id").all()).toEqual(
+      [firstID, secondID, thirdID].map((publication_id) => ({ publication_id })),
+    )
+  } finally {
+    db.close()
+  }
+}, 30_000)
+
+test("rejects changed package bytes, repacked archives and changed intrinsic facts for one version", async () => {
+  const sourceRoot = path.join(root, "conflicts")
+  const db = await WebsiteRegistry.provision(path.join(root, "conflicts.sqlite3"), path.join(root, "conflicts-data"))
+  try {
+    const first = await singlePackagePublication(frontendSource, sourceRoot)
+    const active = await importWebsiteRegistryPublication(db, first, sourceRoot)
+    const changedRoot = path.join(root, "changed")
+    const changed = await singlePackagePublication(
+      {
+        ...frontendSource,
+        files: { ...frontendSource.files, "README.md": "Revised package under the same version" },
+      },
+      changedRoot,
+    )
+    expect(await rejected(importWebsiteRegistryPublication(db, changed, changedRoot))).toBeInstanceOf(
+      WebsiteRegistryConflictError,
+    )
+
+    // A ZIP comment changes only the archive identity. Rebind the catalog
+    // to the valid repack so this passes byte and declaration verification.
+    const repack = structuredClone(first)
+    const archive = repack.packages[0]!.archive
+    const bytes = await readFile(path.join(sourceRoot, archive.path))
+    const comment = Buffer.from("repacked")
+    bytes.writeUInt16LE(comment.length, bytes.length - 2)
+    const zipped = Buffer.concat([bytes, comment])
+    archive.path = archive.path.replace(archive.sha256, sha256(zipped))
+    archive.sha256 = sha256(zipped)
+    archive.bytes = zipped.length
+    await Bun.write(path.join(sourceRoot, archive.path), zipped)
+    const catalog: { packages: { archive: typeof archive }[] } = JSON.parse(
+      await readFile(path.join(sourceRoot, first.catalog.path), "utf8"),
+    )
+    catalog.packages[0]!.archive = archive
+    const rebound = Buffer.from(JSON.stringify(catalog))
+    repack.catalog = {
+      sha256: sha256(rebound),
+      bytes: rebound.length,
+      path: `/expert-squads/catalogs/${sha256(rebound)}.json`,
+    }
+    await Bun.write(path.join(sourceRoot, repack.catalog.path), rebound)
+    expect(await rejected(importWebsiteRegistryPublication(db, repack, sourceRoot))).toBeInstanceOf(
+      WebsiteRegistryConflictError,
+    )
+
+    const validated = await validateWebsiteRegistrySeed(first, sourceRoot)
+    const entry = validated.seed.packages[0]!
+    entry.agents[0]!.baseRole = "changed-role"
+    entry.factsSha256 = registryDigest(websiteRegistryFacts(entry))
+    expect(await rejected(validateWebsiteRegistrySeed(validated.seed, sourceRoot))).toBeInstanceOf(
+      WebsiteRegistryIntegrityError,
+    )
+    expect(await rejected(db.importValidatedPublication(validated))).toBeInstanceOf(WebsiteRegistryConflictError)
+    expect(await db.readiness()).toMatchObject({ publication: { id: active } })
+    db.sqlite.run("UPDATE publication SET projection_sha256 = ? WHERE id = ?", [first.catalog.sha256, active])
+    expect(await rejected(db.readiness())).toBeInstanceOf(WebsiteRegistryIntegrityError)
+  } finally {
+    db.close()
+  }
+}, 30_000)
+
+test("upgrades v1 in place, verifies its original projection and preserves downloads, views and history", async () => {
+  const sourceRoot = path.join(root, "migration")
+  const seed = await singlePackagePublication(frontendSource, sourceRoot)
+  const original = seed.packages[0]!
+  const { namespace, id, version, digest } = original.identity
+  const data = path.join(root, "migration-data")
+  const sourcePath = path.join(root, "migration-source.sqlite3")
+  const source = await WebsiteRegistry.provision(sourcePath, data)
+  const january = Date.UTC(2026, 0, 4) / 1000
+  try {
+    await importWebsiteRegistryPublication(source, seed, sourceRoot)
+    await source.archiveResponse(source.archive(namespace, id, version, digest)!)
+    source.recordView(january)
+  } finally {
+    source.close()
+  }
+
+  // Populate the released schema with real normalized rows. In v1 every
+  // revision held the full projection digest and the sole bilingual copy.
+  const file = path.join(root, "migration-v1.sqlite3")
+  const old = new Database(file, { create: true, strict: true })
+  try {
+    old.run(V1_DDL)
+    old.run("INSERT INTO registry_schema VALUES (1, ?, ?)", [sha256(V1_DDL), new Date().toISOString()])
+    old.run("ATTACH DATABASE ? AS src", [sourcePath])
+    old.run(`
+      INSERT INTO publication SELECT id, catalog_sha256, catalog_path, catalog_bytes, resource_total,
+        embedded_total, importable_total, imported_at, activated_at FROM src.publication;
+      INSERT INTO registry_state SELECT * FROM src.registry_state;
+      INSERT INTO archive SELECT * FROM src.archive;
+      INSERT INTO squad_revision SELECT r.id, r.namespace, r.squad_id, r.version, r.package_digest,
+        pr.projection_sha256, r.archive_sha256, r.archive_path, r.disposition, r.name, r.label,
+        r.canonical_description, r.canonical_selector_summary, pr.projected_skills, pr.projected_tools, pr.projected_mcp,
+        r.package_skills, r.package_tools, r.package_mcp, r.configuration_fields, r.configuration_required, r.created_at
+        FROM src.squad_revision r JOIN src.publication_revision pr ON r.id = pr.revision_id;
+      INSERT INTO publication_revision SELECT publication_id, revision_id, ordinal FROM src.publication_revision;
+      INSERT INTO squad_revision_locale SELECT revision_id, locale, label, description, selector_summary FROM src.publication_locale;
+      INSERT INTO squad_revision_pillar SELECT * FROM src.squad_revision_pillar;
+      INSERT INTO squad_agent SELECT a.*, l.zh_label, l.zh_description FROM src.squad_agent a
+        JOIN src.publication_agent_locale l USING (revision_id, agent_id);
+      INSERT INTO squad_workflow SELECT w.*, l.zh_label, l.zh_description FROM src.squad_workflow w
+        JOIN src.publication_workflow_locale l USING (revision_id, workflow_id);
+      INSERT INTO squad_workflow_node SELECT n.*, l.zh_description FROM src.squad_workflow_node n
+        JOIN src.publication_workflow_node_locale l USING (revision_id, workflow_id, node_id);
+      INSERT INTO squad_workflow_dependency SELECT * FROM src.squad_workflow_dependency;
+      INSERT INTO revision_download_counter SELECT * FROM src.revision_download_counter;
+      INSERT INTO site_view_month SELECT * FROM src.site_view_month;
+      INSERT INTO site_view_summary SELECT * FROM src.site_view_summary;
+      UPDATE squad_revision_locale SET description = 'drift' WHERE locale = 'en';
+    `)
+  } finally {
+    old.close()
+  }
+  expect(inspectWebsiteRegistrySchema(file)).toBe("current")
+  expect(await rejected(WebsiteRegistry.open(file, data))).toBeInstanceOf(WebsiteRegistryIntegrityError)
+  const rolledBack = new Database(file, { strict: true })
+  try {
+    expect(rolledBack.query("SELECT version FROM registry_schema").get()).toEqual({ version: 1 })
+    rolledBack.run("UPDATE squad_revision_locale SET description = ? WHERE locale = 'en'", [
+      original.locales[0]!.description,
+    ])
+  } finally {
+    rolledBack.close()
+  }
+  const upgraded = await WebsiteRegistry.open(file, data)
+  try {
+    expect(await upgraded.readiness()).toMatchObject({ schemaVersion: 2, publication: { id: 1 } })
+    expect(upgraded.viewSummary(january)).toEqual({ month: "2026-01", monthViews: 1, totalViews: 1 })
+    expect(await importWebsiteRegistryPublication(upgraded, seed, sourceRoot)).toBe(1)
+    const translated = structuredClone(seed)
+    translated.packages[0]!.locales[1]!.description = "迁移后发布"
+    expect(await importWebsiteRegistryPublication(upgraded, translated, sourceRoot)).toBe(2)
+    expect(upgraded.squad(namespace, id)?.description["zh-cn"]).toBe("迁移后发布")
+    expect(upgraded.sqlite.query("SELECT revision_id, response_count FROM revision_download_counter").all()).toEqual([
+      { revision_id: 1, response_count: 1 },
+    ])
+    expect(await importWebsiteRegistryPublication(upgraded, seed, sourceRoot)).toBe(1)
+    expect(upgraded.squad(namespace, id)?.description["zh-cn"]).toBe(original.locales[1]!.description)
+  } finally {
+    upgraded.close()
+  }
+}, 60_000)
 
 for (const id of ["advanced", "base", "dynamic", "research-studio", "squad-sdk"]) {
   test(`activates a new immutable ${id} revision while retaining the prior revision`, async () => {
@@ -199,9 +418,10 @@ for (const id of ["advanced", "base", "dynamic", "research-studio", "squad-sdk"]
 test(
   "imports, queries, counts, verifies, backs up, restores, and protects one immutable publication",
   async () => {
-    const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
-    const firstPublication = await importWebsiteRegistryPublication(registry, seed, distributionRoot)
-    const repeatedPublication = await importWebsiteRegistryPublication(registry, seed, distributionRoot)
+    const seed = await readWebsiteRegistrySeed(path.join(distributionRoot, "website-registry-seed.json"))
+    const validated = await validateWebsiteRegistrySeed(seed, distributionRoot)
+    const firstPublication = await registry.importValidatedPublication(validated)
+    const repeatedPublication = await registry.importValidatedPublication(validated)
     expect(repeatedPublication).toBe(firstPublication)
 
     const ready = await registry.readiness()
@@ -258,7 +478,7 @@ test(
     })
     expect(frontend?.workflows.flatMap((workflow) => workflow.nodes).length).toBeGreaterThan(0)
     const relationCounts = {
-      squad_revision_locale: seed.packages.length * 2,
+      publication_locale: seed.packages.length * 2,
       squad_revision_pillar: seed.packages.reduce((total, entry) => total + entry.pillars.length, 0),
       squad_agent: seed.packages.reduce((total, entry) => total + entry.agents.length, 0),
       squad_workflow: seed.packages.reduce((total, entry) => total + entry.workflows.length, 0),
@@ -323,9 +543,9 @@ test(
     expect(await registry.readiness()).toMatchObject({ status: "ready" })
 
     registry.sqlite.run("UPDATE publication SET catalog_bytes = catalog_bytes + 1 WHERE catalog_sha256 = ?", [seed.catalog.sha256])
-    expect(await rejected(importWebsiteRegistryPublication(registry, seed, distributionRoot))).toBeInstanceOf(WebsiteRegistryConflictError)
+    expect(await rejected(registry.importValidatedPublication(validated))).toBeInstanceOf(WebsiteRegistryConflictError)
     registry.sqlite.run("UPDATE publication SET catalog_bytes = ? WHERE catalog_sha256 = ?", [seed.catalog.bytes, seed.catalog.sha256])
-    expect(await importWebsiteRegistryPublication(registry, seed, distributionRoot)).toBe(firstPublication)
+    expect(await registry.importValidatedPublication(validated)).toBe(firstPublication)
 
     registry.sqlite.run("DELETE FROM revision_download_counter WHERE revision_id = ?", [archive.revisionID])
     expect(await rejected(registry.readiness())).toBeInstanceOf(WebsiteRegistryIntegrityError)
@@ -339,31 +559,31 @@ test(
     expect(await registry.readiness()).toMatchObject({ status: "ready" })
 
     const frontendRevision = registry.sqlite.query<{ id: number }, []>("SELECT id FROM squad_revision WHERE namespace = 'builtin' AND squad_id = 'frontend-replica'").get()!.id
-    registry.sqlite.run("UPDATE squad_revision_locale SET description = ? WHERE revision_id = ? AND locale = 'en'", ["drifted projection", frontendRevision])
+    registry.sqlite.run("UPDATE publication_locale SET description = ? WHERE revision_id = ? AND locale = 'en'", ["drifted projection", frontendRevision])
     expect(await rejected(registry.readiness())).toBeInstanceOf(WebsiteRegistryIntegrityError)
-    registry.sqlite.run("UPDATE squad_revision_locale SET description = ? WHERE revision_id = ? AND locale = 'en'", [expectedFrontend.locales.find((locale) => locale.locale === "en")!.description, frontendRevision])
+    registry.sqlite.run("UPDATE publication_locale SET description = ? WHERE revision_id = ? AND locale = 'en'", [expectedFrontend.locales.find((locale) => locale.locale === "en")!.description, frontendRevision])
     expect(await registry.readiness()).toMatchObject({ status: "ready" })
 
     registry.sqlite.run(
       "UPDATE squad_revision SET package_digest = ? WHERE namespace = ? AND squad_id = ? AND version = ?",
       ["f".repeat(64), exact.identity.namespace, exact.identity.id, exact.identity.version],
     )
-    expect(await rejected(importWebsiteRegistryPublication(registry, seed, distributionRoot))).toBeInstanceOf(WebsiteRegistryConflictError)
+    expect(await rejected(registry.importValidatedPublication(validated))).toBeInstanceOf(WebsiteRegistryConflictError)
   },
   120_000,
 )
 
-test("keeps schema version 1 while counting page views by month and all time", async () => {
+test("keeps schema version 2 while counting page views by month and all time", async () => {
   const viewRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-site-views-"))
   const viewRegistry = await WebsiteRegistry.provision(
     path.join(viewRoot, "registry.sqlite3"),
     path.join(viewRoot, "data"),
   )
   try {
-    const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
-    await importWebsiteRegistryPublication(viewRegistry, seed, distributionRoot)
+    const seed = await singlePackagePublication(frontendSource, viewRoot)
+    await importWebsiteRegistryPublication(viewRegistry, seed, viewRoot)
     expect(viewRegistry.sqlite.query<{ version: number; checksum: string }, []>("SELECT version, checksum FROM registry_schema").get()).toEqual({
-      version: 1,
+      version: 2,
       checksum: SCHEMA_CHECKSUM,
     })
     const january = Date.UTC(2026, 0, 4) / 1000
@@ -373,7 +593,7 @@ test("keeps schema version 1 while counting page views by month and all time", a
     expect(viewRegistry.recordView(january + 60)).toEqual({ month: "2026-01", monthViews: 2, totalViews: 2 })
     expect(viewRegistry.recordView(february)).toEqual({ month: "2026-02", monthViews: 1, totalViews: 3 })
     expect(viewRegistry.viewSummary(january)).toEqual({ month: "2026-01", monthViews: 2, totalViews: 3 })
-    expect(await viewRegistry.readiness()).toMatchObject({ status: "ready", schemaVersion: 1 })
+    expect(await viewRegistry.readiness()).toMatchObject({ status: "ready", schemaVersion: 2 })
 
     // The monthly buckets are the ledger; a total that disagrees with them is corruption.
     viewRegistry.sqlite.run("UPDATE site_view_summary SET total_views = 9 WHERE singleton = 1")
@@ -390,16 +610,16 @@ test("keeps schema version 1 while counting page views by month and all time", a
   }
 }, 30_000)
 
-test("resets the exact legacy v1 fingerprint into the current v1 fingerprint at a sibling path", async () => {
+test("resets the exact legacy v1 fingerprint into the current fingerprint at a sibling path", async () => {
   const resetRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-v1-reset-"))
   const databasePath = path.join(resetRoot, "registry.sqlite3")
   const targetPath = path.join(resetRoot, "registry-reset.sqlite3")
   const dataRoot = path.join(resetRoot, "data")
-  let legacy = await WebsiteRegistry.provision(databasePath, dataRoot)
+  const legacy = new Database(databasePath, { create: true, strict: true })
   try {
-    const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
-    await importWebsiteRegistryPublication(legacy, seed, distributionRoot)
-    legacy.sqlite.run(`DROP TABLE site_view_month;
+    legacy.run(V1_DDL)
+    legacy.run("INSERT INTO registry_schema VALUES (1, ?, ?)", [LEGACY_SCHEMA_CHECKSUM, new Date().toISOString()])
+    legacy.run(`DROP TABLE site_view_month;
 DROP TABLE site_view_summary;
 CREATE TABLE site_visitor (
   visitor_digest TEXT PRIMARY KEY CHECK (length(visitor_digest) = 64 AND visitor_digest NOT GLOB '*[^0-9a-f]*'),
@@ -415,11 +635,12 @@ CREATE TABLE site_visitor_summary (
   updated_at INTEGER NOT NULL CHECK (updated_at >= 0)
 );
 CREATE INDEX site_visitor_expiry ON site_visitor(expires_at);`)
-    legacy.sqlite.run("UPDATE registry_schema SET checksum = ? WHERE version = 1", [LEGACY_SCHEMA_CHECKSUM])
   } finally {
     legacy.close()
   }
   expect(inspectWebsiteRegistrySchema(databasePath)).toBe("legacy")
+  const resetSeed = await singlePackagePublication(frontendSource, resetRoot)
+  await Bun.write(path.join(resetRoot, "seed.json"), JSON.stringify(resetSeed))
   const child = Bun.spawn([
     process.execPath,
     "run",
@@ -428,8 +649,8 @@ CREATE INDEX site_visitor_expiry ON site_visitor(expires_at);`)
     "--database", databasePath,
     "--data", dataRoot,
     "--target", targetPath,
-    "--seed", path.join(generatedRoot, "website-registry-seed.json"),
-    "--source", distributionRoot,
+    "--seed", path.join(resetRoot, "seed.json"),
+    "--source", resetRoot,
   ], { cwd: webRoot, stdout: "pipe", stderr: "inherit" })
   expect(await child.exited).toBe(0)
 
@@ -439,7 +660,7 @@ CREATE INDEX site_visitor_expiry ON site_visitor(expires_at);`)
   expect(inspectWebsiteRegistrySchema(activatedPath)).toBe("current")
   const reset = await WebsiteRegistry.open(activatedPath, dataRoot)
   try {
-    expect(await reset.readiness()).toMatchObject({ status: "ready", schemaVersion: 1 })
+    expect(await reset.readiness()).toMatchObject({ status: "ready", schemaVersion: 2 })
     expect(reset.viewSummary()).toMatchObject({ monthViews: 0, totalViews: 0 })
     expect(reset.sqlite.query<{ total: number }, []>("SELECT COALESCE(SUM(response_count), 0) AS total FROM revision_download_counter").get()?.total).toBe(0)
   } finally {
@@ -516,8 +737,8 @@ test("runtime opens require provisioning and schema inspection verifies actual o
     db.recordView(Date.UTC(2026, 10, 30) / 1000)
     expect(db.recordView(Date.UTC(2026, 11, 1) / 1000)).toEqual({ month: "2026-12", monthViews: 1, totalViews: 2 })
     db.sqlite.run("DELETE FROM registry_state")
-    const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
-    expect(await rejected(importWebsiteRegistryPublication(db, seed, distributionRoot))).toMatchObject({
+    const seed = await singlePackagePublication(frontendSource, path.join(root, "probe"))
+    expect(await rejected(importWebsiteRegistryPublication(db, seed, path.join(root, "probe")))).toMatchObject({
       message: "Missing active publication pointer",
     })
     db.sqlite.run("CREATE TABLE unauthorized (value TEXT)")

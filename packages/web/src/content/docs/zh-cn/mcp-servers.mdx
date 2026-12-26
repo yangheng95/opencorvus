@@ -3,7 +3,7 @@ title: MCP 服务器
 description: 将 OpenCorvus agent 接入本地或远程 MCP server。
 ---
 
-MCP 是 Anthropic 主导、社区维护的开放协议，定义 LLM 应用与外部工具服务器的标准通信接口。协议规范：[modelcontextprotocol.io](https://modelcontextprotocol.io)。
+模型上下文协议（Model Context Protocol，MCP）定义语言模型应用与外部工具服务器的标准通信接口。协议规范：[modelcontextprotocol.io](https://modelcontextprotocol.io)。
 
 OpenCorvus 是 **MCP Client**：连接外部 MCP Server，并把其工具、提示词和资源投影进当前专家团 runtime。
 
@@ -29,10 +29,10 @@ Agent 调用 MCP 工具时通过 `client.callTool()` 转发（`src/mcp/index.ts`
 ```jsonc
 {
   "mcp": {
-    "my-local-server": {
+    "my-server": {
       "type": "local",
       "command": ["node", "/path/to/server/index.js"],
-      "environment": { "API_KEY": "sk-..." },
+      "environment": { "API_KEY": "example-placeholder" },
       "enabled": true,
       "timeout": 30000,
     },
@@ -40,7 +40,7 @@ Agent 调用 MCP 工具时通过 `client.callTool()` 转发（`src/mcp/index.ts`
 }
 ```
 
-字段（`src/config/config.ts`）：
+字段（`src/config/mcp-schema.ts`）：
 
 | 字段          | 说明                                 |
 | ------------- | ------------------------------------ |
@@ -66,7 +66,7 @@ Agent 调用 MCP 工具时通过 `client.callTool()` 转发（`src/mcp/index.ts`
 }
 ```
 
-字段（`src/config/config.ts`）：
+字段（`src/config/mcp-schema.ts`）：
 
 | 字段                 | 说明                                             |
 | -------------------- | ------------------------------------------------ |
@@ -74,9 +74,27 @@ Agent 调用 MCP 工具时通过 `client.callTool()` 转发（`src/mcp/index.ts`
 | `transport`          | 远程 MCP transport；只能是 `streamable-http` 或 `sse` |
 | `headers`            | Server 要求的非认证路由或租户请求头             |
 | `oauth`              | `McpOAuth \| false`；远程 server 默认启用 OAuth |
-| `oauth.clientId`     | 静态 client ID（跳过动态注册）                   |
-| `oauth.clientSecret` | client secret                                    |
-| `oauth.scope`        | OAuth scope                                      |
+
+远程服务器默认启用 OAuth 发现。省略 `oauth.clientId` 时会尝试动态注册客户端。设置 `oauth: false` 可关闭发现。
+
+使用**预注册客户端**时，必须同时提供 `oauth.clientId` 和 `oauth.issuer`。后者填写授权服务器声明的准确签发者地址，可能与 MCP 端点不同。按需设置 `scope`，仅在服务商要求时提供 `clientSecret`。下例使用占位值。
+
+```jsonc
+{
+  "mcp": {
+    "registered-tools": {
+      "type": "remote",
+      "transport": "streamable-http",
+      "url": "https://mcp.example.com/api",
+      "oauth": {
+        "clientId": "example-client",
+        "issuer": "https://auth.example.com",
+        "scope": "tools.read",
+      },
+    },
+  },
+}
+```
 
 ## 3. 已支持的 MCP 能力
 
@@ -144,7 +162,7 @@ opencorvus mcp logout <server-name>
 **禁用某个已配置的 Server：**
 
 ```jsonc
-{ "mcp": { "github": { "type": "remote", "transport": "streamable-http", "url": "...", "enabled": false } } }
+{ "mcp": { "github": { "type": "remote", "transport": "streamable-http", "url": "https://mcp.example.com/api", "enabled": false } } }
 ```
 
 ### Parallel Search（可选，无需 API 密钥）
@@ -186,6 +204,6 @@ opencorvus mcp logout <server-name>
 | `disabled`                  | `enabled: false` 或手动断开             |
 | `failed`                    | 连接失败（详见 `error`）                |
 | `needs_auth`                | 需要 OAuth                              |
-| `needs_client_registration` | 服务器不支持动态注册，需提供 `clientId` |
+| `needs_client_registration` | 服务器不支持动态注册，需提供 `clientId` 和 `issuer` |
 
 默认超时 30000ms（`src/mcp/index.ts`）；可由 `timeout` 字段或全局 `experimental.mcp_timeout` 调整。

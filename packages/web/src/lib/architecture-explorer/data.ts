@@ -14,8 +14,8 @@ export const highlightedArtifactKinds = [
 ] as const satisfies readonly EngineArtifactKind[]
 
 const schedulerTools: LocalizedText = {
-  en: "The scheduler calls dispatch_agent for one projected agent, dispatch_agents for a group and manage_task for Task lifecycle actions.",
-  zh: "调度器通过 dispatch_agent 分派单个投影智能体，通过 dispatch_agents 批量分派，通过 manage_task 管理任务生命周期。",
+  en: "The scheduler calls dispatch_agents with one or more ready members, matching each team row to its dispatches row by position and exact target. It uses manage_task for Task lifecycle actions.",
+  zh: "调度器通过 dispatch_agents 派发一个或多个就绪成员，team 与 dispatches 按位置和精确目标逐行对应。任务生命周期操作由 manage_task 处理。",
 }
 
 const dispatchAdapters: LocalizedText = {

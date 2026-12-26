@@ -97,9 +97,9 @@ export function projectRepresentation(
         (SELECT count(*) FROM squad_agent a WHERE a.revision_id=r.id) AS agents,
         (SELECT count(*) FROM squad_workflow w WHERE w.revision_id=r.id) AS workflows,
         (SELECT json_group_array(pillar ORDER BY ordinal) FROM squad_revision_pillar p WHERE p.revision_id=r.id) AS pillars
-      FROM (SELECT r.* FROM publication_revision pr JOIN squad_revision r ON r.id=pr.revision_id
+      FROM (SELECT r.*, pr.projected_skills, pr.projected_tools, pr.projected_mcp FROM publication_revision pr JOIN squad_revision r ON r.id=pr.revision_id
         WHERE pr.publication_id=?2 ORDER BY r.label COLLATE NOCASE,r.namespace,r.squad_id LIMIT ?3 OFFSET ?4) r
-      JOIN squad_revision_locale l ON l.revision_id=r.id AND l.locale=?1
+      JOIN publication_locale l ON l.publication_id=?2 AND l.revision_id=r.id AND l.locale=?1
       ORDER BY r.label COLLATE NOCASE,r.namespace,r.squad_id`,
     )
     .all(language, publication.id, limit, offset)

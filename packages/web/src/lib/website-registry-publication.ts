@@ -1,7 +1,8 @@
-import { RegistryConnection } from "./website-registry-connection"
+import type { RegistryConnection } from "./website-registry-connection"
 import { placeArchive } from "./website-registry-archives"
 import { assertRevisionProjection } from "./website-registry-revisions"
 import {
+  registryDigest,
   type ValidatedWebsiteRegistrySeed,
   type WebsitePublicationSummary,
   WebsiteRegistryConflictError,
@@ -14,21 +15,25 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
   for (const item of validated.packages) {
     archives.set(item.entry.archive.sha256, await placeArchive(ctx, item.archiveBytes, item.entry.archive.sha256))
   }
+  const projectionHashes = seed.packages.map(({ factsSha256, ...projection }) => registryDigest(projection))
+  const projectionHash = registryDigest(projectionHashes)
   const now = new Date().toISOString()
   const transaction = ctx.sqlite.transaction(() => {
-    ctx.sqlite.run(
-      `INSERT INTO publication(catalog_sha256, catalog_path, catalog_bytes, resource_total, embedded_total, importable_total, imported_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(catalog_sha256) DO NOTHING`,
-      [
-        seed.catalog.sha256,
-        seed.catalog.path,
-        seed.catalog.bytes,
-        seed.resources.total,
-        seed.resources.embeddedAlreadyAvailable,
-        seed.resources.bundledMarketImportable,
-        now,
-      ],
-    )
+    const newPublication =
+      ctx.sqlite.run(
+        `INSERT INTO publication(catalog_sha256, catalog_path, catalog_bytes, resource_total, embedded_total, importable_total, imported_at, projection_sha256)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(catalog_sha256, projection_sha256) DO NOTHING`,
+        [
+          seed.catalog.sha256,
+          seed.catalog.path,
+          seed.catalog.bytes,
+          seed.resources.total,
+          seed.resources.embeddedAlreadyAvailable,
+          seed.resources.bundledMarketImportable,
+          now,
+          projectionHash,
+        ],
+      ).changes === 1
     const publication = ctx.sqlite
       .query<
         {
@@ -39,11 +44,11 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
           embedded_total: number
           importable_total: number
         },
-        [string]
+        [string, string]
       >(
-        "SELECT id, catalog_path, catalog_bytes, resource_total, embedded_total, importable_total FROM publication WHERE catalog_sha256 = ?",
+        "SELECT id, catalog_path, catalog_bytes, resource_total, embedded_total, importable_total FROM publication WHERE catalog_sha256 = ? AND projection_sha256 = ?",
       )
-      .get(seed.catalog.sha256)
+      .get(seed.catalog.sha256, projectionHash)
     if (
       !publication ||
       publication.catalog_path !== seed.catalog.path ||
@@ -56,7 +61,7 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         `Publication ${seed.catalog.sha256} conflicts with an existing catalog record`,
       )
     }
-    for (const entry of seed.packages) {
+    for (const [ordinal, entry] of seed.packages.entries()) {
       const relativePath = archives.get(entry.archive.sha256)!
       ctx.sqlite.run(
         "INSERT INTO archive(sha256, bytes, file_count, relative_path) VALUES (?, ?, ?, ?) ON CONFLICT(sha256) DO NOTHING",
@@ -81,9 +86,9 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
           `INSERT INTO squad_revision(
              namespace, squad_id, version, package_digest, facts_sha256, archive_sha256, archive_path, disposition,
              name, label, canonical_description, canonical_selector_summary,
-             projected_skills, projected_tools, projected_mcp, package_skills, package_tools, package_mcp,
+             package_skills, package_tools, package_mcp,
              configuration_fields, configuration_required, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(namespace, squad_id, version) DO NOTHING`,
           [
             entry.identity.namespace,
@@ -98,9 +103,6 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
             entry.label,
             entry.description,
             entry.selectorSummary,
-            entry.projectedCapabilities.skills,
-            entry.projectedCapabilities.tools,
-            entry.projectedCapabilities.mcp,
             entry.packageOwnedCapabilities.skills,
             entry.packageOwnedCapabilities.tools,
             entry.packageOwnedCapabilities.mcp,
@@ -126,11 +128,6 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         )
       }
       if (inserted) {
-        for (const locale of entry.locales)
-          ctx.sqlite.run(
-            "INSERT INTO squad_revision_locale(revision_id, locale, label, description, selector_summary) VALUES (?, ?, ?, ?, ?)",
-            [revision.id, locale.locale, locale.label, locale.description, locale.selectorSummary],
-          )
         entry.pillars.forEach((pillar, ordinal) =>
           ctx.sqlite.run("INSERT INTO squad_revision_pillar(revision_id, ordinal, pillar) VALUES (?, ?, ?)", [
             revision.id,
@@ -140,44 +137,19 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         )
         entry.agents.forEach((agent, ordinal) =>
           ctx.sqlite.run(
-            "INSERT INTO squad_agent(revision_id, ordinal, agent_id, label, description, base_role, zh_label, zh_description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-              revision.id,
-              ordinal,
-              agent.id,
-              agent.label,
-              agent.description ?? null,
-              agent.baseRole,
-              agent.displayLabel["zh-cn"],
-              agent.localizedDescription["zh-cn"] ?? null,
-            ],
+            "INSERT INTO squad_agent(revision_id, ordinal, agent_id, label, description, base_role) VALUES (?, ?, ?, ?, ?, ?)",
+            [revision.id, ordinal, agent.id, agent.label, agent.description ?? null, agent.baseRole],
           ),
         )
         entry.workflows.forEach((workflow, workflowOrdinal) => {
           ctx.sqlite.run(
-            "INSERT INTO squad_workflow(revision_id, ordinal, workflow_id, label, description, zh_label, zh_description) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [
-              revision.id,
-              workflowOrdinal,
-              workflow.id,
-              workflow.label,
-              workflow.description,
-              workflow.displayLabel["zh-cn"],
-              workflow.localizedDescription["zh-cn"],
-            ],
+            "INSERT INTO squad_workflow(revision_id, ordinal, workflow_id, label, description) VALUES (?, ?, ?, ?, ?)",
+            [revision.id, workflowOrdinal, workflow.id, workflow.label, workflow.description],
           )
           workflow.nodes.forEach((node, nodeOrdinal) =>
             ctx.sqlite.run(
-              "INSERT INTO squad_workflow_node(revision_id, workflow_id, ordinal, node_id, agent_id, description, zh_description) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              [
-                revision.id,
-                workflow.id,
-                nodeOrdinal,
-                node.id,
-                node.agentID,
-                node.description,
-                node.localizedDescription["zh-cn"],
-              ],
+              "INSERT INTO squad_workflow_node(revision_id, workflow_id, ordinal, node_id, agent_id, description) VALUES (?, ?, ?, ?, ?, ?)",
+              [revision.id, workflow.id, nodeOrdinal, node.id, node.agentID, node.description],
             ),
           )
           workflow.nodes.forEach((node) =>
@@ -191,7 +163,6 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         })
         ctx.sqlite.run("INSERT INTO revision_download_counter(revision_id) VALUES (?)", [revision.id])
       }
-      assertRevisionProjection(ctx, revision.id, entry)
       const counter =
         ctx.sqlite
           .query<
@@ -203,11 +174,71 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         throw new WebsiteRegistryConflictError(
           `Revision response counter is missing for ${entry.identity.namespace}/${entry.identity.id}@${entry.identity.version}`,
         )
-      const ordinal = seed.packages.indexOf(entry)
-      ctx.sqlite.run(
-        "INSERT INTO publication_revision(publication_id, revision_id, ordinal) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-        [publication.id, revision.id, ordinal],
-      )
+      if (newPublication) {
+        ctx.sqlite.run(
+          `INSERT INTO publication_revision(publication_id, revision_id, ordinal, projection_sha256, projected_skills, projected_tools, projected_mcp)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            publication.id,
+            revision.id,
+            ordinal,
+            projectionHashes[ordinal]!,
+            entry.projectedCapabilities.skills,
+            entry.projectedCapabilities.tools,
+            entry.projectedCapabilities.mcp,
+          ],
+        )
+        for (const locale of entry.locales) {
+          ctx.sqlite.run(
+            "INSERT INTO publication_locale(publication_id, revision_id, locale, label, description, selector_summary) VALUES (?, ?, ?, ?, ?, ?)",
+            [publication.id, revision.id, locale.locale, locale.label, locale.description, locale.selectorSummary],
+          )
+        }
+        for (const agent of entry.agents) {
+          ctx.sqlite.run(
+            `INSERT INTO publication_agent_locale(publication_id, revision_id, agent_id, en_label, zh_label, en_description, zh_description)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+              publication.id,
+              revision.id,
+              agent.id,
+              agent.displayLabel.root,
+              agent.displayLabel["zh-cn"],
+              agent.localizedDescription.root ?? null,
+              agent.localizedDescription["zh-cn"] ?? null,
+            ],
+          )
+        }
+        for (const workflow of entry.workflows) {
+          ctx.sqlite.run(
+            `INSERT INTO publication_workflow_locale(publication_id, revision_id, workflow_id, en_label, zh_label, en_description, zh_description)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+              publication.id,
+              revision.id,
+              workflow.id,
+              workflow.displayLabel.root,
+              workflow.displayLabel["zh-cn"],
+              workflow.localizedDescription.root,
+              workflow.localizedDescription["zh-cn"],
+            ],
+          )
+          for (const node of workflow.nodes) {
+            ctx.sqlite.run(
+              `INSERT INTO publication_workflow_node_locale(publication_id, revision_id, workflow_id, node_id, en_description, zh_description)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              [
+                publication.id,
+                revision.id,
+                workflow.id,
+                node.id,
+                node.localizedDescription.root,
+                node.localizedDescription["zh-cn"],
+              ],
+            )
+          }
+        }
+      }
       const membershipRow = ctx.sqlite
         .query<
           { ordinal: number },
@@ -216,6 +247,7 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         .get(publication.id, revision.id)
       if (!membershipRow || membershipRow.ordinal !== ordinal)
         throw new WebsiteRegistryConflictError("Publication revision ordering conflicts with the imported seed")
+      assertRevisionProjection(ctx, revision.id, entry, publication.id)
     }
     const membership =
       ctx.sqlite
@@ -244,6 +276,7 @@ export function activePublication(ctx: RegistryConnection): WebsitePublicationSu
       {
         id: number
         catalog_sha256: string
+        projection_sha256: string
         resource_total: number
         embedded_total: number
         importable_total: number
@@ -251,11 +284,20 @@ export function activePublication(ctx: RegistryConnection): WebsitePublicationSu
       },
       []
     >(
-      `SELECT p.id, p.catalog_sha256, p.resource_total, p.embedded_total, p.importable_total, p.activated_at
+      `SELECT p.id, p.catalog_sha256, p.projection_sha256, p.resource_total, p.embedded_total, p.importable_total, p.activated_at
           FROM registry_state s JOIN publication p ON p.id = s.active_publication_id WHERE s.singleton = 1`,
     )
     .get()
   if (!row?.activated_at) throw new WebsiteRegistryIntegrityError("Website Registry has no active publication")
+  const hashes = ctx.sqlite
+    .query<
+      { projection_sha256: string },
+      [number]
+    >("SELECT projection_sha256 FROM publication_revision WHERE publication_id = ? ORDER BY ordinal")
+    .all(row.id)
+  if (registryDigest(hashes.map((item) => item.projection_sha256)) !== row.projection_sha256) {
+    throw new WebsiteRegistryIntegrityError(`Publication ${row.id} does not match its ordered projections`)
+  }
   return {
     id: row.id,
     catalogSha256: row.catalog_sha256,

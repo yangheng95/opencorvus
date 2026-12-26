@@ -16,13 +16,13 @@ Worker sessions follow the **standard agentic loop**: LLM emits tool-call → to
 Each tool-call returned by the LLM is routed by `SessionLoop.resolveTools`:
 
 1. **Filter tools**. The runtime starts with tools granted for execution and available to the model. By default, `input.tools` allows unspecified tools. Set a tool to `false` to disable it. With `"*": false`, only tools explicitly set to `true` pass the switch filter. Capability rules can still deny them.
-2. **Permission check** — the central invocation authorizer applies the Session's frozen `Full access` or `Ask me` policy (see [Permissions](../../permissions/)).
+2. **Permission check** — the authorizer evaluates current rules and the effective mode (`full_access`, `workspace_auto` or `ask`) for each invocation (see [Permissions](../../permissions/)).
 3. **Execute** — dispatch to the tool handler.
 4. **Write back** — the result becomes a `tool-result` part on the session message stream.
 
 ## Projected dispatch
 
-The Orchestrator calls `dispatch_agent` with an exact dynamic agent ID declared by the active expert squad. The runner resolves that projection, derives its core-owned `base_role` template, creates the worker session, and installs the immutable runtime/tool/skill contract. `SessionLoop` never guesses an agent from a base role and never creates an arbitrary nested agent.
+The Orchestrator sends all independent, ready responsibilities in one streamed `dispatch_agents` call. Use a one-member collection for a single responsibility. Each `team[i].target` matches `dispatches[i].dispatch.target` and names an exact active agent ID. For each new responsibility, the runner resolves the projection, derives its core-owned `base_role` template, creates the worker session, and installs the immutable runtime/tool/skill contract. `SessionLoop` never guesses an agent from a base role and never creates an arbitrary nested agent.
 
 ## Outer loop wiring
 
@@ -31,8 +31,8 @@ The Orchestrator calls `dispatch_agent` with an exact dynamic agent ID declared 
 ```
 Orchestrator.runTaskLoop
   └─ Orchestrator.processTask      (LLM decision)
-      └─ dispatch_agent(dispatch.target = exact projected agent ID)
-          └─ worker SessionLoop
+      └─ dispatch_agents(team, dispatches)
+          └─ SessionLoop for each member
 ```
 
 ## Key invariants

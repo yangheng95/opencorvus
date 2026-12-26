@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import type { PublicSquadRecord } from "../content/public-market"
 import { z } from "zod"
 
 export function canonicalWebsiteRegistryJSON(value: unknown): string {
@@ -23,6 +25,8 @@ const workflowNodeSchema = z.object({
   dependsOn: z.array(identifier),
   localizedDescription: z.object({ root: z.string(), "zh-cn": z.string() }),
 })
+
+const dispositionSchema = z.enum(["embedded_already_available", "bundled_market_importable"])
 
 const websiteRegistryPackageSchema = z.object({
   identity: z.object({
@@ -67,7 +71,7 @@ const websiteRegistryPackageSchema = z.object({
     mcp: z.number().int().nonnegative(),
   }),
   configuration: z.object({ fields: z.number().int().nonnegative(), required: z.number().int().nonnegative() }),
-  disposition: z.enum(["embedded_already_available", "bundled_market_importable"]),
+  disposition: dispositionSchema,
   archive: z.object({
     path: z.string().startsWith("/expert-squads/archives/"),
     sha256,
@@ -105,6 +109,86 @@ export const websiteRegistrySeedSchema = z.object({
 
 export type WebsiteRegistrySeed = z.infer<typeof websiteRegistrySeedSchema>
 export type WebsiteRegistrySeedPackage = WebsiteRegistrySeed["packages"][number]
+
+// A revision contains only facts supplied by the package. Expanded platform
+// capability sets, distribution metadata and both display languages belong
+// to a publication. In particular, root display text may differ from the manifest.
+type Projection = Omit<WebsiteRegistrySeedPackage, "factsSha256">
+
+export function websiteRegistryFacts({
+  identity,
+  name,
+  label,
+  description,
+  selectorSummary,
+  pillars,
+  agents,
+  workflows,
+  packageOwnedCapabilities,
+  configuration,
+}: Projection) {
+  return {
+    identity,
+    name,
+    label,
+    description,
+    selectorSummary,
+    pillars,
+    packageOwnedCapabilities,
+    configuration,
+    agents: agents.map(({ id, label, description, baseRole }) => ({ id, label, description, baseRole })),
+    workflows: workflows.map(({ id, label, description, nodes }) => ({
+      id,
+      label,
+      description,
+      nodes: nodes.map(({ id, agentID, description, dependsOn }) => ({ id, agentID, description, dependsOn })),
+    })),
+  }
+}
+
+export function websiteRegistryProjection(
+  record: PublicSquadRecord,
+  disposition: string,
+  archive: Projection["archive"],
+): Projection {
+  return {
+    identity: record.identity,
+    name: record.name,
+    label: record.label,
+    description: record.canonicalDescription,
+    selectorSummary: record.canonicalSelectorSummary,
+    pillars: [...record.pillars],
+    agents: [...record.agents],
+    workflows: record.workflows.map((workflow) => ({
+      ...workflow,
+      nodes: workflow.nodes.map((node) => ({ ...node, dependsOn: [...node.dependsOn] })),
+    })),
+    projectedCapabilities: record.projectedCapabilities,
+    packageOwnedCapabilities: record.packageOwnedCapabilities,
+    configuration: record.configuration,
+    disposition: dispositionSchema.parse(disposition),
+    archive,
+    locales: [
+      {
+        locale: "en",
+        label: record.displayLabel.root,
+        description: record.description.root,
+        selectorSummary: record.selectorSummary.root,
+      },
+      {
+        locale: "zh-CN",
+        label: record.displayLabel["zh-cn"],
+        description: record.description["zh-cn"],
+        selectorSummary: record.selectorSummary["zh-cn"],
+      },
+    ],
+  }
+}
+
+export function registryDigest(value: unknown) {
+  return createHash("sha256").update(canonicalWebsiteRegistryJSON(value)).digest("hex")
+}
+
 export type ValidatedWebsiteRegistrySeed = {
   seed: WebsiteRegistrySeed
   catalogBytes: Uint8Array
