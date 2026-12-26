@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 第七轮 Astra 实机深度测试（Slices U–X，41 项实证缺陷 / 40 项独立根因 / 35 项零冲突根治）与源码根因优化方案](2026-12-27-round7-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（Permissions / Compaction / Worktree / Artifact Space / Clean UI，Slices Q–R 16 项确认缺陷）源码根因优化与实机复验方案](2026-12-27-harness-slices-q-r-runtime-worktree-ui-audit-and-optimization.md)
 - [OpenCorvus 第二十轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 108–112）](2026-12-27-round20-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第二十轮全仓系统性边界权威收敛与历史债治理方案（Waves 107–111）](2026-12-27-round20-systemic-boundary-authority-consolidation.md)
