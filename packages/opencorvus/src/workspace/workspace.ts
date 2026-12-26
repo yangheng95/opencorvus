@@ -173,6 +173,33 @@ export namespace Workspace {
             message: `Committed Workspace creation no longer has its exact row: ${expected.id}`,
           })
         }
+        const registered = (await Worktree.listRegisteredWorktrees(currentEntry.plan.primaryDirectory)).find(
+          (candidate) => Project.samePath(candidate.path, existing.config.directory),
+        )
+        if (registered?.branch?.replace(/^refs\/heads\//, "") !== existing.branch) {
+          throw new WorkspaceLifecycleIdentityConflictError({
+            workspaceID: expected.id,
+            projectID: expected.projectID,
+            message: `Committed Workspace Git worktree registration drifted or disappeared: ${expected.id}`,
+          })
+        }
+        if (!(await WorktreeReadiness.isReady(existing.config.directory))) {
+          throw new WorkspaceLifecyclePendingError({
+            workspaceID: expected.id,
+            projectID: expected.projectID,
+            stage: "worktree-readiness",
+            message: `Committed Workspace worktree is not physically ready: ${expected.id}`,
+          })
+        }
+        const sandbox = Project.exactSandboxAuthority(currentEntry.projectID)
+        if (!sandbox?.sandboxes.some((directory) => Project.samePath(directory, existing.config.directory))) {
+          throw new WorkspaceLifecyclePendingError({
+            workspaceID: expected.id,
+            projectID: expected.projectID,
+            stage: "sandbox-ownership",
+            message: `Committed Workspace worktree has no exact Project sandbox owner: ${expected.id}`,
+          })
+        }
         const retainedAdmission = WorkspaceLifecycle.getCreateAdmission(currentEntry.occurrenceID)
         if (retainedAdmission) {
           const admission = WorkspaceLifecycle.acquireCreateAdmission({

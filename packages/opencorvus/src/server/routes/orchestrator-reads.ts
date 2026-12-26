@@ -251,7 +251,7 @@ export function orchestratorReads() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),

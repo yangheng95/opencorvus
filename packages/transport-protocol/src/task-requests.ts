@@ -15,7 +15,12 @@ export const TASK_CANCELLATION_REQUEST_SURFACES = [
 export const TaskCancellationRequestSurface = z.enum(TASK_CANCELLATION_REQUEST_SURFACES)
 export type TaskCancellationRequestSurface = z.infer<typeof TaskCancellationRequestSurface>
 
-export const TaskCancellationReason = z.string().trim().min(1).max(2_000)
+export const TaskCancellationReason = z
+  .string()
+  .regex(/\S/, "reason must contain non-whitespace characters")
+  .trim()
+  .min(1)
+  .max(2_000)
 export type TaskCancellationReason = z.infer<typeof TaskCancellationReason>
 
 export const TaskCancellationRequestBody = z

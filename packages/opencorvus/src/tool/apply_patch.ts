@@ -85,12 +85,10 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         case "add": {
           seenDestPaths.add(key)
           await Patch.assertNewFileTargetDoesNotExist(filePath, "Add File", taskFileHost)
-          const newContent =
-            hunk.contents.length === 0 || hunk.contents.endsWith("\n") ? hunk.contents : `${hunk.contents}\n`
           fileChanges.push({
             filePath,
             oldContent: "",
-            newContent,
+            newContent: hunk.contents,
             type: "add",
           })
           break
@@ -141,9 +139,10 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
           FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
+          const oldContent = Patch.decodePatchSourceBytes(oldBytes)
           fileChanges.push({
             filePath,
-            oldContent: oldBytes.toString("utf-8"),
+            oldContent,
             oldBytes,
             newContent: "",
             type: "delete",

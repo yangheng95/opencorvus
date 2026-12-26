@@ -340,10 +340,22 @@ export function normalize(rawValue: number, spec: MetricSpec): number {
   const { target, floor, direction } = spec
   if (direction === "higher_better") {
     if (target <= floor) return rawValue >= target ? 1 : 0
-    return clip01((rawValue - floor) / (target - floor))
+    if (rawValue >= target) return 1
+    if (rawValue <= floor) return 0
+    const delta = target - floor
+    if (!Number.isFinite(delta)) {
+      return clip01((rawValue * 0.5 - floor * 0.5) / (target * 0.5 - floor * 0.5))
+    }
+    return clip01((rawValue - floor) / delta)
   }
   if (floor <= target) return rawValue <= target ? 1 : 0
-  return clip01((floor - rawValue) / (floor - target))
+  if (rawValue <= target) return 1
+  if (rawValue >= floor) return 0
+  const delta = floor - target
+  if (!Number.isFinite(delta)) {
+    return clip01((floor * 0.5 - rawValue * 0.5) / (floor * 0.5 - target * 0.5))
+  }
+  return clip01((floor - rawValue) / delta)
 }
 
 function meetsThreshold(rawValue: number, threshold: number, direction: MetricDirection): boolean {

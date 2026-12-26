@@ -116,10 +116,28 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     configFile,
   ).options
   let files: string[] = []
-  let buffer: { file: string; text: string; version: string } | undefined
+  let buffer: { key: string; file: string; text: string; version: string } | undefined
+  const diskSnapshots = new Map<string, { text: string; version: string }>()
   let revision = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   const libDir = resolveDefaultLibDir()
+  const fileKey = (name: string) => {
+    const normalized = path.normalize(name)
+    return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase()
+  }
+  const readDiskVersion = (name: string) => {
+    const key = fileKey(name)
+    const text = ts.sys.readFile(name)
+    if (text === undefined) {
+      diskSnapshots.delete(key)
+      return ""
+    }
+    const cached = diskSnapshots.get(key)
+    if (cached && cached.text === text) return cached.version
+    const next = { text, version: "disk:" + ++revision }
+    diskSnapshots.set(key, next)
+    return next.version
+  }
   const service = ts.createLanguageService({
     ...ts.sys,
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
@@ -128,18 +146,29 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
     getScriptFileNames: () => files,
-    getScriptVersion: (name) => (buffer?.file === path.normalize(name) ? buffer.version : version(name)),
+    getScriptVersion: (name) => (buffer?.key === fileKey(name) ? buffer.version : readDiskVersion(name)),
     getScriptSnapshot(name) {
-      const text = buffer?.file === path.normalize(name) ? buffer.text : ts.sys.readFile(name)
-      return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text)
+      const key = fileKey(name)
+      if (buffer?.key === key) return ts.ScriptSnapshot.fromString(buffer.text)
+      readDiskVersion(name)
+      const cached = diskSnapshots.get(key)
+      return cached === undefined ? undefined : ts.ScriptSnapshot.fromString(cached.text)
     },
   })
 
   function prepare(file: string, content?: string) {
-    if (!files.includes(file)) files = [file, ...files.slice(0, maxFiles - 1)]
-    if (content === undefined) buffer = undefined
-    else if (buffer?.file !== file || buffer.text !== content) {
-      buffer = { file, text: content, version: "buffer:" + ++revision }
+    const key = fileKey(file)
+    const existingIndex = files.findIndex((candidate) => fileKey(candidate) === key)
+    if (existingIndex === -1) {
+      files = [file, ...files.slice(0, maxFiles - 1)]
+    } else if (files[existingIndex] !== file) {
+      files = files.map((candidate, idx) => (idx === existingIndex ? file : candidate))
+    }
+    if (content === undefined) {
+      buffer = undefined
+      readDiskVersion(file)
+    } else if (buffer?.key !== key || buffer.text !== content) {
+      buffer = { key, file, text: content, version: "buffer:" + ++revision }
     }
   }
 

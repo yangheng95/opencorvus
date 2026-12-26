@@ -38,6 +38,8 @@ import { MessageStore } from "@/session/message-store"
 import { TodoStore } from "@/session/todo-store"
 import { compileConversationBoard } from "@/workbench/board"
 import { errors, TaskProjectConflict } from "../error"
+import { Identifier } from "@/id/id"
+import { NotFoundError } from "@/storage/db"
 import {
   listTaskConversationAgentSessions,
   isAgentInvocationSession,
@@ -64,7 +66,7 @@ export function TaskConversationRoutes() {
         responses: {
           200: { description: "Conversation board", content: { "application/json": { schema: resolver(TaskConversationBoard) } } },
           304: { description: "Conversation board is unchanged" },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
@@ -206,10 +208,14 @@ export function TaskConversationRoutes() {
         },
       }),
       validator("query", HttpTaskSessionQuery),
-      validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
+      validator("param", z.object({ taskID: Task.shape.id, sessionID: Identifier.schema("session") })),
       async (c) => {
         const { taskID, sessionID } = c.req.valid("param")
         const task = requireTaskInCurrentProject(taskID)
+        const { sessionIDs } = await taskSessionIDs(taskID)
+        if (!sessionIDs.includes(sessionID)) {
+          throw new NotFoundError({ message: `Session ${sessionID} does not belong to task ${taskID}` })
+        }
         const rewindCursor = taskRewindCursor(taskID)
         const cursors = c.req.valid("query")
         const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
@@ -257,12 +263,9 @@ export function TaskConversationRoutes() {
           for (const message of changed) changedMessageIDs.delete(message.info.id)
           removedMessageIDs = [...changedMessageIDs]
         } else {
-          const { sessionIDs } = await taskSessionIDs(taskID)
-          if (sessionIDs.includes(sessionID)) {
-            const page = await taskTranscriptPage(taskID, [sessionID], cursors, rewindCursor)
-            transcript = page.transcript
-            hasMore = page.hasMore
-          }
+          const page = await taskTranscriptPage(taskID, [sessionID], cursors, rewindCursor)
+          transcript = page.transcript
+          hasMore = page.hasMore
         }
         const history = conversationHistoryBoundary(delta ? null : transcript[0], hasMore, cursors.limit)
         const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(taskID, {

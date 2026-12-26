@@ -3,9 +3,11 @@
 import { client } from "./client.gen.js"
 import { buildClientParams, type Client, type Options as Options2, type TDataShape } from "./client/index.js"
 import type {
+  AppAgentsErrors,
   AppAgentsResponses,
   AppLogErrors,
   AppLogResponses,
+  AppSkillsErrors,
   AppSkillsResponses,
   AttachmentCreateDirectoryReferenceErrors,
   AttachmentCreateDirectoryReferenceResponses,
@@ -77,11 +79,13 @@ import type {
   ChannelAttachmentGetResponses,
   ChannelDeliveryErrors,
   ChannelDeliveryResponses,
+  ChannelListErrors,
   ChannelListResponses,
   ChannelMessageErrors,
   ChannelMessageInspectErrors,
   ChannelMessageInspectResponses,
   ChannelMessageResponses,
+  ChannelRuntimeErrors,
   ChannelRuntimeResponses,
   ChannelRuntimeRestartErrors,
   ChannelRuntimeRestartResponses,
@@ -168,7 +172,9 @@ import type {
   ExperimentalProjectMemoryAcknowledgeNoticeResponses,
   ExperimentalProjectMemoryGetErrors,
   ExperimentalProjectMemoryGetResponses,
+  ExperimentalProjectMemoryOrganizeErrors,
   ExperimentalProjectMemoryOrganizeResponses,
+  ExperimentalProjectMemoryRolloutDeleteErrors,
   ExperimentalProjectMemoryRolloutDeleteResponses,
   ExperimentalProjectMemoryRolloutGetErrors,
   ExperimentalProjectMemoryRolloutGetResponses,
@@ -180,6 +186,7 @@ import type {
   ExperimentalTaskplanListResponses,
   ExperimentalWorkspaceCreateErrors,
   ExperimentalWorkspaceCreateResponses,
+  ExperimentalWorkspaceListErrors,
   ExperimentalWorkspaceListResponses,
   ExperimentalWorkspaceRemoveErrors,
   ExperimentalWorkspaceRemoveResponses,
@@ -263,7 +270,9 @@ import type {
   FindFilesResponses,
   FindTextErrors,
   FindTextResponses,
+  FormatterStatusErrors,
   FormatterStatusResponses,
+  GatewayCapabilitiesErrors,
   GatewayCapabilitiesResponses,
   GatewayChannelMessageErrors,
   GatewayChannelMessageResponses,
@@ -538,12 +547,15 @@ import type {
   McpDiscoveryScanErrors,
   McpDiscoveryScanResponses,
   McpLocalConfig,
+  McpProjectStatusErrors,
   McpProjectStatusResponses,
   McpRemoteConfig,
   McpRemoveConfiguredInput,
   McpRemoveErrors,
   McpRemoveResponses,
+  McpStatusErrors,
   McpStatusResponses,
+  McpToolsErrors,
   McpToolsResponses,
   MissionAbortErrors,
   MissionAbortResponses,
@@ -583,6 +595,7 @@ import type {
   PanelKnowledgeMemoryDeleteResponses,
   PanelKnowledgeMemoryGetErrors,
   PanelKnowledgeMemoryGetResponses,
+  PanelKnowledgeMemoryListErrors,
   PanelKnowledgeMemoryListResponses,
   PanelKnowledgeMemorySearchErrors,
   PanelKnowledgeMemorySearchResponses,
@@ -596,11 +609,15 @@ import type {
   PartDeleteResponses,
   PartUpdateErrors,
   PartUpdateResponses,
+  PathGetErrors,
   PathGetResponses,
   PermissionDecision,
+  PermissionGrantsErrors,
   PermissionGrantsResponses,
+  PermissionHistoryErrors,
   PermissionHistoryResponses,
   PermissionIdentity,
+  PermissionListErrors,
   PermissionListResponses,
   PermissionMode,
   PermissionReplyErrors,
@@ -621,6 +638,7 @@ import type {
   ProjectCurrentUpdateResponses,
   ProjectCurrentWorktreesErrors,
   ProjectCurrentWorktreesResponses,
+  ProjectListErrors,
   ProjectListResponses,
   ProjectUpdateErrors,
   ProjectUpdateResponses,
@@ -628,6 +646,7 @@ import type {
   ProjectWorktreeRemoveResponses,
   ProviderAccountUsageErrors,
   ProviderAccountUsageResponses,
+  ProviderAuthErrors,
   ProviderAuthExecuteErrors,
   ProviderAuthExecuteResponses,
   ProviderAuthPromptsErrors,
@@ -641,6 +660,7 @@ import type {
   ProviderDiscoveryDismissResponses,
   ProviderDiscoveryScanErrors,
   ProviderDiscoveryScanResponses,
+  ProviderListErrors,
   ProviderListResponses,
   ProviderModelsRefreshErrors,
   ProviderModelsRefreshResponses,
@@ -650,6 +670,7 @@ import type {
   ProviderOauthCallbackResponses,
   ProviderOauthCancelErrors,
   ProviderOauthCancelResponses,
+  ProviderRefreshErrors,
   ProviderRefreshResponses,
   ProviderRemoveErrors,
   ProviderRemoveResponses,
@@ -661,6 +682,7 @@ import type {
   PtyGetResponses,
   PtyInputErrors,
   PtyInputResponses,
+  PtyListErrors,
   PtyListResponses,
   PtyOutputErrors,
   PtyOutputResponse,
@@ -670,6 +692,7 @@ import type {
   PtyUpdateErrors,
   PtyUpdateResponses,
   QuestionAnswer,
+  QuestionListErrors,
   QuestionListResponses,
   QuestionRejectErrors,
   QuestionRejectResponses,
@@ -781,20 +804,25 @@ import type {
   SkillBatchMountInput,
   SkillBatchMountOverrideErrors,
   SkillBatchMountOverrideResponses,
+  SkillDirectoriesErrors,
   SkillDirectoriesResponses,
   SkillImportFileErrors,
   SkillImportFileResponses,
+  SkillInstalledErrors,
   SkillInstalledResponses,
   SkillInstallErrors,
   SkillInstallResponses,
+  SkillIssuesErrors,
   SkillIssuesResponses,
   SkillMarketDetailErrors,
   SkillMarketDetailResponses,
+  SkillMarketErrors,
   SkillMarketInstallErrors,
   SkillMarketInstallResponses,
   SkillMarketResponses,
   SkillMarketSearchErrors,
   SkillMarketSearchResponses,
+  SkillMountsErrors,
   SkillMountsResponses,
   SkillPolicyErrors,
   SkillPolicyResponses,
@@ -950,6 +978,7 @@ import type {
   WorktreeCreateErrors,
   WorktreeCreateInput,
   WorktreeCreateResponses,
+  WorktreeListErrors,
   WorktreeListResponses,
   WorktreeRemoveErrors,
   WorktreeRemoveInput,
@@ -1016,7 +1045,7 @@ export class App extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<AppAgentsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<AppAgentsResponses, AppAgentsErrors, ThrowOnError>({
       url: "/agent",
       ...options,
       ...params,
@@ -1078,7 +1107,7 @@ export class App extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<AppSkillsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<AppSkillsResponses, AppSkillsErrors, ThrowOnError>({
       url: "/skill",
       ...options,
       ...params,
@@ -2145,7 +2174,7 @@ export class Channel extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<ChannelListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<ChannelListResponses, ChannelListErrors, ThrowOnError>({
       url: "/channel",
       ...options,
       ...params,
@@ -2422,7 +2451,7 @@ export class Channel extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<ChannelRuntimeResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<ChannelRuntimeResponses, ChannelRuntimeErrors, ThrowOnError>({
       url: "/channel/runtime",
       ...options,
       ...params,
@@ -3968,7 +3997,11 @@ export class ProjectMemory extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).post<ExperimentalProjectMemoryOrganizeResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<
+      ExperimentalProjectMemoryOrganizeResponses,
+      ExperimentalProjectMemoryOrganizeErrors,
+      ThrowOnError
+    >({
       url: "/experimental/project-memory/organize",
       ...options,
       ...params,
@@ -4032,7 +4065,7 @@ export class ProjectMemory extends HeyApiClient {
     )
     return (options?.client ?? this.client).delete<
       ExperimentalProjectMemoryRolloutDeleteResponses,
-      unknown,
+      ExperimentalProjectMemoryRolloutDeleteErrors,
       ThrowOnError
     >({
       url: "/experimental/project-memory/rollouts/{sessionID}",
@@ -4150,7 +4183,11 @@ export class Workspace extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<ExperimentalWorkspaceListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<
+      ExperimentalWorkspaceListResponses,
+      ExperimentalWorkspaceListErrors,
+      ThrowOnError
+    >({
       url: "/experimental/workspace",
       ...options,
       ...params,
@@ -4355,7 +4392,7 @@ export class Worktree extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<WorktreeListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<WorktreeListResponses, WorktreeListErrors, ThrowOnError>({
       url: "/experimental/worktree",
       ...options,
       ...params,
@@ -5909,7 +5946,7 @@ export class Formatter extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<FormatterStatusResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<FormatterStatusResponses, FormatterStatusErrors, ThrowOnError>({
       url: "/formatter",
       ...options,
       ...params,
@@ -8203,7 +8240,7 @@ export class Gateway extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<GatewayCapabilitiesResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GatewayCapabilitiesResponses, GatewayCapabilitiesErrors, ThrowOnError>({
       url: "/gateway/capabilities",
       ...options,
       ...params,
@@ -13598,7 +13635,7 @@ export class Project extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<McpProjectStatusResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<McpProjectStatusResponses, McpProjectStatusErrors, ThrowOnError>({
       url: "/mcp/project",
       ...options,
       ...params,
@@ -13654,7 +13691,7 @@ export class Mcp2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<McpStatusResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<McpStatusResponses, McpStatusErrors, ThrowOnError>({
       url: "/mcp",
       ...options,
       ...params,
@@ -13778,7 +13815,7 @@ export class Mcp2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<McpToolsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<McpToolsResponses, McpToolsErrors, ThrowOnError>({
       url: "/mcp/tools",
       ...options,
       ...params,
@@ -14433,7 +14470,11 @@ export class Memory2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<PanelKnowledgeMemoryListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<
+      PanelKnowledgeMemoryListResponses,
+      PanelKnowledgeMemoryListErrors,
+      ThrowOnError
+    >({
       url: "/panel/knowledge/memory",
       ...options,
       ...params,
@@ -14826,7 +14867,7 @@ export class Path extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<PathGetResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<PathGetResponses, PathGetErrors, ThrowOnError>({
       url: "/path",
       ...options,
       ...params,
@@ -14845,7 +14886,7 @@ export class Permission extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<PermissionListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<PermissionListResponses, PermissionListErrors, ThrowOnError>({
       url: "/permission",
       ...options,
       ...params,
@@ -14862,7 +14903,7 @@ export class Permission extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<PermissionGrantsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<PermissionGrantsResponses, PermissionGrantsErrors, ThrowOnError>({
       url: "/permission/grants",
       ...options,
       ...params,
@@ -14907,7 +14948,7 @@ export class Permission extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<PermissionHistoryResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<PermissionHistoryResponses, PermissionHistoryErrors, ThrowOnError>({
       url: "/permission/history",
       ...options,
       ...params,
@@ -15207,7 +15248,7 @@ export class Project2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<ProjectListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<ProjectListResponses, ProjectListErrors, ThrowOnError>({
       url: "/project",
       ...options,
       ...params,
@@ -15765,7 +15806,7 @@ export class Provider extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<ProviderListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<ProviderListResponses, ProviderListErrors, ThrowOnError>({
       url: "/provider",
       ...options,
       ...params,
@@ -15784,7 +15825,7 @@ export class Provider extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<ProviderAuthResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<ProviderAuthResponses, ProviderAuthErrors, ThrowOnError>({
       url: "/provider/auth",
       ...options,
       ...params,
@@ -15803,7 +15844,7 @@ export class Provider extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).post<ProviderRefreshResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<ProviderRefreshResponses, ProviderRefreshErrors, ThrowOnError>({
       url: "/provider/refresh",
       ...options,
       ...params,
@@ -15934,7 +15975,7 @@ export class Pty extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<PtyListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<PtyListResponses, PtyListErrors, ThrowOnError>({
       url: "/pty",
       ...options,
       ...params,
@@ -16170,7 +16211,7 @@ export class Question extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<QuestionListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<QuestionListResponses, QuestionListErrors, ThrowOnError>({
       url: "/question",
       ...options,
       ...params,
@@ -18366,7 +18407,7 @@ export class Skill2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<SkillDirectoriesResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SkillDirectoriesResponses, SkillDirectoriesErrors, ThrowOnError>({
       url: "/skill/directories",
       ...options,
       ...params,
@@ -18473,7 +18514,7 @@ export class Skill2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<SkillInstalledResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SkillInstalledResponses, SkillInstalledErrors, ThrowOnError>({
       url: "/skill/installed",
       ...options,
       ...params,
@@ -18492,7 +18533,7 @@ export class Skill2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<SkillIssuesResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SkillIssuesResponses, SkillIssuesErrors, ThrowOnError>({
       url: "/skill/issues",
       ...options,
       ...params,
@@ -18511,7 +18552,7 @@ export class Skill2 extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).get<SkillMarketResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SkillMarketResponses, SkillMarketErrors, ThrowOnError>({
       url: "/skill/market",
       ...options,
       ...params,
@@ -18638,7 +18679,7 @@ export class Skill2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<SkillMountsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SkillMountsResponses, SkillMountsErrors, ThrowOnError>({
       url: "/skill/mounts",
       ...options,
       ...params,

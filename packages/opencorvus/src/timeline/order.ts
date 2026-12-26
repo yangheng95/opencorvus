@@ -19,20 +19,55 @@ const DOMAIN_RANK: Record<TimelineOrderDomain, number> = {
   interaction: 70,
 }
 
+const MAX_ORDER_WIDTH_INTEGER = Number.MAX_SAFE_INTEGER // 9_007_199_254_740_991 (16 decimal digits)
+const FIXED_16_DIGITS = /^\d{16}$/
+
 function positiveInteger(value: unknown, label: string): number {
   const number = Number(value)
-  if (!Number.isInteger(number) || number <= 0) {
-    throw new Error(`timeline order ${label} must be a positive integer`)
+  if (!Number.isSafeInteger(number) || number <= 0 || number > MAX_ORDER_WIDTH_INTEGER) {
+    throw new Error(`timeline order ${label} must be a positive safe integer within 16 digits`)
   }
   return number
 }
 
 function nonnegativeInteger(value: unknown, label: string): number {
   const number = Number(value)
-  if (!Number.isInteger(number) || number < 0) {
-    throw new Error(`timeline order ${label} must be a nonnegative integer`)
+  if (!Number.isSafeInteger(number) || number < 0 || number > MAX_ORDER_WIDTH_INTEGER) {
+    throw new Error(`timeline order ${label} must be a nonnegative safe integer within 16 digits`)
   }
   return number
+}
+
+function parseCanonicalOrderKey(value: unknown, label = "timeline order key"): {
+  key: string
+  time: number
+  rank: number
+  sequence: number
+  domain: TimelineOrderDomain
+  id: string
+} {
+  if (typeof value !== "string") throw new Error(`${label} is required`)
+  const key = value.trim()
+  if (!key) throw new Error(`${label} is required`)
+  if (!key.startsWith("v1:")) throw new Error(`${label} has unsupported version: ${key}`)
+  const fields = key.split(":")
+  if (fields.length !== 6) throw new Error(`${label} must have 6 colon-separated fields: ${key}`)
+  const [, rawTime, rawRank, rawSeq, rawDomain, rawID] = fields
+  if (!FIXED_16_DIGITS.test(rawTime!) || !FIXED_16_DIGITS.test(rawRank!) || !FIXED_16_DIGITS.test(rawSeq!)) {
+    throw new Error(`${label} has invalid numeric segments: ${key}`)
+  }
+  if (!Object.prototype.hasOwnProperty.call(DOMAIN_RANK, rawDomain!)) {
+    throw new Error(`${label} has unknown domain: ${key}`)
+  }
+  const domain = rawDomain as TimelineOrderDomain
+  const time = positiveInteger(Number(rawTime), "time")
+  const sequence = nonnegativeInteger(Number(rawSeq), "sequence")
+  const rank = Number(rawRank)
+  if (rank !== DOMAIN_RANK[domain]) {
+    throw new Error(`${label} rank does not match domain ${domain}: ${key}`)
+  }
+  const id = entityID(rawID)
+  return { key, time, rank, sequence, domain, id }
 }
 
 function entityID(value: unknown): string {
@@ -100,22 +135,13 @@ export function compareTimelineText(left: string, right: string): number {
 }
 
 export function compareTimelineOrderKeys(left: string, right: string): number {
-  const a = String(left || "").trim()
-  const b = String(right || "").trim()
-  if (!a) throw new Error("timeline order key is required")
-  if (!b) throw new Error("timeline order key is required")
-  if (!a.startsWith("v1:")) throw new Error(`timeline order key has unsupported version: ${a}`)
-  if (!b.startsWith("v1:")) throw new Error(`timeline order key has unsupported version: ${b}`)
+  const a = parseCanonicalOrderKey(left, "timeline order key").key
+  const b = parseCanonicalOrderKey(right, "timeline order key").key
   return compareTimelineText(a, b)
 }
 
 export function timelineOrderKeyDomain(value: unknown, label = "timeline order key"): TimelineOrderDomain {
-  const key = String(value || "").trim()
-  if (!key) throw new Error(`${label} is required`)
-  if (!key.startsWith("v1:")) throw new Error(`${label} has unsupported version: ${key}`)
-  const domain = key.split(":", 6)[4] || ""
-  if (!(domain in DOMAIN_RANK)) throw new Error(`${label} has unknown domain: ${key}`)
-  return domain as TimelineOrderDomain
+  return parseCanonicalOrderKey(value, label).domain
 }
 
 export function requireTimelineOrderKeyDomain(

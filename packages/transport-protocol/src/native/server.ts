@@ -1,8 +1,16 @@
 import { z } from "zod"
+import { parseServerBaseUrl } from "./settings"
 
 const OverlayServerInfoSchema = z
   .object({
-    url: z.string().url(),
+    url: z.string().refine((value) => {
+      try {
+        parseServerBaseUrl(value)
+        return true
+      } catch {
+        return false
+      }
+    }, "Managed server URL must be a valid http(s) base URL without query, fragment, or userinfo"),
     port: z.number().int().min(1).max(65535),
     pid: z.number().int().positive().max(0xffff_ffff),
     occurrenceId: z.string().trim().min(1),

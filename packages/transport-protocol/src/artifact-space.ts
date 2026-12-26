@@ -1,3 +1,4 @@
+import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { z } from "zod"
 
 // ── Artifact Space (cross-session aggregated deliverables & interactive artifacts) ──
@@ -51,6 +52,44 @@ export const ArtifactSpaceSubtitleMetric = z
 export type ArtifactSpaceSubtitleMetric = z.infer<typeof ArtifactSpaceSubtitleMetric>
 
 const ArtifactSpaceSHA256 = z.string().regex(/^[a-f0-9]{64}$/)
+const PORTABLE_SEGMENT_RE = /^(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]{0,253}[A-Za-z0-9])$/
+const CANONICAL_ARRAY_INDEX_RE = /^(?:0|[1-9][0-9]*)$/
+const RFC6838_MEDIA_TYPE_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/
+
+const ArtifactSpaceTaskTreeName = z
+  .string()
+  .min(1)
+  .refine(
+    (value) => PORTABLE_SEGMENT_RE.test(value) && classifyEntryBasename(value, true) === "valid",
+    "must be one cross-platform portable path segment",
+  )
+  .refine(
+    (value) => !(CANONICAL_ARRAY_INDEX_RE.test(value) && Number(value) < 0xffff_ffff),
+    "numeric array-index names cannot preserve canonical UTF-8 object-key order",
+  )
+  .refine(
+    (value) => !Object.prototype.hasOwnProperty.call(Object.prototype, value),
+    "JavaScript object prototype names cannot be portable record keys",
+  )
+  .refine((value) => value.toLowerCase() !== "manifest.json", "manifest.json is reserved for the snapshot manifest")
+
+const ArtifactSpaceTaskRelativePath = z
+  .string()
+  .min(1)
+  .refine((value) => {
+    if (value.includes("\0") || value.includes("\\") || value.startsWith("/") || value.endsWith("/")) return false
+    if (/^[A-Za-z]:/.test(value)) return false
+    const segments = value.split("/")
+    return segments.every((segment) => segment.length > 0 && segment !== "." && segment !== ".." && classifyEntryBasename(segment, true) === "valid")
+  }, "must be one canonical project-relative POSIX path")
+
+const ArtifactSpaceTaskMediaType = z
+  .string()
+  .regex(RFC6838_MEDIA_TYPE_RE, "must be one normalized lowercase RFC 6838 registered media type without parameters")
+  .refine(
+    (value) => value.split("/").every((part) => part.length <= 127),
+    "Internet media type and subtype names must each contain at most 127 characters",
+  )
 
 export const ArtifactSpaceTaskSnapshotIdentity = z
   .object({
@@ -66,9 +105,9 @@ export type ArtifactSpaceTaskSnapshotIdentity = z.infer<typeof ArtifactSpaceTask
 export const ArtifactSpaceTaskResourceRef = z
   .object({
     snapshot: ArtifactSpaceTaskSnapshotIdentity,
-    tree: z.string().min(1),
-    path: z.string().min(1),
-    media_type: z.string().min(1),
+    tree: ArtifactSpaceTaskTreeName,
+    path: ArtifactSpaceTaskRelativePath,
+    media_type: ArtifactSpaceTaskMediaType,
     bytes: z.number().int().nonnegative(),
     sha256: ArtifactSpaceSHA256,
   })

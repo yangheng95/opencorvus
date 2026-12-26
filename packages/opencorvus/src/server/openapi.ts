@@ -81,8 +81,15 @@ type OpenAPIParameter = {
   [key: string]: unknown
 }
 
+type OpenAPIResponse = {
+  description?: string
+  content?: Record<string, { schema?: unknown }>
+  [key: string]: unknown
+}
+
 type OpenAPIOperation = {
   parameters?: OpenAPIParameter[]
+  responses?: Record<string, OpenAPIResponse>
   requestBody?: {
     required?: boolean
     content?: Record<string, { schema?: unknown }>
@@ -99,6 +106,28 @@ type OpenAPISpecWithPaths = {
   paths?: Record<string, unknown>
   [key: string]: unknown
 }
+
+const DIRECTORY_REQUIRED_ERROR_NAME = "DirectoryRequiredError" as const
+const DIRECTORY_REQUIRED_ERROR_REF = `#/components/schemas/${DIRECTORY_REQUIRED_ERROR_NAME}` as const
+const DIRECTORY_REQUIRED_ERROR_SCHEMA = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      const: DIRECTORY_REQUIRED_ERROR_NAME,
+    },
+    data: {
+      type: "object",
+      properties: {
+        message: { type: "string" },
+      },
+      required: ["message"],
+      additionalProperties: false,
+    },
+  },
+  required: ["name", "data"],
+  additionalProperties: false,
+} as const
 
 const DIRECTORY_QUERY_PARAMETER = {
   name: "directory",
@@ -128,6 +157,97 @@ function hasQueryParameter(operation: OpenAPIOperation, name: string) {
   return (operation.parameters ?? []).some((parameter) => parameter.in === "query" && parameter.name === name)
 }
 
+function schemaIncludesNamedError(
+  schema: unknown,
+  errorName: string,
+  spec: OpenAPISpecWithPaths,
+  seen = new Set<string>(),
+): boolean {
+  if (!schema || typeof schema !== "object") return false
+  const value = schema as {
+    $ref?: unknown
+    anyOf?: unknown
+    oneOf?: unknown
+    properties?: { name?: { const?: unknown; enum?: unknown } }
+  }
+  if (typeof value.$ref === "string") {
+    if (value.$ref === `#/components/schemas/${errorName}`) return true
+    if (value.$ref.startsWith("#/components/schemas/") && !seen.has(value.$ref)) {
+      seen.add(value.$ref)
+      const name = value.$ref.slice("#/components/schemas/".length)
+      return schemaIncludesNamedError(spec.components?.schemas?.[name], errorName, spec, seen)
+    }
+    return false
+  }
+  const nameSchema = value.properties?.name
+  if (nameSchema?.const === errorName) return true
+  if (Array.isArray(nameSchema?.enum) && nameSchema.enum.includes(errorName)) return true
+  for (const union of [value.anyOf, value.oneOf]) {
+    if (Array.isArray(union) && union.some((branch) => schemaIncludesNamedError(branch, errorName, spec, new Set(seen)))) {
+      return true
+    }
+  }
+  return false
+}
+
+function ensureDirectoryRequiredBadRequest(operation: OpenAPIOperation, spec: OpenAPISpecWithPaths) {
+  spec.components ??= {}
+  spec.components.schemas ??= {}
+  if (!(DIRECTORY_REQUIRED_ERROR_NAME in spec.components.schemas)) {
+    spec.components.schemas[DIRECTORY_REQUIRED_ERROR_NAME] = DIRECTORY_REQUIRED_ERROR_SCHEMA
+  }
+  operation.responses ??= {}
+  const existing = operation.responses["400"]
+  const directoryRef = { $ref: DIRECTORY_REQUIRED_ERROR_REF }
+  if (!existing) {
+    operation.responses["400"] = {
+      description: "Bad request or missing project directory",
+      content: {
+        "application/json": {
+          schema: directoryRef,
+        },
+      },
+    }
+    return
+  }
+  const existingJson = existing.content?.["application/json"]
+  const existingSchema = existingJson?.schema
+  if (!existingSchema) {
+    operation.responses["400"] = {
+      ...existing,
+      content: {
+        ...(existing.content ?? {}),
+        "application/json": {
+          ...(existingJson ?? {}),
+          schema: directoryRef,
+        },
+      },
+    }
+    return
+  }
+  if (schemaIncludesNamedError(existingSchema, DIRECTORY_REQUIRED_ERROR_NAME, spec)) return
+  const mergedSchema =
+    typeof existingSchema === "object" &&
+    existingSchema !== null &&
+    "anyOf" in existingSchema &&
+    Array.isArray((existingSchema as { anyOf?: unknown }).anyOf)
+      ? {
+          ...(existingSchema as Record<string, unknown>),
+          anyOf: [...(existingSchema as { anyOf: unknown[] }).anyOf, directoryRef],
+        }
+      : { anyOf: [existingSchema, directoryRef] }
+  operation.responses["400"] = {
+    ...existing,
+    content: {
+      ...(existing.content ?? {}),
+      "application/json": {
+        ...existingJson,
+        schema: mergedSchema,
+      },
+    },
+  }
+}
+
 function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
   for (const [routePath, pathItem] of Object.entries(spec.paths ?? {})) {
     if (!pathItem || typeof pathItem !== "object") continue
@@ -137,8 +257,10 @@ function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
       const rawOperation = operations[method]
       if (!rawOperation || typeof rawOperation !== "object") continue
       const operation = rawOperation as OpenAPIOperation
-      if (hasQueryParameter(operation, "directory")) continue
-      operation.parameters = [DIRECTORY_QUERY_PARAMETER satisfies OpenAPIParameter, ...(operation.parameters ?? [])]
+      if (!hasQueryParameter(operation, "directory")) {
+        operation.parameters = [DIRECTORY_QUERY_PARAMETER satisfies OpenAPIParameter, ...(operation.parameters ?? [])]
+      }
+      ensureDirectoryRequiredBadRequest(operation, spec)
     }
   }
   return spec

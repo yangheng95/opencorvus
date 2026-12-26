@@ -42,6 +42,17 @@ export function StreamTransportRoutes() {
         },
         400: { description: "Invalid stream target or method" },
         401: { description: "Server authentication required" },
+        413: {
+          description: "Stream request body exceeds size limit",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({
+                name: z.literal("StreamTransportError"),
+                data: z.object({ code: z.literal("body-too-large"), message: z.string() }),
+              })),
+            },
+          },
+        },
         429: {
           description: "Too many pending stream tickets",
           content: {

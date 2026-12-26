@@ -17,13 +17,18 @@ const AuthMutationResponse = z
   })
   .strict()
 
-const AuthProviderIDParam = z.object({
+const AuthSetProviderIDParam = z.object({
   providerID: z
     .string()
     .min(1)
-    .refine((value) => value.trim().length > 0, {
-      message: "providerID must contain non-whitespace characters",
-    }),
+    .regex(/^\S(?:.*\S)?$/, "providerID must not be blank or have leading/trailing whitespace"),
+})
+
+const AuthRemoveProviderIDParam = z.object({
+  providerID: z
+    .string()
+    .min(1)
+    .regex(/\S/, "providerID must contain non-whitespace characters"),
 })
 
 export const AuthRoutes = lazy(() =>
@@ -47,7 +52,7 @@ export const AuthRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("param", AuthProviderIDParam),
+      validator("param", AuthSetProviderIDParam),
       validator("json", Auth.Info),
       async (c) => {
         const providerID = c.req.valid("param").providerID
@@ -79,7 +84,7 @@ export const AuthRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("param", AuthProviderIDParam),
+      validator("param", AuthRemoveProviderIDParam),
       async (c) => {
         const providerID = c.req.valid("param").providerID
         await ProviderAuth.disconnect(providerID)

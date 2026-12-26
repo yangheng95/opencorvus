@@ -588,12 +588,12 @@ export namespace AgentTrace {
   export function readTaskEvents(taskID: string): TraceEvent[] {
     if (!taskID) return []
     const file = taskFile(taskID)
-    const all = readJsonlTail(file)
-    all.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0))
+    const all = readJsonlTail(file, taskID)
+    all.sort((a, b) => a.ts - b.ts)
     return all
   }
 
-  function readJsonlTail(file: string): TraceEvent[] {
+  function readJsonlTail(file: string, expectedTaskID: string): TraceEvent[] {
     let stat: fs.Stats
     try {
       stat = fs.statSync(file)
@@ -621,20 +621,30 @@ export namespace AgentTrace {
     } catch {
       return []
     }
-    return parseJsonl(raw)
+    return parseJsonl(raw, expectedTaskID)
   }
 
-  function parseJsonl(raw: string): TraceEvent[] {
+  function isValidTraceEvent(value: unknown, expectedTaskID: string): value is TraceEvent {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false
+    const record = value as Record<string, unknown>
+    if (typeof record.ts !== "number" || !Number.isFinite(record.ts)) return false
+    if (typeof record.kind !== "string" || !record.kind.trim()) return false
+    if (record.taskID !== undefined && record.taskID !== expectedTaskID) return false
+    return true
+  }
+
+  function parseJsonl(raw: string, expectedTaskID: string): TraceEvent[] {
     if (!raw) return []
     const result: TraceEvent[] = []
     for (const line of raw.split("\n")) {
       const trimmed = line.trim()
       if (!trimmed) continue
       try {
-        const parsed = JSON.parse(trimmed) as TraceEvent
+        const parsed: unknown = JSON.parse(trimmed)
+        if (!isValidTraceEvent(parsed, expectedTaskID)) continue
         result.push(parsed)
       } catch {
-        // Skip malformed line — append-only writes can race a partial flush.
+        // Skip malformed or partially-flushed trailing line.
       }
     }
     return result

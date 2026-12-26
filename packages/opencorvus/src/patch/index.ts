@@ -52,7 +52,7 @@ export namespace Patch {
           if (!lines[i]!.startsWith("+")) invalid(i, "expected + line")
           added.push(lines[i++]!.slice(1))
         }
-        hunks.push({ type: "add", path: file, contents: added.join("\n") })
+        hunks.push({ type: "add", path: file, contents: added.length === 0 ? "" : `${added.join("\n")}\n` })
         continue
       }
       let move_path: string | undefined
@@ -191,17 +191,9 @@ export namespace Patch {
         continue
       }
 
-      let pattern = chunk.old_lines
-      let newSlice = chunk.new_lines
-      let found = seekSequence(originalLines, pattern, lineIndex, chunk.is_end_of_file)
-
-      if (found === -1 && pattern.length > 0 && pattern[pattern.length - 1] === "") {
-        pattern = pattern.slice(0, -1)
-        if (newSlice.length > 0 && newSlice[newSlice.length - 1] === "") {
-          newSlice = newSlice.slice(0, -1)
-        }
-        found = seekSequence(originalLines, pattern, lineIndex, chunk.is_end_of_file)
-      }
+      const pattern = chunk.old_lines
+      const newSlice = chunk.new_lines
+      const found = seekSequence(originalLines, pattern, lineIndex, chunk.is_end_of_file)
 
       if (found !== -1) {
         replacements.push([found, pattern.length, newSlice, chunk.contextRows])
@@ -229,16 +221,11 @@ export namespace Patch {
   function tryMatch(lines: string[], pattern: string[], startIndex: number, compare: Comparator, eof: boolean): number {
     if (eof) {
       const fromEnd = lines.length - pattern.length
-      if (fromEnd >= startIndex) {
-        let matches = true
-        for (let j = 0; j < pattern.length; j++) {
-          if (!compare(lines[fromEnd + j]!, pattern[j]!)) {
-            matches = false
-            break
-          }
-        }
-        if (matches) return fromEnd
+      if (fromEnd < startIndex) return -1
+      for (let j = 0; j < pattern.length; j++) {
+        if (!compare(lines[fromEnd + j]!, pattern[j]!)) return -1
       }
+      return fromEnd
     }
 
     for (let i = startIndex; i <= lines.length - pattern.length; i++) {

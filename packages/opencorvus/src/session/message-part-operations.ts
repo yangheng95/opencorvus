@@ -80,7 +80,12 @@ export function removePartInTransaction(
   Database.requireActiveTransaction("removePartInTransaction")
   assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
   assertMutationOwner(db, input.sessionID, true)
-  const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
+  const target = db.select({
+    partID: PartTable.id,
+    toolID: ToolPartRequestTable.id,
+    messageRole: sql<string | null>`json_extract(${MessageTable.data}, '$.role')`,
+    messageCompleted: sql<number | null>`json_extract(${MessageTable.data}, '$.time.completed')`,
+  })
     .from(MessageTable)
     .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
     .leftJoin(ToolPartRequestTable, and(
@@ -91,6 +96,9 @@ export function removePartInTransaction(
   if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
   assertTaskRootMessageMutable(db, input.messageID)
   assertCheckpointMutable(db, input)
+  if (target.messageRole === "assistant" && target.messageCompleted !== null && target.messageCompleted !== undefined) {
+    throw new ImmutableContentError(`Part ${input.partID} is immutable after assistant completion`)
+  }
   if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
   const removed = db.delete(PartTable)
     .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))

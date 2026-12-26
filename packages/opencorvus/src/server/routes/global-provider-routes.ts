@@ -79,7 +79,15 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("param", z.object({ providerID: z.string().trim().min(1) })),
+      validator(
+        "param",
+        z.object({
+          providerID: z
+            .string()
+            .min(1)
+            .regex(/\S/, "providerID must contain non-whitespace characters"),
+        }),
+      ),
       async (c) => c.json(await ProviderAccountUsage.read(c.req.valid("param").providerID, await Config.getGlobal())),
     )
     .get(
@@ -570,7 +578,15 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("param", z.object({ providerID: z.string().trim().min(1) })),
+      validator(
+        "param",
+        z.object({
+          providerID: z
+            .string()
+            .min(1)
+            .regex(/\S/, "providerID must contain non-whitespace characters"),
+        }),
+      ),
       async (c) =>
         c.json(
           await removeProvider({

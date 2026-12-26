@@ -4,6 +4,7 @@ import { handleMcpAppHostRequest, McpAppHostRequest } from "@/interactive-artifa
 import { GlobalBus } from "@/bus/global"
 import { MCP } from "@/mcp"
 import { Instance } from "@/project/instance"
+import { Session } from "@/session"
 import { NotFoundError } from "@/storage/db"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Hono } from "hono"
@@ -71,8 +72,17 @@ export const InteractiveArtifactRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 500),
+          ...errors(400, 404),
           403: namedErrorResponse("MCP App request is outside the bound authority", "McpAppHostForbiddenError"),
+          409: namedErrorResponse(
+            "Interactive artifact context is immutable after assistant completion",
+            "ImmutableContentError",
+          ),
+          500: namedErrorResponse(
+            "Interactive artifact payload is corrupt or MCP App request failed",
+            "InteractiveArtifactCorruptionError",
+            "UnknownError",
+          ),
         },
       }),
       validator(
@@ -85,14 +95,27 @@ export const InteractiveArtifactRoutes = lazy(() =>
       validator("json", McpAppHostRequest),
       async (c) => {
         const { sessionID, artifactID } = c.req.valid("param")
-        return c.json(
-          await handleMcpAppHostRequest({
-            sessionID,
-            artifactID,
-            request: c.req.valid("json"),
-            signal: c.req.raw.signal,
-          }),
-        )
+        try {
+          return c.json(
+            await handleMcpAppHostRequest({
+              sessionID,
+              artifactID,
+              request: c.req.valid("json"),
+              signal: c.req.raw.signal,
+            }),
+          )
+        } catch (error) {
+          if (error instanceof Session.ImmutableContentError) {
+            return c.json(
+              {
+                name: "ImmutableContentError" as const,
+                data: { code: error.code, message: error.message },
+              },
+              409,
+            )
+          }
+          throw error
+        }
       },
     )
     .get(
@@ -109,6 +132,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
             content: { "text/event-stream": { schema: resolver(McpAppHostEvent) } },
           },
           ...errors(400, 404),
+          500: namedErrorResponse("Interactive artifact payload is corrupt", "InteractiveArtifactCorruptionError"),
         },
       }),
       validator(

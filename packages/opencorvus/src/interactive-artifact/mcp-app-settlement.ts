@@ -54,7 +54,12 @@ export function findInteractiveArtifact(input: {
   const row = Database.use((db) =>
     db
       .select({
-        artifact: InteractiveArtifactTable,
+        id: InteractiveArtifactTable.id,
+        message_id: InteractiveArtifactTable.message_id,
+        mcp_tool_call_id: InteractiveArtifactTable.mcp_tool_call_id,
+        rawPayload: sql<unknown>`${InteractiveArtifactTable.payload}`,
+        time_created: InteractiveArtifactTable.time_created,
+        time_updated: InteractiveArtifactTable.time_updated,
         sessionID: MessageTable.session_id,
       })
       .from(InteractiveArtifactTable)
@@ -71,11 +76,24 @@ export function findInteractiveArtifact(input: {
       .get(),
   )
   if (!row) return undefined
-  const parsed = InteractiveArtifactPayload.safeParse(row.artifact.payload)
+  let decodedPayload: unknown
+  if (typeof row.rawPayload === "string") {
+    try {
+      decodedPayload = JSON.parse(row.rawPayload)
+    } catch (error) {
+      throw new InteractiveArtifactCorruptionError({
+        message: `Interactive artifact payload JSON is corrupt: ${error instanceof Error ? error.message : String(error)}`,
+        artifactID: row.id,
+      })
+    }
+  } else {
+    decodedPayload = row.rawPayload
+  }
+  const parsed = InteractiveArtifactPayload.safeParse(decodedPayload)
   if (!parsed.success) {
     throw new InteractiveArtifactCorruptionError({
       message: `Interactive artifact payload is corrupt: ${parsed.error.message}`,
-      artifactID: row.artifact.id,
+      artifactID: row.id,
     })
   }
   if (
@@ -84,7 +102,7 @@ export function findInteractiveArtifact(input: {
   ) {
     throw new InteractiveArtifactCorruptionError({
       message: "MCP App resource snapshot digest does not match the stored HTML",
-      artifactID: row.artifact.id,
+      artifactID: row.id,
     })
   }
   const completed = Database.use((db) =>
@@ -97,9 +115,9 @@ export function findInteractiveArtifact(input: {
       )
       .where(
         and(
-          eq(PartTable.message_id, row.artifact.message_id),
+          eq(PartTable.message_id, row.message_id),
           sql`json_extract(${PartTable.data}, '$.type') = 'interactive-artifact'`,
-          sql`json_extract(${PartTable.data}, '$.artifactID') = ${row.artifact.id}`,
+          sql`json_extract(${PartTable.data}, '$.artifactID') = ${row.id}`,
         ),
       )
       .all(),
@@ -118,7 +136,7 @@ export function findInteractiveArtifact(input: {
     if (!attachment)
       throw new InteractiveArtifactCorruptionError({
         message: "Interactive artifact producing Tool has no attachment matching its declared source identity",
-        artifactID: row.artifact.id,
+        artifactID: row.id,
       })
     downloads.set(attachment.url, {
       url: attachment.url,
@@ -127,14 +145,14 @@ export function findInteractiveArtifact(input: {
     })
   }
   return {
-    id: row.artifact.id,
+    id: row.id,
     sessionID: row.sessionID,
-    messageID: row.artifact.message_id,
-    ...(row.artifact.mcp_tool_call_id !== null && { mcpToolCallID: row.artifact.mcp_tool_call_id }),
+    messageID: row.message_id,
+    ...(row.mcp_tool_call_id !== null && { mcpToolCallID: row.mcp_tool_call_id }),
     payload: parsed.data,
     ...(downloads.size ? { downloads: [...downloads.values()] } : {}),
-    timeCreated: row.artifact.time_created,
-    timeUpdated: row.artifact.time_updated,
+    timeCreated: row.time_created,
+    timeUpdated: row.time_updated,
   }
 }
 

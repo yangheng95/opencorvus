@@ -15,14 +15,14 @@ const ContinuousGoalLimits = z
   .strict()
 export const ContinuousGoalCreate = ContinuousGoalLimits.extend({
   requestID: z.string().min(1).max(200),
-  objective: z.string().trim().min(1).max(16_000),
+  objective: z.string().regex(/\S/, "objective must contain non-whitespace characters").trim().min(1).max(16_000),
 }).strict()
 export const ContinuousGoalUpdate = ContinuousGoalLimits.extend({
   requestID: z.string().min(1).max(200),
   goalID: z.string().min(1),
   expectedRevision: z.string().min(1),
   status: z.enum(["active", "paused", "blocked", "complete"]),
-  reason: z.string().trim().min(1).max(4_000),
+  reason: z.string().regex(/\S/, "reason must contain non-whitespace characters").trim().min(1).max(4_000),
 }).strict()
 export const ContinuousGoalView = z
   .object({

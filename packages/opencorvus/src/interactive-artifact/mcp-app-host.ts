@@ -1,18 +1,10 @@
 import { removePartInTransaction } from "@/session/message-part-operations"
+import { ImmutableContentError } from "@/session/message-mutations"
 import { Database } from "@/storage/db"
 import { collectMcpToolPages } from "@/mcp/pagination"
+import { isToolVisibilityModelOnly } from "@modelcontextprotocol/ext-apps/app-bridge"
 import {
-  McpUiUpdateModelContextRequestSchema,
-  isToolVisibilityModelOnly,
-} from "@modelcontextprotocol/ext-apps/app-bridge"
-import {
-  CallToolRequestSchema,
   CallToolResultSchema,
-  ListPromptsRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  ReadResourceRequestSchema,
   type CallToolResult,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js"
@@ -48,45 +40,86 @@ function forbidden(message: string): never {
   throw new McpAppHostForbiddenError({ message })
 }
 
+const McpMetaSchema = z
+  .object({
+    progressToken: z.union([z.string(), z.number()]).optional(),
+  })
+  .catchall(z.unknown())
+  .optional()
+
+const McpPaginationParamsSchema = z
+  .strictObject({
+    cursor: z.string().optional(),
+    _meta: McpMetaSchema,
+  })
+  .optional()
+
+const McpContentAnnotationsSchema = z
+  .strictObject({
+    audience: z.array(z.enum(["user", "assistant"])).optional(),
+    priority: z.number().min(0).max(1).optional(),
+    lastModified: z.iso.datetime({ offset: true }).optional(),
+  })
+  .optional()
+
+const McpAppContextTextContentSchema = z.strictObject({
+  type: z.literal("text"),
+  text: z.string(),
+  annotations: McpContentAnnotationsSchema,
+  _meta: McpMetaSchema,
+})
+
+const McpAppCallToolRequestSchema = z.strictObject({
+  method: z.literal("tools/call"),
+  params: z.strictObject({
+    name: z.string().min(1),
+    arguments: z.record(z.string(), z.unknown()).optional(),
+    _meta: McpMetaSchema,
+  }),
+})
+
+const McpAppUpdateModelContextRequestSchema = z.strictObject({
+  method: z.literal("ui/update-model-context"),
+  params: z
+    .strictObject({
+      content: z.array(McpAppContextTextContentSchema).optional(),
+      structuredContent: z.record(z.string(), z.unknown()).optional(),
+      _meta: McpMetaSchema,
+    })
+    .optional(),
+})
+
 export const McpAppHostRequest = z
-  .union([
-    CallToolRequestSchema,
-    ListToolsRequestSchema,
-    ListResourcesRequestSchema,
-    ListResourceTemplatesRequestSchema,
-    ReadResourceRequestSchema,
-    ListPromptsRequestSchema,
-    McpUiUpdateModelContextRequestSchema,
+  .discriminatedUnion("method", [
+    McpAppCallToolRequestSchema,
+    z.strictObject({
+      method: z.literal("tools/list"),
+      params: McpPaginationParamsSchema,
+    }),
+    z.strictObject({
+      method: z.literal("resources/list"),
+      params: McpPaginationParamsSchema,
+    }),
+    z.strictObject({
+      method: z.literal("resources/templates/list"),
+      params: McpPaginationParamsSchema,
+    }),
+    z.strictObject({
+      method: z.literal("resources/read"),
+      params: z.strictObject({
+        uri: z.string().min(1),
+        _meta: McpMetaSchema,
+      }),
+    }),
+    z.strictObject({
+      method: z.literal("prompts/list"),
+      params: McpPaginationParamsSchema,
+    }),
+    McpAppUpdateModelContextRequestSchema,
   ])
   .meta({ ref: "McpAppHostRequest" })
 
 export type McpAppHostRequest = z.infer<typeof McpAppHostRequest>
-
-const REQUEST_KEYS = new Set(["method", "params"])
-const PARAM_KEYS: Record<McpAppHostRequest["method"], ReadonlySet<string>> = {
-  "tools/list": new Set(["cursor", "_meta"]),
-  "tools/call": new Set(["name", "arguments", "_meta"]),
-  "resources/list": new Set(["cursor", "_meta"]),
-  "resources/templates/list": new Set(["cursor", "_meta"]),
-  "resources/read": new Set(["uri", "_meta"]),
-  "prompts/list": new Set(["cursor", "_meta"]),
-  "ui/update-model-context": new Set(["content", "structuredContent", "_meta"]),
-}
-
-function assertExactRequestAuthority(value: unknown): void {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return
-  const request = value as Record<string, unknown>
-  const unknownRoot = Object.keys(request).find((key) => !REQUEST_KEYS.has(key))
-  if (unknownRoot) throw new Error(`MCP App Host request contains unsupported root field ${unknownRoot}`)
-  if (typeof request.method !== "string") return
-  const allowedParams = PARAM_KEYS[request.method as McpAppHostRequest["method"]]
-  if (!allowedParams || request.params === undefined) return
-  if (!request.params || typeof request.params !== "object" || Array.isArray(request.params)) return
-  const unknownParam = Object.keys(request.params).find((key) => !allowedParams.has(key))
-  if (unknownParam) {
-    throw new Error(`MCP App Host ${request.method} request contains unsupported parameter ${unknownParam}`)
-  }
-}
 
 function requireMcpApp(input: { sessionID: string; artifactID: string }): InteractiveArtifactRecord & {
   payload: Extract<InteractiveArtifactRecord["payload"], { renderer: "mcp-app@1" }>
@@ -216,15 +249,10 @@ export async function findAppVisibleTool(
 
 function appContextText(
   artifact: ReturnType<typeof requireMcpApp>,
-  params: z.infer<typeof McpUiUpdateModelContextRequestSchema>["params"],
+  params: z.infer<typeof McpAppUpdateModelContextRequestSchema>["params"],
 ): string {
-  const content = (params.content ?? []).map((item) => {
-    if (item.type !== "text") {
-      throw new Error(`OpenCorvus MCP App context currently accepts text content only, received ${item.type}`)
-    }
-    return item.text
-  })
-  if (params.structuredContent && Object.keys(params.structuredContent).length > 0) {
+  const content = (params?.content ?? []).map((item) => item.text)
+  if (params?.structuredContent && Object.keys(params.structuredContent).length > 0) {
     content.push(`Structured context:\n${JSON.stringify(params.structuredContent, null, 2)}`)
   }
   if (content.length === 0) return ""
@@ -233,7 +261,7 @@ function appContextText(
 
 async function updateModelContext(
   artifact: ReturnType<typeof requireMcpApp>,
-  params: z.infer<typeof McpUiUpdateModelContextRequestSchema>["params"],
+  params: z.infer<typeof McpAppUpdateModelContextRequestSchema>["params"],
 ): Promise<Record<string, never>> {
   const metadata = { origin: "mcp-app-context", artifactID: artifact.id, mcpToolCallID: artifact.mcpToolCallID }
   const text = appContextText(artifact, params)
@@ -243,11 +271,22 @@ async function updateModelContext(
     const current = requireMcpApp({ sessionID: owner.sessionID, artifactID: artifact.id })
     if (current.messageID !== owner.messageID || current.mcpToolCallID !== metadata.mcpToolCallID)
       forbidden("MCP App context ownership changed")
-    for (const part of MessageStore.getInTransaction(db, owner).parts) {
+    const message = MessageStore.getInTransaction(db, owner)
+    const completed = message.info.role === "assistant" && message.info.time.completed !== undefined
+    const matching: Message.TextPart[] = []
+    for (const part of message.parts) {
       const matches = part.type === "text" && part.metadata?.origin === metadata.origin && part.metadata.artifactID === artifact.id
       if (!matches && part.id !== id) continue
       if (!matches || part.kind !== "context" || part.source !== "mcp_app" || part.metadata?.mcpToolCallID !== metadata.mcpToolCallID)
         forbidden("MCP App context identity conflict")
+      matching.push(part)
+    }
+    if (completed) {
+      if (!text && matching.length === 0) return {}
+      if (text && matching.length === 1 && matching[0]!.id === id && matching[0]!.text === text) return {}
+      throw new ImmutableContentError(`MCP App context for ${artifact.id} is immutable after assistant completion`)
+    }
+    for (const part of matching) {
       if (!text || part.id !== id) removePartInTransaction(db, { ...owner, partID: part.id })
     }
     if (text) Session.writePartInTransaction(db, {
@@ -259,7 +298,7 @@ async function updateModelContext(
 
 async function callTool(input: {
   artifact: ReturnType<typeof requireMcpApp>
-  params: z.infer<typeof CallToolRequestSchema>["params"]
+  params: z.infer<typeof McpAppCallToolRequestSchema>["params"]
   signal?: AbortSignal
   client: Parameters<Parameters<typeof MCP.withAppClient>[1]>[0]
   timeout: number
@@ -383,7 +422,6 @@ export async function handleMcpAppHostRequest(input: {
   signal?: AbortSignal
 }): Promise<unknown> {
   const artifact = requireMcpApp(input)
-  assertExactRequestAuthority(input.request)
   const request = McpAppHostRequest.parse(input.request)
   if (request.method === "ui/update-model-context") {
     return updateModelContext(artifact, request.params)
