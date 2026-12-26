@@ -1,7 +1,7 @@
 # OpenCorvus 第十九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 102–106）
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成四路只读 Astra 深度架构审计与主协调器源码核验裁决，进入零冲突分波次实施与验收）  
+> **状态**：已完成并验收（Waves 102–105 精确提交 `4bc1aa2f7`、`312214e37`、`4a9253b9d`、`02d2829e6`，承接 `b0242492f` `BQ-03` 与 `3a443ed1c` `BT-05`，全套 11 项架构/静态/数据库/拓扑/死代码/对比度/Rust 门禁、9 组 59/59 正向契约测试、Overlay 生产构建、Website `astro check` 0 错 0 警及隔离端口 `17991` 可见有头 Chromium 双语双主题人工逐图视觉复核全部通过；`BR-13` 及并发脏文件阻塞项已如实登记延后）  
 > **审计基线**：`7d7f81612` → `6854844fe`（Round 18 Waves 97A–101 `ab11d0083` 与 Slices O–P `6854844fe` 已合入主线；当前共享工作区存在并行 Round 6 任务持有 101 项未提交变更，本方案实施围栏与全部 101 项严格零重叠）  
 > **执行模式**：主协调器独立源码核验、横向共性审计与架构裁决 + 四路独立只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，`-s read-only --ephemeral`，零写入、零委托）全仓覆盖审计（Slices `BQ`–`BT`）
 
@@ -61,9 +61,9 @@
 
 | 波次 | 提交 SHA | 覆盖项 | 外部实证结果 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Plan** | *(待回填)* | Round 19 四路只读 Astra 审计裁决（BQ/BR/BS/BT，80 项）与 Waves 102–106 零冲突方案 | 基线 9 项架构门禁全绿 | 进行中 |
-| **Wave 102** | *(待回填)* | `BQ-02`, `BQ-03`, `BQ-05`, `BQ-06`, `BQ-07`, `BQ-08`, `BQ-09`, `BQ-12`, `BQ-15`, `BQ-16`, `BQ-S3`, `BQ-S5` | 待验收 | 待执行 |
-| **Wave 103** | *(待回填)* | `BR-02`, `BR-03`, `BR-04`(clean), `BR-05`, `BR-06`, `BR-07`, `BR-08`, `BR-10`, `BR-13`, `BR-14`, `BR-15`, `BR-20`, `BR-21`, `BR-22`, `BR-23`, `BR-25`, `BR-26`, `BR-S3`, `BR-S4`, `BR-S5` | 待验收 | 待执行 |
-| **Wave 104** | *(待回填)* | `BT-02`, `BT-03`, `BT-04`, `BT-05`, `BT-06`, `BT-11`, `BT-13`, `BT-15`, `BT-16`, `BT-17`, `BT-19`, `BT-20`, `BT-21` | 待验收 | 待执行 |
-| **Wave 105** | *(待回填)* | `BS-02`, `BS-06`, `BS-07`, `BS-08`, `BS-09`, `BS-10`, `BS-11`, `BS-12`, `BS-13`, `BS-15`, `BT-12`, `BR-02`(UI), `BS-S1` | 待验收 | 待执行 |
-| **Wave 106** | *(待回填)* | 全套静态/拓扑/死代码/Rust/契约测试门禁 + 可见有头 Chromium 双语双主题人工视觉复核 + 索引提交与推送 | 待验收 | 待执行 |
+| **Plan** | `ac98cc8a0` | Round 19 四路只读 Astra 审计裁决（BQ/BR/BS/BT，80 项）与 Waves 102–106 零冲突方案（同步收录 `specs/README.md` 与 `specs/records/2026-12/README.md`） | 基线 9 项架构门禁全绿 | PASS |
+| **Wave 102** | `4bc1aa2f7`（`BQ-03` 已同步合入 `b0242492f`） | `BQ-02`, `BQ-03`, `BQ-05`, `BQ-06`, `BQ-07`, `BQ-08`, `BQ-09`, `BQ-12`, `BQ-15`, `BQ-16`, `BQ-S3`, `BQ-S5`（26 文件） | `round19-bq-lifecycle.test.ts` **8/8**（49 断言）+ 关联聚焦回归合计 **48/48**；`check:module-topology` `0/0/0`；`check:control-lease-owners` 21/23；本波 0 TS 错 / 0 `any` / 0 抑制 | PASS |
+| **Wave 103** | `312214e37` | `BR-02`, `BR-03`, `BR-04`(clean), `BR-05`, `BR-06`, `BR-07`, `BR-08`, `BR-10`, `BR-14`, `BR-15`, `BR-20`, `BR-21`, `BR-22`, `BR-23`, `BR-25`, `BR-26`, `BR-S3`, `BR-S4`, `BR-S5` + 同步 `website-boundary/{config/core,skill/skill}.d.ts`（51 文件；`BR-13` 因 `browser-use/*` 并发脏文件严格避让延后） | `round19-br-security-integrity.test.ts` **10/10**（48 断言）；`check:database-migrations` v30 30 步 / 117 映射 / 278 索引 / 132 外键；`check:module-topology` `0/0/0`；本波 0 TS 错 / 0 `any` / 0 抑制 | PASS（`BR-13` 并发避让延后） |
+| **Wave 104** | `4a9253b9d`（`BT-05` 已同步合入 `3a443ed1c`） | `BT-02`, `BT-03`, `BT-04`, `BT-05`, `BT-06`, `BT-11`, `BT-13`, `BT-15`, `BT-16`, `BT-17`, `BT-19`, `BT-20`, `BT-21`（28 文件） | `core-stt` + `round19-bt-channel` **5/5**、`sdk/js` **17/17**、`runtime-paths` **6/6**、`round19-bt-facts` **2/2**（120 断言）+ `packages/web` `tsc` 0 错、`astro check` 155 文件 **0 错 0 警**；Rust `project-index` **4/4**、`src-tauri` `paths` **6/6** + `downloads` **5/5**；`check:expert-squad-capabilities` **122/122** | PASS |
+| **Wave 105** | `02d2829e6` | `BS-02`, `BS-06`, `BS-07`, `BS-08`, `BS-09`, `BS-10`, `BS-11`, `BS-12`, `BS-13`, `BS-15`, `BT-12`, `BR-02`(UI `NetworkPanel`), `BS-S1`（23 文件） | `round19-bs-contracts.test.ts` **11/11**（39 断言）；`overlay` `tsc` 0 错、`build:vite` + `check:renderer-surface` PASS、`check:css-tokens` 全 128 组终端对比度 >= **4.611∶1**（暗色 `black` 1.00→9.60∶1，`brightBlack` 3.44→11.27∶1） | PASS |
+| **Wave 106** | 本次台账提交 | 全套门禁汇验（`check:sdk-imports`、`check:ai-runtime`、`check:database-migrations`、`check:package-topology`、`check:module-topology` `0/0/0`、`check:control-lease-owners`、`check:architecture-index`、`check:dead-code` Knip 0、`check:expert-squad-capabilities` 122/122、全 117 份 TS/TSX 改动文件 `0 any / 0` 抑制 AST 普查）、隔离端口 `17991` 可见有头 Chromium（`headless: false`）三轮共 17 张双语双主题截图（含 `en-US` 浅色/深色与 `zh-CN` 深色 `Network` 脱敏代理占位、`MCP` 取消清空表单、`Browser & Desktop` 及实时 PowerShell ANSI 终端，0 控制台错 / 0 页面错 / 0 失败请求，端口零残留）与合流推送 | 全部实证通过；`BR-13`（`browser-use/{service,worker-entry.action}.ts`）及首轮并发脏文件阻塞项已透明登记留待后续清洁窗口收口 | PASS |
