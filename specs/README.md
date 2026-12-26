@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus Harness 深度实机审计（PTY / Search / Stats / Review / Permission / Terminal / RSI / Space / Mailbox，Slices S–T 13 项确认缺陷）源码根因优化与实机复验方案](records/2026-12/2026-12-27-harness-slices-s-t-pty-search-review-permission-ui-audit.md)
 - [OpenCorvus Harness 第八轮 Astra 实机深度审计（Slices Y–AB，端口 17911–17917，43 项确证缺陷 / 35 项零冲突根治）与源码优化交付方案](records/2026-12/2026-12-27-round8-harness-slices-y-ab-ports-17911-17917-audit-and-optimization.md)
 - [OpenCorvus Harness 第八轮 Astra 实机深度审计（Slices Y–AB，端口 18121–18125，34 项核验项 / 25 项根治）与源码优化交付方案](records/2026-12/2026-12-27-round8-harness-slices-y-ab-ports-18121-18125-audit-and-optimization.md)
 - [OpenCorvus Harness 第八轮 Astra 实机深度测试（Slices Y–AB，端口 17951–17955，44 项实证缺陷 / 31 项零冲突根治）与源码根因优化方案](records/2026-12/2026-12-27-round8-slices-y-ab-astra-real-machine-audit-and-optimization.md)
