@@ -115310,28 +115310,13 @@
     },
     "/space/artifacts/{entryID}": {
       "get": {
-        "description": "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry. Omit directory/projectID for the global gallery, or pass an explicit project scope to enforce project-bounded lookup (404 when out of scope).",
+        "description": "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.",
         "operationId": "space.getArtifact",
         "parameters": [
           {
             "in": "path",
             "name": "entryID",
             "required": true,
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "directory",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "projectID",
             "schema": {
               "minLength": 1,
               "type": "string"
