@@ -12,6 +12,17 @@ export const BrowserPreviewViewport = z
     height: z.number().int().positive(),
   })
   .strict()
+  .superRefine((viewport, context) => {
+    if (
+      Math.max(viewport.width, viewport.height) > MAX_VISION_IMAGE_DIMENSION ||
+      viewport.width * viewport.height > MAX_VISION_IMAGE_PIXELS
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: `Preview viewport exceeds raster limits: ${viewport.width}x${viewport.height}`,
+      })
+    }
+  })
 export type BrowserPreviewViewport = z.infer<typeof BrowserPreviewViewport>
 
 export const BrowserPreviewViewportList = BrowserPreviewViewport.array()

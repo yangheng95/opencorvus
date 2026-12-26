@@ -20,6 +20,7 @@ import { parseFrontmatter } from "../util/frontmatter"
 import { readHttpResponseBody, disposeHttpResponseBody } from "../util/http-response-body"
 import { decodeUtf8Prefix } from "../util/utf8"
 import { isHttpWebpageUrl } from "../util/web-url"
+import { AttachmentStore } from "../storage/attachment-store"
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5MB
 const DEFAULT_TIMEOUT = 30 * 1000 // 30 seconds
@@ -245,7 +246,9 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     const isImage = mime.startsWith("image/") && mime !== "image/svg+xml" && mime !== "image/vnd.fastbidsheet"
 
     if (isImage) {
-      const base64Content = Buffer.from(arrayBuffer).toString("base64")
+      const imageBytes = Buffer.from(arrayBuffer)
+      await AttachmentStore.validateUploadImageBytes(imageBytes, mime)
+      const base64Content = imageBytes.toString("base64")
       return {
         title,
         output: "Image fetched successfully",

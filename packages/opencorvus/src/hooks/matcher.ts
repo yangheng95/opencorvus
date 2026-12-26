@@ -91,6 +91,18 @@ export const DeclarativeHookEntrySchema = z
             message: `Invalid hook matcher regular expression: ${error instanceof Error ? error.message : String(error)}`,
           })
         }
+      } else {
+        const alternatives = trimmed
+          .split("|")
+          .map((item) => item.trim())
+          .filter(Boolean)
+        if (alternatives.length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["matcher"],
+            message: "Hook matcher must include at least one non-empty tool pattern",
+          })
+        }
       }
     }
   })
@@ -190,21 +202,26 @@ export function isBlockingOrExecutable(entry: DeclarativeHookEntry) {
   return Boolean(entry.command || entry.fail_closed || !entry.async)
 }
 export function changedHookRisk(before?: DeclarativeHooksConfig, after?: DeclarativeHooksConfig) {
-  function entries(file?: DeclarativeHooksConfig) {
-    const hooks = new Map<string, DeclarativeHookEntry>()
-    if (file) {
-      for (const [event, list] of Object.entries(file.hooks))
-        for (const hook of list ?? []) hooks.set(hookIdentity(event, hook), hook)
+  const events = new Set<string>([
+    ...Object.keys(before?.hooks ?? {}),
+    ...Object.keys(after?.hooks ?? {}),
+  ])
+  for (const event of events) {
+    const prevList = before?.hooks[event as DeclarativeHookEvent] ?? []
+    const nextList = after?.hooks[event as DeclarativeHookEvent] ?? []
+    const prevRisk = prevList.filter(isBlockingOrExecutable)
+    const nextRisk = nextList.filter(isBlockingOrExecutable)
+    if (prevRisk.length !== nextRisk.length) return true
+    for (let i = 0; i < prevRisk.length; i++) {
+      if (JSON.stringify(prevRisk[i]) !== JSON.stringify(nextRisk[i])) return true
     }
-    return hooks
-  }
-  const a = entries(before),
-    b = entries(after)
-  for (const key of new Set([...a.keys(), ...b.keys()])) {
-    const previous = a.get(key),
-      next = b.get(key)
-    if (JSON.stringify(previous) === JSON.stringify(next)) continue
-    if ((previous && isBlockingOrExecutable(previous)) || (next && isBlockingOrExecutable(next))) return true
+    // Reordering a blocking/executable hook relative to non-blocking entries can
+    // still alter whether an observation hook runs before a blocking failure.
+    if (prevRisk.length > 0 && JSON.stringify(prevList) !== JSON.stringify(nextList)) {
+      const prevOrder = prevList.map((entry) => hookIdentity(event, entry))
+      const nextOrder = nextList.map((entry) => hookIdentity(event, entry))
+      if (JSON.stringify(prevOrder) !== JSON.stringify(nextOrder)) return true
+    }
   }
   return false
 }

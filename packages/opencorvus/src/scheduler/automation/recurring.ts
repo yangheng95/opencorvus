@@ -71,6 +71,13 @@ export async function executeRecurring(
     const terminalReceipts: (typeof AutomationRunReceiptTable.$inferInsert)[] = []
     targets.forEach((target, index) => {
       const reservation = schedulerMissionReservationInTransaction(db, target.sessionID)
+      if (reservation.kind === "mission_not_opened") {
+        throw new MissionExecutionWakeNotOpenedError({
+          missionID: reservation.missionID,
+          sessionID: target.sessionID!,
+          message: `Mission Session ${target.sessionID} has not been opened for execution`,
+        })
+      }
       const ownerDisposition =
         target.disposition ??
         schedulerProjectDisposition(db, {

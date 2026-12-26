@@ -5,6 +5,7 @@ import { Database, eq, inArray } from "@/storage/db"
 
 export type SchedulerMissionReservation =
   | { kind: "non_mission"; openedEventID: null; disposition: null; closureEventID: null }
+  | { kind: "mission_not_opened"; missionID: string; openedEventID: null; disposition: null; closureEventID: null }
   | { kind: "active"; openedEventID: string; disposition: null; closureEventID: null }
   | { kind: "mission_closed"; openedEventID: null; disposition: "mission_closed"; closureEventID: string }
 
@@ -17,13 +18,20 @@ export function schedulerMissionReservationInTransaction(
   sessionID?: string | null,
 ): SchedulerMissionReservation {
   if (!sessionID) return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
-  const session = db.select({ kind: SessionTable.kind }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
+  const session = db
+    .select({ kind: SessionTable.kind, metadata: SessionTable.metadata })
+    .from(SessionTable)
+    .where(eq(SessionTable.id, sessionID))
+    .get()
   if (session?.kind !== "mission") {
     return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
   }
   const current = currentMissionExecutionClosureInTransaction(db, sessionID)
-  if (!current)
-    throw new Error(`Scheduler fact for Mission Session ${sessionID} has no exact opened occurrence binding`)
+  if (!current) {
+    const metadata = session.metadata as { mission?: { id?: unknown } } | null | undefined
+    const missionID = typeof metadata?.mission?.id === "string" ? metadata.mission.id : sessionID
+    return { kind: "mission_not_opened", missionID, openedEventID: null, disposition: null, closureEventID: null }
+  }
   if (current.state === "opened") {
     return { kind: "active", openedEventID: current.eventID, disposition: null, closureEventID: null }
   }
@@ -49,7 +57,7 @@ export function schedulerMissionReservationReader(db: Database.TxOrDb, sessionID
         .where(inArray(SessionTable.id, sessionIDs))
         .all()
     : []
-  const missions = new Set(sessions.filter((row) => row.kind === "mission").map((row) => row.id))
+  const liveKinds = new Map(sessions.map((row) => [row.id, row.kind] as const))
   const ids = rows.flatMap((row) =>
     [row.mission_opened_event_id, row.mission_closure_event_id].filter((id): id is string => id !== null),
   )
@@ -69,9 +77,16 @@ export function schedulerMissionReservationReader(db: Database.TxOrDb, sessionID
       : [],
   )
   return (sessionID: string, stored: ReservationFacts): SchedulerMissionReservation => {
-    if (!missions.has(sessionID)) {
-      if (stored.mission_opened_event_id || stored.mission_disposition || stored.mission_closure_event_id)
+    const liveKind = liveKinds.get(sessionID)
+    const hasStoredMissionFacts = Boolean(
+      stored.mission_opened_event_id || stored.mission_disposition || stored.mission_closure_event_id,
+    )
+    if (liveKind !== undefined && liveKind !== "mission") {
+      if (hasStoredMissionFacts)
         throw new Error(`Non-Mission Session ${sessionID} carries Mission scheduler reservation authority`)
+      return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
+    }
+    if (liveKind === undefined && !hasStoredMissionFacts) {
       return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
     }
     const opened = stored.mission_opened_event_id

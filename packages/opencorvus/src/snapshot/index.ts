@@ -185,10 +185,21 @@ export namespace Snapshot {
     after?: TreeEntry
     resumed?: { entry?: TreeEntry }
     continuous: boolean
+    removeBeforeCheckout?: string[]
   }
 
   function sameEntry(left?: TreeEntry, right?: TreeEntry) {
     return left?.id === right?.id && left?.mode === right?.mode
+  }
+
+  function snapshotPathKey(file: string) {
+    return process.platform === "win32" ? file.toLowerCase() : file
+  }
+
+  function recordRemoveBeforeCheckout(existing: string[] | undefined, target: string, keepFile: string) {
+    if (target === keepFile) return existing
+    if (!existing) return [target]
+    return existing.includes(target) ? existing : [...existing, target]
   }
 
   export async function revert(patches: StepPatch[], mode: "exact" | "if-unchanged" = "exact") {
@@ -196,18 +207,78 @@ export namespace Snapshot {
     return apply()
   }
 
-  async function resolvePatch(git: string, patch: StepPatch, compare: boolean) {
+  async function resolvePatch(git: string, patch: StepPatch, compare: boolean): Promise<Change[]> {
     const item = normalizePatchEvidence(patch)
     const resume = new Set(patch.resumeBefore?.map(toWorktreeRelative))
     const before = await treeObjects(git, item.hash, item.files)
     const after = compare && item.after ? await treeObjects(git, item.after, item.files) : undefined
-    return Array.from(new Set(item.files), file => {
-      const first = before.get(file)
-      const last = after?.get(file)
+    const uniqueFiles = Array.from(new Set(item.files))
+    if (process.platform !== "win32") {
+      return uniqueFiles.map((file) => {
+        const first = before.get(file)
+        const last = after?.get(file)
+        const continuous = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
+        const resumed = resume.has(file) ? { entry: first } : undefined
+        return { file, hash: item.hash, before: first, after: last, continuous, resumed }
+      })
+    }
+
+    // On Windows, a case-only rename produces two entries in `--no-renames` diff
+    // (`Low.txt` absent from `before` and `low.txt` present in `before`). Pair
+    // both spellings under one case-insensitive physical key before merging
+    // patches so ASCII sort order can never drop `before` and delete the file.
+    const grouped = new Map<string, string[]>()
+    for (const file of uniqueFiles) {
+      const key = snapshotPathKey(file)
+      const list = grouped.get(key)
+      if (list) list.push(file)
+      else grouped.set(key, [file])
+    }
+
+    const steps: Change[] = []
+    for (const spellings of grouped.values()) {
+      const beforeMatches = spellings.filter((file) => before.has(file))
+      if (beforeMatches.length > 1) {
+        throw new SnapshotIntegrityError({
+          message: `Snapshot tree ${item.hash} contains ambiguous Windows case collisions: ${beforeMatches.join(", ")}`,
+          operation: "snapshot resolve patch",
+          cwd: currentProject().directory,
+          worktree: currentProject().worktree,
+          gitDir: git,
+        })
+      }
+      const afterMatches = after ? spellings.filter((file) => after.has(file)) : []
+      if (afterMatches.length > 1) {
+        throw new SnapshotIntegrityError({
+          message: `Snapshot target tree ${item.after} contains ambiguous Windows case collisions: ${afterMatches.join(", ")}`,
+          operation: "snapshot resolve patch",
+          cwd: currentProject().directory,
+          worktree: currentProject().worktree,
+          gitDir: git,
+        })
+      }
+      const canonicalFile = beforeMatches[0] ?? afterMatches[0] ?? spellings[0]!
+      const first = beforeMatches[0] ? before.get(beforeMatches[0]) : undefined
+      const last = afterMatches[0] ? after?.get(afterMatches[0]) : undefined
       const continuous = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
-      const resumed = resume.has(file) ? { entry: first } : undefined
-      return { file, hash: item.hash, before: first, after: last, continuous, resumed }
-    })
+      const resumed = spellings.some((file) => resume.has(file)) ? { entry: first } : undefined
+      let removeBeforeCheckout: string[] | undefined
+      if (first) {
+        for (const spelling of spellings) {
+          removeBeforeCheckout = recordRemoveBeforeCheckout(removeBeforeCheckout, spelling, canonicalFile)
+        }
+      }
+      steps.push({
+        file: canonicalFile,
+        hash: item.hash,
+        before: first,
+        after: last,
+        continuous,
+        resumed,
+        removeBeforeCheckout,
+      })
+    }
+    return steps
   }
 
   // Only paths shared with separate checkpoints need byte identities across stores.
@@ -261,12 +332,18 @@ export namespace Snapshot {
     // have to connect across steps, unrelated changes elsewhere are irrelevant.
     for (const patch of patches) {
       for (const step of await resolvePatch(git, patch, mode === "if-unchanged")) {
-        const key = process.platform === "win32" ? step.file.toLowerCase() : step.file
+        const key = snapshotPathKey(step.file)
         const prior = changes.get(key)
         if (prior) {
           prior.continuous &&= step.continuous && sameEntry(prior.after, step.before)
           if (step.resumed) prior.resumed = step.resumed
           prior.after = step.after
+          if (prior.before) {
+            prior.removeBeforeCheckout = recordRemoveBeforeCheckout(prior.removeBeforeCheckout, step.file, prior.file)
+            for (const stale of step.removeBeforeCheckout ?? []) {
+              prior.removeBeforeCheckout = recordRemoveBeforeCheckout(prior.removeBeforeCheckout, stale, prior.file)
+            }
+          }
         } else {
           changes.set(key, step)
         }
@@ -274,6 +351,53 @@ export namespace Snapshot {
     }
 
     return () => applyRevert(git, changes, mode)
+  }
+
+  async function restoreSnapshotSymlink(git: string, change: Change) {
+    const entry = change.before
+    if (!entry || entry.mode !== "120000") return
+    const target = await gitText(
+      runGit([...snapshotArgs(git), "cat-file", "blob", entry.id], {
+        cwd: currentProject().worktree,
+        timeoutProfile: "default",
+      }),
+      "snapshot read symlink target",
+    )
+    const root = currentProject().worktree
+    const absolute = path.join(root, change.file)
+    await fs.mkdir(path.dirname(absolute), { recursive: true })
+    for (const stale of change.removeBeforeCheckout ?? []) {
+      await removeSnapshotAbsentFile(path.join(root, stale))
+    }
+    await removeSnapshotAbsentFile(absolute)
+    const resolvedTarget = path.resolve(path.dirname(absolute), target)
+    const targetStat = await fs.stat(resolvedTarget).catch(() => undefined)
+    const type = process.platform === "win32" ? (targetStat?.isDirectory() ? "dir" : "file") : undefined
+    try {
+      await fs.symlink(target, absolute, type)
+    } catch (cause) {
+      throw new SnapshotIntegrityError(
+        {
+          message: `Failed to restore symbolic link ${change.file}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          operation: "snapshot restore symlink",
+          cwd: currentProject().directory,
+          worktree: root,
+          gitDir: git,
+        },
+        { cause },
+      )
+    }
+    const stat = await fs.lstat(absolute)
+    const actual = await fs.readlink(absolute)
+    if (!stat.isSymbolicLink() || actual !== target) {
+      throw new SnapshotIntegrityError({
+        message: `Symbolic link verification failed after restoring ${change.file}`,
+        operation: "snapshot verify symlink",
+        cwd: currentProject().directory,
+        worktree: root,
+        gitDir: git,
+      })
+    }
   }
 
   async function applyRevert(git: string, changes: Map<string, Change>, mode: "exact" | "if-unchanged") {
@@ -292,10 +416,24 @@ export namespace Snapshot {
         }
         return true
       })
-      for (const [hash, group] of Map.groupBy(eligible, change => change.before ? change.hash : undefined)) {
+      const symlinks = eligible.filter((change) => change.before?.mode === "120000")
+      const regular = eligible.filter((change) => change.before?.mode !== "120000")
+      for (const link of symlinks) {
+        await restoreSnapshotSymlink(git, link)
+        revertedFiles.push(link.file)
+      }
+      for (const [hash, group] of Map.groupBy(regular, change => change.before ? change.hash : undefined)) {
         const files = group.map(change => change.file)
-        if (hash) await checkoutSnapshotPaths(git, hash, files)
-        else for (const file of files) await removeSnapshotAbsentFile(path.join(currentProject().worktree, file))
+        if (hash) {
+          for (const change of group) {
+            for (const stale of change.removeBeforeCheckout ?? []) {
+              await removeSnapshotAbsentFile(path.join(currentProject().worktree, stale))
+            }
+          }
+          await checkoutSnapshotPaths(git, hash, files)
+        } else {
+          for (const file of files) await removeSnapshotAbsentFile(path.join(currentProject().worktree, file))
+        }
         revertedFiles.push(...files)
       }
     }

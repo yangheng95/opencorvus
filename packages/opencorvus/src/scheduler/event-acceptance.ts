@@ -96,12 +96,19 @@ function createFires(input: {
       db,
       input.jobs.map((job) => job.definition_id),
     )
-    return input.jobs.map((job) => {
+    const fires: EventJobFire[] = []
+    for (const job of input.jobs) {
       const fireID = Identifier.ascending("call")
       const queuePosition = queuePositions.get(job.definition_id)
       if (!queuePosition) throw new Error(`Event definition ${job.definition_id} has no queue position`)
       const cycle = input.causation.ancestry.some((entry) => entry.jobID === job.definition_id)
       const missionReservation = schedulerMissionReservationInTransaction(db, job.session_id)
+      if (missionReservation.kind === "mission_not_opened") {
+        // An undispatched Mission draft cannot accept scheduler executions yet.
+        // Skip only this ineligible target so valid sibling event jobs settle
+        // atomically in the same occurrence transaction.
+        continue
+      }
       const inserted = db
         .insert(EventJobFireTable)
         .values({
@@ -125,7 +132,8 @@ function createFires(input: {
         .returning()
         .get()
       if (inserted) {
-        return projectEventFireInTransaction(db, inserted, input.now)
+        fires.push(projectEventFireInTransaction(db, inserted, input.now))
+        continue
       }
       const existing = db
         .select()
@@ -142,7 +150,8 @@ function createFires(input: {
           `Event occurrence ${input.occurrenceID} conflict has no durable fire for job ${job.definition_id}`,
         )
       }
-      return projectEventFireInTransaction(db, existing, input.now)
-    })
+      fires.push(projectEventFireInTransaction(db, existing, input.now))
+    }
+    return fires
   })
 }

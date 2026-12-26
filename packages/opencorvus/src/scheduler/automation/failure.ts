@@ -21,6 +21,7 @@ import { Recurrence } from "../recurrence"
 import { AutomationRunningConflictError, publishAutomationExecutionChange } from "./contracts"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
 import { Identifier } from "@/id/id"
+import { MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
 
 export function automationRetryAt(step: number, now: number): number {
   return now + Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.min(step, 30))
@@ -35,13 +36,14 @@ export async function fail(
   await runtimeState.failurePersistenceHookForTest?.("before")
   const step = Math.max(job.failure_count + 1, job.attempt_ordinal)
   const msg = err instanceof Error ? err.message : String(err)
+  const terminal = step >= MAX_FIRE_ATTEMPTS || err instanceof MissionExecutionWakeNotOpenedError
 
   const { finalized, retryAt } = Recurrence.withSuccessor(
-    step >= MAX_FIRE_ATTEMPTS ? job.recurrence : null,
+    terminal ? job.recurrence : null,
     Date.now(),
     read => Database.immediateTransaction((tx) => {
       const now = Date.now()
-      const retryAt = step >= MAX_FIRE_ATTEMPTS ? null : automationRetryAt(step, now)
+      const retryAt = terminal ? null : automationRetryAt(step, now)
       return { finalized: settleFailureInTransaction(tx, job, owner, msg, retryAt, now, read, executionStartedAt), retryAt }
     }),
   )

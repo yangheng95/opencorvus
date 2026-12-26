@@ -31,7 +31,8 @@ import {
   ensureScheduledAutomationFireFrontierInTransaction,
 } from "../automation-fire-frontier"
 import z from "zod"
-import { Session } from "@/session"
+import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { ProjectTable } from "@/project/project.sql"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
@@ -39,6 +40,7 @@ import { runInTargetProject } from "./wake"
 import { currentControlLeaseInTransaction } from "@/engine/control-lease"
 import { assertSchedulerProjectOwner } from "../project-owner"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
 
 export async function create(
   input: CreateAutomationInput,
@@ -146,14 +148,14 @@ async function createAutomation(
 
   const accepted = Database.immediateTransaction(readAccepted)
   if (accepted) return accepted
-  const projects = await assertPublicInput(input)
+  const assertTargets = await assertPublicInput(input)
   const recurrence = Recurrence.normalize(input.recurrence)
   const now = Date.now()
   const firstEligibleAt = Recurrence.nextRun(recurrence, now)
   return Database.immediateTransaction((tx) => {
     const accepted = readAccepted(tx)
     if (accepted) return accepted
-    for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID: id }, false)
+    assertTargets(tx, id)
     tx.insert(AutomationTable)
       .values({
         id,
@@ -285,14 +287,16 @@ async function updateAutomation(
   if (observed.kind === "accepted") return observed.row
   const { next } = observed
   const { status: _status, ...merged } = next
-  const projects = await assertPublicInput(CreateAutomationBody.parse(merged))
+  const assertTargets = await assertPublicInput(CreateAutomationBody.parse(merged), {
+    allowMissingTarget: next.status === "paused" && input.target === undefined,
+  })
   const recurrence = Recurrence.normalize(next.recurrence)
   const committedAt = Date.now()
   const firstEligibleAt = next.status === "active" ? Recurrence.nextRun(recurrence, committedAt) : null
   return Database.immediateTransaction((tx) => {
     const accepted = readAccepted(tx)
     if (accepted) return accepted
-    for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID: revisionID }, false)
+    assertTargets(tx, revisionID)
     const latest = assertMutationDefinitionInTransaction(tx, input.id, input.expectedRevisionId)
     tx.insert(AutomationTable)
       .values({
@@ -393,17 +397,53 @@ function invalidEffort(message: string): never {
   throw new z.ZodError([{ code: "custom", path: ["reasoningEffort"], message }])
 }
 
-async function assertPublicInput(input: CreateAutomationInput) {
+async function assertPublicInput(
+  input: CreateAutomationInput,
+  options?: { allowMissingTarget?: boolean },
+) {
   Recurrence.parse(input.recurrence)
-  if (input.target.scope === "session") {
-    await Session.get(input.target.sessionId)
+  const target = input.target
+  const allowMissingTarget = options?.allowMissingTarget === true
+  const readSession = (db: Database.TxOrDb) => {
+    if (target.scope !== "session") return
+    const session = db
+      .select({ projectID: SessionTable.project_id, directory: SessionTable.directory, kind: SessionTable.kind })
+      .from(SessionTable)
+      .where(and(eq(SessionTable.id, target.sessionId), sessionNotDeletedSql(SessionTable.id)))
+      .get()
+    if (!session) {
+      if (allowMissingTarget) return
+      throw new NotFoundError({ message: "Automation target session not found" })
+    }
+    if (!allowMissingTarget && session.kind === "mission" && !currentMissionExecutionClosureInTransaction(db, target.sessionId)) {
+      throw new z.ZodError([
+        {
+          code: "custom",
+          path: ["target", "sessionId"],
+          message: "Mission draft must be started before scheduling an automation against its session",
+        },
+      ])
+    }
+    return session
   }
-  const ids = input.target.scope === "project" ? input.target.projectIds : []
-  const projects = Database.use(db => ids.map(projectID => {
-    const row = db.select({ generation: ProjectTable.generation }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
-    if (!row) throw new NotFoundError({ message: "Automation target project not found" })
-    return { projectID, generation: row.generation }
-  }))
+  const { session, projects } = Database.readSnapshot(db => {
+    const session = readSession(db)
+    const ids = session ? [session.projectID] : target.scope === "project" ? target.projectIds : []
+    const projects: Array<{ projectID: string; generation: string; directory: string }> = []
+    for (const projectID of ids) {
+      const row = db
+        .select({ generation: ProjectTable.generation, worktree: ProjectTable.worktree })
+        .from(ProjectTable)
+        .where(eq(ProjectTable.id, projectID))
+        .get()
+      if (!row) {
+        if (allowMissingTarget) continue
+        throw new NotFoundError({ message: "Automation target project not found" })
+      }
+      projects.push({ projectID, generation: row.generation, directory: session?.directory ?? row.worktree })
+    }
+    return { session, projects }
+  })
   if (input.model && input.target.scope === "global") {
     const modelInput = input.model
     const config = await Config.getGlobal()
@@ -416,21 +456,7 @@ async function assertPublicInput(input: CreateAutomationInput) {
   }
   if (input.target.scope !== "global") {
     const modelInput = input.model
-    const target = input.target
-    const directories =
-      target.scope === "session"
-        ? [(await Session.get(target.sessionId)).directory]
-        : Database.use((db) =>
-            target.projectIds.map(
-              (projectID) =>
-                db
-                  .select({ worktree: ProjectTable.worktree })
-                  .from(ProjectTable)
-                  .where(eq(ProjectTable.id, projectID))
-                  .get()!.worktree,
-            ),
-          )
-    for (const directory of directories) {
+    for (const { directory } of projects) {
       await runInTargetProject({
         directory,
         fn: async () => {
@@ -445,7 +471,13 @@ async function assertPublicInput(input: CreateAutomationInput) {
       })
     }
   }
-  return projects
+  return (tx: Database.TxOrDb, occurrenceID: string) => {
+    for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID }, false)
+    const current = readSession(tx)
+    if (session && (session.projectID !== current?.projectID || session.directory !== current.directory)) {
+      throw new NotFoundError({ message: "Automation target session ownership changed" })
+    }
+  }
 }
 
 export function deletionReceiptInTransaction(
@@ -591,5 +623,17 @@ export function retireProjectAutomationsInTransaction(db: Database.TxOrDb, proje
     }))).run()
     ensureScheduledAutomationFireFrontierInTransaction(db, revision, revision.status === "active" ? due : null, now)
     publishAutomationDefinitionChange({ automationID: definitionID, change: "updated" })
+  }
+  const sessionCandidates = db
+    .select({ id: AutomationTable.id, definitionID: AutomationTable.definition_id })
+    .from(AutomationTable)
+    .innerJoin(SessionTable, eq(SessionTable.id, AutomationTable.session_id))
+    .where(and(eq(AutomationTable.scope, "session"), eq(SessionTable.project_id, projectID)))
+    .all()
+  for (const { id, definitionID } of sessionCandidates) {
+    if (latestAutomationDefinitionInTransaction(db, definitionID)?.id !== id) continue
+    const row = assertMutationDefinitionInTransaction(db, definitionID, id)
+    appendAutomationTombstoneInTransaction(db, row, now)
+    publishAutomationDefinitionChange({ automationID: definitionID, change: "deleted" })
   }
 }

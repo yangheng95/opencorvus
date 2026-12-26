@@ -52,6 +52,8 @@ export namespace Recurrence {
           fields.add(name)
           if (name === "FREQ" && !/^(YEARLY|MONTHLY|WEEKLY|DAILY|HOURLY|MINUTELY|SECONDLY)$/.test(raw))
             invalid(rule, "Invalid recurrence frequency " + raw)
+          if (name === "WKST" && !/^(MO|TU|WE|TH|FR|SA|SU)$/.test(raw))
+            invalid(rule, "Invalid WKST weekday " + raw)
           if (name === "UNTIL") assertCalendarDate(rule, raw)
           if (name === "FREQ") frequency = raw
           if (name === "BYDAY") {

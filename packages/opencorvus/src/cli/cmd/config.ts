@@ -2,7 +2,7 @@ import "@/application/composition"
 import { LocalEnvironment } from "../../config/schema"
 import type { Argv } from "yargs"
 import { local } from "../interactive/i18n"
-import { runErrorObject } from "../run-error"
+import { runErrorObject, writeRunError } from "../run-error"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
 import { targetOptions } from "./run"
@@ -141,8 +141,17 @@ export const ConfigCommand = cmd({
           error: message,
           issues,
         })
-      } else
-        process.stderr.write((args.json ? JSON.stringify({ valid: false, error: message }) : sanitize(message)) + "\n")
+      } else if (args.json) {
+        const redactedData = Object.fromEntries(
+          Object.entries(data).map(([key, value]) => [
+            key,
+            typeof value === "string" ? ProviderError.redactSensitiveProviderText(value) : value,
+          ]),
+        )
+        writeRunError({ name, data: { ...redactedData, message } })
+      } else {
+        process.stderr.write(sanitize(message) + "\n")
+      }
       process.exitCode = 1
     }
   },

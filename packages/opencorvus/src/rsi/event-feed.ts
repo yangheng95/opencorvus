@@ -26,6 +26,7 @@ interface Logs extends Filter {
   action?: RsiAuditAction
   operationID?: string
   correlationID?: string
+  activeGenerationOnly?: boolean
 }
 function scopeKey(input: Filter) {
   if ((input.scope === "project" || input.projectID != null) && !input.projectID?.trim())
@@ -55,6 +56,7 @@ function scan(db: Database.TxOrDb, input: Logs, forward?: { after: number; high:
     .where(
       and(
         key ? eq(Audit.scope_key, key) : undefined,
+        input.activeGenerationOnly && input.projectID ? eq(Audit.project_id, input.projectID) : undefined,
         forward ? sql`${Event.seq}>${forward.after} AND ${Event.seq}<=${forward.high}` : undefined,
         input.beforeSeq ? sql`${Event.seq}<${input.beforeSeq}` : undefined,
         input.action ? eq(Audit.action, input.action) : undefined,

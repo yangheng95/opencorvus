@@ -147,6 +147,31 @@ export async function commitMissionArchiveRetention(input: {
     if (!input.expectedClosureEventID || closure.eventID !== input.expectedClosureEventID) {
       return { status: "occurrence_changed" as const }
     }
+    if (input.archived) {
+      const currentRow = db
+        .select()
+        .from(SessionTable)
+        .where(
+          and(
+            eq(SessionTable.id, input.sessionID),
+            eq(SessionTable.kind, "mission"),
+            sql`json_extract(${SessionTable.metadata}, '$.mission.id') = ${input.missionID}`,
+          ),
+        )
+        .get()
+      if (!currentRow) {
+        throw new MissionSessionAuthorityError({
+          message: `Mission ${input.missionID} Session disappeared during retention update.`,
+          operation: "session.archive",
+          canonicalOperation: "mission.setArchived",
+          missionID: input.missionID,
+          sessionID: input.sessionID,
+        })
+      }
+      if (currentRow.time_archived !== null) {
+        return { status: "committed" as const, value: Session.fromRow(currentRow) }
+      }
+    }
     pauseGoal?.({ sessionID: input.sessionID })
     const now = Date.now()
     const row = db

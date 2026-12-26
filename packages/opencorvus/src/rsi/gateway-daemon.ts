@@ -514,6 +514,7 @@ export namespace GatewayRsiDaemon {
       recentLogs: RsiEventFeed.logs({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
+        activeGenerationOnly: activeViewScope === "project",
         limit: 40,
       }).logs,
       assets: EffectiveGenome.listEffectiveAssetFiles({

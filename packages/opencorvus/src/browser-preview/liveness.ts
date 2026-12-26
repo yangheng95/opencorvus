@@ -75,9 +75,20 @@ export async function waitForBrowserPreviewUrlReachable(
   const timeoutMs = input.timeoutMs ?? PREVIEW_TARGET_REACHABILITY_TIMEOUT_MS
   const intervalMs = input.intervalMs ?? PREVIEW_TARGET_REACHABILITY_INTERVAL_MS
   const deadline = Date.now() + timeoutMs
-  while (Date.now() <= deadline) {
+  while (Date.now() < deadline) {
     if (input.isRunning && !input.isRunning()) return false
-    if (await probeBrowserPreviewUrl(url, input)) return input.isRunning?.() ?? true
+    const remaining = Math.ceil(deadline - Date.now())
+    if (remaining <= 0) return false
+    const budget = AbortSignal.timeout(remaining)
+    const signal = input.signal ? AbortSignal.any([input.signal, budget]) : budget
+    const reachable = await probeBrowserPreviewUrl(url, { ...input, signal }, remaining).catch(error => {
+      input.signal?.throwIfAborted()
+      if (budget.aborted || Date.now() >= deadline) return false
+      throw error
+    })
+    input.signal?.throwIfAborted()
+    if (budget.aborted || Date.now() >= deadline) return false
+    if (reachable) return (input.isRunning?.() ?? true) && Date.now() < deadline
     await sleepAbortable(Math.min(intervalMs, deadline - Date.now()), input.signal)
     input.signal?.throwIfAborted()
   }
@@ -87,20 +98,54 @@ export async function waitForBrowserPreviewUrlReachable(
 async function probeBrowserPreviewUrl(
   url: string,
   task: { taskID?: string; cwd?: string; signal?: AbortSignal },
+  remaining = PREVIEW_TARGET_PROBE_DEADLINE_MS,
 ): Promise<boolean> {
   task.signal?.throwIfAborted()
-  if (!task.taskID) return probeBrowserPreviewUrlDirect(url, task.signal)
-  return probeBrowserPreviewUrlInTask(url, { taskID: task.taskID, cwd: task.cwd, signal: task.signal })
+  if (!task.taskID) return probeBrowserPreviewUrlDirect(url, task.signal, remaining)
+  return probeBrowserPreviewUrlInTask(url, { taskID: task.taskID, cwd: task.cwd, signal: task.signal }, remaining)
 }
 
-async function probeBrowserPreviewUrlDirect(url: string, owner?: AbortSignal): Promise<boolean> {
-  const deadline = AbortSignal.timeout(PREVIEW_TARGET_REACHABILITY_REQUEST_TIMEOUT_MS)
-  const signal = owner ? AbortSignal.any([owner, deadline]) : deadline
+const MAX_PREVIEW_LIVENESS_REDIRECTS = 10
+
+function isAllowedPreviewRedirect(startOrigin: string, location: string, currentUrl: string): string | undefined {
+  let next: URL
   try {
-    const response = await fetch(url, { method: "GET", cache: "no-store", signal })
-    await response.body?.cancel().catch(() => undefined)
-    owner?.throwIfAborted()
-    return response.status >= 200 && response.status < 400
+    next = new URL(location, currentUrl)
+  } catch {
+    return undefined
+  }
+  if (next.protocol !== "http:" && next.protocol !== "https:") return undefined
+  if (next.origin !== startOrigin) return undefined
+  if (browserPreviewPortError(next.href)) return undefined
+  return next.href
+}
+
+async function probeBrowserPreviewUrlDirect(url: string, owner: AbortSignal | undefined, remaining: number): Promise<boolean> {
+  const deadline = AbortSignal.timeout(Math.min(remaining, PREVIEW_TARGET_REACHABILITY_REQUEST_TIMEOUT_MS))
+  const signal = owner ? AbortSignal.any([owner, deadline]) : deadline
+  let current = url
+  let startOrigin: string
+  try {
+    startOrigin = new URL(url).origin
+  } catch {
+    return false
+  }
+  try {
+    for (let hop = 0; hop <= MAX_PREVIEW_LIVENESS_REDIRECTS; hop++) {
+      const response = await fetch(current, { method: "GET", cache: "no-store", redirect: "manual", signal })
+      const location = response.headers.get("location")
+      await response.body?.cancel().catch(() => undefined)
+      signal.throwIfAborted()
+      if (response.status >= 300 && response.status < 400 && location) {
+        if (hop === MAX_PREVIEW_LIVENESS_REDIRECTS) return false
+        const next = isAllowedPreviewRedirect(startOrigin, location, current)
+        if (!next) return false
+        current = next
+        continue
+      }
+      return response.status >= 200 && response.status < 400
+    }
+    return false
   } catch {
     owner?.throwIfAborted()
     return false
@@ -110,6 +155,7 @@ async function probeBrowserPreviewUrlDirect(url: string, owner?: AbortSignal): P
 async function probeBrowserPreviewUrlInTask(
   url: string,
   task: { taskID: string; cwd?: string; signal?: AbortSignal },
+  remaining: number,
 ): Promise<boolean> {
   if (!task.cwd) throw new Error(`Task ${task.taskID} Browser preview liveness requires an exact cwd`)
   const sidecar = await runTaskBrowserNodeSidecar<{ reachable: boolean }>(
@@ -118,12 +164,32 @@ async function probeBrowserPreviewUrlInTask(
       signal: task.signal,
       script: [
         "const input=JSON.parse(Buffer.from(process.argv[2],'base64').toString('utf8'));",
-        "fetch(input.url,{method:'GET',cache:'no-store',signal:AbortSignal.timeout(input.timeoutMs)})",
-        ".then(async response=>{await response.body?.cancel();process.stdout.write(JSON.stringify({reachable:response.status>=200&&response.status<400}))},",
-        "()=>process.stdout.write(JSON.stringify({reachable:false})));",
+        "(async()=>{",
+        "let current=input.url;const startOrigin=new URL(current).origin;const blocked=new Set(input.blockedPorts);",
+        "const signal=AbortSignal.timeout(input.timeoutMs);",
+        "for(let hop=0;hop<=input.maxRedirects;hop++){",
+        "const response=await fetch(current,{method:'GET',cache:'no-store',redirect:'manual',signal});",
+        "const loc=response.headers.get('location');",
+        "await response.body?.cancel().catch(()=>{});",
+        "if(response.status>=300&&response.status<400&&loc){",
+        "if(hop===input.maxRedirects)return false;",
+        "const next=new URL(loc,current);",
+        "if((next.protocol!=='http:'&&next.protocol!=='https:')||next.origin!==startOrigin)return false;",
+        "if(next.port&&blocked.has(Number(next.port)))return false;",
+        "current=next.href;continue;",
+        "}",
+        "return response.status>=200&&response.status<400;",
+        "}",
+        "return false;",
+        "})().then(reachable=>process.stdout.write(JSON.stringify({reachable})),()=>process.stdout.write(JSON.stringify({reachable:false})));",
       ].join(""),
-      payload: { url, timeoutMs: PREVIEW_TARGET_REACHABILITY_REQUEST_TIMEOUT_MS },
-      inactivityTimeoutMs: PREVIEW_TARGET_PROBE_DEADLINE_MS,
+      payload: {
+        url,
+        timeoutMs: Math.min(remaining, PREVIEW_TARGET_REACHABILITY_REQUEST_TIMEOUT_MS),
+        maxRedirects: MAX_PREVIEW_LIVENESS_REDIRECTS,
+        blockedPorts: [...FETCH_BLOCKED_PORTS],
+      },
+      inactivityTimeoutMs: Math.min(remaining, PREVIEW_TARGET_PROBE_DEADLINE_MS),
       label: `Task ${task.taskID} Browser preview liveness`,
     },
   )

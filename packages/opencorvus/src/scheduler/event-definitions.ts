@@ -1,6 +1,9 @@
 import { Instance } from "@/project/instance"
 import { Database, and, eq, sql } from "@/storage/db"
 import { Session } from "@/session"
+import { SessionTable } from "@/session/session.sql"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
+import z from "zod"
 import { Wildcard } from "@/util/wildcard"
 import { Identifier } from "@/id/id"
 import { EventJobDefinitionTombstoneTable, EventJobTable } from "./event.sql"
@@ -101,6 +104,22 @@ async function assertSessionInProject(input: { sessionId?: string; projectId: st
   const sessionId = input.sessionId
   if (!sessionId) return
   await Session.assertLineageInProject({ sessionID: sessionId, projectID: input.projectId })
+  Database.readSnapshot((db) => {
+    const session = db
+      .select({ kind: SessionTable.kind })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, sessionId))
+      .get()
+    if (session?.kind === "mission" && !currentMissionExecutionClosureInTransaction(db, sessionId)) {
+      throw new z.ZodError([
+        {
+          code: "custom",
+          path: ["sessionId"],
+          message: "Mission draft must be started before subscribing events against its session",
+        },
+      ])
+    }
+  })
 }
 
 export function definitionReceiptInTransaction(row: typeof EventJobTable.$inferSelect) {

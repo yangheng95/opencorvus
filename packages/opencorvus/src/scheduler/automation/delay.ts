@@ -96,6 +96,13 @@ export async function executeDelay({ job, owner, fire, inactivityFence }: FireEx
     })
     settleAutomationFireAttemptReservedInTransaction(db, job, now)
     const reservation = schedulerMissionReservationInTransaction(db, job.session_id)
+    if (reservation.kind === "mission_not_opened") {
+      throw new MissionExecutionWakeNotOpenedError({
+        missionID: reservation.missionID,
+        sessionID: job.session_id!,
+        message: `Mission Session ${job.session_id} has not been opened for execution`,
+      })
+    }
     const inserted = db
       .insert(AutomationRunTable)
       .values({
