@@ -14,6 +14,7 @@ import {
   isProjectedWorkerRuntimeContract,
   type SessionRuntimeContract,
 } from "@/session/runtime-contract"
+import { SessionRuntimeContractMissingError } from "@/session/runtime-contract-error"
 import { validateSessionRuntimeContractForContinuation } from "@/session/runtime-contract-validation"
 
 export type SessionMessageIdentity = {
@@ -79,13 +80,25 @@ export async function resolveSessionMessageIdentity(input: {
 
   const { id: sessionID, kind: sessionKind } = input.session
   if (RuntimeTemplateRegistry.isWorkerSessionKind(sessionKind)) {
-    throw new Error(`Session message runtime contract missing for ${sessionID} (${sessionKind})`)
+    throw new SessionRuntimeContractMissingError({
+      message: `Session message runtime contract missing for ${sessionID} (${sessionKind})`,
+      sessionID,
+      ...(input.requestedAgentID ? { agentID: input.requestedAgentID } : {}),
+      sessionKind,
+      reason: "missing",
+    })
   }
   if (AgentRoleContract.isRoleID(sessionKind)) {
     const fixedRole = AgentRoleContract.get(sessionKind)
     if (fixedRole.sessionKind === sessionKind) {
       if (fixedRole.runtimeContractRequired) {
-        throw new Error(`Session message runtime contract missing for ${sessionID} (${sessionKind})`)
+        throw new SessionRuntimeContractMissingError({
+          message: `Session message runtime contract missing for ${sessionID} (${sessionKind})`,
+          sessionID,
+          ...(input.requestedAgentID ? { agentID: input.requestedAgentID } : {}),
+          sessionKind,
+          reason: "missing",
+        })
       }
       if (input.requestedAgentID && input.requestedAgentID !== fixedRole.id) {
         throw new Error(

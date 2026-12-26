@@ -1,3 +1,4 @@
+import z from "zod"
 import { Config } from "../config/config"
 import { state, stateSource } from "./instance-state"
 import { type McpState, type McpEntry, Status, type CatalogSnapshot } from "./contracts"
@@ -44,6 +45,29 @@ export function catalogStatusProjection(s: McpState | undefined, config: Record<
 
 export async function status() {
   return catalogStatusProjection(await state(), (await Config.get()).mcp)
+}
+
+export const DiscoveredToolSummary = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+})
+export type DiscoveredToolSummary = z.infer<typeof DiscoveredToolSummary>
+
+export async function discoveredTools(): Promise<Record<string, DiscoveredToolSummary[]>> {
+  const s = await state()
+  const config = (await Config.get()).mcp ?? {}
+  const result: Record<string, DiscoveredToolSummary[]> = {}
+  for (const [key, configuredMcp] of entries(config)) {
+    const mcp = effectiveRuntimeMcp(s, key, configuredMcp)
+    if (!isMcpConfigured(mcp) || mcp.enabled === false) continue
+    const connection = s.connections[key]
+    if (!connection || connection.configIdentity !== mcpConfigIdentity(mcp)) continue
+    result[key] = connection.capabilitySnapshot.tool_definitions.map((tool) => ({
+      name: tool.name,
+      ...(tool.description ? { description: tool.description } : {}),
+    }))
+  }
+  return result
 }
 
 /** Publish a complete config/status identity without initializing MCP state.

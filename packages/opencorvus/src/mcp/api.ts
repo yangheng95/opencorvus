@@ -79,7 +79,7 @@ export {
   prepareProjectConfigReconciliation,
 } from "./config-mutation"
 export { assertCredentialIdentity } from "./config-admission"
-export { projectStatus, status, observedCatalogSnapshot } from "./project-catalog"
+export { projectStatus, status, observedCatalogSnapshot, discoveredTools, DiscoveredToolSummary } from "./project-catalog"
 export {
   catalogPromptBindings,
   catalogResourceBindings,

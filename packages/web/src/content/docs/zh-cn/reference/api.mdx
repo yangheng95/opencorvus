@@ -529,6 +529,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/mcp/discovery/dismiss` | 按指纹忽略外部 MCP 发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `mcp.discovery.dismiss` |
 | POST | `/mcp/discovery/import` | 导入已发现的外部 MCP 服务 请求体: `items`, `targetScope`; 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
 | GET | `/mcp/project` | 获取项目自有 MCP 服务状态 | `mcp.project.status` |
+| GET | `/mcp/tools` | 获取已连接 MCP 服务发现的工具列表 | `mcp.tools` |
 
 ### 权限
 

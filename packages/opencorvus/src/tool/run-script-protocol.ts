@@ -14,7 +14,7 @@ export type SandboxOutcome =
   | { kind: "empty" }
   | { kind: "json"; raw: string }
   | { kind: "unserializable"; detail: string }
-  | { kind: "script_error"; message: string }
+  | { kind: "script_error"; message: string; hostRpcId?: number }
   | { kind: "timeout" }
 
 export type ScriptInput = {
@@ -28,4 +28,4 @@ export type WorkerMessage =
   | { kind: "stderr"; text: string }
   | { kind: "rpc"; id: number; tool: string; argsJson: string }
   | { kind: "outcome"; outcome: SandboxOutcome }
-export type RpcResponse = { id: number; ok: boolean; payload: string }
+export type RpcResponse = { id: number; ok: boolean; payload: string; errorName?: string }

@@ -150,7 +150,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     },
   });
 
-  function settleRpc(id, ok, payload) {
+  function settleRpc(id, ok, payload, errorName) {
     const entry = __pendingRpcs.get(id);
     if (!entry) return;
     __pendingRpcs.delete(id);
@@ -176,7 +176,10 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
       }
       return;
     }
-    entry.reject(new Error(payload));
+    const rpcErr = new Error(payload);
+    if (typeof errorName === "string" && errorName) rpcErr.name = errorName;
+    rpcErr.__ptcHostRpcId = id;
+    entry.reject(rpcErr);
   }
 
   function fireTimer(id) {

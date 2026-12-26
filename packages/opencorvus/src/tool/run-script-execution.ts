@@ -46,6 +46,20 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 120_000
+const GENERIC_JS_ERROR_NAMES = new Set([
+  "Error",
+  "TypeError",
+  "SyntaxError",
+  "RangeError",
+  "ReferenceError",
+  "URIError",
+  "EvalError",
+])
+
+function isStructuredHostToolError(error: unknown): error is Error {
+  if (error instanceof NamedError) return true
+  return error instanceof Error && error.name.length > 0 && !GENERIC_JS_ERROR_NAMES.has(error.name)
+}
 export const MAX_PTC_LOG_CHARS = 256 * 1024
 export const MAX_PTC_RPC_RESPONSE_CHARS = 512 * 1024
 
@@ -459,6 +473,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       let outcome: SandboxOutcome | { kind: "aborted"; reason: unknown } | undefined
       let workerError: Error | undefined
       let exited = false
+      const rpcErrors = new Map<number, unknown>()
       let lastProgressAt = -Infinity
       let pendingProgress: ReturnType<typeof setTimeout> | undefined
       const outputPreview = () =>
@@ -535,8 +550,14 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
           rpcCount += 1
           const rpcIndex = rpcCount
           const task = restoreCallerContext(async () => {
-            const respond = (ok: boolean, payload: string) => {
-              if (!exited && !outcome) worker.postMessage({ id: message.id, ok, payload } satisfies RpcResponse)
+            const respond = (ok: boolean, payload: string, errorName?: string) => {
+              if (!exited && !outcome)
+                worker.postMessage({
+                  id: message.id,
+                  ok,
+                  payload,
+                  ...(errorName ? { errorName } : {}),
+                } satisfies RpcResponse)
             }
             try {
               if (rpcIndex > MAX_RPC_CALLS) throw new Error(`PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
@@ -596,7 +617,8 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
                 }
               }
             } catch (error) {
-              respond(false, toolFailureText(error))
+              rpcErrors.set(message.id, error)
+              respond(false, toolFailureText(error), error instanceof Error ? error.name : undefined)
             }
           }).finally(() => pendingHostRpcs.delete(task))
           pendingHostRpcs.add(task)
@@ -645,6 +667,12 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
         })
       }
       if (outcome.kind === "script_error") {
+        if (outcome.hostRpcId !== undefined) {
+          const hostError = rpcErrors.get(outcome.hostRpcId)
+          if (isStructuredHostToolError(hostError)) {
+            throw hostError
+          }
+        }
         throw new Error(diagnostic(`PTC run_script failed: ${outcome.message}`))
       }
 

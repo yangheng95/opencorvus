@@ -426,9 +426,7 @@ export async function buildState(
   // load config
   for (const [providerID, provider] of configProviders) {
     if (failedProviderIDs.has(providerID)) continue
-    const partial: Partial<Info> = {
-      source: "config",
-    }
+    const partial: Partial<Info> = {}
     if (provider.env) partial.env = provider.env
     if (provider.name) partial.name = provider.name
     if (provider.options) {
@@ -439,6 +437,9 @@ export async function buildState(
         delete options.apiKey
       }
       partial.options = options
+    }
+    if (!providers[providerID] || typeof partial.options?.apiKey === "string") {
+      partial.source = "config"
     }
     if (typeof partial.options?.apiKey === "string" || !credentialSources[providerID]) {
       credentialSources[providerID] = { kind: "provider_config" }

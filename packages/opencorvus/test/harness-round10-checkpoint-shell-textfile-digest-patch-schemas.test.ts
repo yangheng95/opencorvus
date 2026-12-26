@@ -240,11 +240,16 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
         for (const file of paths) await fs.writeFile(file, file === interrupted ? "latest" : "edited")
         const request = { sessionID, targetMessageID: target.id, applyFiles: true }
         const result = await SessionRewind.rewindAndFork(request)
-        expect(result).toMatchObject({ filesReverted: false, checkpointCount: 2, skippedFiles: paths.toSorted() })
+        expect(result).toMatchObject({
+          filesReverted: false,
+          checkpointCount: 2,
+          skippedFiles: ["created", "deleted", "edited", "interrupted"],
+        })
         expect(await Promise.all(paths.map(file => fs.readFile(file, "utf8")))).toEqual(["edited", "edited", "edited", "latest"])
         await fs.unlink(deleted!)
         expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
-          filesReverted: true, skippedFiles: [created, edited, interrupted],
+          filesReverted: true,
+          skippedFiles: ["created", "edited", "interrupted"],
         })
         expect(await fs.readFile(deleted!, "utf8")).toBe("before")
       } finally {

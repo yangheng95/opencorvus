@@ -307,7 +307,9 @@ function overlayRelativeBase(reqPath: string): string {
 }
 
 function isOverlayStaticRequest(reqPath: string): boolean {
-  return reqPath.startsWith("/assets/") || reqPath.startsWith("/i18n/")
+  if (reqPath.startsWith("/assets/") || reqPath.startsWith("/i18n/") || reqPath.startsWith("/.vite/")) return true
+  const lastSegment = reqPath.slice(reqPath.lastIndexOf("/") + 1)
+  return /\.[a-z0-9]{1,10}$/i.test(lastSegment)
 }
 
 function overlayPublicBase(c: Context): string {
@@ -374,6 +376,9 @@ export namespace OverlayUI {
       return c.body(body, 200, {
         "Content-Type": resource.type,
         "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "SAMEORIGIN",
         ...overlayUiFingerprintHeaders(source),
       })
     }

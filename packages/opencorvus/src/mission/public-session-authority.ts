@@ -1,3 +1,5 @@
+import { AgentRoleContract } from "@/agent/role-contract"
+import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import type { Session } from "@/session"
@@ -51,6 +53,17 @@ export const RootSessionExecutionAuthorityError = NamedError.create(
     .strict(),
 )
 
+export const PublicSessionKindAuthorityError = NamedError.create(
+  "PublicSessionKindAuthorityError",
+  z
+    .object({
+      message: z.string(),
+      operation: MissionPublicSessionOperation,
+      kind: z.string(),
+    })
+    .strict(),
+)
+
 const ROOT_SESSION_EXECUTION_OPERATIONS: ReadonlySet<MissionPublicSessionOperation> = new Set([
   "session.prompt",
   "session.prompt_async",
@@ -100,6 +113,18 @@ function authorityError(
 
 export function assertPublicSessionCreateAuthority(kind: Session.Info["kind"]): void {
   if (kind === "mission") throw authorityError("session.create")
+  const requiresRuntimeContract =
+    RuntimeTemplateRegistry.isWorkerSessionKind(kind) ||
+    (AgentRoleContract.isRoleID(kind) &&
+      AgentRoleContract.get(kind).sessionKind === kind &&
+      AgentRoleContract.get(kind).runtimeContractRequired)
+  if (requiresRuntimeContract) {
+    throw new PublicSessionKindAuthorityError({
+      message: `session.create cannot create a managed worker session of kind "${kind}" without a runtime contract; create an "assistant" session or launch a Task/Mission instead.`,
+      operation: "session.create",
+      kind,
+    })
+  }
 }
 
 export function assertPublicSessionOperationAuthority(

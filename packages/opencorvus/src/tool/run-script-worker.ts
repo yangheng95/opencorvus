@@ -52,25 +52,35 @@ function compileSandboxUserFunction(userCode: string): string {
 }
 
 
-function formatQuickJSErrorHandle(vm: QuickJSContext, errorHandle: QuickJSHandle): string {
+function extractQuickJSErrorHandle(
+  vm: QuickJSContext,
+  errorHandle: QuickJSHandle,
+): { message: string; hostRpcId?: number } {
   // Temporarily lift memory limit before formatting an exception so OOM errors can be read cleanly.
   vm.runtime.setMemoryLimit(-1)
   const dumped = vm.dump(errorHandle)
   if (dumped && typeof dumped === "object") {
-    const record = dumped as { name?: unknown; message?: unknown; stack?: unknown }
+    const record = dumped as { name?: unknown; message?: unknown; stack?: unknown; __ptcHostRpcId?: unknown }
     const name = typeof record.name === "string" && record.name ? record.name : "Error"
     const message = typeof record.message === "string" ? record.message : ""
     const header = message ? `${name}: ${message}` : name
     const stack = typeof record.stack === "string" ? record.stack.trimEnd() : ""
-    if (!stack) return header
-    return stack.startsWith(header) ? stack : `${header}\n${stack}`
+    const hostRpcId =
+      typeof record.__ptcHostRpcId === "number" && Number.isInteger(record.__ptcHostRpcId)
+        ? record.__ptcHostRpcId
+        : undefined
+    const formatted = !stack ? header : stack.startsWith(header) ? stack : `${header}\n${stack}`
+    return hostRpcId !== undefined ? { message: formatted, hostRpcId } : { message: formatted }
   }
-  return String(dumped)
+  return { message: String(dumped) }
 }
 
-function dumpQuickJSError(vm: QuickJSContext, errorHandle: QuickJSHandle): string {
+function dumpQuickJSError(
+  vm: QuickJSContext,
+  errorHandle: QuickJSHandle,
+): { message: string; hostRpcId?: number } {
   try {
-    return formatQuickJSErrorHandle(vm, errorHandle)
+    return extractQuickJSErrorHandle(vm, errorHandle)
   } finally {
     errorHandle.dispose()
   }
@@ -141,13 +151,17 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     resolveOutcome(outcome)
   }
 
-  const settleFromErrorDetail = (detail: string) => {
+  const settleFromErrorDetail = (detail: { message: string; hostRpcId?: number }) => {
     if (timedOut || Date.now() >= deadlineAt) {
       timedOut = true
       finish({ kind: "timeout" })
       return
     }
-    finish({ kind: "script_error", message: detail })
+    finish({
+      kind: "script_error",
+      message: detail.message,
+      ...(detail.hostRpcId !== undefined ? { hostRpcId: detail.hostRpcId } : {}),
+    })
   }
 
   const handleVmError = (errorHandle: QuickJSHandle) => {
@@ -211,7 +225,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     checkIdleDeadlock()
   }
 
-  const onResponse = ({ id, ok, payload }: RpcResponse) => {
+  const onResponse = ({ id, ok, payload, errorName }: RpcResponse) => {
     if (!pendingHostRpcs.delete(id)) return
     if (settled) {
       if (pendingHostRpcs.size === 0) drain?.()
@@ -221,9 +235,11 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     const idHandle = vm.newNumber(id)
     const okHandle = ok ? vm.true : vm.false
     const payloadHandle = vm.newString(payload)
-    const callRes = vm.callFunction(settleRpcHandle, vm.undefined, idHandle, okHandle, payloadHandle)
+    const errorNameHandle = errorName ? vm.newString(errorName) : vm.undefined
+    const callRes = vm.callFunction(settleRpcHandle, vm.undefined, idHandle, okHandle, payloadHandle, errorNameHandle)
     idHandle.dispose()
     payloadHandle.dispose()
+    if (errorName) errorNameHandle.dispose()
     if (callRes.error) {
       handleVmError(callRes.error)
       return
@@ -266,7 +282,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         finish({ kind: "unserializable", detail: vm.getString(detailHandle) })
       })
       bindHostFn("reject", (errHandle) => {
-        settleFromErrorDetail(formatQuickJSErrorHandle(vm, errHandle))
+        settleFromErrorDetail(extractQuickJSErrorHandle(vm, errHandle))
       })
       bindHostFn("scheduleTimer", (idHandle, delayHandle) => {
         const id = vm.getNumber(idHandle)

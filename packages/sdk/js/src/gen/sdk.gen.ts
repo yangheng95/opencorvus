@@ -541,6 +541,7 @@ import type {
   McpRemoveErrors,
   McpRemoveResponses,
   McpStatusResponses,
+  McpToolsResponses,
   MissionAbortErrors,
   MissionAbortResponses,
   MissionActivityCursorErrors,
@@ -13744,6 +13745,25 @@ export class Mcp2 extends HeyApiClient {
         ...options?.headers,
         ...params.headers,
       },
+    })
+  }
+
+  /**
+   * Get discovered MCP tools for connected servers
+   *
+   * List the tools currently discovered by active MCP server connections in this project.
+   */
+  public tools<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<McpToolsResponses, unknown, ThrowOnError>({
+      url: "/mcp/tools",
+      ...options,
+      ...params,
     })
   }
 

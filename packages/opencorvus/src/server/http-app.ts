@@ -99,7 +99,14 @@ export function createHttpApp(
         const password = Flag.OPENCORVUS_SERVER_PASSWORD
         if (!password) return next()
         const username = Flag.OPENCORVUS_SERVER_USERNAME ?? "opencorvus"
-        return basicAuth({ username, password })(c, next)
+        return basicAuth({
+          username,
+          password,
+          invalidUserMessage: {
+            name: "UnauthorizedError",
+            data: { message: "Unauthorized" },
+          },
+        })(c, next)
       })
       .use(async (c, next) => {
         await beforeRequestForTest?.(c.req.raw)

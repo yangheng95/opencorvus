@@ -112,7 +112,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
       const key = Filesystem.normalizeForCompare(filePath)
       const file = gitPaths.get(key)
       if (file) mixed.set(key, file)
-      else affectedFiles.add(filePath)
+      else affectedFiles.add(formatRewindDisplayPath(filePath, worktree))
     }
   }
 
@@ -133,6 +133,16 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
     steps,
     mixed,
   }
+}
+
+function formatRewindDisplayPath(file: string, baseDir: string): string {
+  const resolved = path.isAbsolute(file) ? path.resolve(file) : path.resolve(baseDir, file)
+  const resolvedBase = path.resolve(baseDir)
+  const rel = path.relative(resolvedBase, resolved)
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    return rel.replaceAll("\\", "/")
+  }
+  return file
 }
 
 function normalizedPathKeys(file: string, baseDir: string): [string] | [string, string] {
@@ -216,9 +226,11 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
         occurrenceID: JSON.stringify(["rewind", plan.sessionID, plan.targetMessageID, forkedSession?.id]),
       }, "user_rewind", plan.targetMessageID, { files: revertedFiles }))
     }
-    const skipped = skippedFiles.map(file => path.isAbsolute(file)
-      ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? file
-      : file)
+    const skipped = skippedFiles.map((file) =>
+      path.isAbsolute(file)
+        ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? formatRewindDisplayPath(file, worktree)
+        : file.replaceAll("\\", "/"),
+    )
     return { applied: revertedFiles.length > 0, skippedFiles: skipped.sort(), forkedSession }
   } catch (cause) {
     if (!forkedSession) throw cause

@@ -529,6 +529,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `mcp.discovery.dismiss` |
 | POST | `/mcp/discovery/import` | Import discovered external MCP servers Body: `items`, `targetScope`; Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
 | GET | `/mcp/project` | Get project-owned MCP status | `mcp.project.status` |
+| GET | `/mcp/tools` | Get discovered MCP tools for connected servers | `mcp.tools` |
 
 ### Permission
 

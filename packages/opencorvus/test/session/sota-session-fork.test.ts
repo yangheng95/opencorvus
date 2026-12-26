@@ -275,7 +275,7 @@ describe("SOTA Session Fork contracts", () => {
         })
         expect(await SessionRewind.rewindAndFork(input)).toMatchObject({
           messagesAfterTarget: 3, patchCount: 1, checkpointCount: 1, filesReverted: true,
-          affectedFiles: [shared, "own.txt"].sort(),
+          affectedFiles: ["own.txt", "shared.txt"],
         })
         expect(await readFile(shared, "utf8")).toBe("source")
         expect(SessionSummary.snapshotRangesForSession(sessionID)).toEqual([{ from: finish.snapshot, to: step[0].snapshot }])

@@ -50,6 +50,7 @@ const AutomationRunViewSchema = z
     id: z.string(),
     automationId: z.string(),
     fireId: z.string(),
+    origin: z.enum(["scheduled", "manual_api", "manual_tool"]),
     targetScope: z.enum(["session", "project", "global"]),
     targetProjectId: z.string().nullable(),
     session: z

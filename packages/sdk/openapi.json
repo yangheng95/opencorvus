@@ -66984,6 +66984,14 @@
                       "id": {
                         "type": "string"
                       },
+                      "origin": {
+                        "enum": [
+                          "scheduled",
+                          "manual_api",
+                          "manual_tool"
+                        ],
+                        "type": "string"
+                      },
                       "outcome": {
                         "enum": [
                           "running",
@@ -67076,6 +67084,7 @@
                       "id",
                       "automationId",
                       "fireId",
+                      "origin",
                       "targetScope",
                       "targetProjectId",
                       "session",
@@ -67225,6 +67234,14 @@
                       "id": {
                         "type": "string"
                       },
+                      "origin": {
+                        "enum": [
+                          "scheduled",
+                          "manual_api",
+                          "manual_tool"
+                        ],
+                        "type": "string"
+                      },
                       "outcome": {
                         "enum": [
                           "running",
@@ -67317,6 +67334,7 @@
                       "id",
                       "automationId",
                       "fireId",
+                      "origin",
                       "targetScope",
                       "targetProjectId",
                       "session",
@@ -84630,6 +84648,62 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.mcp.project.status({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/mcp/tools": {
+      "get": {
+        "description": "List the tools currently discovered by active MCP server connections in this project.",
+        "operationId": "mcp.tools",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Discovered tools keyed by MCP server name"
+          }
+        },
+        "summary": "Get discovered MCP tools for connected servers",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.mcp.tools({\n  ...\n})"
           }
         ]
       }

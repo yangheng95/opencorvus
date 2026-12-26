@@ -20571,6 +20571,7 @@ export type GlobalAutomationsRunResponses = {
     error: string | null
     fireId: string
     id: string
+    origin: "scheduled" | "manual_api" | "manual_tool"
     outcome: "running" | "retry_wait" | "succeeded" | "failed" | "disposition"
     session: {
       directory: string
@@ -20627,6 +20628,7 @@ export type GlobalAutomationsRunsResponses = {
     error: string | null
     fireId: string
     id: string
+    origin: "scheduled" | "manual_api" | "manual_tool"
     outcome: "running" | "retry_wait" | "succeeded" | "failed" | "disposition"
     session: {
       directory: string
@@ -26664,6 +26666,32 @@ export type McpProjectStatusResponses = {
 }
 
 export type McpProjectStatusResponse = McpProjectStatusResponses[keyof McpProjectStatusResponses]
+
+export type McpToolsData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/mcp/tools"
+}
+
+export type McpToolsResponses = {
+  /**
+   * Discovered tools keyed by MCP server name
+   */
+  200: {
+    [key: string]: Array<{
+      description?: string
+      name: string
+    }>
+  }
+}
+
+export type McpToolsResponse = McpToolsResponses[keyof McpToolsResponses]
 
 export type MissionListData = {
   body?: never

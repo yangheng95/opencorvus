@@ -199,6 +199,20 @@ export function listRunsForAutomation(id: string, fireID?: string, page: History
       db,
       rows.map((row) => row.run),
     )
+    const fireIds = [...new Set(runs.map((run) => run.fire_id))]
+    const fires = new Map(
+      fireIds.length
+        ? db
+            .select({
+              id: AutomationFireTable.id,
+              origin: AutomationFireTable.origin,
+            })
+            .from(AutomationFireTable)
+            .where(inArray(AutomationFireTable.id, fireIds))
+            .all()
+            .map((row) => [row.id, row.origin] as const)
+        : [],
+    )
     const sessions = new Map(
       db
         .select({
@@ -224,6 +238,7 @@ export function listRunsForAutomation(id: string, fireID?: string, page: History
         id: run.id,
         automationId: run.automation_id,
         fireId: run.fire_id,
+        origin: fires.get(run.fire_id) ?? "scheduled",
         targetScope: run.target_scope,
         targetProjectId: run.project_id ?? null,
         session: session

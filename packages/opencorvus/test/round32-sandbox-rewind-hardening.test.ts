@@ -356,7 +356,7 @@ describe("Round 32 sandbox and session rewind hardening", () => {
       } })
       await Instance.provide({ directory: worktreeDir, fn: async () => {
         expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
-          filesReverted: true, affectedFiles: [local, "shared.txt"].sort(),
+          filesReverted: true, affectedFiles: ["local.txt", "shared.txt"],
         })
         expect(await contents()).toEqual(["matching", "original", "first"])
       } })
@@ -482,7 +482,7 @@ describe("Round 32 sandbox and session rewind hardening", () => {
           const request = { sessionID: session.id, targetMessageID: msg1.id, applyFiles: true }
           await writeFile(notesFile, "independent\n")
           expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
-            affectedFiles: [ignoredFile, "notes.txt"].sort(),
+            affectedFiles: ["ignored.log", "notes.txt"],
             skippedFiles: ["notes.txt"],
             filesReverted: true,
           })

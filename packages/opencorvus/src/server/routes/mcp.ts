@@ -101,6 +101,25 @@ export const McpRoutes = lazy(() => {
         }),
         async (c) => c.json(await MCP.projectStatus()),
       )
+      .get(
+        "/tools",
+        describeRoute({
+          summary: "Get discovered MCP tools for connected servers",
+          description: "List the tools currently discovered by active MCP server connections in this project.",
+          operationId: "mcp.tools",
+          responses: {
+            200: {
+              description: "Discovered tools keyed by MCP server name",
+              content: {
+                "application/json": {
+                  schema: resolver(z.record(z.string(), z.array(MCP.DiscoveredToolSummary))),
+                },
+              },
+            },
+          },
+        }),
+        async (c) => c.json(await MCP.discoveredTools()),
+      )
       .delete(
         "/",
         describeRoute({

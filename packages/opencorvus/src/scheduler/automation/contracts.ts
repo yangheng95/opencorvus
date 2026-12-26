@@ -122,6 +122,7 @@ export type AutomationRunView = {
   id: string
   automationId: string
   fireId: string
+  origin: "scheduled" | "manual_api" | "manual_tool"
   targetScope: AutomationTarget["scope"]
   targetProjectId: string | null
   session: {

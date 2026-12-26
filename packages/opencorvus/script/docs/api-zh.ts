@@ -509,6 +509,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
       "mcp.discovery.dismiss": "按指纹忽略外部 MCP 发现提示",
       "mcp.discovery.import": "导入已发现的外部 MCP 服务",
       "mcp.project.status": "获取项目自有 MCP 服务状态",
+      "mcp.tools": "获取已连接 MCP 服务发现的工具列表",
     },
   },
   "permission": {
