@@ -79,6 +79,29 @@ const [rightDockAddMenuOpen, setRightDockAddMenuOpen] = createSignal(false)
 const [rightDockOverflowMenuOpen, setRightDockOverflowMenuOpen] = createSignal(false)
 const [rightDockClosedHistory, setRightDockClosedHistory] = createSignal<RightDockClosedTabRecord[]>([])
 
+// During a cross-project transition, reconcileRightDockForContextChange clears the outgoing
+// project's live tabs before activeDirectory() switches to the incoming project. Track the
+// outgoing project key so right-dock persistence does not overwrite its saved snapshot with [].
+let suspendedPersistenceScope: { directoryKey: string; authorityRevision: number } | undefined
+
+onAuthChange(() => {
+  suspendedPersistenceScope = undefined
+})
+
+export function isRightDockPersistenceSuspendedFor(directory: string, authorityRevision: number): boolean {
+  if (!suspendedPersistenceScope) return false
+  const key = directory.trim() ? projectDirectoryKey(directory.trim()) : ""
+  return (
+    Boolean(key) &&
+    suspendedPersistenceScope.directoryKey === key &&
+    suspendedPersistenceScope.authorityRevision === authorityRevision
+  )
+}
+
+export function clearRightDockPersistenceSuspension(): void {
+  suspendedPersistenceScope = undefined
+}
+
 export {
   rightDockOpen,
   rightDockExpanded,
@@ -182,6 +205,7 @@ export function isRightDockPanelOpen(panel: RightDockPanel): boolean {
 }
 
 export function setRightDockVisible(open: boolean): void {
+  if (open) suspendedPersistenceScope = undefined
   batch(() => {
     if (open) setRsiDockOpenState(false)
     setRightDockOpen(open)
@@ -222,6 +246,7 @@ function normalizeTabPartition(tabs: readonly RightDockTab[]): RightDockTab[] {
 }
 
 export function openRightDockTab(tab: RightDockTab, options?: { reveal?: boolean }): void {
+  suspendedPersistenceScope = undefined
   const reveal = options?.reveal ?? true
   const prevActive = rightDockActiveTabID()
   const prevSplit = rightDockSplitTabID()
@@ -469,8 +494,20 @@ export function shouldRetainRightDockTab(
 export function reconcileRightDockForContextChange(options: {
   scope: "same-project" | "project-changed"
   retainProjectFiles?: boolean
+  fromDirectory?: string
+  toDirectory?: string
 }): RightDockTab[] {
-  if (options.scope === "project-changed") clearClosedRightDockHistory()
+  if (options.scope === "project-changed") {
+    const fromKey = options.fromDirectory?.trim() ? projectDirectoryKey(options.fromDirectory.trim()) : ""
+    const toKey = options.toDirectory?.trim() ? projectDirectoryKey(options.toDirectory.trim()) : ""
+    if (fromKey && fromKey !== toKey) {
+      suspendedPersistenceScope = {
+        directoryKey: fromKey,
+        authorityRevision: captureApiAuthority().revision,
+      }
+    }
+    clearClosedRightDockHistory()
+  }
   const removed = removeRightDockTabs(
     (tab) => !shouldRetainRightDockTab(tab, options.scope, options.retainProjectFiles),
   )
@@ -502,6 +539,7 @@ export function updateRightDockTab(tabID: string, patch: Partial<Pick<RightDockT
 }
 
 export function resetRightDockStoreForTest(): void {
+  suspendedPersistenceScope = undefined
   batch(() => {
     setRightDockOpen(false)
     setRightDockExpandedSignal(false)

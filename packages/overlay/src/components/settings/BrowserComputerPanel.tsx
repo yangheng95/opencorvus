@@ -31,6 +31,11 @@ import {
 } from "./browser-computer-draft"
 
 
+type EphemeralBrowserComputerDraft = ReturnType<typeof parseBrowserComputerDraft>
+
+// Keep unsaved Browser & Desktop drafts in memory only across Settings tab switches.
+const ephemeralBrowserComputerDrafts = new Map<string, EphemeralBrowserComputerDraft>()
+
 export default function BrowserComputerPanel() {
   const directory = createMemo(() => activeProjectDirectory().trim())
   let projectScopeTrigger: HTMLElement | undefined
@@ -74,8 +79,38 @@ export default function BrowserComputerPanel() {
   const scope = createMemo(() => {
     return directory() ? Object.freeze(currentProjectConfigRequestOptions()) : undefined
   })
+  const draftScopeKey = () => {
+    const dir = directory()
+    return dir ? `${dir}\0${captureApiAuthority().revision}` : undefined
+  }
   let draftOwner: ReturnType<typeof scope>
   let editRevision = 0
+  function currentDraftSnapshot(): EphemeralBrowserComputerDraft {
+    return {
+      browserEnabled: browserEnabled(),
+      browserMode: browserMode(),
+      cdpEndpoint: cdpEndpoint(),
+      allowPrivateNetwork: allowPrivateNetwork(),
+      browserHeadless: browserHeadless(),
+      computerEnabled: computerEnabled(),
+      captureScope: captureScope(),
+      agentCursor: agentCursor(),
+      appDenylist: appDenylist(),
+    }
+  }
+  function persistEphemeralDraft() {
+    const key = draftScopeKey()
+    if (!key) return
+    const snapshot = currentDraftSnapshot()
+    if (isBrowserComputerDraftDirty(snapshot, savedDraft())) {
+      ephemeralBrowserComputerDrafts.set(key, snapshot)
+    } else {
+      ephemeralBrowserComputerDrafts.delete(key)
+    }
+  }
+  function clearEphemeralDraft(key = draftScopeKey()) {
+    if (key) ephemeralBrowserComputerDrafts.delete(key)
+  }
   function edited() {
     hasLocalEdits = true
     draftOwner = scope()
@@ -89,6 +124,7 @@ export default function BrowserComputerPanel() {
       edited()
       update()
     })
+    persistEphemeralDraft()
   }
   function applySavedDraft(saved = savedDraft()) {
     setBrowserEnabled(saved.browserEnabled)
@@ -101,35 +137,37 @@ export default function BrowserComputerPanel() {
     setAppDenylist(saved.appDenylist)
   }
   createEffect(() => {
-    scope()
-    hasLocalEdits = false
-    draftOwner = undefined
+    const currentScope = scope()
+    const key = draftScopeKey()
+    const cached = key ? ephemeralBrowserComputerDrafts.get(key) : undefined
     editRevision++
     setSaving(false)
-    setModeDraft(undefined)
     setSaveError(null)
     setCdpEndpointError(null)
     setSaveNotice("")
+    if (cached && currentScope && isBrowserComputerDraftDirty(cached, savedDraft())) {
+      hasLocalEdits = true
+      draftOwner = currentScope
+      setModeDraft(cached.browserMode)
+      applySavedDraft(cached)
+    } else {
+      hasLocalEdits = false
+      draftOwner = undefined
+      setModeDraft(undefined)
+    }
   })
   const dirty = createMemo(() =>
     isBrowserComputerDraftDirty(
-      {
-        browserEnabled: browserEnabled(),
-        browserMode: browserMode(),
-        cdpEndpoint: cdpEndpoint(),
-        allowPrivateNetwork: allowPrivateNetwork(),
-        browserHeadless: browserHeadless(),
-        computerEnabled: computerEnabled(),
-        captureScope: captureScope(),
-        agentCursor: agentCursor(),
-        appDenylist: appDenylist(),
-      },
+      currentDraftSnapshot(),
       savedDraft(),
     ),
   )
 
+  const computerEnabledSaved = createMemo(() => savedDraft().computerEnabled)
   const healthSource = createMemo(() =>
-    appStore.connected && directory() ? { authority: captureApiAuthority(), directory: directory() } : undefined,
+    appStore.connected && directory() && computerEnabledSaved()
+      ? { authority: captureApiAuthority(), directory: directory() }
+      : undefined,
   )
   createEffect(() => {
     healthSource()
@@ -229,6 +267,7 @@ export default function BrowserComputerPanel() {
       if (revision !== editRevision) return
       hasLocalEdits = false
       setModeDraft(undefined)
+      clearEphemeralDraft()
     }
     setSaving(true)
     setSaveNotice("")
@@ -288,6 +327,7 @@ export default function BrowserComputerPanel() {
     editRevision++
     setModeDraft(undefined)
     applySavedDraft()
+    clearEphemeralDraft()
     setSaveError(null)
     setCdpEndpointError(null)
     setSaveNotice("")
@@ -512,33 +552,45 @@ export default function BrowserComputerPanel() {
         <SettingsRow
           title={t("automation.computer.driver_health_title")}
           desc={
-            health.loading
-              ? t("automation.computer.driver_health_checking")
-              : health.error
-                ? t("automation.computer.driver_health_error", { error: formatErrorSummary(health.error) })
-                : healthSummary()
-                  ? healthSummary()!.status === "ok"
-                    ? t("automation.computer.driver_health_ready", {
-                        version: healthSummary()!.version,
-                        platform: healthSummary()!.platform,
-                      })
-                    : t("automation.computer.driver_health_degraded", {
-                        version: healthSummary()!.version,
-                        platform: healthSummary()!.platform,
-                        overall: healthSummary()!.overall,
-                      })
-                  : t("automation.computer.driver_health_disconnected")
+            !computerEnabledSaved()
+              ? t("automation.computer.driver_health_disabled")
+              : health.loading
+                ? t("automation.computer.driver_health_checking")
+                : health.error
+                  ? t("automation.computer.driver_health_error", { error: formatErrorSummary(health.error) })
+                  : healthSummary()
+                    ? healthSummary()!.status === "ok"
+                      ? t("automation.computer.driver_health_ready", {
+                          version: healthSummary()!.version,
+                          platform: healthSummary()!.platform,
+                        })
+                      : t("automation.computer.driver_health_degraded", {
+                          version: healthSummary()!.version,
+                          platform: healthSummary()!.platform,
+                          overall: healthSummary()!.overall,
+                        })
+                    : t("automation.computer.driver_health_disconnected")
           }
           align="center"
           actions={
             <div class="automation-settings-panel__health-actions">
-              <Show when={!health.loading}>
-                <Badge tone={health.error || !healthSummary() || healthSummary()!.status !== "ok" ? "warn" : "ok"}>
-                  {health.error || !healthSummary()
-                    ? t("automation.computer.driver_health_unavailable")
-                    : healthSummary()!.status === "ok"
-                      ? t("automation.computer.driver_health_ok")
-                      : t("automation.computer.driver_health_attention")}
+              <Show when={!computerEnabledSaved() || !health.loading}>
+                <Badge
+                  tone={
+                    !computerEnabledSaved()
+                      ? "neutral"
+                      : health.error || !healthSummary() || healthSummary()!.status !== "ok"
+                        ? "warn"
+                        : "ok"
+                  }
+                >
+                  {!computerEnabledSaved()
+                    ? t("automation.computer.driver_health_disabled_badge")
+                    : health.error || !healthSummary()
+                      ? t("automation.computer.driver_health_unavailable")
+                      : healthSummary()!.status === "ok"
+                        ? t("automation.computer.driver_health_ok")
+                        : t("automation.computer.driver_health_attention")}
                 </Badge>
               </Show>
               <Button
@@ -547,7 +599,7 @@ export default function BrowserComputerPanel() {
                 size="sm"
                 tone="neutral"
                 data-ui="settings-computer-health-recheck"
-                disabled={!appStore.connected || !directory()}
+                disabled={!appStore.connected || !directory() || !computerEnabledSaved()}
                 aria-disabled={health.loading || undefined}
                 aria-busy={health.loading || undefined}
                 onClick={() => {

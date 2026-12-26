@@ -3,6 +3,7 @@ import { createStore } from "solid-js/store"
 import { type McpProjectStatusResponse } from "@opencorvus-ai/sdk"
 import { localeTag, t } from "../../../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
+import { onAuthChange } from "../../../services/api-state"
 import { appStore } from "../../../store/app"
 import { nativeOpen } from "../../../utils/native"
 import { formatErrorDetails } from "../../../services/diagnostics"
@@ -40,6 +41,28 @@ import { createSettingsProjectFolderPicker } from "../SettingsProjectFolderButto
 import { type ResourceScope } from "./scope"
 import { type McpReadScope, type McpStatusRead, MCP_STATUS_REFRESH_INTERVAL_MS, type FormSelectOption } from "./model"
 import { mcpConnectionAction, mcpReplySummary } from "./presentation"
+
+type EphemeralMcpAddDraft = {
+  open: boolean
+  form: {
+    name: string
+    type: "remote" | "local"
+    transport: RemoteMcpTransport
+    url: string
+    credentialType: RemoteMcpCredentialType
+    credentialName: string
+    credentialSecret: string
+    command: string
+    args: string
+  }
+}
+
+// Keep unsaved MCP add drafts in memory only across Settings tab switches; never persist credentials to disk.
+const ephemeralMcpAddDrafts = new Map<string, EphemeralMcpAddDraft>()
+
+onAuthChange(() => {
+  ephemeralMcpAddDrafts.clear()
+})
 
 export function createMcpController(scope: ResourceScope) {
   const {
@@ -473,9 +496,62 @@ export function createMcpController(scope: ResourceScope) {
   }
   const [mcpForm, setMcpForm] = createStore({ ...initialMcpForm })
   const [mcpDraftError, setMcpDraftError] = createSignal<
-    { field: "remote-url" } | { field: "args"; quote: McpArgumentQuoteError["quote"] }
+    | { field: "duplicate-name"; name: string }
+    | { field: "remote-url" }
+    | { field: "args"; quote: McpArgumentQuoteError["quote"] }
   >()
 
+  const mcpDraftScopeKey = () => {
+    const dir = selectedDirectory().trim()
+    return dir ? `${dir}\0${captureApiAuthority().revision}` : undefined
+  }
+  const hasMcpFormDraft = () =>
+    Boolean(
+      mcpForm.name.trim() ||
+        mcpForm.url.trim() ||
+        mcpForm.command.trim() ||
+        mcpForm.args.trim() ||
+        mcpForm.credentialName.trim() ||
+        mcpForm.credentialSecret.trim(),
+    )
+  const syncEphemeralMcpDraft = () => {
+    const key = mcpDraftScopeKey()
+    if (!key) return
+    if (showAddMcp() || hasMcpFormDraft()) {
+      ephemeralMcpAddDrafts.set(key, { open: showAddMcp(), form: { ...mcpForm } })
+    } else {
+      ephemeralMcpAddDrafts.delete(key)
+    }
+  }
+  const clearEphemeralMcpDraft = (key = mcpDraftScopeKey()) => {
+    if (key) ephemeralMcpAddDrafts.delete(key)
+  }
+
+  // Restore any in-memory unsaved MCP draft for this scope when returning to the MCP tab.
+  const initialDraftKey = mcpDraftScopeKey()
+  const restoredMcpDraft = initialDraftKey ? ephemeralMcpAddDrafts.get(initialDraftKey) : undefined
+  if (restoredMcpDraft) {
+    setMcpForm({ ...restoredMcpDraft.form })
+    if (restoredMcpDraft.open) setShowAddMcp(true)
+  }
+  createEffect(() => {
+    showAddMcp()
+    mcpForm.name
+    mcpForm.type
+    mcpForm.transport
+    mcpForm.url
+    mcpForm.credentialType
+    mcpForm.credentialName
+    mcpForm.credentialSecret
+    mcpForm.command
+    mcpForm.args
+    syncEphemeralMcpDraft()
+  })
+
+  const mcpDuplicateNameError = () => {
+    const error = mcpDraftError()
+    return error?.field === "duplicate-name" ? error : undefined
+  }
   const mcpArgsError = () => {
     const error = mcpDraftError()
     return error?.field === "args" ? error : undefined
@@ -495,6 +571,7 @@ export function createMcpController(scope: ResourceScope) {
     if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus()
     setMcpDraftError(undefined)
     setShowAddMcp(false)
+    clearEphemeralMcpDraft()
   }
 
   function toggleMcpAddForm() {
@@ -519,18 +596,29 @@ export function createMcpController(scope: ResourceScope) {
     setShowAddMcp(false)
     setMcpForm(initialMcpForm)
     setMcpDraftError(undefined)
+    clearEphemeralMcpDraft()
   }
 
   createEffect(
     on(
       () => (mcpPanelActive() ? ([selectedDirectory(), captureApiAuthority().revision] as const) : undefined),
-      closeAndClearMcpForm,
+      (current, previous) => {
+        if (!current || !previous) return
+        if (current[0] === previous[0] && current[1] === previous[1]) return
+        closeAndClearMcpForm()
+      },
       { defer: true },
     ),
   )
 
   async function handleAddMcp() {
     if (loading() || mcpActionRequest || !mcpDraftValid()) return
+    const trimmedName = mcpForm.name.trim()
+    if (mcpEntries().some(([existing]) => existing === trimmedName)) {
+      setMcpDraftError({ field: "duplicate-name", name: trimmedName })
+      if (refs.mcpAddNameInput?.isConnected) refs.mcpAddNameInput.focus()
+      return
+    }
     if (mcpForm.type === "remote" && !isValidRemoteMcpUrl(mcpForm.url)) {
       setMcpDraftError({ field: "remote-url" })
       if (refs.mcpRemoteUrlInput?.isConnected) refs.mcpRemoteUrlInput.focus()
@@ -668,6 +756,7 @@ export function createMcpController(scope: ResourceScope) {
     setMcpForm,
     mcpDraftError,
     setMcpDraftError,
+    mcpDuplicateNameError,
     mcpArgsError,
     mcpDraftValid,
     dismissMcpAddForm,

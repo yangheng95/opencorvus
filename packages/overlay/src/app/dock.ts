@@ -125,7 +125,12 @@ export function resetCenterWorkbenchToPrimaryPanel(
     !nextDir || (currentDir && projectDirectoryKey(nextDir) !== projectDirectoryKey(currentDir))
       ? "project-changed"
       : "same-project"
-  const removed = reconcileRightDockForContextChange({ scope, retainProjectFiles })
+  const removed = reconcileRightDockForContextChange({
+    scope,
+    retainProjectFiles,
+    fromDirectory: currentDir,
+    toDirectory: nextDir,
+  })
   cleanupBrowserTabMetadata(removed.filter((tab) => tab.panel === "browser").map((tab) => tab.id))
 }
 

@@ -29,7 +29,13 @@ import { SettingsProjectFolderButton } from "../SettingsProjectFolderButton"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { type McpModel } from "./mcp-controller"
 import { type FormSelectOption } from "./model"
-import { mcpActionLabels, mcpConnectionAction, externalMcpStatusBadgeTone, runPanelAction } from "./presentation"
+import {
+  formatMcpConnectionError,
+  mcpActionLabels,
+  mcpConnectionAction,
+  externalMcpStatusBadgeTone,
+  runPanelAction,
+} from "./presentation"
 
 export function McpServers(input: { model: McpModel }) {
   const {
@@ -63,6 +69,7 @@ export function McpServers(input: { model: McpModel }) {
     setMcpForm,
     mcpDraftError,
     setMcpDraftError,
+    mcpDuplicateNameError,
     mcpArgsError,
     mcpDraftValid,
     dismissMcpAddForm,
@@ -204,7 +211,7 @@ export function McpServers(input: { model: McpModel }) {
                 void handleAddMcp()
               }}
             >
-              <TextField.Root as="label">
+              <TextField.Root as="label" invalid={Boolean(mcpDuplicateNameError())}>
                 <TextField.Label>{t("mcp.name")}</TextField.Label>
                 {/* Fixed MCP server-name example. */}
                 <TextField.Input
@@ -218,8 +225,18 @@ export function McpServers(input: { model: McpModel }) {
                   readOnly={loading()}
                   value={mcpForm.name}
                   placeholder="exa"
-                  onInput={(e) => setMcpForm("name", e.currentTarget.value)}
+                  onInput={(e) => {
+                    if (mcpDuplicateNameError()) setMcpDraftError(undefined)
+                    setMcpForm("name", e.currentTarget.value)
+                  }}
                 />
+                <Show when={mcpDuplicateNameError()}>
+                  {(error) => (
+                    <TextField.ErrorMessage role="alert">
+                      {t("mcp.duplicate_name_error", { name: displayMcpName(error().name) })}
+                    </TextField.ErrorMessage>
+                  )}
+                </Show>
                 <Show when={mcpForm.name.trim() && mcpForm.name !== mcpForm.name.trim()}>
                   <TextField.Description>{t("mcp.name_whitespace_hint")}</TextField.Description>
                 </Show>
@@ -577,7 +594,7 @@ export function McpServers(input: { model: McpModel }) {
                     const label = () => mcpConnectionStatusOrDisabledLabel(status(), connection())
                     const detail = () => {
                       const value = connection()
-                      return value && "error" in value ? value.error : undefined
+                      return value && "error" in value ? formatMcpConnectionError(value.error) : undefined
                     }
                     const discoveredTools = () => (status() === "connected" ? (mcpDiscoveredTools()[name()] ?? []) : [])
                     const toolsExpanded = () => status() === "connected" && expandedMcpToolServers().has(name())

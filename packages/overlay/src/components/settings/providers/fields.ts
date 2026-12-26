@@ -97,6 +97,20 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     setFormInitialValues(null)
   }
 
+  function restoreFields(id: string, initial: ProviderFormValues | null, current: ProviderFormValues, apiKey: string) {
+    setFormInitialValues(initial)
+    setFormId(id)
+    setFormName(current.name)
+    setFormApi(current.api)
+    setFormProtocol(current.protocol)
+    setFormEnvKey(current.env)
+    setFormModels(current.models)
+    setModelProtocols(new Map(current.modelProtocols))
+    setModelLimits(new Map(current.modelLimits))
+    setTransport({ ...current.transport })
+    setFormApiKey(apiKey)
+  }
+
   function loadFields(id: string, values: ProviderFormValues) {
     setFormInitialValues(values)
     setFormId(id)
@@ -145,7 +159,7 @@ export function createProviderFields(invalidateDiscovery: () => void) {
   }
 
   return {
-    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels,
+    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, restoreFields, setFormModels,
     setModelLimits,
     fields: {
       formId, formName, formApi, formProtocol, formEnvKey, formApiKey, formModels, modelIDs, modelProtocols,

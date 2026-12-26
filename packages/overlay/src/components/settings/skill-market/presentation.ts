@@ -5,6 +5,22 @@ import { formatErrorSummary } from "../../../utils/error-details"
 import { type ExternalMcpDiscoveryStatus } from "../../../services/external-mcp-discovery"
 import { type SkillItem, type ProjectMcpConnection } from "./model"
 
+const LOCAL_MCP_STARTUP_DIAGNOSTIC_RE = /^Local MCP startup failed \(diagnostic ID:\s*([^)]+)\)\.?$/i
+const LOCAL_MCP_STARTUP_RE = /^Local MCP startup failed\.?$/i
+const REMOTE_MCP_CONNECT_DIAGNOSTIC_RE = /^Remote MCP connection failed \(diagnostic ID:\s*([^)]+)\)\.?$/i
+
+export function formatMcpConnectionError(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const localDiag = LOCAL_MCP_STARTUP_DIAGNOSTIC_RE.exec(trimmed)
+  if (localDiag) return t("mcp.error.local_startup_failed_diagnostic", { id: localDiag[1]!.trim() })
+  if (LOCAL_MCP_STARTUP_RE.test(trimmed)) return t("mcp.error.local_startup_failed")
+  const remoteDiag = REMOTE_MCP_CONNECT_DIAGNOSTIC_RE.exec(trimmed)
+  if (remoteDiag) return t("mcp.error.remote_connect_failed_diagnostic", { id: remoteDiag[1]!.trim() })
+  return raw
+}
+
 export function mcpConnectionAction(
   connection: ProjectMcpConnection | undefined,
 ): "mcp.connect" | "mcp.disconnect" | "mcp.authorize" | undefined {

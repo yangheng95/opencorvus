@@ -461,8 +461,12 @@ export async function forkWorkLedgerChat(
   if (!isApiAuthorityCurrent(authority)) return
   refreshWorkLedgerViews()
   if (initialDraft) {
-    queueMicrotask(() => {
-      if (hasBlockingModalLayer()) return
+    const startedAt = Date.now()
+    const focusWhenReady = () => {
+      if (!isApiAuthorityCurrent(authority) || hasBlockingModalLayer()) return
+      const active = document.activeElement
+      // Respect deliberate user movement to any other interactive control.
+      if (active && active !== document.body && active !== document.documentElement && active !== focusOrigin) return
       const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
       if (
         target?.isConnected &&
@@ -477,8 +481,13 @@ export async function forkWorkLedgerChat(
         } catch {
           /* detached native input */
         }
+        return
       }
-    })
+      if (Date.now() - startedAt < 3000) {
+        window.requestAnimationFrame(focusWhenReady)
+      }
+    }
+    queueMicrotask(focusWhenReady)
   } else {
     focusComposerInput(focusOrigin)
   }

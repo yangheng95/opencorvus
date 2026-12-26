@@ -341,7 +341,12 @@ export function MemoryPanel(props: MemoryPanelProps) {
         method: "DELETE",
       })
       if (!sourceMatches(source)) return
-      await loadMemory(source)
+      const activeQuery = submittedQuery().trim()
+      if (activeQuery) {
+        await doSearch(activeQuery)
+      } else {
+        await loadMemory(source)
+      }
       if (!sourceMatches(source)) return
       setDetailStates((current) => {
         const next = { ...current }

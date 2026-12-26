@@ -176,20 +176,28 @@ export function createRightDockController(props: RightDockProps) {
 
     const stripStyle = getComputedStyle(strip)
     const gap = Number.parseFloat(stripStyle.columnGap) || 0
-    const firstRegular = tabEls.find((el) => el.dataset.pinned !== "true") ?? tabEls[0]!
+    const activeKey = props.active()
+    const firstRegular = tabEls.find((el) => el.dataset.pinned !== "true" && el.dataset.tab !== activeKey) ?? tabEls[0]!
     const regularMinWidth = Number.parseFloat(getComputedStyle(firstRegular).minWidth) || 110
     const firstPinned = tabEls.find((el) => el.dataset.pinned === "true")
     const pinnedMinWidth = firstPinned
       ? Number.parseFloat(getComputedStyle(firstPinned).minWidth) || regularMinWidth
       : regularMinWidth
-    const widthForTab = (pinned: boolean) => (pinned ? pinnedMinWidth : regularMinWidth)
+    const activeEl = activeKey ? tabEls.find((el) => el.dataset.tab === activeKey) : undefined
+    const activeMinWidth = activeEl
+      ? Math.max(regularMinWidth, Number.parseFloat(getComputedStyle(activeEl).minWidth) || 136)
+      : Math.max(regularMinWidth, 136)
+    const widthForTab = (tabID: string | undefined, pinned: boolean) => {
+      if (tabID && tabID === activeKey) return activeMinWidth
+      return pinned ? pinnedMinWidth : regularMinWidth
+    }
     const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap) || 0
     const overflowControlWidth = (Number.parseFloat(getComputedStyle(moreBtn).width) || 36) + dockGap
     const moreShown = hidden().size > 0 || props.tabs().length >= 2
     const fullStripWidth =
       moreShown && props.tabs().length >= 2 ? avail : avail + (moreShown ? overflowControlWidth : 0)
     const allTabsMinimumWidth =
-      tabEls.reduce((sum, el) => sum + widthForTab(el.dataset.pinned === "true"), 0) +
+      tabEls.reduce((sum, el) => sum + widthForTab(el.dataset.tab, el.dataset.pinned === "true"), 0) +
       Math.max(0, tabEls.length - 1) * gap
     if (allTabsMinimumWidth <= fullStripWidth) {
       commitHidden(new Set<string>())
@@ -198,13 +206,12 @@ export function createRightDockController(props: RightDockProps) {
 
     const budget = avail - (moreShown ? 0 : overflowControlWidth)
     const order = props.tabs()
-    const activeKey = props.active()
     const lastKey = order[order.length - 1]?.id ?? null
     const visible = new Set<string>()
     let usedWidth = 0
     const tryAdd = (tab: RightDockTab | undefined, force = false): boolean => {
       if (!tab || visible.has(tab.id)) return false
-      const tabWidth = widthForTab(Boolean(tab.pinned))
+      const tabWidth = widthForTab(tab.id, Boolean(tab.pinned))
       const addedWidth = visible.size === 0 ? tabWidth : gap + tabWidth
       if (!force && usedWidth + addedWidth > budget) return false
       visible.add(tab.id)

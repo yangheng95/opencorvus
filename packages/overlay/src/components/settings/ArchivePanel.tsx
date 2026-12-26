@@ -28,8 +28,8 @@ import { SettingsDetailSection, SettingsEmpty, SettingsPanel, SettingsRow } from
 import {
   ARCHIVE_ROW_SELECTOR, ARCHIVE_OPEN_ACTION_SELECTOR, ARCHIVE_CHANGE_SOURCES, type ArchiveRead,
   type ArchiveReadPhase, type ArchiveFailure, type UnconfirmedDeletion, archiveFailureSummary,
-  ArchiveFailureFeedback, kindIcon, kindLabel, archiveProjectName, archiveProjectContext, archiveActionText,
-  archivedAt, reportArchiveError, createArchiveRows,
+  ArchiveFailureFeedback, kindIcon, kindLabel, archiveProjectName, archiveProjectContext, archiveDisplayTitle,
+  archiveActionText, archivedAt, reportArchiveError, createArchiveRows,
 } from "./ArchivePanel.rows"
 
 export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => Promise<void> }) {
@@ -326,7 +326,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       },
       () => {
         if (pending) retirePending()
-        setCommittedAction({ action, title: row.title || row.id })
+        setCommittedAction({ action, title: archiveDisplayTitle(row) })
         setRows((current) => current.filter((item) => archiveRowKey(item) !== rowKey))
       },
     )
@@ -364,7 +364,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
             reportSuccess({
               id: `settings:archive:${action}:${row.kind}:${row.id}`,
               title: action === "restore" ? t("archive.restore_succeeded") : t("archive.delete_succeeded"),
-              message: row.title || row.id,
+              message: archiveDisplayTitle(row),
             }),
         )
       }
@@ -409,7 +409,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       },
     }
     const message = [
-      t("archive.delete_confirm", { title: row.title || row.id }),
+      t("archive.delete_confirm", { title: archiveDisplayTitle(row) }),
       "",
       `${kindLabel(row)} · ${archiveProjectName(row)}`,
       row.directory,
@@ -514,7 +514,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
                 actions={retryDeletion(rowKey)}
               >
                 {t("archive.delete_target", {
-                  title: entry().row.title || entry().row.id,
+                  title: archiveDisplayTitle(entry().row),
                   kind: kindLabel(entry().row),
                   project: archiveProjectContext(entry().row),
                 })}
@@ -585,13 +585,13 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
                 data-experience={row.kind === "chat" ? row.experience : undefined}
                 data-row-id={row.id}
                 data-archive-row-key={archiveRowKey(row)}
-                nativeTitle={row.title || row.id}
+                nativeTitle={archiveDisplayTitle(row)}
                 title={
                   <span class="archive-row-title">
                     <span class="archive-row-title__icon" aria-hidden="true">
                       <Icon name={kindIcon(row)} size="medium" />
                     </span>
-                    <span class="archive-row-title__text">{row.title || row.id}</span>
+                    <span class="archive-row-title__text">{archiveDisplayTitle(row)}</span>
                   </span>
                 }
                 desc={row.kind === "mission" && row.pendingPromptText ? (

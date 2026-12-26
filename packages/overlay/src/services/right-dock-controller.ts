@@ -1,5 +1,9 @@
 import { isApiAuthorityCurrent, type ApiAuthority } from "./api-state"
 import {
+  clearRightDockPersistenceSuspension,
+  isRightDockPersistenceSuspendedFor,
+} from "../store/right-dock"
+import {
   loadPersistedRightDockProjectState, rightDockPersistenceProjectKey, savePersistedRightDockProjectState,
   type PersistedRightDockProjectState, type PersistedRightDockTab,
 } from "./right-dock-persistence"
@@ -20,32 +24,39 @@ export function createRightDockController(
   save = savePersistedRightDockProjectState,
 ) {
   let owner: (Project & { key: string; ready: boolean; restoring: boolean }) | undefined
-  let pending: { timer: ReturnType<typeof setTimeout>; write: () => void } | undefined
+  let pending: { timer: ReturnType<typeof setTimeout>; write: () => Promise<void> } | undefined
+  let inFlightSave: Promise<void> = Promise.resolve()
 
-  function flush() {
+  function flush(): Promise<void> {
     const captured = pending
     pending = undefined
     if (captured) {
       clearTimeout(captured.timer)
-      captured.write()
+      const next = captured.write().catch(() => {})
+      inFlightSave = inFlightSave.then(() => next, () => next)
     }
+    return inFlightSave
   }
 
   function dispose() {
-    flush()
+    void flush()
     owner = undefined
   }
 
   async function select(project?: Project) {
     const key = project && rightDockPersistenceProjectKey(project.serverUrl, project.directory)
     if (project && key && owner?.key === key && owner.authority.revision === project.authority.revision) return
-    dispose()
+    const flushed = flush()
+    owner = undefined
+    clearRightDockPersistenceSuspension()
     if (!project || !key || !isApiAuthorityCurrent(project.authority)) return
     const scope = { ...project, key, ready: false, restoring: false }
     owner = scope
     const current = () => owner === scope && isApiAuthorityCurrent(scope.authority)
     let loaded = false
     try {
+      await flushed
+      if (!current()) return
       const saved = await load(scope.serverUrl, scope.directory)
       loaded = true
       if (!current() || !saved || !dock.canRestore() || (!saved.tabs.length && !saved.open)) return
@@ -80,11 +91,15 @@ export function createRightDockController(
     const scope = owner
     if (!scope?.ready || !project || scope.authority.revision !== project.authority.revision ||
       scope.key !== rightDockPersistenceProjectKey(project.serverUrl, project.directory)) return
+    if (isRightDockPersistenceSuspendedFor(project.directory, project.authority.revision)) return
     if (pending) clearTimeout(pending.timer)
     pending = {
-      timer: setTimeout(flush, 250),
+      timer: setTimeout(() => {
+        void flush()
+      }, 250),
       write() {
-        if (isApiAuthorityCurrent(scope.authority)) void save(scope.serverUrl, scope.directory, snapshot)
+        if (!isApiAuthorityCurrent(scope.authority)) return Promise.resolve()
+        return Promise.resolve(save(scope.serverUrl, scope.directory, snapshot))
       },
     }
   }

@@ -11,6 +11,7 @@ import { conversationExperienceIcon, conversationExperienceLabel } from "../../s
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { t } from "../../utils/i18n"
+import { archiveFallbackForkSearchQuery, formatLocalizedSessionTitle } from "../../utils/session-title"
 import { projectLedgerDisplayName } from "../../utils/project-directory"
 import { type IconName } from "../ui/Icon"
 
@@ -80,8 +81,12 @@ export function archiveProjectContext(row: WorkLedgerItemRow): string {
     : name
 }
 
+export function archiveDisplayTitle(row: Pick<WorkLedgerItemRow, "id" | "title">): string {
+  return formatLocalizedSessionTitle(row.title || row.id)
+}
+
 export function archiveActionText(key: "archive.open_item" | "archive.restore" | "archive.delete_permanently", row: WorkLedgerItemRow): string {
-  return t(key, { title: row.title || row.id, project: archiveProjectContext(row) })
+  return t(key, { title: archiveDisplayTitle(row), project: archiveProjectContext(row) })
 }
 
 export function archivedAt(row: WorkLedgerItemRow): number {
@@ -131,7 +136,30 @@ export function createArchiveRows(
       const beforeTail = cursor && tail && archiveCursorPrecedes(cursor, {
         pinned: tail.pinned, updated: tail.updated, rowKey: `${tail.kind}:${tail.id}`,
       })
-      if (!beforeTail) return { rows: refreshed, nextCursor: cursor }
+      if (!beforeTail) {
+        const fallbackSearch = input.cursor === null ? archiveFallbackForkSearchQuery(input.search) : undefined
+        if (fallbackSearch) {
+          const extra = await loadArchivedWorkLedger({
+            search: fallbackSearch,
+            limit: ARCHIVE_PAGE_SIZE,
+            cursor: null,
+            signal: input.signal,
+            authority: input.authority,
+          })
+          if (!ownsRequest(input.generation, input.authority)) return
+          const seen = new Set(refreshed.map(archiveRowKey))
+          const needle = input.search.trim().toLowerCase()
+          for (const row of extra.rows) {
+            const key = archiveRowKey(row)
+            if (seen.has(key)) continue
+            if (!archiveDisplayTitle(row).toLowerCase().includes(needle)) continue
+            seen.add(key)
+            refreshed.push(row)
+          }
+          refreshed.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))
+        }
+        return { rows: refreshed, nextCursor: cursor }
+      }
     } while (true)
   }
 

@@ -218,6 +218,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       const existing = configValueForChannel(entry.id, field.key)
       if (field.type === "boolean") {
         initial[field.key] = existing !== false
+      } else if (field.type === "secret" && existing === "<redacted>") {
+        initial[field.key] = ""
       } else {
         initial[field.key] = existing != null ? String(existing) : ""
       }
@@ -298,13 +300,18 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     }
     if (savePending("channel", entry.id) || !channelDraftDirty()) return
     const values: ChannelFields = {}
+    const preservedSecretKeys = new Set<string>()
     const currentValues = fieldValues()
     for (const field of entry.fields) {
       if (field.type === "boolean") {
         values[field.key] = currentValues[field.key] !== false
       } else {
         const value = String(currentValues[field.key] ?? "").trim()
-        if (value) values[field.key] = value
+        if (value) {
+          values[field.key] = value
+        } else if (field.type === "secret" && configValueForChannel(entry.id, field.key) === "<redacted>") {
+          preservedSecretKeys.add(field.key)
+        }
       }
     }
     const { revision, submitted } = channelEdits.snapshot({ submitted: values })
@@ -316,7 +323,14 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     try {
       await updateConfig((config) => {
         config.channel = config.channel || {}
-        config.channel[owner.channelID] = structuredClone(submitted)
+        const existingChannel = config.channel[owner.channelID]
+        const nextChannel: Record<string, unknown> = structuredClone(submitted)
+        if (existingChannel && typeof existingChannel === "object") {
+          for (const key of preservedSecretKeys) {
+            if (Object.hasOwn(existingChannel, key)) nextChannel[key] = existingChannel[key]
+          }
+        }
+        config.channel[owner.channelID] = nextChannel
       }, requestOptions)
       if (!ownsSave(owner)) return
       if (!channelEdits.current(revision)) {

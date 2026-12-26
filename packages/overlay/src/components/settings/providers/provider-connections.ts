@@ -2,7 +2,9 @@ import { createEffect, on, onCleanup } from "solid-js"
 import { formatNumber, t } from "../../../utils/i18n"
 import { dismissProviderAuth } from "../../../store/app"
 import { committedConfigFromError } from "../../../services/config"
-import { apiJson, ApiError, isApiAuthorityCurrent } from "../../../services/api"
+import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import { onAuthChange } from "../../../services/api-state"
+import { type ProviderFormValues } from "../../../services/provider-form"
 import { settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSaveIssue } from "../../../services/provider-save"
 import { publishProviderMutation } from "../../../services/provider-mutation"
 import { applyProviderForm, mergeDiscoveredProviderModelLimits, mergeDiscoveredProviderModels, modelTestTarget, ProviderModelLimitError, ProviderFormApiError, providerFormID, providerFormValues, validateProviderFormApi } from "../../../services/provider-form"
@@ -17,6 +19,32 @@ import { feedback, describeProviderIssue, type AuthMutationResult, configProvide
 import { removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
 import { createProviderFields, modelLimitMessageKey } from "./fields"
 import { createProviderScope } from "./provider-scope"
+
+type EphemeralProviderFormDraft = {
+  editing: string | null
+  showAdd: boolean
+  formId: string
+  formDirectory: string | null
+  initialValues: ProviderFormValues | null
+  values: ProviderFormValues
+  apiKey: string
+}
+
+// Keep unsaved provider add/edit drafts in memory only across Settings tab switches; never persist API keys to disk.
+const ephemeralProviderFormDrafts = new Map<string, EphemeralProviderFormDraft>()
+
+onAuthChange(() => {
+  ephemeralProviderFormDrafts.clear()
+})
+
+function cloneProviderFormValues(values: ProviderFormValues): ProviderFormValues {
+  return {
+    ...values,
+    modelProtocols: new Map(values.modelProtocols),
+    modelLimits: new Map(values.modelLimits),
+    transport: { ...values.transport },
+  }
+}
 
 export function createProviderConnections() {
   const {
@@ -180,14 +208,48 @@ export function createProviderConnections() {
 
   // Form state for add/edit
   const {
-    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels,
+    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, restoreFields, setFormModels,
     setModelLimits, fields,
   } = createProviderFields(invalidateDiscovery)
   const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, formDirty, transportError, modelLimitError } = fields
+  const providerDraftScopeKey = () => `${activeDirectory().trim()}\0${captureApiAuthority().revision}`
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
   let discoveryRequest: AbortController | undefined
+
+  // Restore any in-memory unsaved provider draft when returning to Providers Settings.
+  const restoredProviderDraft = ephemeralProviderFormDrafts.get(providerDraftScopeKey())
+  if (restoredProviderDraft && restoredProviderDraft.showAdd) {
+    setFormDirectory(restoredProviderDraft.formDirectory)
+    restoreFields(
+      restoredProviderDraft.formId,
+      restoredProviderDraft.initialValues ? cloneProviderFormValues(restoredProviderDraft.initialValues) : null,
+      cloneProviderFormValues(restoredProviderDraft.values),
+      restoredProviderDraft.apiKey,
+    )
+    setEditing(restoredProviderDraft.editing)
+    setShowAdd(true)
+  }
+
+  createEffect(() => {
+    const key = providerDraftScopeKey()
+    if (!showAdd()) {
+      ephemeralProviderFormDrafts.delete(key)
+      return
+    }
+    const current = currentFormValues()
+    const initial = formInitialValues()
+    ephemeralProviderFormDrafts.set(key, {
+      editing: editing(),
+      showAdd: true,
+      formId: formId(),
+      formDirectory: formDirectory(),
+      initialValues: initial ? cloneProviderFormValues(initial) : null,
+      values: cloneProviderFormValues(current),
+      apiKey: formApiKey(),
+    })
+  })
 
   function invalidateDiscovery() {
     const id = editing()
@@ -466,6 +528,7 @@ export function createProviderConnections() {
   function closeProviderForm(restoreFocus = false) {
     const trigger = providerFormTrigger
     const scope = providerScope()
+    ephemeralProviderFormDrafts.delete(providerDraftScopeKey())
     setShowAdd(false)
     resetForm()
     setEditing(null)

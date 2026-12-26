@@ -453,6 +453,20 @@ function extractFileReference(text: string): { display: string; reference: FileR
   // explicit relative, drive-qualified and UNC paths retain their own evidence.
   const ambiguousRoot = /^[\\/][^/\\]+[\\/]?$/.test(pathPart) || /^\\[^\\]/.test(pathPart)
   if (ambiguousRoot && !hasFileExt && reference.line === undefined) return null
+  // Multi-segment slash paths without a file extension or cited line (e.g.
+  // `/work-ledger/events`, `/global/config`) are typically HTTP/API routes rather
+  // than workspace files unless rooted under a standard Unix system directory.
+  const unixFilesystemRoot =
+    /^\/(?:Users|home|tmp|var|etc|opt|srv|mnt|Volumes|root|usr|bin|sbin|lib|proc|sys|dev|run|private|Applications|System|Library)\//
+  if (
+    pathPart.startsWith("/") &&
+    !pathPart.startsWith("//") &&
+    !hasFileExt &&
+    reference.line === undefined &&
+    !unixFilesystemRoot.test(pathPart)
+  ) {
+    return null
+  }
   const hasPathPrefix = /^(?:[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/]|~[\\/])/.test(pathPart)
   // A bare filename can simply be code prose, and does not identify a file
   // in the current workspace. A separator also occurs in concepts and MIME
