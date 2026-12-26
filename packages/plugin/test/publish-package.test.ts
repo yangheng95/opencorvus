@@ -8,7 +8,7 @@ import {
   packageContentDigest,
   stagePluginPackage,
   type PluginPackageJson,
-} from "../script/publish-package"
+} from "../script/publish-package.js"
 
 const packageDirectory = path.resolve(import.meta.dir, "..")
 let scratchRoot = ""

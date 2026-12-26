@@ -1,7 +1,7 @@
 # OpenCorvus 第二十轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 108–112）
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成四路独立只读 Astra 深度审计、主协调器逐行实码核验、并行任务 550 项实时脏文件精确避让与零冲突围栏切分，进入分波次实施与验收）  
+> **状态**：已完成全部 5 个波次（Waves 108–112）实施、沙箱外全量回归验证、全套硬门禁校验与 15 张可见有头 Chromium 人工逐图视觉复核，全部精确隔离提交。  
 > **审计基线**：不可变提交 `6854844fe`（Round 18 Waves 97A–101 `ab11d0083`、Slices O–P `6854844fe` 与并行 Round 19 方案 `ac98cc8a0` 均在主线；并行 Round 6 与 Round 19 当前在共享工作区持有 550 项未提交变更，本方案全部 5 个波次与该 550 项变更严格 100% 零重叠）  
 > **执行模式**：主协调器独立源码核验、跨系统裁决与沙箱外真实运行验证 + 四路独立只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，`-s read-only`，零写入、零委托）覆盖后端一致性、Overlay/官网一致性、全仓 TypeScript 抽象语法树（AST，Abstract Syntax Tree）零消费者死导出普查，以及跨系统数据库/事件总线/专家团/Rust 原生 crate 与架构文档校准。
 
@@ -56,9 +56,9 @@
 
 | 波次 | 提交 SHA | 覆盖项 | 沙箱外真实运行验证结果 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Plan** | *(待回填)* | Round 20 四路只读 Astra 审计与 Waves 108–112 零冲突方案 | 6 项根级健康检查全绿，关键源码逐行实证确认 | 进行中 |
-| **Wave 108** | *(待回填)* | `BU-01`..`BU-06`、`BU-S1`..`BU-S3`、`BU-T1`（22 处测试语义诊断清零） | 待验收 | 待执行 |
-| **Wave 109** | *(待回填)* | `BV-01`..`BV-07`（Event-Bus/SSE/transport-protocol + Rust 三 crate + 干净架构文档） | 待验收 | 待执行 |
-| **Wave 110** | *(待回填)* | `BW-01`..`BW-06`、`BW-S1`..`BW-S7`（Overlay/Website 缺陷 + 7 项 `< 650` LOC 零环拆解） | 待验收 | 待执行 |
-| **Wave 111** | *(待回填)* | `BX-*`（全仓干净零消费者死导出与内部过导出 AST 清理） | 待验收 | 待执行 |
-| **Wave 112** | *(待回填)* | 全套硬门禁 + 100% 测试树 0 诊断 + 可见有头 Chromium 人工逐图视觉复核 + 合流推送 | 待验收 | 待执行 |
+| **Plan** | `359e1e06f` | Round 20 四路只读 Astra 审计与 Waves 108–112 零冲突方案 | 6 项根级健康检查全绿，关键源码逐行实证确认 | 已交付 |
+| **Wave 108** | `c2a51a335` | `BU-01`..`BU-06`、`BU-S1`..`BU-S3`（`hooks/index.ts` 946→642、`processor-stream-attempt.ts` 931→712、`worktree/removal.ts` 904→766）、`BU-T1`（22 处测试语义诊断清零）（43 文件） | `round20-bu-coherence` 10/10、`harness-slices-op-remediation` 7/7、`round18-backend-remediation` 25/25（含 BM-07）、`runtime-startup-recovery` 14/14、`swimlanes-01-03` 4/4、`third-domain-expansion` 11/11、`packages/plugin` 43/43 + `tsc` 0 错误、`packages/opencorvus` `typecheck` 0 错误 | 已交付 |
+| **Wave 109** | `57451a760` | `BV-01`..`BV-07`（Event-Bus/SSE/`transport-protocol` 帧上限与元数据透传、Rust `process-supervisor`/`project-index`/`src-tauri` 干净子集加固、3 篇架构文档校准）（38 文件） | Rust `process-supervisor` 23/23 + Clippy `-D warnings` 0 警告、`project-index` 4/4 + Clippy `-D warnings` 0 警告、`transport-protocol` 117/117 + `typecheck` 0 错误、总线/SSE 27/27（126 断言）、`overlay typecheck` 0 错误、`check:architecture-index` 21 篇/99 链接通过 | 已交付 |
+| **Wave 111** | `185733fe2` | `BX-*`（151 个干净文件：33 后端 + 118 Overlay，613 项 AST 零消费者死导出与内部过导出清理） | Knip 未使用导出/类型 `2,122 → 1,511`（净降 611 项）、新增 TS 诊断为 0（3,629 后端 + 1,264 Overlay 文件）、`check:dead-code` 0 错误、`check:module-topology` `0/0/0` 环 | 已交付 |
+| **Wave 110** | `d34c7a586` | `BW-01`..`BW-06`（Windows 规范路径、HTML 预览 CSP 与解析式主题桥接、归档本地化分支单游标、快照缺失资源/异步错误/审计加载态/Escape 提示、共享更新日志摘要、官网对比度与中文文档）+ `BW-S1`..`BW-S7` 7 项 `< 630` LOC Overlay 零环拆解（34 文件） | `round20-bw-contracts` 9/9（34 断言）、`util`/`overlay`/`opencorvus` `typecheck` 全 0 错误、Overlay 909 模块 `0/0/0` 环、`check:css-tokens` 14,903 引用全过、`overlay build:vite` 与 `web check`/`build`（`astro check` 0 错误 0 警告）全通过 | 已交付 |
+| **Wave 112** | *(本交付提交)* | 终局收敛：修正新增测试 4 处 `TS2769` + `packages/plugin` 剩余 4 个测试文件 `.js` 扩展名（`packages/plugin` 7/7 测试文件 0 诊断 + 43/43 通过、`round20-bv-stream` 5/5 通过）、9 项全仓硬门禁、`website-boundary --check`（85 声明 0 漂移）、全仓 `5,155` 活性文件 `0 any`、15 张可见有头 Chromium 人工逐图视觉复核与索引补录（Rounds 17/18/20） | 9 项根级硬门禁 `0 0 0 0 0 0 0 0 0`；Node.js 可见有头 Chromium（`headless: false`）双端双语双主题 15 张截图逐张人工复核通过（`0` 控制台/页面错误、`0` 失败请求；CommandPalette 空白输入正确提示 `Esc Clear`；All Versions 首条即跳过 `Before upgrading`；`/blog/automationbench/` 明暗主题基线刻度分别实测 `#ffffff` on `#2554e8`（5.98:1）与 `#09090b` on `#7494ff`（7.03:1）；播放三角 `#000000` on `#10b981`（7.56:1）；中文 `/zh-cn/reference/env/` 与 `/zh-cn/windows-wsl/` 配置链接完整） | 已交付 |

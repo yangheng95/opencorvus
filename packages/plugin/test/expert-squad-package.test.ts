@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { InspectedExpertSquadPackageSchema } from "../src/expert-squad-package"
+import { InspectedExpertSquadPackageSchema } from "../src/expert-squad-package.js"
 
 test("inspection agrees with built-in package identity and reports canonical field paths", async () => {
   const file = new URL("../../opencorvus/src/expert-squad/builtin/base/expert-squad.jsonc", import.meta.url)

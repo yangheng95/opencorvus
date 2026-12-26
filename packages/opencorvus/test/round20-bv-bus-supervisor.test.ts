@@ -169,7 +169,7 @@ test("a real oversized Session tail closes with a single bounded overflow receip
 test("command recovery requires an explicit boolean and the declared wire fields", () => {
   const dir = path.resolve("supervisor")
   const request = {
-    kind: "command", executable: "cmd.exe", args: ["/c", "exit 0"], detached: false,
+    kind: "command" as const, executable: "cmd.exe", args: ["/c", "exit 0"], detached: false,
     request_id: "bv", owner_pid: 1, owner_process_instance_id: "win32:1", runtime_occurrence_id: "runtime",
     ready_file: path.join(dir, "ready.json"), cancel_file: path.join(dir, "cancel"),
     settled_file: path.join(dir, "settled.json"), launch_failed_file: path.join(dir, "launch-failed.json"),

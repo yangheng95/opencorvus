@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test"
-import { artifactReadLocatorKey } from "../src/artifact-read-locator-key"
+import { artifactReadLocatorKey } from "../src/artifact-read-locator-key.js"
 import {
   ArtifactJSONValueSchema,
   ArtifactReadLocatorSchema,
   artifactReadLocatorKey as catalogKey,
-} from "../src/artifact-catalog"
+} from "../src/artifact-catalog.js"
 
 const snapshot = {
   schema_version: 2,

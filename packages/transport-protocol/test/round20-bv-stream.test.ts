@@ -7,7 +7,7 @@ import {
 } from "../src/stream-socket"
 
 const response = { type: "response", status: 200, statusText: "OK", streaming: true } as const
-const end = { type: "end" }
+const end = { type: "end" } as const
 const encode = (text: string) => new TextEncoder().encode(text).buffer
 
 test("the last LF of a CRLF separator belongs to the eight MiB frame, even across socket messages", () => {
@@ -39,7 +39,7 @@ test("response, binary data and clean end deliver the original named events and 
   const next = createStreamSocketDecoder((data, parsed) => received.push([data, parsed]))
   expect(next(JSON.stringify(response))).toEqual(response)
   const bytes = encode("event: ready\nid: 42\nretry: 250\ndata: 项目\ndata: one\n\nevent: frame\nid: 43\nretry: 0\ndata: two")
-  expect(next(bytes)).toEqual({ type: "data", bytes })
+  expect(next(bytes)).toEqual({ type: "data" as const, bytes })
   expect(next(JSON.stringify(end))).toEqual(end)
   expect(received).toEqual([
     ["项目\none", { event: "ready", id: "42", retry: 250, data: "项目\none" }],

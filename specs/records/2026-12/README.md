@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 第二十轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 108–112）](2026-12-27-round20-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第二十轮全仓系统性边界权威收敛与历史债治理方案（Waves 107–111）](2026-12-27-round20-systemic-boundary-authority-consolidation.md)
 - [OpenCorvus 跨层系统性架构一致性审计、裁决与收敛治理方案（Round 20 · Waves 107–111）](2026-12-27-round20-cross-layer-coherence-and-architecture-reconciliation.md)
 - [OpenCorvus Harness 第六轮 Astra 实机深度测试（Slices Q–T，46 项实证缺陷 / 44 项独立根因 / 38 项零冲突根治）与源码根因优化方案](2026-12-26-round6-astra-real-machine-audit-and-optimization.md)
@@ -18,6 +19,8 @@
 - [OpenCorvus Harness 核心执行引擎、CLI 与产物空间双切片实机审计（26 项缺陷）源码根因优化与复验方案](2026-12-26-harness-execution-cli-space-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 实机深度审计（Slices I–J，41 项确认缺陷）源码根因优化与实机复验方案](2026-12-26-harness-slices-i-j-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 安装版两轮实机测试（93 项缺陷）源码根因整改与实机复验方案](2026-12-26-real-machine-audit-remediation.md)
+- [Round 18 Systemic Coherence Audit and Consolidation Plan (`2026-12-26`)](2026-12-26-round18-systemic-coherence-audit-and-consolidation.md)
+- [OpenCorvus 第十七轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 92–96）](2026-12-26-round17-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 87–91）](2026-12-26-round16-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 82–86）](2026-12-26-round15-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 77–81）](2026-12-26-round14-systemic-coherence-audit-and-consolidation.md)
