@@ -107,11 +107,15 @@ export const hostSessionConnectionOwners = createInstanceState(
   "host-session-runtime-mcp",
 )
 
-export async function isManuallyDisconnected(name: string): Promise<boolean> {
-  const entry = stateSource.inspectAll().find((candidate) => candidate.key === Instance.directory)
-  if (!entry) return false
-  const snapshot = await entry.state.catch(() => undefined)
-  const current = snapshot?.status[name]
+export function advanceServerGeneration(s: McpState, name: string, next: string | undefined) {
+  // Keep the counter through deletion. Reinstalling identical bytes is a new owner.
+  s.durableGeneration[name] = (s.durableGeneration[name] ?? 0) + 1
+  if (next === undefined) delete s.durableIdentity[name]
+  else s.durableIdentity[name] = next
+}
+
+export function isManuallyDisconnected(s: McpState, name: string): boolean {
+  const current = s.status[name]
   return current?.status === "disabled" && current.reason === "manual_disconnect"
 }
 

@@ -32,6 +32,18 @@ export const pendingTaskStop = and(
 // can reopen, while an archived Task must first be explicitly restored.
 export const taskExecutionEligible = and(isNull(EngineTaskTable.time_archived), taskNotDeleted)!
 
+export const currentTaskVisible = and(
+  taskExecutionEligible,
+  sql`NOT EXISTS (
+    SELECT 1
+    FROM ${ProtocolEventTable} AS deleted_mission_event
+    WHERE ${EngineTaskTable.source} = 'mission'
+      AND deleted_mission_event.aggregate_type = 'session'
+      AND deleted_mission_event.aggregate_id = json_extract(${EngineTaskTable.metadata}, '$.mission.session_id')
+      AND deleted_mission_event.type = 'session.deleted'
+  )`,
+)!
+
 export function missionTaskConditions(input: { projectID: string; missionID: string; sessionID: string }) {
   return [
     eq(EngineTaskTable.project_id, input.projectID),

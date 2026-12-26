@@ -18,14 +18,14 @@ test("image display reports its selected rendition's named failure and keeps the
       const app = new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
       const server = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         const bytes = Buffer.from("Owned invalid SVG bytes.\n")
         const reference = await AttachmentStore.write(Instance.project.id, bytes, "image/svg+xml", "invalid.png")
         const response = await fetch(new URL(reference.url + `?variant=${ATTACHMENT_IMAGE_DISPLAY_VARIANT}`, server.url))
         expect({ status: response.status, body: await response.json() }).toEqual({
-          status: 500,
+          status: 422,
           body: {
             name: "AttachmentImageRenditionError",
             data: { url: reference.url, variant: AttachmentStore.IMAGE_PREVIEW_VARIANT, message: "Unable to generate an image rendition from this attachment." },
@@ -51,7 +51,7 @@ test("image display selects verified SVG media and preserves original raster dim
       const app = new Hono().route("/attachment", AttachmentRoutes())
       const server = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#3660ff"/></svg>')

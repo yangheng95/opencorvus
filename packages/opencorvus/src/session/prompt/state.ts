@@ -85,20 +85,14 @@ export namespace SessionPromptState {
         sessionID,
         capture: parent
           ? (owner, startedOwner, generation) => {
-              if (parent.notified !== owner) {
-                parent.capture(owner, startedOwner, generation)
+              if (!parent.notified) {
                 parent.notified = owner
+                parent.capture(owner, startedOwner, generation)
               }
               capture(owner, startedOwner, generation)
             }
           : capture,
-        preflight:
-          parent?.preflight || preflight
-            ? (db) => {
-                parent?.preflight?.(db)
-                preflight?.(db)
-              }
-            : undefined,
+        preflight: SessionPromptOwner.composePreflights(parent?.preflight, preflight),
         lifecycle:
           parent?.lifecycle || lifecycle
             ? (owner) => {
@@ -122,14 +116,17 @@ export namespace SessionPromptState {
 
   function captureFor(sessionID: string) {
     const target = promptOwnerCapture.getStore()
-    return target?.sessionID === sessionID ? target : undefined
+    // Detached continuations inherit AsyncLocalStorage after the original
+    // acquisition. A capture (including its preflight and lifecycle) belongs
+    // to one admission only, even when the next wake uses the same Session.
+    return target?.sessionID === sessionID && !target.notified ? target : undefined
   }
 
   function publishPromptOwnerCapture(sessionID: string, entry: PromptState[string], startedOwner: boolean): void {
     const target = captureFor(sessionID)
-    if (!target || target.notified === entry.abort.signal) return
-    target.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
+    if (!target) return
     target.notified = entry.abort.signal
+    target.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
   }
 
   export function state(directory?: string) {

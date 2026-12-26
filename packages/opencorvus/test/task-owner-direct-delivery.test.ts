@@ -9,17 +9,17 @@ import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { listDispatchLineage } from "@/engine/dispatch-lineage"
 import { findDispatchSettlementByDispatchID } from "@/engine/dispatch-settlement"
-import { EngineArtifactTable, EngineTaskTable } from "@/engine/engine.sql"
+import { EngineTaskTable } from "@/engine/engine.sql"
 import { TestHooks as Ingress, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import { EngineGit } from "@/engine/git"
-import { requireTask } from "@/engine/store"
+import { requireTask, listTaskInfrastructureErrorArtifacts, listOrchestratorStreamErrorArtifacts } from "@/engine/store"
 import { Orchestrator } from "@/orchestrator/agent"
 import { waitForDetachedDispatchPipelinesForTest } from "@/orchestrator/dispatch-agent-tool"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
-import { Database, eq } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -231,7 +231,6 @@ test("Base root produces and repairs through write/edit, then the same independe
         } as never)
         using authSpy = spyOn(Auth, "get").mockResolvedValue({ type: "api", key: "owner-contract-test" })
         using prepareGit = spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
-        using completeGit = spyOn(EngineGit, "complete").mockImplementation(async (task) => ({ task }))
         taskID = await EngineService.createTask(
           {
             requestID: "direct-owner-delivery",
@@ -248,17 +247,15 @@ test("Base root produces and repairs through write/edit, then the same independe
           await waitForDetachedDispatchPipelinesForTest()
         }
         await Database.awaitEffectIdle(30_000)
-        if (requireTask(taskID).activity_status !== "inactive") {
-          const task = requireTask(taskID)
-          console.error("OWNER_TRACE", {
-            rootStep,
-            reviewerStep,
-            taskError: task.error,
-            taskStatus: task.activity_status,
-          })
-        }
-        expect(await fs.readFile(filePath, "utf8")).toBe("value=2\n")
-        expect(observedValues).toEqual(["value=1\n", "value=2\n"])
+        const report = () => JSON.stringify({
+          rootStep, reviewerStep, status: requireTask(taskID).activity_status,
+          failures: [
+            ...listTaskInfrastructureErrorArtifacts(taskID, 0, 3),
+            ...listOrchestratorStreamErrorArtifacts(taskID, 0, 3),
+          ].map(row => row.payload),
+        })
+        expect(await fs.readFile(filePath, "utf8"), report()).toBe("value=2\n")
+        expect(observedValues, report()).toEqual(["value=1\n", "value=2\n"])
         const lineages = listDispatchLineage(taskID)
         expect(lineages.map((entry) => entry.payload.target_agent_id)).toEqual(["base-tester", "base-tester"])
         expect(new Set(lineages.map((entry) => entry.payload.child_session_id)).size).toBe(1)

@@ -5,6 +5,7 @@ import {
   log,
   type McpEntry,
   ConnectionConfigurationChangedError,
+  CatalogBindingStaleError,
   AuthorizationRequiredError,
 } from "./contracts"
 import {
@@ -350,6 +351,21 @@ export async function add(name: string, mcp: Config.Mcp) {
   }
 }
 
+function ownsConfiguration(s: McpState, name: string, identity: string, generation: number | undefined): generation is number {
+  return generation !== undefined && s.durableGeneration[name] === generation && s.durableIdentity[name] === identity
+}
+
+export function projectCatalogBinding(s: McpState, name: string, definition: McpEntry) {
+  const identity = mcpConfigIdentity(definition)
+  const generation = s.durableGeneration[name]
+  const assertCurrent = () => {
+    if (!ownsConfiguration(s, name, identity, generation) || s.projectID !== Instance.project.id)
+      throw new CatalogBindingStaleError([`mcp.${name}.generation`])
+  }
+  assertCurrent()
+  return { identity, generation, assertCurrent }
+}
+
 export async function settledProjectConnection(name: string) {
   const cfg = await Config.getForProjectRuntime()
   const s = await state()
@@ -362,7 +378,7 @@ export async function settledProjectConnection(name: string) {
       mcpName: name,
       message: `MCP server ${JSON.stringify(name)} configuration changed ${stage}.`,
     })
-  if (ownerGeneration === undefined || s.durableIdentity[name] !== ownerIdentity) {
+  if (!ownsConfiguration(s, name, ownerIdentity, ownerGeneration)) {
     throw changed("before the operation started")
   }
   const assertCurrent = async (stage: string) => {
@@ -370,8 +386,7 @@ export async function settledProjectConnection(name: string) {
     if (
       !current ||
       mcpConfigIdentity(current) !== ownerIdentity ||
-      s.durableGeneration[name] !== ownerGeneration ||
-      s.durableIdentity[name] !== ownerIdentity
+      !ownsConfiguration(s, name, ownerIdentity, ownerGeneration)
     ) {
       throw changed(stage)
     }

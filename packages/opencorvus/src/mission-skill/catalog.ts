@@ -113,8 +113,8 @@ export namespace MissionSkillCatalog {
 
   async function loadCatalogState(projectRoot?: string) {
     const lifetime = Skill.catalogLifetime()
-    const skills: Record<string, Skill.Info> = {}
-    const sources: Record<string, SettingsSource> = {}
+    const skills: Record<string, Skill.Info> = Object.create(null)
+    const sources: Record<string, SettingsSource> = Object.create(null)
     const issues: Issue[] = []
     const externalLocations = new Map<string, string>()
     const quarantinedLocations = new Map<string, string[]>()

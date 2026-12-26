@@ -141,6 +141,7 @@ describe("scoped MCP connection owner recovery", () => {
               },
             },
           })
+          await Config.updateProjectPatch({ mcp: config.mcp })
           try {
             await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["remote_probe"])
             const turn1 = HostSessionMcpRuntime.catalogSnapshots(sessionID)[0]!
@@ -315,18 +316,19 @@ test("project credentials follow the configured server through scoped and exact 
           async () => scoped.execute!({}, { toolCallId: "call_probe", messages: [], context: {} }),
         )
         await Promise.race([started.promise, active])
-        const rotation = HostSessionMcpRuntime.prepareCatalog(
-          Config.Info.parse({ mcp: { probe: { ...mcp, headers: { "x-version": "second" } } } }), session, ["probe"],
-        )
+        const rotation = Config.updateProjectPatch({ mcp: { probe: { ...mcp, headers: { "x-version": "second" } } } })
         release.resolve()
         expect(await active).toMatchObject({ content: [{ type: "text", text: "authorized" }] })
         await rotation
+        await MCP.connect("probe")
+        await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session, ["probe"])
         const [current] = HostSessionMcpRuntime.catalogSnapshots(session)
         expect(current?.tool_ids).toEqual(["probe_second"])
         expect(current?.owner.entries).toHaveLength(1)
         expect((await MCP.connectionStats()).remote).toBe(count)
         await expect(MCP.exactToolAssertion(scoped)!()).rejects.toThrow("is closed")
         await HostSessionMcpRuntime.dispose(session)
+        await Config.updateProjectPatchAtomic(() => ({ mcp: { probe: { ...mcp, headers: null } } }))
 
         const owner = MCP.createScopedConnectionOwner("default-tools")
         try {

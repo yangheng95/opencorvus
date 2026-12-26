@@ -62,6 +62,26 @@ export namespace SessionPromptOwner {
     return preflight
   }
 
+  /** A nested capture must execute both checks with the same recovery authority. */
+  export function composePreflights(
+    parent?: (db: Database.TxOrDb) => void,
+    child?: (db: Database.TxOrDb) => void,
+  ) {
+    if (!parent || !child) return parent ?? child
+    const first = recoveryFencePermits.get(parent)
+    const second = recoveryFencePermits.get(child)
+    if (first && second && (first.sessionID !== second.sessionID || first.messageID !== second.messageID)) {
+      throw new RecoveryFenceError(first.sessionID, first.messageID)
+    }
+    const check = (db: Database.TxOrDb) => {
+      parent(db)
+      child(db)
+    }
+    const permit = first ?? second
+    if (permit) recoveryFencePermits.set(check, permit)
+    return check
+  }
+
   export type ObservedAuthority = {
     authority: Authority
     observation: "exact_live" | "dead_or_reused" | "unknown_live"

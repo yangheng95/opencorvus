@@ -32,7 +32,8 @@ async function runGit(directory: string, args: string[]) {
 async function freezeMetadata(directory: string) {
   await runGit(directory, ["config", "core.autocrlf", "true"])
   await ensureGitProjectMetadata(directory)
-  await runGit(directory, ["add", ".gitattributes", ".gitignore"])
+  await fs.writeFile(path.join(directory, "tracked.txt"), "fixture content\n")
+  await runGit(directory, ["add", "tracked.txt"])
   await runGit(directory, ["commit", "-m", "freeze project metadata"])
 }
 
@@ -56,7 +57,7 @@ describe("worktree readiness receipts", () => {
         const reused = await Worktree.create({ name, reuseIfValid: true })
         expect({
           directory: reused.directory,
-          populated: await Filesystem.exists(path.join(reused.directory, ".gitattributes")),
+          populated: await Filesystem.exists(path.join(reused.directory, "tracked.txt")),
           ready: await WorktreeReadiness.isReady(reused.directory),
         }).toEqual({
           directory: await fs.realpath(directory),
@@ -139,7 +140,7 @@ describe("worktree readiness receipts", () => {
         await Project.update({ projectID: Instance.project.id, commands: { start: "" } })
         const retried = await Worktree.create({ name })
         expect({
-          populated: await Filesystem.exists(path.join(retried.directory, ".gitattributes")),
+          populated: await Filesystem.exists(path.join(retried.directory, "tracked.txt")),
           ready: await WorktreeReadiness.isReady(retried.directory),
         }).toEqual({ populated: true, ready: true })
       },

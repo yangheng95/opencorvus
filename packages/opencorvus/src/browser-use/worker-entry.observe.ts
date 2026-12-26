@@ -43,6 +43,7 @@ async function captureAriaSnapshot(
   } = {},
 ): Promise<{
   snapshotId: string
+  topLevelUrl: string
   url: string
   title: string
   origin: string
@@ -104,6 +105,7 @@ async function captureAriaSnapshot(
 
   return {
     snapshotId,
+    topLevelUrl: url,
     url: resolvedUrl,
     title,
     origin: safeOrigin(resolvedUrl),
@@ -257,6 +259,7 @@ async function handleObserve(
       session_id: session.sessionId,
       tab_id: tab.tabId,
       active: tab.tabId === session.tabs.activeId,
+      selection_revision: session.tabs.revision,
       ...(probe ? { selector_probe: probe } : {}),
     })
     // A missing scoped target still has a real viewport. It cannot issue an
@@ -278,6 +281,7 @@ async function handleObserve(
       const resolvedUrl = frameUrl ?? url
       return {
         ...identity(),
+        top_level_url: url,
         url: resolvedUrl,
         title,
         origin: safeOrigin(resolvedUrl),
@@ -302,6 +306,7 @@ async function handleObserve(
       snapshot_status: "captured",
       snapshot_id: snap.snapshotId,
       snapshot_kind: snap.snapshotKind,
+      top_level_url: snap.topLevelUrl,
       url: snap.url,
       title: snap.title,
       origin: snap.origin,

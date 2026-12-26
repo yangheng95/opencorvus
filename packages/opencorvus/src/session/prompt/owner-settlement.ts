@@ -212,19 +212,15 @@ function cancelMatch(
     message: options.origin.reason,
     origin: options.origin,
   })
-  const occurrence = SessionStatus.executionOccurrence(sessionID)
-  const inputMessageID =
-    occurrence?.owner === match.abort.signal &&
-    occurrence.status?.type !== "idle" &&
-    occurrence.status?.type !== "terminal"
-      ? occurrence.inputMessageID
-      : undefined
+  // The generation can bind a new input before the in-memory status is published.
+  let inputMessageID: string | undefined
   if (options.settlementRequired) match.cancellationSettlementRequired = true
   const generation = match.durableOwner.generation
   // Commit the instruction before an abort listener can release the owner.
   const stop = isOperatorSessionStop(error.origin, sessionID) || isTaskWideCancellationReason(error)
   SessionPromptOwner.beginInboxClose(sessionID, generation, stop ? "stop" : "finish", (db, executingID) => {
-    if (executingID === inputMessageID) recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
+    inputMessageID = executingID
+    recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
   })
   const resourceSettlement = createFinishSignal()
   const receipt: CancellationReceipt = {

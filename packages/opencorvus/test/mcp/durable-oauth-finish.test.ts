@@ -393,12 +393,13 @@ describe("MCP OAuth finish from durable facts", () => {
             await Config.updateProjectPatch({ username: "credential-generation", mcp: { [SERVER]: config } })
             let nestedMutation: unknown
             let observedUsername: string | undefined
-            const check = async (assertAdmission?: () => Promise<void>) => {
-              await assertAdmission?.()
+            const check = async (assertAdmission?: () => Promise<void | { version: 1; digest: string }>) => {
+              const admission = await assertAdmission?.()
               observedUsername = (await Config.get()).username
               nestedMutation = await Config.updateProjectPatch({ username: "nested-credential-write" }).catch(
                 (error) => error,
               )
+              return admission
             }
             const ensure = McpAuth.ensureRevision
             const begin = McpAuth.beginCredentialLease

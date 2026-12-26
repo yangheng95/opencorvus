@@ -1,4 +1,5 @@
 import "./assembly"
+import { withRuntimeControl, projectCatalogBinding } from "./project-connections"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
@@ -23,6 +24,7 @@ import { inspectScopedCapabilitySnapshot, exactScopedCatalogTool } from "./scope
 import {
   hostSessionConnectionOwners as connectionOwners,
   isManuallyDisconnected,
+  state,
   type HostSessionRuntimeKind,
   type SessionConnection,
 } from "./instance-state"
@@ -255,12 +257,14 @@ export namespace HostSessionMcpRuntime {
 
   async function runtimeScope(input: {
     prepare?: boolean
+    binding?: ReturnType<typeof projectCatalogBinding>
     config: Config.Info
     sessionID: string
     serverName: string
   }): Promise<
     | {
         owner: ScopedConnectionOwner
+        assertCurrent?: () => void
         scope: Parameters<typeof inspectScopedCapabilitySnapshot>[0]
       }
     | undefined
@@ -269,30 +273,41 @@ export namespace HostSessionMcpRuntime {
     if (attached?.attachment) return { owner: attached.owner, scope: attached.attachment }
     const configured = input.config.mcp?.[input.serverName]
     if (!configured || !("type" in configured) || configured.enabled === false) return
-    if (await isManuallyDisconnected(input.serverName)) return
-    const owners = connectionOwners()
-    const key = ownerKey(`mcp:${input.serverName}`, input.sessionID)
-    const scope = {
-      key: input.serverName,
-      credentialAuthority: { kind: "project", serverID: input.serverName },
-      mcp: configured,
-      cwd: Instance.directory,
-      processAuthority: hostProcessAuthority(Instance.directory),
-      globalTimeout: input.config.experimental?.mcp_timeout,
-      connectionIdentity: projectServerOwnerID(input.sessionID, input.serverName),
-    } satisfies ScopedConnectionInput
-    const generation = scopedConnectionGeneration(scope)
-    const current = owners.get(key)
-    let owner = current?.owner
-    if (!owner || current?.generation !== generation) {
-      if (!input.prepare) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
-      owner = createScopedConnectionOwner(scope.connectionIdentity)
-      // Drop the old inventory and revoke its tools before waiting for active calls to drain.
-      owners.set(key, { owner, generation, serverName: input.serverName })
-      await current?.owner.close()
-      if (owners.get(key)?.owner !== owner) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
-    }
-    return { owner, scope: { ...scope, connectionOwner: owner } }
+    const project = await state()
+    const binding = input.binding ?? projectCatalogBinding(project, input.serverName, configured)
+    return withRuntimeControl(project, input.serverName, async () => {
+      binding.assertCurrent()
+      if (isManuallyDisconnected(project, input.serverName)) return
+      const owners = connectionOwners()
+      const key = ownerKey(`mcp:${input.serverName}`, input.sessionID)
+      const scope = {
+        key: input.serverName,
+        credentialAuthority: { kind: "project", serverID: input.serverName },
+        mcp: configured,
+        cwd: Instance.directory,
+        processAuthority: hostProcessAuthority(Instance.directory),
+        globalTimeout: input.config.experimental?.mcp_timeout,
+        connectionIdentity: projectServerOwnerID(input.sessionID, input.serverName),
+      } satisfies ScopedConnectionInput
+      const generation = JSON.stringify([binding.generation, scopedConnectionGeneration(scope)])
+      const current = owners.get(key)
+      if (current?.attachment) return { owner: current.owner, scope: current.attachment }
+      let owner = current?.owner
+      const assertCurrent = () => {
+        binding.assertCurrent()
+        if (owners.get(key)?.owner !== owner || isManuallyDisconnected(project, input.serverName))
+          throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
+      }
+      if (!owner || current?.generation !== generation) {
+        if (!input.prepare) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
+        owner = createScopedConnectionOwner(scope.connectionIdentity, undefined, { identity: binding.identity, assertCurrent })
+        // Drop the old inventory and revoke its tools before waiting for active calls to drain.
+        owners.set(key, { owner, generation, serverName: input.serverName })
+        await current?.owner.close()
+        assertCurrent()
+      }
+      return { owner, assertCurrent, scope: { ...scope, connectionOwner: owner } }
+    })
   }
 
   async function prepareCatalogSelection(
@@ -302,11 +317,15 @@ export namespace HostSessionMcpRuntime {
     settleUnselected: boolean,
   ): Promise<void> {
     const selected = [...new Set(selectedServerRefs)].sort(compareCanonicalStrings)
+    const project = await state()
+    const bindings = new Map<string, ReturnType<typeof projectCatalogBinding>>()
     const desiredKinds = new Set<HostSessionRuntimeKind>()
     for (const serverName of selected) {
       const configured = config.mcp?.[serverName]
       if (!configured || !("type" in configured) || configured.enabled === false) continue
-      if (await isManuallyDisconnected(serverName)) continue
+      if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment) continue
+      bindings.set(serverName, projectCatalogBinding(project, serverName, configured))
+      if (isManuallyDisconnected(project, serverName)) continue
       desiredKinds.add(`mcp:${serverName}`)
     }
     const sessionSuffix = `:${sessionID}`
@@ -317,11 +336,12 @@ export namespace HostSessionMcpRuntime {
       .filter((kind) => !desiredKinds.has(kind) && (settleUnselected || selected.includes(kind.slice("mcp:".length))))
     if (staleKinds.length > 0) await settleOwners(sessionID, staleKinds)
     for (const serverName of selected) {
-      const runtime = await runtimeScope({ config, sessionID, serverName, prepare: true })
+      const runtime = await runtimeScope({ config, sessionID, serverName, binding: bindings.get(serverName), prepare: true })
       if (!runtime) continue
       try {
         await inspectScopedCapabilitySnapshot(runtime.scope)
       } catch (error) {
+        runtime.assertCurrent?.()
         const status = runtime.owner.catalogSnapshot().entries.find((entry) => entry.server_id === serverName)?.status
         if (
           status?.status === "failed" ||
@@ -333,6 +353,7 @@ export namespace HostSessionMcpRuntime {
         }
         throw new CatalogPreparationError(serverName, "inventory_inspection_failed", { cause: error })
       }
+      runtime.assertCurrent?.()
       if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.owner !== runtime.owner) {
         throw new CatalogBindingStaleError([`mcp.${serverName}.generation`])
       }
@@ -387,6 +408,7 @@ export namespace HostSessionMcpRuntime {
     const runtime = await runtimeScope({ config, sessionID, serverName: binding.server_id })
     if (!runtime) throw new CatalogBindingStaleError([`tool_binding.${runtimeName}.server_enabled`])
     const tool = await exactScopedCatalogTool({ ...runtime.scope, binding })
+    runtime.assertCurrent?.()
     if (expectedOwnerRevision !== undefined) {
       const afterSnapshot = catalogSnapshots(sessionID).find(
         (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
@@ -406,6 +428,7 @@ export namespace HostSessionMcpRuntime {
     const scopedAssertion = exactToolAssertion(tool)
     bindExactToolAssertion(tool, async () => {
       await scopedAssertion?.()
+      runtime.assertCurrent?.()
       if (expectedOwnerRevision !== undefined) {
         const current = catalogSnapshots(sessionID).find(
           (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,

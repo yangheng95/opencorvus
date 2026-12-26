@@ -724,6 +724,9 @@ export const McpDebugCommand = cmd({
         try {
           if (serverConfig.enabled === false) {
             spinner.stop(stateLabel("disabled"))
+          } else if (serverConfig.oauth !== false && !serverConfig.credential) {
+            const probe = await MCP.debugAuthProbe(serverName)
+            spinner.stop(probe.status === "authorization_required" ? stateLabel("needs_auth") : t("mcpConnected"))
           } else {
             await MCP.connect(serverName)
             spinner.stop(t("mcpConnected"))

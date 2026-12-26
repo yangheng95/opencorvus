@@ -115,7 +115,6 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
     directory: target.info.directory,
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
-    checkDirty: true,
     forceDirtyDigest: input.forceDirtyDigest,
   })
   if (!result.removed) {

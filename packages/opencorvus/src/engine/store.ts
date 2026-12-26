@@ -1,17 +1,14 @@
+import { type ArtifactRow, type ContractGraphArtifactRow, type GoalGraphProjectionArtifactRow, listGoalGraphProjectionArtifacts, parseContractGraphArtifact, parseGoalGraphProjectionArtifact } from "./store-artifacts"
+export * from "./store-artifacts"
 import { findInteraction, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
 import { ProjectTable, belongsToRegisteredProject } from "@/project/project.sql"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { isDeepStrictEqual } from "node:util"
 import { SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { Database, NotFoundError, and, asc, desc, type SQL, eq, gt, inArray, sql } from "@/storage/db"
 import {
-  Database,
-  NotFoundError,
-  and, asc, desc, type SQL,
-  eq,
-  gt, inArray, isNull, sql
-} from "@/storage/db"
-import {
+  currentTaskVisible,
   taskExecutionEligible,
   taskDeletionCondition,
   taskNotDeleted,
@@ -27,26 +24,17 @@ import {
 } from "./engine.sql"
 import { taskActivityInTransaction, taskHasRecoverableWorkInTransaction } from "./task-observation"
 import { listTaskSessionIDsInTransaction } from "./task-session-tree"
-import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "./goal-workload-types"
-import { validateGoalWorkloadArtifactRelationalIntegrity } from "./goal-workload-relational-integrity"
-import { RequirementSetArtifactPayloadSchema } from "@/requirements/types"
 import {
   type EngineArtifactLocator
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { requireEngineArtifactByLocator } from "./engine-artifact-version-facts"
 import {
-  ArchitectContractGraphArtifactPayloadSchema,
-  type ArchitectContractGraphArtifactPayload,
-} from "./architect-contract-graph-artifact"
-import {
-  GoalGraphProjectionArtifactPayloadSchema,
   resolveGoalGraphProjectionTip,
   type GoalGraphProducer,
   type GoalGraphProjectionArtifactPayload,
 } from "./goal-graph-projection"
 import type { ArchitectFidelityState } from "@/architect/fidelity"
 import { emptyArchitectFidelityState } from "@/architect/fidelity"
-import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata"
 import { type ArchitectContractGraph } from "@/architect/contract-graph"
 import { resolveDeliverySliceRevisionIdentity, type DeliverySliceRevisionIdentity } from "./delivery-slice"
 export { type BuildHostObservationRow, viewBuildHostObservationArtifact } from "./build-observation-view"
@@ -61,24 +49,6 @@ export type TaskRow = PersistedTaskRow & {
   stopping: boolean
 }
 export type GoalRow = typeof EngineGoalTable.$inferSelect
-export type ArtifactRow = typeof EngineArtifactTable.$inferSelect
-export type RequirementSetArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
-  kind: "requirement_set"
-  payload: import("@/requirements/types").RequirementSetArtifactPayload
-}
-export type ContractGraphArtifactPayload = ArchitectContractGraphArtifactPayload
-export type ContractGraphArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
-  kind: "architect_contract_graph"
-  payload: ContractGraphArtifactPayload
-}
-export type GoalGraphProjectionArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
-  kind: "goal_graph_projection"
-  payload: GoalGraphProjectionArtifactPayload
-}
-export type GoalWorkloadArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
-  kind: "goal_workload"
-  payload: GoalWorkloadArtifact
-}
 export type ProgressRow = typeof EngineProgressSnapshotTable.$inferSelect
 
 export class TaskDeletedError extends Error {
@@ -369,168 +339,10 @@ export function listMissionTasks(input: { projectID: string; missionID: string; 
       .all()))
 }
 
-export function parseContractGraphArtifact(row: ArtifactRow): ContractGraphArtifactRow {
-  if (row.kind !== "architect_contract_graph") {
-    throw new Error(`Artifact ${row.id} is ${row.kind}, not architect_contract_graph`)
-  }
-  assertEngineArtifactPayloadIdentity({
-    id: row.id,
-    kind: row.kind,
-    payload: row.payload,
-    payloadSHA256: row.payload_sha256,
-    payloadBytes: row.payload_bytes,
-  })
-  return {
-    ...row,
-    kind: "architect_contract_graph",
-    payload: ArchitectContractGraphArtifactPayloadSchema.parse(row.payload),
-  }
-}
-
-export function parseGoalGraphProjectionArtifact(row: ArtifactRow): GoalGraphProjectionArtifactRow {
-  if (row.kind !== "goal_graph_projection") {
-    throw new Error(`Artifact ${row.id} is ${row.kind}, not goal_graph_projection`)
-  }
-  assertEngineArtifactPayloadIdentity({
-    id: row.id,
-    kind: row.kind,
-    payload: row.payload,
-    payloadSHA256: row.payload_sha256,
-    payloadBytes: row.payload_bytes,
-  })
-  return {
-    ...row,
-    kind: "goal_graph_projection",
-    payload: GoalGraphProjectionArtifactPayloadSchema.parse(row.payload),
-  }
-}
-
-export function parseRequirementSetArtifact(row: ArtifactRow): RequirementSetArtifactRow {
-  if (row.kind !== "requirement_set") {
-    throw new Error(`Artifact ${row.id} is ${row.kind}, not requirement_set`)
-  }
-  return {
-    ...row,
-    kind: "requirement_set",
-    payload: RequirementSetArtifactPayloadSchema.parse(row.payload),
-  }
-}
-
-export function listRequirementSetArtifacts(taskID: string): RequirementSetArtifactRow[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "requirement_set")))
-      .orderBy(desc(EngineArtifactTable.time_created), desc(EngineArtifactTable.id))
-      .all(),
-  ).map(parseRequirementSetArtifact)
-}
-
-export function listGoalGraphProjectionArtifacts(taskID: string): GoalGraphProjectionArtifactRow[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "goal_graph_projection")))
-      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
-      .all(),
-  ).map(parseGoalGraphProjectionArtifact)
-}
-
-export function listGoalWorkloadArtifacts(taskID: string): GoalWorkloadArtifactRow[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "goal_workload")))
-      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
-      .all()
-      .map((row) => ({
-        ...row,
-        kind: "goal_workload" as const,
-        payload: validateGoalWorkloadArtifactRelationalIntegrity({
-          db,
-          row,
-          payload: GoalWorkloadArtifactSchema.parse(row.payload),
-        }),
-      })),
-  )
-}
-
 // ---------------------------------------------------------------------------
 
 export function findGoal(goalID: string) {
   return Database.use((db) => db.select().from(EngineGoalTable).where(eq(EngineGoalTable.id, goalID)).get())
-}
-
-/**
- * Recent orchestrator-stream-error artifacts for a task, newest first.
- *
- * Each row marks a wake whose LLM stream aborted (provider onError, idle
- * watchdog, mid-stream protocol violation) before the orchestrator could
- * make any decision. `recordOrchestratorStreamError` (engine/persist.ts)
- * is the single writer; `describe.ts` is the single reader, surfacing
- * the rows into the orchestrator prompt after an explicit operator Retry
- * opens a fresh execution window. The Orchestrator can then dispatch, propose
- * follow-up work, or fail the Task from the exact persisted evidence.
- *
- * Filtered by `time_created >= sinceMs` so a long-running task's old
- * incidents don't follow it forever; the bench / orchestrator pass
- * `task.time_started` as the floor.
- */
-export function listOrchestratorStreamErrorArtifacts(taskID: string, sinceMs: number, limit: number) {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, taskID),
-          eq(EngineArtifactTable.kind, "orchestrator-stream-error"),
-          sql`${EngineArtifactTable.time_created} >= ${sinceMs}`,
-        ),
-      )
-      .orderBy(desc(EngineArtifactTable.time_created))
-      .limit(limit)
-      .all(),
-  )
-}
-
-export function listTaskInfrastructureErrorArtifacts(taskID: string, sinceMs: number, limit: number) {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, taskID),
-          eq(EngineArtifactTable.kind, "task-infrastructure-error"),
-          sql`${EngineArtifactTable.time_created} >= ${sinceMs}`,
-        ),
-      )
-      .orderBy(desc(EngineArtifactTable.time_created))
-      .limit(limit)
-      .all(),
-  )
-}
-
-export function listToolExecuteErrorArtifacts(taskID: string, sinceMs: number, limit: number) {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, taskID),
-          eq(EngineArtifactTable.kind, "tool-execute-error"),
-          sql`${EngineArtifactTable.time_created} >= ${sinceMs}`,
-        ),
-      )
-      .orderBy(desc(EngineArtifactTable.time_created))
-      .limit(limit)
-      .all(),
-  )
 }
 
 export function listGoals(taskID: string) {
@@ -854,20 +666,8 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
         .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
         .where(and(
           projectID === undefined ? belongsToRegisteredProject(EngineTaskTable.project_id) : eq(EngineTaskTable.project_id, projectID),
-          input.taskID
-            ? eq(EngineTaskTable.id, input.taskID)
-            : and(
-                isNull(EngineTaskTable.time_archived),
-                sql`NOT EXISTS (
-                  SELECT 1
-                  FROM ${ProtocolEventTable} AS deleted_mission_event
-                  WHERE ${EngineTaskTable.source} = 'mission'
-                    AND deleted_mission_event.aggregate_type = 'session'
-                    AND deleted_mission_event.aggregate_id = json_extract(${EngineTaskTable.metadata}, '$.mission.session_id')
-                    AND deleted_mission_event.type = 'session.deleted'
-                )`,
-              ),
-          taskNotDeleted, directory,
+          input.taskID ? and(eq(EngineTaskTable.id, input.taskID), taskNotDeleted) : currentTaskVisible,
+          directory,
           cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${cursor}, ${cursorID})`,
         )).orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id)).limit(size).all()
       for (const { task, updated } of rows) {
@@ -907,7 +707,7 @@ export function listGlobalTasks(filter: GlobalTaskListFilter = {}) {
 
 export function projectTaskActivityCounts(projectID: string) {
   return Database.readSnapshot(db => {
-    const eligible = and(eq(EngineTaskTable.project_id, projectID), taskExecutionEligible)
+    const eligible = and(eq(EngineTaskTable.project_id, projectID), currentTaskVisible)
     let total = 0
     let running = 0
     for (const id of taskIDs(db, eligible)) {

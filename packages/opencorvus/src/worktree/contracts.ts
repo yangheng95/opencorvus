@@ -213,7 +213,8 @@ export const RemoveInput = z
   .object({
     directory: z.string().min(1),
     occurrenceID: ProjectWorktreeInfo.shape.occurrenceID,
-    forceDirtyDigest: z.string().min(1).optional(),
+    forceDirtyDigest: z.string().regex(/^[a-f0-9]{64}$/).optional()
+      .describe("Confirmation for this exact worktree occurrence and reviewed index and filesystem contents"),
   })
   .meta({
     ref: "WorktreeRemoveInput",

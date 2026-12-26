@@ -27,7 +27,7 @@ import {
   type ProjectDeletionRegistryAdmission,
 } from "@/project/deletion-registry"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
-import { Database, eq } from "../storage/db"
+import { Database } from "../storage/db"
 import { findTask } from "@/engine/store"
 import { proveManagedWorktreeOwnerless } from "./owners"
 import { assertWorkspaceOwnership } from "@/workspace/physical-ownership"
@@ -327,7 +327,22 @@ export async function inspectManagedRemovalSettlement(planInput: ManagedRemovalP
 
 const MAX_REPORTED_DIRTY_PATHS = 50
 
-async function inspectDirtyWorktree(directory: string): Promise<
+async function workingContent(directory: string, relative: string) {
+  const file = path.join(directory, relative)
+  const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+  if (!stat) return ["deleted"]
+  if (stat.isSymbolicLink()) return ["link", (await fs.readlink(file, { encoding: "buffer" })).toString("base64")]
+  if (!stat.isFile()) {
+    throw new RemoveFailedError({ message: "Cannot confirm removal of a nested repository or special file: " + relative })
+  }
+  const digest = createHash("sha256")
+  for await (const chunk of fsSync.createReadStream(file)) digest.update(chunk)
+  return ["file", stat.mode, digest.digest("hex")]
+}
+
+async function inspectDirtyWorktree(directory: string, occurrenceID: string): Promise<
   | {
       dirty: false
     }
@@ -338,7 +353,7 @@ async function inspectDirtyWorktree(directory: string): Promise<
       truncated: boolean
     }
 > {
-  const result = await runGit(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
+  const result = await runGit(["--no-optional-locks", "status", "--porcelain=v2", "--no-renames", "-z", "--untracked-files=all"], {
     cwd: directory,
     timeoutProfile: "fast",
   })
@@ -347,34 +362,21 @@ async function inspectDirtyWorktree(directory: string): Promise<
       message: errorText(result) || `Failed to inspect uncommitted worktree changes: ${directory}`,
     })
   }
-  // Preserve leading XY status whitespace in porcelain -z output (e.g. " M A.txt\0").
-  const raw = result.stdout?.length ? new TextDecoder().decode(result.stdout) : ""
+  // Porcelain v2 includes HEAD and index object IDs, file modes and all
+  // conflict stages. Disable rename folding so both paths have a record.
+  const raw = new TextDecoder("utf-8", { fatal: true }).decode(result.stdout)
   if (!raw) return { dirty: false }
-  const tokens = raw.split("\0")
-  const entries: string[] = []
+  const digest = createHash("sha256").update(occurrenceID)
   const paths: string[] = []
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index]
-    if (!token) continue
-    const status = token.slice(0, 2)
-    const filePath = token.slice(3)
-    if (!filePath) continue
-    if (status.includes("R") || status.includes("C")) {
-      const originalPath = tokens[index + 1]
-      if (originalPath) {
-        index += 1
-        entries.push(`${status} ${originalPath} -> ${filePath}`)
-        paths.push(filePath)
-        continue
-      }
-    }
-    entries.push(`${status} ${filePath}`)
-    paths.push(filePath)
+  for (const record of raw.split("\0").filter(Boolean).sort()) {
+    const fields = record.startsWith("1 ") ? 8 : record.startsWith("u ") ? 10 : record.startsWith("? ") ? 1 : 0
+    const relative = record.split(" ").slice(fields).join(" ")
+    if (!fields || !relative) throw new RemoveFailedError({ message: "Unexpected Git status record" })
+    paths.push(relative)
+    digest.update(JSON.stringify([record, await workingContent(directory, relative)]))
   }
-  if (entries.length === 0) return { dirty: false }
-  entries.sort()
   const uniquePaths = [...new Set(paths)].sort()
-  const dirtyDigest = createHash("sha256").update(entries.join("\0")).digest("hex")
+  const dirtyDigest = digest.digest("hex")
   return {
     dirty: true,
     dirtyDigest,
@@ -392,7 +394,6 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   revalidate?: (lease: ProjectGitLock.Lease) => Promise<void>
   projectDeletionAdmission?: ProjectDeletionRegistryAdmission
   releaseSandboxOwnership?: boolean
-  checkDirty?: boolean
   forceDirtyDigest?: string
   ownershipAcquisition?: WorktreeOwnershipCriticalSection.Acquisition
 }): Promise<{
@@ -581,24 +582,9 @@ export async function removeManagedProjectWorktreeDirectory(input: {
           }
           await removePhysical({
             verifyOccurrence: async () => {
-              lease.assertOwned()
-              ProjectDirectoryAdmission.assertOwnedNow(admission)
-              if (!occurrence || !(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory)))
-                throw new RetainedReclamationConflict("Worktree directory occurrence changed during physical cleanup")
-            },
-            beforeRemoval: async () => {
-              await input.revalidate?.(lease)
-              ProjectDirectoryAdmission.assertOwnedNow(admission)
-              if (occurrence && !(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory)))
-                throw new RemoveFailedError({ message: `Directory changed during revalidation: ${input.directory}` })
-              assertWorkspaceOwnership({
-                projectID,
-                workspaceID: input.workspaceID,
-                directory: input.directory,
-                branch: immutableRemoval.registration.branch,
-              })
-              if (input.checkDirty && !projectDelete && directoryIdentity.status === "present") {
-                const dirty = await inspectDirtyWorktree(directoryIdentity.requested)
+              if (input.occurrenceID && !projectDelete && directoryIdentity.status === "present") {
+                await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)
+                const dirty = await inspectDirtyWorktree(directoryIdentity.requested, input.occurrenceID)
                 if (dirty.dirty && input.forceDirtyDigest !== dirty.dirtyDigest) {
                   throw new WorktreeDirtyError({
                     directory: input.directory,
@@ -612,7 +598,24 @@ export async function removeManagedProjectWorktreeDirectory(input: {
                 }
               }
               lease.assertOwned()
+              ProjectDirectoryAdmission.assertOwnedNow(admission)
+              if (!occurrence || !(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory)))
+                throw new RetainedReclamationConflict("Worktree directory occurrence changed during physical cleanup")
               effectStarted = true
+            },
+            beforeRemoval: async () => {
+              await input.revalidate?.(lease)
+              ProjectDirectoryAdmission.assertOwnedNow(admission)
+              if (occurrence && !(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory)))
+                throw new RemoveFailedError({ message: `Directory changed during revalidation: ${input.directory}` })
+              assertWorkspaceOwnership({
+                projectID,
+                workspaceID: input.workspaceID,
+                directory: input.directory,
+                branch: immutableRemoval.registration.branch,
+              })
+              lease.assertOwned()
+              if (directoryIdentity.status !== "present") effectStarted = true
             },
             directory: directoryIdentity,
             primary: primaryIdentity,
@@ -713,6 +716,7 @@ export async function removeDirectoryWithinDeadline(
     try {
       return await remove()
     } catch (cause) {
+      if (WorktreeDirtyError.isInstance(cause)) throw cause
       const code = (cause as NodeJS.ErrnoException).code
       if (
         !code ||
@@ -866,7 +870,6 @@ export async function removeWithAcquisition(
     directory: input.directory,
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
-    checkDirty: true,
     forceDirtyDigest: input.forceDirtyDigest,
     ownershipAcquisition,
   })

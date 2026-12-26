@@ -171,10 +171,10 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
   const { goal } = state
   try {
     const plan = planGoalReconciliation(goalScope(owner), state)
-    if (plan.blockedReason) {
+    if (plan.action === "block") {
       return recordGoalBlock(owner, goal, plan.blockedReason)
     }
-    if (!plan.request) return plan.outcome
+    if (plan.action === "idle") return plan.outcome
     const request = plan.request
     if (owner.kind === "task") {
       const { EngineService } = await import("@/task-api")
@@ -195,41 +195,37 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
 }
 
 type GoalReconciliationPlan =
-  | { outcome: string; request?: never; blockedReason?: never }
-  | { outcome: "blocked"; blockedReason: string; request?: never }
-  | {
-      outcome: "accepted" | "recovered"
-      request: GoalContinuation
-      blockedReason?: never
-    }
+  | { action: "idle"; outcome: string }
+  | { action: "block"; outcome: "blocked"; blockedReason: string }
+  | { action: "deliver"; outcome: "accepted" | "recovered"; request: GoalContinuation }
 
 /** A read-only hint. Delivery always plans again under the initialized owner. */
 function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecutionState): GoalReconciliationPlan {
   const { owner } = scope
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
-    return { outcome: goal.status }
-  if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
+    return { action: "idle", outcome: goal.status }
+  if (goal.status === "budget_limited" && !previous) return { action: "idle", outcome: goal.status }
   const { frontier, running, parked, blockedReason } = inspectGoalFrontier(scope, goal)
-  if (blockedReason) return { outcome: "blocked", blockedReason }
-  if (parked) return { outcome: "waiting" }
+  if (blockedReason) return { action: "block", outcome: "blocked", blockedReason }
+  if (parked) return { action: "idle", outcome: "waiting" }
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (scope.latestInput()?.id === identity.messageID) {
-      if (running) return { outcome: "running" }
+      if (running) return { action: "idle", outcome: "running" }
       if (owner.kind === "task") {
-        if (!taskGoalRecoveryReady(owner, identity.messageID)) return { outcome: "waiting" }
+        if (!taskGoalRecoveryReady(owner, identity.messageID)) return { action: "idle", outcome: "waiting" }
       } else {
         // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.
         const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
-        if (Database.use((db) => settledRecoveryReplyExistsInTransaction(db, wake))) return { outcome: "settled_control" }
+        if (Database.use((db) => settledRecoveryReplyExistsInTransaction(db, wake))) return { action: "idle", outcome: "settled_control" }
       }
-      return { outcome: "recovered", request: previous }
+      return { action: "deliver", outcome: "recovered", request: previous }
     }
   }
-  if (goal.status !== "active") return { outcome: goal.status }
-  if (!frontier) return { outcome: "waiting" }
-  if (previous?.revision === goal.revision && previous.frontier === frontier) return { outcome: "accepted" }
-  return { outcome: "accepted", request: planGoalContinuation(goal, frontier) }
+  if (goal.status !== "active") return { action: "idle", outcome: goal.status }
+  if (!frontier) return { action: "idle", outcome: "waiting" }
+  if (previous?.revision === goal.revision && previous.frontier === frontier) return { action: "idle", outcome: "accepted" }
+  return { action: "deliver", outcome: "accepted", request: planGoalContinuation(goal, frontier) }
 }
 
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
@@ -252,7 +248,7 @@ function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
       const state = readGoalExecutionState(owner)
       if (!state) continue
       const scope = goalScope(owner)
-      if (planGoalReconciliation(scope, state).request) {
+      if (planGoalReconciliation(scope, state).action !== "idle") {
         candidates.push({ owner, goal: state.goal })
       } else if (ownerRequiresActiveTaskControlRuntime(scope, state.goal)) {
         uninitializedTaskRuntimeOwners.push({ owner, goal: state.goal })

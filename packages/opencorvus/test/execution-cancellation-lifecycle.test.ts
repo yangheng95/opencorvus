@@ -124,11 +124,12 @@ for (const source of ["user", "mission", "provider", "standby", "before-step"] a
             SessionPrompt.capturePromptOwner(sessionID, project.path)
             if (source === "standby") SessionRuntimeContractStore.consumeWake(sessionID)
           }
-          SessionStatus.beginExecutionOccurrence(sessionID, inputID, standbyOwner)
+          if (standbyOwner) SessionPromptState.beginExecutionOccurrence(sessionID, inputID, standbyOwner)
+          else SessionStatus.beginExecutionOccurrence(sessionID, inputID)
           const statusOptions = { taskID, promptGenerationOwner: standbyOwner }
           await SessionStatus.set(sessionID, { type: "streaming" }, statusOptions)
           if (source === "standby") {
-            await SessionStatus.set(sessionID, { type: "idle" }, statusOptions)
+            await SessionPromptState.enterStandby(sessionID, standbyOwner!)
             SessionRuntimeContractStore.settleConsumedWake(sessionID)
           }
           if (source === "provider") throw new Error(reason)
@@ -252,7 +253,7 @@ for (const source of ["user", "mission", "provider"] as const) {
               callID: "call_disposition",
               agent: "work",
               abort: parentAbort.signal,
-              extra: { model: { providerID: model.providerID, id: model.id } },
+              extra: { model },
               messages: [],
               executionAuthority: await resolveSessionExecutionAuthority({
                 sessionID: parent.id,

@@ -15,7 +15,7 @@ export type BrowserPreviewLayoutGeometryToolParameters = z.infer<typeof BrowserP
 
 export const BrowserPreviewLayoutGeometryTool = Tool.define(BrowserPreviewLayoutGeometryToolID, {
   description:
-    "Capture task-scoped layout geometry evidence for page edge alignment, margins, padding, gaps, overflow, and explicit desktop width scaling samples. Uses a persisted browser_preview target and implementation locators; never accepts raw URLs and never produces reference-comparison proof.",
+    "Capture task-scoped layout geometry evidence for page edge alignment, margins, padding, gaps, overflow, and explicit desktop width scaling samples. Use a unique group ID and at least two distinct declared region IDs per alignment group. Uses a persisted browser_preview target and implementation locators; never accepts raw URLs and never produces reference-comparison proof.",
   parameters: BrowserPreviewLayoutGeometryToolParameters,
   async execute(params: BrowserPreviewLayoutGeometryToolParameters, ctx: Tool.Context) {
     const taskID = taskExecutionID(ctx, "browser_preview_layout_geometry")

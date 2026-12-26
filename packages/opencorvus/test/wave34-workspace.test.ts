@@ -64,7 +64,6 @@ test("ripgrep search, capture expansion and writes share revisioned line-local b
         await fs.writeFile(disk, source)
         const search = await Ripgrep.searchHost({
           pattern,
-          regex: !wholeWord,
           wholeWord,
           caseSensitive: false,
           cwd: project.path,
@@ -112,7 +111,6 @@ test("ripgrep search, capture expansion and writes share revisioned line-local b
       await fs.writeFile(disk, "original")
       const originalSearch = await Ripgrep.searchHost({
         pattern: "original",
-        regex: false,
         fixedStrings: true,
         caseSensitive: true,
         cwd: project.path,
@@ -190,11 +188,17 @@ test("same-path registration replacement conflicts, exact removal and preserved 
         })
       }
       expect(await fs.readFile(path.join(managed, "identity"), "utf8")).toBe("second")
+      const dirty = await Worktree.removeProjectWorktree(second).catch((error: unknown) => {
+        if (Worktree.WorktreeDirtyError.isInstance(error)) return error.data
+        throw error
+      })
+      if (!("dirtyDigest" in dirty)) throw new Error("Expected review of replacement content")
+      expect(dirty.dirtyPaths).toEqual(["identity"])
       using hook = Worktree.TestHooks.installBeforeRemovalSettlement(async () => {
         await fs.mkdir(path.join(project.path, "other"))
         await Project.addSandbox(Instance.project.id, path.join(project.path, "other"))
       })
-      expect((await Worktree.removeProjectWorktree(second)).receipt).toMatchObject({
+      expect((await Worktree.removeProjectWorktree({ ...second, forceDirtyDigest: dirty.dirtyDigest })).receipt).toMatchObject({
         ok: true,
         status: "removed_with_preservation",
         preservations: [

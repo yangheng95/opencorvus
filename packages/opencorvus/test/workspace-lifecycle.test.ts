@@ -39,7 +39,8 @@ async function git(directory: string, args: string[]): Promise<string> {
 async function freezeMetadata(directory: string): Promise<void> {
   await git(directory, ["config", "core.autocrlf", "true"])
   await ensureGitProjectMetadata(directory)
-  await git(directory, ["add", ".gitattributes", ".gitignore"])
+  await fs.writeFile(path.join(directory, "tracked.txt"), "fixture content\n")
+  await git(directory, ["add", "tracked.txt"])
   await git(directory, ["commit", "-m", "freeze workspace lifecycle fixture"])
 }
 
@@ -165,7 +166,7 @@ describe("Workspace durable lifecycle", () => {
     const first = await pending(firstProject.path)
     await pending(secondProject.path)
     const observed: Array<{ projectID?: string; frontierCount: number }> = []
-    using query = WorkspaceLifecycle.TestHooks.installAfterCurrentFrontierQuery((input) => observed.push(input))
+    using query = WorkspaceLifecycle.TestHooks.installAfterCurrentFrontierQuery((input) => { observed.push(input) })
 
     const directories = await Workspace.lifecycleDirectories(first.projectID)
 
@@ -297,7 +298,7 @@ describe("Workspace durable lifecycle", () => {
       second,
       rows: registered.rows,
       matchingRegistrationCount: matchingRegistrations.length,
-      branch: matchingRegistrations[0]?.branch,
+      branch: matchingRegistrations[0]?.branch ?? null,
     }).toEqual({
       first: second,
       second,

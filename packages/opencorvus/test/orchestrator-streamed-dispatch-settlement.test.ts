@@ -1,6 +1,6 @@
 import { z } from "zod"
 import type { LanguageModelV3StreamPart } from "@ai-sdk/provider"
-import { DispatchCollectionMemberResultSchema, type PersistedDispatchCollectionMemberInputSchema } from "@/engine/dispatch-collection-contract"
+import { DispatchCollectionMemberResultSchema, DispatchCollectionTeamMemberSchema, renderTeamCharterPrompt, type PersistedDispatchCollectionMemberInputSchema } from "@/engine/dispatch-collection-contract"
 import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
@@ -131,22 +131,18 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
             ),
           }),
         })
-        const encode = (turn: unknown) => {
-          const request = { dispatch: { target, work_scope: { kind: "task" }, turn } }
-          return {
-            team: [
-              {
-                name: "planner",
-                target,
-                responsibility: "Read the request",
-                boundary: "Read-only",
-                expected_result: "Requirement handoff",
-                depends_on: [],
-              },
-            ],
-            dispatches: [request],
-          }
-        }
+        const planner = DispatchCollectionTeamMemberSchema.parse({
+          name: "planner",
+          target,
+          responsibility: "Read the request",
+          boundary: "Read-only",
+          expected_result: "Requirement handoff",
+          depends_on: [],
+        })
+        const encode = (turn: unknown) => ({
+          team: [planner],
+          dispatches: [{ dispatch: { target, work_scope: { kind: "task" }, turn } }],
+        })
         let phase = 0
         let serial = 0
         let producerReads = 0
@@ -460,6 +456,7 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
               latest.payload.delivery_slice_revision_ids.map(goalID => requireCurrentGoalContext({ taskID, goalID }).goal.goal),
             )] : []),
             await selectedDispatchReportPrompt(taskID, descriptor.payload.dispatchTurn!.evidence_locators),
+            renderTeamCharterPrompt({ member: planner, roster: [planner], joinMode: "all", ownershipOverlaps: [] }),
             attachmentPromptSection(requireTask(taskID).attachments ?? undefined),
           ].filter(Boolean).join("\n\n")
           const reportQuotes = (await projectSelectedDispatchReportQuotes(taskID, descriptor.payload.dispatchTurn!.evidence_locators))!

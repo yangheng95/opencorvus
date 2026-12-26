@@ -1,12 +1,14 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import type { ModelMessage } from "ai"
-import { reconcileContinuousGoal } from "@/continuous-goal/controller"
-import { createContinuousGoal, readContinuousGoal } from "@/continuous-goal/store"
+import { missionOwner } from "./fixture/continuous-goal-owner"
+import { Scheduler } from "@/scheduler"
+import { initializeContinuousGoals, projectGoalExecutionCandidates } from "@/continuous-goal/controller"
+import { createContinuousGoal, readContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
 import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
 import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
-import { listGlobalTasks, listProjectTasks } from "@/engine/store"
+import { listGlobalTasks, listProjectTasks, projectTaskActivityCounts } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { createMissionDraft } from "@/mission/session"
 import { settleOrchestratorExecutionFailure } from "@/orchestrator/invocation-failure"
@@ -86,19 +88,15 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
     expect(stringAssistant.providerOptions?.openaiCompatible?.reasoning_content).toBe("")
   })
 
-  test("R2-13: Continuous Goal transitions to blocked on a settled non-retryable APIError", async () => {
+  test.each(["chat", "mission"] as const)("R2-13: periodic recovery persists a settled provider rejection for %s", async kind => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Goal non-retryable 400" })
-        const owner = {
-          kind: "chat" as const,
-          id: session.id,
-          sessionID: session.id,
-          projectID: Instance.project.id,
-          directory: project.path,
-        }
+        const session = kind === "chat"
+          ? await Session.create({ kind: "assistant", title: "Goal non-retryable 400" })
+          : (await missionOwner()).session
+        const owner = resolveGoalOwner({ kind, id: session.id })
         const created = createContinuousGoal(
           owner,
           { requestID: `goal-${crypto.randomUUID()}`, objective: "Verify blocked transition" },
@@ -166,8 +164,18 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
             .run()
         })
 
-        const outcome = await reconcileContinuousGoal(owner)
-        expect(outcome).toBe("blocked")
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        expect(await projectGoalExecutionCandidates()).toContainEqual({ kind, id: session.id })
+        initializeContinuousGoals()
+        try {
+          const deadline = Date.now() + 30_000
+          while (readContinuousGoal(owner)?.status === "active" && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+        } finally {
+          await Scheduler.disposeGlobal()
+        }
         const updated = readContinuousGoal(owner)
         expect(updated?.status).toBe("blocked")
         expect(updated?.reason).toContain("provider_request_rejected:")
@@ -333,6 +341,7 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
       fn: async () => {
         const projectIDs = () => listProjectTasks(Instance.project.id).map((row) => row.id)
         const globalIDs = () => listGlobalTasks().map((row) => row.task.id)
+        const count = () => projectTaskActivityCounts(Instance.project.id).total_tasks
         const initialProject = projectIDs()
         const initialGlobal = globalIDs()
         const mission = await createMissionDraft({
@@ -366,6 +375,7 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
         })
 
         expect(projectIDs()).toContain(taskID)
+        expect(count()).toBe(projectIDs().length)
         expect(globalIDs()).toContain(taskID)
 
         const deleteRes = await Server.App().request(`/mission/${mission.missionID}`, {
@@ -379,6 +389,8 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
         expect(deleteRes.status).toBe(200)
 
         expect(projectIDs()).toEqual(initialProject)
+        expect(count()).toBe(initialProject.length)
+        expect(listGlobalTasks({ taskID }).map(row => row.task.id)).toEqual([taskID])
         expect(globalIDs()).toEqual(initialGlobal)
         const retained = Database.use((db) =>
           db.select({ id: EngineTaskTable.id }).from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get(),

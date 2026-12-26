@@ -89,7 +89,8 @@ describe("host-owned native Session MCP composition", () => {
       fn: async () => {
         const sessionID = "ses_host_native_mcp"
         try {
-          const config = { ...(await Config.get()), mcp: localCatalog }
+          await Config.updateProjectPatch({ mcp: localCatalog })
+          const config = await Config.get()
           await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["alpha_mcp", "beta_mcp"])
           const discoveredServers = HostSessionMcpRuntime.catalogSnapshots(sessionID).flatMap(({ owner }) =>
             owner.entries.map((entry) => ({ key: entry.server_id, connectionIdentity: entry.connection_identity })),
@@ -116,7 +117,8 @@ describe("host-owned native Session MCP composition", () => {
       fn: async () => {
         const sessionID = "ses_host_exact_recovery"
         try {
-          const config = { ...(await Config.get()), mcp: localCatalog }
+          await Config.updateProjectPatch({ mcp: localCatalog })
+          const config = await Config.get()
           await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["alpha_mcp", "beta_mcp"])
           const originals = new Map(
             HostSessionMcpRuntime.catalogSnapshots(sessionID).map((snapshot) => [snapshot.owner.owner_id, snapshot]),

@@ -32,7 +32,7 @@ async function inProject(run: (root: string, projectID: string) => Promise<void>
   const root = project.path
   await ensureGitProjectMetadata(root)
   await fs.writeFile(path.join(root, "source.txt"), "base\n")
-  await git(root, ["add", ".gitignore", ".gitattributes", "source.txt"])
+  await git(root, ["add", "source.txt"])
   await git(root, ["commit", "-m", "Wave 16 baseline"])
   await Instance.provide({ directory: root, fn: () => run(root, Instance.project.id) })
 }

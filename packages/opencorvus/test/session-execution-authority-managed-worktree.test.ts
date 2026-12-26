@@ -162,7 +162,6 @@ test("uses the exact managed-worktree Session directory for pending, durable, an
             executionAuthority: authority,
             executionSurface: Tool.executionSurface(["write"], []),
             metadata() {},
-            async ask() {},
           },
         ),
       )
@@ -180,7 +179,14 @@ test("uses the exact managed-worktree Session directory for pending, durable, an
         directory: worktreeDirectory,
         sessionID: workerSessionID,
       })
-      await Worktree.remove({ directory: worktreeDirectory, occurrenceID })
+      const selection = { directory: worktreeDirectory, occurrenceID }
+      const dirty = await Worktree.remove(selection).catch((error: unknown) => {
+        if (Worktree.WorktreeDirtyError.isInstance(error)) return error.data
+        throw error
+      })
+      if (typeof dirty === "boolean") throw new Error("Expected review of the managed write")
+      expect(dirty.dirtyPaths).toEqual(["managed-authority.txt"])
+      expect(await Worktree.remove({ ...selection, forceDirtyDigest: dirty.dirtyDigest })).toBe(true)
     },
   })
 }, 60_000)

@@ -4,7 +4,7 @@ import { Tool } from "./tool"
 import z from "zod"
 
 const DESCRIPTION = `Analyze the current project. Use summary for activity counts or search for tasks by title, request, or activity.
-Both use unarchived tasks. Use goal_stats for current Delivery Slice priorities across tasks, including archived tasks.`
+Both use current unarchived tasks and exclude children of deleted Missions. Use goal_stats for current Delivery Slice priorities across tasks, including archived tasks.`
 
 export const AnalyticsTool = Tool.define("analytics", {
   description: DESCRIPTION,

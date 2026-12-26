@@ -154,12 +154,14 @@ args: { text: tool.schema.string() }, async execute(args) { return args.text } }
                   ),
                 ].sort(),
               },
+              capability_sets: {},
               agents: {
                 "output-worker": {
                   label: "Worker",
                   description: "Package worker",
                   base_role: "build",
                   prompt: "Local work",
+                  capability_refs: [],
                 },
               },
               virtual_workflows: {},
@@ -286,8 +288,10 @@ args: { text: tool.schema.string() }, async execute(args) { return args.text } }
                 const result = (await resolved.tools[providerName]!.execute!(args, {
                   toolCallId: call,
                   messages: [],
+                  context: {},
                   abortSignal: new AbortController().signal,
                 })) as {
+                  title: string
                   output: string
                   metadata: { truncated: boolean; outputPath?: string }
                 }

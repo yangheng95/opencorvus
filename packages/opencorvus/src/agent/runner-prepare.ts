@@ -225,11 +225,17 @@ export async function prepareWorker<C>(input: RunAgentSessionInput<C>) {
       : undefined
   // Materialization, the visible Part and its authority digest must consume
   // the same text, including attachments added since the preceding Turn.
+  const charter = input.teamCharter
+    ? renderTeamCharterPrompt(input.teamCharter, {
+        hasTeamCollab: workerCapability.builtInToolIDs.includes("team_collab"),
+      })
+    : undefined
   const continuationText = continuationGuidance
     ? [
         continuationGuidance,
         selectedReportPrompt,
         continuationTeamMessages,
+        charter,
         attachmentPromptSection(requireTask(input.taskID).attachments ?? undefined),
       ]
         .filter(Boolean)
@@ -284,14 +290,7 @@ export async function prepareWorker<C>(input: RunAgentSessionInput<C>) {
   } else {
     parts = [{ type: "text", text: userText }]
   }
-  if (input.teamCharter) {
-    parts.push({
-      type: "text",
-      text: renderTeamCharterPrompt(input.teamCharter, {
-        hasTeamCollab: workerCapability.builtInToolIDs.includes("team_collab"),
-      }),
-    })
-  }
+  if (charter && !continuationText) parts.push({ type: "text", text: charter })
   if (dispatchTurn?.kind === "initial") {
     const obligation = renderDispatchContinuationTurn({ turn: dispatchTurn, guidance: "" })
     parts.push({ type: "text", text: obligation ?? renderDispatchOriginEvidence(dispatchTurn) })

@@ -17,7 +17,7 @@ async function withBranches(run: (primary: string, branch: string, input: { bran
   const primary = project.path
   await ensureGitProjectMetadata(primary)
   await fs.writeFile(path.join(primary, filename), "base\n")
-  await runFixtureGit(primary, ["add", ".gitignore", ".gitattributes", filename])
+  await runFixtureGit(primary, ["add", filename])
   await runFixtureGit(primary, ["commit", "-m", "shared base"])
   const branch = await runFixtureGit(primary, ["branch", "--show-current"])
   const worktreeDir = path.join(primary, ".opencorvus", ".r", "managed")
@@ -41,7 +41,7 @@ test("merge_back reports the primary directory and preserves HEAD, index and wor
       status: "blocked", primaryDir: primary, primaryBranch: branch, dirtyPaths: [filename, "untracked.txt"], ...input,
     })
     const tool = materializeBuildMergeBackTool({ taskID: "test-merge", ...input })
-    expect(await tool.execute!({}, { toolCallId: "test", messages: [] })).toMatchObject({
+    expect(await tool.execute!({}, { toolCallId: "test", messages: [], context: {} })).toMatchObject({
       status: "blocked", primary_dir: primary, primary_branch: branch, dirty_paths: [filename, "untracked.txt"],
     })
     expect(await runFixtureGit(primary, ["rev-parse", "HEAD"])).toBe(head)

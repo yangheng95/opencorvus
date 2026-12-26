@@ -42,7 +42,7 @@ async function state(directory: string) {
 async function setup(directory: string, title: string) {
   await ensureGitProjectMetadata(directory)
   await fs.writeFile(path.join(directory, "user.txt"), "predecessor\n")
-  await git(directory, ["add", ".gitignore", ".gitattributes", "user.txt"])
+  await git(directory, ["add", "user.txt"])
   await git(directory, ["commit", "-m", "user predecessor"])
   return createEngineGitCheckpointTask({ projectPath: directory, title })
 }

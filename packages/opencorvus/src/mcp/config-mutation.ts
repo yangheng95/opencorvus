@@ -1,7 +1,7 @@
 import type { ProjectConfigReconciliation } from "../config/mcp-reconciliation"
 import z from "zod/v4"
 import { Config } from "../config/config"
-import { closeHostSessionServer, state, stateSource } from "./instance-state"
+import { advanceServerGeneration, closeHostSessionServer, state, stateSource } from "./instance-state"
 import { withRuntimeControl, ensureConfiguredConnections } from "./project-connections"
 import { McpAuth } from "./auth"
 import { mcpAuthKey, mcpConfigIdentity, mcpNotFound, isMcpConfigured } from "./identity"
@@ -346,12 +346,7 @@ async function reconcileProjectConfig(s: McpState, input: { before: Config.Info;
   for (const name of changed) {
     s.reconcilePending.add(name)
     const next = after[name]
-    s.durableGeneration[name] = (s.durableGeneration[name] ?? 0) + 1
-    if (next) {
-      s.durableIdentity[name] = mcpConfigIdentity(next)
-    } else {
-      delete s.durableIdentity[name]
-    }
+    advanceServerGeneration(s, name, next && mcpConfigIdentity(next))
     delete s.runtimeConnectionOverrides[name]
     invalidatePendingConnection(s, name)
     const connection = s.connections[name]

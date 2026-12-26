@@ -69,18 +69,18 @@ test("image generation reports its named HTTP failure while original bytes and s
         fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
-        // Keep the PNG header readable for upload while making the compressed pixels undecodable.
+        // Upload admission and rendering stored originals are separate contracts.
+        const upload = await fetch(new URL("/attachment?filename=invalid.png", server.url), {
+          method: "POST", headers: { "content-type": "image/png" }, body: Buffer.from("invalid"),
+        })
+        expect({ status: upload.status, body: await upload.json() }).toMatchObject({
+          status: 422, body: { name: "AttachmentInvalidImageError", data: { mime: "image/png", size: 7 } },
+        })
         const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#426980" } }).png().toBuffer()
         const dataChunk = bytes.indexOf("IDAT")
         if (dataChunk < 0) throw new Error("Expected PNG image data")
         bytes[dataChunk + 4] = 0
-        const upload = await fetch(new URL("/attachment?filename=broken.png", server.url), {
-          method: "POST",
-          headers: { "content-type": "image/png" },
-          body: bytes,
-        })
-        expect(upload.status).toBe(200)
-        const reference = await upload.json() as AttachmentStore.Reference
+        const reference = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "broken.png")
         expect({ mime: reference.mime, size: reference.size, filename: reference.filename }).toEqual({
           mime: "image/png", size: bytes.length, filename: "broken.png",
         })

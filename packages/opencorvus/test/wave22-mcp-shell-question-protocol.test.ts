@@ -136,11 +136,12 @@ test("scoped stdio notifications publish the logical server and atomically repla
         ...(await Config.get()),
         mcp: { [serverID]: { type: "local" as const, command: [process.execPath, "-e", script] } },
       }
+      await Config.updateProjectPatch({ mcp: config.mcp })
       const events = new Map<string, string>()
       const changed = Promise.withResolvers<void>()
       const kinds = [MCP.ToolsChanged.type, MCP.PromptsChanged.type, MCP.ResourcesChanged.type]
-      const listener = ({ payload }: { payload: { type: string; properties: { server: string } } }) => {
-        if (kinds.some((type) => type === payload.type)) events.set(payload.type, payload.properties.server)
+      const listener = ({ payload }: { payload: { type: string; properties: Record<string, unknown> } }) => {
+        if (typeof payload.properties.server === "string" && kinds.some((type) => type === payload.type)) events.set(payload.type, payload.properties.server)
         if (events.size === kinds.length) changed.resolve()
       }
       GlobalBus.on("event", listener)

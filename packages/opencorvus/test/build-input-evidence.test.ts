@@ -101,6 +101,7 @@ test("a managed retry restores persisted file and tool originals across restart 
           time: { start: now + 2, end: now + 3 },
         },
       })
+      if (assistant.role !== "assistant") throw new Error("Expected a persisted assistant reply")
       await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: now + 4 }, finish: "stop" })
       const history = () => Promise.all([MessageStore.parts(user.id), MessageStore.parts(assistant.id)])
       const before = await history()
@@ -113,7 +114,7 @@ test("a managed retry restores persisted file and tool originals across restart 
       const result = await prepareBuildEvidence(options)
       expect(result.repaired).toBe(2)
       expect(result.observations).toEqual([
-        expect.stringContaining(`attachment_ref=${foreign.url}; staging_error=attachment belongs to project`),
+        expect.stringContaining(`attachment_ref=${foreign.url}; staging_error=AttachmentProjectBoundaryError: attachment belongs to project`),
         expect.stringContaining(`attachment_ref=${lost.url}; retry_attachment_repair_error=`),
       ])
       for (const ref of [input, tool]) {

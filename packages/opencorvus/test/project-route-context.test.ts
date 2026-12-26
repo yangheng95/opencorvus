@@ -197,7 +197,7 @@ describe("Project route context authority", () => {
         ["/task/tsk_1", "DELETE"],
         ["/mission/mission_1", "DELETE"],
       ].map(([route, method]) => projectRouteContextKind(route!, method)),
-    ).toEqual(["persisted", "persisted", "persisted", "persisted", "persisted", "persisted", "persisted"])
+    ).toEqual(["persisted", "persisted", "persisted", "identity", "persisted", "persisted", "persisted"])
   })
 
   test("keeps identity-only configuration and full runtime routes distinct", () => {

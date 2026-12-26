@@ -458,7 +458,7 @@ export namespace Question {
         }),
       ).catch((error) => {
         if (pending[id] === entry) rejectWaiters(entry, error)
-        log.error("question terminal publication failed", { requestID: id, error })
+        log.error("question terminal publication failed", { requestID: id, outcome: "failed" })
       })
     }
 
@@ -476,6 +476,7 @@ export namespace Question {
           }, terminalOccurrenceID(id))
           await publication.retry()
           for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
+          log.info("replied", { requestID: id, answerCount: automatic.answers.length, source: "automatic", outcome: "published" })
         } else if (expiry) {
           const terminal = { requestID: id, timeExpires: expiry.timeExpires, timeResolved }
           const publication = Bus.publishOwnedExact(Event.Expired, {
@@ -648,7 +649,7 @@ export namespace Question {
       throw new NotFoundError({ message: `Question request not found: ${input.requestID}` })
     }
     validateAnswers(pending.info.questions, input.answers, false)
-    log.info("replied", { requestID: input.requestID, answers: input.answers })
+    const resolution = { requestID: input.requestID, answerCount: input.answers.length, source: "user" }
     const timeResolved = Date.now()
     let existing: PendingQuestion | undefined
     try {
@@ -677,7 +678,9 @@ export namespace Question {
       if (!existing) throw new Error(`Question request ${input.requestID} changed during reply commit`)
       if (publication) await publication.retry()
       for (const waiter of existing.waiters) waiter.resolve(input.answers)
+      log.info("replied", { ...resolution, outcome: "published" })
     } catch (error) {
+      log.warn("reply failed", { ...resolution, outcome: "failed" })
       if (existing) rejectWaiters(existing, error)
       throw error
     }

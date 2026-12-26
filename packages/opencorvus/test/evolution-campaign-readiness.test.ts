@@ -47,10 +47,10 @@ test("registered Trial directories preserve complete initial inputs independentl
       await git(directory, ["commit", "--quiet", "-m", "Freeze independent diagnostic input"])
     }
     const frozen = await executionCapsuleSourceTreeSnapshot(directories[0]!)
-    expect(frozen.files.map((file) => file.path)).toEqual([".gitattributes", ".gitignore", "metrics.json", "request.md"])
+    expect(frozen.files.map((file) => file.path)).toEqual(["metrics.json", "request.md"])
     for (const file of ["request.md", "metrics.json"]) {
       expect(Buffer.from(frozen.files.find((entry) => entry.path === file)!.bytes_base64, "base64"))
-        .toEqual(await readFile(path.join(inputRoot, file)))
+        .toEqual(Buffer.from(await readFile(path.join(inputRoot, file))))
     }
     expect(await executionCapsuleSourceTreeSnapshot(directories[1]!)).toEqual(frozen)
 

@@ -131,20 +131,22 @@ export function inspectGoalFrontier(scope: GoalScope, goal?: ContinuousGoalView,
   const inboxes = candidates.filter((row) => row.inbox).map((row) => row.id)
   if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { running: false }
   const supervised = candidates.some(({ id }) => background.has(id))
-  const nonRetryableError = nonRetryableProviderErrorForGoal(scope, goal)
-  if (nonRetryableError) return { blockedReason: nonRetryableError }
-  return { frontier: idleGoalFrontier(scope, goal, supervised, options?.now) }
+  const reply = latestGoalReply(scope)
+  const fault = nonRetryableProviderErrorForGoal(scope, reply, goal)
+  if (fault) return { blockedReason: fault }
+  return { frontier: idleGoalFrontier(scope, reply, goal, supervised, options?.now) }
 }
 
-function nonRetryableProviderErrorForGoal(scope: GoalScope, goal?: ContinuousGoalView): string | undefined {
+function latestGoalReply(scope: GoalScope) {
   const { owner } = scope
-  if (owner.kind === "task" || !goal || goal.status !== "active") return undefined
+  if (owner.kind === "task") return
   const user = scope.latestInput()
-  if (!user) return undefined
+  if (!user) return
   const assistant = Database.use((db) =>
     db
       .select({
         id: MessageTable.id,
+        // Keep the assistant validation fields without decoding the answer on every scheduler tick.
         data: sql`json_remove(${MessageTable.data}, '$.structured')`.mapWith(MessageTable.data),
         settledSeq: settlementSequence(owner.sessionID),
         retryable,
@@ -161,10 +163,19 @@ function nonRetryableProviderErrorForGoal(scope: GoalScope, goal?: ContinuousGoa
       .limit(1)
       .get(),
   )
-  if (!assistant || assistant.retryable) return undefined
+  const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
+  return { user, assistant, info }
+}
+
+type GoalReply = ReturnType<typeof latestGoalReply>
+
+function nonRetryableProviderErrorForGoal(scope: GoalScope, reply: GoalReply, goal?: ContinuousGoalView): string | undefined {
+  const { owner } = scope
+  if (owner.kind === "task" || !goal || goal.status !== "active") return undefined
+  const { assistant, info } = reply ?? {}
+  if (!assistant || !info || assistant.retryable) return undefined
   const boundary = goalReplyBoundary(owner.sessionID, goal.revision)
   if (assistant.settledSeq === null || assistant.settledSeq <= boundary) return undefined
-  const info = Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
   if (info.finish !== "error" || info.error?.name !== "APIError") return undefined
   const detail =
     typeof info.error.data.message === "string" && info.error.data.message.trim()
@@ -198,6 +209,7 @@ export function taskGoalRecoveryReady(owner: GoalOwner, messageID: string) {
 
 function idleGoalFrontier(
   scope: GoalScope,
+  reply: GoalReply,
   goal: ContinuousGoalView | undefined,
   supervised: boolean,
   now = Date.now(),
@@ -211,30 +223,8 @@ function idleGoalFrontier(
     if ([...pendingInteractionCounts(scope.tasks().map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }
-  const user = scope.latestInput()
-  if (!user) return "start"
-  const assistant = Database.use((db) =>
-    db
-      .select({
-        id: MessageTable.id,
-        // Keep the assistant validation fields without decoding the answer on every scheduler tick.
-        data: sql`json_remove(${MessageTable.data}, '$.structured')`.mapWith(MessageTable.data),
-        settledSeq: settlementSequence(owner.sessionID),
-        retryable,
-      })
-      .from(MessageTable)
-      .where(
-        and(
-          eq(MessageTable.session_id, owner.sessionID),
-          MessageStore.afterPosition(user),
-          completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${user.id}` }),
-        ),
-      )
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-      .limit(1)
-      .get(),
-  )
-  const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
+  if (!reply) return "start"
+  const { user, assistant, info } = reply
   const retryableFailure = assistant?.retryable
   if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
     if (retryableFailure || supervised) {

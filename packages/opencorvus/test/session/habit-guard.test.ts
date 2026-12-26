@@ -9,6 +9,7 @@ import { Identifier } from "@/id/id"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 import { ProjectMemory } from "@/memory/project-memory"
 import { insertEntry } from "@/memory/project-memory-entry"
+import { createMissionDraft, ensureMissionSession, firstMissionWakeID } from "@/mission/session"
 import { Instance } from "@/project/instance"
 import { ProjectTable } from "@/project/project.sql"
 import { settleOccurrence } from "@/rsi/occurrence"
@@ -223,6 +224,28 @@ function delivery(session: Session.Info, source: Message.User, message: Message.
     abort: new AbortController().signal, isLastStep: false, committedToolControl: false,
   }
 }
+
+test("only persisted Mission provenance can authorize citations echoed in tool output and replies", async () => {
+  await withSession(async () => {
+    const current = await ensureMissionSession({
+      missionID: firstMissionWakeID(crypto.randomUUID()), defaultCwd: Instance.directory,
+      productPillar: "work", heldExpertSquadIDs: ["base"],
+    })
+    const foreign = await createMissionDraft({
+      title: "Other review", request: "Other task", requestID: crypto.randomUUID(),
+      productPillar: "work", resolveExpertSquadIDs: async () => ["base"],
+    })
+    const source = await user(current.id, "Verify the local change")
+    const message = await draft(source)
+    await tool(message, "read", { filePath: "report" }, foreign.missionID, {})
+    const review = (id: string) => evaluateHabitDeliveryGuard({
+      ...delivery(current, source, message), replyText: "Consider " + foreign.missionID,
+      reviewStream: async () => JSON.stringify({ ...flag, references: [{ kind: "mission", id }] }),
+    })
+    expect(await review(foreign.missionID)).toEqual({ action: "pass" })
+    expect(await review(current.missionID)).toMatchObject({ action: "intercept", review: { verdict: "intercepted" } })
+  })
+}, 30_000)
 
 test("reviewer routes pass, advisory, global exhaustion and malformed or unavailable reviews", async () => {
   await withSession(async session => {

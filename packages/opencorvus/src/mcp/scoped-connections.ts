@@ -9,6 +9,7 @@ import {
   type McpConnection,
   type ScopedConnectionOwnerState,
   ScopedConnectionOwnerClosedError,
+  CatalogBindingStaleError,
   Status,
   log,
   type InternalScopedConnectionOwner,
@@ -67,6 +68,7 @@ function isScopedTransportFailure(error: unknown, observed?: WeakSet<object>, si
 export function createScopedConnectionOwner(
   id: string,
   lifecycle?: ScopedConnectionOwnerLifecycle,
+  projectBinding?: { identity: string; assertCurrent(): void },
 ): ScopedConnectionOwner {
   const normalizedID = id.trim()
   if (!normalizedID) throw new Error("Scoped MCP connection owner requires a non-empty id")
@@ -177,6 +179,7 @@ export function createScopedConnectionOwner(
         }
         await registerOwnerState()
         if (closed) throw new ScopedConnectionOwnerClosedError(normalizedID)
+        projectBinding?.assertCurrent()
         const ownerKey = scopedConnectionGeneration(input)
         let entry = entries.get(ownerKey)
         const reused = entry?.connection !== undefined
@@ -205,6 +208,7 @@ export function createScopedConnectionOwner(
           let candidate!: OwnedScopedConnectionEntry
           const connecting = createSafely(identity, input.mcp, {
             serverID: input.key,
+            credentialOwnerIdentity: projectBinding?.identity,
             signal: options.signal ?? input.signal,
             processAuthority: input.processAuthority,
             cwd: input.cwd,
@@ -215,6 +219,12 @@ export function createScopedConnectionOwner(
             skipToolListVerification: options.skipToolListVerification,
           })
             .then((result) => {
+              try {
+                projectBinding?.assertCurrent()
+              } catch (error) {
+                if (result.mcpConnection) cleanupPending.add(result.mcpConnection)
+                throw error
+              }
               publishCatalogStatus(ownerKey, result.status)
               if (!result.mcpConnection) {
                 const status = result.status
@@ -281,6 +291,7 @@ export function createScopedConnectionOwner(
         let activeConnection: McpConnection | undefined
         try {
           const connection = entry.connection ?? (await entry.connecting)
+          projectBinding?.assertCurrent()
           activeConnection = connection
           entry.connection = connection
           connection.lastUsedAt = Date.now()
@@ -348,11 +359,15 @@ export function createScopedConnectionOwner(
               cleanupPending.delete(connection)
             }),
           )
-          connectionErrors.push(
-            ...[...connections, ...closeResults].flatMap((result) =>
-              result.status === "rejected" ? [result.reason] : [],
-            ),
-          )
+          // Revocation rejects the pending catalog reader. The writer owns
+          // physical cleanup, including a client returned after revocation.
+          for (const result of connections) {
+            if (result.status === "rejected" && !(result.reason instanceof CatalogBindingStaleError))
+              connectionErrors.push(result.reason)
+          }
+          for (const result of closeResults) {
+            if (result.status === "rejected") connectionErrors.push(result.reason)
+          }
           let cleanupTransferred = true
           if (connectionErrors.length > 0) {
             try {

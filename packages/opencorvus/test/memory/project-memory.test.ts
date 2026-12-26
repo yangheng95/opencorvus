@@ -39,7 +39,6 @@ import type { Provider as ProviderType } from "../../src/provider/provider"
 import { EffectiveConfig } from "../../src/config/effective"
 import { LLM } from "../../src/session/llm"
 import { MemoryInjection } from "../../src/memory/injection"
-import { RuntimeExecutionSettlement } from "../../src/runtime/execution-settlement"
 import { GlobalBus } from "../../src/bus/global"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
 import { SessionTable } from "../../src/session/session.sql"
@@ -1362,7 +1361,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
               ProjectMemory.invalidateOrganizerAvailabilityInTransaction(db, { projectID: Instance.project.id }),
             )
           }
-          return configSnapshot
+          return effectiveReads === 1 ? configSnapshot : { ...configSnapshot }
         })
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(organizerModel())
         const streamCalls: Parameters<typeof LLM.stream>[0][] = []
@@ -1380,7 +1379,8 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           await expect(ProjectMemoryOrganizer.run({ projectID: Instance.project.id })).rejects.toBeInstanceOf(
             ProjectMemoryInvariantError,
           )
-          expect(effectiveReads).toBe(1)
+          // The attempt uses its original model configuration. Policy is rechecked before streaming and publication.
+          expect(effectiveReads).toBe(3)
           expect(streamCalls).toHaveLength(1)
           expect(streamCalls[0]!.config).toBe(configSnapshot)
           const replacement = Database.transaction((db) =>

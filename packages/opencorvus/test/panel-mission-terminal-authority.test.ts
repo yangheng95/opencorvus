@@ -1311,7 +1311,7 @@ describe("Mission terminal Task authority", () => {
         expect(missionStatusRecord(mission)).toMatchObject({ status: "inactive", tasks: [{ taskID, status: "inactive" }] })
         expect((await observeSettlement()).status).toBe("pending")
         await expect(observeMissionSettlement({ directory: project.path, missionID: mission.missionID, sessionID: "another-session" }))
-          .rejects.toThrow(`Mission settlement Session identity mismatch: ${mission.missionID}`)
+          .rejects.toMatchObject({ name: "NotFoundError", data: { message: `Mission not found: ${mission.missionID}` } })
         await Session.updatePart({
           id: Identifier.ascending("part"),
           sessionID: mission.id,

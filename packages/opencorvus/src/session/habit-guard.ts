@@ -18,6 +18,9 @@ import { Log } from "@/util/log"
 import { continuationInputs, executionOrigin } from "./completed-reply"
 import { LLM } from "./llm"
 import { HabitGuardReviewSchema, type HabitGuardReview, Message } from "./message"
+import { MissionID } from "@/mission/schema"
+import { Identifier } from "@/id/id"
+import { SessionTable } from "./session.sql"
 import { MessageStore } from "./message-store"
 import { acceptedTurnMembership, verificationOutcome } from "./accepted-turn"
 
@@ -254,11 +257,18 @@ function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>
   }
 }
 
+const ReviewReference = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("mission"), id: MissionID }),
+  z.strictObject({ kind: z.literal("session"), id: Identifier.schema("session") }),
+  z.strictObject({ kind: z.literal("message"), id: Identifier.schema("message") }),
+  z.strictObject({ kind: z.literal("task"), id: Identifier.schema("task") }),
+])
+
 const Decision = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("pass") }),
   HabitGuardReviewSchema.pick({
     category: true, violatedHabit: true, summary: true, evidence: true, actionableFix: true, habitSources: true,
-  }).extend({ decision: z.literal("flag") }).strict(),
+  }).extend({ decision: z.literal("flag"), references: z.array(ReviewReference).default([]) }).strict(),
 ])
 
 export const HABIT_GUARD_SYSTEM_PROMPT = `Independently review the assistant's proposed delivery against the supplied habits and task evidence.
@@ -277,52 +287,43 @@ Use the user's language, or the dominant habit language. Be concise and state wh
 Return exactly one JSON object, no markdown or other keys. For a flag use
 {"decision":"flag","category":"habit_violation|unverified_completion|incomplete_request|scope_violation",
 "violatedHabit":"specific habit (max 400 characters)","summary":"issue (max 600)","evidence":"concrete facts (max 1200)",
-"actionableFix":"specific correction (max 800)","habitSources":["one or more supplied source labels"]}.
+"actionableFix":"specific correction (max 800)","habitSources":["one or more supplied source labels"],
+"references":[{"kind":"mission|session|message|task","id":"exact cited ID"}]}.
+List each cited entity in references. Use only IDs from turnIdentity. Use an empty list for a flag without entity citations.
 Choose exactly one category. Never include secrets.`
 
-const TURN_ENTITY_ID_PATTERN = /\b(?:msg|ses|mis|tsk)_[A-Za-z0-9_-]{8,}\b/g
-
-function extractEntityIDs(text: string): string[] {
-  return [...text.matchAll(TURN_ENTITY_ID_PATTERN)].map((match) => match[0])
-}
-
-/**
- * Detect when a habit-guard flag cites a conversation, message, mission, or
- * task ID that does not belong to the current turn (for example leaked from
- * shared project memory written by a sibling Mission).
- */
+// Check prose as well as declared citations. A reviewer may quote an ID
+// without listing it, but quoted evidence never grants authority.
 export function foreignTurnEntityReferences(
-  decision: Pick<HabitGuardReview, "summary" | "evidence" | "actionableFix">,
+  decision: Pick<HabitGuardReview, "summary" | "evidence" | "actionableFix"> & {
+    violatedHabit?: string
+    references?: readonly z.infer<typeof ReviewReference>[]
+  },
   allowedIDs: ReadonlySet<string>,
 ): string[] {
-  const cited = new Set<string>([
-    ...extractEntityIDs(decision.summary),
-    ...extractEntityIDs(decision.evidence),
-    ...extractEntityIDs(decision.actionableFix),
-  ])
-  return [...cited].filter((id) => !allowedIDs.has(id))
-}
-
-function turnMissionID(session: Pick<GuardSession, "metadata">): string | undefined {
-  const mission = isRecord(session.metadata?.mission) ? session.metadata.mission : undefined
-  return typeof mission?.id === "string" && mission.id.trim().length > 0 ? mission.id : undefined
-}
-
-function collectAllowedTurnEntityIDs(
-  input: GuardInput,
-  evidence: ReturnType<typeof collectHabitGuardEvidence>,
-  inputMessageIDs: readonly string[],
-): Set<string> {
-  const allowed = new Set<string>([input.message.sessionID, input.message.id, ...inputMessageIDs])
-  const missionID = turnMissionID(input.session)
-  if (missionID) allowed.add(missionID)
-  for (const id of extractEntityIDs(evidence.userRequest)) allowed.add(id)
-  for (const id of extractEntityIDs(evidence.reply)) allowed.add(id)
-  for (const tool of evidence.tools) {
-    for (const id of extractEntityIDs(tool.input)) allowed.add(id)
-    for (const id of extractEntityIDs(tool.outputTail)) allowed.add(id)
+  const cited = new Set(decision.references?.map(reference => reference.id))
+  for (const field of [decision.summary, decision.evidence, decision.actionableFix, decision.violatedHabit]) {
+    for (const token of field?.match(/[A-Za-z0-9_-]+/g) ?? []) {
+      if (/^(?:msg|ses|tsk)_/.test(token) ||
+          ((token.startsWith("wake-") || token.startsWith("draft-")) && MissionID.safeParse(token).success)) {
+        cited.add(token)
+      }
+    }
   }
-  return allowed
+  return [...cited].filter(id => !allowedIDs.has(id))
+}
+
+function persistedTurnIdentity(input: GuardInput, turn: ReturnType<typeof deliveryTurn>) {
+  const { sessionID, id } = input.message
+  const session = Database.use(db => db.select({
+    projectID: SessionTable.project_id, kind: SessionTable.kind, metadata: SessionTable.metadata,
+  }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get())
+  if (!session || session.projectID !== input.session.projectID) throw new Error("Habit review Session changed")
+  const mission = session.metadata?.mission
+  const missionID = session.kind === "mission" && isRecord(mission) ? MissionID.parse(mission.id) : undefined
+  const inputMessageIDs = turn.inputs.map(info => info.id)
+  const toolMessageIDs = [...new Set(turn.tools.map(row => row.messageID))]
+  return { sessionID, sessionKind: session.kind, missionID, assistantMessageID: id, inputMessageIDs, toolMessageIDs }
 }
 
 type ReviewStream = (req: { system: string; user: string; model: Provider.Model; abort: AbortSignal }) => Promise<string>
@@ -355,20 +356,13 @@ async function reviewDeliveryAgainstHabits(
   policy: ReturnType<typeof resolveHabitGuardPolicy>,
   habits: HabitSource[],
   evidence: ReturnType<typeof collectHabitGuardEvidence>,
-  inputMessageIDs: readonly string[],
+  turnIdentity: ReturnType<typeof persistedTurnIdentity>,
   abort: AbortSignal,
 ): Promise<Result> {
   const model = await reviewModel(input, policy.model)
   abort.throwIfAborted()
   const { sessionID, id } = input.message
-  const missionID = turnMissionID(input.session)
-  const turnIdentity = {
-    sessionID,
-    sessionKind: input.session.kind,
-    ...(missionID ? { missionID } : {}),
-    assistantMessageID: id,
-    inputMessageIDs: [...inputMessageIDs],
-  }
+  const { missionID, inputMessageIDs, toolMessageIDs } = turnIdentity
   const user = JSON.stringify({ turnIdentity, habits, ...evidence })
   const raw = await (input.reviewStream
     ? input.reviewStream({ system: HABIT_GUARD_SYSTEM_PROMPT, user, model, abort })
@@ -399,7 +393,7 @@ async function reviewDeliveryAgainstHabits(
   }
   const foreignRefs = foreignTurnEntityReferences(
     decision,
-    collectAllowedTurnEntityIDs(input, evidence, inputMessageIDs),
+    new Set([sessionID, id, ...inputMessageIDs, ...toolMessageIDs, ...(missionID ? [missionID] : [])]),
   )
   if (foreignRefs.length > 0) {
     log.warn("habit delivery guard ignored cross-session contamination flag", {
@@ -468,7 +462,7 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
         if (!skipTurn(facts)) {
           return {
             evidence: collectEvidence(input, turn, signal),
-            inputMessageIDs: turn.inputs.map((info) => info.id),
+            turnIdentity: persistedTurnIdentity(input, turn),
           }
         }
       })
@@ -479,7 +473,7 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
       if (!habits.length) return { action: "pass" }
       signal.throwIfAborted()
       return await awaitWithAbort(
-        reviewDeliveryAgainstHabits(input, policy, habits, snapshot.evidence, snapshot.inputMessageIDs, signal),
+        reviewDeliveryAgainstHabits(input, policy, habits, snapshot.evidence, snapshot.turnIdentity, signal),
         signal,
       )
     } finally {

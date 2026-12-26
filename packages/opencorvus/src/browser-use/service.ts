@@ -575,12 +575,13 @@ export class BrowserUseService {
     const snapshot = reading?.data && "snapshot_status" in reading.data ? reading.data : undefined
     const captured = snapshot?.snapshot_status === "captured" ? snapshot : undefined
 
-    // Apply page identity in receipt order, before attachment writes can yield to a later tab selection.
-    if (raw.active === true) {
+    // Only the selected page owns browser metadata. The observed frame URL stays in the receipt.
+    const revision = typeof raw.selection_revision === "number" ? raw.selection_revision : undefined
+    if (raw.active === true && typeof raw.top_level_url === "string") {
       this.host.updateSessionMetadata(params.session_id, {
-        url,
+        url: raw.top_level_url,
         ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-      })
+      }, revision)
     }
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
     if (raw.screenshot && typeof raw.screenshot === "object") {
@@ -588,7 +589,7 @@ export class BrowserUseService {
     }
     signal.throwIfAborted()
     if (raw.active === true && this.host.getOwnership(params.session_id)?.freshObservationRequired) {
-      this.host.updateSessionMetadata(params.session_id, { freshObservationRequired: false })
+      this.host.updateSessionMetadata(params.session_id, { freshObservationRequired: false }, revision)
     }
 
     const header = {

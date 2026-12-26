@@ -240,7 +240,10 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
         const dsNormalized = await ProviderTransform.message(plainAndToolHistory, deepseekModel)
         const kimiNormalized = await ProviderTransform.message(plainAndToolHistory, kimiThinkingModel)
         for (const messages of [dsNormalized, kimiNormalized]) {
-          expect(messages[1]).toEqual({ role: "assistant", content: [{ type: "text", text: "Hello!" }] })
+          expect(messages[1]).toEqual({
+            role: "assistant", content: [{ type: "text", text: "Hello!" }],
+            providerOptions: { openaiCompatible: { reasoning_content: "" } },
+          })
           const turn = messages[3]
           if (turn?.role !== "assistant" || !Array.isArray(turn.content)) throw Error("Expected a tool-calling assistant")
           expect(turn.providerOptions?.openaiCompatible?.reasoning_content).toBe("Let me inspect src/index.ts first.")

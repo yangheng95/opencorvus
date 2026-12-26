@@ -2051,7 +2051,7 @@ describe("durable continuous goal contracts", () => {
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Long-horizon network resilience" })
         const owner = resolveGoalOwner({ kind: "chat", id: session.id })
-        const goal = createContinuousGoal(
+        let goal = createContinuousGoal(
           owner,
           { requestID: "create-net-goal", objective: "Survive transient network resets over 24 hours" },
           "user",
@@ -2134,7 +2134,14 @@ describe("durable continuous goal contracts", () => {
         const secondReady = firstReady(second.atTime)
         expect(transientApiErrorGoalBackoffMs(2)).toBe(TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS * 2)
         await appendFailedTurn(3, false)
-        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+        expect(await projectGoalExecutionCandidates()).toContainEqual({ kind: "chat", id: session.id })
+        expect(await reconcileContinuousGoal(owner)).toBe("blocked")
+        const blocked = readContinuousGoal(owner)!
+        expect(blocked.status).toBe("blocked")
+        goal = updateContinuousGoal(owner, {
+          requestID: "resume-after-provider-repair", goalID: goal.id, expectedRevision: blocked.revision,
+          status: "active", reason: "user_resumed",
+        }, "user")
 
         const decodedErrors = (active: typeof goal, now: number) => {
           const messages: string[] = []
