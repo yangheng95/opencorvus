@@ -4484,7 +4484,7 @@
             "$ref": "#/components/schemas/ServerConfig"
           },
           "share": {
-            "description": "Control sharing behavior:'manual' allows manual sharing via commands, 'auto' enables automatic sharing, 'disabled' disables all sharing",
+            "description": "Historical sharing setting retained for config-file compatibility. Session sharing is not implemented in this runtime and this setting has no runtime effect.",
             "enum": [
               "manual",
               "auto",
@@ -21123,13 +21123,19 @@
                 "limit": {
                   "properties": {
                     "context": {
-                      "type": "number"
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "input": {
-                      "type": "number"
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "output": {
-                      "type": "number"
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "type": "object"
@@ -45919,6 +45925,33 @@
             },
             "description": "Worktree or workspace changed or contains uncommitted changes"
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -46116,6 +46149,33 @@
               }
             },
             "description": "Workspace identity or lifecycle conflict"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
           }
         },
         "summary": "Create worktree",
@@ -46219,6 +46279,33 @@
               }
             },
             "description": "Worktree startup outcome is unknown; existing files are preserved"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
           }
         },
         "summary": "Reset worktree",
@@ -80018,6 +80105,7 @@
                     "type": "array"
                   },
                   "budget": {
+                    "additionalProperties": false,
                     "properties": {
                       "maxExecutorGroups": {
                         "exclusiveMinimum": 0,
@@ -119828,6 +119916,7 @@
                     "type": "array"
                   },
                   "budget": {
+                    "additionalProperties": false,
                     "properties": {
                       "maxExecutorGroups": {
                         "exclusiveMinimum": 0,
@@ -121189,6 +121278,7 @@
                       "type": "string"
                     },
                     "budget": {
+                      "additionalProperties": false,
                       "properties": {
                         "maxExecutorGroups": {
                           "exclusiveMinimum": 0,
@@ -123923,6 +124013,7 @@
                           "type": "string"
                         },
                         "budget": {
+                          "additionalProperties": false,
                           "properties": {
                             "maxExecutorGroups": {
                               "exclusiveMinimum": 0,
@@ -128381,6 +128472,7 @@
                   "budget": {
                     "anyOf": [
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "maxExecutorGroups": {
                             "exclusiveMinimum": 0,
@@ -131709,6 +131801,7 @@
                               "type": "string"
                             },
                             "budget": {
+                              "additionalProperties": false,
                               "properties": {
                                 "maxExecutorGroups": {
                                   "exclusiveMinimum": 0,
@@ -136289,6 +136382,7 @@
                           "type": "string"
                         },
                         "budget": {
+                          "additionalProperties": false,
                           "properties": {
                             "maxExecutorGroups": {
                               "exclusiveMinimum": 0,
@@ -144070,6 +144164,7 @@
                           "type": "string"
                         },
                         "budget": {
+                          "additionalProperties": false,
                           "properties": {
                             "maxExecutorGroups": {
                               "exclusiveMinimum": 0,
