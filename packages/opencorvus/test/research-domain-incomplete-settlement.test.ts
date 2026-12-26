@@ -127,6 +127,7 @@ async function createTask(mode: Mode) {
     type: "text",
     text: "Produce the exact Research delivery Artifact",
   })
+  if (controlPart.type !== "text") throw new Error("Expected the research request as text")
   const final = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: child.id,
@@ -216,6 +217,7 @@ function dispatchTurn(task: Awaited<ReturnType<typeof createTask>>) {
 
 function stageDispatch(task: Awaited<ReturnType<typeof createTask>>, mode: Mode) {
   return {
+    signal: new AbortController().signal,
     task: requireTask(task.taskID),
     reason: "Produce research evidence",
     ...(mode === "frontend" ? { deliverySliceRevisionIDs: [], sourceUrls: ["https://example.org/"] } : {}),
@@ -251,6 +253,7 @@ function completeResult(task: Awaited<ReturnType<typeof createTask>>) {
       evidence_index: [
         {
           id: "evidence-1",
+          bundle_ref: "research-bundle.md#evidence-1",
           kind: "user",
           pointer: "task-request",
           title: "Task request",

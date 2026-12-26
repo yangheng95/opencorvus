@@ -6,7 +6,7 @@ import { ProjectTable } from "@/project/project.sql"
 import { Database, eq } from "@/storage/db"
 import { MCP } from "@/mcp"
 import { McpAuth } from "@/mcp/auth"
-import { GlobalBus } from "@/bus/global"
+import { GlobalBus, type GlobalEvent } from "@/bus/global"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -115,7 +115,7 @@ describe("MCP configure commits the credential before the definition", () => {
       directory: project.path,
       fn: async () => {
         await MCP.configure(SERVER, remoteConfig(), "old-secret")
-        const before = await Config.getProject()
+        const before = Config.Info.parse(await Config.getProject())
         const authKey = McpAuth.scopedKey({ projectID: Instance.project.id, mcpName: SERVER })
         const oldGeneration = Instance.projectGeneration
         const recreatedGeneration = crypto.randomUUID()
@@ -386,9 +386,9 @@ describe("MCP configure commits the credential before the definition", () => {
           return result
         })
         const definitions: string[] = []
-        const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+        const listener = (event: GlobalEvent) => {
           if (event.directory !== project.path || event.payload.type !== Config.Event.ProjectChanged.type) return
-          const definition = event.payload.properties?.mcp?.[SERVER]
+          const definition = Config.Info.parse(event.payload.properties).mcp?.[SERVER]
           if (definition && "credential" in definition && definition.credential?.type === "header") {
             definitions.push(definition.credential.name)
           }

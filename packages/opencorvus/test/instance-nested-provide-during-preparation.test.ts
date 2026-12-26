@@ -12,15 +12,19 @@ import { TerminalProfile } from "@/system-terminal/profile"
 import type { Log } from "@/util/log"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
+function stageField(extra: unknown, key: "status" | "error") {
+  return extra && typeof extra === "object" && key in extra ? Reflect.get(extra, key) as unknown : undefined
+}
+
 function observeTerminalProfileBootstrapStage() {
   const actualStage = ProjectOpenLifecycle.stage
   const stages: Array<{ level: "info" | "error"; status: unknown; error?: unknown }> = []
   const logger: Pick<Log.Logger, "info" | "error"> = {
     info(_message, extra) {
-      stages.push({ level: "info", status: extra?.status })
+      stages.push({ level: "info", status: stageField(extra, "status") })
     },
     error(_message, extra) {
-      stages.push({ level: "error", status: extra?.status, error: extra?.error })
+      stages.push({ level: "error", status: stageField(extra, "status"), error: stageField(extra, "error") })
     },
   }
   const stage = spyOn(ProjectOpenLifecycle, "stage").mockImplementation((name, context, run, observedLogger) => {
@@ -140,10 +144,10 @@ describe("instance re-entry during its own context preparation", () => {
     const stages: Array<{ level: "info" | "error"; status: unknown }> = []
     const logger: Pick<Log.Logger, "info" | "error"> = {
       info(_message, extra) {
-        stages.push({ level: "info", status: extra?.status })
+        stages.push({ level: "info", status: stageField(extra, "status") })
       },
       error(_message, extra) {
-        stages.push({ level: "error", status: extra?.status })
+        stages.push({ level: "error", status: stageField(extra, "status") })
       },
     }
     const result = await Instance.provide({

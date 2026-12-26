@@ -349,7 +349,7 @@ test("the final suppressed worker settles the Mission child and a fresh operator
     await TestHooks.reconcileAbandonedDispatches(taskID)
     const event = ProtocolStore.latestTaskEvent(taskID, "task.settled")!
     expect(event.payload).toMatchObject({ dispositionID: Identifier.deterministic("artifact", `dispatch-delivery-disposition-v1\0${taskID}\0${dispatchID}`) })
-    expect(Database.use(db => db.get(sql`SELECT json_extract(payload, '$.message_kind') AS kind
+    expect(Database.use(db => db.get<{ kind: string }>(sql`SELECT json_extract(payload, '$.message_kind') AS kind
       FROM protocol_event WHERE type='scheduler.message' AND json_extract(payload, '$.source_settlement_event_id')=${event.id}`)))
       .toEqual({ kind: "notification" })
     stop(taskID)
@@ -567,7 +567,7 @@ test("startup scans past settled stop pages and bounds physical cleanup of pendi
   await Instance.provide({ directory: project.path, fn: async () => {
     const history = await establishedTask()
     for (let i = 0; i < 17; ++i) stop(history.taskID)
-    const requests = []
+    const requests: { taskID: string; id: string }[] = []
     for (let i = 0; i < 6; ++i) {
       const { taskID } = await establishedTask()
       const request = Database.immediateTransaction(() => EngineProtocol.emitInTransaction(Event.TaskStopRequested, {

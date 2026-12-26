@@ -102,7 +102,7 @@ async function createTask(input: { title: string }) {
       timeCreated: now,
     }),
   })
-  return { taskID, root }
+  return { taskID, root, rootSessionID: root.id }
 }
 
 async function workerTurn(input: { rootSessionID: string; taskID: string; outcome: "partial" | "complete" }) {
@@ -128,6 +128,7 @@ async function workerTurn(input: { rootSessionID: string; taskID: string; outcom
     type: "text",
     text: "Produce the exact Frontend Design delivery Artifact",
   })
+  if (messagePart.type !== "text") throw new Error("Expected the frontend design request as text")
   const final = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: session.id,
@@ -294,10 +295,15 @@ function executionContext(
         return { artifactID: Identifier.ascending("artifact") }
       },
       releaseAdmission() {},
+      settlePreparationFailure: outcome => outcome,
     },
     signal,
     toolOptions: {},
   }
+}
+
+function executionOptions(context: DispatchAdapterExecutionContext) {
+  return { ...context, toolCallId: context.dispatch.dispatchID, messages: [], context: {}, abortSignal: context.signal }
 }
 
 function frontendDesignTool(input: {
@@ -334,7 +340,7 @@ async function executeFrontendDesign(input: {
   if (!adapter.execute) throw new Error("frontend_design is missing its production executor")
   return adapter.execute(
     { goal_ids: [], mode: "greenfield_original", reason: "Create the delivery design" },
-    input.context ?? executionContext(input.taskID),
+    executionOptions(input.context ?? executionContext(input.taskID)),
   )
 }
 
@@ -362,7 +368,7 @@ describe("Frontend Design domain-incomplete settlement", () => {
           goal_ids: [], mode: "greenfield_original" as const, reason: "Use the supplied palette",
           attachment_bindings: [{ attachment_url: file.url, intent: "design_source" as const }],
         }
-        const run = () => adapter.execute!(request, executionContext(task.taskID, analysis.dispatchID))
+        const run = () => adapter.execute!(request, executionOptions(executionContext(task.taskID, analysis.dispatchID)))
         const { projectID, name } = AttachmentStore.nameFromUrl(file.url)!
         await fs.writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, "Palette: grey")
         await expect(run()).rejects.toThrow("attachment blob digest does not match canonical metadata")

@@ -82,7 +82,7 @@ test("collection accounts for canonical and staged bytes for every compound atta
     const project = Instance.project.id
     const aged = new Date(Date.now() - 120_000)
     let reclaimed = 0
-    const completed = []
+    const completed: { reference: Awaited<ReturnType<typeof AttachmentStore.write>>; bytes: Buffer }[] = []
     for (const [suffix, mime] of [
       ["png", "image/png"],
       ["directory.json", DIRECTORY_REFERENCE_MIME],

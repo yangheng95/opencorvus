@@ -232,7 +232,7 @@ describe.serial("Wave 18 platform contracts", () => {
     const catalog = await ModelsDev.get()
     using env = environment({ OPENCORVUS_MODELS_PATH: path.join(dir.path, "models.json") })
     const scope = { global: true, config: async () => Config.Info.parse({}) }
-    await expect(Provider.refreshModels({})).resolves.toMatchObject({
+    await expect(Provider.refreshModels(Config.Info.parse({}))).resolves.toMatchObject({
       ok: false,
       error: expect.stringContaining("is unreadable"),
     })
@@ -254,10 +254,10 @@ describe.serial("Wave 18 platform contracts", () => {
         }),
       )
     await write("First")
-    expect((await Provider.catalogGlobal({})).database.wave?.name).toBe("First")
+    expect((await Provider.catalogGlobal(Config.Info.parse({}))).database.wave?.name).toBe("First")
     await write("Second")
     expect((await ModelsDev.get()).wave?.name).toBe("Second")
-    expect((await Provider.catalogGlobal({})).database.wave?.name).toBe("Second")
+    expect((await Provider.catalogGlobal(Config.Info.parse({}))).database.wave?.name).toBe("Second")
     expect((await testProviderConnection("wave", "missing", scope)).body.code).toBe("model_not_projected")
     expect((await testProviderConnection("wave", "one", scope)).body.code).toBe("credentials_missing")
     const disabled = { ...scope, config: async () => Config.Info.parse({ disabled_providers: ["wave"] }) }
@@ -289,7 +289,7 @@ describe.serial("Wave 18 platform contracts", () => {
   test("an explicit long-context tier bills input at the exact 200000 and 200001 boundary", async () => {
     const provider = (await ModelsDev.get()).kilo!
     const id = Object.keys(provider.models)[0]!
-    const catalog = await Provider.catalogGlobal({
+    const catalog = await Provider.catalogGlobal(Config.Info.parse({
       provider: {
         kilo: {
           models: {
@@ -303,7 +303,7 @@ describe.serial("Wave 18 platform contracts", () => {
           },
         },
       },
-    })
+    }))
     const model = catalog.database.kilo!.models[id]!
     const bill = (n: number) =>
       Session.getUsage({
@@ -329,7 +329,7 @@ describe.serial("Wave 18 platform contracts", () => {
 
   test("Skill import rejects actual expansion beyond a forged ZIP directory size", async () => {
     await using project = await memoryProject()
-    const archive = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false })
+    const archive = new ZipWriter(new Uint8ArrayWriter())
     await archive.add("SKILL.md", new Uint8ArrayReader(new Uint8Array(4 * 1024 * 1024 + 1)))
     const bytes = Buffer.from(await archive.close())
     const central = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2]))
@@ -380,13 +380,13 @@ describe.serial("Wave 18 platform contracts", () => {
     using env = environment({ WAVE18_SOURCE: "source-fixture" })
     const id = "wave18-credential"
     const configured = { name: "Custom name", env: ["WAVE18_SOURCE"], models: {} }
-    const config = { provider: { [id]: configured } }
+    const config = Config.Info.parse({ provider: { [id]: configured } })
     const sources = async (input: Config.Info) => (await Provider.catalogGlobal(input)).credentialSources[id]
     expect(await sources(config)).toEqual({ kind: "process_env", envVar: "WAVE18_SOURCE" })
     try {
       await Auth.set(id, { type: "api", key: "saved-fixture" })
       expect(await sources(config)).toEqual({ kind: "saved_auth" })
-      expect(await sources({ provider: { [id]: { ...configured, options: { apiKey: "config-fixture" } } } })).toEqual({
+      expect(await sources(Config.Info.parse({ provider: { [id]: { ...configured, options: { apiKey: "config-fixture" } } } }))).toEqual({
         kind: "provider_config",
       })
     } finally {
@@ -396,7 +396,7 @@ describe.serial("Wave 18 platform contracts", () => {
 
   test("Skill import enforces the shared total across individually bounded entries", async () => {
     await using project = await memoryProject()
-    const archive = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false })
+    const archive = new ZipWriter(new Uint8ArrayWriter())
     const block = new Uint8Array(4 * 1024 * 1024)
     for (let i = 0; i < 4; i++) await archive.add(`part-${i}`, new Uint8ArrayReader(block))
     await archive.add("SKILL.md", new Uint8ArrayReader(new Uint8Array(1)))

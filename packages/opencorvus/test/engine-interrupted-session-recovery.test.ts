@@ -232,6 +232,7 @@ describe("interrupted Provider activity recovery", () => {
         const assistant = (await Session.messages({ sessionID: fixture.orchestrator.id })).find(
           (message) => message.info.id === fixture.assistantID,
         )
+        if (assistant?.info.role !== "assistant") throw new Error("Expected the recovered assistant message")
         const outcomes = Database.use((db) =>
           db
             .select()
@@ -241,8 +242,8 @@ describe("interrupted Provider activity recovery", () => {
         )
         const evidence = Database.use((db) => readTaskRootIngressEvidence(db, fixture.ingress))
         expect({
-          completed: assistant?.info.time.completed,
-          finish: assistant?.info.role === "assistant" ? assistant.info.finish : undefined,
+          completed: assistant.info.time.completed,
+          finish: assistant.info.finish,
           outcomes: outcomes.map((outcome) => outcome.data),
           evidenceOutcomes: evidence.activityOutcomes.map((outcome) => outcome.outcome),
           crashedIngress: projectTaskRootIngress(fixture.ingress.id, Date.now(), readTaskRootIngressEvidence),
@@ -328,13 +329,14 @@ describe("interrupted prepared Worker Turn recovery", () => {
           type: "text",
           text: "Execute the prepared recovery turn",
         })
+        if (part.type !== "text") throw new Error("Expected the worker request as text")
         const identity = {
           agentID: "recovery-worker",
           baseRole: "delegated-worker" as const,
           sessionKind: "delegated-worker" as const,
-          dispatchAdapterID: "delegated_worker",
-          runtimeTemplateABIVersion: 1,
-          dispatchAdapterABIVersion: 1,
+          dispatchAdapterID: "delegated_worker" as const,
+          runtimeTemplateABIVersion: 1 as const,
+          dispatchAdapterABIVersion: 1 as const,
           projectionHash: "b".repeat(64),
         }
         const workflowBinding = selectedWorkflowBinding({
@@ -434,6 +436,7 @@ describe("interrupted prepared Worker Turn recovery", () => {
           type: "text",
           text: "Execute the continuation occurrence",
         })
+        if (continuationPart.type !== "text") throw new Error("Expected the continuation request as text")
         const continuationDispatchID = Identifier.ascending("artifact")
         recordTestDispatchLineage({
           origin: createDispatchLineageOrigin({

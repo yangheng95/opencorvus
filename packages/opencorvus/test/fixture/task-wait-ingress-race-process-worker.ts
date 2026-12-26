@@ -150,6 +150,7 @@ async function commitWaitDecision(input: {
     finish: "tool-calls",
     activationID: input.activationID,
   })
+  if (assistant.role !== "assistant") throw new Error("Expected the wait decision assistant reply")
   const waitInput = { duration_ms: 1_500, reason: `Cross-process wait for ${taskKey}` }
   const toolPartID = Identifier.ascending("part")
   const toolCallID = Identifier.ascending("call")
@@ -234,6 +235,7 @@ async function commitManageTaskDecision(input: {
     finish: "tool-calls",
     activationID: input.activationID,
   })
+  if (assistant.role !== "assistant") throw new Error("Expected the task management assistant reply")
   const stateInput = { action: "inspect" }
   const startedAt = Date.now()
   const request = await Session.updatePart({
@@ -245,6 +247,7 @@ async function commitManageTaskDecision(input: {
     tool: "manage_task",
     state: { status: "running", input: stateInput, time: { start: startedAt } },
   })
+  if (request.type !== "tool") throw new Error("Expected a manage_task tool request")
   await Session.updatePart({
     ...request,
     state: {
@@ -330,7 +333,8 @@ async function run() {
             )
             // Keep a referenced timer alive so the production renewal interval
             // can extend this lease until the parent really kills the process.
-            for (;;) await Bun.sleep(50)
+            await Bun.sleep(120_000)
+            throw new Error(`Task wait owner ${process.pid} exceeded the parent test deadline for ${taskID} (wake ${wakeID})`)
           },
         })
         await reconcileTaskControlPlane(taskID)

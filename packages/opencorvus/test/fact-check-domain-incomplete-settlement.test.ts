@@ -139,6 +139,7 @@ async function createFixture(title: string) {
     type: "text",
     text: "The bounded fixture has zero registered factual claims.",
   })
+  if (targetMessage.role !== "assistant") throw new Error("Expected the target assistant reply")
   await Session.updateMessage({ ...targetMessage, time: { ...targetMessage.time, completed: now + 3 } })
 
   const worker = await Session.create({ kind: "fact-check", parentID: root.id, title: "Fact Check worker" })
@@ -158,6 +159,7 @@ async function createFixture(title: string) {
     type: "text",
     text: "Verify the exact selected analysis and publish the typed review",
   })
+  if (workerControl.type !== "text") throw new Error("Expected fact-check instructions as text")
   const workerFinal = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: worker.id,
@@ -173,6 +175,7 @@ async function createFixture(title: string) {
     tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
     finish: "stop",
   })
+  if (workerFinal.role !== "assistant") throw new Error("Expected the fact-check assistant reply")
   await Session.updatePart({
     id: Identifier.ascending("part"),
     sessionID: worker.id,
@@ -255,10 +258,10 @@ function reviewFor(fixture: Awaited<ReturnType<typeof createFixture>>): FactChec
   }
 }
 
-function executionContext(taskID: string, dispatchID: string): DispatchAdapterExecutionContext {
+function executionContext(taskID: string, dispatchID: string) {
   const childSessionID = Identifier.deterministic("session", `fact-check-dispatch\0${dispatchID}`)
   const signal = new AbortController().signal
-  return {
+  const context: DispatchAdapterExecutionContext = {
     agentID: projectedFactChecker.identity.agentID,
     projectedAgent: projectedFactChecker as never,
     workScope: { kind: "task" },
@@ -289,10 +292,12 @@ function executionContext(taskID: string, dispatchID: string): DispatchAdapterEx
         return { artifactID: Identifier.ascending("artifact") }
       },
       releaseAdmission() {},
+      settlePreparationFailure: outcome => outcome,
     },
     signal,
     toolOptions: {},
   }
+  return { ...context, toolCallId: dispatchID, messages: [], context: {}, abortSignal: signal }
 }
 
 function recordLineage(fixture: Awaited<ReturnType<typeof createFixture>>) {
@@ -477,6 +482,7 @@ describe("Fact Check domain-incomplete settlement", () => {
         const toolResult = await record.execute(invalidReview, {
           toolCallId: "call-invalid-review",
           messages: [],
+          context: {},
           abortSignal: new AbortController().signal,
         })
         await Session.updatePart({

@@ -31,7 +31,7 @@ function toolContext(sessionID: string, tools: string[]): Tool.Context {
     abort: new AbortController().signal,
     messages: [],
     metadata() {},
-    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+    executionAuthority: { kind: "conversation", directory: Instance.directory, projectID: Instance.project.id, sessionID },
     executionSurface: Tool.executionSurface(tools, []),
   }
 }
@@ -225,7 +225,7 @@ describe("Harness Round 6: RunScript Bounded/Abort, Edit Rollback, LSP Single-Fl
         const lines = Array.from({ length: 3_000 }, (_, i) => `line-${String(i + 1).padStart(4, "0")}`)
         const text = lines.join("\n")
         const surface = Tool.executionSurface(["read"], [])
-        const authority = { kind: "conversation" as const, projectID: Instance.project.id, sessionID: session.id }
+        const authority = { kind: "conversation" as const, directory: Instance.directory, projectID: Instance.project.id, sessionID: session.id }
 
         const tail = await Truncate.output(
           text,

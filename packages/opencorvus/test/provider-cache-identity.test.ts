@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { MockLanguageModelV4 } from "ai/test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Database as BunDatabase } from "bun:sqlite"
@@ -16,6 +17,13 @@ import { Instance } from "@/project/instance"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { controlledProviderDefinition } from "./fixture/controlled-streaming-provider"
 import { ExecutionCapacityTestHooks } from "@/runtime/execution-capacity"
+import { DurableExecutionCapacity } from "@/runtime/durable-execution-capacity"
+import { withTimeout } from "@/util/await-with-timeout"
+
+function compatibleProvider(identity: { providerInstance?: symbol; factoryCall?: number } = {}) {
+  const languageModel = (modelId: string) => Object.assign(new MockLanguageModelV4({ modelId }), identity)
+  return { languageModel, chatModel: languageModel }
+}
 
 // The temporary projects are removed after each test. Retire their registrations
 // before a later global configuration writer validates all known projects.
@@ -201,9 +209,7 @@ describe.serial("Provider cache identity", () => {
         BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = () => {
           const providerInstance = Symbol("provider-instance")
           providerInstances.push(providerInstance)
-          return {
-            chatModel: (modelId: string) => ({ modelId, providerInstance }) as never,
-          }
+          return compatibleProvider({ providerInstance })
         }
         try {
           const [left, right, equivalentLanguage] = await Promise.all([
@@ -330,7 +336,7 @@ describe.serial("Provider cache identity", () => {
         let factoryCalls = 0
         BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = () => {
           const factoryCall = ++factoryCalls
-          return { chatModel: (modelId: string) => ({ modelId, factoryCall }) as never }
+          return compatibleProvider({ factoryCall })
         }
         const customFetch = () => Promise.resolve(new Response("fixture"))
         const config = Config.Info.parse({
@@ -376,7 +382,22 @@ describe.serial("Provider cache identity", () => {
       let maximumActive = 0
       let cancellations = 0
       let closeFirst!: () => void
-      let completeAbortedCleanup!: () => void
+      let cleanup = Promise.withResolvers<void>()
+      let reading = Promise.withResolvers<void>()
+      let cancelled = Promise.withResolvers<void>()
+      let attempted = Promise.withResolvers<void>()
+      const acquire = DurableExecutionCapacity.acquire
+      using _admission = spyOn(DurableExecutionCapacity, "acquire").mockImplementation(input => {
+        // The first slot transaction runs before acquire yields to its retry loop.
+        const lease = acquire(input)
+        attempted.resolve()
+        return lease
+      })
+      const queued = (url: string) => {
+        attempted = Promise.withResolvers<void>()
+        const response = providerFetch!(url)
+        return { response, admission: withTimeout(attempted.promise, 5_000, "Provider slot request") }
+      }
       const customFetch = async (input: string) => {
         starts += 1
         const start = starts
@@ -401,25 +422,24 @@ describe.serial("Provider cache identity", () => {
                 controller.close()
               }
             },
+            pull() {
+              if (parked) reading.resolve()
+            },
             cancel() {
               cancellations += 1
               if (parked) {
-                return new Promise<void>((resolve) => {
-                  completeAbortedCleanup = () => {
-                    active -= 1
-                    resolve()
-                  }
-                })
+                cancelled.resolve()
+                return cleanup.promise.then(() => { active -= 1 })
               }
               active -= 1
             },
-          }),
+          }, { highWaterMark: 0 }),
           { status: input.endsWith("/503/aborted-body") ? 503 : 200 },
         )
       }
       BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = (options: Record<string, unknown>) => {
         providerFetch = options.fetch as typeof providerFetch
-        return { chatModel: (modelId: string) => ({ modelId }) as never }
+        return compatibleProvider()
       }
       using _capacity = ExecutionCapacityTestHooks.install({ provider: 1 })
       const config = Config.Info.parse({
@@ -438,19 +458,19 @@ describe.serial("Provider cache identity", () => {
         await Provider.getLanguage(await Provider.getModel("capacity-fixture", "model", { config }), { config })
         if (!providerFetch) throw new Error("Provider fixture did not receive the production fetch boundary")
         const first = await providerFetch("http://capacity.invalid/first")
-        const secondPending = providerFetch("http://capacity.invalid/second")
-        await Bun.sleep(50)
+        const secondPending = queued("http://capacity.invalid/second")
+        await secondPending.admission
         expect({ active, starts }).toEqual({ active: 1, starts: 1 })
         closeFirst()
         expect(await first.text()).toBe("response-1")
-        const second = await secondPending
+        const second = await secondPending.response
         expect(await second.text()).toBe("response-2")
         const third = await providerFetch("http://capacity.invalid/third")
-        const fourthPending = providerFetch("http://capacity.invalid/fourth")
-        await Bun.sleep(50)
+        const fourthPending = queued("http://capacity.invalid/fourth")
+        await fourthPending.admission
         expect({ active, starts }).toEqual({ active: 1, starts: 3 })
         await third.body!.cancel("consumer settled")
-        const fourth = await fourthPending
+        const fourth = await fourthPending.response
         expect(await fourth.text()).toBe("response-4")
 
         const transportError = providerFetch("http://capacity.invalid/error")
@@ -461,17 +481,27 @@ describe.serial("Provider cache identity", () => {
         for (const [status, expectedStart] of [[200, 7], [503, 9]] as const) {
           const controller = new AbortController()
           const reason = new DOMException("capacity fixture caller abort", "AbortError")
+          cleanup = Promise.withResolvers<void>()
+          reading = Promise.withResolvers<void>()
+          cancelled = Promise.withResolvers<void>()
           const body = providerFetch(`http://capacity.invalid/${status}/aborted-body`, { signal: controller.signal })
-            .then((response) => response.text())
-          const afterAbort = providerFetch("http://capacity.invalid/after-abort")
-          await Bun.sleep(50)
-          expect({ active, starts }).toEqual({ active: 1, starts: expectedStart })
-          controller.abort(reason)
-          await expect(body).rejects.toBe(reason)
-          await Bun.sleep(50)
-          expect({ active, starts }).toEqual({ active: 1, starts: expectedStart })
-          completeAbortedCleanup()
-          expect(await (await afterAbort).text()).toBe(`response-${expectedStart + 1}`)
+            .then(response => response.text())
+          try {
+            // On HTTP 503 the provider consumes the body before returning the response.
+            await withTimeout(reading.promise, 5_000, `HTTP ${status} response body read`)
+            const afterAbort = queued("http://capacity.invalid/after-abort")
+            await afterAbort.admission
+            expect({ active, starts }).toEqual({ active: 1, starts: expectedStart })
+            controller.abort(reason)
+            await expect(body).rejects.toBe(reason)
+            await withTimeout(cancelled.promise, 5_000, "Aborted body cleanup")
+            expect({ active, starts }).toEqual({ active: 1, starts: expectedStart })
+            cleanup.resolve()
+            expect(await (await afterAbort.response).text()).toBe(`response-${expectedStart + 1}`)
+          } finally {
+            controller.abort(reason)
+            cleanup.resolve()
+          }
         }
         expect({ cancellations, maximumActive, starts }).toEqual({ cancellations: 3, maximumActive: 1, starts: 10 })
       } finally {
@@ -528,9 +558,9 @@ describe.serial("Provider cache identity", () => {
         const model = await Provider.getModel(providerID, modelID, { config })
         const language = await Provider.getLanguage(model, { config })
         if (typeof language === "string" || language.specificationVersion !== "v4") throw new Error("Expected the installed v4 client")
-        const send = (abortSignal?: AbortSignal) => language.doStream({
+        const send = (abortSignal?: AbortSignal) => Promise.resolve(language.doStream({
           prompt: [{ role: "user", content: [{ type: "text", text: "Read the report." }] }], abortSignal,
-        }).catch((error: unknown) => error)
+        })).catch((error: unknown) => error)
         const interrupted = await send(owner.signal)
         if (mode === "owner") expect(interrupted).toBe(reason)
         else expect(interrupted).toMatchObject({ name: "AbortError", message: `stream idle > 60000ms (provider:${providerID})` })
@@ -581,11 +611,26 @@ describe.serial("Provider cache identity", () => {
     const worker = path.join(import.meta.dir, "fixture", "provider-capacity-process-worker.ts")
     const environment = { ...process.env, OPENCORVUS_HOME: runtime }
     const children: ReturnType<typeof Bun.spawn>[] = []
+    // Observe the second process's real first acquisition attempt, including a saturated slot.
+    const observeAdmission = `
+      import { DurableExecutionCapacity } from "./src/runtime/durable-execution-capacity"
+      import { pathToFileURL } from "node:url"
+      import { writeFileSync } from "node:fs"
+      import path from "node:path"
+      const acquire = DurableExecutionCapacity.acquire
+      DurableExecutionCapacity.acquire = input => {
+        const lease = acquire(input)
+        writeFileSync(path.join(process.argv[4], "second.attempted"), "attempted")
+        return lease
+      }
+      await import(pathToFileURL(process.argv[1]).href)
+    `
     const spawn = (mode: "seed" | "run", label: string) => {
       const child = Bun.spawn(
         [
           process.execPath,
           `--config=${path.join(import.meta.dir, "empty-bunfig.toml")}`,
+          ...(label === "second" ? ["-e", observeAdmission] : []),
           worker,
           mode,
           project.path,
@@ -649,7 +694,12 @@ describe.serial("Provider cache identity", () => {
       await writeFile(path.join(barrier, "first.start"), "start")
       await waitFor(() => requests.length === 1, "First backend did not reach the Provider transport")
       await writeFile(path.join(barrier, "second.start"), "start")
-      await Bun.sleep(250)
+      await waitFor(async () => {
+        if (second.exitCode !== null) throw new Error(`Second worker exited before admission: ${await new Response(second.stderr).text()}`)
+        return Boolean(await stat(path.join(barrier, "second.attempted")).catch(error => {
+          if (error.code !== "ENOENT") throw error
+        }))
+      }, "Second backend did not attempt Provider admission")
       expect(requests.map((request) => request.label)).toEqual(["first"])
 
       requests[0]!.release()
@@ -706,7 +756,7 @@ describe.serial("Provider cache identity", () => {
         let factoryCalls = 0
         BUNDLED_PROVIDERS["@ai-sdk/amazon-bedrock"] = () => {
           const factoryCall = ++factoryCalls
-          return { languageModel: (modelId: string) => ({ modelId, factoryCall }) as never }
+          return { languageModel: (modelId: string) => Object.assign(new MockLanguageModelV4({ modelId }), { factoryCall }) }
         }
         process.env.AWS_PROFILE = "canonical-cache-fixture"
         const config = Config.Info.parse({

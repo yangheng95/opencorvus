@@ -128,7 +128,7 @@ async function api(directory: string) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) => Instance.provide({ directory, fn: () => app.fetch(request) }),
+    fetch: async (request) => Instance.provide({ directory, fn: () => app.fetch(request) }),
   })
   return {
     async search(query: string, type: "file" | "directory" = "file", limit = 10) {
@@ -151,7 +151,7 @@ test("serves each project's exact original file paths through the public search 
   await fs.writeFile(path.join(right.path, "right", "entry.txt"), "right original\n")
   await using leftAPI = await api(left.path)
   await using rightAPI = await api(right.path)
-  const expected = [[path.join("left", "entry.txt")], [path.join("right", "entry.txt")]]
+  const expected: [string[], string[]] = [[path.join("left", "entry.txt")], [path.join("right", "entry.txt")]]
   expect(await Promise.all([leftAPI.search("entry.txt"), rightAPI.search("entry.txt")])).toEqual(expected)
   expect(await Promise.all([leftAPI.search("left/entry.txt"), rightAPI.search("right/entry.txt")])).toEqual(expected)
 })

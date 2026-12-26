@@ -126,7 +126,7 @@ test("settlement compares warm requests in the same catalog through the last mea
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const sessions = []
+      const sessions: Session.Info[] = []
       for (let i = 0; i < 4; i++) sessions.push(await Session.create({ kind: "root" }))
       const projectID = Instance.project.id
       const facts = Database.immediateTransaction((db) => {

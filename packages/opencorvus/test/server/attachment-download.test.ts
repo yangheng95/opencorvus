@@ -19,7 +19,7 @@ test("named downloads preserve each caller filename and the canonical original r
     const alias = await AttachmentStore.write(Instance.project.id, bytes, "application/zip", "复核 #1 (O'Brien)🙂%.zip")
     const app = new Hono().route("/attachment", AttachmentRoutes())
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
-      fetch: request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+      fetch: async request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
     })
     try {
       for (const filename of [original.filename!, alias.filename!]) {
@@ -42,7 +42,7 @@ test("a named passive original downloads with its media and variant combinations
     const original = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "首次.txt")
     const app = new Hono().route("/attachment", AttachmentRoutes())
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
-      fetch: request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+      fetch: async request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
     })
     try {
       const action = `${original.url}?${new URLSearchParams({ download: filename })}`
@@ -66,10 +66,14 @@ test("image generation reports its named HTTP failure while original bytes and s
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
-        const bytes = Buffer.from("Local QA input: intentionally invalid PNG bytes\n")
+        // Keep the PNG header readable for upload while making the compressed pixels undecodable.
+        const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#426980" } }).png().toBuffer()
+        const dataChunk = bytes.indexOf("IDAT")
+        if (dataChunk < 0) throw new Error("Expected PNG image data")
+        bytes[dataChunk + 4] = 0
         const upload = await fetch(new URL("/attachment?filename=broken.png", server.url), {
           method: "POST",
           headers: { "content-type": "image/png" },
@@ -83,11 +87,11 @@ test("image generation reports its named HTTP failure while original bytes and s
         for (const variant of [AttachmentStore.IMAGE_PREVIEW_VARIANT, AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT]) {
           const response = await fetch(new URL(`${reference.url}?variant=${variant}`, server.url))
           const expected = {
-            name: "AttachmentImageRenditionError",
+            name: "AttachmentImageRenditionError" as const,
             data: { url: reference.url, variant, message: "Unable to generate an image rendition from this attachment." },
           }
           expect({ status: response.status, mime: response.headers.get("content-type"), body: await response.json() }).toEqual({
-            status: 500, mime: "application/json", body: expected,
+            status: 422, mime: "application/json", body: expected,
           })
           expect(response.headers.get("x-opencorvus-request-id")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
           let failure: unknown
@@ -133,7 +137,7 @@ test("every image variant rechecks the original before using a prepared response
     const app = new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
     const server = Bun.serve({
       hostname: "127.0.0.1", port: 0,
-      fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+      fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
     })
     try {
       const projectID = Instance.project.id
@@ -218,7 +222,7 @@ test("image preview and thumbnail serve their raster profiles while preserving t
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800"><rect width="1000" height="800" fill="#3660ff"/></svg>')
@@ -256,7 +260,7 @@ test("canonical Office downloads preserve actual bytes, MIME and Unicode filenam
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         for (const [filename, mime, encoded] of [
@@ -306,7 +310,7 @@ test("PDF stays inline and active SVG stays download-only with canonical names",
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         for (const [filename, mime, bytes, servedMime, disposition] of [

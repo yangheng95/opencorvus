@@ -39,6 +39,7 @@ describe("Generate Expert Squads expert squad", () => {
   test("loads one self-contained package with exact authoring and import workflows", async () => {
     const loaded = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
     const workflows = loaded.manifest.capability_projection.virtual_workflows
+    if (!workflows) throw new Error("Expected SDK package workflows")
 
     expect(loaded.manifest).toMatchObject({
       schema_version: 2,

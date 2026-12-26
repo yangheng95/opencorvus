@@ -42,7 +42,7 @@ test("shared schema references preserve optional-null materialization and strict
       return args.first.name
     },
   })
-  const materialized = materializeToolExecutionInput(jsonSchema(definition.introspect().inputSchema), {
+  const materialized = materializeToolExecutionInput(jsonSchema(definition.introspect().inputSchema as Parameters<typeof jsonSchema>[0]), {
     first: { name: "first", note: null, explicit: null },
     second: { name: "second", note: "kept", explicit: "value" },
   })
@@ -68,7 +68,7 @@ for (const [npm, protocol] of [
       providerID: npm === "@ai-sdk/google" ? "google" : "test",
       api: { id: "gpt-contract", npm, protocol },
     } as Provider.Model
-    const raw = tool.schema.toJSONSchema(schema, { reused: "ref" })
+    const raw = tool.schema.toJSONSchema(schema, { reused: "ref" }) as Parameters<typeof jsonSchema>[0]
     const input = { first: { name: "first", note: "first note" }, others: [{ name: "second", note: "second note" }] }
     const providerSchema = asSchema(ProviderSchema.input(model, jsonSchema(raw))).jsonSchema
     expect(new Ajv({ strict: false }).compile(providerSchema)(input)).toBe(true)
@@ -82,7 +82,7 @@ test("strict root union envelopes keep shared definitions at the JSON Pointer ro
     providerID: "test",
     api: { id: "gpt-contract", npm: "@ai-sdk/openai", protocol: "openai-responses" },
   } as Provider.Model
-  const raw = {
+  const raw: Parameters<typeof jsonSchema>[0] = {
     $defs: {
       item: {
         type: "object",

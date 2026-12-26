@@ -1,3 +1,4 @@
+import type { GoalContractFields } from "@/architect/goal-contract"
 import { afterAll, describe, expect, test } from "bun:test"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
@@ -114,6 +115,7 @@ async function createTask(title: string) {
     type: "text",
     text: "Produce the accepted GoalGraph projection",
   })
+  if (controlPart.type !== "text") throw new Error("Expected the architect request as text")
   const final = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: child.id,
@@ -179,7 +181,7 @@ function emptyArchitectResult(input: {
       sourceArtifactLocators: input.sourceArtifactLocators ?? [],
       observedArtifactLocators: input.sourceArtifactLocators ?? [],
     },
-    goals: [],
+    goals: [] as GoalContractFields[],
     removedGoals: [],
     fidelity: { sourceCoverage: [], referenceCoverage: [], assemblyOwners: [] },
     contractGraph: { contracts: [] },
@@ -290,6 +292,7 @@ async function dispatchArchitect(input: {
     },
   })
   const outcome = await dispatcher({
+    signal: new AbortController().signal,
     task: requireTask(input.fixture.taskID),
     agentID: projectedArchitect.identity.agentID,
     packageRevision,

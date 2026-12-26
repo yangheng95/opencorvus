@@ -22,6 +22,7 @@ import { resolveTestCapabilityTools } from "./capability-occurrence"
 import { openMissionThroughRealWake } from "./mission-opened"
 import { SessionPromptState } from "@/session/prompt/state"
 import { preparedStreamImplementation } from "./prepared-stream"
+import { processorStream } from "./stream-event"
 
 type ProcessState = {
   requestID: string
@@ -109,6 +110,7 @@ async function prepare(scenario: ProcessState["scenario"]) {
             }
           : {}),
       })
+      if (user.role !== "user") throw new Error("Expected the mission user message")
       const assistant: Message.Assistant = {
         id: Identifier.ascending("message"),
         sessionID: mission.id,
@@ -207,7 +209,7 @@ async function prepare(scenario: ProcessState["scenario"]) {
             subject: "Native Mission recovered permission",
             message: "Execute only under the exact approved Provider authority.",
           },
-          { toolCallId: toolCallID, messages: [], abortSignal: owner },
+          { toolCallId: toolCallID, messages: [], context: {}, abortSignal: owner },
         )
         .catch((error) => error)
       const request = await Promise.race([
@@ -234,7 +236,7 @@ async function prepare(scenario: ProcessState["scenario"]) {
 
 async function resume() {
   const state = JSON.parse(await fs.readFile(statePath, "utf8")) as ProcessState
-  LLM.prepare = preparedStreamImplementation((async () => ({
+  LLM.prepare = preparedStreamImplementation(processorStream(async () => ({
     stream: (async function* () {
       yield { type: "start" }
       yield { type: "text-start", id: "settled-reply" }
@@ -247,7 +249,7 @@ async function resume() {
       yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
       yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
     })(),
-  })) as typeof LLM.stream)
+  })))
   if (mode === "resume-drift" || mode === "resume-missing") {
     const exactRuntimeTools = ToolRegistry.exactRuntimeTools
     ToolRegistry.exactRuntimeTools = (async (...args: Parameters<typeof ToolRegistry.exactRuntimeTools>) =>

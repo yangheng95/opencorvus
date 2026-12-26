@@ -9,7 +9,7 @@ import { isWorkspaceReadOnlyBuiltin } from "../../src/permission/invocation"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
-import { LLM } from "../../src/session/llm"
+import type { LLM } from "../../src/session/llm"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
@@ -17,6 +17,16 @@ import { SessionSummary } from "../../src/session/summary"
 import { Snapshot } from "../../src/snapshot"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+import type { processorStream } from "../fixture/stream-event"
+import type { LocalStream } from "../fixture/prepared-stream"
+
+type ProcessorEvents = Awaited<ReturnType<Parameters<typeof processorStream>[0]>>["stream"]
+type SnapshotEvent = (ProcessorEvents extends AsyncIterable<infer Event> ? Event : never) | { type: "start-step" }
+
+// Snapshot coverage also drives the step boundary after prepareStep.
+function mockSnapshotStream(run: (input: LLM.StreamInput) => Promise<{ stream: AsyncIterable<SnapshotEvent> }>) {
+  return mockPreparedStream(run as LocalStream)
+}
 
 function providerModel(): Provider.Model {
   return {
@@ -69,6 +79,8 @@ async function createAssistantFixture(directory: string, title: string) {
     providerID: model.providerID,
     time: { created: Date.now() },
   })
+  if (assistant.role !== "assistant") throw new Error("Expected a persisted assistant reply")
+  if (user.role !== "user") throw new Error("Expected a persisted user prompt")
   return { model, agent, session, user, assistant }
 }
 
@@ -124,7 +136,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
 
-        const streamSpy = mockPreparedStream(async (streamInput) => {
+        const streamSpy = mockSnapshotStream(async (streamInput) => {
           return {
             stream: (async function* () {
               yield { type: "start" }
@@ -144,7 +156,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
                 totalUsage: { inputTokens: 10, outputTokens: 8, totalTokens: 18 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
 
         try {
@@ -208,7 +220,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
           }),
         }
 
-        const streamSpy = mockPreparedStream(async (streamInput) => {
+        const streamSpy = mockSnapshotStream(async (streamInput) => {
           return {
             stream: (async function* () {
               yield { type: "start" }
@@ -230,7 +242,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
                 totalUsage: { inputTokens: 12, outputTokens: 10, totalTokens: 22 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
 
         try {
@@ -310,7 +322,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
         }
 
         let streamStep = 0
-        const streamSpy = mockPreparedStream(async (streamInput) => {
+        const streamSpy = mockSnapshotStream(async (streamInput) => {
           const currentStep = streamStep++
           return {
             stream: (async function* () {
@@ -352,7 +364,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
                 totalUsage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
 
         try {

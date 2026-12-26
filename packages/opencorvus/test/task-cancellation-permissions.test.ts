@@ -48,7 +48,7 @@ function origin(taskID: string) {
   return {
     actor: "user" as const,
     source: "task.cancel" as const,
-    surface: "api",
+    surface: "api" as const,
     requestID: `${taskID}:cancel`,
     reason: "The operator cancelled this Task",
   }
@@ -199,7 +199,7 @@ test("Task cancellation settles all permission pages and descendants through the
       const target = await task("Cancel all owned permissions"),
         peer = await task("Independent sibling")
       const child = await Session.create({ kind: "orchestrator", parentID: target.root.id, title: "Owned child" })
-      const rows = []
+      const rows: Awaited<ReturnType<typeof pending>>[] = []
       for (let index = 0; index < 67; index++) rows.push(await pending(index < 65 ? target.root.id : child.id, index))
       const peerPending = await pending(peer.root.id, 100)
       expect(
@@ -227,7 +227,7 @@ test("Task cancellation settles all permission pages and descendants through the
         .sort((a, b) => a.externalID.localeCompare(b.externalID))).toEqual(
         rows.map((row) => ({
           externalID: row.request.id,
-          status: "rejected",
+          status: "rejected" as const,
           response: {
             decision: "deny",
             termination: {
@@ -268,11 +268,9 @@ test("a failed permission cancellation remains stopping and converges through th
       EngineInteraction.subscribe()
       const target = await task("Retry the canonical permission cancellation")
       const row = await pending(target.root.id, 300)
-      Database.use((db) =>
-        db.$client.exec(`CREATE TEMP TRIGGER task_permission_cancel_cut BEFORE INSERT ON permission_ledger
+      Database.Client().$client.exec(`CREATE TEMP TRIGGER task_permission_cancel_cut BEFORE INSERT ON permission_ledger
       WHEN NEW.request_id = '${row.request.id}' AND NEW.event_type = 'cancelled'
-      BEGIN SELECT RAISE(ABORT, 'TASK_PERMISSION_CANCEL_COMMIT_CUT'); END`),
-      )
+      BEGIN SELECT RAISE(ABORT, 'TASK_PERMISSION_CANCEL_COMMIT_CUT'); END`)
       try {
         await expect(EngineService.cancelTask(target.id, { origin: origin(target.id) })).rejects.toMatchObject({
           code: "SQLITE_CONSTRAINT_TRIGGER",
@@ -280,7 +278,7 @@ test("a failed permission cancellation remains stopping and converges through th
         })
         expect(isTaskStopping(target.id)).toBe(true)
       } finally {
-        Database.use((db) => db.$client.exec("DROP TRIGGER task_permission_cancel_cut"))
+        Database.Client().$client.exec("DROP TRIGGER task_permission_cancel_cut")
       }
       expect(await EngineService.reconcilePendingTaskCancellation(target.id)).toBe(true)
       expect(isTaskStopping(target.id)).toBe(false)

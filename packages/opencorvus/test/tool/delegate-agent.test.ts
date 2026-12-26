@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "../fixture/tool-schema-model"
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -90,7 +91,7 @@ function context(input: {
     callID: input.callID ?? "call_delegate",
     agent: input.agent ?? "coding",
     abort: input.abort ?? new AbortController().signal,
-    extra: { model: { providerID: "test", id: "exact-parent-model" } },
+    extra: { model: toolSchemaModel("exact-parent-model", "test") },
     messages: [],
     executionAuthority: Object.freeze({
       kind: "conversation" as const,

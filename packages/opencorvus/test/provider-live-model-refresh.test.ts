@@ -84,7 +84,7 @@ describe.serial("Provider live model refresh authority", () => {
   })
 
   test("the default catalog migration adds the bundled OpenCorvus declaration and explicit overrides stay strict", async () => {
-    const current = await ModelsDev.get()
+    const current = ModelsDev.validateExplicitCatalog(await ModelsDev.get())
     const { opencorvus: _opencorvus, ...legacy } = current
     const migrated = ModelsDev.migrateDefaultCatalog(legacy)
     expect({ preserved: migrated.kilo, product: migrated.opencorvus }).toEqual({
@@ -210,7 +210,7 @@ describe.serial("Provider live model refresh authority", () => {
       await resetProviderReaders()
       const publishedBefore = await catalogBytes()
 
-      const body = await Provider.refreshModels({ provider: { opencorvus: { api: fixture.endpoint } } })
+      const body = await Provider.refreshModels(Config.Info.parse({ provider: { opencorvus: { api: fixture.endpoint } } }))
       expect({ body, catalog: await catalogBytes() }).toEqual({
         body: { ok: false, error: `GET ${fixture.endpoint}/models returned duplicate model ids` },
         catalog: publishedBefore,
@@ -236,7 +236,8 @@ describe.serial("Provider live model refresh authority", () => {
       await bindCatalogEndpoint(fixture.endpoint)
       const publishedBefore = await catalogBytes()
 
-      const body = await Provider.refreshModels({ provider: { opencorvus: { api: fixture.endpoint } } })
+      const body = await Provider.refreshModels(Config.Info.parse({ provider: { opencorvus: { api: fixture.endpoint } } }))
+      if (body.ok) throw new Error("Expected catalog refresh failure")
       expect({ ok: body.ok, error: body.error, catalog: await catalogBytes() }).toEqual({
         ok: false,
         error: expect.stringContaining("Unrecognized key"),

@@ -19,7 +19,7 @@ const publicError = {
     reason: "malformed_json",
     message: "Saved Provider credentials contain malformed JSON",
   },
-}
+} as const
 
 async function resetReaders() {
   await Config.state.resetAll()
@@ -121,7 +121,7 @@ describe.serial("saved Auth and Config read authority", () => {
         reason: "invalid_credential",
         message: "Saved Provider credentials do not satisfy the credential schema",
       },
-    }
+    } as const
 
     expect(await readConfigError(project.path)).toEqual(expected)
     const response = await Server.App().request("/config", {
@@ -140,7 +140,7 @@ describe.serial("saved Auth and Config read authority", () => {
         reason: "invalid_credential",
         message: "Saved Provider credentials do not satisfy the credential schema",
       },
-    }
+    } as const
 
     expect(await readConfigError(project.path)).toEqual(expected)
     const response = await Server.App().request("/config", {
@@ -161,7 +161,7 @@ describe.serial("saved Auth and Config read authority", () => {
         reason: "io",
         message: "Saved Provider credentials could not be read",
       },
-    }
+    } as const
 
     expect(await readConfigError(project.path)).toEqual(expected)
     const response = await Server.App().request("/config", {

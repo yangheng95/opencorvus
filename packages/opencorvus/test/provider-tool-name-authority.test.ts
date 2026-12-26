@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import {
   admitProviderToolName,
   mergeProviderToolMaps,
-  ProviderToolNameCollisionError,
   type ProviderToolNameOwner,
 } from "../src/tool/provider-name-authority"
 
@@ -14,7 +13,7 @@ describe("final Provider Tool name authority", () => {
         { source: "mcp", tools: { browser_navigate: { owner: "browser" } }, ref: () => "browser:tool" },
       ]),
     ).toThrow(
-      expect.objectContaining<Partial<ProviderToolNameCollisionError>>({
+      expect.objectContaining({
         name: "ProviderToolNameCollisionError",
         provider_name: "browser_navigate",
         existing_owner: { source: "mcp", ref: "ordinary:tool" },
@@ -32,7 +31,7 @@ describe("final Provider Tool name authority", () => {
         ref: "search-server:config-digest:tool-digest",
       }),
     ).toThrow(
-      expect.objectContaining<Partial<ProviderToolNameCollisionError>>({
+      expect.objectContaining({
         name: "ProviderToolNameCollisionError",
         provider_name: "capability_search",
       }),
@@ -77,7 +76,7 @@ describe("final Provider Tool name authority", () => {
         { declaredRuntimeShadow: true },
       ),
     ).toThrow(
-      expect.objectContaining<Partial<ProviderToolNameCollisionError>>({
+      expect.objectContaining({
         name: "ProviderToolNameCollisionError",
         provider_name: "StructuredOutput",
         existing_owner: { source: "structured", ref: "assistant:message-1:response-encoder" },

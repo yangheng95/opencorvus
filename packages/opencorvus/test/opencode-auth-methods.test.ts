@@ -1,3 +1,4 @@
+import { supervisedHostProcessFacade } from "@/util/process-facade"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import crypto from "node:crypto"
 import { createServer, type Server as HttpServer } from "node:http"
@@ -50,12 +51,19 @@ function makePluginInput(overrides?: Partial<PluginInput>): PluginInput {
     },
   }
   return {
-    client: {} as PluginInput["client"],
+    sessions: {
+      async message() { throw new Error("Unexpected session message lookup during authentication") },
+      async get() { throw new Error("Unexpected session lookup during authentication") },
+    },
     project: {} as PluginInput["project"],
     directory: process.cwd(),
     worktree: process.cwd(),
     serverUrl: new URL("http://127.0.0.1:7878"),
-    $: {} as PluginInput["$"],
+    process: supervisedHostProcessFacade("plugin:auth-methods-test", false),
+    resources: {
+      all: () => [],
+      get(id) { throw new Error(`Unknown plugin resource: ${id}`) },
+    },
     credentials: credentials as unknown as PluginInput["credentials"],
     ...overrides,
   }
@@ -537,8 +545,9 @@ describe("built-in provider auth plugins", () => {
       const state = authUrl.searchParams.get("state") ?? ""
       const redirectUri = authUrl.searchParams.get("redirect_uri") ?? ""
 
-      const resultPromise = started.method === "auto" ? started.callback() : Promise.reject(new Error("expected auto"))
-      started.submit?.(`${redirectUri}?code=google-code-1&state=${encodeURIComponent(state)}`)
+      if (started.method !== "auto" || !started.submit) throw new Error("Expected automatic redirect submission")
+      const resultPromise = started.callback()
+      await started.submit(`${redirectUri}?code=google-code-1&state=${encodeURIComponent(state)}`)
       const result = await resultPromise
       expect(result).toMatchObject({
         type: "success",
@@ -548,15 +557,16 @@ describe("built-in provider auth plugins", () => {
       })
       expect(tokenCalls).toBe(3)
 
+      if (result.type !== "success" || !("access" in result)) throw new Error("Expected Google OAuth credentials")
       const loaded = await hooks.auth!.loader!(
         async () =>
           ({
             type: "oauth",
             methodID: "google-ai-plan",
-            access: result.type === "success" ? result.access : "",
-            refresh: result.type === "success" ? result.refresh : "",
-            expires: result.type === "success" ? result.expires : 0,
-            metadata: result.type === "success" ? result.metadata : undefined,
+            access: result.access,
+            refresh: result.refresh,
+            expires: result.expires,
+            metadata: result.metadata,
           }) as never,
         {} as never,
       )
@@ -596,8 +606,9 @@ describe("built-in provider auth plugins", () => {
       const state = authUrl.searchParams.get("state")!
       const redirectUri = authUrl.searchParams.get("redirect_uri")!
 
-      const pending = started.method === "auto" ? started.callback() : Promise.reject(new Error("expected auto"))
-      started.submit?.(`${redirectUri}?code=poe-code-1&state=${encodeURIComponent(state)}&iss=${encodeURIComponent(url)}`)
+      if (started.method !== "auto" || !started.submit) throw new Error("Expected automatic redirect submission")
+      const pending = started.callback()
+      await started.submit(`${redirectUri}?code=poe-code-1&state=${encodeURIComponent(state)}&iss=${encodeURIComponent(url)}`)
       const result = await pending
       expect(result).toMatchObject({ type: "success", methodID: "browser", access: "poe-live-key" })
 
@@ -671,8 +682,9 @@ describe("built-in provider auth plugins", () => {
       const state = authUrl.searchParams.get("state")!
       const redirectUri = authUrl.searchParams.get("redirect_uri")!
 
-      const pending = started.method === "auto" ? started.callback() : Promise.reject(new Error("expected auto"))
-      started.submit?.(`${redirectUri}?code=litellm-code-1&state=${encodeURIComponent(state)}`)
+      if (started.method !== "auto" || !started.submit) throw new Error("Expected automatic redirect submission")
+      const pending = started.callback()
+      await started.submit(`${redirectUri}?code=litellm-code-1&state=${encodeURIComponent(state)}`)
       const result = await pending
       expect(result).toMatchObject({
         type: "success",
@@ -817,8 +829,9 @@ describe("built-in provider auth plugins", () => {
       const state = authUrl.searchParams.get("state")!
       const redirectUri = authUrl.searchParams.get("redirect_uri")!
 
-      const pending = started.method === "auto" ? started.callback() : Promise.reject(new Error("expected auto"))
-      started.submit?.(`${redirectUri}?code=cgpt-code-1&state=${encodeURIComponent(state)}&client_id=dyn-client-1`)
+      if (started.method !== "auto" || !started.submit) throw new Error("Expected automatic redirect submission")
+      const pending = started.callback()
+      await started.submit(`${redirectUri}?code=cgpt-code-1&state=${encodeURIComponent(state)}&client_id=dyn-client-1`)
       const result = await pending
       expect(result).toMatchObject({
         type: "success",

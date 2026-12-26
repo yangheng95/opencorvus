@@ -178,7 +178,7 @@ describe("Mission status snapshot", () => {
           ],
         })
         expect(
-          ledger.rows.flatMap((row) => {
+          ledger.rows.flatMap<{ placement: "mission-child"; missionID: string; taskID: string } | { placement: "top-level"; taskID: string }>((row) => {
             if (row.kind === "mission") {
               return row.tasks
                 .filter((task) => task.id === taskID)
@@ -237,7 +237,7 @@ describe("Mission status snapshot", () => {
           aggregate: "task",
           aggregate_id: boundaryTaskID,
           source: "test.cursor",
-          emittedAt: boundaryCreated + 10,
+          emitted_at: boundaryCreated + 10,
           payload: { summary: "Cursor timing projected" },
         })
 
@@ -327,7 +327,7 @@ describe("Mission status snapshot", () => {
           },
         })
         Database.transaction((db) =>
-          setEngineTaskArchived(db, { taskID, timeArchived: started + 1 }),
+          setEngineTaskArchived(db, { taskID, timeArchived: started + 1, timeUpdated: started + 1 }),
         )
 
         const archived = await listArchivedWorkLedger()

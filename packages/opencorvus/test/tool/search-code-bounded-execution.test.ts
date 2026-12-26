@@ -1,3 +1,4 @@
+import type { Message } from "../../src/session/message"
 import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -183,6 +184,15 @@ function matchOutput(filename: string, text: string): string {
   } }) + "\n"
 }
 
+function sourcePath(source: Message.SourcePayload) {
+  if (source.type !== "source-file") throw new Error(`Expected a file source, received ${source.type}`)
+  return source.path
+}
+
+function searchMetadata(matches: number, page?: { offset: number; limit: number }) {
+  return { matches, hasMore: matches > 100, truncated: false, ...page }
+}
+
 function expectedSearchSource(filename: string, line: number, snippet: string, startColumn?: number) {
   return {
     type: "source-file" as const, sourceId: expect.any(String), path: filename, title: path.basename(filename),
@@ -285,9 +295,9 @@ describe("search_code bounded execution", () => {
       const pages: string[] = []
       for (const offset of [0, 4, 8]) {
         const page = await search.execute({ ...input, offset, limit: 4 }, ctx)
-        pages.push(...page.sources!.map(source => source.path))
+        pages.push(...page.sources!.map(sourcePath))
       }
-      expect({ files: files.sources!.map(source => source.path), glob: glob.output.split("\n"), pages })
+      expect({ files: files.sources!.map(sourcePath), glob: glob.output.split("\n"), pages })
         .toEqual({ files: paths, glob: paths, pages: paths })
     } })
   }, 90_000)
@@ -664,7 +674,7 @@ describe("search_code bounded execution", () => {
       const context = await conversationContext(session)
       const result = await SearchCodeTool.init().then((tool) => tool.execute({ pattern: marker, path: filename }, context))
       expect(result).toEqual({
-        title: marker, metadata: { matches: 1, hasMore: false, truncated: false },
+        title: marker, metadata: searchMetadata(1),
         output: `Found 1 matches\n${filename}:\n  Line 2: ${line}`,
         sources: [expectedSearchSource(filename, 2, line, 1)],
       })
@@ -680,7 +690,7 @@ describe("search_code bounded execution", () => {
       const result = await SearchCodeTool.init().then((tool) => tool.execute({ pattern: "source-lines-319", path: filename }, context))
       const shown = Math.min(count, 100)
       expect({ metadata: result.metadata, sources: result.sources }).toEqual({
-        metadata: { matches: count, hasMore: count > 100, truncated: false },
+        metadata: searchMetadata(count),
         sources: Array.from({ length: shown }, (_, index) => expectedSearchSource(filename, 2 + index * 2, `source-lines-319 ${index}`, 1)),
       })
     } })
@@ -717,7 +727,7 @@ describe("search_code bounded execution", () => {
       expect(outside.output).toBe(root)
       const available = [keep, root]
       expect({
-        search: search.sources!.map(source => source.path), all: all.output.split("\n"),
+        search: search.sources!.map(sourcePath), all: all.output.split("\n"),
         included: included.output.split("\n"), src: src.output, turns: pages.map(page => page.output),
       }).toEqual({
         search: available, all: available, included: available, src: keep, turns: [available.join("\n"), keep],
@@ -778,7 +788,7 @@ describe("search_code bounded execution", () => {
 
         expect(result).toEqual({
           title: marker,
-          metadata: { matches: 1, hasMore: false, truncated: false },
+          metadata: searchMetadata(1),
           output: [`Found 1 matches`, `${visible}:`, `  Line 1: ${marker}`].join("\n"),
           sources: [expectedSearchSource(visible, 1, marker, 1)],
         })
@@ -819,7 +829,7 @@ describe("search_code bounded execution", () => {
         expect({ allTypeScript, nestedTypeScriptOnly }).toEqual({
           allTypeScript: {
             title: marker,
-            metadata: { matches: 2, hasMore: false, truncated: false },
+            metadata: searchMetadata(2),
             output: [
               `Found 2 matches`,
               `${nestedTypeScript}:`,
@@ -832,7 +842,7 @@ describe("search_code bounded execution", () => {
           },
           nestedTypeScriptOnly: {
             title: marker,
-            metadata: { matches: 1, hasMore: false, truncated: false },
+            metadata: searchMetadata(1),
             output: [`Found 1 matches`, `${nestedTypeScript}:`, `  Line 1: ${marker}`].join("\n"),
             sources: [expectedSearchSource(nestedTypeScript, 1, marker, 1)],
           },
@@ -897,11 +907,11 @@ describe("search_code bounded execution", () => {
             result: {
               title: marker,
               ...(offset === 0 ? {
-                metadata: { matches: 1, hasMore: false, truncated: false },
+                metadata: searchMetadata(1),
                 output: `Found 1 matches\n${visible}:\n  Line 1: ${marker}\n\n(Some paths were inaccessible and skipped)`,
                 sources: [expectedSearchSource(visible, 1, marker)],
               } : {
-                metadata: { matches: 1, hasMore: false, truncated: false, offset: 1, limit: 100 },
+                metadata: searchMetadata(1, { offset: 1, limit: 100 }),
                 output: "No matches at offset=1 (total matches: 1)\n\n(Some paths were inaccessible and skipped)",
               }),
             },

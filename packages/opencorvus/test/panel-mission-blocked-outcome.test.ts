@@ -106,6 +106,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
         cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
       })
+      if (assistant.role !== "assistant") throw new Error("Expected a mission assistant reply")
       const query = await panelLeaf("query_task")
       const block = await panelLeaf("block_mission")
       const context = (toolID: string, callID: string) => ({
@@ -133,6 +134,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
         tool: query.id,
         state: { status: "running", input: { taskIDs: [taskID] }, time: { start: now + 3 } },
       })
+      if (queryPart.type !== "tool") throw new Error("Expected a query_task tool request")
       const queried = await query.tool.execute({ taskIDs: [taskID] }, context(query.id, queryCallID))
       expect(JSON.parse(queried.output).tasks[0]).toMatchObject({
         taskID, status: "inactive", task_observation: observationAnchor,
@@ -196,6 +198,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
         tool: block.id,
         state: { status: "running", input: args, time: { start: now + 6 } },
       })
+      if (part.type !== "tool") throw new Error("Expected a block_mission tool request")
       const result = await block.tool.execute(args, context(block.id, callID))
       expect(MissionBlockReceipt.parse(JSON.parse(result.output))).toMatchObject({
         kind: "mission_blocked",

@@ -33,6 +33,7 @@ async function pending(session?: Session.Info) {
   const part = await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id,
     messageID: assistant.id, type: "tool", tool: "webfetch", callID,
     state: { status: "running", input: { url: "https://example.test/permission" }, time: { start: Date.now() } } })
+  if (part.type !== "tool" || part.state.status !== "running") throw new Error("Expected a running permission tool")
   const asked = Promise.withResolvers<PermissionAuthority.Request>()
   const stop = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
     if (properties.toolCallID === callID) asked.resolve(properties)
@@ -43,7 +44,7 @@ async function pending(session?: Session.Info) {
   }, async () => ({ output: "Authorized execution result", title: "Contract", metadata: {} }))
     .then(result => ({ kind: "delivered" as const, result }), error => ({ kind: "rejected" as const, error }))
   try {
-    return { session, assistant, part, execution, request: await withTimeout(asked.promise, 10000, "Permission request") }
+    return { session, assistant, part: { ...part, state: part.state }, execution, request: await withTimeout(asked.promise, 10000, "Permission request") }
   } finally { stop() }
 }
 
@@ -70,7 +71,7 @@ function publication(value: Pending) {
     .where(sql`json_extract(${BusPublicationOutboxTable.properties}, '$.requestID') = ${value.request.id}`).all())
 }
 
-async function assertRetired(value: Pending, status = "cancelled") {
+async function assertRetired(value: Pending, status: "cancelled" | "stale" = "cancelled") {
   const result = await withTimeout(value.execution, 10000, "Original permission waiter settlement")
   expect(result).toMatchObject({ kind: "rejected", error: expect.any(PermissionAuthority.RejectedError) })
   const events = ledger(value)

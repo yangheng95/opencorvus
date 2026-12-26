@@ -1,3 +1,4 @@
+import { PresentationElement } from "../../src/work-artifact/presentation.schema"
 import { prepareAcceptanceDelivery } from "../../src/work-artifact/packaged-acceptance"
 import { afterAll, expect, test } from "bun:test"
 import { TextWriter, Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
@@ -14,7 +15,7 @@ import { createWorkArtifactTools } from "../../src/tool/work-artifact"
 import { Process } from "../../src/util/process"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import sharp from "sharp"
-import { type OfficeRuntimeDependencies, prepareWorkArtifactRuntimeEnvironment } from "../../src/work-artifact/office-runtime-base"
+import { type OfficeRuntimeDependencies, OFFICECLI_INACTIVITY_TIMEOUT_MS, requireOperationBudget, prepareWorkArtifactRuntimeEnvironment } from "../../src/work-artifact/office-runtime-base"
 import { WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, WorkArtifactTargetPackageManifestSchema, verifyWorkArtifactTargetPackageManifest } from "../../src/work-artifact/runtime/package-manifest"
 import { officeCliRuntime, parseWorkArtifactRuntimeLock, WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH } from "../../src/work-artifact/runtime/runtime-lock"
 import { requireWorkArtifactValidationAuthority } from "../../src/work-artifact/validation-authority"
@@ -27,7 +28,10 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
+const lifecycleBudgetMs = 170_000
+
 packagedTest("packaged Work Artifact runtime completes the production typed Tool lifecycle", async () => {
+  const deadline = performance.now() + lifecycleBudgetMs
   const root = path.resolve(packageRoot!)
   const manifest = WorkArtifactTargetPackageManifestSchema.parse(
     JSON.parse(await fs.readFile(path.join(root, WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST), "utf8")),
@@ -53,15 +57,23 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       }
     },
     async runOfficeCli(input) {
-      return Process.runHost([executable, ...input.args], {
-        cwd: input.cwd,
-        abort: input.abort,
-        env: { ...(await prepareWorkArtifactRuntimeEnvironment(input.cwd)), ...runtime.execution_policy.environment },
-        inactivityTimeoutMs: 45_000,
-        inactivityTimeoutMessage: "OfficeCLI was inactive for 45000ms",
-        timeoutMs: input.timeoutMs,
-        maxOutputBytes: input.maxOutputBytes,
-      })
+      const phase = [input.args[0], input.args.find(value => value.startsWith("/slide["))].filter(Boolean).join(" ")
+      const env = { ...(await prepareWorkArtifactRuntimeEnvironment(input.cwd)), ...runtime.execution_policy.environment }
+      try {
+        const remaining = requireOperationBudget(deadline, lifecycleBudgetMs, input.abort)
+        return await Process.runHost([executable, ...input.args], {
+          cwd: input.cwd,
+          abort: input.abort,
+          env,
+          inactivityTimeoutMs: OFFICECLI_INACTIVITY_TIMEOUT_MS,
+          inactivityTimeoutMessage: `OfficeCLI was inactive for ${OFFICECLI_INACTIVITY_TIMEOUT_MS}ms`,
+          timeoutMs: input.timeoutMs === undefined ? remaining : Math.min(input.timeoutMs, remaining),
+          maxOutputBytes: input.maxOutputBytes,
+        })
+      } catch (cause) {
+        const remaining = Math.max(0, Math.floor(deadline - performance.now()))
+        throw new Error(`Packaged OfficeCLI phase ${phase} failed with ${remaining}ms left`, { cause })
+      }
     },
   }
   await using project = await memoryDirectory()
@@ -118,24 +130,24 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
           }, {
             kind: "picture", x: 31.867, y: 0.5, width: 2, height: 2,
             source_url: picture.url, alt: "Qualification blue square",
-          }, {
+          }, PresentationElement.parse({
             kind: "text", x: 2, y: 0.05, width: 26, height: 1.9,
             text: "中文标题与 Latin caption", font_size: 32, font: "Microsoft YaHei", color: "#142D4E",
-          }, {
+          }), PresentationElement.parse({
             kind: "shape", x: 2, y: 16.3, width: 29, height: 2.25, geometry: "rect",
             fill: "none", text: "两行记录保留负数 −4.85\nSecond line keeps zero 0.00", font_size: 18,
-          }],
+          })],
         }, {
           title: "Plain notes page", background: "#FFFFFF", notes: "",
-          elements: [{ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
-            text: "A slide with an empty speaker-notes value.", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" },
+          elements: [PresentationElement.parse({ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
+            text: "A slide with an empty speaker-notes value.", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }),
             { kind: "table", x: 2, y: 5, width: 28, height: 6, font_size: 18,
               columns: ["站点", "调整额", "说明"], rows: [["青浦", "−4.85", ""], ["建德", "0.00", "已复核"]] }],
         }, {
           title: "Chinese notes page", background: "#FFFFFF", notes: expectedNotes[2],
-          elements: [{ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
+          elements: [PresentationElement.parse({ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
             paragraphs: [{ runs: [{ text: "中文讲解与 " }, { text: "source", bold: true }, { text: " identity" }] }],
-            font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }],
+            font_size: 24, color: "#142D4E", font: "Microsoft YaHei" })],
         }],
       }, context))
       const source = JSON.parse(authored.output).source as { url: string; sha: string; filename: string }
@@ -153,18 +165,18 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       }
       const chart = await dependencies.runOfficeCli({
         executionAuthority: authority, args: ["get", sourcePath, "/slide[1]/chart[1]", "--json"],
-        cwd: project.path, abort: context.abort, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
+        cwd: project.path, abort: context.abort, timeoutMs: OFFICECLI_INACTIVITY_TIMEOUT_MS, maxOutputBytes: 1024 * 1024,
       })
       expect(chart.code).toBe(0)
       expect(JSON.parse(chart.stdout.toString()).data.results[0].format).toMatchObject({
         "dataLabels": "value", "labelPos": "inEnd", "dataLabels.numFmt": "0.00", "series1": "Value:28.25,7.35",
         "labelFont.size": "18pt", "axisFont": "16",
       })
-      const textGeometry = []
+      const textGeometry: { code: number; text: string; format: Record<string, string> }[] = []
       for (const index of [1, 2]) {
         const result = await dependencies.runOfficeCli({
           executionAuthority: authority, args: ["get", sourcePath, `/slide[1]/shape[${index}]`, "--json"],
-          cwd: project.path, abort: context.abort, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
+          cwd: project.path, abort: context.abort, timeoutMs: OFFICECLI_INACTIVITY_TIMEOUT_MS, maxOutputBytes: 1024 * 1024,
         })
         const shape = JSON.parse(result.stdout.toString()).data.results[0]
         textGeometry.push({ code: result.code, text: shape.text, format: shape.format })
@@ -200,11 +212,11 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       expect(table.children[1].children[1]).toMatchObject({
         type: "tc", path: `${table.path}/tr[2]/tc[2]`, text: "−4.85",
       })
-      const nativeNotes = []
+      const nativeNotes: { code: number; text: string; lang: string }[] = []
       for (const slide of [1, 3]) {
         const result = await dependencies.runOfficeCli({
           executionAuthority: authority, args: ["get", sourcePath, "/slide[" + slide + "]/notes", "--json"],
-          cwd: project.path, abort: context.abort, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
+          cwd: project.path, abort: context.abort, timeoutMs: OFFICECLI_INACTIVITY_TIMEOUT_MS, maxOutputBytes: 1024 * 1024,
         })
         const note = JSON.parse(result.stdout.toString()).data.results[0]
         nativeNotes.push({ code: result.code, text: note.text, lang: note.format.lang })
@@ -304,4 +316,4 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       })
     },
   })
-}, 180_000)
+}, lifecycleBudgetMs + 10_000)

@@ -22,6 +22,9 @@ import { Database, eq } from "../../src/storage/db"
 import { missionOwner, taskOwner } from "../fixture/continuous-goal-owner"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
+type MemoryDocument = ReturnType<typeof GlobalUserMemory.read>
+type WelcomeResponse = Awaited<ReturnType<typeof WelcomeSuggestions.get>>
+
 const testModelRef = { providerID: "test", modelID: "codex-memory-v2" }
 
 function testModel(): ProviderType.Model {
@@ -488,6 +491,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
             })
             .run()
           SessionRolloutMemory.syncFtsInTransaction(db, {
+            status: "ready",
             sessionID: agedSession.id,
             projectID,
             title: "Old migration work",
@@ -671,7 +675,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
         GlobalUserMemory.addNote({ content: "旧偏好草稿：需要被人工编辑覆写为更精准的表述。" })
         const initialGet = await app.request("/global/user-memory")
         expect(initialGet.status).toBe(200)
-        const initialDoc = (await initialGet.json()) as GlobalUserMemory.Document
+        const initialDoc = (await initialGet.json()) as MemoryDocument
         expect(initialDoc.revision).toBe(0)
         expect(initialDoc.tokenLimit).toBeGreaterThan(0)
 
@@ -685,7 +689,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
           }),
         })
         expect(putOk.status).toBe(200)
-        const putOkBody = (await putOk.json()) as { document: GlobalUserMemory.Document }
+        const putOkBody = (await putOk.json()) as { document: MemoryDocument }
         expect(putOkBody.document.revision).toBe(1)
         expect(putOkBody.document.content).toBe(
           "### 沟通与表达\n- 用户手动修订后的权威偏好：回答直奔主题，不堆砌客套话。\n",
@@ -734,7 +738,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
         })
         const orgRes = await app.request("/global/user-memory/organize", { method: "POST" })
         expect(orgRes.status).toBe(200)
-        const orgBody = (await orgRes.json()) as { document: GlobalUserMemory.Document }
+        const orgBody = (await orgRes.json()) as { document: MemoryDocument }
         expect(orgBody.document.revision).toBe(2)
         expect(orgBody.document.content).toContain("用户手动修订后的权威偏好")
         expect(orgBody.document.content).toContain("有头浏览器进行真机视觉复核")
@@ -948,7 +952,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
       // 1. Cold-start (zero preferences & zero project history): deterministic mode-aware starter catalog, zero LLM calls.
       const coldRes = await app.request("/global/welcome-suggestions?locale=zh-CN&launchMode=code")
       expect(coldRes.status).toBe(200)
-      const coldJson = (await coldRes.json()) as WelcomeSuggestions.Response
+      const coldJson = (await coldRes.json()) as WelcomeResponse
       expect(coldJson.scope).toBe("global")
       expect(coldJson.source).toBe("starter")
       expect(coldJson.hasPersonalizationSignal).toBe(false)
@@ -1033,7 +1037,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
         }),
       })
       expect(alphaRefreshRes.status).toBe(200)
-      const alphaPayload = (await alphaRefreshRes.json()) as WelcomeSuggestions.Response
+      const alphaPayload = (await alphaRefreshRes.json()) as WelcomeResponse
       expect(alphaPayload.scope).toBe("project")
       expect(alphaPayload.source).toBe("personalized")
       expect(alphaPayload.stale).toBe(false)
@@ -1050,7 +1054,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
         `/global/welcome-suggestions?directory=${encodeURIComponent(dirAlpha.path)}&locale=zh-CN&launchMode=code`,
       )
       expect(alphaCachedRes.status).toBe(200)
-      const alphaCached = (await alphaCachedRes.json()) as WelcomeSuggestions.Response
+      const alphaCached = (await alphaCachedRes.json()) as WelcomeResponse
       expect(alphaCached.source).toBe("personalized")
       expect(alphaCached.stale).toBe(false)
       expect(alphaCached.items.map((item) => item.id)).toEqual([
@@ -1071,7 +1075,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
         }),
       })
       expect(betaRefreshRes.status).toBe(200)
-      const betaPayload = (await betaRefreshRes.json()) as WelcomeSuggestions.Response
+      const betaPayload = (await betaRefreshRes.json()) as WelcomeResponse
       expect(betaPayload.scope).toBe("project")
       expect(betaPayload.source).toBe("personalized")
       expect(betaPayload.items.map((item) => item.id)).toEqual([

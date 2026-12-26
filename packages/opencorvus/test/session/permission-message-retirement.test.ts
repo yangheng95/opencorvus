@@ -4,7 +4,7 @@ import path from "node:path"
 import { BusPublicationOutboxTable } from "../../src/bus/bus.sql"
 import { Identifier } from "../../src/id/id"
 import { PermissionAuthority } from "../../src/permission/authority"
-import { PermissionExecutionResultTable, PermissionLedgerTable } from "../../src/permission/permission.sql"
+import { type PermissionEventType, PermissionExecutionResultTable, PermissionLedgerTable } from "../../src/permission/permission.sql"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
@@ -21,7 +21,7 @@ import { completedReadResult } from "../fixture/completed-read-result"
 afterEach(resetMemoryDatabase)
 
 type Value = Awaited<ReturnType<typeof permissionMessageResult>>
-const events = ["requested", "allowed_once", "execution_started", "execution_succeeded", "stale"]
+const events: PermissionEventType[] = ["requested", "allowed_once", "execution_started", "execution_succeeded", "stale"]
 
 async function scope(run: (value: Value, owner: SessionPromptOwner.Authority, finish: () => Promise<boolean>) => Promise<void>, deferredTool = false) {
   await using project = await memoryProject()
@@ -79,7 +79,7 @@ function completionCandidate(value: Value, owner: SessionPromptOwner.Authority):
   const before = snapshot(value)
   const rollback = new Error("ROLL_BACK_COMPLETION_CANDIDATE")
   let candidate: Message.Assistant | undefined
-  expect(() => Database.immediateTransaction(() => {
+  expect(() => Database.immediateTransaction<void>(() => {
     const result = Session.completeRecoveredToolMessage({ sessionID: value.session.id, messageID: value.assistant.id, owner })
     expect(result.status).toBe("completed")
     candidate = Message.Assistant.parse(result.info)
@@ -156,7 +156,7 @@ test("equal completed replay retires a real late compound result while ordinary 
     let candidate: Message.Assistant | undefined
     let preparationError: unknown
     try {
-      Database.immediateTransaction(() => {
+      Database.immediateTransaction<void>(() => {
         if (value.part.state.status !== "running") throw Error("Original running Tool required")
         // This API's current body performs its canonical transaction synchronously.
         // The owning callback returns no Promise; the one returned operation is joined below.

@@ -1,3 +1,4 @@
+import { Tool } from "@/tool/tool"
 import { samples } from "./viral-content-samples"
 import { sourcePackageVersion } from "./capability-grant-fixture"
 import { afterAll, describe, expect, test } from "bun:test"
@@ -58,7 +59,8 @@ describe("Viral Content Expert Squad package", () => {
     expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual(Object.keys(dependencies))
     expect([...loaded.packageSkills.keys()]).toEqual(skillRefs)
     expect([...loaded.packageToolBundles.keys()]).toEqual([publisherRef])
-    const workflow = loaded.manifest.capability_projection.virtual_workflows["evidence-backed-content-campaign"]!
+    const workflow = loaded.manifest.capability_projection.virtual_workflows?.["evidence-backed-content-campaign"]
+    if (!workflow) throw new Error("Expected the declared virtual workflow")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
       dependencies,
     )
@@ -66,7 +68,7 @@ describe("Viral Content Expert Squad package", () => {
     expect(loaded.manifest.capability_projection.agents["viral-delivery-owner"]!.base_role).toBe("build")
 
     for (const [type, schema] of Object.entries(ViralContentArtifactSchemas)) {
-      expect(schema.parse(samples[type as keyof typeof samples])).toEqual(samples[type as keyof typeof samples])
+      expect<unknown>(schema.parse(samples[type as keyof typeof samples])).toEqual(samples[type as keyof typeof samples])
     }
   })
 
@@ -75,7 +77,6 @@ describe("Viral Content Expert Squad package", () => {
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -181,7 +182,7 @@ describe("Viral Content Expert Squad package", () => {
           messageID: "message-viral-publisher",
           toolCallID: "call-viral-publisher",
           toolPartID: toolPart.id,
-          executionSurface: {},
+          executionSurface: Tool.executionSurface([publisherRef], []),
           owner: {
             kind: "projected-worker",
             expertSquadID: "viral-content",
@@ -289,9 +290,10 @@ describe("Viral Content Expert Squad package", () => {
             reviewReceipt.locator,
           ]
           expect(
-            [...deliveryEnvelope.source_artifact_locators].sort((left, right) =>
-              left.artifact_id.localeCompare(right.artifact_id),
-            ),
+            [...deliveryEnvelope.source_artifact_locators].sort((left, right) => {
+              if (!("artifact_id" in left && "artifact_id" in right)) throw new Error("Expected artifact locators")
+              return left.artifact_id.localeCompare(right.artifact_id)
+            }),
           ).toEqual(
             [...expectedDeliverySources].sort((left, right) => left.artifact_id.localeCompare(right.artifact_id)),
           )

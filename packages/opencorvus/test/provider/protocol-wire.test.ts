@@ -248,7 +248,7 @@ test.each(["@ai-sdk/openai", "@ai-sdk/xai", "@ai-sdk/azure"])("%s Responses tran
   expect(isResponses(model.api.protocol)).toBe(true)
   expect(url.pathname.endsWith("/responses")).toBe(true)
   expect(body.stream).toBe(true)
-  expect(body.input.find((item) => item.type === "function_call_output").output).toContainEqual(
+  expect(body.input.find((item) => item.type === "function_call_output")?.output).toContainEqual(
     expect.objectContaining({ type: "input_image", image_url: `data:image/png;base64,${image}` }),
   )
 })
@@ -301,14 +301,14 @@ test("Messages uses Bearer authentication, adaptive thinking and native image bl
   expect(url.pathname).toBe("/v1/messages")
   expect(headers.get("authorization")).toBe("Bearer unit-bearer")
   expect(body).toMatchObject({ stream: true, thinking: { type: "adaptive" } })
-  expect(body.messages.at(-1).content[0].content[1]).toMatchObject({ type: "image", source: { data: image } })
+  expect(body.messages.at(-1)?.content[0].content[1]).toMatchObject({ type: "image", source: { data: image } })
 })
 
 test("Gemini uses a streaming function response with native inline media", async () => {
   const { url, body, headers } = await wire("google-gemini", "@ai-sdk/google", {}, "wire", "gemini-3-flash-preview")
   expect(url.pathname).toBe("/v1/models/gemini-3-flash-preview:streamGenerateContent")
   expect(headers.get("x-goog-api-key")).toBe("unit")
-  expect(body.contents.at(-1).parts[0].functionResponse.parts[0].inlineData.data).toBe(image)
+  expect(body.contents.at(-1)?.parts[0].functionResponse.parts[0].inlineData.data).toBe(image)
   expect(body.generationConfig.thinkingConfig).toMatchObject({ includeThoughts: true, thinkingLevel: "high" })
 })
 
@@ -724,6 +724,7 @@ test("Copilot and Snowflake OAuth fetch reject account endpoint switches during 
     metadata: { apiEndpoint: "https://api.enterprise-a.invalid" },
   }
   const copilotLoader = await copilotPlugin.auth!.loader!(async () => copilotAuth as never, {} as never)
+  if (typeof copilotLoader.fetch !== "function") throw new Error("Expected copilotLoader to provide a fetch hook")
   copilotAuth = {
     type: "oauth",
     access: "tok_b",
@@ -733,7 +734,7 @@ test("Copilot and Snowflake OAuth fetch reject account endpoint switches during 
   }
   const init: RequestInit = { method: "POST", body: "{}" }
   bindProviderRequestContext(init, { origin: "agent" })
-  await expect(copilotLoader.fetch!("https://api.enterprise-a.invalid/responses", init)).rejects.toThrow(
+  await expect(copilotLoader.fetch("https://api.enterprise-a.invalid/responses", init)).rejects.toThrow(
     "GitHub Copilot account endpoint changed during a request",
   )
 
@@ -746,16 +747,17 @@ test("Copilot and Snowflake OAuth fetch reject account endpoint switches during 
     accountId: "org-acct-a",
   }
   const snowflakeLoader = await snowflakePlugin.auth!.loader!(async () => snowflakeAuth as never, {} as never)
+  if (typeof snowflakeLoader.fetch !== "function") throw new Error("Expected snowflakeLoader to provide a fetch hook")
   snowflakeAuth = { ...snowflakeAuth, accountId: "org-acct-b", access: "sf_b" }
   await expect(
-    snowflakeLoader.fetch!("https://org-acct-a.snowflakecomputing.com/api/v2/cortex/v1/chat/completions", {
+    snowflakeLoader.fetch("https://org-acct-a.snowflakecomputing.com/api/v2/cortex/v1/chat/completions", {
       method: "POST",
     }),
   ).rejects.toThrow("Snowflake OAuth account changed during a request")
 
   snowflakeAuth = { ...snowflakeAuth, accountId: "org-acct-a", access: "sf_a" }
   await expect(
-    snowflakeLoader.fetch!("https://org-acct-other.snowflakecomputing.com/api/v2/cortex/v1/chat/completions", {
+    snowflakeLoader.fetch("https://org-acct-other.snowflakecomputing.com/api/v2/cortex/v1/chat/completions", {
       method: "POST",
     }),
   ).rejects.toThrow("Snowflake request endpoint does not match the authorized account")
@@ -867,6 +869,7 @@ test("LiteLLM OAuth fetch enforces authorized endpoint and resource binding acro
     },
   } as never)
   const loader = await hook.auth!.loader!(async () => currentAuth, {} as never)
+  if (typeof loader.fetch !== "function") throw new Error("Expected loader to provide a fetch hook")
   expect(loader.baseURL).toBe("https://proxy-a.invalid/litellm/v1")
 
   const seen: string[] = []
@@ -875,12 +878,12 @@ test("LiteLLM OAuth fetch enforces authorized endpoint and resource binding acro
     return Response.json({ ok: true })
   }) as typeof fetch)
 
-  const okRes = await loader.fetch!("https://proxy-a.invalid/litellm/v1/chat/completions", { method: "POST" })
+  const okRes = await loader.fetch("https://proxy-a.invalid/litellm/v1/chat/completions", { method: "POST" })
   expect(okRes.status).toBe(200)
   expect(seen).toEqual(["https://proxy-a.invalid/litellm/v1/chat/completions"])
 
   await expect(
-    loader.fetch!("https://proxy-b.invalid/litellm/v1/chat/completions", { method: "POST" }),
+    loader.fetch("https://proxy-b.invalid/litellm/v1/chat/completions", { method: "POST" }),
   ).rejects.toThrow("LiteLLM request endpoint does not match the authorized account")
 
   currentAuth = {
@@ -893,7 +896,7 @@ test("LiteLLM OAuth fetch enforces authorized endpoint and resource binding acro
     },
   }
   await expect(
-    loader.fetch!("https://proxy-a.invalid/litellm/v1/chat/completions", { method: "POST" }),
+    loader.fetch("https://proxy-a.invalid/litellm/v1/chat/completions", { method: "POST" }),
   ).rejects.toThrow("LiteLLM OAuth endpoint changed during a request")
 })
 

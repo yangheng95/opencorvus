@@ -24,6 +24,10 @@ let mockServer: HttpServer
 let mockOrigin = ""
 let tempRoot = ""
 
+function probeFetch(run: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch {
+  return Object.assign(run, { preconnect() {} })
+}
+
 async function resetProviderCaches() {
   Config.global.reset()
   await Config.state.resetAll()
@@ -181,7 +185,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  await Config.writeGlobal({})
+  await Config.writeGlobal(Config.Info.parse({}))
   await rm(authPath, { force: true })
   await rm(discoveryStatePath, { force: true })
   await resetProviderCaches()
@@ -324,7 +328,7 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       }),
     )
 
-    const report = await Instance.provide({
+    const scan = () => Instance.provide({
       directory: project.path,
       fn: () =>
         ProviderDiscovery.scan({
@@ -335,7 +339,7 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
             processEnv: {},
             projectDirectory: project.path,
             which: (cmd) => (cmd === "gh" ? "/usr/bin/gh" : undefined),
-            fetch: (input, init) => {
+            fetch: probeFetch((input, init) => {
               const url = String(input)
               if (url.startsWith("http://127.0.0.1:11434")) {
                 return fetch(url.replace("http://127.0.0.1:11434", `${mockOrigin}/ollama`), init)
@@ -344,11 +348,12 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
                 return fetch(url.replace("http://127.0.0.1:1234", `${mockOrigin}/lmstudio`), init)
               }
               return fetch(input, init)
-            },
+            }),
             readRegistryEnv: async () => ({}),
           },
         }),
     })
+    const report = await scan()
 
     const byProvider = new Map(report.items.map((item) => [item.providerID, item]))
 
@@ -459,9 +464,9 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       },
     })
 
-    for (const item of report.items) {
-      expect(item.fingerprint).toMatch(/^[a-f0-9]{64}$/)
-    }
+    const identities = (items: typeof report.items) =>
+      items.map(({ providerID, fingerprint }) => ({ providerID, fingerprint })).sort((a, b) => a.providerID.localeCompare(b.providerID))
+    expect(identities((await scan()).items)).toEqual(identities(report.items))
   })
 
   test("activates local Ollama runtime globally and passes keyless live streaming inference", async () => {
@@ -474,14 +479,14 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       processEnv: {},
       projectDirectory: project.path,
       which: () => undefined,
-      fetch: (input, init) => {
+      fetch: probeFetch((input, init) => {
         const url = String(input)
         if (url.startsWith(`${mockOrigin}/ollama`)) return fetch(input, init)
         if (url.startsWith("http://127.0.0.1:11434")) {
           return fetch(url.replace("http://127.0.0.1:11434", `${mockOrigin}/ollama`), init)
         }
         return fetch(input, init)
-      },
+      }),
       readRegistryEnv: async () => ({}),
     }
 
@@ -555,7 +560,7 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       processEnv: {},
       projectDirectory: project.path,
       which: () => undefined,
-      fetch: async () => new Response("offline", { status: 503 }),
+      fetch: probeFetch(async () => new Response("offline", { status: 503 })),
       readRegistryEnv: async () => ({}),
     }
 
@@ -617,7 +622,7 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       processEnv: {},
       projectDirectory: project.path,
       which: () => undefined,
-      fetch: async () => new Response("offline", { status: 503 }),
+      fetch: probeFetch(async () => new Response("offline", { status: 503 })),
       readRegistryEnv: async () => ({}),
     }
 
@@ -715,7 +720,7 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       processEnv: {},
       projectDirectory: project.path,
       which: () => undefined,
-      fetch: async () => new Response("offline", { status: 503 }),
+      fetch: probeFetch(async () => new Response("offline", { status: 503 })),
       readRegistryEnv: async () => ({}),
     }
 
@@ -745,7 +750,9 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
       directory: project.path,
       fn: () => ProviderDiscovery.scan({ scope: "project", probe }),
     })
-    expect(secondScan.items.find((i) => i.providerID === "deepseek")?.dismissed).toBe(true)
+    expect(secondScan.items.find((i) => i.providerID === "deepseek")).toMatchObject({
+      fingerprint: initialItem.fingerprint, dismissed: true,
+    })
 
     // Rotate key in ~/.zshrc -> new fingerprint re-prompts with dismissed: false
     await writeFile(zshrc, 'export DEEPSEEK_API_KEY="sk-deepseek-rotated-22222222"\n')
@@ -755,7 +762,7 @@ describe.serial("ProviderDiscovery full ecosystem scan, activation, dismissal, a
     })
     const rotatedItem = rotatedScan.items.find((i) => i.providerID === "deepseek")!
     expect(rotatedItem.dismissed).toBe(false)
-    expect(rotatedItem.fingerprint === initialItem.fingerprint).toBe(false)
+    expect(new Set([initialItem.fingerprint, rotatedItem.fingerprint]).size).toBe(2)
 
     // HTTP GET routes in project and global scopes return valid ProviderDiscoveryReport
     const projectGetRes = await Server.App().request("/provider/discovery?refresh=true", {

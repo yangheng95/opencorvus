@@ -4,8 +4,8 @@ import { fetchHttpResponseOwner, readHttpResponseBody } from "../../src/util/htt
 
 const result = {
   content: [
-    { type: "text", text: "actual first" },
-    { type: "text", text: "actual second" },
+    { type: "text" as const, text: "actual first" },
+    { type: "text" as const, text: "actual second" },
   ],
   structuredContent: { count: 2 },
   _meta: { "vendor/observation": { sequence: 7 } },
@@ -135,7 +135,7 @@ test("Exa consumes only the matching terminal response and reports an unfinished
   const frame = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`
   const progress = frame({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })
   const other = frame({ jsonrpc: "2.0", id: 7, error: { code: -32603, message: "other" } })
-  const result = { content: [{ type: "text", text: "current" }] }
+  const result = { content: [{ type: "text" as const, text: "current" }] }
   const decode = (body: string) => decodeExaMcpResponse(body, "text/event-stream", "web_search_exa", "Web search", "7")
   expect(decode(other + progress + frame({ jsonrpc: "2.0", id: "7", result }))).toEqual({ result, text: "current" })
   for (const body of [": keepalive\n\n", progress, other]) {

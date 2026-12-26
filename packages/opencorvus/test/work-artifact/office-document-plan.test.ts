@@ -11,7 +11,7 @@ test("A4 fixed table grids fit the text area while preserving positive native co
 })
 
 test("native list groups preserve ordered literal items alongside text and tables", () => {
-  const paragraphs = [
+  const paragraphs: ReturnType<typeof AuthorOfficeDocumentInput.parse>["paragraphs"] = [
     { kind: "title", text: "接手步骤" },
     { kind: "list", list_type: "numbered", items: ["1. 原文编号\n第二行\t制表符\\原文", "保留-4.85与0.00"] },
     { kind: "table", columns: ["原始编号"], rows: [["001"]] },
@@ -77,7 +77,7 @@ test("an empty native group identifies its required item contract", () => {
 })
 
 test("native document widths preserve a complete grid in twips alongside literal cells", () => {
-  const paragraphs = [{
+  const paragraphs: ReturnType<typeof AuthorOfficeDocumentInput.parse>["paragraphs"] = [{
     kind: "table", columns: ["检查项", "操作依据", "完成记录"],
     column_widths_twips: [1800, 4904, 1600], rows: [["001", "保留原始金额及符号", ""]],
   }]
@@ -109,7 +109,7 @@ test("document width boundaries and range errors expose the native integer contr
 })
 
 test("the current document plan preserves ordered text and native table literal cells", () => {
-  const paragraphs = [
+  const paragraphs: ReturnType<typeof AuthorOfficeDocumentInput.parse>["paragraphs"] = [
     { kind: "title", text: "逐笔核对" },
     {
       kind: "table",
@@ -133,7 +133,7 @@ test("the current document plan preserves ordered text and native table literal 
 })
 
 test("explicit page starts preserve native true and false intent across ordered text kinds", () => {
-  const paragraphs = [
+  const paragraphs: ReturnType<typeof AuthorOfficeDocumentInput.parse>["paragraphs"] = [
     { kind: "title", text: "封面", page_break_before: false },
     { kind: "heading", text: "原始明细", page_break_before: true },
     { kind: "table", columns: ["编号", "金额"], rows: [["001", "0.00"]] },

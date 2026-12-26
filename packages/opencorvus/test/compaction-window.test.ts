@@ -8,8 +8,8 @@ const model = { limit: { context: 1_050_000, input: 922_000, output: 128_000 } }
 
 describe("configured compaction context window", () => {
   test("uses the full catalog model window by default and compacts before its threshold", () => {
-    const budget = ContextBudget.forRequest({ config: {}, model })
-    expect(ContextBudget.capacity({ config: {}, model })).toEqual({
+    const budget = ContextBudget.forRequest({ config: Config.Info.parse({}), model })
+    expect(ContextBudget.capacity({ config: Config.Info.parse({}), model })).toEqual({
       status: "known",
       tokens: 922_000,
       hasExplicitCap: false,
@@ -21,7 +21,7 @@ describe("configured compaction context window", () => {
       limit: 829_800,
       hasExplicitCap: false,
     })
-    expect(ContextBudget.preserveRecent({ config: {}, model })).toBe(230_500)
+    expect(ContextBudget.preserveRecent({ config: Config.Info.parse({}), model })).toBe(230_500)
     expect(
       SessionLoop.predictiveCompactionDecision({
         ...budget,
@@ -39,14 +39,14 @@ describe("configured compaction context window", () => {
     // 64k context + 64k max output used to compute 0 usable tokens; now reserves min(64k, 32k, 25% of 64k) = 16k -> 48k usable.
     expect(
       ContextBudget.capacity({
-        config: {},
+        config: Config.Info.parse({}),
         model: { limit: { context: 64_000, output: 64_000 } } as Provider.Model,
       }),
     ).toEqual({ status: "known", tokens: 48_000, hasExplicitCap: false })
     // 128k context + 64k max output reserves 32k -> 96k usable.
     expect(
       ContextBudget.capacity({
-        config: {},
+        config: Config.Info.parse({}),
         model: { limit: { context: 128_000, output: 64_000 } } as Provider.Model,
       }),
     ).toEqual({ status: "known", tokens: 96_000, hasExplicitCap: false })
@@ -86,7 +86,7 @@ describe("configured compaction context window", () => {
     expect(ContextBudget.preserveRecent({ config, model })).toBe(829_800)
     expect(
       ContextBudget.capacity({
-        config: {},
+        config: Config.Info.parse({}),
         model: { limit: { context: 0, output: 8_000 } } as Provider.Model,
       }),
     ).toEqual({ status: "known", tokens: 256_000, hasExplicitCap: false })
@@ -100,7 +100,7 @@ describe("configured compaction context window", () => {
 
   test("uses the first whole token at the threshold even for fractional or rounded products", () => {
     const budget = (max_context_tokens: number, threshold: number) => ContextBudget.forRequest({
-      config: { compaction: { max_context_tokens, threshold } }, model,
+      config: Config.Info.parse({ compaction: { max_context_tokens, threshold } }), model,
     })
     expect(budget(100_000, 0.55).limit).toBe(55_000)
     expect(budget(100_001, 0.90).limit).toBe(90_001)

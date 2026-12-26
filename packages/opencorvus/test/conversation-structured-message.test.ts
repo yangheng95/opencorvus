@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test"
 import { projectConversationView } from "../src/conversation/view"
 import { projectConversationTransportMessage } from "../src/conversation/transport"
-import type { Message } from "../src/session/message"
 
 test.each([null, false, 0, {}, { amount: 17.65, marker: { currency: null, empty: {} } }])(
   "canonical structured-only messages retain their identity and result in server contracts: %j",
@@ -9,8 +8,11 @@ test.each([null, false, 0, {}, { amount: 17.65, marker: { currency: null, empty:
     const message = {
       info: {
         id: "msg_structured", sessionID: "ses_structured", parentID: "msg_input",
-        role: "assistant", author: "chat", agentID: "chat", sessionAgentID: "chat",
-        channel: "main", originSource: "agent", time: { created: 1000, completed: 1100 }, structured,
+        role: "assistant" as const, author: "chat", agentID: "chat", sessionAgentID: "chat",
+        channel: "main" as const, originSource: "agent", time: { created: 1000, completed: 1100 }, structured,
+        orderKey: "000001", agent: "chat", modelID: "structured", providerID: "test",
+        path: { cwd: "/project", root: "/project" }, cost: 0,
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       },
       parts: [],
     }
@@ -22,6 +24,6 @@ test.each([null, false, 0, {}, { amount: 17.65, marker: { currency: null, empty:
     expect(view.sessions).toEqual([expect.objectContaining({
       sessionID: "ses_structured", messageIDs: ["msg_structured"], lastDisplayMessageID: "msg_structured",
     })])
-    expect(projectConversationTransportMessage(message as Message.VisibleWithParts)).toEqual(message)
+    expect(projectConversationTransportMessage(message)).toEqual(message)
   },
 )

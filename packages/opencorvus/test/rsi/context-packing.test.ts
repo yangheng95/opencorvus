@@ -1,10 +1,11 @@
+import { Config } from "@/config/config"
 import { expect, test } from "bun:test"
 import { packContext } from "../../src/rsi/context-packing"
 import { RequestBudget } from "../../src/session/request-budget"
 import type { Provider } from "../../src/provider/provider"
 
 const base = {
-  config: {},
+  config: Config.Info.parse({}),
   model: { limit: { input: 600, context: 1024, output: 128 } } as Provider.Model,
   effectiveOutputTokens: 128,
   system: "Classify evidence",

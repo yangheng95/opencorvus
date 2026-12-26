@@ -5,7 +5,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import path from "node:path"
 import fs from "node:fs/promises"
-import yargs from "yargs"
+import yargs, { type CommandModule } from "yargs"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 import { memoryDirectory } from "../fixture/memory"
 import { withTarget } from "../../src/cli/execution/target"
@@ -26,6 +26,8 @@ const root = path.resolve(import.meta.dir, "../..")
 
 test("every execution command rejects empty and malformed remote addresses before dispatch", () => {
   for (const command of [RunCommand, ResumeCommand, ForkCommand, ReviewCommand, StatusCommand, DoctorCommand]) {
+  if (typeof command.command !== "string") throw new Error("Expected an execution command name")
+    const name = command.command.split(" ")[0]!
     for (const [flag, value] of [
       ["--attach", ""],
       ["--url", "  "],
@@ -36,11 +38,11 @@ test("every execution command rejects empty and malformed remote addresses befor
         yargs()
           .exitProcess(false)
           .strict()
-          .command({ ...command, handler() {} })
+          .command({ ...command, handler() {} } as CommandModule)
           .fail((message, cause) => {
             throw cause ?? new Error(message)
           })
-          .parseSync([command.command.split(" ")[0]!, flag, value])
+          .parseSync([name, flag, value])
       expect(parse).toThrow(value.trim() ? local("valid HTTP(S)", "有效的 HTTP(S)") : local("one non-empty value", "一个非空值"))
     }
   }
@@ -263,8 +265,10 @@ test.each(["SIGINT", "SIGTERM"])("%s during interactive session admission exits 
 test("a termination signal while reading the CLI pipe yields the interrupted terminal event", async () => {
   const code = [
     'import { run } from "./src/cli/execution/run"',
+    'const before = process.listenerCount("SIGTERM")',
     'const pending = run({ words: [], format: "json" })',
-    'setTimeout(() => process.emit("SIGTERM"), 80)',
+    'if (process.listenerCount("SIGTERM") <= before) throw new Error("Missing command interruption listener")',
+    'process.stdin.once("readable", () => process.emit("SIGTERM"))',
     "await pending",
   ].join("\n")
   const child = Bun.spawn([process.execPath, "-e", code], {
@@ -274,7 +278,7 @@ test("a termination signal while reading the CLI pipe yields the interrupted ter
     stdout: "pipe",
     stderr: "pipe",
   })
-  const deadline = setTimeout(() => child.kill(), 10000)
+  const deadline = setTimeout(() => child.kill(), 30_000)
   try {
     child.stdin.write("unclosed")
     await child.stdin.flush()
@@ -294,13 +298,13 @@ test("command timeout joins interruption and target cleanup before publishing th
     'import { mock } from "bun:test"',
     'const phases = []',
     'mock.module("./src/cli/bootstrap", () => ({ bootstrap: async (_, execute) => {',
-    '  try { return await execute() } finally { await Bun.sleep(20); phases.push("released") }',
+    '  try { return await execute() } finally { await new Promise(resolve => setImmediate(resolve)); phases.push("released") }',
     '} }))',
     'const { sessionAgent } = await import("./src/cli/execution/session")',
     'mock.module("./src/cli/execution/session", () => ({ sessionAgent, sessionTitle: async () => undefined, selectSession: async target => ({ target, session: { id: "ses_timeout" } }) }))',
     'mock.module("./src/cli/execution/events", () => ({ acceptsInput: () => true, projection: () => ({ owns: () => true }), sessionOf: () => "", subscribe: async (_, signal, observe) => { await observe({ type: "server.connected" }); await new Promise(resolve => signal.addEventListener("abort", resolve, {once:true})) } }))',
     'mock.module("./src/cli/execution/interactions", () => ({ interactions: () => ({ snapshot: async () => {}, waiting: new Map() }) }))',
-    'mock.module("./src/cli/execution/actions", () => ({ validateSubmission() {}, configure: async () => {}, submit: async () => new Promise(() => {}), interrupt: async (_, sessionID, messageID) => { await Bun.sleep(30); phases.push(messageID); return { outcome: "accepted" } }, interruptionMessage: () => "" }))',
+    'mock.module("./src/cli/execution/actions", () => ({ validateSubmission() {}, configure: async () => {}, submit: async () => new Promise(() => {}), interrupt: async (_, sessionID, messageID) => { await new Promise(resolve => setImmediate(resolve)); phases.push(messageID); return { outcome: "accepted" } }, interruptionMessage: () => "" }))',
     'const { run } = await import("./src/cli/execution/run")',
     'await run({ words: ["hello"], requestId: "msg_timeout", format: "json", timeout: 1500 })',
     'console.log(JSON.stringify(phases))',

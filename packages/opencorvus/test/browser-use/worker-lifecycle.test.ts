@@ -1,3 +1,4 @@
+import { withTimeout } from "@/util/await-with-timeout"
 import { tabViewport } from "@/browser-use/worker-entry.cast"
 import { expect, spyOn, test } from "bun:test"
 import { BrowserTabs, BrowserWorkerCalls, realViewport } from "@/browser-use/execution"
@@ -33,8 +34,8 @@ function open(id: string, disposeTransport?: () => Promise<void>) {
     mode: "isolated",
     ownsBrowser: false,
     ownsContext: false,
-    context: {},
-    browser: { isConnected: () => true },
+    context: {} as ManagedSession["context"],
+    browser: { isConnected: () => true } as ManagedSession["browser"],
     disposeTransport,
     attachment: new FifoPermitPool(1),
     tabs: new BrowserTabs<ManagedTab>(() => {}),
@@ -48,6 +49,11 @@ function open(id: string, disposeTransport?: () => Promise<void>) {
   return session
 }
 
+function debuggerContext(send: (method: string) => Promise<unknown>, detach = async () => {}) {
+  const cdp = Object.assign(new EventEmitter(), { send, detach })
+  return () => ({ newCDPSession: async () => cdp })
+}
+
 function add(session: ManagedSession, label: string) {
   const page = Object.assign(new EventEmitter(), {
     isClosed: () => false,
@@ -55,15 +61,12 @@ function add(session: ManagedSession, label: string) {
     title: async () => label,
     url: () => "https://example.org/" + label,
     viewportSize: () => ({ width: 800, height: 600 }),
-    evaluate: async () => 42,
-    context: () => ({
-      newCDPSession: async () => ({
-        send: async () => ({ currentIndex: 0, entries: [1] }),
-        detach: async () => {},
-      }),
-    }),
+    evaluate: async (): Promise<unknown> => 42,
+    context: debuggerContext(async () => ({ currentIndex: 0, entries: [1] })),
   })
-  return registerTab(session, page, undefined, true)
+  // Keep the event emitter and mutable test methods typed separately from the Playwright adapter.
+  const tab = registerTab(session, page as unknown as ManagedTab["page"], undefined, true)
+  return Object.assign(tab, { testPage: page })
 }
 
 test("one session cleanup retry settles the failed owner after its peers finish", async () => {
@@ -91,7 +94,7 @@ test("membership revisions prevent stale asynchronous reads and delayed host met
     b = add(session, "B")
   const entered = Promise.withResolvers<void>(),
     finish = Promise.withResolvers<string>()
-  a.page.title = () => {
+  a.testPage.title = () => {
     entered.resolve()
     return finish.promise
   }
@@ -151,10 +154,10 @@ test("mutating evaluation retires old references and a crash selects the survivi
       signal,
     ),
   ).rejects.toMatchObject({ code: "STALE_SNAPSHOT", details: { supplied_snapshot_id: "before" } })
-  tab.page.emit("crash")
+  tab.testPage.emit("crash")
   retireTab(session, tab, "last_tab_closed")
   expect([session.tabs.activeId, session.tabs.closedCode(tab)]).toEqual([survivor.tabId, "BROWSER_TAB_NOT_FOUND"])
-  await expect(probeWebMcpTools({ evaluate: async () => ({ discoveryError: "unavailable" }) })).rejects.toMatchObject({
+  await expect(probeWebMcpTools({ evaluate: async () => ({ discoveryError: "unavailable" }) } as unknown as ManagedTab["page"])).rejects.toMatchObject({
     code: "BROWSER_WEBMCP_UNAVAILABLE",
     details: { reason: "unavailable" },
   })
@@ -521,58 +524,62 @@ test("screencast discards pre-navigation coalesced frames when main frame naviga
     context: () => ({ newCDPSession: async () => cdp }),
   })
   const tab = registerTab(session, page as never, { width: 800, height: 600 }, true)
+  const delivered = Promise.withResolvers<void>()
   const written: Array<{ event?: string; payload?: Record<string, unknown> }> = []
   using _stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
     for (const line of text.split("\n").filter(Boolean)) {
       try {
-        written.push(JSON.parse(line))
+        const message: (typeof written)[number] = JSON.parse(line)
+        written.push(message)
+        if (message.event === "screencast.frame" && message.payload?.dataBase64 === "FRAME_NEW_1") delivered.resolve()
       } catch {}
     }
     return true
   }) as typeof process.stdout.write)
 
-  await startScreencast(session, tab, "occ_1")
-  // First frame flushes immediately (old page); second frame enters the 75ms throttle buffer
-  cdp.emit("Page.screencastFrame", { sessionId: 1, data: "FRAME_OLD_1" })
-  cdp.emit("Page.screencastFrame", { sessionId: 2, data: "FRAME_OLD_BUFFERED" })
-  // Main frame navigates before the 75ms flush timer fires
-  currentUrl = "https://new.example/page"
-  page.emit("framenavigated", mainFrame)
-  await Bun.sleep(100)
-  // Emit a genuine post-navigation frame
-  cdp.emit("Page.screencastFrame", { sessionId: 3, data: "FRAME_NEW_1" })
-  await Bun.sleep(100)
+  try {
+    await startScreencast(session, tab, "occ_1")
+    // The initial still starts the throttle window. Navigation must discard the buffered frames.
+    cdp.emit("Page.screencastFrame", { sessionId: 1, data: "FRAME_OLD_1" })
+    cdp.emit("Page.screencastFrame", { sessionId: 2, data: "FRAME_OLD_BUFFERED" })
+    // Main frame navigates before the 75ms flush timer fires
+    currentUrl = "https://new.example/page"
+    page.emit("framenavigated", mainFrame)
+    expect(session.screencast?.timer).toBeUndefined()
+    // Emit a genuine post-navigation frame
+    cdp.emit("Page.screencastFrame", { sessionId: 3, data: "FRAME_NEW_1" })
+    await withTimeout(delivered.promise, 5_000, "Post-navigation screencast frame")
 
-  const frames = written
-    .filter((msg) => msg.event === "screencast.frame")
-    .map((msg) => ({ data: msg.payload?.dataBase64, url: msg.payload?.url }))
-  expect(frames).toEqual([
-    { data: "STILL_OLD", url: "https://old.example/page" },
-    { data: "FRAME_NEW_1", url: "https://new.example/page" },
-  ])
+    const frames = written
+      .filter((msg) => msg.event === "screencast.frame")
+      .map((msg) => ({ data: msg.payload?.dataBase64, url: msg.payload?.url }))
+    expect(frames).toEqual([
+      { data: "STILL_OLD", url: "https://old.example/page" },
+      { data: "FRAME_NEW_1", url: "https://new.example/page" },
+    ])
 
-  await stopScreencast(session)
-  await closeSession(session, "complete")
+  } finally {
+    await stopScreencast(session)
+    await closeSession(session, "complete")
+  }
 })
 
 test("emulation owns reported dimensions and releases the channel and close listener on every reset", async () => {
   const session = open("geometry")
   const tab = add(session, "authoritative")
-  const baseline = tab.page.listenerCount("close")
+  const baseline = tab.testPage.listenerCount("close")
   let released = 0
   const size = { width: 1200, height: 720 }
-  tab.page.context = () => ({ newCDPSession: async () => ({
-    send: async () => ({}), detach: async () => { released++ },
-  }) })
-  tab.page.evaluate = async () => size
+  tab.testPage.context = debuggerContext(async () => ({}), async () => { released++ })
+  tab.testPage.evaluate = async () => size
   try {
     for (let i = 1; i <= 2; i++) {
       expect(await realViewport(tab.page, size)).toEqual(size)
       expect(await tabViewport(tab)).toEqual(size)
-      expect(tab.page.listenerCount("close")).toBe(baseline + 1)
+      expect(tab.testPage.listenerCount("close")).toBe(baseline + 1)
       await realViewport(tab.page, { reset: true })
-      expect(tab.page.listenerCount("close")).toBe(baseline)
+      expect(tab.testPage.listenerCount("close")).toBe(baseline)
       expect(released).toBe(i)
     }
   } finally { await closeSession(session, "complete") }
@@ -583,21 +590,17 @@ test("tab enumeration uses background target metadata and settles a stalled sele
   const selected = add(session, "selected")
   const background = add(session, "background")
   session.tabs.select(selected)
-  background.page.title = () => new Promise<string>(() => {})
-  background.page.context = () => ({ newCDPSession: async () => ({
-    send: async () => ({ targetInfo: { title: "browser title" } }), detach: async () => {},
-  }) })
+  background.testPage.title = () => new Promise<string>(() => {})
+  background.testPage.context = debuggerContext(async () => ({ targetInfo: { title: "browser title" } }))
   const calls = new BrowserWorkerCalls()
-  const tabs = () => calls.run({ id: "list", ownerKey: session.ownerKey, method: "session",
-    deadlineMs: Date.now() + 150 }, signal => tabList(session, signal))
+  const tabs = (timeoutMs = 5_000) => calls.run({ type: "request", id: "list", ownerKey: session.ownerKey, method: "session",
+    deadlineMs: Date.now() + timeoutMs }, signal => tabList(session, signal))
   try {
     expect((await tabs()).tabs.map(tab => tab.title)).toEqual(["selected", "browser title"])
-    const original = selected.page.context
-    selected.page.context = () => ({ newCDPSession: async () => ({
-      send: async () => new Promise(() => {}), detach: async () => {},
-    }) })
-    await expect(tabs()).rejects.toMatchObject({ code: "BROWSER_OPERATION_TIMEOUT" })
-    selected.page.context = original
+    const original = selected.testPage.context
+    selected.testPage.context = debuggerContext(async () => new Promise(() => {}))
+    await expect(tabs(150)).rejects.toMatchObject({ code: "BROWSER_OPERATION_TIMEOUT" })
+    selected.testPage.context = original
     expect(await tabs()).toMatchObject({ title: "selected", can_go_back: false })
   } finally { await closeSession(session, "complete") }
 })

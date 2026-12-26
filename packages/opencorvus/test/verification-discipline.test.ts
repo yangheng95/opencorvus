@@ -14,7 +14,7 @@ const testModel = {
 } as never
 
 describe("shared execution verification contract", () => {
-  test.each(PrimaryAssistantRegistry.ids)(
+  test.each([...PrimaryAssistantRegistry.ids])(
     "projects the shared policy after %s custom instructions",
     async (agentID) => {
       const result = await LLM.composeSystem({
@@ -51,7 +51,7 @@ describe("shared execution verification contract", () => {
     },
   )
 
-  test.each(HelperAgentRegistry.ids)("preserves the dedicated native %s helper prompt", async (agentID) => {
+  test.each([...HelperAgentRegistry.ids])("preserves the dedicated native %s helper prompt", async (agentID) => {
     expect(
       await LLM.composeSystem({
         agentID,

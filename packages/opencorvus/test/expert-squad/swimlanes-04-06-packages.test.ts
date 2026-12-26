@@ -102,7 +102,8 @@ describe("Expert Squad swimlanes 04-06 packages", () => {
   for (const definition of packages) {
     test(`${definition.id} loads one saved method Skill and its four-Agent join workflow`, async () => {
       const loaded = await ExpertSquadRegistry.loadSourcePackage(packageRoot(definition.id))
-      const workflow = loaded.manifest.capability_projection.virtual_workflows[definition.workflowID]!
+      const workflow = loaded.manifest.capability_projection.virtual_workflows?.[definition.workflowID]
+      if (!workflow) throw new Error("Expected the declared virtual workflow")
       const method = loaded.packageSkills.get(definition.skillRef)!
 
       expect(loaded.manifest).toMatchObject({
@@ -115,8 +116,8 @@ describe("Expert Squad swimlanes 04-06 packages", () => {
         product_pillars: ["work"],
       })
       expect([...loaded.packageSkills.keys()]).toEqual([definition.skillRef])
-      expect(method.snapshot.files.map((file) => file.path)).toEqual(definition.skillFiles)
-      expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual(definition.agentIDs)
+      expect(method.snapshot.files.map((file) => file.path)).toEqual([...definition.skillFiles])
+      expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual([...definition.agentIDs])
       expect(allCapabilityGrants(loaded.manifest).map((grant) => grant.packageSkillRefs)).toEqual(
         allCapabilityGrants(loaded.manifest).map(() => [definition.skillRef]),
       )
@@ -134,7 +135,6 @@ describe("Expert Squad swimlanes 04-06 packages", () => {
       await ExpertSquadPackageManager.importDirectory({
         projectDirectory: project.path,
         sourceDirectory: packageRoot(definition.id),
-        replace: false,
         installationScope: "project",
       })
     }
@@ -180,7 +180,7 @@ describe("Expert Squad swimlanes 04-06 packages", () => {
           ).toEqual(
             definition.agentIDs.map((agentID) => ({
               id: agentID,
-              skills: [{ ref: definition.skillRef, source: "package" }],
+              skills: [{ ref: definition.skillRef, source: "package" as const }],
             })),
           )
         }

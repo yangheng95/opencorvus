@@ -312,11 +312,11 @@ test("project credentials follow the configured server through scoped and exact 
             projectID: Instance.project.id, sessionID: session, messageID: "msg_probe", toolCallID: "call_probe",
             providerKind: "mcp", providerID: "probe", providerDigest: "scoped-probe-v1", toolName: "first", args: {},
           },
-          async () => scoped.execute!({}, { toolCallId: "call_probe", messages: [] }),
+          async () => scoped.execute!({}, { toolCallId: "call_probe", messages: [], context: {} }),
         )
         await Promise.race([started.promise, active])
         const rotation = HostSessionMcpRuntime.prepareCatalog(
-          { mcp: { probe: { ...mcp, headers: { "x-version": "second" } } } }, session, ["probe"],
+          Config.Info.parse({ mcp: { probe: { ...mcp, headers: { "x-version": "second" } } } }), session, ["probe"],
         )
         release.resolve()
         expect(await active).toMatchObject({ content: [{ type: "text", text: "authorized" }] })
@@ -347,7 +347,7 @@ test("project credentials follow the configured server through scoped and exact 
         await MCP.disconnect("probe")
         await MCP.connect("probe")
         await expect(check()).rejects.toBeInstanceOf(MCP.CatalogBindingStaleError)
-        await expect(exact.execute!({}, { toolCallId: "stale", messages: [] })).rejects.toBeInstanceOf(MCP.CatalogBindingStaleError)
+        await expect(exact.execute!({}, { toolCallId: "stale", messages: [], context: {} })).rejects.toBeInstanceOf(MCP.CatalogBindingStaleError)
 
         const oauth = { issuer: new URL(mcp.url).origin, clientId: "test-client" }
         const secured = { type: "remote" as const, transport: mcp.transport, url: mcp.url, oauth }

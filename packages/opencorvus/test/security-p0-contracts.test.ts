@@ -21,8 +21,8 @@ const digest = "a".repeat(64)
 
 describe("P0 security contract repairs", () => {
   test("capability projection uses the latest explicit allow or deny rule", () => {
-    const currentDeny = [{ permission: "bash", pattern: "*", action: "deny" }] as const
-    const currentAllow = [{ permission: "bash", pattern: "npm test", action: "allow" }] as const
+    const currentDeny = [{ permission: "bash", pattern: "*", action: "deny" as const }]
+    const currentAllow = [{ permission: "bash", pattern: "npm test", action: "allow" as const }]
 
     expect(CapabilityRules.evaluate("bash", "npm test", currentDeny, currentAllow).action).toBe("allow")
     expect(CapabilityRules.evaluate("bash", "npm run build", currentDeny, currentAllow).action).toBe("deny")
@@ -54,7 +54,6 @@ describe("P0 security contract repairs", () => {
       correlationID,
       hasCode: true,
       hasError: false,
-      error: undefined,
     })
     expect(oauthCallbackMissingStateLogFields({ path: "/mcp/oauth/callback", correlationID })).toEqual({
       correlationID,
@@ -80,7 +79,7 @@ describe("P0 security contract repairs", () => {
       json: (body: unknown, init: { status: number }) => Response.json(body, init),
     }
 
-    const response = serverErrorResponse(new Error("database password leaked"), context as never)
+    const response = await serverErrorResponse(new Error("database password leaked"), context as never)
 
     expect(response.status).toBe(500)
     expect(headers.get("x-opencorvus-request-id")).toMatch(
@@ -91,7 +90,7 @@ describe("P0 security contract repairs", () => {
       data: { message: publicUnknownErrorMessage() },
     })
 
-    const namedUnknownResponse = serverErrorResponse(
+    const namedUnknownResponse = await serverErrorResponse(
       new NamedError.Unknown({ message: "internal token leaked" }),
       context as never,
     )
@@ -105,7 +104,7 @@ describe("P0 security contract repairs", () => {
       "PluginServiceRegistrationError",
       z.object({ message: z.string(), pluginID: z.string() }),
     )
-    const typedResponse = serverErrorResponse(
+    const typedResponse = await serverErrorResponse(
       new PluginServiceRegistrationError({ message: "registration failed", pluginID: "calendar" }),
       context as never,
     )
@@ -137,7 +136,7 @@ describe("P0 security contract repairs", () => {
       [403, "Gateway action is not allowed"],
       [503, "Task runtime is unavailable"],
     ] as const) {
-      const response = serverErrorResponse(new HTTPException(status, { message }), context as never)
+      const response = await serverErrorResponse(new HTTPException(status, { message }), context as never)
       expect(response.status).toBe(status)
       expect(await response.json()).toEqual({ name: "UnknownError", data: { message } })
     }

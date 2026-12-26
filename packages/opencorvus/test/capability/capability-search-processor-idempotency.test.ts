@@ -7,7 +7,7 @@ import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Message, Session } from "../../src/session"
-import { LLM } from "../../src/session/llm"
+import { processorStream } from "../fixture/stream-event"
 import { SessionProcessor } from "../../src/session/processor"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
@@ -59,7 +59,7 @@ async function processSearch(input: {
   tools: Record<string, import("ai").Tool>
   calls: readonly { callID: string; params: Record<string, unknown> }[]
 }) {
-  const stream = mockPreparedStream(async (streamInput) => {
+  const stream = mockPreparedStream(processorStream(async (streamInput) => {
     const search = streamInput.tools.capability_search
     if (!search) throw new Error("Processor test has no capability_search Tool.")
     return {
@@ -79,8 +79,8 @@ async function processSearch(input: {
           totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
         }
       })(),
-    } as Awaited<ReturnType<typeof LLM.stream>>
-  })
+    }
+  }))
   try {
     await input.processor.process({
       user: input.user,
@@ -123,6 +123,7 @@ describe("capability_search Processor completion ownership", () => {
           time: { created: Date.now() },
           model: { providerID: model.providerID, modelID: model.id },
         })
+        if (user.role !== "user") throw new Error("Expected a persisted user prompt")
         await Session.updatePart({
           id: Identifier.ascending("part"),
           sessionID: session.id,

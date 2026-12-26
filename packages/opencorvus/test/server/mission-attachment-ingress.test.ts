@@ -52,7 +52,7 @@ test("admits uploaded file and folder references from the Mission client and per
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       const previousServerUrl = getServerUrl()
       configure({ serverUrl: server.url.toString() })
@@ -89,11 +89,11 @@ test("admits uploaded file and folder references from the Mission client and per
         )
         expect(messages).toHaveLength(2)
         const expected = attachments.map((attachment) => ({
-          type: "file",
+          type: "file" as const,
           url: attachment.url,
           mime: attachment.mime,
           filename: attachment.filename,
-          presentation: "attachment-index",
+          presentation: "attachment-index" as const,
         }))
         for (const message of messages) {
           expect(
@@ -110,7 +110,7 @@ test("admits uploaded file and folder references from the Mission client and per
         }
         const downloaded = await fetch(new URL(file.url, server.url))
         expect(downloaded.status).toBe(200)
-        expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes)
+        expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(new Uint8Array(bytes))
         const manifest = await fetch(new URL(folder.url, server.url))
         expect(manifest.status).toBe(200)
         expect(await manifest.json()).toEqual({ version: 1, kind: "directory", path: project.path })

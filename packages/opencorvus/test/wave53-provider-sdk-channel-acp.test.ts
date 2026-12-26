@@ -1,3 +1,4 @@
+import { Config } from "@/config/config"
 import { expect, test, spyOn } from "bun:test"
 import { APICallError } from "ai"
 import { AgentSideConnection, ndJsonStream } from "@agentclientprotocol/sdk"
@@ -68,10 +69,10 @@ test("quota classification reads the entire structured 429 body before diagnosti
 async function replay(mode: "chat" | "responses", events: unknown[]) {
   const options = {
     apiKey: "unit", name: "github-copilot", baseURL: "https://copilot.invalid",
-    fetch: async () =>
+    fetch: Object.assign(async () =>
       new Response(events.map((event) => "data: " + JSON.stringify(event) + "\n\n").join(""), {
         headers: { "Content-Type": "text/event-stream" },
-      }),
+      }), { preconnect() {} }),
   }
   const model = mode === "chat" ? createOpenAICompatible(options).chatModel("gpt-4o") : createOpenAI(options).responses("gpt-4o")
   const { stream } = await model.doStream({
@@ -128,7 +129,7 @@ test("provider discovery cancels an active response and the caller owns connecti
     },
   })
   const controller = new AbortController()
-  const scope = { signal: controller.signal, global: true, config: async () => ({}) }
+  const scope = { signal: controller.signal, global: true, config: async () => Config.Info.parse({}) }
   const reason = new Error("Discovery stopped")
   // A server pull can precede delivery of the response headers to the client.
   const modelsURL = new URL("models", server.url).href
@@ -146,7 +147,7 @@ test("provider discovery cancels an active response and the caller owns connecti
     await withTimeout(Promise.all([disconnected.promise, cancelled.promise]), 5_000, "Discovery request and response closure")
     expect(requests).toEqual(["GET /models"])
     await expect(testProviderConnection("example", "model", scope)).rejects.toBe(reason)
-    await expect(Provider.refreshModels({}, controller.signal)).rejects.toBe(reason)
+    await expect(Provider.refreshModels(Config.Info.parse({}), controller.signal)).rejects.toBe(reason)
   } finally {
     observe.mockRestore()
     controller.abort(reason)
@@ -155,7 +156,7 @@ test("provider discovery cancels an active response and the caller owns connecti
 })
 
 test("GitHub source ranges address final replacement text across mixed syntax and Unicode", async () => {
-  const mock = spyOn(globalThis, "fetch").mockImplementation(async () => new Response("file"))
+  const mock = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => new Response("file"), { preconnect() {} }))
   try {
     const { userPrompt, promptFiles } = await githubAttachments(
       '🎤 ![image](https://github.com/user-attachments/assets/a.png) 和 <img src="https://github.com/user-attachments/assets/b.png" />',
@@ -208,7 +209,7 @@ test("request schema fields include local references, composed branches and cycl
 test("ACP advertises only terminal login and joins event cleanup on immediate EOF", async () => {
   const sdk = createOpenCorvusClient({
     baseUrl: "http://localhost",
-    fetch: (async () => new Response(new ReadableStream())) as typeof fetch,
+    fetch: Object.assign(async () => new Response(new ReadableStream()), { preconnect() {} }),
   })
   const runtime = await ACP.init({ sdk })
   let agent!: ACP.Agent

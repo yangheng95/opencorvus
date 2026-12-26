@@ -11,8 +11,9 @@ if (!supportedModes.includes(mode as (typeof supportedModes)[number]) || !projec
   throw new Error("Package replacement interruption probe requires a supported mode and isolated project directory")
 }
 
-const source = payloadPackageSources.find((candidate) => candidate.id === "cloud-platform-architecture")
-if (!source) throw new Error("Package replacement interruption fixture is unavailable")
+const candidateSource = payloadPackageSources.find((candidate) => candidate.id === "cloud-platform-architecture")
+if (!candidateSource) throw new Error("Package replacement interruption fixture is unavailable")
+const source = candidateSource
 const priorSourceRoot = path.join(projectDirectory, "prior-package-source")
 const currentSourceRoot = path.join(projectDirectory, "current-package-source")
 

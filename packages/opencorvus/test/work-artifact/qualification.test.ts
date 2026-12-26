@@ -43,7 +43,7 @@ async function minimalPresentationBytes(): Promise<Buffer> {
   await zip.add("ppt/presentation.xml", new TextReader('<p:presentation xmlns:p="urn:p"/>'))
   await zip.add("ppt/slides/slide1.xml", new TextReader('<p:sld xmlns:p="urn:p"/>'))
   await zip.close()
-  return Buffer.from(output.getData())
+  return Buffer.from(await output.getData())
 }
 
 async function presentationWithPart(name: string, payload: string): Promise<Buffer> {
@@ -55,7 +55,7 @@ async function presentationWithPart(name: string, payload: string): Promise<Buff
   await zip.add("ppt/slides/slide1.xml", new TextReader('<p:sld xmlns:p="urn:p"/>'))
   await zip.add(name, new TextReader(payload))
   await zip.close()
-  return Buffer.from(output.getData())
+  return Buffer.from(await output.getData())
 }
 
 test("canonical validation receipt authorizes a fresh delivery revalidation", async () => {
@@ -168,8 +168,9 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         finish: "tool-calls",
       })
+      if (assistant.role !== "assistant") throw new Error("Expected the qualification assistant")
       const tools = createWorkArtifactTools(dependencies)
-      const context: Tool.Context = {
+      const context = {
         sessionID: session.id,
         messageID: assistant.id,
         callID: "call_work_artifact_qualification",
@@ -183,7 +184,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         ),
         extra: { projectID: Instance.project.id },
         metadata() {},
-      }
+      } satisfies Tool.Context
       const authored = await tools.author.init().then((tool) =>
         tool.execute(
           {
@@ -214,7 +215,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
       expect(JSON.parse(validation.output).source).toMatchObject({ filename: "复核会原件.pptx", url: source.url })
       const validated = JSON.parse(validation.output) as {
         validation_receipt: { url: string; sha: string }
-        validation_receipt_payload: Record<string, unknown>
+        validation_receipt_payload: Awaited<ReturnType<typeof requireWorkArtifactValidationAuthority>>["payload"]
         renders: Array<{ url: string; sha: string }>
       }
       const validatedRender = await AttachmentStore.read(
@@ -265,7 +266,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
       for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
         const timeout = new DOMException("Office delivery timed out", "TimeoutError")
         await expect((await tools.deliver.init()).execute({ ...receiptInput, profile }, {
-          ...context, abort: AbortSignal.abort(timeout),
+          ...context, extra: { ...context.extra, toolPartID: Identifier.ascending("part") }, abort: AbortSignal.abort(timeout),
         })).rejects.toBe(timeout)
       }
       const { delivered, completion: publication } = await prepareAcceptanceDelivery(tools.deliver, {
@@ -353,7 +354,7 @@ test("DOCX inspection counts expanded bytes across compressed document parts", a
   }
   for (const [name, text] of Object.entries(parts)) await zip.add(name, new TextReader(text), { level: 6 })
   await zip.close()
-  const inspection = await inspectOfficePackage(Buffer.from(output.getData()), "docx")
+  const inspection = await inspectOfficePackage(Buffer.from(await output.getData()), "docx")
   expect(inspection).toEqual({
     unitCount: 1,
     entryCount: 4,
@@ -402,7 +403,7 @@ async function dynamicArrayWorkbook(options: { metadata?: string; targetMode?: s
   )
   await zip.add("xl/metadata1.xml", new TextReader(options.metadata ?? dynamicArrayMetadata))
   await zip.close()
-  return Buffer.from(output.getData())
+  return Buffer.from(await output.getData())
 }
 
 for (const format of ["xlsx", "embedded"] as const) {
@@ -416,7 +417,7 @@ for (const format of ["xlsx", "embedded"] as const) {
     await zip.add("ppt/slides/slide1.xml", new TextReader('<p:sld xmlns:p="urn:p"/>'))
     await zip.add("ppt/embeddings/workbook1.xlsx", new Uint8ArrayReader(bytes))
     await zip.close()
-    return inspectOfficePackage(Buffer.from(output.getData()), "pptx")
+    return inspectOfficePackage(Buffer.from(await output.getData()), "pptx")
   }
 
   test(`${format} inspection accepts native dynamic-array metadata`, async () => {
@@ -465,7 +466,7 @@ test("PPTX inspection bounds actual highly-compressed output instead of trusting
   await zip.add("ppt/presentation.xml", new TextReader('<p:presentation xmlns:p="urn:p"/>'))
   await zip.add("ppt/slides/slide1.xml", new TextReader(" ".repeat(8 * 1024 * 1024 + 1)))
   await zip.close()
-  const forged = Buffer.from(output.getData())
+  const forged = Buffer.from(await output.getData())
   for (let offset = 0; offset + 46 <= forged.length; offset++) {
     if (forged.readUInt32LE(offset) !== 0x02014b50) continue
     const nameLength = forged.readUInt16LE(offset + 28)
@@ -498,9 +499,9 @@ test("PPTX inspection recursively rejects executable content in a chart workbook
   await zip.add("_rels/.rels", new TextReader("<Relationships/>"))
   await zip.add("ppt/presentation.xml", new TextReader('<p:presentation xmlns:p="urn:p"/>'))
   await zip.add("ppt/slides/slide1.xml", new TextReader('<p:sld xmlns:p="urn:p"/>'))
-  await zip.add("ppt/embeddings/workbook1.xlsx", new Uint8ArrayReader(workbookOutput.getData()))
+  await zip.add("ppt/embeddings/workbook1.xlsx", new Uint8ArrayReader(await workbookOutput.getData()))
   await zip.close()
-  await expect(inspectPptxPackage(Buffer.from(output.getData()))).rejects.toThrow(
+  await expect(inspectPptxPackage(Buffer.from(await output.getData()))).rejects.toThrow(
     "embedded workbook contains an unsupported create-only OOXML part: xl/vbaProject.bin",
   )
 }, 45_000)
@@ -563,6 +564,8 @@ test("a failed runtime refresh retains the previous file and releases the cache 
   }
 })
 
+const offlineFetch = Object.assign(async () => { throw new Error("Download source unavailable") }, { preconnect() {} })
+
 test("pinned runtime cache returns the exact verified bytes with an offline download source", async () => {
   const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-cache-"))
   const bytes = Buffer.from("Immutable runtime fixture\r\n")
@@ -572,7 +575,7 @@ test("pinned runtime cache returns the exact verified bytes with an offline down
     const located = await acquirePinnedRuntimeDownload({
       cacheDir, filename, maxBytes: 1024, sha256: createHash("sha256").update(bytes).digest("hex"),
       url: "https://example.invalid/runtime.bin",
-      fetcher: async () => { throw new Error("Download source unavailable") },
+      fetcher: offlineFetch,
     })
     expect(located).toBe(path.join(cacheDir, filename))
     expect(await fs.readFile(located)).toEqual(bytes)
@@ -595,7 +598,7 @@ test("pinned runtime cache retains the original read error and cached bytes", as
     await expect(acquirePinnedRuntimeDownload({
       cacheDir, filename, maxBytes: 1024, sha256: createHash("sha256").update(bytes).digest("hex"),
       url: "https://example.invalid/runtime.bin",
-      fetcher: async () => { throw new Error("Download source unavailable") },
+      fetcher: offlineFetch,
     })).rejects.toBe(failure)
   } finally {
     reader.mockRestore()
@@ -626,7 +629,7 @@ test("pinned runtime download bounds a chunked body before buffering the overrun
         maxBytes: 4,
         sha256: createHash("sha256").update(new Uint8Array([1, 2, 3, 4, 5, 6])).digest("hex"),
         url: "https://example.invalid/bounded.bin",
-        fetcher: async () => response,
+        fetcher: Object.assign(async () => response, { preconnect() {} }),
       }),
     ).rejects.toThrow("bounded.bin contains more than 4 bytes")
   } finally {
@@ -829,12 +832,18 @@ test.skipIf(process.platform !== "win32")(
 )
 
 test("process runner enforces wall-clock and combined output limits independently of activity", async () => {
+  // The production wall clock includes executable startup. Verify the child became
+  // ready and continued writing before accepting a deadline failure.
+  let activity = ""
+  const timeoutMs = 5_000
   await expect(
-    Process.runHost([process.execPath, "-e", "setInterval(() => process.stdout.write('.'), 5)"], {
-      timeoutMs: 75,
+    Process.runHost([process.execPath, "-e", "process.stdout.write('ready:'); setInterval(() => process.stdout.write('.'), 25)"], {
+      timeoutMs,
+      onStdout: chunk => { activity += Buffer.from(chunk).toString() },
       maxOutputBytes: 1024,
     }),
-  ).rejects.toThrow("Process timed out after 75ms")
+  ).rejects.toThrow(`Process timed out after ${timeoutMs}ms`)
+  expect(activity).toMatch(/^ready:\.{2,}$/)
   await expect(
     Process.runHost([process.execPath, "-e", "process.stdout.write('x'.repeat(4096))"], {
       timeoutMs: 10_000,

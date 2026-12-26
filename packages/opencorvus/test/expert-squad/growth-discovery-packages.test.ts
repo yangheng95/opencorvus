@@ -87,7 +87,8 @@ describe("Growth and discovery Expert Squad packages", () => {
         definition.id,
       )
       const loaded = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
-      const workflow = loaded.manifest.capability_projection.virtual_workflows[definition.workflowID]!
+      const workflow = loaded.manifest.capability_projection.virtual_workflows?.[definition.workflowID]
+      if (!workflow) throw new Error("Expected the declared virtual workflow")
 
       expect(loaded.manifest).toMatchObject({
         schema_version: 2,
@@ -98,7 +99,7 @@ describe("Growth and discovery Expert Squad packages", () => {
         version: sourcePackageVersion(packageRoot),
         product_pillars: ["work"],
       })
-      expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual(definition.agentIDs)
+      expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual([...definition.agentIDs])
       expect(
         Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on])),
       ).toEqual(definition.dependencies)
@@ -146,7 +147,6 @@ describe("Growth and discovery Expert Squad packages", () => {
       await ExpertSquadPackageManager.importDirectory({
         projectDirectory: project.path,
         sourceDirectory: packageRoot,
-        replace: false,
         installationScope: "project",
       })
       await Instance.provide({

@@ -95,7 +95,6 @@ test("persists canonical Task file references through their Engine owner", async
     fn: async () => {
       const taskID = Identifier.ascending("task")
       const root = await Session.create({ kind: "root", title: "Task file reference owner" })
-      const now = Date.now()
       Database.immediateTransaction((db) => {
         db.insert(EngineTaskTable)
           .values({
@@ -106,9 +105,7 @@ test("persists canonical Task file references through their Engine owner", async
             product_pillar: "code",
             title: "Task file reference owner",
             request: "Persist canonical Task attachment and system Artifact references.",
-            time_started: now,
-            time_created: now,
-            time_updated: now,
+            time_created: Date.now(),
           })
           .run()
       })
@@ -159,7 +156,7 @@ test("persists canonical Task file references through their Engine owner", async
       )
       const inputs = files.map((file) => ({ ...file, intent: "task_input" as const, source: "user-upload" as const }))
       await Promise.all(inputs.map((file) => appendTaskAttachment(taskID, file)))
-      const bySha = (refs: Array<{ sha: string }>) => [...refs].sort((a, b) => a.sha.localeCompare(b.sha))
+      const bySha = <T extends { sha: string }>(refs: readonly T[]) => [...refs].sort((a, b) => a.sha.localeCompare(b.sha))
       expect(bySha(requireTask(taskID).attachments!)).toEqual(
         bySha([{ ...inputAttachment, intent: "task_input", source: "user-upload" }, ...inputs]),
       )

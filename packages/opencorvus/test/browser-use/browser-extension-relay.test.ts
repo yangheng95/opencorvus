@@ -1,3 +1,4 @@
+import { Config } from "@/config/config"
 import { BrowserExtensionRelay } from "@/browser-use/extension-relay"
 import { Filesystem } from "@/util/filesystem"
 import { expect, spyOn, test } from "bun:test"
@@ -48,7 +49,7 @@ test("extension selection and effective permission scope distinguish protected a
       toolName: "browser_session",
       args: { action: "open" },
     },
-    { browser: { ...DEFAULT_BROWSER_USE_CONFIG, mode: "extension" } },
+    Config.Info.parse({ browser: { ...DEFAULT_BROWSER_USE_CONFIG, mode: "extension" } }),
   )
   expect(descriptor?.scope.grant_pattern).toMatchObject({ action: "open", mode: "extension" })
   expect(descriptor?.effectClass).toBe("external_effect")
@@ -258,7 +259,7 @@ async function checkBundle(dir: string, archive: Response) {
 }
 
 const open = { action: "open", mode: "extension" } as const
-const options = { config: { browser: { ...DEFAULT_BROWSER_USE_CONFIG, allow_private_network: true } } }
+const options = { config: Config.Info.parse({ browser: { ...DEFAULT_BROWSER_USE_CONFIG, allow_private_network: true } }) }
 
 test("localhost admission, pairing, rotation, paused control and pre-paired ZIP", async () => {
   const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })

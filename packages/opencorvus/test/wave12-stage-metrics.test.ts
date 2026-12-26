@@ -1,3 +1,4 @@
+import type { Tool } from "ai"
 import { afterEach, expect, test } from "bun:test"
 import path from "node:path"
 import fs from "node:fs/promises"
@@ -14,7 +15,7 @@ import type { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { deriveDispatchStageOccurrenceBindingsFromPayload } from "@/capability/catalog-binding"
 import { createFrontendDesignOutputTools } from "@/frontend-design/output-tools"
 import { materializeVisualRegionBindingPackage } from "@/frontend-design/visual-region-binding-tool"
-import { createRequirementsOutputToolFactory } from "@/requirements/output-tools"
+import { createRequirementsOutputToolFactory, type materializeRequirementsRegisterDecisionTool } from "@/requirements/output-tools"
 import { createDecisionLog } from "@/decision-log"
 import { ensureFrozenScorers } from "@/tool/metric-evaluation-host"
 import { readTaskArtifact, exactEngineArtifactLocator } from "@/artifact-catalog"
@@ -189,24 +190,24 @@ test("every declared collector resolves from its occurrence, including frontend 
         let dispatchTurn: WorkerTurnDescriptor.Payload["dispatchTurn"]
         if (adapter === "frontend_research") {
           const dispatchID = Identifier.ascending("call")
-          const taskRow = requireTask(taskID)
+          const rootID = requireTask(taskID).session_id
+          if (!rootID) throw new Error("Expected a task root session")
           Database.immediateTransaction((db) =>
             db
               .update(SessionTable)
               .set({ metadata: { configOverlay: { prompt_profile: { active: "base" } } } })
-              .where(eq(SessionTable.id, taskRow.session_id))
+              .where(eq(SessionTable.id, rootID))
               .run(),
           )
           const orchestratorSession = await Session.create({
             kind: "orchestrator",
-            parentID: taskRow.session_id,
+            parentID: rootID,
             title: "Wave 12 orchestrator",
           })
           const childSessionID = Identifier.ascending("session")
           const origin = createDispatchLineageOrigin({
             taskID,
             dispatchID,
-            executionEpoch: 1,
             orchestratorSessionID: orchestratorSession.id,
             orchestratorMessageID: Identifier.ascending("message"),
             toolPartID: Identifier.ascending("part"),
@@ -234,7 +235,6 @@ test("every declared collector resolves from its occurrence, including frontend 
               },
             },
             workflowNodeID: null,
-            workflowOccurrenceID: null,
             adapterInput: {
               goal_ids: [],
               reason: "Recover frontend research collector with primary source authority",
@@ -282,7 +282,7 @@ test("every declared collector resolves from its occurrence, including frontend 
 test("decision registration retries a failed insert and reports the exact normalized stored value once", async () => {
   const taskID = Identifier.ascending("task")
   const kit = createRequirementsOutputToolFactory({ taskID })
-  const tool = kit.materializeExact("register_decision")!
+  const tool = kit.materializeExact("register_decision") as ReturnType<typeof materializeRequirementsRegisterDecisionTool>
   const register = () =>
     tool.execute!(
       { key: "runtime", value: "data:text/plain,hello", reason: "test" },
@@ -374,7 +374,7 @@ test("isolated calls retain their own crop and manifest for the same task and pa
 test("frontend inspection and final snapshot distinguish missing fields and semantic findings", async () => {
   const kit = createFrontendDesignOutputTools({ taskID: "task", mode: "greenfield_original" })
   const call = (id: string, args: object = {}) =>
-    kit.materializeExact(id)!.execute!(args, { toolCallId: id, messages: [], context: {} })
+    (kit.materializeExact(id) as Tool<object, string>).execute!(args, { toolCallId: id, messages: [], context: {} })
   expect((await kit.snapshotCurrent()).status).toBe("incomplete")
   await call("update_frontend_basics", {
     design_system: "base",
@@ -402,6 +402,7 @@ test("frontend inspection and final snapshot distinguish missing fields and sema
   await call("update_frontend_material", { title: "Panel", detail: "base" })
   await call("update_frontend_iteration_note", { value: "First draft" })
   const status = await call("inspect_frontend_result_status")
+  if (typeof status !== "string") throw new Error("Expected serialized frontend status")
   const snapshot = await kit.snapshotCurrent()
   expect(snapshot.status).toBe("snapshot_validation_findings")
   expect(snapshot.error).toContain("visual_baseline_allowed requires frontend_project.role=visual_baseline_input")
