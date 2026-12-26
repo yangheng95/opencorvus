@@ -40,6 +40,18 @@ export function detectTextBOM(bytes: Uint8Array) {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return { encoding: "utf-8", byteLength: 3 } as const
 }
 
+/** Verify a JS string contains no unpaired UTF-16 surrogates before UTF-8 persistence. */
+export function isWellFormedUnicode(value: string): boolean {
+  return value.isWellFormed()
+}
+
+export function assertWellFormedUnicode(value: string, context = "text"): string {
+  if (!value.isWellFormed()) {
+    throw new TextDecodingError("utf-8", new RangeError(`${context} contains an unpaired UTF-16 surrogate`))
+  }
+  return value
+}
+
 /** Read a UTF-8 mutation source exactly, retaining its BOM and rejecting lossy decoding. */
 export function decodeUtf8Text(bytes: Uint8Array): string {
   return decodeBytes(bytes, "utf-8", { ignoreBOM: true })

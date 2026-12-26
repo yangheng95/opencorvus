@@ -3,6 +3,7 @@
  * 提供标题提取和内容长度校验功能
  */
 
+import { isWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import z from "zod"
 
 /** 标题最大长度（Unicode 码点字符数） */
@@ -42,9 +43,9 @@ export function extractTitle(content: string): string {
  * @returns 验证是否通过
  */
 export function validateContent(content: string): boolean {
-  return content.trim().length > 0 && codePointLength(content) <= MAX_CONTENT_LENGTH
+  return isWellFormedUnicode(content) && content.trim().length > 0 && codePointLength(content) <= MAX_CONTENT_LENGTH
 }
 
 export const QuickNoteContent = z.string().min(1).refine(validateContent, {
-  message: `Content must contain non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+  message: `Content must be well-formed Unicode with non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
 }).meta({ maxLength: MAX_CONTENT_LENGTH })

@@ -111,11 +111,15 @@ function textFileByteGuard(filepath?: string, encoding: "utf-8" | "utf-16le" | "
   }
 }
 
-function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
-  assertTextFileExtension(filepath)
+export function assertTextBytesNotBinary(bytes: Uint8Array, filepath?: string) {
   const guard = textFileByteGuard(filepath)
   guard.add(bytes)
   guard.finish()
+}
+
+function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
+  assertTextFileExtension(filepath)
+  assertTextBytesNotBinary(bytes, filepath)
 }
 
 export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: boolean; mime?: string } = {}) {

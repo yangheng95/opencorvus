@@ -1,5 +1,6 @@
 import type * as fs from "fs/promises"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { assertTextBytesNotBinary } from "@/tool/text-file"
 import { FileWriteConflictError } from "../file/content-revision"
 
 export namespace Patch {
@@ -129,8 +130,20 @@ export namespace Patch {
     if (!current.equals(expected)) throw conflict()
   }
 
-  export function decodePatchSourceBytes(bytes: Uint8Array): string {
+  export function decodePatchSourceBytes(bytes: Uint8Array, filePath?: string): string {
+    assertTextBytesNotBinary(bytes, filePath)
     return decodeUtf8Text(bytes)
+  }
+
+  function nearestLineEnding(endings: readonly string[], start: number): string {
+    if (start < endings.length && endings[start]) return endings[start]!
+    for (let i = Math.min(start - 1, endings.length - 1); i >= 0; i--) {
+      if (endings[i]) return endings[i]!
+    }
+    for (let i = Math.max(start + 1, 0); i < endings.length; i++) {
+      if (endings[i]) return endings[i]!
+    }
+    return "\n"
   }
 
   export function deriveNewContentsFromContent(
@@ -140,16 +153,18 @@ export namespace Patch {
   ): string {
     const hasBom = originalContent.startsWith("\uFEFF")
     const logicalContent = hasBom ? originalContent.slice(1) : originalContent
-    const rows = logicalContent.match(/[^\n]*\n|[^\n]+$/g) ?? []
-    const lines = rows.map(row => row.replace(/\r?\n$/, ""))
+    const rows = logicalContent.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []
+    const lines = rows.map((row) => row.replace(/(?:\r\n|\r|\n)$/, ""))
     const endings = rows.map((row, i) => row.slice(lines[i]!.length))
+    const hadTrailingNewline = rows.length === 0 ? true : Boolean(endings.at(-1))
     const replacements = computeReplacements(lines, filePath, chunks)
     const output: string[] = []
     let cursor = 0
     for (const [start, count, added, context] of replacements) {
       while (cursor < start) output.push(rows[cursor++]!)
-      const local = endings[start] || endings[start - 1] || "\n"
-      if (added.length && output.length && !output.at(-1)!.endsWith("\n")) output.push(local)
+      const local = nearestLineEnding(endings, start)
+      const tail = output.at(-1)
+      if (added.length && tail && !tail.endsWith("\n") && !tail.endsWith("\r")) output.push(local)
       for (const [index, line] of added.entries()) {
         const original = context?.get(index)
         if (original !== undefined && original < count) {
@@ -159,7 +174,7 @@ export namespace Patch {
         }
         const source = start + index
         const last = index === added.length - 1 && start + count === rows.length
-        const ending = last && count && !endings.at(-1) ? "" : (source < start + count && endings[source]) || local
+        const ending = last && !hadTrailingNewline ? "" : (source < start + count && endings[source]) || local
         output.push(line + ending)
       }
       cursor = start + count
@@ -178,15 +193,23 @@ export namespace Patch {
 
     for (const chunk of chunks) {
       if (chunk.change_context) {
-        const contextIdx = seekSequence(originalLines, [chunk.change_context], lineIndex)
+        const anchorAtEOF = chunk.old_lines.length === 0 && Boolean(chunk.is_end_of_file)
+        const contextIdx = seekSequence(originalLines, [chunk.change_context], lineIndex, anchorAtEOF)
         if (contextIdx === -1) {
-          throw new Error(`Failed to find context '${chunk.change_context}' in ${filePath}`)
+          throw new Error(
+            anchorAtEOF
+              ? `Failed to find context '${chunk.change_context}' at end of file in ${filePath}`
+              : `Failed to find context '${chunk.change_context}' in ${filePath}`,
+          )
         }
         lineIndex = contextIdx + 1
       }
 
       if (chunk.old_lines.length === 0) {
         const insertionIdx = chunk.change_context ? lineIndex : originalLines.length
+        if (chunk.is_end_of_file && insertionIdx !== originalLines.length) {
+          throw new Error(`End-of-file insertion anchor does not match end of file in ${filePath}`)
+        }
         replacements.push([insertionIdx, 0, chunk.new_lines])
         continue
       }

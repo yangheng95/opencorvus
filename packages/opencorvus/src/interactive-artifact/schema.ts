@@ -61,7 +61,13 @@ const InteractiveArtifactTable = InteractiveArtifactBase.extend({
     .array(
       z
         .object({
-          id: z.string().trim().min(1).max(80),
+          id: z
+            .string()
+            .min(1)
+            .max(80)
+            .refine((value) => value.trim() === value && value.trim().length > 0, {
+              message: "table column ID must not be blank or have leading/trailing whitespace",
+            }),
           label: z.string().trim().min(1).max(120),
           dataType: z.enum(["string", "number", "boolean", "date"]),
         })
@@ -73,7 +79,22 @@ const InteractiveArtifactTable = InteractiveArtifactBase.extend({
       message: "table column IDs must be unique",
     }),
   rows: z.array(z.record(z.string(), JsonScalar)).max(INTERACTIVE_TABLE_LIMITS.rows),
-}).strict()
+})
+  .strict()
+  .superRefine((table, ctx) => {
+    const columnIDs = new Set(table.columns.map((column) => column.id))
+    for (let rowIndex = 0; rowIndex < table.rows.length; rowIndex++) {
+      for (const key of Object.keys(table.rows[rowIndex]!)) {
+        if (!columnIDs.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["rows", rowIndex, key],
+            message: `table row key ${JSON.stringify(key)} does not match any declared column ID`,
+          })
+        }
+      }
+    }
+  })
 
 function hasEmbeddedExternalData(value: unknown): boolean {
   if (!value || typeof value !== "object") return false

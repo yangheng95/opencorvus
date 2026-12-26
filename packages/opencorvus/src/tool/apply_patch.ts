@@ -2,6 +2,8 @@ import { fileMutations } from "./file-mutations"
 import z from "zod"
 import * as path from "path"
 import { formattingFeedback, toolTextChange } from "./text-change"
+import { assertWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
+import { assertTextBytesNotBinary } from "./text-file"
 import { Tool } from "./tool"
 import { publishFileChanges, type CommittedFileChange } from "./publish-file-changes"
 import { Instance } from "../project/instance"
@@ -34,6 +36,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     if (!params.patchText) {
       throw new Error("patchText is required")
     }
+    assertWellFormedUnicode(params.patchText, "apply_patch patchText")
 
     let hunks: Patch.Hunk[]
     try {
@@ -83,6 +86,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
 
       switch (hunk.type) {
         case "add": {
+          assertWellFormedUnicode(hunk.contents, `apply_patch add ${filePath}`)
+          assertTextBytesNotBinary(Buffer.from(hunk.contents, "utf8"), filePath)
           seenDestPaths.add(key)
           await Patch.assertNewFileTargetDoesNotExist(filePath, "Add File", taskFileHost)
           fileChanges.push({
@@ -102,13 +107,15 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           const oldBytes = await mutations.observe(filePath, !hunk.move_path)
           FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
 
-          const oldContent = Patch.decodePatchSourceBytes(oldBytes)
+          const oldContent = Patch.decodePatchSourceBytes(oldBytes, filePath)
           let newContent: string
           try {
             newContent = Patch.deriveNewContentsFromContent(filePath, oldContent, hunk.chunks)
           } catch (error) {
             throw new Error(`apply_patch verification failed: ${error}`)
           }
+          assertWellFormedUnicode(newContent, `apply_patch update ${filePath}`)
+          assertTextBytesNotBinary(Buffer.from(newContent, "utf8"), filePath)
 
           const movePath = hunk.move_path ? resolvePatchTargetPath(hunk.move_path) : undefined
           if (movePath) {

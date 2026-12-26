@@ -22,8 +22,31 @@ export function replaceExact(content: string, oldString: string, newString: stri
   return content.substring(0, index) + newString + content.substring(index + oldString.length)
 }
 
-/** A literal match wins even if another block has the same logical lines.
- * Translate normalized offsets back into original code units in one pass. */
+function isSplitCrlfBoundary(content: string, start: number, needle: string): boolean {
+  if (needle.startsWith("\n") && start > 0 && content[start - 1] === "\r") return true
+  if (needle.endsWith("\r") && content[start + needle.length] === "\n") return true
+  return false
+}
+
+function findWholeLiteralMatches(content: string, needle: string): number[] {
+  if (!needle) return []
+  const matches: number[] = []
+  let from = 0
+  while (from <= content.length - needle.length) {
+    const index = content.indexOf(needle, from)
+    if (index === -1) break
+    if (isSplitCrlfBoundary(content, index, needle)) {
+      from = index + 1
+      continue
+    }
+    matches.push(index)
+    from = index + needle.length
+  }
+  return matches
+}
+
+/** A literal match wins even if another block has the same logical lines,
+ * while keeping CRLF sequences indivisible at match boundaries. */
 export function replaceEditSpan(
   content: string,
   oldText: string,
@@ -31,28 +54,40 @@ export function replaceEditSpan(
   defaultEnding: string,
   all = false,
 ) {
-  const literal = content.includes(oldText)
-  const text = literal ? content : content.replaceAll("\r\n", "\n")
-  const needle = literal ? oldText : oldText.replaceAll("\r\n", "\n")
-  const first = matchOffset(text, needle, all)
-  let logical = 0
-  let physical = 0
-  function originalOffset(offset: number) {
-    if (literal) return offset
-    while (logical < offset) {
-      if (content.startsWith("\r\n", physical)) physical++
-      physical++
-      logical++
+  const literalMatches = findWholeLiteralMatches(content, oldText)
+  const literal = literalMatches.length > 0
+  let spans: Array<{ start: number; end: number }>
+  if (literal) {
+    if (!all && literalMatches.length > 1) {
+      throw new Error("Found multiple matches for oldString. Provide more surrounding context to make the match unique.")
     }
-    return physical
+    const chosen = all ? literalMatches : [literalMatches[0]!]
+    spans = chosen.map((start) => ({ start, end: start + oldText.length }))
+  } else {
+    const text = content.replaceAll("\r\n", "\n")
+    const needle = oldText.replaceAll("\r\n", "\n")
+    const first = matchOffset(text, needle, all)
+    let logical = 0
+    let physical = 0
+    const originalOffset = (offset: number) => {
+      while (logical < offset) {
+        if (content.startsWith("\r\n", physical)) physical++
+        physical++
+        logical++
+      }
+      return physical
+    }
+    spans = []
+    for (let cursor = first; cursor >= 0; cursor = text.indexOf(needle, cursor + needle.length)) {
+      spans.push({ start: originalOffset(cursor), end: originalOffset(cursor + needle.length) })
+      if (!all) break
+    }
   }
   const parts: string[] = []
   let previous = 0
   let newline = -1
   let finalLine = false
-  for (let cursor = first; cursor >= 0; cursor = text.indexOf(needle, cursor + needle.length)) {
-    const start = originalOffset(cursor)
-    const end = originalOffset(cursor + needle.length)
+  for (const { start, end } of spans) {
     if (newline < start && !finalLine) {
       newline = content.indexOf("\n", start)
       finalLine = newline < 0
@@ -61,7 +96,6 @@ export function replaceEditSpan(
     const ending = newline < 0 ? defaultEnding : content[newline - 1] === "\r" ? "\r\n" : "\n"
     parts.push(content.slice(previous, start), replacement.replace(/\r?\n/g, ending))
     previous = end
-    if (!all) break
   }
   const result = parts.join("") + content.slice(previous)
   if (result === content) throw new Error("No changes to apply: oldString and newString are identical.")

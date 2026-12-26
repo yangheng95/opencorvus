@@ -121,29 +121,52 @@ export class LineAdapter implements ChannelAdapter {
       return Response.json({ error: "malformed JSON" }, { status: 400 })
     }
     if (!isRecord(parsed)) return Response.json({ error: "malformed JSON" }, { status: 400 })
-    const body = parsed as Body
-    const admissions: Promise<Response | undefined>[] = []
-    for (const event of Array.isArray(body.events) ? body.events : []) {
-      if (!isRecord(event)) continue
+    const rawEvents = parsed.events
+    if (rawEvents !== undefined && !Array.isArray(rawEvents)) {
+      return Response.json({ error: "LINE webhook events must be an array" }, { status: 400 })
+    }
+    const normalized: Array<{
+      id: string
+      platform: "line"
+      channel: string
+      thread: string
+      user: string
+      text: string
+    }> = []
+    for (const event of Array.isArray(rawEvents) ? rawEvents : []) {
+      if (!isRecord(event)) return Response.json({ error: "LINE webhook event must be an object" }, { status: 400 })
       if (event.type !== "message") continue
-      if (event.message?.type !== "text") continue
-      const channel = event.source?.groupId ?? event.source?.roomId ?? event.source?.userId
-      const user = event.source?.userId ?? "unknown"
-      const thread = event.message?.id
-      const text = (event.message?.text ?? "").trim()
+      if (!isRecord(event.message)) return Response.json({ error: "LINE message event requires a message object" }, { status: 400 })
+      if (event.message.type !== "text") continue
+      if (event.message.text !== undefined && typeof event.message.text !== "string") {
+        return Response.json({ error: "LINE text message field 'text' must be a string" }, { status: 400 })
+      }
+      if (event.message.id !== undefined && typeof event.message.id !== "string") {
+        return Response.json({ error: "LINE text message field 'id' must be a string" }, { status: 400 })
+      }
+      if (event.source !== undefined && !isRecord(event.source)) {
+        return Response.json({ error: "LINE event field 'source' must be an object" }, { status: 400 })
+      }
+      const source = isRecord(event.source) ? event.source : undefined
+      const groupId = typeof source?.groupId === "string" ? source.groupId : undefined
+      const roomId = typeof source?.roomId === "string" ? source.roomId : undefined
+      const userId = typeof source?.userId === "string" ? source.userId : undefined
+      const channel = groupId ?? roomId ?? userId
+      const user = userId ?? "unknown"
+      const thread = typeof event.message.id === "string" ? event.message.id : undefined
+      const text = typeof event.message.text === "string" ? event.message.text.trim() : ""
       if (!channel || !user || !thread || !text) continue
-      admissions.push(
-        admit({
-          id: thread,
-          platform: this.platform,
-          channel,
-          thread,
-          user,
-          text,
-        }),
-      )
+      normalized.push({
+        id: thread,
+        platform: this.platform,
+        channel,
+        thread,
+        user,
+        text,
+      })
     }
 
+    const admissions = normalized.map((message) => admit(message))
     return (await Promise.all(admissions)).find(Boolean) ?? Response.json({ ok: true })
   }
 }

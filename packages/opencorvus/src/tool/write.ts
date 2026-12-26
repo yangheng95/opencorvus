@@ -17,7 +17,8 @@ import { attachmentLocatorPattern } from "../session/attachment-index"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Format } from "../format"
-import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { assertWellFormedUnicode, decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { assertTextBytesNotBinary } from "./text-file"
 import { Filesystem } from "../util/filesystem"
 
 const originalReference = z.string().regex(
@@ -115,15 +116,18 @@ export const WriteTool = Tool.define("write", {
         attachment = snapshot.reference
         committedBytes = snapshot.bytes
       } else {
+        assertWellFormedUnicode(params.content, "write content")
         const beforeBytes = exists ? await mutations.observe(filepath) : Buffer.alloc(0)
         if (exists) priorBytesForCheckpoint = beforeBytes
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
+        if (exists) assertTextBytesNotBinary(beforeBytes, filepath)
         const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
 
         ctx.abort.throwIfAborted()
         await files.mkdir(path.dirname(filepath), { recursive: true })
         ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(params.content, "utf8")
+        assertTextBytesNotBinary(submittedBytes, filepath)
         if (exists) await mutations.update(filepath, beforeBytes, submittedBytes)
         else await mutations.create(filepath, submittedBytes)
         let afterBytes: Uint8Array

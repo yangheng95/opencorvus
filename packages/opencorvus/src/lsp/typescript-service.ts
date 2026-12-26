@@ -212,16 +212,24 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     projectFiles(paths: string[]) {
       const ignored = ignore().add(ts.sys.readFile(path.join(root, ".gitignore")) ?? "")
       const project = ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile)
-      const selected = new Set(paths.filter(supportsScript))
+      const selected = new Map<string, string>()
+      for (const candidate of paths) {
+        if (!supportsScript(candidate)) continue
+        const resolved = path.resolve(candidate)
+        const key = Filesystem.normalizeForCompare(resolved)
+        if (!selected.has(key)) selected.set(key, resolved)
+      }
       for (const name of project.fileNames) {
         if (selected.size >= maxFiles) break
         if (!supportsScript(name) || /\.d\.[cm]?ts$/i.test(name)) continue
         const relative = workspaceRelative(root, name)
         if (relative && !ignored.ignores(relative) && !/(^|\/)(node_modules|\.git|\.opencorvus)\//.test(relative)) {
-          selected.add(path.resolve(name))
+          const resolved = path.resolve(name)
+          const key = Filesystem.normalizeForCompare(resolved)
+          if (!selected.has(key)) selected.set(key, resolved)
         }
       }
-      files = [...selected].slice(0, maxFiles)
+      files = [...selected.values()].slice(0, maxFiles)
       buffer = undefined
       return files
     },
@@ -329,7 +337,13 @@ export async function workspaceProblems(
 ) {
   const project = workspace(root, options.idle)
   const paths = options.paths ?? []
-  const candidates = new Set([...paths, ...project.projectFiles(paths)])
+  const candidatesByKey = new Map<string, string>()
+  for (const candidate of [...paths, ...project.projectFiles(paths)]) {
+    const resolved = path.resolve(candidate)
+    const key = Filesystem.normalizeForCompare(resolved)
+    if (!candidatesByKey.has(key)) candidatesByKey.set(key, resolved)
+  }
+  const candidates = candidatesByKey.values()
   const files: Array<{ path: string; errors: number; warnings: number; diagnostics: Diagnostic[] }> = []
   let remaining = Math.min(options.limit ?? maxDiagnostics, maxDiagnostics)
   let totalErrors = 0

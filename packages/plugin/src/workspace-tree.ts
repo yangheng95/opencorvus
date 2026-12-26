@@ -20,6 +20,37 @@ export const WorkspaceTreeSnapshotSchema = z
     if (JSON.stringify(paths) !== JSON.stringify([...paths].sort()) || new Set(paths).size !== paths.length) {
       context.addIssue({ code: "custom", path: ["files"], message: "workspace files must be sorted and unique" })
     }
+    const lowerToOriginal = new Map<string, string>()
+    const directoryPrefixes = new Set<string>()
+    for (let index = 0; index < value.files.length; index++) {
+      const filePath = value.files[index]!.path
+      const lower = filePath.toLowerCase()
+      const existing = lowerToOriginal.get(lower)
+      if (existing && existing !== filePath) {
+        context.addIssue({
+          code: "custom",
+          path: ["files", index, "path"],
+          message: `workspace file path ${JSON.stringify(filePath)} conflicts case-insensitively with ${JSON.stringify(existing)}`,
+        })
+      } else {
+        lowerToOriginal.set(lower, filePath)
+      }
+      const segments = lower.split("/")
+      for (let depth = 1; depth < segments.length; depth++) {
+        directoryPrefixes.add(segments.slice(0, depth).join("/"))
+      }
+    }
+    for (let index = 0; index < value.files.length; index++) {
+      const filePath = value.files[index]!.path
+      const lower = filePath.toLowerCase()
+      if (directoryPrefixes.has(lower)) {
+        context.addIssue({
+          code: "custom",
+          path: ["files", index, "path"],
+          message: `workspace file path ${JSON.stringify(filePath)} conflicts with a directory prefix of another file`,
+        })
+      }
+    }
     value.files.forEach((file, index) => {
       if (Buffer.from(file.bytes_base64, "base64").toString("base64") !== file.bytes_base64) {
         context.addIssue({

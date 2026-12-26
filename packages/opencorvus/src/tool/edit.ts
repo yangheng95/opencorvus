@@ -14,7 +14,8 @@ import { LspManager } from "@/lsp/manager"
 import { assertExternalDirectory, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
-import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { assertWellFormedUnicode, decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { assertTextBytesNotBinary } from "./text-file"
 import { Filesystem } from "../util/filesystem"
 
 export function detectLineEnding(text: string): "\n" | "\r\n" {
@@ -61,6 +62,9 @@ export const EditTool = Tool.define("edit", {
     if (hasBatchEdits && (params.oldString !== undefined || params.newString !== undefined)) {
       throw new Error("Ambiguous edit input: provide either oldString/newString or edits, not both.")
     }
+    if (hasBatchEdits && params.replaceAll !== undefined) {
+      throw new Error("Ambiguous edit input: top-level replaceAll cannot be combined with edits; set replaceAll on each edit hunk.")
+    }
     if (!hasBatchEdits && (typeof params.oldString !== "string" || typeof params.newString !== "string")) {
       throw new Error("oldString and newString are required when edits is not provided.")
     }
@@ -70,6 +74,8 @@ export const EditTool = Tool.define("edit", {
 
     for (let index = 0; index < hunks.length; index += 1) {
       const hunk = hunks[index]!
+      assertWellFormedUnicode(hunk.oldString, hasBatchEdits ? `edit hunk ${index + 1} oldString` : "edit oldString")
+      assertWellFormedUnicode(hunk.newString, hasBatchEdits ? `edit hunk ${index + 1} newString` : "edit newString")
       if (hunk.oldString === hunk.newString) {
         throw new Error(
           hasBatchEdits
@@ -116,6 +122,7 @@ export const EditTool = Tool.define("edit", {
         await files.mkdir(path.dirname(filePath), { recursive: true })
         ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(creationContent, "utf8")
+        assertTextBytesNotBinary(submittedBytes, filePath)
         await mutations.create(filePath, submittedBytes)
         let afterBytes: Uint8Array
         try {
@@ -146,6 +153,7 @@ export const EditTool = Tool.define("edit", {
       if (stats.isDirectory()) throw new Error(`Path is a directory, not a file: ${filePath}`)
       const beforeBytes = await mutations.observe(filePath)
       FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, beforeBytes)
+      assertTextBytesNotBinary(beforeBytes, filePath)
       contentOld = decodeUtf8Text(beforeBytes)
       const ending = detectLineEnding(contentOld)
       let working = contentOld
@@ -165,6 +173,7 @@ export const EditTool = Tool.define("edit", {
       const submitted = contentNew
 
       const submittedBytes = Buffer.from(submitted, "utf8")
+      assertTextBytesNotBinary(submittedBytes, filePath)
       ctx.abort.throwIfAborted()
       await mutations.update(filePath, beforeBytes, submittedBytes)
       let afterBytes: Uint8Array
