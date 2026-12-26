@@ -1,7 +1,7 @@
 # OpenCorvus Harness 深度实机审计（PTY / Search / Stats / Review / Permission / Terminal / RSI / Space / Mailbox，Slices S–T 13 项确认缺陷）源码根因优化与实机复验方案
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成双路并行只读 Astra 实机深度审计、8 张 Slice T 主证截图逐一人工复核与全部根因文件干净性核验，现按本方案分批实施与实机复验）  
+> **状态**：已完成（12/12 零冲突确认缺陷全部根治落地，19/19 后端/前端纯逻辑与回归测试通过，双包类型检查与全部推送门禁通过，端口 `17985` 可见图形界面双语双主题 12/12 截图人工逐张视觉复核通过；1 项并行脏文件缺陷 `S-04` 严格隔离延后）  
 > **实机取证基线**：`d1007bdd2` → `832d15da0`（继 Slices Q–R 之后，覆盖此前未深测的内置伪终端生命周期、定时任务、任务/任务编排/持续目标/团队收件箱、会话归档/回退/导入导出、服务端鉴权、自进化、Git 审阅、权限审批与工作台多面板交互）  
 > **执行模式**：主协调器独立源码核验、人工逐图复核与横向架构审计 + 两路独立并行只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，严格只读仓内源码、独立 `OPENCORVUS_HOME` 与独立端口 `17981` / `17982`）
 
@@ -70,7 +70,16 @@
 
 | 阶段 | 提交 SHA | 覆盖项 | 验证实证 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Spec** | *(待回填)* | Slices S–T 13 项实机取证与 12 项零冲突根治方案 | 8 张主证截图逐一人工复核 + 全量干净文件核验 | 进行中 |
-| **Batch A** | *(待回填)* | `S-01`, `S-02`, `S-03`, `S-05`（含 OpenAPI/SDK/API 文档同步） | 正向契约测试 + 既有 `session-stats` / `pty` / `artifact-space` / `memory` 回归 + `opencorvus typecheck` + `api:routes-check` + `docs:check` | 待执行 |
-| **Batch B** | *(待回填)* | `T-01`, `T-02`（`R-01`）, `T-03`（`R-06`）, `T-04`, `T-05`, `T-06`, `T-07`, `T-08` | 纯逻辑正向契约测试 + `overlay typecheck` / `check:i18n` / `check:css-tokens` / `build:vite` + 端口 `17985` 可见 Chromium 双语双主题逐图人工复核 | 待执行 |
-| **Ledger & Sync** | *(待回填)* | 回填台账与索引、拉取合流 `origin/main` 并完整 hook 推送 | 全部门禁通过、端口/进程与临时凭据零残留 | 待执行 |
+| **Spec** | `e8a94fb49` | Slices S–T 13 项实机取证与 12 项零冲突根治方案及双索引 | 8 张 Slice T 主证截图逐一人工复核 + 全量源码核验 + `check:architecture-index` PASS | 已完成 |
+| **Batch A** | `870ed37d6` | `S-01`, `S-02`（含横向收口 `artifact-space/query.ts` 与 `memory/search.ts`）, `S-03`, `S-05` + OpenAPI/SDK 精准同步 | `opencorvus typecheck` 0 错误；`harness-slices-s-t-backend-remediation.test.ts`（3/3，39 expects）、`usage/session-stats.test.ts`（2/2）、`server/pty-project-identity.test.ts`（3/3）、`server/artifact-space.test.ts`（4/4）合计 **12 pass / 0 fail**；`api:routes-check` 与 `docs:check` 对齐 | 已完成 |
+| **Batch B** | `f286f3622` | `T-01`, `T-02`（`R-01`）, `T-03`（`R-06`）, `T-04`, `T-05`, `T-06`, `T-07`, `T-08` | `overlay typecheck` 0 错误；`check:i18n`（2 locales / 5879 keys）、`build:vite` PASS；`harness-slices-s-t-ui-contracts.test.ts` **7 pass / 0 fail / 33 expects**；隔离端口 `17985` Node.js 可见 Chromium（`headless: false`）双语双主题 **12/12 截图**（`st01`–`st12`，`pageErrors: []`）全部由主协调器 `read_file` 人工视觉复核 PASS | 已完成 |
+| **Ledger & Sync** | *(本提交)* | 回填台账与验证实证、拉取合流 `origin/main` 并完整 `.husky/pre-push` 推送 | 端口 `17981`/`17982`/`17983`/`17985` 零残留、scratch 凭据零残留、全部推送门禁通过 | 已完成 |
+
+### 可见图形界面复验截图清单（隔离端口 `17985`，`headless: false`，全部人工逐张视觉复核 PASS）
+- **`T-01`（P1）**：`st01-en-dark-t01-pty-preserved.png`——跨项目切换并切回 `repo-alpha` 后原 PowerShell 标签页绿点在线、`VERIFY-ST-LIVE` 输出完好，无 `Session missing`。
+- **`T-02`（`R-01`，P2）**：`st03-zh-light-t02-git-error.png`（`zh-CN` 浅色 Git 工作区）、`st04-en-dark-t02-branch-error.png`（`en-US` 深色 Branch）——仅展示带重试按钮的错误卡片，彻底阻断虚假的「工作区干净 / 无分支差异」空状态。
+- **`T-03`（`R-06`，P2）+ `T-08`（P3）**：`st05-en-dark-t03-t08-permission-modal.png`（折叠态首屏直显 `Requested operation`、零重复 6 字段 JSON、底部提供可选 `Optional rejection note` 输入框）、`st06-en-dark-t08-details-expanded.png`（展开单一技术详情后 200px 完整滚入视口）、`st12-en-dark-t03-reject-note-filled.png`（填写 `"Use existing notes.md instead"` 并实测发出 `POST /permission/:id/reply` 报文 `{"decision":"deny","message":"Use existing notes.md instead"}`）。
+- **`T-04`（P2）**：`st02-en-dark-t04-terminal-exit-quote.png`——清空终端搜索后残留蓝色选区消失，点击退出横幅「Send recent terminal output to chat」完整引用 `ALPHA-ORCHID-OMEGA` 全段输出。
+- **`T-05`（P2）**：`st07-en-dark-t05-rsi-check.png`（`You Review recent work`）、`st08-zh-light-t05-rsi-check.png`（`你 检查近期工作`）——不再误记为「确认开始进化 / Start evolution」。
+- **`T-06`（P3）**：`st09-zh-light-t06-space-active-empty.png`（`当前暂无活跃产物` + `查看含已归档`）、`st10-en-dark-t06-space-active-empty.png`（`No active artifacts in Space` + `Include archived`），点击后立即召回已归档的 `Orchid Bench`。
+- **`T-07`（P3）**：`st11-zh-light-t07-mailbox-clean.png`——中文收件箱展开 `Orchid check` 仅呈现清晰中文摘要，彻底消除机器英文串 `Task tsk_... settled ingress art_...`。
