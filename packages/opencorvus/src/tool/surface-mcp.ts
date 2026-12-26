@@ -122,11 +122,6 @@ export function createMcpSurface(
             mcpAppLifecycle,
             async execute() {
               const result = await execute(effectiveArgs, opts)
-              await Plugin.trigger(
-                "tool.execute.after",
-                { tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs, abortSignal: opts.abortSignal },
-                result,
-              )
               const materialized = await materializeMcpToolResult({
                 projectID: Instance.project.id,
                 result,
@@ -137,7 +132,9 @@ export function createMcpSurface(
                 { sessionID: input.session.id, executionAuthority },
                 executionSurface,
               )
-              return {
+              const hookOutput = await Plugin.trigger("tool.execute.after", {
+                tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs, abortSignal: opts.abortSignal,
+              }, {
                 title: "",
                 metadata: {
                   ...materialized.metadata,
@@ -145,6 +142,9 @@ export function createMcpSurface(
                   ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
                 },
                 output: truncated.content,
+              })
+              return {
+                ...hookOutput,
                 attachments: toolResultFileParts(materialized.attachments, {
                   sessionID: input.session.id,
                   messageID: input.processor.message.id,
@@ -189,13 +189,15 @@ export function createMcpSurface(
                 async () => execute(args, { toolCallId: bridgedCallID, messages: [], abortSignal: abort, context: undefined }),
                 abort,
               )
-              await Plugin.trigger("tool.execute.after", { ...hook, args }, result)
               // Preserve the complete intermediate text for the script to parse.
               const materialized = await materializeMcpToolResult({ projectID, result, signal: abort })
-              return {
+              const hookOutput = await Plugin.trigger("tool.execute.after", { ...hook, args }, {
                 title: key,
                 output: materialized.text,
                 metadata: { ...materialized.metadata, truncated: false },
+              })
+              return {
+                ...hookOutput,
                 attachments: toolResultFileParts(materialized.attachments, { sessionID: hook.sessionID, messageID }),
               }
             },

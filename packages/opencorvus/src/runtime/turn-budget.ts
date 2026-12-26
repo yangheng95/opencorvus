@@ -229,7 +229,7 @@ const TOOL_SCHEMA_BUDGET_RATIO_DEFAULT = 0.5
 const COMPACTION_MIN_RESIDUE_TOKENS = 1_500
 
 export function parseToolSchemaBudgetRatio(raw?: string): number {
-  const value = Number(raw ?? process.env.OPENCORVUS_TOOL_SCHEMA_BUDGET_RATIO ?? "")
+  const value = Number(raw)
   return Number.isFinite(value) && value > 0 && value <= 1 ? value : TOOL_SCHEMA_BUDGET_RATIO_DEFAULT
 }
 

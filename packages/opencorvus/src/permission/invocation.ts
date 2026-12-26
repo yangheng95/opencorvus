@@ -1,10 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks"
+import { AgentProfileRegistry } from "@/agent/profile"
 import { permissionProjectGrantEligible } from "./ledger-facts"
 import { COMPUTER_PROTOCOL, COMPUTER_TOOL, computerSafetyChecks } from "@/provider/computer-tool"
 import { getBuiltinToolManifest, type BuiltinToolManifestEntry } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
 import { resolveCanonicalPathSync } from "@/sandbox"
 import { readInputPaths } from "@/session/tool-input-norm"
+import { getInProject } from "@/session/ownership-reader"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
@@ -107,7 +110,7 @@ function hasLocalWriteAction(toolName: string, args: unknown): boolean {
   if (!args || typeof args !== "object" || Array.isArray(args)) return false
   const input = args as Record<string, unknown>
   if (toolName === "delegate_agent") return input.action === "apply"
-  if (toolName === "skill_market") return input.action === "install"
+  if (toolName === "skill_market") return !isWorkspaceReadOnlyBuiltin(toolName, args)
   return toolName === "browser_act" && Array.isArray(input.actions) &&
     input.actions.some(item => item?.kind === "download")
 }
@@ -132,7 +135,7 @@ export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boo
   const action =
     args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>).action : undefined
   if (isObservationAction(manifest, action)) return true
-  return toolName === "skill_market" && !hasLocalWriteAction(toolName, args)
+  return toolName === "skill_market" && (action === "search" || action === "inspect")
 }
 
 /**
@@ -659,6 +662,12 @@ function buildGrantPattern(input: {
   }
 }
 
+const DelegationDeniedError = NamedError.create("PermissionDeniedError", z.object({
+  message: z.string(),
+  sessionID: z.string(),
+  toolName: z.string(),
+}))
+
 export async function permissionDescriptor(input: {
   projectID?: string
   toolPartID?: string
@@ -672,6 +681,23 @@ export async function permissionDescriptor(input: {
   taskID?: string | null
 }, config?: Config.Info): Promise<InvocationPermissionDescriptor | undefined> {
   if (input.providerKind === "internal") return undefined
+  // Check the child itself, not the root that supplies its operator policy. This
+  // also covers resumed turns and the post-hook arguments of bridged tools.
+  const builtin = input.providerKind === "builtin"
+  const changesChecklist = builtin && input.toolName === "todo" && inputRecord(input.args).action !== "read"
+  if (input.sessionID && input.projectID &&
+      (!builtin || changesChecklist || !isWorkspaceReadOnlyBuiltin(input.toolName, input.args))) {
+    const child = await getInProject({ sessionID: input.sessionID, projectID: input.projectID })
+    const delegation = inputRecord(child.metadata?.delegation)
+    const mixedTool = builtin && (input.toolName === "skill_market" || input.toolName === "run_script")
+    if (delegation.readOnly === true || (mixedTool && AgentProfileRegistry.tryGet(child.kind)?.permission.readOnly)) {
+      throw new DelegationDeniedError({
+        message: `Read-only delegation does not permit this ${input.toolName} invocation.`,
+        sessionID: child.id,
+        toolName: input.toolName,
+      })
+    }
+  }
   if (input.providerKind !== "builtin" && !input.providerDigest) {
     throw new Error(
       `Permission provider binding is required for ${input.providerKind}:${input.providerID}:${input.toolName}`,

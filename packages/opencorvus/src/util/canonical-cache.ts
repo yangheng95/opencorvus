@@ -1,4 +1,5 @@
 import type { CanonicalDigestSource } from "@/util/canonical-digest"
+import { LruCache } from "@opencorvus-ai/util/lru-cache"
 
 const DEFAULT_MAX_CANONICAL_CACHE_ENTRIES = 256
 
@@ -12,14 +13,13 @@ function canonicalCacheKey(source: CanonicalDigestSource): string {
  * SHA-256 acts as prefix framing while exact canonical bytes remain the equality authority.
  */
 export class CanonicalCache<T> {
-  private readonly entries = new Map<string, T>()
-  private readonly maxEntries: number
+  private readonly entries: LruCache<string, T>
 
   constructor(maxEntries = DEFAULT_MAX_CANONICAL_CACHE_ENTRIES) {
     if (!Number.isInteger(maxEntries) || maxEntries < 1) {
       throw new RangeError(`CanonicalCache maxEntries must be a positive integer, got ${maxEntries}`)
     }
-    this.maxEntries = maxEntries
+    this.entries = new LruCache(maxEntries)
   }
 
   get size(): number {
@@ -27,29 +27,16 @@ export class CanonicalCache<T> {
   }
 
   get(source: CanonicalDigestSource): T | undefined {
-    const key = canonicalCacheKey(source)
-    if (!this.entries.has(key)) return undefined
-    const value = this.entries.get(key) as T
-    this.entries.delete(key)
-    this.entries.set(key, value)
-    return value
+    return this.entries.get(canonicalCacheKey(source))
   }
 
   set(source: CanonicalDigestSource, value: T): void {
-    const key = canonicalCacheKey(source)
-    this.entries.delete(key)
-    this.entries.set(key, value)
-    while (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next().value
-      if (oldest === undefined) break
-      this.entries.delete(oldest)
-    }
+    this.entries.set(canonicalCacheKey(source), value)
   }
 
   delete(source: CanonicalDigestSource, value?: T): void {
     const key = canonicalCacheKey(source)
-    if (!this.entries.has(key)) return
-    if (value !== undefined && this.entries.get(key) !== value) return
+    if (value !== undefined && this.entries.peek(key) !== value) return
     this.entries.delete(key)
   }
 

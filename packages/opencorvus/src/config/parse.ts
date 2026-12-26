@@ -22,7 +22,6 @@ import {
   PermissionRule,
   type ConfigLoadOptions,
   assertProjectOwnedConfigSource,
-  JsonError,
   ConversationMcpRef,
 } from "./schema"
 import { applySecurityPresetOverlay, log } from "./core"
@@ -145,18 +144,7 @@ export function patchJsonc(input: string, patch: unknown, path: string[] = [], l
   }, input)
 }
 
-export function parseConfigData(text: string, filepath: string): unknown {
-  const errors: JsoncParseError[] = []
-  const data = parseJsonc(text, errors, { allowTrailingComma: true })
-  if (errors.length) {
-    throw new JsonError({
-      path: filepath,
-      message: ConfigPaths.jsonErrorMessage(text, errors),
-    })
-  }
-
-  return data
-}
+export const parseConfigData = ConfigPaths.parseExpanded
 
 // Apply only the moves made by the layer projection, preserving unrelated authored text.
 export function canonicalBuiltinText(text: string, source: Source, projected: Source): string {

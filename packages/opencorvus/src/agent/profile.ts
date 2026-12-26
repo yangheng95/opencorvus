@@ -2,7 +2,7 @@ import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
 import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
-import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
+import { getBuiltinToolManifest } from "@/tool/tool-manifest"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
 import { WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS } from "@/work-artifact/profile-registry"
 import { AgentRoleContract, type AgentRoleID } from "./role-contract"
@@ -79,7 +79,8 @@ const DELEGATED_BASE_DISABLED_TOOLS: readonly string[] = Object.freeze([
 const DELEGATED_READ_ONLY_DISABLED_TOOLS: readonly string[] = Object.freeze([
   ...new Set([
     ...DELEGATED_BASE_DISABLED_TOOLS,
-    ...GLOBAL_TOOL_IDS.filter((toolID) => !isWorkspaceReadOnlyBuiltin(toolID, {})),
+    // An absent action cannot prove a mixed-effect tool safe for the whole delegation.
+    ...GLOBAL_TOOL_IDS.filter((toolID) => getBuiltinToolManifest(toolID)?.workspaceReadOnly !== true),
   ]),
 ])
 

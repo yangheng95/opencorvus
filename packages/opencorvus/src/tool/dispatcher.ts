@@ -4,6 +4,7 @@ import { Instance } from "@/project/instance"
 import { Plugin } from "@/plugin"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { InstructionPrompt } from "@/session/instruction"
+import type { CanonicalToolResult } from "@/session/tool-result-normalization"
 import { assertToolResultControlPreserved, toolResultControl } from "@/session/tool-result-control"
 import type { McpAppToolLifecycleController } from "@/interactive-artifact/mcp-app-lifecycle"
 import { cloneToolInputForPersistence, materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
@@ -150,9 +151,7 @@ export function stampSessionToolParts(
   })
 }
 
-export async function finalizeStandardToolResult<
-  TResult extends { metadata?: unknown; attachments?: unknown; display?: unknown },
->(input: ToolHookInput & {
+export async function finalizeStandardToolResult<TResult extends CanonicalToolResult>(input: ToolHookInput & {
   projectID: string
   messageID: string
   rawResult: TResult
@@ -175,7 +174,7 @@ export async function finalizeStandardToolResult<
     sessionID: input.sessionID,
     messageID: input.messageID,
   })
-  const output: Record<string, unknown> = input.preserveUnsetFields
+  const output = input.preserveUnsetFields
     ? {
         ...result,
         ...(stampedAttachments !== undefined ? { attachments: stampedAttachments } : {}),
@@ -194,7 +193,7 @@ export async function finalizeStandardToolResult<
     await Plugin.trigger(
       "tool.execute.after",
       { tool: input.tool, sessionID: input.sessionID, callID: input.callID, args: input.args, abortSignal: input.abortSignal },
-      output as never,
+      output,
     )
     assertToolResultControlPreserved(hostControl, output.metadata)
     // Only re-materialize if an after-hook injected new raw base64 data URLs.

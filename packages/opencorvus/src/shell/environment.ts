@@ -5,12 +5,15 @@ const FORBIDDEN_ENVIRONMENT_KEYS = new Set([
   "DYLD_FORCE_FLAT_NAMESPACE",
 ])
 
+const SERVER_AUTH_KEYS = new Set(["OPENCORVUS_SERVER_PASSWORD", "OPENCORVUS_SERVER_USERNAME"])
+
 export function sanitizeShellEnvironment(base: NodeJS.ProcessEnv, ...overrides: Record<string, string>[]) {
   const environment: NodeJS.ProcessEnv = {}
   const names = new Map<string, string>()
-  for (const layer of [base, ...overrides]) {
+  for (const [index, layer] of [base, ...overrides].entries()) {
     for (const [name, value] of Object.entries(layer)) {
       const identity = process.platform === "win32" ? name.toUpperCase() : name
+      if (index === 0 && SERVER_AUTH_KEYS.has(identity)) continue
       const previous = names.get(identity)
       if (previous !== undefined) delete environment[previous]
       names.set(identity, name)

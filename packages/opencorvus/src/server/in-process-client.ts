@@ -1,4 +1,5 @@
 import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
+import { Flag } from "@/flag/flag"
 
 export const IN_PROCESS_BASE_URL = "http://opencorvus.internal"
 
@@ -21,9 +22,9 @@ function serverApp(): InProcessServerApp {
 }
 
 function serverAuthorizationHeader() {
-  const password = process.env.OPENCORVUS_SERVER_PASSWORD
+  const password = Flag.OPENCORVUS_SERVER_PASSWORD
   if (!password) return undefined
-  const username = process.env.OPENCORVUS_SERVER_USERNAME ?? "opencorvus"
+  const username = Flag.OPENCORVUS_SERVER_USERNAME ?? "opencorvus"
   return encodeBasicAuthHeader(username, password)
 }
 

@@ -1,14 +1,7 @@
-import type { SQLWrapper } from "drizzle-orm"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { and, eq, sql, Database, NotFoundError } from "@/storage/db"
-
-function sessionDeletionCondition(sessionID: string | SQLWrapper) {
-  return and(
-    eq(ProtocolEventTable.aggregate_type, "session"),
-    sql`${ProtocolEventTable.aggregate_id} = ${sessionID}`,
-    eq(ProtocolEventTable.type, "session.deleted"),
-  )
-}
+import { Database, NotFoundError } from "@/storage/db"
+import { sessionDeletionCondition } from "./retention-predicate"
+export { sessionNotDeletedSql } from "./retention-predicate"
 
 export function sessionDeletionEventIDInTransaction(db: Database.TxOrDb, sessionID: string) {
   return db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable)
@@ -24,9 +17,4 @@ export function assertSessionNotDeleted(sessionID: string) {
   if (Database.use((db) => sessionDeletedInTransaction(db, sessionID))) {
     throw new NotFoundError({ message: `Session not found: ${sessionID}` })
   }
-}
-
-/** Apply before sorting or limiting an ordinary Session projection. */
-export function sessionNotDeletedSql(sessionID: SQLWrapper) {
-  return sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${sessionDeletionCondition(sessionID)})`
 }

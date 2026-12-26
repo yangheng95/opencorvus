@@ -5,6 +5,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
 import { Instance } from "@/project/instance"
 import type { Message } from "@/session/message"
+import { sessionNotDeletedSql } from "@/session/retention-predicate"
 import {
   InteractiveArtifactTable,
   MessageTable,
@@ -64,6 +65,7 @@ export function findInteractiveArtifact(input: {
           eq(InteractiveArtifactTable.id, input.artifactID),
           eq(MessageTable.session_id, input.sessionID),
           eq(SessionTable.project_id, input.projectID),
+          sessionNotDeletedSql(SessionTable.id),
         ),
       )
       .get(),

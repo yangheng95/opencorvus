@@ -1,5 +1,8 @@
 import { reconcilePlugins, sameSpecifiers, state, activeProfilesByDirectory } from "./state-and-services"
 import type { Hooks } from "@opencorvus-ai/plugin"
+import type { ProviderInfo } from "@/provider/model-schema"
+import type { Message } from "@/session/message"
+import type { PromptInput } from "@/session/prompt/schema"
 import { type ExtensionHostInstance, type RuntimeProfile, resolveRuntimeProfile } from "@/runtime/extension-host"
 import { ProjectInstanceContext } from "../../project/instance-context"
 import type { HarnessPort } from "@/runtime/harness-protocol"
@@ -22,12 +25,25 @@ export async function withServices<T>(use: (registry: Awaited<ReturnType<typeof 
   return current.run(() => use(current.services))
 }
 
-export async function trigger<
-  Name extends Exclude<keyof Required<Hooks>, "auth" | "event" | "service" | "provider">,
-  Input = Parameters<Required<Hooks>[Name]>[0],
-  Output = Parameters<Required<Hooks>[Name]>[1],
->(name: Name, input: Input, output: Output): Promise<Output> {
-  if (!name) return output
+type HookName = Exclude<keyof Hooks, "auth" | "event" | "service" | "provider">
+type HookArgs<Name extends HookName> = Parameters<Required<Hooks>[Name]>
+
+// The host prepares commands before assigning part identities and passes native
+// message and provider records to chat hooks. Keep these stages precisely typed.
+type HookInput<Name extends HookName> = Name extends "chat.params" | "chat.headers"
+  ? Omit<HookArgs<Name>[0], "provider" | "message"> & { provider: ProviderInfo; message: Message.User }
+  : HookArgs<Name>[0]
+type HookOutput<Name extends HookName> = Name extends "command.execute.before"
+  ? Pick<PromptInput, "parts">
+  : Name extends "chat.message"
+    ? { message: Message.User; parts: Message.Part[] }
+    : HookArgs<Name>[1]
+
+export async function trigger<Name extends HookName>(
+  name: Name,
+  input: HookInput<Name>,
+  output: HookOutput<Name>,
+): Promise<HookOutput<Name>> {
   const current = await state()
   return current.host.triggerHook(String(name), input, output)
 }
