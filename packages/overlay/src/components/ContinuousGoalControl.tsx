@@ -18,6 +18,7 @@ import {
 } from "./ContinuousGoalControl.model"
 import { createGoalValidity, CurrentGoalLimits, renderGoalBudgets } from "./ContinuousGoalControl.budgets"
 import { createGoalEditor, type ContinuousGoalControlProps } from "./goal-editor"
+import { goalBudgetEditingTarget } from "../utils/continuous-goal-submit"
 
 /** One HTTP projection and one form lifetime for the exact selected owner. */
 export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
@@ -161,7 +162,8 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           <Show
             when={mode() === "complete"}
             fallback={renderGoalBudgets({
-              editing: liveGoal, isHud, staticDisabled, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
+              editing: () => goalBudgetEditingTarget(mode(), liveGoal()),
+              isHud, staticDisabled, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
               tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus,
               readOnly: () => props.readOnly,
               creating: () => mode() === "create",

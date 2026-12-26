@@ -86,6 +86,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
     handleMountSkillToActiveSquad,
     handleRemoveSkill,
     handleUpdateSkill,
+    packageUpdateServerConfigured,
     skillOpenLabel,
     handleOpenSkill,
     showAddSkill,
@@ -564,10 +565,18 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       size="sm"
                                       tone="neutral"
                                       data-ui="skill-update-server"
-                                      aria-disabled={loading() || undefined}
+                                      disabled={!packageUpdateServerConfigured()}
+                                      aria-disabled={loading() || !packageUpdateServerConfigured() || undefined}
                                       aria-busy={loading() || undefined}
+                                      title={
+                                        packageUpdateServerConfigured()
+                                          ? undefined
+                                          : t("skill.update_server_not_configured")
+                                      }
                                       onClick={() => {
-                                        if (!loading()) void handleUpdateSkill(item, "server")
+                                        if (!loading() && packageUpdateServerConfigured()) {
+                                          void handleUpdateSkill(item, "server")
+                                        }
                                       }}
                                     >
                                       {t("skill.update_server")}

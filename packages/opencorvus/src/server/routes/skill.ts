@@ -4,6 +4,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { Skill } from "@/skill/skill"
 import { SkillManager } from "@/skill/manager"
+import { PackageUpdateClient } from "@/package-update/client"
 import { SkillMount } from "@/skill/mounts"
 import { assertActiveProjectSession } from "../active-project-session"
 import { BAD_REQUEST_SCHEMA, SkillMarketInputErrorResponse, errors } from "../error"
@@ -369,7 +370,14 @@ export function SkillRoutes() {
       }),
       validator("json", SkillManager.UpdateInput),
       async (c) => {
-        return c.json(await SkillManager.update(c.req.valid("json")))
+        try {
+          return c.json(await SkillManager.update(c.req.valid("json")))
+        } catch (error) {
+          if (error instanceof PackageUpdateClient.NotConfiguredError || error instanceof PackageUpdateClient.FetchError) {
+            return c.json(error.toObject(), 400)
+          }
+          throw error
+        }
       },
     )
     .post(

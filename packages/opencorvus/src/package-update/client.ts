@@ -1,10 +1,21 @@
 import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { disposeHttpResponseBody, fetchHttpResponseOwner, readHttpResponseBody } from "@/util/http-response-body"
 import { createHash } from "node:crypto"
 import { Config } from "@/config/config"
 import z from "zod"
 
 export namespace PackageUpdateClient {
+  export const NotConfiguredError = NamedError.create(
+    "PackageUpdateServerNotConfiguredError",
+    z.object({ message: z.string() }),
+  )
+
+  export const FetchError = NamedError.create(
+    "PackageUpdateFetchError",
+    z.object({ message: z.string() }),
+  )
+
   export const Source = z.enum(["builtin", "server"])
   export type Source = z.infer<typeof Source>
 
@@ -34,7 +45,7 @@ export namespace PackageUpdateClient {
   function decodeCanonicalBase64(value: string): Uint8Array {
     const bytes = Uint8Array.from(Buffer.from(value, "base64"))
     if (Buffer.from(bytes).toString("base64") !== value) {
-      throw new Error("Package update server returned non-canonical base64 archive data")
+      throw new FetchError({ message: "Package update server returned non-canonical base64 archive data" })
     }
     return bytes
   }
@@ -47,10 +58,14 @@ export namespace PackageUpdateClient {
   }): Promise<Archive> {
     input.signal?.throwIfAborted()
     const identity = input.identity.trim()
-    if (!identity) throw new Error("Package update identity is required")
+    if (!identity) throw new FetchError({ message: "Package update identity is required" })
     const config = await Config.get()
-    const serverURL = config.package_updates?.server_url
-    if (!serverURL) throw new Error("Package update server is not configured")
+    const serverURL = config.package_updates?.server_url?.trim()
+    if (!serverURL) {
+      throw new NotConfiguredError({
+        message: "Package update server is not configured. Set package_updates.server_url in OpenCorvus configuration.",
+      })
+    }
 
     const url = new URL(archivePath(input.kind, identity), serverURL.endsWith("/") ? serverURL : `${serverURL}/`)
     const deadline = AbortSignal.timeout(10_000)
@@ -59,13 +74,15 @@ export namespace PackageUpdateClient {
     const owner = await fetchHttpResponseOwner(signal => (input.fetcher ?? fetch)(url, { signal }), signal)
     const { response } = owner
     if (!response.ok) {
-      const error = new Error(`Package update server request failed: ${response.status} ${response.statusText}`)
+      const error = new FetchError({
+        message: `Package update server request failed: ${response.status} ${response.statusText}`,
+      })
       await disposeHttpResponseBody(owner, error)
       throw error
     }
     // The base64 body plus bounded identity, version and JSON framing.
     const maxBytes = EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.base64Characters + 64 * 1024
-    const oversized = () => new Error(`Package update response exceeds ${maxBytes} bytes`)
+    const oversized = () => new FetchError({ message: `Package update response exceeds ${maxBytes} bytes` })
     if (Number(response.headers.get("content-length")) > maxBytes) {
       const error = oversized()
       await disposeHttpResponseBody(owner, error)
@@ -75,15 +92,21 @@ export namespace PackageUpdateClient {
     signal.throwIfAborted()
     const envelope = ArchiveEnvelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytesJSON)))
     if (envelope.kind !== input.kind) {
-      throw new Error(`Package update kind mismatch: expected ${input.kind}, received ${envelope.kind}`)
+      throw new FetchError({
+        message: `Package update kind mismatch: expected ${input.kind}, received ${envelope.kind}`,
+      })
     }
     if (envelope.identity !== identity) {
-      throw new Error(`Package update identity mismatch: expected ${identity}, received ${envelope.identity}`)
+      throw new FetchError({
+        message: `Package update identity mismatch: expected ${identity}, received ${envelope.identity}`,
+      })
     }
     const bytes = decodeCanonicalBase64(envelope.archive_base64)
     const digest = createHash("sha256").update(bytes).digest("hex")
     if (digest !== envelope.sha256) {
-      throw new Error(`Package update archive digest mismatch: expected ${envelope.sha256}, received ${digest}`)
+      throw new FetchError({
+        message: `Package update archive digest mismatch: expected ${envelope.sha256}, received ${digest}`,
+      })
     }
     return { version: envelope.version, bytes }
   }

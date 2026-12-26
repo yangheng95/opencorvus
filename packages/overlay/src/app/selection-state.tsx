@@ -40,7 +40,11 @@ import {
 } from "../store/board"
 import type { ChatComposerProps, ComposerStopAction } from "../components/ChatComposer"
 import { productPillarFromConversationExperience } from "@opencorvus-ai/transport-protocol"
-import { conversationSourceExperience, stopConversationSession } from "../services/conversation-session"
+import {
+  conversationSourceExperience,
+  readStandaloneConversationSelection,
+  stopConversationSession,
+} from "../services/conversation-session"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { setTurnForkEnabled } from "../services/session-fork"
 import { dialogStore } from "../store/dialog"
@@ -194,13 +198,15 @@ export function createSelectionState() {
       const source = boardStore.selectedSource
       const authority = captureApiAuthority()
       if (!source || boardStore.taskSwitching || !appStore.connected || !source.directory) return undefined
+      const standalone = source.kind === "session" && Boolean(source.standalone)
       return {
         kind: source.kind,
         id: source.id,
         directory: source.directory,
         authority,
+        standalone,
         // A surface change can supersede navigation while this record stays selected.
-        key: JSON.stringify([authority.revision, source.kind, source.id, source.directory]),
+        key: JSON.stringify([authority.revision, source.kind, source.id, source.directory, standalone]),
       }
     },
     undefined,
@@ -213,6 +219,9 @@ export function createSelectionState() {
   >(selectionRequest, (request, { value }) => {
     selectionController?.abort()
     selectionController = new AbortController()
+    if (request.kind === "session" && request.standalone) {
+      return readStandaloneConversationSelection({ ...request, signal: selectionController.signal }, value)
+    }
     return readWorkLedgerSelection({ ...request, signal: selectionController.signal }, value)
   })
   const selectionRead = createMemo(() => {

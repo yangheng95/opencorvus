@@ -193,9 +193,31 @@ export function describePermissionGrantScope(
   }
 }
 
-export function permissionGrantScopeHint(scope: Record<string, unknown> | null | undefined): string | undefined {
+function formatChoiceList(labels: readonly string[]): string {
+  if (labels.length === 0) return ""
+  const quoted = labels.map((label) => t("permission.choice_quote", { label }))
+  if (quoted.length === 1) return quoted[0]!
+  return t("permission.choice_or_pair", { first: quoted[0]!, second: quoted[1]! })
+}
+
+export function permissionGrantScopeHint(
+  scope: Record<string, unknown> | null | undefined,
+  choices?: readonly string[] | null,
+): string | undefined {
   const description = describePermissionGrantScope(scope)
-  return description.hintKey ? t(description.hintKey, description.vars) : undefined
+  if (!description.hintKey) return undefined
+  const activeChoices = Array.isArray(choices) ? choices : ["allow_task", "allow_project"]
+  const reusableLabels: string[] = []
+  if (activeChoices.includes("allow_task")) reusableLabels.push(t("interaction.allow_task"))
+  if (activeChoices.includes("allow_project")) {
+    reusableLabels.push(t(description.allowProjectKey, description.vars))
+  }
+  if (reusableLabels.length === 0) return undefined
+  return t(description.hintKey, {
+    ...description.vars,
+    reusableChoices: formatChoiceList(reusableLabels),
+    allowOnce: t("permission.choice_quote", { label: t("interaction.allow_once") }),
+  })
 }
 
 export function permissionGrantScopeSummary(scope: Record<string, unknown> | null | undefined): string | undefined {

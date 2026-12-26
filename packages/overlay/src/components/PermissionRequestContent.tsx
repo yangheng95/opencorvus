@@ -50,7 +50,7 @@ export function PermissionRequestContent(props: {
   })
   const [historyOpen, setHistoryOpen] = createSignal(false)
   const grantScope = createMemo(() => describePermissionGrantScope(payload()?.scope))
-  const grantScopeHint = createMemo(() => permissionGrantScopeHint(payload()?.scope))
+  const grantScopeHint = createMemo(() => permissionGrantScopeHint(payload()?.scope, payload()?.choices))
   const scopeLabel = createMemo(() =>
     grantScope().broad ? t("permission.matching_scope") : t("permission.exact_scope"),
   )

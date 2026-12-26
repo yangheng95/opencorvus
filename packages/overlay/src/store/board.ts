@@ -29,6 +29,7 @@ export type BoardSource =
       directory?: string
       sessionKind?: "conversation" | "mission"
       experience?: "chat" | "work"
+      standalone?: boolean
     }
 
 export interface TaskSelectionError {

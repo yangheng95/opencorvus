@@ -23,6 +23,18 @@ function savedBudgetText(value: number | undefined): string {
 }
 
 /**
+ * Resolves the goal record passed to budget metrics and input locks.
+ * Creating a successor goal starts with an unconstrained fresh budget even when
+ * an earlier completed goal still exists on the same conversation.
+ */
+export function goalBudgetEditingTarget<T>(
+  mode: ContinuousGoalSubmitState["mode"],
+  liveGoal: T | undefined,
+): T | undefined {
+  return mode === "create" ? undefined : liveGoal
+}
+
+/**
  * Resolves Escape inside a Continuous Goal budget field: returns the saved
  * budget string to restore when the input has an unsaved or invalid edit, or
  * null when the field already matches its saved value so Escape can dismiss

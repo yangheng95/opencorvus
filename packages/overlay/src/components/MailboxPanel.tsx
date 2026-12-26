@@ -5,6 +5,7 @@ import { appStore } from "../store/app"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
+import { localizedMailboxBody, localizedMailboxSource } from "../utils/mailbox-presentation"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
 import { Badge } from "./ui/Badge"
@@ -18,23 +19,6 @@ import {
 } from "./mailbox-model"
 
 export { type MailboxPanelProps } from "./mailbox-model"
-
-const TASK_SETTLED_BODY_PATTERN = /^Task\s+(tsk_\S+)\s+settled\s+ingress\s+(art_\S+)$/
-
-function localizedMailboxSource(sourceAgentID: string): string {
-  if (sourceAgentID === "task-control") return t("mailbox.source.task_control")
-  if (sourceAgentID === "task-scheduler") return t("mailbox.source.task_scheduler")
-  return sourceAgentID
-}
-
-function localizedMailboxBody(body: string, taskTitle: string): { summary: string; hasTechnicalDetail: boolean } {
-  const match = TASK_SETTLED_BODY_PATTERN.exec(body.trim())
-  if (!match) return { summary: body, hasTechnicalDetail: false }
-  return {
-    summary: t("mailbox.task_settled_summary", { title: taskTitle.trim() || match[1]! }),
-    hasTechnicalDetail: true,
-  }
-}
 
 export function MailboxPanel(props: MailboxPanelProps) {
   const {

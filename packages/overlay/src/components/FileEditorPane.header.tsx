@@ -315,9 +315,9 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
           </Button>
         </div>
       </div>
-      <Show when={showFileLocation() || writable() || (textContent() && currentLineReference())}>
+      <Show when={showFileLocation() || Boolean(activeBreadcrumbSymbol()) || writable() || (textContent() && currentLineReference())}>
         <div class="file-editor-meta">
-          <Show when={showFileLocation()}>
+          <Show when={showFileLocation() || Boolean(activeBreadcrumbSymbol())}>
             <Show
               when={(folderTarget() && breadcrumbSegments().length > 0) || activeBreadcrumbSymbol()}
               fallback={

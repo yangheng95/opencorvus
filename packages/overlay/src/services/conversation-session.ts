@@ -1,7 +1,8 @@
 import { t } from "../utils/i18n"
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
-import type { ConversationStopTarget } from "./work-ledger"
+import type { ConversationStopTarget, WorkLedgerSelectionRead } from "./work-ledger"
+import type { WorkLedgerChatRow } from "@opencorvus-ai/transport-protocol"
 import { messageStore, abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import {
   setConversationStore,
@@ -129,6 +130,115 @@ function conversationSessionPath(target: ConversationSessionActionTarget, suffix
 
 function readConversationSession(target: ConversationSessionActionTarget, signal?: AbortSignal) {
   return apiJson<ConversationSessionResponse>(conversationSessionPath(target), { authority: target.authority, signal })
+}
+
+/**
+ * Validates that a canonical `GET /session/:id` record can be opened on the
+ * requested conversation surface (`chat` or `work`), accepting both right-sidebar
+ * conversations and standalone top-level assistant sessions while rejecting
+ * missions and cross-experience mismatches.
+ */
+export function validateConversationSelectionSession(
+  session: ConversationSessionInfo,
+  target: Pick<ConversationSessionActionTarget, "sessionID" | "experience">,
+): ConversationSessionInfo {
+  const expectedID = target.sessionID.trim()
+  if (session.id !== expectedID) {
+    throw new Error(`Conversation session mismatch: expected ${expectedID}, received ${session.id}`)
+  }
+  const metadata = session.metadata && typeof session.metadata === "object" ? session.metadata : undefined
+  if (session.kind === "mission" || (metadata && "mission" in metadata && metadata.mission)) {
+    throw new Error(`Session ${expectedID} is a Mission and cannot open as a conversation`)
+  }
+  const conversation =
+    metadata && "conversation" in metadata && metadata.conversation && typeof metadata.conversation === "object"
+      ? (metadata.conversation as { experience?: unknown })
+      : undefined
+  if (conversation?.experience === "chat" || conversation?.experience === "work") {
+    if (conversation.experience !== target.experience) {
+      throw new Error(`Session ${expectedID} belongs to ${conversation.experience}, not ${target.experience}`)
+    }
+    return session
+  }
+  const parentID = "parentID" in session ? (session as { parentID?: unknown }).parentID : undefined
+  if (target.experience === "chat" && (session.kind === "assistant" || session.kind === "root") && !parentID) {
+    return session
+  }
+  throw new Error(`Session ${expectedID} is not a ${target.experience} conversation`)
+}
+
+export function isWorkLedgerConversationSession(session: ConversationSessionInfo): boolean {
+  const conversation =
+    session.metadata && typeof session.metadata === "object" && !Array.isArray(session.metadata)
+      ? (session.metadata.conversation as { experience?: unknown })
+      : undefined
+  return conversation?.experience === "chat" || conversation?.experience === "work"
+}
+
+export function standaloneConversationWorkLedgerRow(
+  session: ConversationSessionInfo,
+  fallbackDirectory: string,
+): WorkLedgerChatRow {
+  const created = typeof session.time?.created === "number" ? session.time.created : 0
+  const updated = typeof session.time?.updated === "number" ? session.time.updated : created
+  const directory = String(session.directory || fallbackDirectory).trim()
+  return {
+    kind: "chat",
+    experience: "chat",
+    id: session.id,
+    sessionID: session.id,
+    title: String(session.title ?? "").trim(),
+    directory,
+    created,
+    started: created,
+    updated,
+    pinned: session.time?.pinned !== undefined,
+    ...(session.time?.archived !== undefined ? { archived: session.time.archived } : {}),
+    status: "idle",
+  }
+}
+
+export async function readStandaloneConversationSelection(
+  input: {
+    id: string
+    directory: string
+    authority: ApiAuthority
+    key: string
+    signal?: AbortSignal
+  },
+  previous: WorkLedgerSelectionRead | undefined,
+): Promise<WorkLedgerSelectionRead> {
+  const { key } = input
+  try {
+    const claimed = await claimConversationSessionForSelection(
+      { sessionID: input.id, directory: input.directory, experience: "chat", authority: input.authority },
+      input.signal,
+    )
+    setSessionRow(claimed.session)
+    return { kind: "current", key, row: standaloneConversationWorkLedgerRow(claimed.session, input.directory) }
+  } catch (cause) {
+    const temporary =
+      (cause instanceof ApiError && (cause.status >= 500 || cause.status === 408 || cause.status === 429)) ||
+      cause instanceof TypeError ||
+      (cause instanceof DOMException && cause.name === "TimeoutError")
+    const row = previous?.key === key && temporary ? previous.row : null
+    return { kind: "unavailable", key, row, cause }
+  }
+}
+
+async function claimConversationSessionForSelection(
+  target: ConversationSessionActionTarget,
+  signal?: AbortSignal,
+): Promise<ConversationSessionResponse> {
+  const sessionID = target.sessionID.trim()
+  const directory = target.directory.trim()
+  if (!sessionID || !directory) throw new Error("claimConversationSessionForSelection: sessionID and directory are required")
+  const params = new URLSearchParams({ directory })
+  const session = await apiJson<ConversationSessionInfo>(
+    `session/${encodeURIComponent(sessionID)}?${params.toString()}`,
+    { authority: target.authority, signal },
+  )
+  return { session: validateConversationSelectionSession(session, target) }
 }
 
 function confirmedConversationArchive(
@@ -318,7 +428,7 @@ export async function selectConversationSession(options: SelectConversationSessi
     const sessionID = requestedSessionID
     const stale = () => !isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)
     assertNotAborted(options.signal)
-    const claimed = await readConversationSession({
+    const claimed = await claimConversationSessionForSelection({
       sessionID, directory: inputDirectory, experience: options.experience, authority,
     }, options.signal)
     if (stale()) throw new DOMException("Coding assistant selection superseded", "AbortError")
@@ -336,12 +446,14 @@ export async function selectConversationSession(options: SelectConversationSessi
     })
     if (!applied || stale()) throw new DOMException("Coding assistant selection superseded", "AbortError")
     assertNotAborted(options.signal)
+    const standalone = !isWorkLedgerConversationSession(claimed.session)
     const source: BoardSource = {
       kind: "session",
       id: sessionID,
       directory,
       sessionKind: "conversation",
       experience: options.experience,
+      ...(standalone ? { standalone: true } : {}),
     }
     setSelectedSource(source)
     void projectComposerModelFromSession(

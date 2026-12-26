@@ -13,6 +13,7 @@ export type ConversationSessionInfo = {
   time?: {
     created?: number
     updated?: number
+    pinned?: number
     archived?: number
   }
 }

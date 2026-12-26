@@ -1,7 +1,7 @@
 import { createEffect, createSignal, createMemo, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { t } from "../../../utils/i18n"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
 import {
   pathRevealFailureText,
   pathRevealLabelKey,
@@ -277,6 +277,11 @@ export function createSkillController(scope: ResourceScope) {
     }
   }
 
+  const packageUpdateServerConfigured = createMemo(() => {
+    const config = appStore.config as { package_updates?: { server_url?: unknown } } | null
+    return typeof config?.package_updates?.server_url === "string" && config.package_updates.server_url.trim().length > 0
+  })
+
   async function handleUpdateSkill(item: SkillItem, source: SkillUpdateSource) {
     const owner = skillScope()
     if (!owner || loading()) return
@@ -299,7 +304,16 @@ export function createSkillController(scope: ResourceScope) {
         })
       }
     } catch (e) {
-      if (skillScope() === owner) setPanelError(e)
+      if (skillScope() === owner) {
+        const body = e instanceof ApiError && e.body && typeof e.body === "object"
+          ? (e.body as { name?: unknown })
+          : undefined
+        if (body?.name === "PackageUpdateServerNotConfiguredError") {
+          setPanelNotice("skill.update_server_not_configured", { tone: "warning" })
+        } else {
+          setPanelError(e)
+        }
+      }
     } finally {
       if (skillScope() === owner) setLoading(false)
     }
@@ -678,6 +692,7 @@ export function createSkillController(scope: ResourceScope) {
     handleMountSkillToActiveSquad,
     handleRemoveSkill,
     handleUpdateSkill,
+    packageUpdateServerConfigured,
     skillOpenLabel,
     handleOpenSkill,
     showAddSkill,
