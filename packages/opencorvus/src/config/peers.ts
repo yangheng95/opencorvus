@@ -3,6 +3,7 @@ import { prepareMcpReconciliation } from "./mcp-reconciliation"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
 import { CapabilityRules } from "@/capability/rules"
+import { mergeProviderHeaders } from "@/provider/provider-fetch"
 import { isDeepStrictEqual } from "node:util"
 import { createInstanceState } from "../project/instance-state"
 import { ProjectInstanceContext } from "../project/instance-context"
@@ -43,16 +44,28 @@ let globalObservedRevision: SourceRevision | undefined
 
 let pendingGlobalSettlementEvent = false
 
-/** Permission and pattern order affect behavior even when ordinary object keys are canonicalized. */
+/** Collapse header collisions in declaration order before object keys lose their order. */
+function withEffectiveHeaders<T extends { headers?: Record<string, string> }>(source: T) {
+  return source.headers ? { ...source, headers: mergeProviderHeaders(source.headers) } : source
+}
+
 export function runtimeIdentity(config: Info) {
-  if (!config.agent) return config
-  const agent = Object.fromEntries(
+  const provider = config.provider && Object.fromEntries(
+    Object.entries(config.provider).map(([id, item]) => [id, {
+      ...item,
+      ...(item.options && { options: withEffectiveHeaders(item.options) }),
+      ...(item.models && {
+        models: Object.fromEntries(Object.entries(item.models).map(([key, model]) => [key, withEffectiveHeaders(model)])),
+      }),
+    }]),
+  )
+  const agent = config.agent && Object.fromEntries(
     Object.entries(config.agent).map(([id, item]) => [
       id,
       item?.permission === undefined ? item : { ...item, permission: CapabilityRules.fromConfig(item.permission) },
     ]),
   )
-  return { ...config, agent }
+  return { ...config, ...(provider && { provider }), ...(agent && { agent }) }
 }
 
 export function runtimeConfigsEqual(left: Info, right: Info): boolean {

@@ -42,14 +42,40 @@ function projectPluginAPI(providerID: string, api: { id: string; npm: string; ur
   }
 }
 
-export async function buildState(
+type Environment = Record<string, string | undefined>
+type BuildOptions = {
+  environment?: Environment
+  pluginHooks?: () => Promise<Awaited<ReturnType<typeof Plugin.list>>>
+  localOnly?: boolean
+  configAvailable?: boolean
+}
+
+async function captureInputs(environment: Environment = Env.all()) {
+  const env = Object.freeze(Object.assign(Object.create(null) as Environment, environment))
+  try {
+    return { env, auth: await Auth.snapshotWithIssues() }
+  } catch (error) {
+    return { env, auth: undefined, error }
+  }
+}
+
+type Inputs = Awaited<ReturnType<typeof captureInputs>>
+
+export async function buildState(config: Config.Info, options: BuildOptions = {}): Promise<ProviderState> {
+  const inputs = await captureInputs(options.environment)
+  return projectState(config, options, inputs)
+}
+
+function projectState(config: Config.Info, options: BuildOptions, inputs: Inputs, onExpiry?: (deadline: number) => void) {
+  const credentials = inputs.auth?.credentials ?? {}
+  return Auth.withCredentialProjection(credentials, () => loadState(config, options, inputs, onExpiry))
+}
+
+async function loadState(
   config: Config.Info,
-  options: {
-    environment?: Record<string, string | undefined>
-    pluginHooks?: () => Promise<Awaited<ReturnType<typeof Plugin.list>>>
-    localOnly?: boolean
-    configAvailable?: boolean
-  } = {},
+  options: BuildOptions,
+  { env, auth: authSnapshot, error: authError }: Inputs,
+  onExpiry?: (deadline: number) => void,
 ): Promise<ProviderState> {
   using _ = log.time("state")
   const issues: LoadIssue[] = []
@@ -69,11 +95,8 @@ export async function buildState(
 
   const disabled = new Set(config.disabled_providers ?? [])
   const enabled = config.enabled_providers ? new Set(config.enabled_providers) : null
-  let savedAuth: Record<string, Auth.Info> = {}
-  let authAvailable = true
-  try {
-    const authSnapshot = await Auth.snapshotWithIssues()
-    savedAuth = authSnapshot.credentials
+  const savedAuth: Record<string, Auth.Info> = authSnapshot?.credentials ?? {}
+  if (authSnapshot) {
     for (const invalid of authSnapshot.issues) {
       issues.push({
         phase: "auth.read",
@@ -81,13 +104,16 @@ export async function buildState(
         message: invalid.message,
       })
     }
-  } catch (error) {
-    authAvailable = false
-    issues.push(loadIssue("auth.read", error))
+  } else {
+    issues.push(loadIssue("auth.read", authError))
+  }
+  function loaderIssue(phase: string, error: unknown, providerID?: string) {
+    const failure = Auth.findReadError(error)
+    issues.push(failure ? loadIssue("auth.read", failure) : loadIssue(phase, error, providerID))
   }
   const plugins = await (options.pluginHooks?.() ?? Plugin.list(config.plugin ?? [])).catch((error) => {
     // A failed generation must be retried by the next catalog read.
-    if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.catalog", error))
+    loaderIssue("plugin.catalog", error)
     return []
   })
 
@@ -115,7 +141,7 @@ export async function buildState(
         }
       } catch (error) {
         failedProviderIDs.add(projection.id)
-        if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.models", error, projection.id))
+        loaderIssue("plugin.models", error, projection.id)
         continue
       }
     }
@@ -124,11 +150,12 @@ export async function buildState(
     const provider = database[projection.id]
     if (!provider) continue
     try {
-      const observed = await Auth.inspect(projection.id)
+      const generations = authSnapshot?.generation.generations
+      const generation = generations && Object.hasOwn(generations, projection.id) ? generations[projection.id] : undefined
       const models = await projection.models(provider, {
-        auth: observed?.info,
+        auth: savedAuth[projection.id],
         sourceModels: projection.sourceProvider ? database[projection.sourceProvider]?.models : undefined,
-        credentialGeneration: observed?.generation,
+        credentialGeneration: generation === "invalid" ? undefined : generation,
       })
       provider.models = Object.fromEntries(
         Object.entries(models).map(([modelID, model]) => [
@@ -148,7 +175,7 @@ export async function buildState(
     } catch (error) {
       failedProviderIDs.add(projection.id)
       delete database[projection.id]
-      if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.models", error, projection.id))
+      loaderIssue("plugin.models", error, projection.id)
     }
   }
 
@@ -303,7 +330,6 @@ export async function buildState(
 
   const credentialSources: Record<string, CredentialSource> = Object.create(null)
   // load env
-  const env = options.environment ?? Env.all()
   // DashScope providers share keys: try provider-specific env vars first,
   // then the shared DASHSCOPE_API_KEY.
   const dashscopeCommonKeys = ["DASHSCOPE_API_KEY"]
@@ -335,7 +361,7 @@ export async function buildState(
   // alibaba-cn: resolve key from DASHSCOPE_API_KEY or embedded key
   if (!disabled.has("alibaba-cn")) {
     try {
-      const key = await dashscopeKey(env)
+      const key = await dashscopeKey(env, env, onExpiry)
       if (key) {
         if (database["alibaba-cn"]) database["alibaba-cn"].apiKeyConfigured = true
         credentialSources["alibaba-cn"] = env.DASHSCOPE_API_KEY?.trim()
@@ -375,8 +401,7 @@ export async function buildState(
     if (!isProviderAllowed(providerID)) continue
 
     try {
-      const auth = await Auth.get(providerID)
-      if (!auth) continue
+      if (!savedAuth[providerID]) continue
       if (!plugin.auth.loader) continue
 
       const pluginOptions = await plugin.auth.loader(async () => {
@@ -393,7 +418,7 @@ export async function buildState(
       failedProviderIDs.add(providerID)
       delete providers[providerID]
       delete modelIDs[providerID]
-      if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.auth", error, providerID))
+      loaderIssue("plugin.auth", error, providerID)
     }
   }
 
@@ -418,7 +443,7 @@ export async function buildState(
         failedProviderIDs.add(providerID)
         delete providers[providerID]
         delete modelIDs[providerID]
-        if (!Auth.findReadError(error)) issues.push(loadIssue("provider.loader", error, providerID))
+        loaderIssue("provider.loader", error, providerID)
       }
     }
   }
@@ -576,7 +601,7 @@ export async function buildState(
     )
     const opaqueKey = auth?.type !== "oauth" && auth?.type !== "external" && nonemptyKey(configured?.options.apiKey)
     const unknown =
-      !authAvailable || options.configAvailable === false || credentialIssue || declaration.env.length > 1 || opaqueKey
+      !authSnapshot || options.configAvailable === false || credentialIssue || declaration.env.length > 1 || opaqueKey
     const apiKeyConfigured = observedKey ? true : unknown ? undefined : false
     declaration.apiKeyConfigured = apiKeyConfigured
     if (configured) configured.apiKeyConfigured = apiKeyConfigured
@@ -594,31 +619,32 @@ export async function buildState(
   }
 }
 
+type CachedProjection = {
+  state: ProviderState
+  names: string[]
+  environmentDigest: string
+  expiresAt: number
+}
+type StateCache = CanonicalCache<Promise<CachedProjection>>
+
 export const scopedStates = createInstanceState(
-  () => new CanonicalCache<Promise<ProviderState>>(64),
+  () => new CanonicalCache<Promise<CachedProjection>>(64),
   async (cache) => {
     cache.clear()
   },
   "provider-scoped",
 )
-export const globalScopedStates = new CanonicalCache<Promise<ProviderState>>(128)
+export const globalScopedStates = new CanonicalCache<Promise<CachedProjection>>(128)
 export const defaultStates = createInstanceState(
-  () => new CanonicalCache<Promise<ProviderState>>(64),
+  () => new CanonicalCache<Promise<CachedProjection>>(64),
   async (cache) => {
     cache.clear()
   },
   "provider",
 )
 
-async function stateCacheSource(snapshot: Config.Info, configAvailable: boolean) {
-  if (containsRuntimeCapability(snapshot)) return undefined
-  // A sibling process may replace auth.json without triggering this process's route invalidation.
-  // On a read error, build an uncached projection carrying the normal auth.read issue.
-  const auth = await Auth.generations().catch((error) => {
-    if (!Auth.findReadError(error)) throw error
-    return undefined
-  })
-  if (!auth) return undefined
+function stateCacheSource(snapshot: Config.Info, configAvailable: boolean, inputs: Inputs) {
+  if (!inputs.auth || inputs.auth.issues.length || containsRuntimeCapability(snapshot)) return undefined
   let catalog: string
   try {
     catalog = ModelsDev.revision()
@@ -626,79 +652,102 @@ async function stateCacheSource(snapshot: Config.Info, configAvailable: boolean)
     // Preserve the normal catalog.read issue on a stat failure.
     return undefined
   }
-  return canonicalDigestSource("opencorvus.provider.config-state.v4", {
+  return canonicalDigestSource("opencorvus.provider.config-state.v5", {
     config: snapshot,
     configAvailable,
-    auth,
+    auth: inputs.auth.generation,
     catalog,
   })
 }
 
-export async function readCachedState(
-  caches: ReadonlyArray<CanonicalCache<Promise<ProviderState>>>,
-  snapshot: Config.Info,
-  configAvailable: boolean,
-): Promise<ProviderState | undefined> {
-  const source = await stateCacheSource(snapshot, configAvailable)
-  if (!source) return undefined
-  for (const cache of caches) {
-    const existing = cache.get(source)
-    if (existing) return existing
-  }
-  return undefined
+function environmentDigest(names: string[], env: Environment) {
+  // CanonicalCache also stores exact key bytes. Never put raw environment values in its key.
+  return canonicalDigestSource("opencorvus.provider.environment.v1", names.map((key) => [key, env[key] ?? null])).sha256
+}
+
+async function buildProjection(config: Config.Info, options: BuildOptions, inputs: Inputs): Promise<CachedProjection> {
+  // Observe missing keys as well as present ones, including vendor-specific discovery
+  // and arbitrary endpoint substitutions. Unrelated environment changes stay local.
+  const reads = new Set<string>()
+  const env = new Proxy(inputs.env, {
+    get(target, key) {
+      if (typeof key === "string") reads.add(key)
+      return Reflect.get(target, key)
+    },
+  })
+  let expiresAt = Infinity
+  const state = await projectState(config, options, { ...inputs, env }, (deadline) => {
+    expiresAt = Math.min(expiresAt, deadline)
+  })
+  const names = [...reads].sort()
+  return { state, names, environmentDigest: environmentDigest(names, inputs.env), expiresAt }
 }
 
 async function cachedState(
-  states: CanonicalCache<Promise<ProviderState>>,
+  caches: readonly StateCache[],
   snapshot: Config.Info,
-  configAvailable: boolean,
-  init: () => Promise<ProviderState>,
-  readThrough?: CanonicalCache<Promise<ProviderState>>,
-): Promise<ProviderState> {
-  const source = await stateCacheSource(snapshot, configAvailable)
-  if (!source) return init()
-  const existing = states.get(source) ?? readThrough?.get(source)
-  if (existing) return existing
-  const next = init()
-    .then((state) => {
-      if (state.issues.some((issue) => issue.phase === "catalog.read" || issue.phase === "plugin.catalog" || issue.phase === "plugin.models"))
-        states.delete(source, next)
-      return state
-    })
-    .catch((error) => {
-      states.delete(source, next)
-      throw error
-    })
+  options: BuildOptions,
+  readOnly: boolean,
+) {
+  const inputs = await captureInputs(options.environment)
+  // A transient failure has no reliable generation key. Drop prior projections
+  // for this scope before returning the current uncached diagnostic.
+  if (!inputs.auth || inputs.auth.issues.length) {
+    for (const cache of caches) cache.clear()
+  }
+  const source = stateCacheSource(snapshot, options.configAvailable !== false, inputs)
+  if (!source) return readOnly ? undefined : projectState(snapshot, options, inputs)
+  for (const cache of caches) {
+    const pending = cache.get(source)
+    if (!pending) continue
+    const entry = await pending
+    if (entry.expiresAt > Date.now() && entry.environmentDigest === environmentDigest(entry.names, inputs.env))
+      return entry.state
+    cache.delete(source, pending)
+  }
+  if (readOnly) return undefined
+  const states = caches[0]!
+  const next = buildProjection(snapshot, options, inputs)
   states.set(source, next)
-  return next
+  try {
+    const entry = await next
+    if (entry.state.issues.some((issue) =>
+      ["auth.read", "catalog.read", "plugin.catalog", "plugin.models", "provider.credential"].includes(issue.phase),
+    )) states.delete(source, next)
+    if (entry.expiresAt <= Date.now()) {
+      states.delete(source, next)
+      return projectState(snapshot, options, inputs)
+    }
+    return entry.state
+  } catch (error) {
+    states.delete(source, next)
+    throw error
+  }
+}
+
+export function readCachedState(caches: readonly StateCache[], snapshot: Config.Info, configAvailable: boolean) {
+  const options = caches.includes(globalScopedStates) ? globalBuildOptions(configAvailable) : { configAvailable }
+  return cachedState(caches, snapshot, options, true)
 }
 
 export async function stateFor(config?: Config.Info, configAvailable = true): Promise<ProviderState> {
   const isDefault = !config
-  if (!config) config = await Config.get()
-  const snapshot = Config.Info.parse(config)
-  const init = () => buildState(snapshot, { configAvailable })
-  return cachedState(
-    isDefault ? defaultStates() : scopedStates(),
-    snapshot,
-    configAvailable,
-    init,
-    isDefault ? scopedStates() : defaultStates(),
-  )
+  const snapshot = Config.Info.parse(config ?? (await Config.get()))
+  const caches = isDefault ? [defaultStates(), scopedStates()] : [scopedStates(), defaultStates()]
+  return (await cachedState(caches, snapshot, { configAvailable }, false))!
 }
 
 export function globalBuildOptions(configAvailable = true) {
   return {
-    environment: { ...process.env },
+    environment: process.env,
     pluginHooks: Plugin.listGlobalProviderHooks,
     configAvailable,
   }
 }
 
-export function globalStateFor(config: Config.Info, configAvailable = true): Promise<ProviderState> {
+export async function globalStateFor(config: Config.Info, configAvailable = true): Promise<ProviderState> {
   const snapshot = Config.Info.parse(config)
-  const init = () => buildState(snapshot, globalBuildOptions(configAvailable))
-  return cachedState(globalScopedStates, snapshot, configAvailable, init)
+  return (await cachedState([globalScopedStates], snapshot, globalBuildOptions(configAvailable), false))!
 }
 
 export async function reset(): Promise<void> {

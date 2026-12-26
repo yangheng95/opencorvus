@@ -1,3 +1,5 @@
+import { webhookPathname } from "@opencorvus-ai/channel-config"
+
 type ServeOpts = {
   hostname?: string
   port?: number
@@ -18,9 +20,10 @@ export function adapt(serve?: Serve): Serve {
 }
 
 export function path(raw: string | undefined, defaultPath: string) {
-  if (!raw) return defaultPath
-  if (raw.startsWith("/")) return raw
-  return `/${raw}`
+  if (raw === undefined) return defaultPath
+  const pathname = webhookPathname(raw)
+  if (pathname === undefined) throw new Error("Invalid webhook pathname")
+  return pathname
 }
 
 export function base(raw: string) {

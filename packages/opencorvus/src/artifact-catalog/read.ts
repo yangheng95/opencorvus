@@ -1,6 +1,5 @@
 import { requireEngineArtifactByLocator } from "@/engine/engine-artifact-version-facts"
-import path from "node:path"
-import fs from "node:fs/promises"
+import { materializeTaskArtifactResource } from "@/task-artifact/materialization"
 import {
   verifyTaskArtifactRef,
   type TaskArtifactReadAuthority,
@@ -16,10 +15,7 @@ import {
   ArtifactReadInputSchema,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
-import { type ArtifactReadResult, sha256 } from "./model"
-import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { randomUUID } from "node:crypto"
-import { Filesystem } from "@/util/filesystem"
+import type { ArtifactReadResult } from "./model"
 import { Database } from "@/storage/db"
 import {
   ArtifactReadNotFoundError,
@@ -112,41 +108,18 @@ export async function readTaskArtifact(input: {
     if (read.locator.source !== "task_artifact_resource") {
       throw new Error("artifact_read materialized_file requires one exact task_artifact_resource locator")
     }
-    const { bytes, sha256: digest } = await readTaskArtifactContent({ ...input.authority, ref: read.locator.ref })
-    const name = path.basename(read.locator.ref.path).replaceAll(/[^A-Za-z0-9._-]/g, "_") || "artifact"
-    const directory = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(
-      input.authority.projectDirectory,
-      input.authority.taskID,
-    )
-    const target = path.join(directory, `${digest}-${name}`)
-    await fs.mkdir(directory, { recursive: true })
-    const stage = path.join(directory, `.${digest}-${randomUUID()}.tmp`)
-    try {
-      await fs.writeFile(stage, bytes, { flag: "wx" })
-      try {
-        await Filesystem.renameNoReplace(stage, target)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-      }
-      const materialized = await fs.readFile(target)
-      if (materialized.byteLength !== bytes.byteLength || sha256(materialized) !== digest) {
-        throw new Error("artifact_read materialized cache path does not match the immutable locator")
-      }
-      await fs.chmod(target, 0o444)
-    } finally {
-      await fs.rm(stage, { force: true })
-    }
+    const file = await materializeTaskArtifactResource({ ...input.authority, ref: read.locator.ref })
     return {
       chunk: {
         locator: read.locator,
         media_type: read.locator.ref.media_type,
         byte_start: 0,
-        byte_end: bytes.byteLength,
+        byte_end: file.bytes,
         next_offset: null,
-        total_bytes: bytes.byteLength,
+        total_bytes: file.bytes,
         complete: true,
-        sha256: digest,
-        materialized_path: target,
+        sha256: file.sha256,
+        materialized_path: file.path,
         attachment: false,
       },
     }

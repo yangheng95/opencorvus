@@ -1,6 +1,11 @@
 import path from "node:path"
 import fs from "node:fs/promises"
-import { type ExecutionContext, type TaskArtifactGitCommitMaterialization } from "./contracts"
+import {
+  ArtifactIntegrityError,
+  type ExecutionContext,
+  type TaskArtifactGitCommitMaterialization,
+  type TaskArtifactReadAuthority,
+} from "./contracts"
 import {
   type TaskArtifactResourceSetLocator,
   type TaskArtifactRef,
@@ -10,13 +15,64 @@ import {
   TaskArtifactSnapshotIdentitySchema,
   TaskArtifactTreeNameSchema,
 } from "@opencorvus-ai/plugin/task-artifact"
-import { verifyCommittedSnapshot } from "./verification"
+import { readTaskArtifactContent, verifyCommittedSnapshot } from "./verification"
+import { sameFileIdentity, verifyRegularFileDigest } from "./file-digest"
+import { Filesystem } from "@/util/filesystem"
 import { assertTaskScope, taskArtifactResourceSetRefs, assertManagedDirectoryPath } from "./authority"
 import { deepFreeze, removeExact } from "./filesystem"
 import { randomUUID } from "node:crypto"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { inventoryTree } from "./snapshot-catalog"
 import { committedTreeFiles, readCommittedBlobs } from "./committed-tree"
+
+export async function materializeTaskArtifactResource(input: TaskArtifactReadAuthority & { ref: TaskArtifactRef }) {
+  const { bytes, sha256 } = await readTaskArtifactContent(input)
+  const name = path.basename(input.ref.path).replaceAll(/[^A-Za-z0-9._-]/g, "_") || "artifact"
+  const directory = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(input.projectDirectory, input.taskID)
+  const managed = { projectDirectory: input.projectDirectory, target: directory, context: "artifact_read materialization" }
+  await assertManagedDirectoryPath({ ...managed, create: true })
+  const target = path.join(directory, `${sha256}-${name}`)
+  const stage = path.join(directory, `.${sha256}-${randomUUID()}.tmp`)
+  const handle = await fs.open(stage, "wx", 0o600)
+  try {
+    try {
+      await handle.writeFile(bytes)
+      await handle.chmod(0o444)
+    } finally {
+      await handle.close()
+    }
+    await assertManagedDirectoryPath({ ...managed, create: false })
+    try {
+      await Filesystem.renameNoReplace(stage, target)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    }
+  } finally {
+    await fs.rm(stage, { force: true })
+  }
+
+  // A concurrent publisher may have won. Verify the winner before repairing permissions.
+  const identity = await fs.lstat(target, { bigint: true })
+  try {
+    await verifyRegularFileDigest(target, bytes.byteLength, sha256, managed.context)
+  } catch (cause) {
+    if (!(cause instanceof ArtifactIntegrityError)) throw cause
+    throw new Error("artifact_read materialized cache path does not match the immutable locator", { cause })
+  }
+  if ((identity.mode & 0o777n) !== 0o444n) {
+    const existing = await fs.open(target, "r")
+    try {
+      const current = await existing.stat({ bigint: true })
+      if (!current.isFile() || current.nlink !== 1n || !sameFileIdentity(identity, current))
+        throw new ArtifactIntegrityError("artifact_read materialized cache file changed before chmod")
+      await existing.chmod(0o444)
+    } finally {
+      await existing.close()
+    }
+  }
+  await assertManagedDirectoryPath({ ...managed, create: false })
+  return { path: target, bytes: bytes.byteLength, sha256 }
+}
 
 export function materializationOperations({
   scope,

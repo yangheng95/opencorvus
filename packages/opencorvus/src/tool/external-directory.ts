@@ -84,6 +84,17 @@ export async function writeScope(ctx: Tool.Context, cwd?: string) {
       }
       await assertExternalDirectory(ctx, target)
     },
+    async checkDirectoryChange(target: string, allowTaskRead = false) {
+      await checkBuildRoot(target)
+      const authority = ctx.executionAuthority
+      if (allowTaskRead && authority?.kind === "task" && authority.sessionID === session.id) {
+        const primary = taskPrimaryProjectRoot(authority.taskID, { activeProjectID: session.projectID })
+        const reads = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(primary, authority.taskID)
+        if (path.relative(reads, await resolveThroughExistingAncestor(target)) === "") return
+      }
+      if (authority?.kind === "task") await assertExternalDirectory(ctx, target)
+      Sandbox.assertFileWriteAllowed(writePolicy, target)
+    },
     async checkWrite(target: string) {
       await checkBuildRoot(target)
       const authority = ctx.executionAuthority

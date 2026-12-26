@@ -2,6 +2,7 @@ import type { BigIntStats } from "node:fs"
 import fs from "node:fs/promises"
 import path from "path"
 import { Global } from "../global"
+import { Context } from "../util/context"
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import { withSharedJsonFactLock } from "../util/process-lock"
@@ -141,8 +142,27 @@ export namespace Auth {
     return structuredClone(entry)
   }
 
+  // Vendor and plugin loaders use get() during discovery. A retained loader callback
+  // must see live credentials again when it runs later (for example after a refresh).
+  type Projection = { file: string; credentials?: Readonly<Record<string, Info>> }
+  const projection = Context.create<Projection>("auth-projection")
+
+  export async function withCredentialProjection<T>(credentials: Readonly<Record<string, Info>>, build: () => Promise<T>) {
+    const scope: Projection = { file: authFilePath(), credentials }
+    try {
+      return await projection.provide(scope, build)
+    } finally {
+      // Async resources created by a plugin can outlive this projection.
+      delete scope.credentials
+    }
+  }
+
   export async function get(providerID: string) {
     if (!providerID || UNSAFE_PROVIDER_KEYS.has(providerID)) return undefined
+    const scope = projection.tryUse()
+    if (scope?.credentials && scope.file === authFilePath()) {
+      return Object.hasOwn(scope.credentials, providerID) ? structuredClone(scope.credentials[providerID]) : undefined
+    }
     const entries = await readEntries()
     return Object.hasOwn(entries, providerID) ? observation(entries[providerID]).info : undefined
   }
@@ -310,13 +330,21 @@ export namespace Auth {
     return { generation: generationFor(store.entries, store.rawInvalid), credentials: credentialsFor(store.entries) }
   }
 
+  function freezeSnapshot(value: unknown): void {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return
+    for (const child of Object.values(value)) freezeSnapshot(child)
+    Object.freeze(value)
+  }
+
   export async function snapshotWithIssues() {
     const store = await readStore()
-    return {
+    const snapshot = {
       generation: generationFor(store.entries, store.rawInvalid),
       credentials: credentialsFor(store.entries),
-      issues: [...store.issues],
+      issues: structuredClone(store.issues),
     }
+    freezeSnapshot(snapshot)
+    return snapshot
   }
 
   export async function all(): Promise<Record<string, Info>> {

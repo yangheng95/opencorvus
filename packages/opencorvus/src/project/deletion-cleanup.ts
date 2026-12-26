@@ -5,6 +5,16 @@ import { randomUUID } from "node:crypto"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Global } from "@/global"
+import { Identifier } from "@/id/id"
+import { isDeepStrictEqual } from "node:util"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
+import { SessionTable } from "@/session/session.sql"
+import {
+  assertSubagentWorktreePath,
+  ownedSubagentWorktree,
+  removeSubagentWorktree,
+} from "@/session/subagent-worktree-cleanup"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { Database, eq } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { ProjectTable } from "./project.sql"
@@ -28,12 +38,31 @@ const RegisteredDirectory = z.object({
   physicalPath: z.string().min(1).nullable(),
 })
 
+const SessionOwner = z.object({
+  id: Identifier.schema("session"),
+  directory: z.string().min(1),
+  worktree: z.object({
+    base: z.string().min(1),
+    directory: z.string().min(1),
+    rootOccurrence: ProjectDirectoryAdmission.DirectoryOccurrence.nullable(),
+    occurrence: ProjectDirectoryAdmission.DirectoryOccurrence.nullable(),
+  }).optional(),
+})
+
+const ProjectResources = z.object({
+  sessions: z.array(SessionOwner),
+  genomeRepo: z.string().min(1),
+  genomeOccurrence: ProjectDirectoryAdmission.DirectoryOccurrence.nullable(),
+})
+
 const CleanupManifest = ProjectDeletionIdentity.extend({
   format: z.literal(PROJECT_DELETION_CLEANUP_FORMAT),
   projectKind: z.enum(["ordinary", "anonymous"]),
   directory: z.string().min(1),
   registeredDirectories: z.array(RegisteredDirectory).min(1).max(256),
   targets: z.array(CleanupTarget).max(256),
+  // Earlier v6 records only authorize their registered roots and credentials.
+  resources: ProjectResources.optional(),
   timeCreated: z.number().int().nonnegative(),
 })
 
@@ -157,7 +186,63 @@ export async function assertProjectDeletionRegisteredDirectoryAuthority(input: {
   })
 }
 
+export function projectDeletionSessions(db: Database.TxOrDb, projectID: string) {
+  return db
+    .select({ id: SessionTable.id, directory: SessionTable.directory, metadata: SessionTable.metadata })
+    .from(SessionTable)
+    .where(eq(SessionTable.project_id, projectID))
+    .orderBy(SessionTable.time_created, SessionTable.id)
+    .all()
+    .map((row) => {
+      const worktree = ownedSubagentWorktree(row)
+      return { id: row.id, directory: row.directory, ...(worktree && { worktree }) }
+    })
+}
+
+export function assertProjectDeletionSessions(db: Database.TxOrDb, plan: ProjectDeletionCleanupPlan) {
+  const { projectID, resources } = plan.manifest
+  const current = projectDeletionSessions(db, projectID)
+  const owners = resources?.sessions.map(({ id, directory, worktree }) => ({
+    id,
+    directory,
+    ...(worktree && { worktree: { directory: worktree.directory, base: worktree.base } }),
+  }))
+  if (!isDeepStrictEqual(current, owners)) {
+    throw new Error(`Project ${projectID} Session ownership changed before deletion commit`)
+  }
+  return current.map((session) => session.id)
+}
+
+function validateResources(manifest: ProjectDeletionCleanupManifest) {
+  const resources = manifest.resources
+  if (!resources) return
+  const { sessions, genomeRepo, genomeOccurrence } = resources
+  if (
+    new Set(sessions.map((session) => session.id)).size !== sessions.length ||
+    genomeRepo !== GenomeTreeCache.repoPath("project", manifest.projectID) ||
+    !samePath(path.dirname(genomeRepo), path.join(Global.Path.data, "genome", "projects")) ||
+    (genomeOccurrence && !samePath(genomeOccurrence.directoryKey, genomeRepo))
+  ) {
+    throw new Error(`Project deletion resource identity mismatch for ${manifest.projectID}`)
+  }
+  for (const session of sessions) {
+    if (!session.worktree) continue
+    const { directory, base, rootOccurrence, occurrence } = session.worktree
+    assertSubagentWorktreePath(directory)
+    if (
+      directory !== path.resolve(directory) || !path.isAbsolute(base) ||
+      (!samePath(session.directory, directory) && !samePath(session.directory, base)) ||
+      !manifest.registeredDirectories.some((entry) => Filesystem.contains(entry.path, base)) ||
+      (rootOccurrence && !samePath(rootOccurrence.directoryKey, path.dirname(directory))) ||
+      (occurrence && (!rootOccurrence || !samePath(occurrence.directoryKey, directory)))
+    ) {
+      throw new Error(`Project deletion worktree identity mismatch: ${directory}`)
+    }
+  }
+}
+
 function validateManifest(manifest: ProjectDeletionCleanupManifest): void {
+  validateResources(manifest)
   const directory = path.resolve(manifest.directory)
   if (!path.isAbsolute(manifest.directory) || !samePath(manifest.directory, directory)) {
     throw new Error(`Project deletion cleanup directory is not canonical: ${manifest.directory}`)
@@ -415,6 +500,18 @@ export async function createProjectDeletionCleanupPlan(input: {
       }
     }),
   )
+  const sessions = Database.readSnapshot((db) => projectDeletionSessions(db, input.projectID))
+  const genomeRepo = GenomeTreeCache.repoPath("project", input.projectID)
+  const resources = {
+    sessions: await Promise.all(sessions.map(async ({ id, directory, worktree }) => {
+      if (!worktree) return { id, directory }
+      const rootOccurrence = await observeDirectoryOccurrence(path.dirname(worktree.directory))
+      const occurrence = await observeDirectoryOccurrence(worktree.directory)
+      return { id, directory, worktree: { ...worktree, rootOccurrence, occurrence } }
+    })),
+    genomeRepo,
+    genomeOccurrence: await observeDirectoryOccurrence(genomeRepo),
+  }
   const manifest = CleanupManifest.parse({
     format: PROJECT_DELETION_CLEANUP_FORMAT,
     operationID,
@@ -425,6 +522,7 @@ export async function createProjectDeletionCleanupPlan(input: {
     directory,
     registeredDirectories,
     targets,
+    resources,
     timeCreated: Date.now(),
   })
   validateManifest(manifest)
@@ -503,6 +601,43 @@ export function settleProjectDeletionDirectoryAdmissions(admissions: ProjectDele
   ProjectDirectoryAdmission.settleMany(admissions, () => undefined)
 }
 
+async function retireProjectResources(manifest: ProjectDeletionCleanupManifest) {
+  const resources = manifest.resources
+  if (!resources) return []
+  // Session IDs are the checkpoint authority. FileCheckpoints resolves and locks each root.
+  const residue = await FileCheckpoints.clearDeletedSessions(resources.sessions.map((session) => session.id))
+  async function retire(
+    directory: string,
+    expected: ProjectDirectoryAdmission.DirectoryOccurrence | null,
+    remove: () => Promise<void>,
+  ) {
+    try {
+      const current = await observeDirectoryOccurrence(directory)
+      if (!current) return
+      if (!expected || !ProjectDirectoryAdmission.sameOccurrence(expected, current))
+        throw new Error(`Project deletion resource occurrence changed: ${directory}`)
+      await remove()
+      await Filesystem.syncDirectoryMetadata(path.dirname(directory))
+    } catch (error) {
+      residue.push({ path: directory, message: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  GenomeTreeCache.invalidateScope("project:" + manifest.projectID)
+  await retire(resources.genomeRepo, resources.genomeOccurrence, () =>
+    fs.rm(resources.genomeRepo, { recursive: true, force: true, maxRetries: 3 }),
+  )
+  for (const { worktree } of resources.sessions) {
+    if (!worktree) continue
+    await retire(path.dirname(worktree.directory), worktree.rootOccurrence, async () => {
+      const current = await observeDirectoryOccurrence(worktree.directory)
+      if (current && (!worktree.occurrence || !ProjectDirectoryAdmission.sameOccurrence(worktree.occurrence, current)))
+        throw new Error(`Project deletion worktree occurrence changed: ${worktree.directory}`)
+      await removeSubagentWorktree(worktree.base, worktree.directory)
+    })
+  }
+  return residue
+}
+
 export async function cleanupCommittedProjectDeletion(
   plan: ProjectDeletionCleanupPlan,
   options: {
@@ -523,7 +658,14 @@ export async function cleanupCommittedProjectDeletion(
       },
     ]
   }
-  if (options.retireMcpAuth !== false) {
+  // Only the active owner may retire unquarantined resources. Recheck after
+  // admission in case another recovery already completed this operation.
+  const activeOwner = samePath(plan.manifestPath, path.join(projectDeletionCleanupRoot(), `${plan.manifest.operationID}.json`)) &&
+    (await pathState(plan.manifestPath)) === "present" &&
+    Database.Identity() === plan.manifest.databaseInstanceID &&
+    !Database.use((db) => db.select({ id: ProjectTable.id }).from(ProjectTable)
+      .where(eq(ProjectTable.id, plan.manifest.projectID)).get())
+  if (activeOwner && options.retireMcpAuth !== false) {
     try {
       await McpAuth.removeProject(plan.manifest.projectID)
     } catch (error) {
@@ -565,6 +707,7 @@ export async function cleanupCommittedProjectDeletion(
       })
     }
   }
+  if (activeOwner) residue.push(...await retireProjectResources(plan.manifest))
   if (residue.length > 0) return residue
   try {
     settleProjectDeletionDirectoryAdmissions(directoryAdmissions)

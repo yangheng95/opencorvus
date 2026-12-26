@@ -1,7 +1,5 @@
 import { GlobalBus } from "@/bus/global"
-import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { RsiOperationStore } from "@/rsi/operation-store"
-import { GenomeTreeCache } from "@/rsi/tree-cache"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -46,7 +44,9 @@ import {
   assertProjectDeletionCleanupPlanCurrent,
   assertProjectDeletionCleanupTargetRestored,
   assertProjectDeletionRegisteredDirectoryAuthority,
+  assertProjectDeletionSessions,
   projectDeletionCleanupTargetStaged,
+  projectDeletionSessions,
   ProjectDeletionDirectoryAdmissionRollbackError,
   removeProjectDeletionCleanupPlan,
   settleProjectDeletionDirectoryAdmissions,
@@ -234,17 +234,7 @@ type ProjectPromptSession = {
 }
 
 function projectPromptSessions(projectID: string): ProjectPromptSession[] {
-  return Database.use((db) =>
-    db
-      .select({
-        id: SessionTable.id,
-        directory: SessionTable.directory,
-      })
-      .from(SessionTable)
-      .where(eq(SessionTable.project_id, projectID))
-      .orderBy(SessionTable.time_created, SessionTable.id)
-      .all(),
-  )
+  return Database.use((db) => projectDeletionSessions(db, projectID))
 }
 
 async function settleProjectWorktreeChildren(
@@ -299,7 +289,13 @@ async function settleProjectWorktreeChildren(
 function projectDeletionInstanceDirectories(project: Project.Info): string[] {
   const roots = [project.worktree, ...project.sandboxes].map((directory) => Filesystem.resolve(directory))
   const directories = new Set(roots)
-  for (const session of projectPromptSessions(project.id)) {
+  const sessions = Database.use((db) => projectDeletionSessions(db, project.id))
+  for (const { worktree } of sessions) {
+    if (worktree && roots.some((root) => Filesystem.contains(root, worktree.base))) {
+      roots.push(Filesystem.resolve(worktree.directory))
+    }
+  }
+  for (const session of sessions) {
     const directory = Filesystem.resolve(session.directory)
     if (!roots.some((root) => Filesystem.contains(root, directory))) {
       throw new Error(
@@ -358,8 +354,9 @@ function deleteProjectRows(
   projectID: string,
   taskIDs: string[],
   workspaceDeletionOccurrenceIDs: readonly string[],
-): string[] {
-  return Database.immediateTransaction((db) => {
+  plan: ProjectDeletionCleanupPlan,
+): void {
+  Database.immediateTransaction((db) => {
     const fence = db
       .select()
       .from(ProjectMaintenanceFenceTable)
@@ -415,12 +412,7 @@ function deleteProjectRows(
     // Project: some immutable Session-owned facts also carry a direct Project
     // foreign key, and their delete guards reject the Project cascade while
     // the owning Session still exists.
-    const sessionIDs = db
-      .select({ id: SessionTable.id })
-      .from(SessionTable)
-      .where(eq(SessionTable.project_id, projectID))
-      .all()
-      .map((row) => row.id)
+    const sessionIDs = assertProjectDeletionSessions(db, plan)
     assertSessionDeletionPromptOwnersSettledInTransaction(db, sessionIDs)
     const retiredAt = Date.now()
     retireProjectAutomationsInTransaction(db, projectID, retiredAt)
@@ -429,7 +421,6 @@ function deleteProjectRows(
     db.delete(EngineTaskTable).where(eq(EngineTaskTable.project_id, projectID)).run()
     db.delete(SessionTable).where(eq(SessionTable.project_id, projectID)).run()
     db.delete(ProjectTable).where(eq(ProjectTable.id, admission.projectID)).run()
-    return sessionIDs
   })
 }
 
@@ -443,12 +434,11 @@ export async function deleteProject(
   })
   const currentProject = Project.fromRow(registryAdmission.snapshot)
   const directory = currentProject.worktree
-  using admission = await Instance.closeProjectAdmission({
+  const admission = await Instance.closeProjectAdmission({
     projectID,
     directories: projectDeletionInstanceDirectories(currentProject),
   })
   let taskIDs: string[] = []
-  let deletedSessionIDs: string[] = []
   let cleanupPlan: ProjectDeletionCleanupPlan | undefined
   let directoryAdmissions: ProjectDeletionDirectoryAdmissions | undefined
   let workspaceDeletionOccurrenceIDs: string[] = []
@@ -510,7 +500,7 @@ export async function deleteProject(
     }
     await beforeProjectDeletionDatabaseCommit?.({ projectID, taskIDs: finalTaskIDs })
     stage = "database-commit"
-    deletedSessionIDs = deleteProjectRows(registryAdmission, projectID, finalTaskIDs, workspaceDeletionOccurrenceIDs)
+    deleteProjectRows(registryAdmission, projectID, finalTaskIDs, workspaceDeletionOccurrenceIDs, cleanupPlan)
     committed = true
     for (const taskID of finalTaskIDs) ProtocolStore.forgetDeletedTaskLiveReplay(taskID)
     GlobalBus.emit("event", {
@@ -580,21 +570,14 @@ export async function deleteProject(
       },
       { cause: error },
     )
+  } finally {
+    // Worktree retirement checks for a live Instance. After commit the active
+    // manifest and directory admissions still fence recreation until it settles.
+    admission[Symbol.dispose]()
   }
 
   const residue = cleanupPlan ? await cleanupCommittedProjectDeletion(cleanupPlan, { directoryAdmissions }) : []
 
-  residue.push(...await FileCheckpoints.clearDeletedSessions(deletedSessionIDs))
-  GenomeTreeCache.invalidateScope("project:" + projectID)
-  const genomeRepoDir = GenomeTreeCache.repoPath("project", projectID)
-  try {
-    await fs.rm(genomeRepoDir, { recursive: true, force: true, maxRetries: 3 })
-  } catch (error) {
-    residue.push({
-      path: genomeRepoDir,
-      message: error instanceof Error ? error.message : String(error),
-    })
-  }
   return ProjectDeleteResult.parse({
     ok: true,
     status: residue.length > 0 ? "committed_with_residue" : "committed",

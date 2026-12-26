@@ -208,7 +208,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
 
         for (const arg of directoryChangeTargets(invocation)) {
           const resolved = await resolveStaticPathArg(arg, cwd)
-          if (resolved) await scope.checkDirectory(resolved, oneShot && analysis?.hasFileWriteRedirect === false)
+          if (resolved) await scope.checkDirectoryChange(resolved, oneShot && analysis?.hasFileWriteRedirect === false)
         }
       }
 

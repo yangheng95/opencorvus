@@ -69,6 +69,14 @@ function googleChatServiceAccountDiagnostic(raw: string | undefined): string | u
   }
 }
 
+/** Use the same pathname representation that HTTP listeners compare on incoming requests. */
+export function webhookPathname(raw: string): string | undefined {
+  if (!raw || /[?#\\\s\p{Cc}]/u.test(raw) || /(?:^|\/)(?:\.|%2e){2}(?:\/|$)/i.test(raw)) return
+  const url = new URL("https://webhook.invalid")
+  url.pathname = raw
+  return url.pathname.replace(/^\/+/, "/")
+}
+
 export function resolveChannel(
   id: ChannelName,
   raw: Record<string, unknown> | undefined,
@@ -78,9 +86,11 @@ export function resolveChannel(
   const values = info.fields.reduce<Record<string, string | undefined>>((acc, field) => {
     if (!field.env) return acc
     const configured = raw?.[field.key]
-    // A supplied port, including blank input, must reach adapter validation.
-    if (field.key === "webhookPort") {
-      acc[field.key] = configured === undefined ? env[field.env] : String(configured)
+    // Preserve blank input and surrounding whitespace for listener validation.
+    if (field.key === "webhookPort" || field.key === "webhookPath") {
+      if (configured === undefined) acc[field.key] = env[field.env]
+      else if (field.key === "webhookPath" && typeof configured !== "string") acc[field.key] = ""
+      else acc[field.key] = String(configured)
       return acc
     }
     acc[field.key] =
@@ -92,6 +102,9 @@ export function resolveChannel(
   const enabled = raw?.enabled !== false
   const portText = values.webhookPort?.trim()
   const invalidPort = portText !== undefined && (!/^\d+$/.test(portText) || Number(portText) > 65535)
+  const pathname = values.webhookPath === undefined ? undefined : webhookPathname(values.webhookPath)
+  const invalidPath = values.webhookPath !== undefined && pathname === undefined
+  if (pathname !== undefined) values.webhookPath = pathname
   const required = channelRequiredFields(id)
   const complete = required.length > 0 && required.every((field) => values[field.key])
   const partial = Object.values(values).some((value) => value !== undefined)
@@ -104,13 +117,19 @@ export function resolveChannel(
           channel: id,
           message: `Channel ${id} webhookPort must be an integer from 0 to 65535.`,
         }
-      : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
-        ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
-        : enabled && id === "feishu" && partial && !values.verificationToken
-          ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
-          : googleChatError
-            ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
-            : undefined
+      : enabled && invalidPath
+        ? {
+            code: "invalid_configuration" as const,
+            channel: id,
+            message: "webhookPath must be a nonempty pathname without queries, fragments, whitespace, controls, backslashes or parent segments.",
+          }
+        : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
+          ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
+          : enabled && id === "feishu" && partial && !values.verificationToken
+            ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
+            : googleChatError
+              ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
+              : undefined
   const status = !enabled
     ? "disabled"
     : diagnostic

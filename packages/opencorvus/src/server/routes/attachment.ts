@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { selectProjectDirectory } from "../directory"
 import { BAD_REQUEST_SCHEMA } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
@@ -94,7 +95,10 @@ async function assertExplicitAttachmentProjectBoundary(
   projectID: string,
   name: string,
 ): Promise<void> {
-  const rawDirectory = c.req.query("directory") ?? c.req.header("x-opencorvus-directory")
+  const rawDirectory = selectProjectDirectory({
+    queryDirectory: c.req.query("directory"),
+    headerDirectory: c.req.header("x-opencorvus-directory"),
+  })
   if (!rawDirectory) return
   let decoded = rawDirectory
   try {
