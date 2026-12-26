@@ -3,7 +3,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Identifier } from "@/id/id"
 import { Global } from "@/global"
 import { Config } from "@/config/config"
-import { decodeRawBase64Payload } from "@/session/text-mime"
+import { assertRawBase64Payload } from "@/util/base64"
 import { isLoopbackHost } from "@/sandbox/network-proxy"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import * as fs from "node:fs/promises"
@@ -42,7 +42,7 @@ const RawBase64 = z
   .min(1)
   .superRefine((value, ctx) => {
     try {
-      decodeRawBase64Payload(value, "Channel attachment input")
+      assertRawBase64Payload(value, "Channel attachment input")
     } catch (cause) {
       ctx.addIssue({
         code: "custom",
@@ -96,7 +96,6 @@ export namespace ChannelAttachment {
 
   export async function create(raw: z.input<typeof Input>) {
     const input = Input.parse(raw)
-    const bytes = decodeRawBase64Payload(input.data, `Channel attachment ${input.filename}`)
     const base = await publicUrl()
     if (!base) {
       throw new ConfigError({
@@ -117,7 +116,7 @@ export namespace ChannelAttachment {
     const staging = path.join(root, "." + id + ".staging-" + randomUUID() + "." + owner.pid + "." + identity)
     await fs.mkdir(staging, { recursive: false, mode: 0o700 })
     try {
-      await fs.writeFile(path.join(staging, file), bytes, { mode: 0o600 })
+      await fs.writeFile(path.join(staging, file), Buffer.from(input.data, "base64"), { mode: 0o600 })
       await fs.writeFile(
         path.join(staging, "metadata.json"),
         JSON.stringify({

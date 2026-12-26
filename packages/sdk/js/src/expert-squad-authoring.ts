@@ -1,21 +1,24 @@
 /**
- * Core-owned, Task-scoped Artifact discovery, exact read, and semantic source
- * selection are projected into every Expert Squad scheduler and worker.
- * Model-facing publication is worker-only. Projected workers publish
- * current-Task files through `artifact_snapshot`, then pass its exact refs to
- * `artifact_publish`. `payload_json` carries the structured evidence as
- * strict JSON text with unique object keys; `resources` is required and is
- * `[]` when there are no files. The Host parses the text once and writes a namespaced
+ * The Host appends platform Artifact transport only to projected workers.
+ * A scheduler opts into discovery, exact read, selection and snapshots by listing
+ * `capability:capability_set:platform:tool-registry:scheduler-transport`
+ * in its `capability_refs`. Only workers receive `artifact_publish`.
+ * For model-facing `artifact_publish`, pass strict JSON text with unique
+ * object keys in `payload_json`. The required `resource_set` is the exact
+ * current-Task locator from `artifact_snapshot`, or null for no files.
+ * Choose sources for this publication in `source_read_refs` using complete
+ * `artifact_read_ref` receipts from this physical Turn ([] for no sources).
+ * The Host expands the set and resolves the references to publish a namespaced
  * `expert_output`. Both snapshot and Engine Artifact exact retries are
  * atomically deduplicated inside the Task and exact Delivery Slice revision
  * subjects; changed bytes, payload, resource, or exact source remain distinct.
  *
  * TypeScript package tools use the separate trusted Host ABI:
  * `context.host.engineArtifacts.publish({ artifact_type, schema_version,
- * label, payload, resources, source_artifact_locators })`. An ordinary
+ * label, payload, resources })`. An ordinary
  * package-tool `return string` publishes nothing. A package Engine Artifact
  * publisher declares stable type/schema/label values, canonical JSON payload,
- * explicit resource and source arrays, then returns only the compact `locator`
+ * and optional resources. It returns only the compact `locator`
  * and `sha256` receipt. A package Task Artifact publisher returns its typed
  * immutable snapshot locator instead of inventing an Engine Artifact envelope.
  * The package ToolHost always publishes Engine and Task Artifacts
@@ -47,15 +50,16 @@
  * Package-defined `context.metadata(...)` values are exposed only under the
  * result's `package_metadata` namespace; top-level provenance, truncation, and
  * lifecycle-control metadata remains Host-owned.
- * Every declared publication source must have been completely read
- * and explicitly selected earlier in the same invocation or physical Turn.
+ * Package tools read each source completely and call `engineArtifacts.select`.
+ * The Host consumes that invocation's selected set once per publication and
+ * supplies `source_artifact_locators` to the canonical publisher. Generic
+ * `artifact_publish` selects its own sources through `source_read_refs`.
  * The Host derives Task,
  * Session, Agent, active Squad, projection, complete-read observation, and
  * publication-specific semantic-source provenance and enforces
  * `<active-squad-id>/...`. Consumers call `artifact_select` only after a
  * complete exact read; unselected reads remain observations and zero
- * selections are valid. Package manifests do not declare or shadow these
- * tools. Ordinary dispatch outcomes and Agent messages never transport domain
+ * selections are valid. The platform owns these tools. Ordinary dispatch outcomes and Agent messages never transport domain
  * Artifact inventories, locators, or bodies. Mission selects exact predecessor
  * locators from the source Task catalog; the receiving Task discovers
  * target-owned imported Engine Artifacts whose immutable `import_lineage`

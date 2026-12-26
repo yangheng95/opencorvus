@@ -3,8 +3,8 @@ import { executionValues } from "./run-options"
 import { commands } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
-const FORMAT_JSON_COMMANDS = new Set(["run", "exec", "review", "task", "mission", "ledger", "permission", "question"])
-const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "session", "sandbox", "config", "status", "doctor", "db"])
+const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "session", "db"])
+const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "session", "sandbox", "config", "status", "doctor", "db", "auth", "mcp"])
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
   let command: string | undefined

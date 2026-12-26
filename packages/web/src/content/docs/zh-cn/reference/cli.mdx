@@ -73,7 +73,7 @@ opencorvus serve [flags]
 | ----------------- | ------------------ | ------------------------------------------------ |
 | `--hostname`      | `127.0.0.1`        | 监听地址；启用 `--mdns` 且未配置时使用 `0.0.0.0` |
 | `--port`          | `7878`             | 监听端口                                         |
-| `--project-dir`   | `cwd()`            | 工作仓库路径                                     |
+| `--project-dir`   | `OPENCORVUS_PROJECT_DIR` | 指定启动项目和启动恢复范围。每个项目级 HTTP 请求仍须提供 `?directory=` 或 `x-opencorvus-directory` 请求头。 |
 | `--mdns`          | off                | 启用 mDNS 服务发现                               |
 | `--mdns-domain`   | `opencorvus.local` | mDNS 域名                                        |
 | `--cors <origin>` | 无                 | 额外允许的 CORS origin，可重复传入               |
@@ -168,13 +168,13 @@ opencorvus mcp debug <name>
 
 ### 诊断与修复数据库
 
-先运行 `opencorvus db doctor --json`。只读诊断会列出数据库路径、版本、备份数量、结构差异和过期搜索索引。状态为 `version_ahead`、`authoritative_drift`、`integrity_error` 或 `locked_or_unreadable` 时退出码为 1。其他状态返回 0，包括数据库缺失或可升级。修改前请核对报告中的路径。
+先运行 `opencorvus db doctor --json`。只读诊断会列出数据库路径、版本、备份数量、结构差异和过期搜索索引。状态为 `version_ahead`、`authoritative_drift`、`integrity_error` 或 `locked_or_unreadable` 时退出码为 1。其他状态返回 0，包括数据库缺失或可升级。诊断失败时，报告位于 `error.data`，错误说明位于 `error.data.message`。修改前请核对报告中的路径。
 
 关闭其他数据库客户端后运行 `opencorvus db repair [--rebuild-fts] [--json]`。修复复用启动事务。数据库缺失时会初始化，受支持的版本升级前会在 `migration-backups` 备份。遇到可识别的旧纪元数据库时，会先在 `legacy-backups` 归档再新建空库，旧数据保留在归档中。同版本重建索引不会生成升级备份。
 
 使用 `--rebuild-fts` 可在最终结构校验前，从权威记录重建全部受管的第五代全文检索（Full-Text Search 5，FTS5）索引。即使记录的定义版本已是最新，缺失的受管索引仍可修复。若同名普通表占用索引名，修复会停止。
 
-成功后查看 `receipt.action`、`receipt.backupPath` 和 `rebuiltDerivedIndexes`。失败时 `--json` 返回退出码 1，并列出 `errorMessage` 和可用的诊断字段。遇到 `SCHEMA_VERSION_AHEAD` 请使用更新的应用。遇到 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_MIGRATION_REQUIRED`、`SCHEMA_MIGRATION_FAILED` 或 `DATA_INTEGRITY_ERROR` 请保留数据库及备份。升级提交后仍可能发生关闭错误，重试前请核对回执。
+成功后查看 `receipt.action`、`receipt.backupPath` 和 `rebuiltDerivedIndexes`。失败时 `--json` 返回退出码 1，输出 `type: "error"` 事件。请查看 `error.data.message` 和可用的 `error.data.errorCode`、`error.data.databasePath`、`error.data.backupPath`、`error.data.receipt`。遇到 `SCHEMA_VERSION_AHEAD` 请使用更新的应用。遇到 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_MIGRATION_REQUIRED`、`SCHEMA_MIGRATION_FAILED` 或 `DATA_INTEGRITY_ERROR` 请保留数据库及备份。升级提交后仍可能发生关闭错误，重试前请核对回执。
 
 ### 其他常用命令
 
@@ -187,7 +187,7 @@ opencorvus mcp debug <name>
 | `opencorvus export [sessionID]` | 支持 `--format json\|md\|text`（默认 JSON）、`--output 文件`、`--attach 地址` 和 `--dir 目录`，默认写入标准输出。 |
 | `opencorvus generate` | 将 OpenAPI 规格以 JSON 写入标准输出。 |
 | `opencorvus github`             | GitHub Action runtime 入口                               |
-| `opencorvus import`             | 导入 session 或 task                                     |
+| `opencorvus import`             | 导入 JSON 会话快照                                     |
 | `opencorvus pr`                 | PR 辅助命令                                              |
 | `opencorvus session`            | session 管理                                             |
 | `opencorvus stats`              | 统计信息                                                 |

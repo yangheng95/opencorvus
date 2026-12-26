@@ -17,9 +17,12 @@ export class StartupReceiptError extends Error {
   override readonly name = "StartupReceiptError"
 }
 
+const recoveryFields = ["errorCode", "databasePath", "backupPath"] as const
+type RecoveryEvidence = Partial<Record<(typeof recoveryFields)[number], string>>
+
 export type StartupReceipt =
   | { schemaVersion: 1; occurrenceID: string; outcome: "listening"; url: string; pid: number; error?: never }
-  | { schemaVersion: 1; occurrenceID: string; outcome: "failed"; error: string; url?: never }
+  | ({ schemaVersion: 1; occurrenceID: string; outcome: "failed"; error: string; url?: never } & RecoveryEvidence)
 
 export function parseStartupReceipt(raw: string, occurrenceID: string): StartupReceipt | undefined {
   let value: unknown
@@ -81,11 +84,20 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
     if ("url" in candidate || typeof candidate.error !== "string" || !candidate.error.trim()) {
       throw new StartupReceiptError("Failed startup receipt requires an explicit error and no listening URL")
     }
+    const recovery: RecoveryEvidence = {}
+    for (const field of recoveryFields) {
+      const detail = candidate[field]
+      if (detail === undefined) continue
+      if (typeof detail !== "string" || !detail.trim())
+        throw new StartupReceiptError(`Failed startup receipt requires a nonempty string for ${field}`)
+      recovery[field] = detail
+    }
     return {
       schemaVersion: 1,
       occurrenceID,
       outcome: "failed",
       error: candidate.error,
+      ...recovery,
     }
   }
   throw new StartupReceiptError(`Unsupported server startup receipt outcome: ${String(candidate.outcome)}`)

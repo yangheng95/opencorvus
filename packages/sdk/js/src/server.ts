@@ -2,12 +2,27 @@ import { randomUUID } from "node:crypto"
 import { ProcessAbortedError, ProcessDeadlineExceededError } from "@opencorvus-ai/util/process"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
 export { StartupReceiptError } from "./startup-receipt.js"
-import { StartupReceiptError, createStartupReceiptChannel } from "./startup-receipt.js"
+import { StartupReceiptError, createStartupReceiptChannel, type StartupReceipt } from "./startup-receipt.js"
 import { type ConfigGetResponse } from "./gen/types.gen.js"
 import { DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from "./defaults.js"
 import { BoundedDiagnosticTail } from "./server-diagnostic-tail.js"
 
 type Config = ConfigGetResponse
+
+/** A server-reported launch failure, including the recovery evidence from this occurrence. */
+export class ServerStartupError extends Error {
+  override readonly name = "ServerStartupError"
+  readonly errorCode?: string
+  readonly databasePath?: string
+  readonly backupPath?: string
+
+  constructor(receipt: Extract<StartupReceipt, { outcome: "failed" }>) {
+    super(receipt.error)
+    this.errorCode = receipt.errorCode
+    this.databasePath = receipt.databasePath
+    this.backupPath = receipt.backupPath
+  }
+}
 
 export type ServerOptions = {
   username?: string
@@ -191,6 +206,7 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
       }
       void receipt.wait(receiptObservation.signal).then(
         (published) => {
+          if (receiptObservation.signal.aborted) return
           if (published.outcome === "listening") {
             if (published.pid !== proc.pid) {
               failStartupAfterCleanup(
@@ -199,7 +215,7 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
               return
             }
             finishStartup(published.url)
-          } else failStartupAfterCleanup(new Error(published.error))
+          } else failStartupAfterCleanup(new ServerStartupError(published))
         },
         (error) => {
           if (!receiptObservation.signal.aborted)
@@ -224,7 +240,18 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
             failStartupAfterCleanup(new Error("Aborted"))
             return
           }
-          failStartupAfterCleanup(new Error(`Server exited with code ${terminal.exitCode}`))
+          // A failed launch can publish and exit between receipt polls. Once the
+          // process is gone, only a failure receipt can explain its exit.
+          cleanupStartup()
+          void receipt.read().then(
+            (published) =>
+              failStartupAfterCleanup(
+                published?.outcome === "failed"
+                  ? new ServerStartupError(published)
+                  : new Error(`Server exited with code ${terminal.exitCode}`),
+              ),
+            (error) => failStartupAfterCleanup(error instanceof Error ? error : new Error(String(error))),
+          )
         },
         (error) => failStartupAfterCleanup(error instanceof Error ? error : new Error(String(error))),
       )

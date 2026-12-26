@@ -209,27 +209,13 @@ This is already the correct ownership shape. The missing infrastructure is a
 shared typed metadata catalog and one explicit projection contract that makes
 these owners interoperable without replacing them.
 
-### Independent review
+### Shared platform contracts
 
-Earlier Claude Code review of the completed Work harness convergence agreed
-that Work should reuse Session, permission, Skill/MCP, Artifact, Mission,
-Task/Goal, scheduler, and receipt infrastructure while retaining an independent
-product identity. Earlier design feedback also supported peer Code/Work product
-positioning, asymmetric engineering reuse, one catalog applicability field,
-thin daemon ingress, and separating capability discovery from binding and
-execution.
-
-A fresh read-only Claude Code review was invoked for this revision with
-`Read,Grep,Glob` only and no session persistence. Claude Code 2.1.220 rejected
-the request before reading the repository because the account had reached its
-monthly spend limit. This revision therefore does not claim fresh Claude
-agreement; the failed review is an open external-review item, not evidence.
-The calibrated Task, permission, daemon, and delivery-order revision was
-submitted again under the same read-only restrictions and received the same
-pre-read limit rejection.
-A third focused review of Capability Catalog identity, Harness projection, and
-permission non-expansion was attempted after the infrastructure reprioritizing;
-it was rejected by the same spend limit before any repository read.
+Work reuses Session, permissions, Skills, Model Context Protocol (MCP) integrations,
+Artifacts, Missions, Tasks, Goals, scheduling, and receipts. Code and Work retain
+independent product identities. A single catalog field defines applicability.
+The daemon handles ingress. Capability discovery, binding, and execution remain
+separate operations.
 
 ## Decision
 

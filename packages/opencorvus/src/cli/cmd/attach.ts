@@ -5,6 +5,8 @@ import z from "zod"
 import { createOpenCorvusClient, type OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { DEFAULT_SERVER_URL } from "../../server/defaults"
+import { runRequest } from "./run-client"
+import { runErrorObject } from "../run-error"
 import { serverClientOptions } from "./server-client"
 
 export { type AttachOptions, withAttachOptions } from "./attach-options"
@@ -19,6 +21,7 @@ export const AttachError = NamedError.create(
   z.object({
     operation: z.string(),
     baseUrl: z.string(),
+    requestID: z.string().optional(),
     status: z.number().int().optional(),
     detail: z.string().optional(),
   }),
@@ -71,48 +74,18 @@ export function attach(args: Partial<AttachOptions>): AttachSession {
     baseUrl,
     directory,
     async result<T>(operation: string, call: Promise<SdkResult<T>>): Promise<T> {
-      const settled = await call.catch((cause: unknown) => {
+      try {
+        return await runRequest(operation, call)
+      } catch (cause) {
+        const { data } = runErrorObject(cause)
         throw new AttachError({
           operation,
           baseUrl,
-          detail: cause instanceof Error ? cause.message : String(cause),
-        })
-      })
-      if (settled.error !== undefined || settled.data === undefined) {
-        throw new AttachError({
-          operation,
-          baseUrl,
-          status: settled.response?.status,
-          detail: errorDetail(settled.error),
+          status: typeof data.statusCode === "number" ? data.statusCode : undefined,
+          requestID: typeof data.requestID === "string" ? data.requestID : undefined,
+          detail: typeof data.message === "string" ? data.message : undefined,
         })
       }
-      return settled.data
     },
   }
-}
-
-function errorDetail(error: unknown): string | undefined {
-  if (error === undefined || error === null) return undefined
-  if (typeof error === "string") return error
-  if (typeof error === "object") {
-    const record = error as Record<string, unknown>
-    for (const key of ["message", "detail", "error"]) {
-      const value = record[key]
-      if (typeof value === "string" && value.trim()) return value
-    }
-    const data = record["data"]
-    if (data && typeof data === "object") {
-      const message = (data as Record<string, unknown>)["message"]
-      if (typeof message === "string" && message.trim()) return message
-    }
-    try {
-      const encoded = JSON.stringify(error)
-      // An empty body carries no information; returning "{}" would only add
-      // noise to the rendered failure.
-      return encoded === "{}" || encoded === "[]" ? undefined : encoded
-    } catch {
-      return undefined
-    }
-  }
-  return String(error)
 }

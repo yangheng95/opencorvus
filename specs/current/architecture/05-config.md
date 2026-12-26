@@ -1,6 +1,6 @@
 # 05 — Unified Config
 
-> 对应代码：`src/config/config.ts` · `src/engine/config.ts` ·
+> 对应代码：`src/config/schema.ts` · `src/config/config.ts` · `src/engine/config.ts` ·
 > `packages/overlay/src/store/` · `src/panel/capability.ts`
 > `src/panel/capability.ts` 声明面板能力，`action-ids.ts` 定义操作标识。
 > `task-query.ts` 与 `artifact-query.ts` 分别负责查询任务与产物。参见 [03-control.md](03-control.md)。
@@ -11,8 +11,11 @@
 
 ### Layer 1: Config.Info — 项目配置（唯一权威源）
 
+`src/config/schema.ts` 定义 `Info` 校验规则及其输出类型。`src/config/public.ts` 重新导出 `Info`，
+`src/config/config.ts` 通过 `Config` 命名空间公开 `Config.Info`。
+
 - **存储**：`opencorvus.jsonc`，按声明的来源优先级合并。
-- **验证**：Zod schema（完整，无 `as any`）
+- **验证**：`src/config/schema.ts` 导出的 Zod `Info`
 - **接口**：`GET /config` · `PATCH /config`（JSON Merge Patch RFC 7396）· SSE `project.config.changed`
 
 `GET /config` 使用同一份有效配置计算正文与执行组默认值。`PATCH /config` 成功时返回本次提交的有效配置。
@@ -57,7 +60,7 @@ inline 和 managed 的覆盖语义保持。
 普通项目配置读取可以先返回已提交事实。需要实际运行态的入口在释放配置读取所有权后等待本项目现有的结算，
 再取得可用于操作的当前配置。等待使用同一队列和错误事实。
 
-**字段分组**（来源：`src/config/config.ts` 的 ConfigSchema）：
+**字段分组**（来源：`src/config/schema.ts` 的 `Info`）：
 
 ```
 顶层：      $schema · logLevel · server · share · snapshot · watcher
@@ -72,8 +75,7 @@ assistant: activity{} · max_executor_groups
            max_executor_groups 是 task 未显式覆盖时的并行 agent 上限；
            未配置时唯一 EngineConfig 默认值为 5。
 
-experimental: auto_question · disable_paste_summary
-             memory{} · mcp_timeout · primary_tools · openTelemetry
+experimental: auto_question · memory{} · mcp_timeout · openTelemetry
 ```
 
 > 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `lsp` / `terminal` —— 全部以 `config/schema.ts` 现状为准。
@@ -259,7 +261,7 @@ opencorvus.jsonc ──→ 声明层 + 累积校验/合并 ──→ Config.get(
 
 1. Overlay 不再 `GET→clone→mutate→PATCH` 全量，只发变化字段
 2. Config 变更后 SSE 推送，所有 Overlay 自动 `setAppStore("config", newConfig)`
-3. `scaffoldProjectConfig` 直接导入 `EngineConfig.defaults`，不硬编码
+3. `src/config/project.ts` 首次加载时只在内存中合并配置。项目配置文件由显式操作创建，合并后的全局值不会自动写成项目覆盖项。
 
 ## JSONC 语法错误诊断
 

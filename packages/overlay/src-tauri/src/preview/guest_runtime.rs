@@ -52,7 +52,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   }
   function trimText(value, max) {
     var normalized = text(value).replace(/\s+/g, " ").trim();
-    return normalized.length > max ? normalized.slice(0, max - 1) + "…" : normalized;
+    var points = Array.from(normalized);
+    return points.length > max ? points.slice(0, max - 1).join("") + "…" : normalized;
   }
   // A read can outlive its host callback. Only an exact receipt retires it.
   function publishResult(result) {
@@ -501,3 +502,39 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   };
 })();
 "###;
+
+#[cfg(test)]
+mod tests {
+    use super::BROWSER_PREVIEW_SELECTION_RUNTIME;
+    use std::process::Command;
+
+    #[test]
+    fn preview_text_preserves_whole_code_points_at_the_limit() {
+        // Run the injected pure text helpers without loading a page or a webview.
+        let helper = |name: &str| {
+            let start = BROWSER_PREVIEW_SELECTION_RUNTIME
+                .find(&format!("function {name}("))
+                .expect("guest text helper");
+            let body = &BROWSER_PREVIEW_SELECTION_RUNTIME[start..];
+            &body[..=body.find('}').expect("end of helper")]
+        };
+        let script = format!(
+            "{}\n{}\nconsole.log(JSON.stringify([trimText('a😀b', 3), trimText('a😀bc', 3), trimText('😀😀😀', 2)]))",
+            helper("text"),
+            helper("trimText"),
+        );
+        let output = Command::new("node")
+            .args(["-e", &script])
+            .output()
+            .expect("execute the guest JavaScript text helpers");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim(),
+            r#"["a😀b","a😀…","😀…"]"#
+        );
+    }
+}

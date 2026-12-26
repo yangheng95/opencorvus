@@ -3,8 +3,12 @@
 import { describe, expect, test } from "bun:test"
 import { readFile, readdir } from "node:fs/promises"
 import path from "node:path"
+import { mintArtifactReadReference } from "../../../plugin/src/artifact-catalog"
+import { ArtifactPublishTool } from "../../../opencorvus/src/tool/artifact-catalog"
+import { materializeExpertSquadCapabilities } from "../../../opencorvus/src/expert-squad/capability-grants"
 import {
   EXPERT_SQUAD_MANIFEST_PATH,
+  EXPERT_SQUAD_PLATFORM_ARTIFACT_TOOL_IDS,
   validateExpertSquadPackageDefinition,
   type ExpertSquadManifestV2,
   type ExpertSquadPackageDefinition,
@@ -92,13 +96,45 @@ async function readPackage(relativeRoot: string): Promise<ExpertSquadPackageDefi
 }
 
 describe("repository Expert Squad fact and Turn calibration", () => {
-  test("SDK authoring documentation binds both transports to one canonical publisher", async () => {
-    const source = await readFile(path.join(repositoryRoot, "packages/sdk/js/src/expert-squad-authoring.ts"), "utf8")
-    expect(source).toContain("payload_json")
-    expect(source).toContain("strict JSON text with unique object keys")
-    expect(source).toContain("`resources` is required")
-    expect(source).toContain("engineArtifacts.publish")
-    expect(source).toContain("same canonical publisher")
+  test("model publication selects complete read receipts and a nullable resource set", async () => {
+    const publish = await ArtifactPublishTool.init()
+    const input = {
+      artifact_type: "portable-template/reconciliation",
+      schema_version: 1,
+      label: "Ledger reconciliation",
+      payload_json: JSON.stringify({ matched: 2 }),
+      resource_set: null,
+      source_read_refs: [mintArtifactReadReference()],
+    }
+    expect(publish.parameters.parse(input)).toEqual(input)
+  })
+
+  test("portable projections opt schedulers into transport and automatically equip workers", async () => {
+    const { manifest } = validateExpertSquadPackageDefinition(
+      await readPackage("templates/portable-expert-squad-template/package"),
+    )
+    const { scheduler, agents } = manifest.capability_projection
+    const project = (capability_refs: string[]) =>
+      materializeExpertSquadCapabilities({
+        manifest,
+        projection: { ...scheduler, capability_refs },
+        runtime: { kind: "scheduler" },
+        context: manifest.id,
+      }).builtInToolIDs
+    expect(project([])).toEqual(["capability_search"])
+    const transport = "capability:capability_set:platform:tool-registry:scheduler-transport"
+    expect(scheduler.capability_refs).toContain(transport)
+    expect(project([transport])).toEqual([
+      "artifact_read", "artifact_search", "artifact_select", "artifact_snapshot",
+      "capability_search", "publish_interactive_artifact",
+    ])
+    const worker = materializeExpertSquadCapabilities({
+      manifest,
+      projection: agents["ledger-requirements"]!,
+      runtime: { kind: "worker", baseRole: "requirements" },
+      context: manifest.id,
+    })
+    expect(worker.builtInToolIDs).toEqual(expect.arrayContaining([...EXPERT_SQUAD_PLATFORM_ARTIFACT_TOOL_IDS]))
   })
 
   for (const root of discoverRepositorySquadRoots()) {
@@ -116,24 +152,14 @@ describe("repository Expert Squad fact and Turn calibration", () => {
   }
 
   test("portable authoring source validates as a complete SDK package", async () => {
-    const artifactRoot = path.join(repositoryRoot, "templates/portable-expert-squad-template")
     const definition = await readPackage("templates/portable-expert-squad-template/package")
 
     expect(validateExpertSquadPackageDefinition(definition)).toEqual(definition)
     expect(definition.manifest.version).toMatch(CANONICAL_VERSION)
     expect(definition.manifest.id).toBe("portable-template")
-    const reconciliationPolicyTool = definition.files["tools/reconciliation-policy.ts"]
-    if (reconciliationPolicyTool === undefined) throw new Error("portable reconciliation policy tool is missing")
-    expect(
-      typeof reconciliationPolicyTool === "string"
-        ? reconciliationPolicyTool
-        : new TextDecoder().decode(reconciliationPolicyTool),
-    ).toContain("context.host.engineArtifacts.publish")
-    expect(await readFile(path.join(artifactRoot, "authoring-skill/SKILL.md"), "utf8")).toContain(
-      "validateExpertSquadPackageDefinition",
+    expect(definition.manifest.capability_projection.scheduler.capability_refs).toContain(
+      "capability:tool:package:portable-template:portable-template%2Fshared%2Freconciliation-policy",
     )
-    expect(
-      await readFile(path.join(artifactRoot, "authoring-skill/references/authoring-quality-method.md"), "utf8"),
-    ).toContain("Decide whether to create a Squad")
+    expect(definition.files["tools/reconciliation-policy.ts"]).toBeInstanceOf(Uint8Array)
   })
 })

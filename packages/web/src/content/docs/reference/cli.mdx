@@ -73,7 +73,7 @@ opencorvus serve [flags]
 | ----------------- | ------------------ | --------------------------------------------------------- |
 | `--hostname`      | `127.0.0.1`        | Listen address; `--mdns` uses `0.0.0.0` unless configured |
 | `--port`          | `7878`             | Listen port                                               |
-| `--project-dir`   | `cwd()`            | Target repo                                               |
+| `--project-dir`   | `OPENCORVUS_PROJECT_DIR` | Select the launch project and scope startup recovery. Each project-scoped HTTP request must still supply `?directory=` or the `x-opencorvus-directory` header. |
 | `--mdns`          | off                | Enable mDNS discovery                                     |
 | `--mdns-domain`   | `opencorvus.local` | mDNS domain                                               |
 | `--cors <origin>` | none               | Extra allowed CORS origin; repeat for multiple origins    |
@@ -168,13 +168,13 @@ opencorvus mcp debug <name>
 
 ### Diagnose and repair the database
 
-Run `opencorvus db doctor --json` first. This read-only check reports the database path, version, backup counts, schema differences and stale search indexes. It exits with code 1 for `version_ahead`, `authoritative_drift`, `integrity_error` or `locked_or_unreadable`. Other results return 0, including a missing database or an available upgrade. Check the reported path before making changes.
+Run `opencorvus db doctor --json` first. This read-only check reports the database path, version, backup counts, schema differences and stale search indexes. It exits with code 1 for `version_ahead`, `authoritative_drift`, `integrity_error` or `locked_or_unreadable`. Other results return 0, including a missing database or an available upgrade. On failure, read the report under `error.data` and the explanation in `error.data.message`. Check the reported path before making changes.
 
 Run `opencorvus db repair [--rebuild-fts] [--json]` after closing other database clients. Repair uses the startup transaction. It initializes a missing database, backs up supported upgrades in `migration-backups` and archives a recognized legacy database in `legacy-backups` before creating an empty replacement. Legacy rows remain in the archive. A same-version index rebuild does not create an upgrade backup.
 
 Use `--rebuild-fts` to rebuild all managed full-text search (FTS5) indexes from authoritative rows before final schema validation. A missing managed index is repairable even when its recorded version is current. A same-name ordinary table blocks replacement.
 
-On success, inspect `receipt.action`, `receipt.backupPath` and `rebuiltDerivedIndexes`. On failure, `--json` returns exit code 1 with `errorMessage` and available diagnostics. Use a newer application for `SCHEMA_VERSION_AHEAD`. Preserve the database and backups for `SCHEMA_BASELINE_REQUIRED`, `SCHEMA_MIGRATION_REQUIRED`, `SCHEMA_MIGRATION_FAILED` or `DATA_INTEGRITY_ERROR`. A close failure can follow a committed upgrade, so check the receipt before retrying.
+On success, inspect `receipt.action`, `receipt.backupPath` and `rebuiltDerivedIndexes`. On failure, `--json` exits with code 1 and prints a `type: "error"` event. Read `error.data.message` and any available `error.data.errorCode`, `error.data.databasePath`, `error.data.backupPath`, and `error.data.receipt`. Use a newer application for `SCHEMA_VERSION_AHEAD`. Preserve the database and backups for `SCHEMA_BASELINE_REQUIRED`, `SCHEMA_MIGRATION_REQUIRED`, `SCHEMA_MIGRATION_FAILED` or `DATA_INTEGRITY_ERROR`. A close failure can follow a committed upgrade, so check the receipt before retrying.
 
 ### Other common commands
 
@@ -187,7 +187,7 @@ On success, inspect `receipt.action`, `receipt.backupPath` and `rebuiltDerivedIn
 | `opencorvus export [sessionID]` | Use `--format json\|md\|text` (default JSON), `--output FILE`, `--attach URL` and `--dir DIR`. Output defaults to standard output. |
 | `opencorvus generate` | Write the OpenAPI specification as JSON to standard output. |
 | `opencorvus github`             | GitHub Action runtime entrypoint                                    |
-| `opencorvus import`             | Import sessions or tasks                                            |
+| `opencorvus import`             | Import a JSON session snapshot                                            |
 | `opencorvus pr`                 | Pull-request helpers                                                |
 | `opencorvus session`            | Session management                                                  |
 | `opencorvus stats`              | Statistics                                                          |

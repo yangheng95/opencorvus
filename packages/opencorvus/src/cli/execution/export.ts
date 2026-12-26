@@ -1,6 +1,4 @@
 import crypto from "node:crypto"
-import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
-import { Flag } from "../../flag/flag"
 import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { AttachmentStore } from "../../storage/attachment-store"
 import {
@@ -15,6 +13,18 @@ import { local, participantLabel } from "../interactive/i18n"
 import { saveResult } from "../output/result"
 import type { Target } from "./target"
 
+async function readRemoteAttachment(target: Target, projectID: string, name: string, url: string, signal?: AbortSignal) {
+  const location = { projectID, name }
+  const options = { signal, redirect: "error" } as const
+  const reference = await runRequest("attachment.reference", target.sdk.attachment.reference(location, options))
+  if (reference.url !== url) throw new Error(`Attachment reference does not match requested URL: ${url}`)
+  const content = await runRequest("attachment.get", target.sdk.attachment.get(location, { ...options, parseAs: "blob" }))
+  const bytes = Buffer.from(await content.arrayBuffer())
+  if (reference.size !== bytes.length || reference.sha !== crypto.createHash("sha256").update(bytes).digest("hex"))
+    throw new Error(`Exported attachment bytes failed integrity check: ${url}`)
+  return { reference, bytes }
+}
+
 async function exportSnapshotAttachments(
   target: Target,
   messages: Parameters<typeof collectSnapshotAttachmentReferences>[0],
@@ -26,51 +36,17 @@ async function exportSnapshotAttachments(
   if (references.length === 0) return []
   const attachments: SessionSnapshotAttachment[] = []
   for (const ref of references) {
-    if (!target.remote) {
-      const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-        projectID, mime: ref.mime,
-        url: ref.url,
-        signal,
-      })
-      assertSnapshotReference(ref, reference)
-      attachments.push({
-        url: reference.url,
-        mime: reference.mime,
-        size: reference.size,
-        sha: reference.sha,
-        ...(reference.filename ?? ref.filename ? { filename: reference.filename ?? ref.filename } : {}),
-        base64: bytes.toString("base64"),
-      })
-      continue
-    }
-    if (!target.host) {
-      throw new Error(`Cannot export remote attachment without host URL: ${ref.url}`)
-    }
-    const headers: Record<string, string> = {
-      "x-opencorvus-directory": encodeURIComponent(target.directory),
-    }
-    if (Flag.OPENCORVUS_SERVER_PASSWORD) {
-      const username = Flag.OPENCORVUS_SERVER_USERNAME ?? "opencorvus"
-      headers.authorization = `Basic ${Buffer.from(`${username}:${Flag.OPENCORVUS_SERVER_PASSWORD}`).toString("base64")}`
-    }
-    const response = await fetch(joinServerBaseUrl(target.host, ref.url).href, { headers, signal })
-    if (!response.ok) {
-      throw new Error(`Failed to export referenced attachment ${ref.url}: HTTP ${response.status}`)
-    }
-    const bytes = Buffer.from(await response.arrayBuffer())
-    const sha = crypto.createHash("sha256").update(bytes).digest("hex")
-    if (!ref.name.startsWith(`${sha}.`)) {
-      throw new Error(`Exported attachment bytes failed content digest check: ${ref.url}`)
-    }
-    const mime = response.headers.get("content-type")?.split(";")[0]?.trim()
-    if (!mime) throw new Error(`Missing attachment media type: ${ref.url}`)
-    assertSnapshotReference(ref, { mime, size: bytes.length, sha })
+    const { reference, bytes } = target.remote
+      ? await readRemoteAttachment(target, projectID, ref.name, ref.url, signal)
+      : await AttachmentStore.readVerifiedReference({ projectID, mime: ref.mime, url: ref.url, signal })
+    assertSnapshotReference(ref, reference)
+    const filename = reference.filename ?? ref.filename
     attachments.push({
-      url: ref.url,
-      mime,
-      size: bytes.byteLength,
-      sha,
-      ...(ref.filename ? { filename: ref.filename } : {}),
+      url: reference.url,
+      mime: reference.mime,
+      size: reference.size,
+      sha: reference.sha,
+      ...(filename ? { filename } : {}),
       base64: bytes.toString("base64"),
     })
   }

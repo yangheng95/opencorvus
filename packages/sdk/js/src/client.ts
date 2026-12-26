@@ -1,6 +1,7 @@
 export * from "./gen/types.gen.js"
 
 import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
+import { DEFAULT_SERVER_URL } from "./defaults.js"
 import { createClient } from "./gen/client/client.gen.js"
 import { type Config } from "./gen/client/types.gen.js"
 import { OpenCorvusClient as GeneratedOpenCorvusClient } from "./gen/sdk.gen.js"
@@ -37,7 +38,7 @@ function withDirectoryQuery(request: Request, directory: string, route: string) 
 
 export function createOpenCorvusClient(input?: OpenCorvusClientConfig) {
   const { directory, username, password, ...rest } = input ?? {}
-  let config: Config = rest
+  let config: Config = { ...rest, baseUrl: rest.baseUrl ?? DEFAULT_SERVER_URL }
 
   const fetcher =
     config.fetch ??

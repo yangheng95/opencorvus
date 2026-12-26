@@ -1,4 +1,5 @@
 import { commands } from "../command-info"
+import { local } from "../interactive/i18n"
 import type { ArgumentsCamelCase } from "yargs"
 import { cmd } from "./cmd"
 import { withNetworkOptions } from "../network"
@@ -8,7 +9,10 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
   withNetworkOptions(yargs)
     .option("project-dir", {
       type: "string",
-      describe: "default project directory for all task operations (sandbox)",
+      describe: local(
+        "initial default workspace for discovery and startup recovery. Project-scoped HTTP requests require ?directory= or x-opencorvus-directory",
+        "指定初始默认工作区，用于工作区发现与启动恢复。项目级 HTTP 请求仍须提供 ?directory= 或 x-opencorvus-directory 请求头",
+      ),
     })
     .option("startup-receipt", {
       type: "string",

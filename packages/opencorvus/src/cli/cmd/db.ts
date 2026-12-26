@@ -4,7 +4,14 @@ import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import type { Database as BunDatabase } from "bun:sqlite"
 import { UI } from "../ui"
+import { runErrorObject, writeRunError } from "../run-error"
 import { cmd } from "./cmd"
+
+const jsonOption = {
+  type: "boolean",
+  default: false,
+  describe: local("Print the report as JSON", "以 JSON 格式输出报告"),
+} as const
 
 const QueryCommand = cmd({
   command: "$0 <query>",
@@ -18,6 +25,7 @@ const QueryCommand = cmd({
         type: "string",
         describe: local("SQL query to execute", "要执行的 SQL 查询"),
       })
+      .option("json", jsonOption)
       .option("format", {
         type: "string",
         choices: ["json", "tsv"],
@@ -25,7 +33,7 @@ const QueryCommand = cmd({
         describe: local("Output format", "输出格式"),
       })
   },
-  handler: async (args: { query?: string; format: string }) => {
+  handler: async (args: { query?: string; format: string; json: boolean }) => {
     const { Database } = await import("../../storage/db")
     if (!args.query) throw new Error("db query requires a nonempty SQL query")
     const { Database: BunDatabase } = await import("bun:sqlite")
@@ -65,13 +73,9 @@ const QueryCommand = cmd({
         : error
       failed = true
     }
-    if (failed) {
-      UI.error(failure instanceof Error ? failure.message : String(failure))
-      process.exitCode = ExitCode.FAILURE
-      return
-    }
+    if (failed) throw failure
 
-    if (args.format === "json") {
+    if (args.json || args.format === "json") {
       console.log(JSON.stringify(result, null, 2))
     } else if (result.length > 0) {
       const keys = Object.keys(result[0])
@@ -92,12 +96,6 @@ const PathCommand = cmd({
   },
 })
 
-const jsonOption = {
-  type: "boolean",
-  default: false,
-  describe: local("Print the report as JSON", "以 JSON 格式输出报告"),
-} as const
-
 const DoctorCommand = cmd({
   command: "doctor",
   describe: local("inspect database health in read-only mode", "只读检查数据库健康状况"),
@@ -110,7 +108,15 @@ const DoctorCommand = cmd({
     )
       ? ExitCode.FAILURE
       : ExitCode.OK
-    if (args.json) return console.log(JSON.stringify(report, null, 2))
+    if (args.json) {
+      if (process.exitCode === ExitCode.FAILURE) {
+        return writeRunError({
+          name: "DatabaseHealthError",
+          data: { ...report, message: report.errorMessage ?? local(report.recommendation.en, report.recommendation.zh) },
+        })
+      }
+      return console.log(JSON.stringify(report, null, 2))
+    }
 
     const status = {
       missing: local("File missing", "文件缺失"),
@@ -202,14 +208,17 @@ const RepairCommand = cmd({
         throw error
       }
       process.exitCode = ExitCode.FAILURE
-      const diagnostic = {
-        path: Database.Path(),
-        receipt,
-        ...extractDatabaseFailureDiagnostics(error),
-        errorMessage: error instanceof Error ? error.message : String(error),
-      }
-      console.log(JSON.stringify(diagnostic, null, 2))
-      return
+      const { name, data } = runErrorObject(error)
+      return writeRunError({
+        name,
+        data: {
+          ...data,
+          path: Database.Path(),
+          receipt,
+          ...extractDatabaseFailureDiagnostics(error),
+          message: data.message ?? String(error),
+        },
+      })
     }
     if (!result || !receipt) throw new Error("Database repair did not return a receipt")
     if (args.json) return console.log(JSON.stringify(result, null, 2))
