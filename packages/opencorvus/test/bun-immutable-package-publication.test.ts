@@ -269,8 +269,8 @@ describe("shared registry packages publish immutable revisions", () => {
           const rangedFactory = await loadProviderModule(ranged)
           expect({
             registryCalls,
-            exact: { shape: revisionShape(exact, pkg), value: exactFactory() },
-            ranged: { shape: revisionShape(ranged, pkg), value: rangedFactory() },
+            exact: { shape: revisionShape(exact, pkg), value: String(exactFactory({})) },
+            ranged: { shape: revisionShape(ranged, pkg), value: String(rangedFactory({})) },
           }).toEqual({
             registryCalls: 1,
             exact: {

@@ -1,3 +1,6 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
+import type { ProviderModel } from "@/provider/model-schema"
+import { z } from "zod"
 import { afterEach, describe, expect, test } from "bun:test"
 import http from "node:http"
 import net from "node:net"
@@ -357,7 +360,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
 
   test("3. KV prefix cache structure separates stable system[0] from volatile session-state system[1] and preserves 2-breakpoint SystemModelMessage[]", async () => {
     const model = {
-      id: "claude-sonnet-4-5",
+      ...toolSchemaModel("claude-sonnet-4-5", "anthropic", "@ai-sdk/anthropic"),
       providerID: "anthropic",
       api: { id: "claude-sonnet-4-5", url: "https://api.anthropic.com", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" },
       capabilities: {
@@ -371,9 +374,9 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       },
       limit: { context: 200_000, output: 8_192 },
       options: {},
-    } as any
+    } satisfies ProviderModel
 
-    const agent = { name: "coding", prompt: "STATIC CORE PROMPT" } as any
+    const agent = { options: {}, prompt: "STATIC CORE PROMPT" }
     const turn1 = await LLM.composeSystem({
       agentID: "coding",
       agent,
@@ -583,8 +586,8 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       abort: new AbortController().signal,
       messages: [],
       metadata: () => {},
-      ask: async () => {},
-    } as any
+      executionSurface: Tool.executionSurface(["process"], []),
+    } satisfies Tool.Context
 
     const listRes = await initialized.execute({ action: "list" }, fakeCtx)
     expect(listRes.output).toContain("bg_test_1")
@@ -594,7 +597,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
 
     const firstRead = await initialized.execute({ action: "output", process_id: "bg_test_1" }, fakeCtx)
     expect(firstRead.output).toContain("line 1: booting")
-    const cursor1 = (firstRead.metadata as any).nextCursor as number
+    const cursor1 = z.number().parse(firstRead.metadata.nextCursor)
 
     handle.append("line 2: listening on :3000\n")
     const secondRead = await initialized.execute(
@@ -725,8 +728,8 @@ process.stdin.on("data", (chunk) => {
               directory: Instance.directory,
             },
             metadata: () => {},
-            ask: async () => {},
-          } as any,
+            executionSurface: Tool.executionSurface(["code_intel"], []),
+          },
         )
         expect(hoverRes.output).toContain("function greet(name: string): string")
 
@@ -764,10 +767,10 @@ process.stdin.on("data", (chunk) => {
           callID: "call_ptc_1",
           abort: new AbortController().signal,
           messages: [],
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: { kind: "conversation", projectID: Instance.project.id, directory: Instance.directory, sessionID: session.id },
           executionSurface: Tool.executionSurface(["read", "glob", "search_code", "list", "code_intel", "run_script"], []),
           metadata: () => {},
-        } as any
+        } satisfies Tool.Context
 
         const result = await tool.execute(
           {
@@ -795,7 +798,7 @@ process.stdin.on("data", (chunk) => {
         expect(result.output).toContain('"files": 2')
         expect(result.output).toContain('"sum": 35')
         expect(result.output).toContain('"envBlocked": true')
-        expect((result.metadata as any).rpcCalls).toBe(4)
+        expect(z.object({ rpcCalls: z.number() }).parse(result.metadata).rpcCalls).toBe(4)
       },
     })
   })
@@ -898,11 +901,7 @@ process.stdin.on("data", (chunk) => {
         expect(result.filesReverted).toBe(true)
         expect(result.checkpointCount).toBe(6)
         expect(await readFile(existingFile, "utf8")).toBe("version-1\n")
-        const createdExists = await readFile(createdFile, "utf8").then(
-          () => true,
-          () => false,
-        )
-        expect(createdExists).toBe(false)
+        await expect(readFile(createdFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" })
         expect(result.forkedSession?.id).toBeDefined()
         await FileCheckpoints.clearSession(session.id)
       },

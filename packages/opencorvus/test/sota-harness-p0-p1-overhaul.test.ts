@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -48,7 +49,7 @@ function makeModel(overrides: {
     providerID: overrides.providerID,
     name: overrides.id,
     api: {
-      id: overrides.id,
+      ...toolSchemaModel(overrides.id, overrides.providerID, overrides.npm).api,
       url: overrides.url ?? "",
       npm: overrides.npm,
     },
@@ -67,7 +68,7 @@ function makeModel(overrides: {
     headers: {},
     status: "active",
     release_date: "2026-12-01",
-  } as unknown as ProviderType.Model
+  }
 }
 
 afterEach(resetHookProjects)
@@ -335,19 +336,21 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
 
         // 3. Verify same-prefix hot-cache compaction passes exact system0, tools, toolChoice="none", and user-anchored prefix
         const wireTools = {
-          read: { description: "Read file", inputSchema: z.object({ filePath: z.string() }) } as any,
-          apply_patch: { description: "Apply V4A patch", inputSchema: z.object({ patchText: z.string() }) } as any,
+          read: { description: "Read file", inputSchema: z.object({ filePath: z.string() }) },
+          apply_patch: { description: "Apply V4A patch", inputSchema: z.object({ patchText: z.string() }) },
         }
         const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
+        const effective = await EffectiveConfig.effective()
         const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue({
-          compaction: { tail_turns: 0 },
-        } as never)
-        let capturedProcessInput: any
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation((createInput: any) => {
-          const assistant = createInput.assistantMessage as Message.Assistant
+          ...effective, compaction: { ...effective.compaction, tail_turns: 0 },
+        })
+        let capturedProcessInput: Parameters<SessionProcessor.Info["process"]>[0] | undefined
+        const create = SessionProcessor.create
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(createInput => {
+          const assistant = createInput.assistantMessage
           return {
-            message: assistant,
-            async process(processInput: any) {
+            ...create(createInput),
+            async process(processInput) {
               capturedProcessInput = processInput
               await Session.updatePart({
                 id: Identifier.ascending("part"),
@@ -357,12 +360,12 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
                 text: "# Checkpoint\n- Mutated src/new-helper.ts\n- Next: fix src/failing.ts",
               })
               assistant.finish = "stop"
-              await createInput.beforeAssistantCompletion?.(assistant)
+              await createInput.beforeAssistantCompletion?.(assistant, false)
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
             },
-          } as any
+          }
         })
 
         try {
@@ -380,6 +383,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             },
           })
           expect(res.status).toBe("completed")
+          if (!capturedProcessInput) throw new Error("Expected compaction process input")
           expect(capturedProcessInput.system).toEqual(["FROZEN_LIVE_SYSTEM_0_PREFIX"])
           expect(capturedProcessInput.systemPrecomposed).toBe(true)
           expect(Object.keys(capturedProcessInput.tools)).toEqual(["read", "apply_patch"])
@@ -761,13 +765,17 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         })
         const surfaceCache = createTurnToolSurfaceCache()
         const exactSpy = spyOn(ToolRegistry, "exactRuntimeTools")
-        const stubProcessor = {
-          message: { id: Identifier.ascending("message") },
-          ensureToolPart: async () => ({ id: "p1", messageID: "m1", state: { status: "running", metadata: {} } }),
-          partFromToolCall: () => undefined,
-          holdToolExecutionDeadline: () => undefined,
-          registerMcpAppToolLifecycle: () => undefined,
-        } as any
+        const parentID = Identifier.ascending("message")
+        const processor = SessionProcessor.create({
+          sessionID: session.id, model: modelA, abort: new AbortController().signal,
+          assistantMessage: Message.Assistant.parse({
+            id: Identifier.ascending("message"), parentID, acceptedInputMessageIDs: [parentID],
+            sessionID: session.id, role: "assistant", author: "coding", agent: "coding",
+            providerID: modelA.providerID, modelID: modelA.id, cost: 0,
+            tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            path: { cwd: project.path, root: project.path }, time: { created: Date.now() },
+          }),
+        })
 
         try {
           await resolveToolSurface({
@@ -775,7 +783,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             agentID: "coding",
             model: modelA,
             session,
-            processor: stubProcessor,
+            processor,
             messages: [],
             config,
             harnessGrants: grants,
@@ -783,14 +791,17 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             prompt: SessionPrompt.prompt,
             surfaceCache,
           })
-          const callsAfterStep1 = exactSpy.mock.calls.length
+          const firstSurface = surfaceCache.baseTools
+          if (!firstSurface) throw new Error("Expected a resolved tool surface")
+          const occurrence = () => z.array(z.unknown()).parse(JSON.parse(surfaceCache.baseToolsKey!))[0]
+          expect(occurrence()).toBe("occ_1")
 
           await resolveToolSurface({
             agent,
             agentID: "coding",
             model: modelA,
             session,
-            processor: stubProcessor,
+            processor,
             messages: [],
             config,
             harnessGrants: grants,
@@ -798,12 +809,8 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             prompt: SessionPrompt.prompt,
             surfaceCache,
           })
-          // Base registry tools are reused on unchanged step 2 (zero additional base exactRuntimeTools calls;
-          // only empty revealed-tool array if any, or exact same count if base skipped).
-          const step2BaseCalls = exactSpy.mock.calls
-            .slice(callsAfterStep1)
-            .filter((call) => Array.isArray(call[4]) && (call[4] as string[]).length > 0)
-          expect(step2BaseCalls).toHaveLength(0)
+          expect(surfaceCache.baseTools).toBe(firstSurface)
+          expect(occurrence()).toBe("occ_1")
 
           // New occurrenceID invalidates cache and re-fetches base tools
           const beforeNewOcc = exactSpy.mock.calls.length
@@ -812,7 +819,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             agentID: "coding",
             model: modelA,
             session,
-            processor: stubProcessor,
+            processor,
             messages: [],
             config,
             harnessGrants: grants,
@@ -820,6 +827,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             prompt: SessionPrompt.prompt,
             surfaceCache,
           })
+          expect(occurrence()).toBe("occ_2")
           const newOccBaseCalls = exactSpy.mock.calls
             .slice(beforeNewOcc)
             .filter((call) => Array.isArray(call[4]) && (call[4] as string[]).length > 0)

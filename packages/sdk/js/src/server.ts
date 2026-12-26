@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { ProcessAbortedError, ProcessDeadlineExceededError } from "@opencorvus-ai/util/process"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
-import { createStartupReceiptChannel } from "./startup-receipt.js"
+export { StartupReceiptError } from "./startup-receipt.js"
+import { StartupReceiptError, createStartupReceiptChannel } from "./startup-receipt.js"
 import { type ConfigGetResponse } from "./gen/types.gen.js"
 import { DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from "./defaults.js"
 import { BoundedDiagnosticTail } from "./server-diagnostic-tail.js"
@@ -35,7 +36,7 @@ function resolveCommand() {
 
 export async function createOpenCorvusServer(options?: ServerOptions): Promise<OpenCorvusServer> {
   const hostname = options?.hostname === undefined ? DEFAULT_SERVER_HOST : options.hostname.trim()
-  const port = options?.port ?? DEFAULT_SERVER_PORT
+  const port = options?.port ?? options?.config?.server?.port ?? DEFAULT_SERVER_PORT
   const startupTimeoutMs = options?.timeout ?? 5_000
   if (!hostname) {
     throw new RangeError("createOpenCorvusServer requires a non-empty hostname")
@@ -183,7 +184,7 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
           if (published.outcome === "listening") {
             if (published.pid !== proc.pid) {
               failStartupAfterCleanup(
-                new Error(`Server startup receipt pid ${published.pid} does not match spawned process ${proc.pid}`),
+                new StartupReceiptError(`Server startup receipt pid ${published.pid} does not match spawned process ${proc.pid}`),
               )
               return
             }

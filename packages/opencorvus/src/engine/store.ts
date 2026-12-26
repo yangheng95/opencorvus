@@ -1,26 +1,30 @@
-import { type InteractionRow, findInteraction, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
+import { findInteraction, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
 import { ProjectTable, belongsToRegisteredProject } from "@/project/project.sql"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { isDeepStrictEqual } from "node:util"
 import { SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { timelineInteractionResponseOrderKey, timelineOrderKey } from "@/timeline/order"
 import {
   Database,
   NotFoundError,
-  and, desc,
+  and, asc, desc, type SQL,
   eq,
   gt, inArray, isNull, sql
 } from "@/storage/db"
-import { taskExecutionEligible, taskDeletionCondition, taskNotDeleted, missionTaskConditions, currentMissionTasks } from "./task-scope"
+import {
+  taskExecutionEligible,
+  taskDeletionCondition,
+  taskNotDeleted,
+  missionTaskConditions,
+  currentMissionTasks,
+} from "./task-scope"
 import {
   EngineArtifactTable,
-  EngineGoalTable, EngineProgressSnapshotTable,
+  EngineGoalTable,
+  EngineProgressSnapshotTable,
   EngineTaskRootIngressTable,
   EngineTaskTable,
-  type EngineBudget
 } from "./engine.sql"
-import { pendingTaskCancellationProjection } from "./cancellation-projection"
 import { taskActivityInTransaction, taskHasRecoverableWorkInTransaction } from "./task-observation"
 import { listTaskSessionIDsInTransaction } from "./task-session-tree"
 import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "./goal-workload-types"
@@ -44,7 +48,6 @@ import type { ArchitectFidelityState } from "@/architect/fidelity"
 import { emptyArchitectFidelityState } from "@/architect/fidelity"
 import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata"
 import { type ArchitectContractGraph } from "@/architect/contract-graph"
-import { requireTaskPackageRevisionBinding } from "./task-package-revision-binding"
 import { resolveDeliverySliceRevisionIdentity, type DeliverySliceRevisionIdentity } from "./delivery-slice"
 export { type BuildHostObservationRow, viewBuildHostObservationArtifact } from "./build-observation-view"
 export { type InteractionRow, findInteraction, findInteractionByExternal, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
@@ -835,32 +838,51 @@ type GlobalTaskListFilter = TaskListFilter & {
   cursorTaskID?: string
 }
 
-function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: string): TaskRow[] {
-  return Database.transaction((db) => {
-    const query = input.query?.toLocaleLowerCase()
-    const rows = db.select({ task: EngineTaskTable, updated: taskUpdatedTimeSql })
-      .from(EngineTaskTable)
-      .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
-      .where(and(
-        projectID === undefined ? belongsToRegisteredProject(EngineTaskTable.project_id) : eq(EngineTaskTable.project_id, projectID),
-        input.taskID ? eq(EngineTaskTable.id, input.taskID) : isNull(EngineTaskTable.time_archived),
-        taskNotDeleted,
-        sessionDirectoryFilterCondition(db, input.directory, projectID),
-        input.cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${input.cursor}, ${input.cursorTaskID ?? ""})`,
-      ))
-      .orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id))
+const taskBatchSize = 128
 
-    // Locale-aware title matching and live activity must precede the page limit.
-    if (!query && !input.status) rows.limit(limit)
+function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: string): TaskRow[] {
+  return Database.readSnapshot(db => {
+    const query = input.query?.toLocaleLowerCase()
+    const directory = sessionDirectoryFilterCondition(db, input.directory, projectID)
     const result: TaskRow[] = []
-    for (const { task, updated } of rows.all()) {
-      if (result.length === limit) break
-      if (query && !task.title.toLocaleLowerCase().includes(query) && !task.request.toLocaleLowerCase().includes(query)) continue
-      const row = taskWithActivity(db, task, updated)
-      if (!input.status || row.activity_status === input.status) result.push(row)
+    let cursor = input.cursor
+    let cursorID = input.cursorTaskID ?? ""
+    while (result.length < limit) {
+      const size = query || input.status ? taskBatchSize : Math.min(taskBatchSize, limit - result.length)
+      const rows = db.select({ task: EngineTaskTable, updated: taskUpdatedTimeSql })
+        .from(EngineTaskTable)
+        .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
+        .where(and(
+          projectID === undefined ? belongsToRegisteredProject(EngineTaskTable.project_id) : eq(EngineTaskTable.project_id, projectID),
+          input.taskID ? eq(EngineTaskTable.id, input.taskID) : isNull(EngineTaskTable.time_archived),
+          taskNotDeleted, directory,
+          cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${cursor}, ${cursorID})`,
+        )).orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id)).limit(size).all()
+      for (const { task, updated } of rows) {
+        if (query && !task.title.toLocaleLowerCase().includes(query) && !task.request.toLocaleLowerCase().includes(query)) continue
+        const row = taskWithActivity(db, task, updated)
+        if (!input.status || row.activity_status === input.status) result.push(row)
+        if (result.length === limit) return result
+      }
+      if (rows.length < size) break
+      cursor = rows.at(-1)!.updated
+      cursorID = rows.at(-1)!.task.id
     }
     return result
   })
+}
+
+function* taskIDs(db: Database.TxOrDb, where: SQL | undefined) {
+  const id = EngineTaskTable.id
+  let cursor: string | undefined
+  for (;;) {
+    const rows = db.select({ id }).from(EngineTaskTable)
+      .where(and(where, cursor === undefined ? undefined : gt(id, cursor)))
+      .orderBy(asc(id)).limit(taskBatchSize).all()
+    for (const row of rows) yield row.id
+    if (rows.length < taskBatchSize) return
+    cursor = rows.at(-1)!.id
+  }
 }
 
 export function listProjectTasks(projectID: string, filter: TaskListFilter = {}): TaskRow[] {
@@ -872,25 +894,27 @@ export function listGlobalTasks(filter: GlobalTaskListFilter = {}) {
 }
 
 export function projectTaskActivityCounts(projectID: string) {
-  return Database.transaction(db => {
-    const tasks = db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
-      .where(and(eq(EngineTaskTable.project_id, projectID), isNull(EngineTaskTable.time_archived), taskNotDeleted))
-      .all()
+  return Database.readSnapshot(db => {
+    const eligible = and(eq(EngineTaskTable.project_id, projectID), taskExecutionEligible)
+    let total = 0
     let running = 0
-    for (const task of tasks) if (taskActivityInTransaction(db, task.id).activity_status === "running") running++
-    return { total_tasks: tasks.length, running, inactive: tasks.length - running }
+    for (const id of taskIDs(db, eligible)) {
+      total++
+      if (taskActivityInTransaction(db, id).activity_status === "running") running++
+    }
+    return { total_tasks: total, running, inactive: total - running }
   })
 }
 
 export function projectGoalCounts(projectID: string) {
-  return Database.transaction(db => {
-    const tasks = db.selectDistinct({ id: EngineTaskTable.id }).from(EngineTaskTable)
-      .innerJoin(EngineArtifactTable, eq(EngineArtifactTable.task_id, EngineTaskTable.id))
-      .where(and(eq(EngineTaskTable.project_id, projectID), taskNotDeleted, eq(EngineArtifactTable.kind, "goal_graph_projection")))
-      .all()
+  return Database.readSnapshot(db => {
+    const scope = and(eq(EngineTaskTable.project_id, projectID), taskNotDeleted, sql`exists (
+      select 1 from ${EngineArtifactTable} where ${EngineArtifactTable.task_id} = ${EngineTaskTable.id}
+        and ${EngineArtifactTable.kind} = 'goal_graph_projection'
+    )`)
     const counts = { total_goals: 0, blocking: 0, advisory: 0 }
-    for (const task of tasks) {
-      for (const { goal } of resolveCurrentGoalMembershipContext(task.id).goals) {
+    for (const id of taskIDs(db, scope)) {
+      for (const { goal } of resolveCurrentGoalMembershipContext(id).goals) {
         counts[goal.priority]++
         counts.total_goals++
       }
@@ -901,14 +925,12 @@ export function projectGoalCounts(projectID: string) {
 
 export function listRecoverableTaskIDs(input?: { projectID?: string }): string[] {
   return Database.readSnapshot((db) => {
-    const rows = db
-      .select({ id: EngineTaskTable.id })
-      .from(EngineTaskTable)
-      .where(and(taskExecutionEligible, input?.projectID ? eq(EngineTaskTable.project_id, input.projectID) : belongsToRegisteredProject(EngineTaskTable.project_id)))
-      .all()
-    return rows
-      .filter((row) => taskHasRecoverableWorkInTransaction(db, row.id))
-      .map((row) => row.id)
+    const scope = input?.projectID ? eq(EngineTaskTable.project_id, input.projectID) : belongsToRegisteredProject(EngineTaskTable.project_id)
+    const result: string[] = []
+    for (const id of taskIDs(db, and(taskExecutionEligible, scope))) {
+      if (taskHasRecoverableWorkInTransaction(db, id)) result.push(id)
+    }
+    return result
   })
 }
 
@@ -942,114 +964,4 @@ export function listSnapshots(taskID: string) {
   )
 }
 
-export function viewTask(row: TaskRow, input?: { directory?: string }) {
-  return {
-    id: row.id,
-    orderKey: timelineOrderKey({
-      domain: "task",
-      time: row.time_created,
-      id: row.id,
-    }),
-    projectID: row.project_id,
-    directory: input?.directory,
-    sessionID: row.session_id ?? undefined,
-    requestID: row.request_id ?? undefined,
-    source: row.source,
-    productPillar: row.product_pillar,
-    title: row.title,
-    request: row.request,
-    status: row.activity_status,
-    cancellation: pendingTaskCancellationProjection(row.id),
-    priority: row.priority,
-    packageRevisionBinding: requireTaskPackageRevisionBinding(row.id),
-    budget: budgetModel(row.budget),
-    metadata: row.metadata ?? undefined,
-    attachments: row.attachments ?? undefined,
-    time: {
-      created: row.time_created,
-      updated: row.time_updated,
-      started: row.time_started,
-      archived: row.time_archived ?? undefined,
-    },
-  }
-}
-
-export function viewTaskListTask(row: TaskRow, input?: { directory?: string }) {
-  return {
-    id: row.id,
-    orderKey: timelineOrderKey({
-      domain: "task",
-      time: row.time_created,
-      id: row.id,
-    }),
-    projectID: row.project_id,
-    directory: input?.directory,
-    sessionID: row.session_id ?? undefined,
-    requestID: row.request_id ?? undefined,
-    source: row.source,
-    productPillar: row.product_pillar,
-    title: row.title,
-    status: row.activity_status,
-    priority: row.priority,
-    packageRevisionBinding: requireTaskPackageRevisionBinding(row.id),
-    time: {
-      created: row.time_created,
-      updated: row.time_updated,
-      started: row.time_started,
-      archived: row.time_archived ?? undefined,
-    },
-  }
-}
-
-export function viewInteraction(row: InteractionRow) {
-  return {
-    id: row.id,
-    taskID: row.task_id,
-    orderKey: timelineOrderKey({
-      domain: "interaction",
-      time: row.time_created,
-      id: row.id,
-    }),
-    ...(row.time_resolved
-      ? {
-          responseOrderKey: timelineInteractionResponseOrderKey({
-            id: row.id,
-            timeResolved: row.time_resolved,
-          }),
-        }
-      : {}),
-    sessionID: row.session_id ?? undefined,
-    externalID: row.external_id,
-    type: row.request_type,
-    status: row.status,
-    title: row.title,
-    body: row.body,
-    payload: row.payload ?? undefined,
-    response: row.response ?? undefined,
-    time: {
-      created: row.time_created,
-      updated: row.time_updated,
-      resolved: row.time_resolved ?? undefined,
-    },
-  }
-}
-
-export function viewSnapshot(row: ProgressRow) {
-  return {
-    id: row.id,
-    taskID: row.task_id,
-    summary: row.summary,
-    payload: row.payload ?? undefined,
-    time: {
-      created: row.time_created,
-      updated: row.time_created,
-    },
-  }
-}
-
-function budgetModel(input?: EngineBudget | null) {
-  if (!input) return undefined
-  return {
-    maxExecutorGroups: input.max_executor_groups,
-  }
-}
+export { viewTask, viewTaskListTask, viewInteraction, viewSnapshot } from "./store-views"

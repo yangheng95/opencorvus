@@ -10,7 +10,7 @@ import { Config } from "../../src/config/config"
 import { ShellOutputAccumulator } from "../../src/shell/output"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
+import { controlledProviderDefinition, startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { enqueue } from "../../src/cli/execution/actions"
 import { subscribe } from "../../src/cli/execution/events"
 import { local } from "../../src/cli/interactive/i18n"
@@ -25,7 +25,10 @@ const root = path.resolve(import.meta.dir, "../..")
 async function fixture(options: Parameters<typeof startControlledStreamingProvider>[0] = {}) {
   const project = await memoryProject("headless-" + crypto.randomUUID())
   const provider = startControlledStreamingProvider({ autoRelease: true, ...options })
-  await writeControlledProject(project.path, model, provider.apiURL, { permission_mode: "full_access" })
+  const definition = controlledProviderDefinition(model.modelID, provider.apiURL)
+  Object.assign(definition.models![model.modelID]!, { reasoning: true, variants: { high: { reasoningEffort: "high" } } })
+  const settings = { permission_mode: "full_access" as const, provider: { [model.providerID]: definition } }
+  await writeControlledProject(project.path, model, provider.apiURL, settings)
   const requests: { path: string; dir: string | null; body?: unknown }[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",

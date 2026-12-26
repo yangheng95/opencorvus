@@ -391,6 +391,13 @@ async function withProcessProvider(
   const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
   try {
     await configurePermissionProject(directory, processModel, provider.apiURL)
+    const config = controlledProviderDefinition(processModel.modelID, provider.apiURL)
+    Object.assign(config.models![processModel.modelID]!, {
+      reasoning: true, variants: { review: { reasoningEffort: "high" } },
+    })
+    await Instance.provide({
+      directory, fn: () => Config.updateProjectPatch({ provider: { [processModel.providerID]: config } }),
+    })
     await run(provider, calls)
   } finally {
     await provider.server.stop(true)
@@ -717,17 +724,19 @@ test.each(["launch", "list", "output"])("a delivered worker exit leaves only ind
   })
 }, 120_000)
 
+test("the process inbox records the explicit review variant on its originating user input", async () => {
+  await using project = await memoryDirectory()
+  await withProcessInbox(project.path, async sessionID => {
+    const messages = await Session.messages({ sessionID })
+    expect(messages.at(-1)?.info).toMatchObject({ role: "user", model: processModel, variant: "review" })
+  })
+})
+
 test("a background exit resumes the originating model variant on the wire", async () => {
   await using project = await memoryDirectory()
   await withProcessProvider(project.path, async (provider, calls) => {
     await Instance.provide({ directory: project.path, fn: async () => {
-      const config = controlledProviderDefinition(processModel.modelID, provider.apiURL)
-      Object.assign(config.models![processModel.modelID]!, {
-        reasoning: true, variants: { review: { reasoningEffort: "high" } },
-      })
-      await Config.updateProjectPatch({
-        permission_mode: "full_access", snapshot: false, provider: { [processModel.providerID]: config },
-      })
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const { sessionID } = await context()
       const port = SessionHarnessDriver.open(sessionID)
       calls.push({ id: "report", name: "bash", arguments: {

@@ -372,47 +372,58 @@ export namespace SessionRuntimeContext {
     const source = alias(MessageTable, "source")
     const anchor = alias(MessageTable, "anchor")
     const tailRow = alias(MessageTable, "tail")
-    const latestSummary = db.select({
-      id: MessageTable.id,
-      timeCreated: MessageTable.time_created,
-      data: MessageTable.data,
-      partData: PartTable.data,
-      sourceID: source.id,
-      sourceTime: source.time_created,
-      anchorID: anchor.id,
-      anchorTime: anchor.time_created,
-      tailID: tailRow.id,
-      tailTime: tailRow.time_created,
-    }).from(MessageTable)
-      .crossJoin(PartTable)
-      .innerJoin(source, and(
-        eq(source.id, sql`json_extract(${MessageTable.data}, '$.parentID')`),
-        eq(source.session_id, MessageTable.session_id),
-        sql`json_extract(${source.data}, '$.role') = 'user'`,
-        sql`(${source.time_created}, ${source.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
-      ))
-      .leftJoin(anchor, and(
-        eq(anchor.id, sql`json_extract(${PartTable.data}, '$.anchor_id')`),
-        eq(anchor.session_id, MessageTable.session_id),
-        sql`json_extract(${anchor.data}, '$.role') = 'user'`,
-        sql`(${anchor.time_created}, ${anchor.id}) <= (${source.time_created}, ${source.id})`,
-      ))
-      .leftJoin(tailRow, and(
-        eq(tailRow.id, sql`json_extract(${PartTable.data}, '$.tail_start_id')`),
-        eq(tailRow.session_id, MessageTable.session_id),
-        sql`(${tailRow.time_created}, ${tailRow.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
-      ))
-      .where(and(
-        eq(MessageTable.session_id, sessionID),
-        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-        sql`json_extract(${MessageTable.data}, '$.summary') = 1`,
-        sql`json_extract(${MessageTable.data}, '$.time.completed') is not null`,
-        eq(PartTable.message_id, MessageTable.id),
-        sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
-      ))
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), PartTable.time_created, PartTable.id)
-      .all()
-      .find(({ data }) => CompactionHandoff.isValidSummaryMessage({ ...data, summary: data.summary === true }))
+    const latestSummary = (() => {
+      let cursor: { timeCreated: number; id: string; partTime: number; partID: string } | undefined
+      for (;;) {
+        const rows = db.select({
+          partTime: PartTable.time_created,
+          partID: PartTable.id,
+          id: MessageTable.id,
+          timeCreated: MessageTable.time_created,
+          data: MessageTable.data,
+          partData: PartTable.data,
+          sourceID: source.id,
+          sourceTime: source.time_created,
+          anchorID: anchor.id,
+          anchorTime: anchor.time_created,
+          tailID: tailRow.id,
+          tailTime: tailRow.time_created,
+        }).from(MessageTable)
+          .crossJoin(PartTable)
+          .innerJoin(source, and(
+            eq(source.id, sql`json_extract(${MessageTable.data}, '$.parentID')`),
+            eq(source.session_id, MessageTable.session_id),
+            sql`json_extract(${source.data}, '$.role') = 'user'`,
+            sql`(${source.time_created}, ${source.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
+          ))
+          .leftJoin(anchor, and(
+            eq(anchor.id, sql`json_extract(${PartTable.data}, '$.anchor_id')`),
+            eq(anchor.session_id, MessageTable.session_id),
+            sql`json_extract(${anchor.data}, '$.role') = 'user'`,
+            sql`(${anchor.time_created}, ${anchor.id}) <= (${source.time_created}, ${source.id})`,
+          ))
+          .leftJoin(tailRow, and(
+            eq(tailRow.id, sql`json_extract(${PartTable.data}, '$.tail_start_id')`),
+            eq(tailRow.session_id, MessageTable.session_id),
+            sql`(${tailRow.time_created}, ${tailRow.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
+          ))
+          .where(and(
+            eq(MessageTable.session_id, sessionID),
+            cursor && sql`((${MessageTable.time_created}, ${MessageTable.id}) < (${cursor.timeCreated}, ${cursor.id})
+              or (${MessageTable.id} = ${cursor.id} and (${PartTable.time_created}, ${PartTable.id}) > (${cursor.partTime}, ${cursor.partID})))`,
+            sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+            sql`json_extract(${MessageTable.data}, '$.summary') = 1`,
+            sql`json_extract(${MessageTable.data}, '$.time.completed') is not null`,
+            eq(PartTable.message_id, MessageTable.id),
+            sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
+          ))
+          .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), PartTable.time_created, PartTable.id)
+          .limit(64).all()
+        const valid = rows.find(({ data }) => CompactionHandoff.isValidSummaryMessage({ ...data, summary: data.summary === true }))
+        if (valid || rows.length < 64) return valid
+        cursor = rows.at(-1)!
+      }
+    })()
     if (!latestSummary) return undefined
 
     const { sourceID, sourceTime, anchorID, anchorTime, tailID, tailTime, id, timeCreated, partData } = latestSummary
@@ -492,7 +503,20 @@ export namespace SessionRuntimeContext {
     // to its request, not the independently identified outcome or completion time.
     // The sparse calendar indexes keep ordinary text and large tool outputs
     // outside this lookup even when the selected Session has years of history.
-    const updates = db.all<{ message_key: string; entry: string; part_key: string; whole: number; is_tool: number }>(sql`
+    type CalendarRow = {
+      after_checkpoint: number
+      message_time: number
+      message_key: string
+      part_time: number
+      entry: string
+      part_key: string
+      whole: number
+      is_tool: number
+    }
+    let cursor: CalendarRow | undefined
+    let retained: Set<string> | undefined
+    for (;;) {
+      const updates: CalendarRow[] = db.all<CalendarRow>(sql`SELECT * FROM (
       SELECT ${window?.userAfterCheckpoint ?? sql`1`} AS after_checkpoint,
              ${MessageTable.time_created} AS message_time, ${MessageTable.id} AS message_key,
              ${PartTable.time_created} AS part_time, ${PartTable.id} AS part_key,
@@ -520,17 +544,21 @@ export namespace SessionRuntimeContext {
       WHERE ${and(session, window?.assistant)} AND json_extract(${MessageTable.data}, '$.role') = 'assistant'
         AND json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
         AND json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'
-      ORDER BY after_checkpoint DESC, message_time DESC, message_key DESC, part_time DESC, part_key DESC
+      ) WHERE ${cursor ? sql`(after_checkpoint, message_time, message_key, part_time, part_key, is_tool) <
+        (${cursor.after_checkpoint}, ${cursor.message_time}, ${cursor.message_key}, ${cursor.part_time}, ${cursor.part_key}, ${cursor.is_tool})` : sql`1`}
+      ORDER BY after_checkpoint DESC, message_time DESC, message_key DESC, part_time DESC, part_key DESC, is_tool DESC LIMIT 64
     `)
-    let retained: Set<string> | undefined
-    for (const { message_key, entry, part_key, whole, is_tool } of updates) {
-      if (window && is_tool && !window.isUncoveredToolPart(message_key, part_key)) continue
-      if (window && !whole) {
-        retained ??= window.retainedParts()
-        if (!retained.has(part_key)) continue
+      for (const { message_key, entry, part_key, whole, is_tool } of updates) {
+        if (window && is_tool && !window.isUncoveredToolPart(message_key, part_key)) continue
+        if (window && !whole) {
+          retained ??= window.retainedParts()
+          if (!retained.has(part_key)) continue
+        }
+        const parsed = RuntimeContextMetadataSchema.safeParse(JSON.parse(entry))
+        if (parsed.success) return parsed.data.snapshot
       }
-      const parsed = RuntimeContextMetadataSchema.safeParse(JSON.parse(entry))
-      if (parsed.success) return parsed.data.snapshot
+      if (updates.length < 64) break
+      cursor = updates.at(-1)
     }
     return calendarBaseline(sessionID, sessionCreatedAt).text
   }

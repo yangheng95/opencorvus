@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { afterEach, describe, expect, test } from "bun:test"
 import { Auth } from "@/auth"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -116,8 +117,8 @@ describe("Stateless Squad Task architecture contract", () => {
       port: 0,
       idleTimeout: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
-        const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
+        const body = ProviderPacket.parse(await request.json())
+        const tools = (body.tools ?? []).map((tool) => tool.function.name)
         if (tools.length === 0) return sseText("title", target.modelID, "Natural multi-turn task")
         turn += 1
         observedToolLists.push(tools)
@@ -134,6 +135,7 @@ describe("Stateless Squad Task architecture contract", () => {
         directory: project.path,
         init: InstanceBootstrap,
         fn: async () => {
+          if (typeof server.port !== "number") throw new Error("Expected a bound provider port")
           await configureScriptedProvider(target, server.port)
           const taskID = await EngineService.createTask(
             {
@@ -316,8 +318,8 @@ describe("Stateless Squad Task architecture contract", () => {
       port: 0,
       idleTimeout: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
-        const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
+        const body = ProviderPacket.parse(await request.json())
+        const tools = (body.tools ?? []).map((tool) => tool.function.name)
         if (tools.length === 0) return sseText("title", target.modelID, "Repeated stop task")
         turn += 1
         if (turn === 1) {
@@ -335,6 +337,7 @@ describe("Stateless Squad Task architecture contract", () => {
         directory: project.path,
         init: InstanceBootstrap,
         fn: async () => {
+          if (typeof server.port !== "number") throw new Error("Expected a bound provider port")
           await configureScriptedProvider(target, server.port)
           const taskID = await EngineService.createTask(
             {
@@ -403,8 +406,8 @@ describe("Stateless Squad Task architecture contract", () => {
       port: 0,
       idleTimeout: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
-        const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
+        const body = ProviderPacket.parse(await request.json())
+        const tools = (body.tools ?? []).map((tool) => tool.function.name)
         if (tools.length === 0) return sseText("title", target.modelID, "Mission child task")
         return sseText("child-reply", target.modelID, "Child Task completed its bounded analysis cleanly.")
       },
@@ -429,6 +432,7 @@ describe("Stateless Squad Task architecture contract", () => {
             source: "mission.dispatch",
             requestID: "mis-stateless-1:dispatch",
           })
+          if (typeof server.port !== "number") throw new Error("Expected a bound provider port")
           await configureScriptedProvider(target, server.port)
           const childTaskID = await EngineService.createTask(
             {

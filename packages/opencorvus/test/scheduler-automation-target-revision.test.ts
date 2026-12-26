@@ -1,3 +1,5 @@
+import type { z } from "zod"
+import { AutomationCreated, AutomationView } from "@/server/routes/global-automations"
 import { InstanceBootstrap } from "@/project/initialization"
 import { EngineConfig } from "@/engine/config"
 import { afterEach, expect, spyOn, test } from "bun:test"
@@ -53,20 +55,20 @@ test("real HTTP scope edits project the exact physical revision and survive data
     port: 0,
     fetch: async (request) => await Instance.provide({ directory: first.path, fn: () => app.fetch(request) }),
   })
-  async function request(route: string, method = "GET", body?: unknown) {
+  async function request<T>(schema: z.ZodType<T>, route: string, method = "GET", body?: unknown) {
     const response = await fetch(new URL(route, server.url), {
       method,
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     })
-    const value = (await response.json()) as any
+    const value = schema.parse(await response.json())
     expect(response.status).toBe(method === "POST" ? 201 : 200)
     return value
   }
   try {
-    const created = await request("/global/automations", "POST", definition("scope revision", { scope: "global" }))
+    const created = await request(AutomationCreated, "/global/automations", "POST", definition("scope revision", { scope: "global" }))
     const route = `/global/automations/${created.id}`
-    let current = await request(route, "PATCH", { expectedRevisionId: created.revisionId, status: "paused" })
+    let current = await request(AutomationView, route, "PATCH", { expectedRevisionId: created.revisionId, status: "paused" })
     for (const target of [
       { scope: "project", projectIds: [secondID, firstID] },
       { scope: "project", projectIds: [secondID] },
@@ -76,11 +78,12 @@ test("real HTTP scope edits project the exact physical revision and survive data
       { scope: "global" },
       { scope: "project", projectIds: [firstID, secondID] },
     ] satisfies AutomationTarget[]) {
-      const updated = await request(route, "PATCH", { expectedRevisionId: current.revisionId, target })
-      const renamed = await request(route, "PATCH", { expectedRevisionId: updated.revisionId, name: `scope ${target.scope}` })
+      const updated = await request(AutomationView, route, "PATCH", { expectedRevisionId: current.revisionId, target })
+      const renamed = await request(AutomationView, route, "PATCH", { expectedRevisionId: updated.revisionId, name: `scope ${target.scope}` })
       current = renamed
-      const list = await request("/global/automations")
-      const listed = list.find((item: any) => item.id === created.id)
+      const list = await request(AutomationView.array(), "/global/automations")
+      const listed = list.find((item) => item.id === created.id)
+      if (!listed) throw new Error("Expected the created automation")
       expect({
         updated: updated.target,
         renamed: renamed.target,
@@ -94,7 +97,7 @@ test("real HTTP scope edits project the exact physical revision and survive data
       if (targetInfo?.id === otherSession.id) {
         const title = "Updated second project conversation"
         await Instance.provide({ directory: second.path, fn: () => Session.setTitle({ sessionID: otherSession.id, title }) })
-        const changed = (await request("/global/automations")).find((item: any) => item.id === created.id)
+        const changed = (await request(AutomationView.array(), "/global/automations")).find((item) => item.id === created.id)
         expect(changed).toMatchObject({
           revisionId: renamed.revisionId, target, targetSession: { id: otherSession.id, title, directory: otherSession.directory },
         })
@@ -105,7 +108,7 @@ test("real HTTP scope edits project the exact physical revision and survive data
           })),
         })
         expect(removed).toBe(1)
-        const missing = (await request("/global/automations")).find((item: any) => item.id === created.id)
+        const missing = (await request(AutomationView.array(), "/global/automations")).find((item) => item.id === created.id)
         expect(missing).toMatchObject({ revisionId: renamed.revisionId, target, targetSession: null })
       }
       expect(latestMembership(created.id).projects).toEqual(target.scope === "project" ? target.projectIds : [])
@@ -113,8 +116,8 @@ test("real HTTP scope edits project the exact physical revision and survive data
     await Instance.disposeAll()
     await Database.awaitEffectIdle(20_000)
     Database.close()
-    const reopened = await request("/global/automations")
-    expect(reopened.find((item: any) => item.id === created.id)).toMatchObject({
+    const reopened = await request(AutomationView.array(), "/global/automations")
+    expect(reopened.find((item) => item.id === created.id)).toMatchObject({
       target: { scope: "project", projectIds: [firstID, secondID] },
       targetSession: null,
       status: "paused",

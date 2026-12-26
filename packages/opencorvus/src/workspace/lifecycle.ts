@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { DurablePublicationStore, type DurablePublicationOccurrence } from "@opencorvus-ai/util/durable-publication"
+import { DurablePublicationStore, stablePublicationValue, type DurablePublicationOccurrence } from "@opencorvus-ai/util/durable-publication"
 import { Global } from "@/global"
 import { and, Database, eq } from "@/storage/db"
 import { Worktree } from "@/worktree"
@@ -137,17 +137,6 @@ async function readOptional(
     if (/intent is missing|ENOENT|no such file/i.test(message)) return undefined
     throw error
   }
-}
-
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value)
 }
 
 export namespace WorkspaceLifecycle {
@@ -414,7 +403,7 @@ export namespace WorkspaceLifecycle {
     await store().withSubjectLock(scopedKind, owner, async () => {
       const existing = await readOptional(payload, id)
       if (existing) {
-        if (stable(existing.intent.payload) !== stable(payload)) {
+        if (stablePublicationValue(existing.intent.payload) !== stablePublicationValue(payload)) {
           throw new Error(`Workspace creation ${id} already has another immutable intent`)
         }
         return
@@ -522,7 +511,7 @@ export namespace WorkspaceLifecycle {
       try {
         const existing = await readOptional(payload, id)
         if (existing) {
-          if (stable(existing.intent.payload) !== stable(payload)) {
+          if (stablePublicationValue(existing.intent.payload) !== stablePublicationValue(payload)) {
             throw new Error(`Workspace deletion ${id} already has another immutable intent`)
           }
           return
@@ -641,7 +630,7 @@ export namespace WorkspaceLifecycle {
     const occurrence = await store().read(kind(entry), entry.occurrenceID)
     const existing = occurrence.phases.find((phase) => phase.sequence === sequence)
     if (existing) {
-      if (existing.name !== name || stable(existing.payload) !== stable(payload)) {
+      if (existing.name !== name || stablePublicationValue(existing.payload) !== stablePublicationValue(payload)) {
         throw new Error(`Workspace lifecycle ${entry.occurrenceID} phase ${sequence} changed identity`)
       }
       return

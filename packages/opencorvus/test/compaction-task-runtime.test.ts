@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -54,22 +55,22 @@ for (const trigger of [
     let controlID = ""
     let rootSessionID = ""
     let rootMessageID = ""
-    const requests: { sessionID: string; body: any }[] = []
+    const requests: { sessionID: string; body: ProviderPacket }[] = []
     const occurrences: { step: number; id: string; tokens: number; finishedSteps: number }[] = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
+        const body = ProviderPacket.parse(await request.json())
         const sessionID = request.headers.get("x-opencorvus-session") ?? ""
         requests.push({ sessionID, body: structuredClone(body) })
-        const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
+        const tools = (body.tools ?? []).map((tool) => tool.function.name)
         const messageText = (body.messages ?? [])
-          .flatMap((msg: any) =>
+          .flatMap((msg) =>
             typeof msg?.content === "string"
               ? [msg.content]
               : Array.isArray(msg?.content)
-                ? msg.content.map((part: any) => (typeof part?.text === "string" ? part.text : ""))
+                ? msg.content.map((part) => (typeof part?.text === "string" ? part.text : ""))
                 : [],
           )
           .join("\n")

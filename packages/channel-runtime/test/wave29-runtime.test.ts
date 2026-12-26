@@ -388,7 +388,6 @@ test("shared overlay mirroring selects Slack by name and delivers every text seg
   for (const platform of ["matrix", "slack"])
     runtime.register({
       platform,
-      textLimit: 5,
       onMessage() {},
       async start() {},
       async stop() {},

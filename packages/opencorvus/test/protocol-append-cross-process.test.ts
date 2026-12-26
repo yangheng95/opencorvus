@@ -8,7 +8,7 @@ test("independent protocol writers preserve every payload and sequence across pr
   if (!root) throw new Error("Protocol process test requires the repository test runtime")
   const directory = await createManagedTemporaryDirectory(root, "protocol-append-")
   const children: ReturnType<typeof spawn>[] = []
-  function spawn(mode: string, label = "") {
+  function spawn(mode: string, label = ""): { process: Bun.Subprocess; stdout: Promise<string>; stderr: Promise<string> } {
     const process = Bun.spawn([
       globalThis.process.execPath,
       `--config=${path.join(import.meta.dir, "empty-bunfig.toml")}`,

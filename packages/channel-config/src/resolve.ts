@@ -2,6 +2,9 @@ import z from "zod"
 import { type ChannelName } from "./channel-contracts"
 import { ChannelCatalog } from "./catalog"
 
+export const weComAgentId = z.string().trim().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive())
+export const weComAgentIdError = "WeCom agentId must be a positive integer"
+
 export function channelInfo(id: ChannelName) {
   const result = ChannelCatalog.find((item) => item.id === id)
   if (!result) throw new Error(`Unknown channel: ${id}`)
@@ -64,7 +67,9 @@ export function resolveChannel(
           channel: id,
           message: `Channel ${id} webhookPort must be an integer from 0 to 65535.`,
         }
-      : undefined
+      : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
+        ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
+        : undefined
   const status = !enabled
     ? "disabled"
     : diagnostic
@@ -92,7 +97,7 @@ export function channelEnv(
 ) {
   const info = channelInfo(id)
   const resolved = channelState(id, raw, env)
-  if (!resolved.enabled || resolved.status !== "configured") return
+  if (!resolved.enabled || (resolved.status !== "configured" && !resolved.diagnostic)) return
   return info.fields.reduce<Record<string, string>>((acc, field) => {
     if (!field.env) return acc
     const value = resolved.values[field.key]

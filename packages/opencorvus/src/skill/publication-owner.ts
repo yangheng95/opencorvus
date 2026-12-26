@@ -26,8 +26,13 @@ export async function withCatalogMutationOwner<T>(mutate: () => Promise<T>): Pro
   return withCatalogCallback(async (reentrant) => {
     if (reentrant) return SkillReadDiagnostics.phase("catalog.reentrant", mutate)
     await SkillReadDiagnostics.phase("catalog.recovery", recoverOpenSkillReplacement)
+    assertCatalogOwner()
     return mutate()
   })
+}
+
+export function assertCatalogOwner() {
+  replacementContext.use().assertCurrent()
 }
 
 /** Observe the inherited subject lease directly, including a still-active ancestor. */

@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -39,7 +40,7 @@ function makeModel(overrides: { providerID: string; id: string; npm: string; url
     providerID: overrides.providerID,
     name: overrides.id,
     api: {
-      id: overrides.id,
+      ...toolSchemaModel(overrides.id, overrides.providerID, overrides.npm).api,
       url: overrides.url ?? "",
       npm: overrides.npm,
     },
@@ -52,13 +53,13 @@ function makeModel(overrides: { providerID: string; id: string; npm: string; url
       input: { text: true, image: true, audio: false, video: false, pdf: true },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: 256_000, output: 32_000 },
     options: {},
     headers: {},
     status: "active",
     release_date: "2026-12-01",
-  } as any
+  } satisfies Provider.Model
 }
 
 function testProviderConfig(providerID: string, modelID: string, npm = "@ai-sdk/openai") {
@@ -312,10 +313,10 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         const toolParts = parts.filter((part) => part.type === "tool")
         const byCallID = new Map(toolParts.map((part) => [part.callID, part]))
         expect(byCallID.get("call_read_a")?.state.status).toBe("completed")
-        expect((byCallID.get("call_read_a")?.state as any).output).toBe("alpha-on-disk")
+        expect(byCallID.get("call_read_a")?.state).toMatchObject({ status: "completed", output: "alpha-on-disk" })
         expect(byCallID.get("call_write_b")?.state.status).toBe("completed")
         expect(byCallID.get("call_read_b")?.state.status).toBe("completed")
-        expect((byCallID.get("call_read_b")?.state as any).output).toBe("written-in-phase2")
+        expect(byCallID.get("call_read_b")?.state).toMatchObject({ status: "completed", output: "written-in-phase2" })
       },
     })
   }, 30_000)
@@ -399,7 +400,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         const timeline: string[] = []
         const closed = Promise.withResolvers<void>()
         const slowRead = bindToolExecutionMode(
-          tool({
+          tool<{ filePath: string }, string, Record<string, unknown>>({
             description: "Slow read",
             inputSchema: z.object({ filePath: z.string() }),
             execute: async ({ filePath }, { abortSignal }) => {
@@ -538,7 +539,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
           npm: "@ai-sdk/openai-compatible",
           url: "https://api.deepseek.com",
         })
-        const agent = { name: "coding", options: {} } as any
+        const agent = { options: {} }
 
         const system1 = await LLM.composeSystem({
           agentID: "coding",
@@ -658,7 +659,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
             using _spy = spyOn(Provider, "getLanguage").mockResolvedValue(
               new MockLanguageModelV3({
                 doStream: async (options) => {
-                  toolNames = Array.isArray(options.tools) ? options.tools.map((t: any) => t.name).sort() : []
+                  toolNames = Array.isArray(options.tools) ? options.tools.map((t) => t.name).sort() : []
                   const firstSystem = options.prompt.find((m) => m.role === "system")
                   system0 =
                     typeof firstSystem?.content === "string"

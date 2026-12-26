@@ -1,5 +1,6 @@
 import path from "node:path"
-import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
+import { DIRECTORY_REFERENCE_MIME, SAFE_EXTENSION_RE, ATTACHMENT_COMPOUND_EXTENSIONS } from "@opencorvus-ai/transport-protocol"
+export { SAFE_EXTENSION_RE, parseAttachmentName, ATTACHMENT_REFERENCE_RE as REFERENCE_RE } from "@opencorvus-ai/transport-protocol"
 
 // Map MIME types to the canonical file extension used when we lay attachments
 // down inside a project's .opencorvus/.r/project/attachments store. The list only
@@ -8,7 +9,7 @@ import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 // only if that is also missing do we store a raw ".bin" (explicit enough that
 // a human or tool can still inspect the file).
 const MIME_EXT: Record<string, string> = {
-  [DIRECTORY_REFERENCE_MIME]: "directory.json",
+  [DIRECTORY_REFERENCE_MIME]: ATTACHMENT_COMPOUND_EXTENSIONS.directory,
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
@@ -26,7 +27,7 @@ const MIME_EXT: Record<string, string> = {
   "text/markdown": "md",
   "text/csv": "csv",
   "application/json": "json",
-  "application/vnd.opencorvus.work-artifact-validation-receipt+json": "work-artifact-receipt.json",
+  "application/vnd.opencorvus.work-artifact-validation-receipt+json": ATTACHMENT_COMPOUND_EXTENSIONS.receipt,
   "audio/mpeg": "mp3",
   "audio/wav": "wav",
   "audio/webm": "weba",
@@ -35,9 +36,6 @@ const MIME_EXT: Record<string, string> = {
   "video/webm": "webm",
   "video/quicktime": "mov",
 }
-
-const SAFE_EXTENSION = "[a-z0-9][a-z0-9_-]{0,15}"
-export const SAFE_EXTENSION_RE = new RegExp(`^${SAFE_EXTENSION}$`)
 
 export function mediaTypeOf(mime: string): string {
   return (mime || "").split(";", 1)[0]!.trim().toLowerCase()
@@ -106,23 +104,4 @@ export function displayFilename(input: { filename?: string; mime?: string; sha?:
   const shaPrefix = (input.sha ?? "").slice(0, 8) || "noref"
   const idx = typeof input.index === "number" ? input.index + 1 : 1
   return `attachment-${idx}-${shaPrefix}.${ext}`
-}
-
-const compoundExtensions = Object.values(MIME_EXT)
-  .filter((extension) => extension.includes("."))
-  .map((extension) => extension.replaceAll(".", "\\."))
-const blobPattern = String.raw`([0-9a-f]{64})\.(?:` + [...compoundExtensions, SAFE_EXTENSION].join("|") + ")"
-export const REFERENCE_RE = new RegExp(String.raw`/attachment/[^/"\s]+/${blobPattern}(?![a-z0-9_-])`, "gi")
-const blobName = new RegExp(`^${blobPattern}$`, "i")
-const stagingName = new RegExp(
-  String.raw`^\.(${blobPattern})\.staging-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.metadata\.json)?$`,
-  "i",
-)
-
-/** Both a published blob and its temporary sibling identify one canonical name. */
-export function parseAttachmentName(name: string) {
-  const staging = stagingName.exec(name)
-  const canonical = staging?.[1] ?? name
-  const match = blobName.exec(canonical)
-  if (match) return { sha: match[1]!.toLowerCase(), canonical, staging: Boolean(staging) }
 }

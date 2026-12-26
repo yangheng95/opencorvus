@@ -1,3 +1,4 @@
+import { PortableInventory } from "@opencorvus-ai/util/portable-inventory"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { type ExecutionContext } from "./contracts"
@@ -25,7 +26,8 @@ export function stageOperations({ scope, stages, owner, track }: ExecutionContex
           if (trees.length === 0) throw new Error("TaskArtifactStore: stage requires at least one tree")
           const sorted = [...trees].sort(compareTaskArtifactPathsByUTF8)
           exactStrings(trees, sorted, "TaskArtifactStore stage trees")
-          if (new Set(trees.map((tree) => tree.toLowerCase())).size !== trees.length) {
+          const inventory = new PortableInventory()
+          if (trees.some(tree => inventory.add(tree))) {
             throw new Error("TaskArtifactStore: stage tree names must not collide")
           }
           const snapshotID = randomUUID()

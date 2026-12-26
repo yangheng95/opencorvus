@@ -1,3 +1,5 @@
+import { z } from "zod"
+import type { ProcessSpawnedHandle, ProcessTerminalReceipt } from "@opencorvus-ai/util/process"
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -5,6 +7,26 @@ import { NodeProcess } from "@opencorvus-ai/util/process-node"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { SessionPendingQuestion } from "../src/engine/model"
+
+type Facts = {
+  mode: "crash" | "recover"
+  startedAt: number
+  deadlineAt: number
+  executable: string
+  args: string[]
+  cwd: string
+  environmentNames: string[]
+  pid?: number
+  occurrenceID?: string
+  receipt?: ProcessTerminalReceipt
+  stdoutBytes?: number
+  stderrBytes?: number
+  physicalJoined?: boolean
+  outputJoined?: boolean
+  requestSettled?: boolean
+  emergencyOwnHandle?: boolean
+  endedAt?: number
+}
 
 test("ordinary Question process recovery projects the complete current replyable set", async () => {
   const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
@@ -49,7 +71,7 @@ test("ordinary Question process recovery projects the complete current replyable
   const release = setInterval(() => {
     for (const owned of providers) for (const request of owned.requests) request.release()
   }, 5)
-  const children: any[] = []
+  const children: Facts[] = []
   let allJoined = true
   let completedSuccessfully = false
   async function run(mode: "crash" | "recover") {
@@ -72,7 +94,7 @@ test("ordinary Question process recovery projects the complete current replyable
       OPENCORVUS_HOME: runtime,
       OPENCORVUS_QUESTION_PROJECTION_CONTROL_URL: controlProvider.apiURL,
     }
-    const facts: any = {
+    const facts: Facts = {
       mode,
       startedAt,
       deadlineAt,
@@ -83,7 +105,7 @@ test("ordinary Question process recovery projects the complete current replyable
     }
     children.push(facts)
     await fs.writeFile(path.join(evidence, `${mode}-spawn.json`), JSON.stringify(facts, null, 2))
-    let handle: any
+    let handle: ProcessSpawnedHandle | undefined
     allJoined = false
     try {
       const result = await NodeProcess.run({
@@ -106,6 +128,7 @@ test("ordinary Question process recovery projects the complete current replyable
       facts.receipt = result.receipt
       facts.stdoutBytes = result.stdout.byteLength
       facts.stderrBytes = result.stderr.byteLength
+      if (!handle) throw new Error("Missing process handle")
       await handle.settled
       await handle.outputSettled
       facts.physicalJoined = true
@@ -126,7 +149,8 @@ test("ordinary Question process recovery projects the complete current replyable
     } finally {
       if (handle && !facts.physicalJoined) {
         facts.receipt = await handle.terminate("aborted")
-        await handle.settled
+        if (!handle) throw new Error("Missing process handle")
+      await handle.settled
         await handle.outputSettled
         facts.physicalJoined = true
         facts.outputJoined = true
@@ -192,9 +216,7 @@ test("ordinary Question process recovery projects the complete current replyable
           liveIDs,
           canonicalIDs,
           reply: observed.reply,
-          reconnectedIDs: observed.reconnected.payload.conversationSnapshot.pendingQuestions.map(
-            (item: any) => item.id,
-          ),
+          reconnectedIDs: SessionPendingQuestion.array().parse(observed.reconnected.payload.conversationSnapshot.pendingQuestions).map(item => item.id),
         },
         null,
         2,
@@ -244,7 +266,7 @@ test("ordinary Question process recovery projects the complete current replyable
         2,
       ),
     )
-    const cleanup: any = {
+    const cleanup = {
       children,
       providerClosed: true,
       endedAt: Date.now(),
@@ -266,8 +288,7 @@ test("ordinary Question process recovery projects the complete current replyable
             providerIndex,
             index: request.index,
             kind: request.kind,
-            model: request.body.model,
-            stream: request.body.stream,
+            ...z.object({ model: z.string(), stream: z.literal(true) }).parse(request.body),
           })),
         ),
       }),

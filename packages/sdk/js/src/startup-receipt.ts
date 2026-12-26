@@ -14,9 +14,13 @@ const STARTUP_RECEIPT_STAT_INTERVAL_MS = 50
  * The receipt is the protocol instead: stdout stays diagnostics, and exactly
  * one of `url` or `error` settles the startup.
  */
+export class StartupReceiptError extends Error {
+  override readonly name = "StartupReceiptError"
+}
+
 export type StartupReceipt =
-  | { schemaVersion: 1; occurrenceID: string; outcome: "listening"; url: string; pid: number }
-  | { schemaVersion: 1; occurrenceID: string; outcome: "failed"; error: string }
+  | { schemaVersion: 1; occurrenceID: string; outcome: "listening"; url: string; pid: number; error?: never }
+  | { schemaVersion: 1; occurrenceID: string; outcome: "failed"; error: string; url?: never }
 
 export function parseStartupReceipt(raw: string, occurrenceID: string): StartupReceipt | undefined {
   let value: unknown
@@ -29,28 +33,42 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   const candidate = value as Record<string, unknown>
   if (candidate.schemaVersion !== 1) {
-    throw new Error(`Unsupported server startup receipt schema: ${String(candidate.schemaVersion)}`)
+    throw new StartupReceiptError(`Unsupported server startup receipt schema: ${String(candidate.schemaVersion)}`)
   }
-  if (candidate.occurrenceID !== occurrenceID) {
-    throw new Error(
+  if (!occurrenceID.trim() || candidate.occurrenceID !== occurrenceID) {
+    throw new StartupReceiptError(
       `Server startup receipt belongs to a different launch occurrence: ${String(candidate.occurrenceID)}`,
     )
   }
   if (candidate.outcome === "listening") {
+    if ("error" in candidate) throw new StartupReceiptError("Listening receipt must not carry a failure")
     if (typeof candidate.url !== "string" || !candidate.url.trim()) {
-      throw new Error("Server startup receipt reports listening without a url")
+      throw new StartupReceiptError("Server startup receipt reports listening without a url")
     }
     let parsedUrl: URL
     try {
       parsedUrl = new URL(candidate.url)
     } catch {
-      throw new Error(`Server startup receipt reports invalid listening url: ${candidate.url}`)
+      throw new StartupReceiptError(`Server startup receipt reports invalid listening url: ${candidate.url}`)
     }
     if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-      throw new Error(`Server startup receipt reports unsupported listening url protocol: ${parsedUrl.protocol}`)
+      throw new StartupReceiptError(
+        `Server startup receipt reports unsupported listening url protocol: ${parsedUrl.protocol}`,
+      )
+    }
+    if (
+      parsedUrl.username ||
+      parsedUrl.password ||
+      parsedUrl.port === "0" ||
+      parsedUrl.pathname !== "/" ||
+      parsedUrl.search ||
+      parsedUrl.hash ||
+      candidate.url.trim() !== candidate.url
+    ) {
+      throw new StartupReceiptError("Server startup receipt requires a bound HTTP origin")
     }
     if (!Number.isSafeInteger(candidate.pid) || (candidate.pid as number) <= 0) {
-      throw new Error("Server startup receipt reports listening without a positive safe-integer pid")
+      throw new StartupReceiptError("Server startup receipt reports listening without a positive safe-integer pid")
     }
     return {
       schemaVersion: 1,
@@ -61,14 +79,17 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
     }
   }
   if (candidate.outcome === "failed") {
+    if ("url" in candidate || typeof candidate.error !== "string" || !candidate.error.trim()) {
+      throw new StartupReceiptError("Failed startup receipt requires an explicit error and no listening URL")
+    }
     return {
       schemaVersion: 1,
       occurrenceID,
       outcome: "failed",
-      error: typeof candidate.error === "string" ? candidate.error : "Server reported a startup failure",
+      error: candidate.error,
     }
   }
-  throw new Error(`Unsupported server startup receipt outcome: ${String(candidate.outcome)}`)
+  throw new StartupReceiptError(`Unsupported server startup receipt outcome: ${String(candidate.outcome)}`)
 }
 
 /** A private directory for one launch's receipt; the launcher owns its life. */

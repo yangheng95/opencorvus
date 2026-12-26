@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "../fixture/tool-schema-model"
 import { Database as SQLite } from "bun:sqlite"
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
@@ -71,7 +72,7 @@ const baseUsage = {
   tokens: { input: 10, output: 10, reasoning: 0, cache: { read: 0, write: 0 }, total: 20 },
 }
 
-async function globalOperation(id = crypto.randomUUID()) {
+async function globalOperation(id: string = crypto.randomUUID()) {
   const expected = (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment
   return Store.enqueue("evolve", { scope: "global", projectID: null, expected, idempotencyKey: id }).op
 }
@@ -573,8 +574,8 @@ test("F7+F8: lock-free candidate ref pruning, GenomeTreeCache byte tracking, bin
   // Binary-search packContext keeps exact maximal prefix within budget
   const items = Array.from({ length: 12 }, (_, i) => ({ id: i, text: `item-${i}-${"x".repeat(40)}` }))
   const packed = packContext({
-    config: {},
-    model: { limit: { context: 1000, output: 100 } },
+    config: { permission_mode: "ask", prompt_profile: { active: "base" } },
+    model: { ...toolSchemaModel("pack"), limit: { context: 1000, output: 100 } },
     system: "system",
     required: "required",
     reserve: 550,
@@ -647,19 +648,18 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
   })
 
   // Skill materialization self-heals missing supporting file
-  const bundleKey = "test-self-heal-" + crypto.randomUUID()
-  const skillInfo: Skill.Info = {
+  const bundleKey = Skill.builtinCacheKey("heal-demo")
+  const skillInfo = Skill.Info.parse({
     name: "heal-demo",
     description: "Self-healing bundle test",
     location: "genome:global:heal-demo",
     content: "Body",
-    sourceType: "genome",
     bundle: {
       key: bundleKey,
       skill: "---\nname: heal-demo\ndescription: Self-healing bundle test\n---\nBody\n",
       files: { "notes/guide.txt": "authoritative guide content" },
     },
-  }
+  })
   const skillPath = await Skill.materialize(skillInfo)
   const supportPath = path.join(path.dirname(skillPath), "notes", "guide.txt")
   expect(await fs.readFile(supportPath, "utf8")).toBe("authoritative guide content")
@@ -709,11 +709,29 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
       backend: "custom-container",
     })
     ReplayHarness.assertIsolation(process.cwd())
+    const { deployment } = await GenomeRepository.ensureInitialized({ scope: "global" })
+    const model = { modelID: "m", apiModelID: "m", modelProviderID: "p", priceRevision: "1" }
+    const factoryRevision = GenomeTreeCache.factoryRevision()
     expect(
       await ReplayHarness.executor().run(
         {
+          id: "plan-1", operationID: "op-1", purpose: "publication", ...model,
+          basis: {
+            ...model, operationID: "op-1", correlationID: "op-1", scope: { scope: "global", projectID: null },
+            deploymentBase: deployment, globalBase: deployment, projectBase: null,
+            searchParent: "factory", gitParent: null, factoryRevision, modelFamily: "openai",
+            configRevision: "1", operatorPolicyRevision: 1, candidateTreeOID: "factory",
+            searchChangedAssets: [], effectiveChangedAssets: [], effectiveTier: 1, effectiveModules: [],
+            logicalAssetCount: 0, netBytesDelta: 0,
+          },
+          baseTreeOID: "factory", candidateTreeOID: "factory", capsuleRevisionIDs: ["rev-1"],
+          runtimeProfileID: runtimeProfileID(), verifierRevision: "1", stepLimits: { regular: 1, long: 2 },
+          randomizationSeed: "seed", deadlineMs: 1000, costCapMicroUsd: 100,
+        },
+        { id: "run-1", arm: "base", pair_id: "pair-1", rep: 1, attempt: 1, state: "running", evidence_ref: null },
+        {
           id: "rev-1",
-          capsuleID: "cap-1",
+          revision: 1, sourceOccurrenceIDs: ["occ-1"], sourceEvidenceRefs: ["ev-1"], state: "eligible", expiresAt: Date.now() + 60000,
           scopeKey: "global",
           agentID: "assistant",
           modelFamily: "openai",
@@ -737,15 +755,12 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
           },
           familyID: "fam-1",
           bucket: "hot",
-        } as Parameters<ReplayHarness.ReplayExecutor["run"]>[0],
-        {
-          directory: process.cwd(),
-          commitSha: "factory",
-          scopeKey: "global",
-          runID: "run-1",
-          signal: new AbortController().signal,
-          model: { providerID: "p", modelID: "m" },
         },
+        new AbortController().signal,
+        EffectiveGenome.compile(new Map(), new Map(), {
+          projectID: canonicalID, globalCommit: deployment.commitSha, globalActivationID: deployment.activationID,
+          projectCommit: "factory", projectActivationID: "act-1", modelFamily: "openai", factoryRevision,
+        }),
       ),
     ).toEqual({ result: "pass" })
   } finally {

@@ -1,3 +1,4 @@
+import { ProviderPacket } from "../fixture/provider-packet"
 import { afterEach, expect, test } from "bun:test"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
@@ -18,7 +19,7 @@ afterEach(resetMemoryDatabase)
 
 test("real streamed Session replay and compaction retain a failed attempt's evidence in independent projects", async () => {
   const target = { providerID: "failed-history-local", modelID: "replay" }
-  const requests: Array<{ key: string; body: any }> = []
+  const requests: Array<{ key: string; body: ProviderPacket }> = []
   const cases = new Map<
     string,
     {
@@ -36,13 +37,13 @@ test("real streamed Session replay and compaction retain a failed attempt's evid
       const key = new URL(request.url).pathname.split("/")[1]!
       const state = cases.get(key)
       if (!state) throw new Error("Unexpected isolated project request")
-      const body = (await request.json()) as any
+      const body = ProviderPacket.parse(await request.json())
       requests.push({ key, body })
       console.log(JSON.stringify({ scenario: "failed-history-wire", key, request: requests.length, model: body.model }))
       const isCompactionRequest =
         (!(body.tools?.length) || body.tool_choice === "none") &&
         Array.isArray(body.messages) &&
-        body.messages.some((msg: any) =>
+        body.messages.some((msg) =>
           (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
             "You write a concise, self-contained natural-language continuation summary",
           ),
@@ -188,8 +189,8 @@ test("real streamed Session replay and compaction retain a failed attempt's evid
           const first = requests.filter((row) => row.key === key)[0]!.body
           expect(first).toMatchObject({ model: target.modelID, stream: true })
           const diagnosticText = first.messages
-            .filter((m: any) => m.role === "assistant")
-            .map((m: any) => m.content ?? "")
+            .filter((m) => m.role === "assistant")
+            .map((m) => m.content ?? "")
             .join("\n")
           const metadata = diagnosticText.match(/<assistant-diagnostics>([\s\S]*?)<\/assistant-diagnostics>/)?.[1]
           expect(metadata && JSON.parse(metadata)).toMatchObject({
@@ -301,7 +302,7 @@ test("real streamed Session replay and compaction retain a failed attempt's evid
           expect(continued.info).toMatchObject({ parentID: next.id, finish: "stop" })
           const seen = requests.filter((row) => row.key === key)
           expect(seen.map((row) => row.body.stream)).toEqual([true, true, true])
-          const compactorText = seen[1]!.body.messages.map((message: any) => message.content ?? "").join("\n")
+          const compactorText = seen[1]!.body.messages.map((message) => message.content ?? "").join("\n")
           const encodedDiagnostics = compactorText.match(
             /<assistant-diagnostics>([\s\S]*?)<\/assistant-diagnostics>/,
           )?.[1]
@@ -332,7 +333,7 @@ test("real streamed Session replay and compaction retain a failed attempt's evid
               observedDiagnostics: metadata && JSON.parse(metadata),
               compactorDiagnostics,
               observedToolResult: first.messages.find(
-                (message: any) => message.role === "tool" && message.tool_call_id === callID,
+                (message) => message.role === "tool" && message.tool_call_id === callID,
               ),
               summary: summaryText,
             }),

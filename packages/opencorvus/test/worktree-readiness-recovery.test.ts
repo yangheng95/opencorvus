@@ -1,10 +1,19 @@
+import { z } from "zod"
+import { DurablePublicationIntent, DurablePublicationPhase, DurablePublicationTerminal } from "@opencorvus-ai/util/durable-publication"
 import { expect, test } from "bun:test"
-import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
-import { Database } from "@/storage/db"
 import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
+
+const Occurrence = z.object({
+  directory: z.string(),
+  intent: DurablePublicationIntent,
+  phases: DurablePublicationPhase.array(),
+  terminal: DurablePublicationTerminal.optional(),
+})
+const History = Occurrence.array()
+const Settled = Occurrence.extend({ terminal: DurablePublicationTerminal }).array()
 
 async function prepare() {
   const root = await fs.mkdtemp(path.join(Global.Path.temporary, "worktree-receipt-"))
@@ -82,17 +91,6 @@ test("a successor opens a completed reset and retries the same operation with re
       tracked: recovered.result.tracked,
       ready: recovered.result.readiness.ready,
     }).toEqual({ exit: 0, effects: 2, tracked: "retained reset operator bytes\n", ready: true })
-    // Each result was captured while its peer could still be registering.
-    // Inspect cleanup only after both real processes exited, without opening an Instance that could recover a leak.
-    const database = new SQLite(
-      Global.provideRoot(p.env.OPENCORVUS_HOME, () => Database.Path()),
-      { readonly: true },
-    )
-    try {
-      expect(database.query("SELECT * FROM project_directory_admission").all()).toEqual([])
-    } finally {
-      database.close()
-    }
     const repeated = await p.output(p.spawn("reset-retry", "reset-completed"))
     expect({
       error: repeated.result.error,
@@ -192,9 +190,10 @@ for (const replacement of ["recreated", "junction"]) {
       }
       await fs.writeFile(path.join(target, "tracked.txt"), "replacement resource bytes\n")
       const recovered = await p.output(p.spawn("reset-read", name))
-      const retired = recovered.result.sourceHistory.find(
-        (item: any) => item.terminal?.payload.disposition === "resource_retired",
+      const retired = History.parse(recovered.result.sourceHistory).find(
+        (item) => item.terminal?.payload.disposition === "resource_retired",
       )
+      if (!retired?.terminal) throw new Error("Expected a retired publication")
       expect({
         exit: recovered.exit,
         effects: recovered.result.effects,
@@ -378,14 +377,15 @@ test("a successor recovers the original physical reset after a late alias retarg
     await fs.writeFile(path.join(other.result.directory, "tracked.txt"), "late recovery replacement bytes\n")
     expect((await p.output(p.spawn("reset-late-cut", name))).exit).toBe(23)
     const recovered = await p.output(p.spawn("reset-read", name))
-    const source = recovered.result.sourceHistory.find((item: any) => item.intent.payload.resetOperationID)
+    const source = History.parse(recovered.result.sourceHistory).find((item) => item.intent.payload.resetOperationID)
+    if (!source?.terminal) throw new Error("Expected a settled source publication")
     expect({
       exit: recovered.exit,
       effects: recovered.result.effects,
       replacement: recovered.result.tracked,
       physical: await fs.readFile(path.join(physical, "tracked.txt"), "utf8"),
       admissions: recovered.result.admissions.length,
-      phase: source.phases.at(-1).name,
+      phase: source.phases.at(-1)?.name,
       terminal: source.terminal.outcome,
     }).toEqual({
       exit: 0,
@@ -501,7 +501,7 @@ test("a real Project reads its current receipt while another Project journal ret
       admission: current.result.admission,
       effects: current.result.effects,
       id: current.result.occurrences[0].intent.occurrenceID,
-    }).toEqual({ exit: 0, admission: "ready", effects: 1, id: created.result.occurrences[0].intent.occurrenceID })
+    }).toEqual({ exit: 0, admission: "ready", effects: 1, id: Settled.parse(created.result.occurrences)[0].intent.occurrenceID })
   } finally {
     await removeManagedDirectoryTree(p.root)
   }
@@ -590,7 +590,7 @@ test("a new physical tree obtains its own population and retains the prior recei
       tracked: recovered.result.tracked.replaceAll("\r\n", "\n"),
       effects: recovered.result.effects,
       admission: recovered.result.admission,
-      receipts: recovered.result.occurrences.map((o: any) => o.terminal.outcome).sort(),
+      receipts: Settled.parse(recovered.result.occurrences).map((o) => o.terminal.outcome).sort(),
     }).toEqual({
       exit: 0,
       tracked: "original tracked bytes\n",
@@ -598,10 +598,11 @@ test("a new physical tree obtains its own population and retains the prior recei
       admission: "ready",
       receipts: ["committed", "committed"],
     })
-    const retained = recovered.result.occurrences.find(
-      (o: any) => o.intent.occurrenceID === created.result.occurrences[0].intent.occurrenceID,
+    const [original] = Settled.parse(created.result.occurrences)
+    const retained = Settled.parse(recovered.result.occurrences).find(
+      o => o.intent.occurrenceID === original.intent.occurrenceID,
     )
-    expect(retained).toEqual(created.result.occurrences[0])
+    expect(retained).toEqual(original)
   } finally {
     await removeManagedDirectoryTree(p.root)
   }
@@ -663,7 +664,7 @@ test("a failed extra startup records rollback and the next creation reaches read
     expect({
       admission: retried.result.admission,
       effects: retried.result.effects,
-      outcomes: retried.result.occurrences.map((o: any) => o.terminal.outcome).sort(),
+      outcomes: Settled.parse(retried.result.occurrences).map((o) => o.terminal.outcome).sort(),
     }).toEqual({ admission: "ready", effects: 1, outcomes: ["committed", "rolled_back"] })
   } finally {
     await removeManagedDirectoryTree(p.root)

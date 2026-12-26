@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 import { ChannelId, type ChannelName } from "@opencorvus-ai/channel-config"
-import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
+import type { ChannelMessageInspectResponse, OpenCorvusClient } from "@opencorvus-ai/sdk"
 import type { ChannelAdapter, IncomingMessage } from "./adapter"
 import type { Delivery } from "./delivery"
 import type { STTPipeline } from "./stt/pipeline"
@@ -23,18 +23,20 @@ async function observeAcceptance(
   input: ChannelInput,
   signal: AbortSignal,
   accepted: () => void,
+  initial?: ChannelMessageInspectResponse,
 ) {
-  await abortableSleep(150, signal)
+  if (!initial) await abortableSleep(150, signal)
   const { platform, request_id: requestID, ...payload } = input
   let byteOffset = 0
   const bytes: Buffer[] = []
-  let occurrence: string | undefined
+  let occurrence = initial?.acceptedID
+  let total = initial?.body.totalBytes
   while (!signal.aborted) {
-    const { data, response } = await client.channel.messageInspect(
-      { platform, requestID, byteOffset, limit: 1 },
-      { signal },
-    )
-    if (response?.status === 404) {
+    const { data, response } =
+      initial && byteOffset === 0
+        ? { data: initial, response: undefined }
+        : await client.channel.messageInspect({ platform, requestID, byteOffset, limit: 1 }, { signal })
+    if (response?.status === 404 && !occurrence) {
       // The POST may still be waiting for its first writer transaction.
       await abortableSleep(250, signal)
       continue
@@ -48,7 +50,16 @@ async function observeAcceptance(
     )
       return
     occurrence ??= data.acceptedID
-    if (data.acceptedID !== occurrence || data.body.byteOffset !== byteOffset || data.body.field !== "input") return
+    total ??= data.body.totalBytes
+    if (
+      !occurrence ||
+      data.acceptedID !== occurrence ||
+      data.body.byteOffset !== byteOffset ||
+      data.body.totalBytes !== total ||
+      data.body.field !== "input" ||
+      data.body.encoding !== "base64"
+    )
+      return
     const page = Buffer.from(data.body.data, "base64")
     bytes.push(page)
     byteOffset += page.length
@@ -58,7 +69,7 @@ async function observeAcceptance(
         accepted()
       return
     }
-    if (!page.length || data.body.nextByteOffset !== byteOffset) return
+    if (!page.length || byteOffset >= total || data.body.nextByteOffset !== byteOffset) return
   }
 }
 
@@ -99,7 +110,20 @@ async function handleChannelMessage(
     const result = await client.channel.message(input, { signal })
     signal.throwIfAborted()
     if (result.error || !result.data) {
-      if (accepted) throw new Error(acknowledged ? "Channel effect failed after admission" : "Channel admission failed")
+      if (accepted) {
+        const conflict = result.error
+        if (conflict && "name" in conflict && conflict.name === "ChannelIngressProcessingError") {
+          if (!acknowledged) {
+            observation.abort()
+            await observeAcceptance(client, input, signal, acknowledge, conflict.data.diagnostic)
+          }
+          if (acknowledged) return
+        }
+        if (conflict && "name" in conflict && "data" in conflict) {
+          throw Object.assign(new Error(conflict.name), { name: conflict.name, data: conflict.data })
+        }
+        throw new Error(acknowledged ? "Channel effect failed after admission" : "Channel admission failed")
+      }
       const notice = "Failed to handle message."
       delivery.mirror("system", notice, msg)
       await delivery.send(adapter, msg.channel, msg.thread, notice)

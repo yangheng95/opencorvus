@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { test } from "bun:test"
 import assert from "node:assert/strict"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
@@ -9,6 +10,13 @@ import {
 } from "@opencorvus-ai/util/durable-publication"
 import { preserveExpertSquadMutationEvidence as preserve } from "../src/expert-squad/mutation-preservation"
 import { tmpdir } from "./fixture/fixture"
+
+const ResourceEvidence = z.object({
+  expectedObservationAvailable: z.boolean(),
+  preserved: z.array(z.object({ resource: z.string(), classification: z.string() })),
+  missing: z.array(z.object({ classification: z.string() })),
+})
+const Evidence = z.object({ target: ResourceEvidence, backup: ResourceEvidence })
 
 // These are local filesystem/Store contracts. Separate real Manager probes
 // exercise process death, cold recovery and concurrent publishers.
@@ -87,7 +95,7 @@ test("legacy pending preserves its immutable facts and accurately archives a new
   await writeFile(path.join(input.journal.target, "original.bin"), Buffer.from([0, 3, 255]))
   const outcome = await preserve(input)
   const complete = await input.occurrence(),
-    evidence = complete.terminal!.payload.resourceEvidence as any
+    evidence = Evidence.parse(complete.terminal!.payload.resourceEvidence)
   assert.equal(outcome.disposition, "commit_receipt_unavailable")
   assert.deepEqual(await readFile(path.join(archive, "intent.json")), intent)
   assert.deepEqual(await readFile(path.join(archive, "phases", "000001-retained-journal.json")), phase)
@@ -118,12 +126,13 @@ test("an exact copied target survives a changed source and records a distinct ob
   await writeFile(path.join(input.journal.target, "original.bin"), Buffer.from([0, 3, 255]))
   await preserve(input)
   const complete = await input.occurrence(),
-    evidence = complete.terminal!.payload.resourceEvidence as any
+    evidence = Evidence.parse(complete.terminal!.payload.resourceEvidence)
   assert.deepEqual(await readFile(path.join(before.directory, "phases", "000001-resource-plan-v2.json")), plan)
   assert.equal(complete.phases.filter((item) => item.name === "resource-observation-v2").length, 1)
   assert.equal(evidence.target.expectedObservationAvailable, true)
-  const original = evidence.target.preserved.find((asset: any) => asset.classification === "expected")
-  const observed = evidence.target.preserved.find((asset: any) => asset.classification === "observed_source")
+  const original = evidence.target.preserved.find((asset) => asset.classification === "expected")
+  const observed = evidence.target.preserved.find((asset) => asset.classification === "observed_source")
+  assert.ok(original && observed)
   assert.deepEqual(await readFile(path.join(original.resource, "original.bin")), Buffer.from([0, 2, 255]))
   assert.deepEqual(await readFile(path.join(observed.resource, "original.bin")), Buffer.from([0, 3, 255]))
   const terminal = await readFile(path.join(complete.directory, "terminal.json"))
@@ -148,7 +157,7 @@ test("a backup lost after its frozen plan remains explicit missing evidence whil
   await rm(input.journal.backup, { recursive: true })
   await preserve(input)
   const complete = await input.occurrence(),
-    evidence = complete.terminal!.payload.resourceEvidence as any
+    evidence = Evidence.parse(complete.terminal!.payload.resourceEvidence)
   assert.equal(evidence.backup.expectedObservationAvailable, false)
   assert.equal(evidence.backup.missing[0].classification, "expected")
   assert.equal(evidence.target.expectedObservationAvailable, true)

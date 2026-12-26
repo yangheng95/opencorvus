@@ -21,7 +21,7 @@ import { CreateAutomationBody, UpdateAutomationBody, AutomationTargetSchema as A
 import { InvalidAutomationRecurrenceError } from "@/scheduler/recurrence"
 import { Provider } from "@/provider/provider"
 
-const AutomationView = z
+export const AutomationView = z
   .object({
     id: z.string(),
     revisionId: z.string(),
@@ -42,6 +42,7 @@ const AutomationView = z
   })
   .strict()
 
+export const AutomationCreated = AutomationView.pick({ id: true, revisionId: true, name: true, nextRun: true })
 const AutomationDisposition = z.enum(["mission_closed", "target_deleted", "superseded", "owner_unresolved"]).nullable()
 
 const AutomationRunViewSchema = z
@@ -141,14 +142,7 @@ export function GlobalAutomationRoutes() {
             description: "Created scheduled automation",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.object({
-                    id: z.string(),
-                    revisionId: z.string(),
-                    name: z.string(),
-                    nextRun: z.number().nullable(),
-                  }),
-                ),
+                schema: resolver(AutomationCreated),
               },
             },
           },

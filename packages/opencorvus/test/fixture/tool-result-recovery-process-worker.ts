@@ -44,8 +44,9 @@ await Instance.provide({ directory, fn: async () => {
     const publish = Bus.publishOwnedInTransaction
     Bus.publishOwnedInTransaction = ((definition, properties) => {
       const publication = publish(definition, properties)
-      const part = (properties as { part?: Message.Part }).part
-      if (definition === Message.Event.PartUpdated && part?.id === value.part.id &&
+      if (definition.type !== Message.Event.PartUpdated.type) return publication
+      const { part } = Message.Event.PartUpdated.properties.parse(properties)
+      if (part.id === value.part.id &&
         part.type === "tool" && part.state.status === "completed") {
         if (!Database.hasActiveTransaction()) throw new Error("Exact uncommitted Tool outcome required")
         process.exit(87)

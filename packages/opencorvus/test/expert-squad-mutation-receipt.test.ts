@@ -205,7 +205,7 @@ test("the original Artifact writer commits one exact Manager authority and prese
       })
       expect(installed.after.packageDigest).toBe(candidate.packageDigest)
       const raw = () =>
-        Database.allFinalized<any>(
+        Database.allFinalized<{ payload: string; payload_sha256: string; envelope: string; time_created: number; receipt_time: number }>(
           `SELECT a.payload,a.payload_sha256,a.time_created,r.envelope,r.time_created AS receipt_time FROM engine_artifact a JOIN expert_squad_mutation_receipt r ON r.artifact_id=a.id WHERE a.id='${artifactID}'`,
         )[0]
       const original = raw()
@@ -215,14 +215,14 @@ test("the original Artifact writer commits one exact Manager authority and prese
         digest: createHash("sha256").update(original.payload).digest("hex"),
       })
       const failure = new Error("rollback the original caller transaction")
-      const rowsBefore = Database.allFinalized<any>("SELECT count(*) AS n FROM expert_squad_mutation_receipt")[0].n
+      const rowsBefore = Database.allFinalized<{ n: number }>("SELECT count(*) AS n FROM expert_squad_mutation_receipt")[0].n
       expect(() =>
-        Database.immediateTransaction((db) => {
+        Database.immediateTransaction<void>((db) => {
           insertEngineArtifact(db, { taskID, kind: "expert_output", label: "Rolled back report", payload: envelope })
           throw failure
         }),
       ).toThrow(failure)
-      expect(Database.allFinalized<any>("SELECT count(*) AS n FROM expert_squad_mutation_receipt")[0].n).toBe(
+      expect(Database.allFinalized<{ n: number }>("SELECT count(*) AS n FROM expert_squad_mutation_receipt")[0].n).toBe(
         rowsBefore,
       )
       const reordered = Object.fromEntries(Object.entries(envelope).reverse())
@@ -290,26 +290,26 @@ test("the original Artifact writer commits one exact Manager authority and prese
         const beforeRow = Database.use((db) =>
           db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, pendingID)).get(),
         )
-        const revision = Database.allFinalized<any>(
+        const revision = Database.allFinalized<{ n: number | null }>(
           "SELECT max(revision) AS n FROM engine_artifact_catalog_revision",
         )[0].n
+        if (revision === null) throw new Error("Missing catalog revision")
         const conditional = and(
           eq(EngineArtifactTable.id, pendingID),
           sql`(SELECT max(revision) FROM engine_artifact_catalog_revision) = ${revision}`,
         )!
-        const result = Database.immediateTransaction((db) =>
+        Database.immediateTransaction((db) =>
           returning
             ? updateEngineArtifactWhereReturning(db, { where: conditional, kind: "expert_output", payload: envelope })
             : updateEngineArtifactsWhere(db, { where: conditional, kind: "expert_output", payload: envelope }),
         )
-        expect(result).toBeUndefined()
         expect(
           Database.use((db) =>
             db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, pendingID)).get(),
           ),
         ).toEqual(beforeRow)
         expect(
-          Database.allFinalized<any>("SELECT artifact_id FROM expert_squad_mutation_receipt").map(
+          Database.allFinalized<{ artifact_id: string }>("SELECT artifact_id FROM expert_squad_mutation_receipt").map(
             (row) => row.artifact_id,
           ),
         ).toEqual([artifactID])
@@ -347,7 +347,7 @@ test("the original Artifact writer commits one exact Manager authority and prese
         ),
       ).toEqual({ label: "Imported Manager report" })
       expect(
-        Database.allFinalized<any>("SELECT artifact_id FROM expert_squad_mutation_receipt").map(
+        Database.allFinalized<{ artifact_id: string }>("SELECT artifact_id FROM expert_squad_mutation_receipt").map(
           (row) => row.artifact_id,
         ),
       ).toEqual([artifactID])

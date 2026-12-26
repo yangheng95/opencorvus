@@ -1,3 +1,4 @@
+import { GitCheckpoint, baseline as baselineMetadata, result as resultMetadata } from "./fixture/git-checkpoint"
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -99,7 +100,7 @@ async function checkpointCycle(directory: string, label: string, markerKind: "di
     taskID,
     error: "error" in prepared ? prepared.error : undefined,
   })
-  const baseline = (prepared.task.metadata as any).git?.baseline
+  const baseline = baselineMetadata.parse(prepared.task.metadata).git.baseline
   expect(baseline?.mode).toBe("created_commit")
   const gitDir = (await git(directory, ["rev-parse", "--absolute-git-dir"])).text().trim()
   const commonDir = (await git(directory, ["rev-parse", "--git-common-dir"])).text().trim()
@@ -112,7 +113,7 @@ async function checkpointCycle(directory: string, label: string, markerKind: "di
   expect((await git(directory, ["show", `${baseline.commit}:raw.bin`])).stdout).toEqual(original)
   await fs.writeFile(path.join(directory, "raw.bin"), updated)
   const completed = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
-  const result = (completed.task.metadata as any).git?.result
+  const result = resultMetadata.parse(completed.task.metadata).git.result
   expect(result?.mode).toBe("created_commit")
   expect(structuredClone(result.checkpoint_receipt)).toMatchObject({
     checkpoint_stage: "result",
@@ -137,15 +138,15 @@ async function checkpointCycle(directory: string, label: string, markerKind: "di
     { taskID, stage: "result", operationKey: "result:msg_result" },
   ])
   expect(
-    beforeReplay.outcomes.map((outcome) => ({ requestID: outcome.request_id, commit: (outcome.result as any).commit })),
+    beforeReplay.outcomes.map((outcome) => ({ requestID: outcome.request_id, commit: GitCheckpoint.parse(outcome.result).commit })),
   ).toEqual([
     { requestID: beforeReplay.requests[0]!.id, commit: baseline.commit },
     { requestID: beforeReplay.requests[1]!.id, commit: result.commit },
   ])
   const replayedBaseline = await EngineGit.prepare(requireTask(taskID))
   const replayedResult = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
-  expect((replayedBaseline.task.metadata as any).git.baseline.commit).toBe(baseline.commit)
-  expect((replayedResult.task.metadata as any).git.result.commit).toBe(result.commit)
+  expect(baselineMetadata.parse(replayedBaseline.task.metadata).git.baseline.commit).toBe(baseline.commit)
+  expect(resultMetadata.parse(replayedResult.task.metadata).git.result.commit).toBe(result.commit)
   expect(checkpointFacts(taskID)).toEqual(beforeReplay)
   return { projectID, taskID, directory, commit: result.commit, bytes: updated }
 }

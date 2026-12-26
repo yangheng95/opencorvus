@@ -118,7 +118,7 @@ describe("Task-control liveness", () => {
             ownerOccurrenceID: owner,
             now: leaseNow,
             leaseMilliseconds: 1_500,
-            assertControlOwnerInTransaction: (db) => liveness.assertOwnedInTransaction(db, owner, leaseNow),
+            assertControlOwnerInTransaction: (db) => liveness.assertOwnedInTransaction(db, owner),
           })
           if (!lease.acquired) throw new Error("Expected the real ingress lease")
           let clock = leaseNow

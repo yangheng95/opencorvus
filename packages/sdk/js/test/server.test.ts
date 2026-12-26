@@ -588,6 +588,11 @@ describe("createOpenCorvusServer", () => {
       expect(spawnedArgs).toContain("--hostname=127.0.0.1")
       expect(spawnedArgs).toContain("--port=7878")
       await server.close()
+      for (const [port, expected] of [[undefined, 4567], [0, 0]] as const) {
+        server = await createOpenCorvusServer({ port, config: { server: { port: 4567 } } })
+        expect(JSON.parse(readFileSync(argsFile, "utf8"))).toContain("--port=" + expected)
+        await server.close()
+      }
       server = undefined
     } finally {
       await server?.close().catch(() => undefined)

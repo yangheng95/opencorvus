@@ -1,8 +1,10 @@
+import { reduceBoardEvents, TeamBoardReplayConflictError } from "./team-board-reducer"
+import { isDeepStrictEqual } from "node:util"
 import { type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
-import { Database, and, asc, eq, inArray } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lt, lte, sql } from "@/storage/db"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
-import { SessionTable, ToolPartRequestTable } from "@/session/session.sql"
+import { ToolPartRequestTable } from "@/session/session.sql"
 import { EngineArtifactTable } from "./engine.sql"
 import {
   PersistedDispatchAgentsInputSchema,
@@ -15,25 +17,17 @@ import { EngineProtocol } from "./protocol"
 import {
   TEAM_BOARD_EVENT_TYPE,
   TEAM_MESSAGE_EVENT_TYPE,
-  TaskTeamSnapshotSchema,
   TeamBoardItemDefinition,
-  TeamBoardItemNoteSchema,
   TeamBoardItemPriority,
-  TeamBoardItemSchema,
   TeamBoardItemStatus,
-  TeamBoardSnapshotSchema,
-  TeamMemberStatusSchema,
-  TeamMessageItemSchema,
   TeamMessageKind,
   TeamMessagePayload,
   TeamMessageRecipientType,
-  TeamRosterMemberSchema,
   projectTeamBoardEventPayload,
   projectTeamMessagePayload,
   type TaskTeamSnapshot,
   type TeamBoardEventPayload,
   type TeamBoardItem,
-  type TeamBoardItemNote,
   type TeamBoardSnapshot,
   type TeamMemberStatus,
   type TeamMessageItem,
@@ -300,53 +294,31 @@ export function resolveSessionTeamActor(input: {
   if (fromLineage) {
     return { memberName: fromLineage.memberName, agentID: input.agentID, isOrchestrator: false }
   }
-  const readMetadata = (tx: Database.TxOrDb) =>
-    tx.select({ metadata: SessionTable.metadata }).from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
-      ?.metadata
-  const metadata = input.db ? readMetadata(input.db) : Database.use(readMetadata)
-  const dynamicMember =
-    metadata && typeof metadata === "object" && !Array.isArray(metadata)
-      ? (metadata as Record<string, unknown>).dynamicMember
-      : undefined
-  const memberName =
-    dynamicMember &&
-    typeof dynamicMember === "object" &&
-    !Array.isArray(dynamicMember) &&
-    typeof (dynamicMember as Record<string, unknown>).name === "string" &&
-    (dynamicMember as Record<string, unknown>).name
-      ? String((dynamicMember as Record<string, unknown>).name)
-      : input.agentID
-  return { memberName, agentID: input.agentID, isOrchestrator: false }
+  // Collection identities belong to the accepted charter. Ordinary workers
+  // participate under their own agent identity.
+  return { memberName: input.agentID, agentID: input.agentID, isOrchestrator: false }
 }
 
-function listTaskTeamMessageRowsInTx(db: Database.TxOrDb, taskID: string) {
-  return db
-    .select()
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "task"),
-        eq(ProtocolEventTable.aggregate_id, taskID),
-        eq(ProtocolEventTable.type, TEAM_MESSAGE_EVENT_TYPE),
-      ),
-    )
-    .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
-    .all()
+const teamPageSize = 128
+
+function teamEvents(taskID: string, type: string) {
+  return and(eq(ProtocolEventTable.aggregate_type, "task"), eq(ProtocolEventTable.aggregate_id, taskID),
+    eq(ProtocolEventTable.type, type))
 }
 
-function listTaskTeamBoardRowsInTx(db: Database.TxOrDb, taskID: string) {
-  return db
-    .select()
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "task"),
-        eq(ProtocolEventTable.aggregate_id, taskID),
-        eq(ProtocolEventTable.type, TEAM_BOARD_EVENT_TYPE),
-      ),
-    )
-    .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
-    .all()
+function* boardRows(db: Database.TxOrDb, taskID: string, through?: number) {
+  const table = ProtocolEventTable
+  let cursor: number | undefined
+  for (;;) {
+    const rows = db.select().from(table).where(and(
+      teamEvents(taskID, TEAM_BOARD_EVENT_TYPE),
+      cursor === undefined ? undefined : gt(table.seq, cursor),
+      through === undefined ? undefined : lte(table.seq, through),
+    )).orderBy(asc(table.seq)).limit(teamPageSize).all()
+    yield* rows
+    if (rows.length < teamPageSize) return
+    cursor = rows.at(-1)!.seq
+  }
 }
 
 function toTeamMessageItem(row: typeof ProtocolEventTable.$inferSelect): TeamMessageItem {
@@ -382,36 +354,39 @@ export function listTaskTeamMessages(
     db?: Database.TxOrDb
   },
 ): TeamMessageItem[] {
-  const rows = options?.db
-    ? listTaskTeamMessageRowsInTx(options.db, taskID)
-    : Database.use((db) => listTaskTeamMessageRowsInTx(db, taskID))
-  let items = rows.map(toTeamMessageItem)
-
-  if (options?.afterID !== undefined) {
-    const idx = items.findIndex((item) => item.id === options.afterID)
-    if (idx < 0) throw new TeamMessageCursorError(taskID, options.afterID)
-    items = items.slice(idx + 1)
+  const read = (db: Database.TxOrDb) => {
+    const table = ProtocolEventTable
+    const scope = teamEvents(taskID, TEAM_MESSAGE_EVENT_TYPE)
+    let cursor: number | undefined
+    if (options?.afterID !== undefined) {
+      cursor = db.select({ seq: table.seq }).from(table).where(and(scope, eq(table.id, options.afterID))).get()?.seq
+      if (cursor === undefined) throw new TeamMessageCursorError(taskID, options.afterID)
+    }
+    const reverse = cursor === undefined
+    const limit = options?.limit && options.limit > 0 ? options.limit : Infinity
+    const mine = options?.scope === "mine"
+    const visible = mine ? sql`case json_extract(${table.payload}, '$.recipientType')
+      when 'all' then 1
+      when 'orchestrator' then ${options.viewerIsOrchestrator ? 1 : 0}
+      when 'member' then case when json_extract(${table.payload}, '$.recipientSessionID') is not null
+        then json_extract(${table.payload}, '$.recipientSessionID') = ${options.viewerSessionID ?? null}
+        else json_extract(${table.payload}, '$.recipientMemberName') = ${options.viewerMemberName ?? null} end
+      else 0 end` : undefined
+    const items: TeamMessageItem[] = []
+    while (items.length < limit) {
+      const size = Math.min(teamPageSize, limit - items.length)
+      const rows = db.select().from(table).where(and(scope, visible,
+        mine && options.viewerSessionID ? sql`${table.session_id} <> ${options.viewerSessionID}` : undefined,
+        options?.kind ? sql`json_extract(${table.payload}, '$.kind') = ${options.kind}` : undefined,
+        cursor === undefined ? undefined : (reverse ? lt : gt)(table.seq, cursor),
+      )).orderBy(reverse ? desc(table.seq) : asc(table.seq)).limit(size).all()
+      items.push(...rows.map(toTeamMessageItem))
+      if (rows.length < size) break
+      cursor = rows.at(-1)!.seq
+    }
+    return reverse ? items.reverse() : items
   }
-  if (options?.kind) {
-    items = items.filter((item) => item.kind === options.kind)
-  }
-  if (options?.scope === "mine") {
-    const viewerSessionID = options.viewerSessionID
-    const viewerMemberName = options.viewerMemberName
-    const isOrchestrator = options.viewerIsOrchestrator === true
-    items = items.filter((item) => {
-      if (viewerSessionID && item.sessionID === viewerSessionID) return false
-      if (item.recipientType === "all") return true
-      if (item.recipientType === "orchestrator") return isOrchestrator
-      if (item.recipientSessionID) return item.recipientSessionID === viewerSessionID
-      if (item.recipientMemberName && viewerMemberName && item.recipientMemberName === viewerMemberName) return true
-      return false
-    })
-  }
-  if (options?.limit !== undefined && options.limit > 0 && items.length > options.limit) {
-    items = options.afterID !== undefined ? items.slice(0, options.limit) : items.slice(-options.limit)
-  }
-  return items
+  return options?.db ? read(options.db) : Database.readSnapshot(read)
 }
 
 export function recordTeamMessage(input: {
@@ -511,7 +486,7 @@ export function recordTeamMessage(input: {
     })
     if (existing) {
       const existingPayload = projectTeamMessagePayload(existing)
-      if (JSON.stringify(existingPayload) !== JSON.stringify(parsed)) {
+      if (!isDeepStrictEqual(existingPayload, parsed)) {
         throw new Error(`Team message invocation ${input.correlationID} replay payload drift`)
       }
       result = { id: existing.id, createdNow: false, item: toTeamMessageItem(existing) }
@@ -554,152 +529,10 @@ export function recordTeamMessage(input: {
   return result
 }
 
-interface MutableBoardItem {
-  itemID: string
-  title: string
-  description?: string
-  priority: TeamBoardItemPriority
-  status: TeamBoardItemStatus
-  dependsOn: string[]
-  ownedPaths: string[]
-  assigneeMemberName?: string
-  ownerSessionID?: string
-  ownerAgentID?: string
-  ownerMemberName?: string
-  createdByMemberName: string
-  evidenceLocators: EvidenceLocator[]
-  notes: TeamBoardItemNote[]
-  createdAt: number
-  updatedAt: number
-}
-
-function reduceBoardEvents(rows: readonly (typeof ProtocolEventTable.$inferSelect)[]): TeamBoardSnapshot {
-  const byID = new Map<string, MutableBoardItem>()
-  const order: string[] = []
-
-  for (const row of rows) {
-    const payload = projectTeamBoardEventPayload(row)
-    if (payload.op === "create_items") {
-      for (const spec of payload.items) {
-        if (byID.has(spec.itemID)) continue
-        order.push(spec.itemID)
-        byID.set(spec.itemID, {
-          itemID: spec.itemID,
-          title: spec.title,
-          ...(spec.description ? { description: spec.description } : {}),
-          priority: spec.priority,
-          status: "open",
-          dependsOn: [...spec.dependsOn],
-          ownedPaths: [...spec.ownedPaths],
-          ...(spec.assigneeMemberName ? { assigneeMemberName: spec.assigneeMemberName } : {}),
-          createdByMemberName: payload.actorMemberName,
-          evidenceLocators: [],
-          notes: [],
-          createdAt: row.emitted_at,
-          updatedAt: row.emitted_at,
-        })
-      }
-      continue
-    }
-
-    const current = byID.get(payload.itemID)
-    if (!current) continue
-
-    if (payload.op === "claim_item") {
-      current.status = "in_progress"
-      current.ownerSessionID = payload.ownerSessionID
-      current.ownerAgentID = payload.ownerAgentID
-      current.ownerMemberName = payload.ownerMemberName
-      current.updatedAt = row.emitted_at
-      continue
-    }
-
-    if (payload.op === "update_item") {
-      current.status = payload.status
-      current.updatedAt = row.emitted_at
-      if (payload.status === "open") {
-        // Reopening releases the active claim so another member can claim it.
-        current.ownerSessionID = undefined
-        current.ownerAgentID = undefined
-        current.ownerMemberName = undefined
-      }
-      if (payload.evidenceLocators.length > 0) {
-        const seen = new Set(current.evidenceLocators.map((entry) => JSON.stringify(entry)))
-        for (const locator of payload.evidenceLocators) {
-          const key = JSON.stringify(locator)
-          if (!seen.has(key)) {
-            seen.add(key)
-            current.evidenceLocators.push(locator)
-          }
-        }
-      }
-      current.notes.push({
-        eventID: row.id,
-        at: row.emitted_at,
-        actorMemberName: payload.actorMemberName,
-        actorAgentID: payload.actorAgentID,
-        status: payload.status,
-        ...(payload.note ? { note: payload.note } : {}),
-        evidenceLocators: payload.evidenceLocators,
-      })
-    }
-  }
-
-  const items: TeamBoardItem[] = []
-  const counts = {
-    total: 0,
-    open: 0,
-    ready: 0,
-    in_progress: 0,
-    blocked: 0,
-    completed: 0,
-    cancelled: 0,
-  }
-  const readyItemIDs: string[] = []
-  const blockedItemIDs: string[] = []
-  const fileOwnershipMap: Record<string, string[]> = {}
-
-  for (const itemID of order) {
-    const item = byID.get(itemID)!
-    const unmetDependsOn = item.dependsOn.filter((depID) => byID.get(depID)?.status !== "completed")
-    const ready = item.status === "open" && unmetDependsOn.length === 0
-    const projected: TeamBoardItem = {
-      ...item,
-      unmetDependsOn,
-      ready,
-    }
-    items.push(projected)
-    counts.total += 1
-    counts[item.status] += 1
-    if (ready) {
-      counts.ready += 1
-      readyItemIDs.push(item.itemID)
-    }
-    if (item.status === "blocked" || (item.status === "open" && unmetDependsOn.length > 0)) {
-      blockedItemIDs.push(item.itemID)
-    }
-    if (item.status === "open" || item.status === "in_progress" || item.status === "blocked") {
-      for (const path of item.ownedPaths) {
-        fileOwnershipMap[path] ??= []
-        fileOwnershipMap[path].push(item.itemID)
-      }
-    }
-  }
-
-  return {
-    items,
-    counts,
-    readyItemIDs,
-    blockedItemIDs,
-    fileOwnershipMap,
-  }
-}
 
 export function reduceTaskTeamBoard(taskID: string, db?: Database.TxOrDb): TeamBoardSnapshot {
-  const rows = db
-    ? listTaskTeamBoardRowsInTx(db, taskID)
-    : Database.use((tx) => listTaskTeamBoardRowsInTx(tx, taskID))
-  return reduceBoardEvents(rows)
+  const read = (tx: Database.TxOrDb) => reduceBoardEvents(boardRows(tx, taskID))
+  return db ? read(db) : Database.readSnapshot(read)
 }
 
 function assertAcyclicDependencies(dependencyGraph: ReadonlyMap<string, readonly string[]>) {
@@ -731,6 +564,25 @@ export interface CreateTeamBoardItemInput {
   assigneeMemberName?: string
 }
 
+function boardInvocation(db: Database.TxOrDb, input: {
+  taskID: string
+  sessionID: string
+  actorAgentID: string
+  actorMemberName?: string
+  correlationID: string
+}) {
+  const existing = ProtocolStore.findTaskScopedEventRowInTransaction(db, {
+    taskID: input.taskID, type: TEAM_BOARD_EVENT_TYPE, sessionID: input.sessionID, correlationID: input.correlationID,
+  })
+  const actor = resolveSessionTeamActor({ ...input, agentID: input.actorAgentID, db })
+  const actorMemberName = input.actorMemberName?.trim() || actor.memberName
+  const prior = existing && projectTeamBoardEventPayload(existing)
+  function verify(payload: TeamBoardEventPayload) {
+    if (prior && !isDeepStrictEqual(prior, payload)) throw new TeamBoardReplayConflictError(input.correlationID)
+  }
+  return { existing, prior, actor, actorMemberName, verify }
+}
+
 export function createTeamBoardItems(input: {
   taskID: string
   sessionID: string
@@ -739,51 +591,27 @@ export function createTeamBoardItems(input: {
   items: readonly CreateTeamBoardItemInput[]
   correlationID: string
 }): { eventID: string; createdNow: boolean; createdItemIDs: string[]; board: TeamBoardSnapshot } {
-  if (input.items.length === 0) {
-    throw new Error("createTeamBoardItems requires at least one item")
-  }
   let result: { eventID: string; createdNow: boolean; createdItemIDs: string[]; board: TeamBoardSnapshot } | undefined
   Database.immediateTransaction((db) => {
-    const existing = ProtocolStore.findTaskScopedEventRowInTransaction(db, {
-      taskID: input.taskID,
-      type: TEAM_BOARD_EVENT_TYPE,
-      sessionID: input.sessionID,
-      correlationID: input.correlationID,
-    })
-    if (existing) {
-      const existingPayload = projectTeamBoardEventPayload(existing)
-      if (existingPayload.op !== "create_items") {
-        throw new Error(`Team board invocation ${input.correlationID} replay op drift`)
-      }
-      result = {
-        eventID: existing.id,
-        createdNow: false,
-        createdItemIDs: existingPayload.items.map((item) => item.itemID),
-        board: reduceTaskTeamBoard(input.taskID, db),
-      }
-      return
+    const { existing, prior, actorMemberName, verify } = boardInvocation(db, input)
+    if (prior && (prior.op !== "create_items" || prior.items.length !== input.items.length)) {
+      throw new TeamBoardReplayConflictError(input.correlationID)
     }
-
-    const actor = resolveSessionTeamActor({
-      taskID: input.taskID,
-      sessionID: input.sessionID,
-      agentID: input.actorAgentID,
-      db,
-    })
-    const actorMemberName = input.actorMemberName?.trim() || actor.memberName
-    const currentBoard = reduceTaskTeamBoard(input.taskID, db)
+    if (!input.items.length) throw new Error("createTeamBoardItems requires at least one item")
+    const currentBoard = reduceBoardEvents(boardRows(db, input.taskID, existing && existing.seq - 1))
     const existingIDs = new Set(currentBoard.items.map((item) => item.itemID))
     let nextNumber = currentBoard.items.length + 1
     const tempToAssigned = new Map<string, string>()
 
     const assignedIDs = input.items.map((item) => {
       while (existingIDs.has(`item-${nextNumber}`)) nextNumber += 1
-      const itemID = `item-${nextNumber}`
+      const itemID = "item-" + nextNumber
       nextNumber += 1
       existingIDs.add(itemID)
       if (item.tempID?.trim()) {
         const key = item.tempID.trim()
         if (tempToAssigned.has(key)) {
+          if (prior) throw new TeamBoardReplayConflictError(input.correlationID)
           throw new TeamBoardDependencyError(`Duplicate temp_id ${JSON.stringify(key)} in create_item batch`)
         }
         tempToAssigned.set(key, itemID)
@@ -794,7 +622,7 @@ export function createTeamBoardItems(input: {
     const definitions: TeamBoardItemDefinition[] = input.items.map((item, idx) => {
       const itemID = assignedIDs[idx]!
       const resolvedDeps = [...new Set((item.dependsOn ?? []).map((dep) => tempToAssigned.get(dep.trim()) ?? dep.trim()))]
-      for (const dep of resolvedDeps) {
+      for (const dep of prior ? [] : resolvedDeps) {
         if (dep === itemID) {
           throw new TeamBoardDependencyError(`Team board item ${itemID} cannot depend on itself`)
         }
@@ -805,7 +633,7 @@ export function createTeamBoardItems(input: {
           )
         }
       }
-      return TeamBoardItemDefinition.parse({
+      const definition = TeamBoardItemDefinition.safeParse({
         itemID,
         title: item.title.trim(),
         ...(item.description?.trim() ? { description: item.description.trim() } : {}),
@@ -814,12 +642,10 @@ export function createTeamBoardItems(input: {
         ownedPaths: [...new Set((item.ownedPaths ?? []).map((p) => p.trim()).filter(Boolean))],
         ...(item.assigneeMemberName?.trim() ? { assigneeMemberName: item.assigneeMemberName.trim() } : {}),
       })
+      if (definition.success) return definition.data
+      if (prior) throw new TeamBoardReplayConflictError(input.correlationID)
+      throw definition.error
     })
-
-    const graph = new Map<string, readonly string[]>()
-    for (const existingItem of currentBoard.items) graph.set(existingItem.itemID, existingItem.dependsOn)
-    for (const created of definitions) graph.set(created.itemID, created.dependsOn)
-    assertAcyclicDependencies(graph)
 
     const payload: TeamBoardEventPayload = {
       op: "create_items",
@@ -830,6 +656,16 @@ export function createTeamBoardItems(input: {
       items: definitions,
       summary: `${actorMemberName} created ${definitions.length} board item(s): ${definitions.map((item) => item.itemID).join(", ")}`,
     }
+    verify(payload)
+    if (existing) {
+      result = { eventID: existing.id, createdNow: false, createdItemIDs: assignedIDs,
+        board: reduceBoardEvents(boardRows(db, input.taskID, existing.seq)) }
+      return
+    }
+    const graph = new Map<string, readonly string[]>()
+    for (const existingItem of currentBoard.items) graph.set(existingItem.itemID, existingItem.dependsOn)
+    for (const created of definitions) graph.set(created.itemID, created.dependsOn)
+    assertAcyclicDependencies(graph)
     const event = EngineProtocol.emitInTransaction(Event.TeamBoardEvent, payload, {
       source: actorMemberName,
       target: "team:board",
@@ -856,31 +692,17 @@ export function claimTeamBoardItem(input: {
 }): { eventID?: string; claimedNow: boolean; item: TeamBoardItem; board: TeamBoardSnapshot } {
   let result: { eventID?: string; claimedNow: boolean; item: TeamBoardItem; board: TeamBoardSnapshot } | undefined
   Database.immediateTransaction((db) => {
-    const existing = ProtocolStore.findTaskScopedEventRowInTransaction(db, {
-      taskID: input.taskID,
-      type: TEAM_BOARD_EVENT_TYPE,
-      sessionID: input.sessionID,
-      correlationID: input.correlationID,
-    })
-    if (existing) {
-      const existingPayload = projectTeamBoardEventPayload(existing)
-      if (existingPayload.op !== "claim_item" || existingPayload.itemID !== input.itemID) {
-        throw new Error(`Team board claim invocation ${input.correlationID} replay drift`)
-      }
-      const board = reduceTaskTeamBoard(input.taskID, db)
+    const { existing, prior, actor, actorMemberName, verify } = boardInvocation(db, input)
+    if (existing && prior) {
+      if (prior.op !== "claim_item") throw new TeamBoardReplayConflictError(input.correlationID)
+      verify({ ...prior, itemID: input.itemID, actorAgentID: input.actorAgentID, actorMemberName,
+        ownerAgentID: input.actorAgentID, ownerMemberName: actorMemberName, ownerSessionID: input.sessionID })
+      const board = reduceBoardEvents(boardRows(db, input.taskID, existing.seq))
       const item = board.items.find((entry) => entry.itemID === input.itemID)
       if (!item) throw new TeamBoardItemNotFoundError(input.taskID, input.itemID)
       result = { eventID: existing.id, claimedNow: false, item, board }
       return
     }
-
-    const actor = resolveSessionTeamActor({
-      taskID: input.taskID,
-      sessionID: input.sessionID,
-      agentID: input.actorAgentID,
-      db,
-    })
-    const actorMemberName = input.actorMemberName?.trim() || actor.memberName
     const currentBoard = reduceTaskTeamBoard(input.taskID, db)
     const item = currentBoard.items.find((entry) => entry.itemID === input.itemID)
     if (!item) throw new TeamBoardItemNotFoundError(input.taskID, input.itemID)
@@ -953,36 +775,30 @@ export function updateTeamBoardItem(input: {
     | { eventID: string; createdNow: boolean; item: TeamBoardItem; newlyReadyItemIDs: string[]; board: TeamBoardSnapshot }
     | undefined
   Database.immediateTransaction((db) => {
-    const existing = ProtocolStore.findTaskScopedEventRowInTransaction(db, {
+    const { existing, actor, actorMemberName, verify } = boardInvocation(db, input)
+    const payload: TeamBoardEventPayload = {
+      op: "update_item",
       taskID: input.taskID,
-      type: TEAM_BOARD_EVENT_TYPE,
       sessionID: input.sessionID,
-      correlationID: input.correlationID,
-    })
-    if (existing) {
-      const existingPayload = projectTeamBoardEventPayload(existing)
-      if (existingPayload.op !== "update_item" || existingPayload.itemID !== input.itemID) {
-        throw new Error(`Team board update invocation ${input.correlationID} replay drift`)
-      }
-      const board = reduceTaskTeamBoard(input.taskID, db)
-      const item = board.items.find((entry) => entry.itemID === input.itemID)
-      if (!item) throw new TeamBoardItemNotFoundError(input.taskID, input.itemID)
-      result = { eventID: existing.id, createdNow: false, item, newlyReadyItemIDs: [], board }
-      return
+      actorAgentID: input.actorAgentID,
+      actorMemberName,
+      itemID: input.itemID,
+      status: input.status,
+      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+      evidenceLocators: input.evidenceLocators ?? [],
+      summary: `${actorMemberName} marked ${input.itemID} as ${input.status}${input.note?.trim() ? `: ${input.note.trim()}` : ""}`,
     }
-
-    const actor = resolveSessionTeamActor({
-      taskID: input.taskID,
-      sessionID: input.sessionID,
-      agentID: input.actorAgentID,
-      db,
-    })
-    const actorMemberName = input.actorMemberName?.trim() || actor.memberName
-    const beforeBoard = reduceTaskTeamBoard(input.taskID, db)
+    verify(payload)
+    const beforeBoard = reduceBoardEvents(boardRows(db, input.taskID, existing && existing.seq - 1))
     const beforeReady = new Set(beforeBoard.readyItemIDs)
     const item = beforeBoard.items.find((entry) => entry.itemID === input.itemID)
     if (!item) throw new TeamBoardItemNotFoundError(input.taskID, input.itemID)
-
+    if (existing) {
+      const board = reduceBoardEvents(boardRows(db, input.taskID, existing.seq))
+      const newlyReadyItemIDs = board.readyItemIDs.filter(id => !beforeReady.has(id))
+      result = { eventID: existing.id, createdNow: false, item: board.items.find(entry => entry.itemID === input.itemID)!, newlyReadyItemIDs, board }
+      return
+    }
     if (!actor.isOrchestrator && item.ownerSessionID !== input.sessionID) {
       throw new TeamBoardOwnershipError(
         item.itemID,
@@ -992,18 +808,6 @@ export function updateTeamBoardItem(input: {
       )
     }
 
-    const payload: TeamBoardEventPayload = {
-      op: "update_item",
-      taskID: input.taskID,
-      sessionID: input.sessionID,
-      actorAgentID: input.actorAgentID,
-      actorMemberName,
-      itemID: item.itemID,
-      status: input.status,
-      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
-      evidenceLocators: input.evidenceLocators ?? [],
-      summary: `${actorMemberName} marked ${item.itemID} as ${input.status}${input.note?.trim() ? `: ${input.note.trim()}` : ""}`,
-    }
     const event = EngineProtocol.emitInTransaction(Event.TeamBoardEvent, payload, {
       source: actorMemberName,
       target: "team:board",

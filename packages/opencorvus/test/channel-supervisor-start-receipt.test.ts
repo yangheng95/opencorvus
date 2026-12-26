@@ -21,6 +21,7 @@ describe("ChannelSupervisor physical runtime receipt", () => {
                 homeserver: peer.url.origin,
                 token: crypto.randomUUID(),
               },
+              wecom: { enabled: true, agentId: "0" },
               signal: {
                 enabled: true,
                 service: peer.url.origin,
@@ -30,6 +31,9 @@ describe("ChannelSupervisor physical runtime receipt", () => {
           })
 
           await firstSync
+          expect(await ChannelSupervisor.channelStatus("wecom")).toEqual({
+            runtime_status: "error", runtime_detail: "WeCom agentId must be a positive integer",
+          })
           expect({
             running,
             matrix: await ChannelSupervisor.channelStatus("matrix"),

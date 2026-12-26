@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { rename, writeFile } from "node:fs/promises"
-import { createStartupReceiptChannel, parseStartupReceipt } from "../src/startup-receipt.js"
+import { StartupReceiptError, createStartupReceiptChannel, parseStartupReceipt } from "../src/startup-receipt.js"
 
 describe("server startup readiness is a framed receipt", () => {
   test("a listening receipt settles the launch with the bound url", () => {
@@ -238,4 +238,16 @@ describe("server startup readiness is a framed receipt", () => {
       ).toThrow(expected)
     }
   })
+})
+
+test("terminal receipts reject contradictory or incomplete outcome evidence", () => {
+  for (const fact of [
+    { outcome: "listening", url: "http://localhost:4321", pid: 1, error: "failed" },
+    { outcome: "failed", error: "failure", url: "http://localhost:4321" },
+    { outcome: "failed", error: "  " },
+    { outcome: "failed" },
+  ]) {
+    expect(() => parseStartupReceipt(JSON.stringify({ ...fact, schemaVersion: 1, occurrenceID: "launch" }), "launch"))
+      .toThrow(StartupReceiptError)
+  }
 })

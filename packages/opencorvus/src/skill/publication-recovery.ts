@@ -1,3 +1,4 @@
+import { assertCatalogOwner } from "./publication-owner"
 import { lstat, readFile, rename, rm, stat } from "fs/promises"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
@@ -337,6 +338,7 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
   if (allAfter) {
     await validatePublishedReplacement(entry)
     if (!entry.published) {
+      assertCatalogOwner()
       await SkillReplacementPublication.markPublished(entry.operationID, entry.targets.length)
       await replacementCut("catalog-published")
     }
@@ -353,6 +355,7 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
           ? isDeepStrictEqual(configuration.scope, entry.configurationBefore)
           : configuration.revision === entry.globalConfigBeforeRevision
         if (unchanged) {
+          assertCatalogOwner()
           await applyConfigurationEffect(entry.configuration)
           configuration = await readConfigurationEffect(entry.configuration)
         } else {
@@ -363,6 +366,7 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
         throw new Error(`Skill replacement ${entry.operationID} configuration effect did not commit`)
       }
       if (disposition === "applied") {
+        assertCatalogOwner()
         await SkillReplacementPublication.markConfigured(entry.operationID, configuration.revision)
         await replacementCut("configuration-published")
       }
@@ -372,13 +376,16 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
       if (!stateHasDigest(staging, null) && !stateHasDigest(staging, target.afterDigest)) {
         throw new Error(`Skill replacement ${entry.operationID} staging content changed`)
       }
+      assertCatalogOwner()
       if (staging.kind === "directory") await rm(target.staging, { recursive: true, force: false })
       const backup = await skillTreeState(target.backup)
       if (!stateHasDigest(backup, null) && !stateHasDigest(backup, target.beforeDigest)) {
         throw new Error(`Skill replacement ${entry.operationID} backup content changed at target ${index}`)
       }
+      assertCatalogOwner()
       if (backup.kind === "directory") await rm(target.backup, { recursive: true, force: false })
     }
+    assertCatalogOwner()
     await SkillReplacementPublication.settle(entry.operationID, "committed", disposition)
     await refreshDiscoveryState()
     return "forward"
@@ -393,6 +400,7 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
         throw new Error(`New Skill replacement ${entry.operationID} unexpectedly owns a backup`)
       }
       if (stateHasDigest(currentTarget, target.afterDigest)) {
+        assertCatalogOwner()
         await rm(target.target, { recursive: true, force: false })
       } else if (!stateHasDigest(currentTarget, null)) {
         throw new Error(`New Skill replacement ${entry.operationID} target content changed`)
@@ -403,18 +411,22 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
       (stateHasDigest(currentTarget, null) || stateHasDigest(currentTarget, target.afterDigest)) &&
       stateHasDigest(currentBackup, target.beforeDigest)
     ) {
+      assertCatalogOwner()
       if (currentTarget.kind === "directory") await rm(target.target, { recursive: true, force: false })
+      assertCatalogOwner()
       await rename(target.backup, target.target)
     } else {
       throw new Error(`Skill replacement ${entry.operationID} cannot prove rollback ownership for ${target.target}`)
     }
     const staging = await skillTreeState(target.staging)
     if (stateHasDigest(staging, target.afterDigest)) {
+      assertCatalogOwner()
       await rm(target.staging, { recursive: true, force: false })
     } else if (!stateHasDigest(staging, null)) {
       throw new Error(`Skill replacement ${entry.operationID} staging content changed`)
     }
   }
+  assertCatalogOwner()
   await SkillReplacementPublication.settle(entry.operationID, "rolled_back")
   await refreshDiscoveryState()
   return "backward"

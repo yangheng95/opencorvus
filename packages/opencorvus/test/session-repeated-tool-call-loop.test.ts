@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 /**
  * A model that repeats one Tool call or a short Tool-call cycle forever must be
  * stopped with feedback.
@@ -554,16 +555,16 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
   async function runProcessorTurn(input: {
     repeatPolicy?: "shell" | ToolRepeatCallPolicyResolver
     steps?: number
-    scriptedStep: (step: number, body: any) => string
+    scriptedStep: (step: number, body: ProviderPacket) => string
     onExecute: (args: { id: string }, delivery: unknown) => { title: string; output: string; metadata: Record<string, unknown> }
   }) {
-    const requests: any[] = []
+    const requests: ProviderPacket[] = []
     let step = 0
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
+        const body = ProviderPacket.parse(await request.json())
         requests.push(body)
         step += 1
         return new Response(input.scriptedStep(step, body) + "data: [DONE]\n\n", {
@@ -883,7 +884,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     expect(persisted.info.finish).toBe("stop")
     expect(executedIDs).toEqual(ids.slice(0, -1))
     const receipts = requests[1].messages.filter((message: { role: string }) => message.role === "tool")
-    expect(receipts.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(
+    expect(receipts.map((message) => message.tool_call_id)).toEqual(
       ids.map((_, index) => `burst_call_${index + 1}`),
     )
     const warned = persisted.parts.find((part) => part.type === "tool" && part.callID === `burst_call_${ids.length}`)
@@ -1077,13 +1078,13 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
   test.each(["completed", "error", "changing"] as const)(
     "the next provider step receives the persisted %s result with only applicable repeat feedback",
     async (mode) => {
-      const requests: any[] = []
+      const requests: ProviderPacket[] = []
       let step = 0
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
         async fetch(request) {
-          const body = (await request.json()) as any
+          const body = ProviderPacket.parse(await request.json())
           requests.push(body)
           step += 1
           if (step <= 4) {

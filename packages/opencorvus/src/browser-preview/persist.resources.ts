@@ -1,5 +1,5 @@
 import path from "node:path"
-import { type TaskArtifactRef, TaskArtifactRefSchema } from "@opencorvus-ai/plugin/task-artifact"
+import { sameTaskArtifactRef, TaskArtifactRefSchema } from "@opencorvus-ai/plugin/task-artifact"
 import z from "zod"
 import {
   BrowserPreviewEvidenceOperationKind,
@@ -18,16 +18,6 @@ function browserPreviewResourceMediaType(artifactPath: string): string {
   if (extension === ".svg") return "image/svg+xml"
   if (extension === ".txt" || extension === ".log") return "text/plain"
   return "application/octet-stream"
-}
-
-function sameTaskArtifactRef(left: TaskArtifactRef, right: TaskArtifactRef): boolean {
-  return (
-    left.snapshot.snapshot_id === right.snapshot.snapshot_id &&
-    left.snapshot.manifest_sha256 === right.snapshot.manifest_sha256 &&
-    left.tree === right.tree &&
-    left.path === right.path &&
-    left.sha256 === right.sha256
-  )
 }
 
 function isTaskArtifactRef(input: unknown): boolean {

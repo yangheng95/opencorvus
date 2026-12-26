@@ -555,7 +555,7 @@ export function WorkLedgerRoutes() {
               try {
                 deliverSpaceChanges()
                 deliverMemoryNotices()
-                for (const event of readTaskEvents()) publishTaskEvent(event)
+                readTaskEvents.drain(publishTaskEvent)
                 for (const { sessionID } of readPeerActivity()) {
                   if (!sessionID) continue
                   void Session.get(sessionID).then((info) => {

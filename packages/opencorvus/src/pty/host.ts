@@ -324,7 +324,16 @@ async function forceKillBridgeChild(child: ChildProcess, owner: ProcessIdentity 
     if (!owner || owner.pid !== child.pid) {
       throw Object.assign(new Error("PTY bridge creation identity is unavailable"), { code: "owner_identity_required" })
     }
-    await terminateWindowsProcessTree(owner, `PTY bridge process tree ${child.pid}`)
+    try {
+      await terminateWindowsProcessTree(owner, `PTY bridge process tree ${child.pid}`)
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      const ownerUnavailable = error instanceof Error && error.message.includes(`owner ${child.pid} unavailable`)
+      if (code !== "owner_identity_mismatch" && ownerUnavailable && (bridgeExited(child) || (await waitForBridgeExit(child, 250)))) {
+        return
+      }
+      throw error
+    }
     return
   }
   child.kill("SIGKILL")
@@ -336,7 +345,7 @@ async function terminateBridgeChild(child: ChildProcess, owner: ProcessIdentity 
   if (bridgeExited(child)) return
   bridgeMessage(child, { type: "kill" })
   child.stdin?.end()
-  if (await waitForBridgeExit(child, 1_000)) return
+  if (await waitForBridgeExit(child, 2_000)) return
   if (process.platform === "win32") return forceKillBridgeChild(child, owner)
   child.kill("SIGTERM")
   if (await waitForBridgeExit(child, 1_000)) return

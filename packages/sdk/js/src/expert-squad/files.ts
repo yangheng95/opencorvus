@@ -1,3 +1,4 @@
+import { PortableInventory } from "@opencorvus-ai/util/portable-inventory"
 import { isCanonicalProjectRelativePath } from "../project-path.js"
 import {
   EXPERT_SQUAD_ASSETS_DIRECTORY,
@@ -24,43 +25,11 @@ export function expertSquadAssetPath(relativePath: string): string {
   return `${EXPERT_SQUAD_ASSETS_DIRECTORY}/${canonical}`
 }
 
-function validatePackageFiles(files: Readonly<Record<string, ExpertSquadPackageFile>>) {
-  const fileKeys = new Set<string>()
-  const directoryKeys = new Set<string>()
-  const entries = Object.entries(files).sort(([left], [right]) => left.localeCompare(right))
-
-  for (const [relativePath, content] of entries) {
-    assertCanonicalRelativePath(relativePath)
-    if (typeof content !== "string" && !(content instanceof Uint8Array)) {
-      throw new Error(`Expert squad package file must be text or bytes: ${JSON.stringify(relativePath)}`)
-    }
-    const segments = relativePath.split("/")
-    const fileKey = relativePath.toLowerCase()
-    if (fileKeys.has(fileKey)) {
-      throw new Error(`Duplicate expert squad package path after case normalization: ${relativePath}`)
-    }
-    if (directoryKeys.has(fileKey)) {
-      throw new Error(`Expert squad package file/directory collision: ${relativePath}`)
-    }
-    for (let index = 1; index < segments.length; index++) {
-      const directoryKey = segments.slice(0, index).join("/").toLowerCase()
-      if (fileKeys.has(directoryKey)) {
-        throw new Error(`Expert squad package file/directory collision: ${relativePath}`)
-      }
-      directoryKeys.add(directoryKey)
-    }
-    fileKeys.add(fileKey)
-  }
-
-  return entries
-}
-
 function collectPackageFileDiagnostics(
   files: Readonly<Record<string, ExpertSquadPackageFile>>,
 ): ExpertSquadValidationDiagnostic[] {
   const diagnostics: ExpertSquadValidationDiagnostic[] = []
-  const fileKeys = new Map<string, string>()
-  const directoryKeys = new Map<string, string>()
+  const inventory = new PortableInventory([EXPERT_SQUAD_MANIFEST_PATH])
   for (const [relativePath, content] of Object.entries(files).sort(([left], [right]) => left.localeCompare(right))) {
     const diagnosticPath = `files.${relativePath}`
     try {
@@ -72,26 +41,16 @@ function collectPackageFileDiagnostics(
     if (typeof content !== "string" && !(content instanceof Uint8Array)) {
       diagnostics.push({ path: diagnosticPath, message: "must be text or bytes" })
     }
-    const segments = relativePath.split("/")
-    const fileKey = relativePath.toLowerCase()
-    const priorFile = fileKeys.get(fileKey)
-    if (priorFile) {
-      diagnostics.push({ path: diagnosticPath, message: `case-collides with package file ${priorFile}` })
+    const issue = inventory.add(relativePath)
+    if (issue) {
+      const { prior, kind } = issue
+      const message = prior.identity === EXPERT_SQUAD_MANIFEST_PATH
+        ? EXPERT_SQUAD_MANIFEST_PATH + " is owned by the expert squad package manifest"
+        : prior.kind === kind
+          ? "case-collides with package " + kind + " " + prior.identity
+          : (kind === "directory" ? "parent directory " : "") + "collides with package " + prior.kind + " " + prior.identity
+      diagnostics.push({ path: diagnosticPath, message })
     }
-    const priorDirectory = directoryKeys.get(fileKey)
-    if (priorDirectory) {
-      diagnostics.push({ path: diagnosticPath, message: `collides with package directory ${priorDirectory}` })
-    }
-    for (let index = 1; index < segments.length; index++) {
-      const directory = segments.slice(0, index).join("/")
-      const directoryKey = directory.toLowerCase()
-      const parentFile = fileKeys.get(directoryKey)
-      if (parentFile) {
-        diagnostics.push({ path: diagnosticPath, message: `parent directory collides with package file ${parentFile}` })
-      }
-      directoryKeys.set(directoryKey, directory)
-    }
-    fileKeys.set(fileKey, relativePath)
   }
   return diagnostics
 }
@@ -144,12 +103,6 @@ export function validateExpertSquadPackageDefinition(input: unknown): ExpertSqua
   const manifest = validateExpertSquadManifestDispatchTopology(manifestShape.manifest)
   const definition = { manifest, files: candidate.files! }
   const packageDiagnostics = collectPackageFileDiagnostics(definition.files)
-  if (Object.keys(definition.files).some((file) => file.toLowerCase() === EXPERT_SQUAD_MANIFEST_PATH)) {
-    packageDiagnostics.push({
-      path: `files.${EXPERT_SQUAD_MANIFEST_PATH}`,
-      message: `${EXPERT_SQUAD_MANIFEST_PATH} is owned by the expert squad package manifest`,
-    })
-  }
   packageDiagnostics.push(
     ...collectRequiredPackageTextDiagnostic(definition.files, definition.manifest.readme, "Expert squad README"),
     ...collectRequiredPackageTextDiagnostic(
@@ -189,5 +142,5 @@ export function renderExpertSquadPackageFiles(
     [EXPERT_SQUAD_MANIFEST_PATH]: `${JSON.stringify(definition.manifest, null, 2)}\n`,
     ...definition.files,
   }
-  return Object.fromEntries(validatePackageFiles(files))
+  return Object.fromEntries(Object.entries(files).sort(([left], [right]) => left.localeCompare(right)))
 }

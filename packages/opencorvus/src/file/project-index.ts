@@ -1,9 +1,20 @@
-import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { resolveProjectIndexRuntime } from "../runtime/project-index"
 import { ProcessSupervisor } from "../shell/process-supervisor"
 import { Filesystem } from "../util/filesystem"
 
 export type ProjectIndex = { files: string[]; dirs: string[] }
+
+// Keep draining the pipe so the walker can exit even after a large diagnostic.
+async function readDiagnostic(stream: AsyncIterable<Uint8Array | string>) {
+  const retained = Buffer.alloc(16 * 1024)
+  let bytes = 0
+  for await (const data of stream) {
+    const chunk = typeof data === "string" ? Buffer.from(data) : data
+    if (bytes < retained.length) retained.set(chunk.subarray(0, retained.length - bytes), bytes)
+    bytes += chunk.byteLength
+  }
+  return retained.subarray(0, bytes).toString().trim() + (bytes > retained.length ? " [stderr truncated]" : "")
+}
 
 export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promise<ProjectIndex> {
   await Filesystem.assertExistingDirectory(cwd)
@@ -22,7 +33,7 @@ export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promi
   }
   signal?.addEventListener("abort", terminate, { once: true })
   if (signal?.aborted) terminate()
-  const stderr = process.stderr ? readStreamBuffer(process.stderr) : Promise.resolve(Buffer.alloc(0))
+  const stderr = process.stderr ? readDiagnostic(process.stderr) : Promise.resolve("")
   void stderr.catch(() => undefined)
   const result: ProjectIndex = { files: [], dirs: [] }
   let completed = false
@@ -44,8 +55,7 @@ export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promi
     const [code, diagnostic] = await Promise.all([process.exited, stderr, process.outputSettled])
     signal?.throwIfAborted()
     if (code !== 0) {
-      const detail = diagnostic.toString().trim()
-      throw new Error(`Project index failed with code ${code}${detail ? `: ${detail}` : ""}`)
+      throw new Error(`Project index failed with code ${code}${diagnostic ? `: ${diagnostic}` : ""}`)
     }
     completed = true
     return result

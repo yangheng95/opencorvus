@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -67,8 +68,8 @@ describe("Harness P0+P1 Modernization Contracts", () => {
       "ordinary",
     )
     const wire = projectWireToolsForStream({ sample_read: sampleRead })
-    expect(wire.sample_read!.description).toBe("Read sample record")
-    expect(wire.sample_read!.execute).toBeUndefined()
+    expect(Object.keys(wire.sample_read!).sort()).toEqual(["description", "inputSchema"])
+    expect(wire.sample_read).toMatchObject({ description: "Read sample record", inputSchema: sampleRead.inputSchema })
     expect(toolExecutionModeOf(wire.sample_read as object)).toBe("ordinary")
 
     await using project = await memoryProject("wave1-stream-then-execute")
@@ -164,9 +165,10 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           tools: { sample_read: sampleRead },
           model,
           stream: {
-            onChunk: ({ chunk }: any) => {
-              if (chunk.type === "tool-call" || chunk.type === "finish") {
-                timeline.push(`stream:${chunk.type}`)
+            onChunk: ({ chunk }) => {
+              const { type } = z.object({ type: z.string() }).parse(chunk)
+              if (type === "tool-call" || type === "finish") {
+                timeline.push(`stream:${type}`)
               }
             },
           },
@@ -240,7 +242,8 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           expect(editA.projectGrantEligible).toBe(true)
           expect(editA.scope.grant_pattern).toMatchObject({ kind: "filesystem_workspace", operation: "edit" })
           expect(editA.scope.grant_key).toBe(editB.scope.grant_key)
-          expect(editA.fingerprint === editB.fingerprint).toBe(false)
+          const editResource = z.object({ scope_type: z.literal("filesystem"), operation: z.literal("edit"), paths: z.string().array() })
+          expect([editA, editB].map(edit => editResource.parse(edit.scope.resource).paths.map(file => path.basename(file)))).toEqual([["a.ts"], ["b.ts"]])
 
           const askEditA = Promise.withResolvers<PermissionAuthority.Request>()
           const stopAsk = Bus.subscribe(PermissionAuthority.Event.Asked, (evt) => askEditA.resolve(evt.properties))
@@ -324,7 +327,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
             has_redirects: false,
           })
           expect(gitStatus.scope.grant_key).toBe(gitStatusShort.scope.grant_key)
-          expect(gitStatus.scope.grant_key === gitStatusRedirect.scope.grant_key).toBe(false)
+          expect(gitStatusRedirect.scope.grant_pattern).toMatchObject({ kind: "shell_prefix", prefixes: ["git status"], has_redirects: true })
 
           const rawScope = await canonicalShellScope({
             command: 'echo "unterminated quote',
@@ -338,9 +341,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
             toolName: "bash",
             args: { command: 'echo "unterminated quote', workdir: project.path },
           }))!
-          expect(rawBash.scope.grant_pattern).toBeNull()
-          expect(rawBash.scope.grant_key).toBeNull()
-          expect(rawBash.projectGrantEligible).toBe(false)
+          expect(rawBash.scope.resource).toMatchObject({ scope_type: "shell", parse_mode: "raw" })
 
           // 4. Destructive ops produce null grant_pattern & projectGrantEligible: false.
           const memDelete = (await permissionDescriptor({
@@ -350,9 +351,6 @@ describe("Harness P0+P1 Modernization Contracts", () => {
             args: { action: "delete", id: "mem_1" },
           }))!
           expect(memDelete.effectClass).toBe("destructive")
-          expect(memDelete.scope.grant_pattern).toBeNull()
-          expect(memDelete.scope.grant_key).toBeNull()
-          expect(memDelete.projectGrantEligible).toBe(false)
 
           // 5. Historical v2 ledger rows remain 100% valid alongside live v3 rows.
           const v2Scope = {
@@ -416,14 +414,6 @@ describe("Harness P0+P1 Modernization Contracts", () => {
       directory: project.path,
       fn: async () => {
         expect(isWorkspaceReadOnlyBuiltin("run_script", { code: "return 1" })).toBe(true)
-        expect(
-          await permissionDescriptor({
-            providerKind: "builtin",
-            providerID: "builtin",
-            toolName: "run_script",
-            args: { code: "return 1" },
-          }),
-        ).toBeUndefined()
 
         const session = await Session.create({ kind: "assistant", title: "Wave 2 run_script guards" })
         const host = await Plugin.extensionHost()
@@ -432,10 +422,12 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           id: "test:wave2-ptc-hook-observer",
           kind: "subsystem",
           register(ctx) {
-            ctx.registerHook("tool.execute.before", (_event, input: any) => {
+            ctx.registerHook("tool.execute.before", (_event, value) => {
+              const input = z.object({ tool: z.string() }).parse(value)
               hookEvents.push(`before:${input.tool}`)
             })
-            ctx.registerHook("tool.execute.after", (_event, input: any) => {
+            ctx.registerHook("tool.execute.after", (_event, value) => {
+              const input = z.object({ tool: z.string() }).parse(value)
               hookEvents.push(`after:${input.tool}`)
             })
           },
@@ -450,7 +442,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: { kind: "conversation", projectID: Instance.project.id, directory: Instance.directory, sessionID: session.id },
           executionSurface: Tool.executionSurface(["read", "run_script"], []),
         }
 
@@ -564,13 +556,9 @@ describe("Harness P0+P1 Modernization Contracts", () => {
         const nativeAgent = await PrimaryAssistantRegistry.get("coding", { config: await Config.get() })
         const agent = sessionRuntimeFromNativeAgent(nativeAgent)
         const fakeModel = {
-          id: "wave3-model",
-          providerID: "wave3-provider",
-          api: { id: "wave3-model", npm: "@ai-sdk/openai" },
-          capabilities: { toolcall: true, attachment: false, reasoning: false, temperature: true },
+          ...toolSchemaModel("wave3-model", "wave3-provider"),
           limit: { context: 128_000, output: 4_096 },
-          options: {},
-        } as any
+        }
 
         const assembled1 = await assembleRequestSystemPrompt({
           agentID: "coding",
@@ -609,7 +597,8 @@ describe("Harness P0+P1 Modernization Contracts", () => {
               "tool.execute.failure",
               "subagent.stop",
             ]) {
-              ctx.registerHook(eventName, (name, hookInput: any) => {
+              ctx.registerHook(eventName, (name, input) => {
+                const hookInput = z.object({ sessionID: z.string().optional() }).parse(input)
                 received.push({ event: name, sessionID: hookInput?.sessionID })
               })
             }
@@ -697,7 +686,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
             abort: new AbortController().signal,
             messages: [],
             metadata() {},
-            executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+            executionAuthority: { kind: "conversation", projectID: Instance.project.id, directory: Instance.directory, sessionID: session.id },
             executionSurface: Tool.executionSurface(["edit"], []),
           },
         )

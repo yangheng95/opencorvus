@@ -544,7 +544,7 @@ export const nativeCatalog = [
         key: "agentId",
         labelKey: "channel.field.wecom.agentId",
         type: "secret",
-        description: "WeCom agent ID",
+        description: "WeCom agent ID (positive integer)",
         placeholder: { kind: "example", value: "1000002" },
         env: "WECOM_AGENT_ID",
         required: true,

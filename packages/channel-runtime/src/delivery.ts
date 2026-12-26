@@ -44,7 +44,7 @@ export class Delivery {
   async send(adapter: ChannelAdapter, channel: string, thread: string, message: string) {
     const destination = adapter.replyDestination?.(channel)
     if (destination?.status === "pending") throw new ReplyPendingError(adapter.platform, channel, destination)
-    for (const part of splitText(message, adapter.textLimit ?? channelTextLimit(adapter.platform))) {
+    for (const part of splitText(message, channelTextLimit(adapter.platform))) {
       this.signal.throwIfAborted()
       await adapter.sendMessage(channel, thread, part)
     }

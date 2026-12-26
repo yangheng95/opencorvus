@@ -1,3 +1,4 @@
+import { startClient } from "../adapter-lifecycle"
 import { providerReceipt } from "../adapter"
 import { App } from "@slack/bolt"
 import { createHttpAudioSource } from "./audio-download"
@@ -15,9 +16,16 @@ export class SlackAdapter implements ChannelAdapter {
   /** Ignore messages older than this timestamp (seconds) to prevent replay on restart */
   private startTimeSec = Date.now() / 1000
 
-  constructor(opts: { token: string; signingSecret?: string; appToken: string }) {
+  private retired = false
+
+  constructor(private readonly opts: { token: string; signingSecret?: string; appToken: string }) {
     this.token = opts.token
-    this.app = new App({
+    this.app = this.createApp()
+  }
+
+  private createApp() {
+    const opts = this.opts
+    return new App({
       token: opts.token,
       signingSecret: opts.signingSecret ?? "",
       socketMode: true,
@@ -29,18 +37,26 @@ export class SlackAdapter implements ChannelAdapter {
     })
   }
 
-  async start(): Promise<void> {
+  async start(signal?: AbortSignal): Promise<void> {
     if (this.startPromise) return this.startPromise
     let startup!: Promise<void>
-    startup = (async () => {
+    if (this.retired) {
+      this.app = this.createApp()
+      this.handlersRegistered = false
+      this.retired = false
+    }
+    const app = this.app
+    startup = startClient(signal, async () => {
       this.startTimeSec = Date.now() / 1000
-      const auth = await this.app.client.auth.test()
+      const auth = await app.client.auth.test()
+      signal?.throwIfAborted()
       this.botUserId = auth.user_id
       console.log(`[Slack] Bot user ID: ${this.botUserId}`)
 
       if (!this.handlersRegistered) {
         this.handlersRegistered = true
-        this.app.message(async ({ message }) => {
+        app.message(async ({ message }) => {
+          if (app !== this.app || this.retired) return
           // Allow file_share subtype (voice messages), block other subtypes
           if (message.subtype && message.subtype !== "file_share") return
           if ("user" in message && message.user === this.botUserId) return
@@ -100,8 +116,8 @@ export class SlackAdapter implements ChannelAdapter {
         })
       }
 
-      await this.app.start()
-    })().finally(() => {
+      await app.start()
+    }, () => { this.retired = true }, () => app.stop()).finally(() => {
       if (this.startPromise === startup) this.startPromise = undefined
     })
     this.startPromise = startup
@@ -109,7 +125,7 @@ export class SlackAdapter implements ChannelAdapter {
   }
 
   async stop(): Promise<void> {
-    await this.app.stop()
+    if (!this.retired) await this.app.stop()
   }
 
   async sendMessage(channel: string, thread: string, text: string) {

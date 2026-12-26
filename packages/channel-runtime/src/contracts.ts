@@ -29,7 +29,7 @@ export interface ChannelRuntimeOptions {
 
 export type ChannelRuntimeStartReceipt = {
   readonly channels: readonly string[]
-  readonly failedChannels: readonly { readonly channel: string; readonly detail: string }[]
+  readonly failedChannels: readonly { readonly channel: string; readonly detail: string; readonly code?: "invalid_webhook_port" | "invalid_configuration" }[]
 }
 
 export class Generation {

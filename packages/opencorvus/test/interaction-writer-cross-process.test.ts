@@ -8,7 +8,7 @@ test("concurrent interaction outcomes preserve exact answers and immutable repla
   if (!root) throw new Error("Task writer test requires repository runtime")
   const directory = await createManagedTemporaryDirectory(root, "interaction-writer-")
   const children: ReturnType<typeof spawn>[] = []
-  function spawn(mode: string, label = "") {
+  function spawn(mode: string, label = ""): { child: Bun.Subprocess; stdout: Promise<string>; stderr: Promise<string> } {
     const child = Bun.spawn(
       [
         process.execPath,
@@ -37,7 +37,7 @@ test("concurrent interaction outcomes preserve exact answers and immutable repla
   try {
     await read(spawn("init"))
     const interactionIDs: string[] = await read(spawn("interaction-seed"))
-    let original: unknown
+    let original: unknown[] = []
     for (const mode of ["interaction-answer", "interaction-replay"]) {
       const workers = Array.from({ length: 4 }, (_, index) => spawn(mode, String(index)))
       const deadline = Date.now() + 30_000

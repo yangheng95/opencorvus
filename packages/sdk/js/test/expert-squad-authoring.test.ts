@@ -671,6 +671,23 @@ describe("expert squad authoring SDK", () => {
     )
   })
 
+  test("validation and rendering own the same complete portable inventory", () => {
+    for (const files of [{ "expert-squad.jsonc/a": "a" }, { "Refs/one": "a", "refs/two": "b" }]) {
+      const input = definition(files)
+      const errors = [validateExpertSquadPackageDefinition, renderExpertSquadPackageFiles].map(check => {
+        try {
+          check(input)
+        } catch (error) {
+          if (error instanceof Error) return error.message
+          throw error
+        }
+        throw new Error("Expected a portable inventory diagnostic")
+      })
+      expect(errors[0]).toMatch(/owned by|case-collides/)
+      expect(errors[1]).toBe(errors[0])
+    }
+  })
+
   test("rejects manifest ownership, normalized duplicates, and file-directory collisions", () => {
     expect(() => renderExpertSquadPackageFiles(definition({ "expert-squad.jsonc": "{}" }))).toThrow(
       "is owned by the expert squad package manifest",

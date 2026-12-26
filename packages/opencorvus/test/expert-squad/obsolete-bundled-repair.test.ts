@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -25,12 +26,12 @@ async function writeInstallation(
     await fs.mkdir(path.dirname(file), { recursive: true })
     await fs.writeFile(file, ExpertSquadRegistry.embeddedPackageFileBytes(content))
   }
-  const manifest = structuredClone(
+  const manifest: Record<string, unknown> = { ...structuredClone(
     ExpertSquadRegistry.parseManifestText(
-      ExpertSquadRegistry.embeddedPackageFileBytes(source.files[ExpertSquadRegistry.MANIFEST]!).toString("utf8"),
+      new TextDecoder().decode(ExpertSquadRegistry.embeddedPackageFileBytes(source.files[ExpertSquadRegistry.MANIFEST]!)),
       "fixture",
     ),
-  ) as Record<string, unknown>
+  ) }
   manifest.namespace = namespace
   manifest.id = id
   manifest.schema_version = schemaVersion
@@ -68,20 +69,29 @@ test("real repair HTTP replaces both obsolete scopes and preserves exact backup 
   const custom = await writeInstallation(project.path, "project", 1, "operator", "custom-equity")
   const future = await writeInstallation(project.path, "project", 3, "builtin", "cloud-platform-architecture")
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch, idleTimeout: 0 })
-  const call = async (route: string, body?: unknown) => {
+  const detailSchema = z.object({
+    package_digest: z.string(), installations: z.array(z.looseObject({ installed_package_digest: z.string() })),
+  })
+  const repair = z.object({
+    repaired: z.array(z.object({
+      operation: z.string(), after: z.object({ installationScope: z.string() }), before: z.object({ packageDigest: z.string() }),
+    })),
+    failures: z.unknown().array(),
+  })
+  const call = async <T>(schema: z.ZodType<T>, route: string, body?: unknown) => {
     const response = await fetch(`http://${server.hostname}:${server.port}/expert-squad/${route}`, {
       headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     })
-    return { status: response.status, body: (await response.json()) as any }
+    return { status: response.status, body: schema.parse(await response.json()) }
   }
   try {
-    const market = await call("market?query=equity-research&availability=installed")
+    const market = await call(z.object({ entries: z.array(z.looseObject({ id: z.string() })) }), "market?query=equity-research&availability=installed")
     expect(market.status).toBe(200)
-    expect(market.body.entries.find((item: any) => item.id === source.id)).toMatchObject({
+    expect(market.body.entries.find((item) => item.id === source.id)).toMatchObject({
       installation_scopes: ["project", "global"],
     })
-    const detail = await call(`market/detail?id=${source.id}`)
+    const detail = await call(detailSchema, `market/detail?id=${source.id}`)
     expect(detail.status).toBe(200)
     expect(detail.body.installations).toEqual([
       {
@@ -97,7 +107,7 @@ test("real repair HTTP replaces both obsolete scopes and preserves exact backup 
         update_available: true,
       },
     ])
-    const stale = await call("update", {
+    const stale = await call(z.unknown(), "update", {
       id: source.id,
       source: "builtin",
       installationScope: "project",
@@ -107,7 +117,7 @@ test("real repair HTTP replaces both obsolete scopes and preserves exact backup 
       status: 409,
       body: { name: "ExpertSquadPackageMutationConflictError", data: { actualCurrentPackageDigest: local.digest } },
     })
-    const attempts = await Promise.all([call("repair-bundled", {}), call("repair-bundled", {})])
+    const attempts = await Promise.all([call(repair, "repair-bundled", {}), call(repair, "repair-bundled", {})])
     const repaired = attempts.find((attempt) => attempt.body.repaired.length === 2)!
     expect(attempts.map((attempt) => ({ status: attempt.status, failures: attempt.body.failures.length }))).toEqual([
       { status: 200, failures: 0 },
@@ -115,7 +125,7 @@ test("real repair HTTP replaces both obsolete scopes and preserves exact backup 
     ])
     expect(repaired.status).toBe(200)
     expect(
-      repaired.body.repaired.map((receipt: any) => ({
+      repaired.body.repaired.map((receipt) => ({
         operation: receipt.operation,
         scope: receipt.after.installationScope,
         before: receipt.before.packageDigest,
@@ -137,7 +147,7 @@ test("real repair HTTP replaces both obsolete scopes and preserves exact backup 
     }
     for (const retained of [custom, future])
       expect(await ExpertSquadRegistry.installedPackageDigest(retained.root)).toBe(retained.digest)
-    const repeat = await call("repair-bundled", {})
+    const repeat = await call(repair, "repair-bundled", {})
     expect({
       status: repeat.status,
       receipts: repeat.body.repaired.length,
@@ -147,8 +157,8 @@ test("real repair HTTP replaces both obsolete scopes and preserves exact backup 
       receipts: 0,
       installed: detail.body.package_digest,
     })
-    const next = await call(`market/detail?id=${source.id}`)
-    expect(next.body.installations.map((item: any) => item.installed_package_digest)).toEqual([
+    const next = await call(detailSchema, `market/detail?id=${source.id}`)
+    expect(next.body.installations.map((item) => item.installed_package_digest)).toEqual([
       detail.body.package_digest,
       detail.body.package_digest,
     ])

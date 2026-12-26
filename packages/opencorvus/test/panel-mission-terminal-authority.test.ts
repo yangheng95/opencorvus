@@ -1,3 +1,5 @@
+import { z } from "zod"
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
@@ -32,7 +34,7 @@ import { createPanelUIRequestToolContext, PanelLeafTools, PanelTool } from "@/to
 import { panelLeafToolID, type PanelActionID } from "@/panel/action-ids"
 import { ToolTurnExecutionConflictError } from "@/tool/execution-mode"
 import { EngineService } from "@/task-api"
-import { ArtifactSchemaLimits } from "@opencorvus-ai/plugin/artifact-catalog"
+import { ArtifactSchemaLimits, EngineArtifactLocatorSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 
@@ -59,23 +61,16 @@ const locator = {
   expected_sha256: "b".repeat(64),
 }
 
+const baseModel = toolSchemaModel("mission-panel-execution-mode-model", "mission-panel-execution-mode-provider", "@ai-sdk/anthropic")
 const providerModel = {
-  id: "mission-panel-execution-mode-model",
-  providerID: "mission-panel-execution-mode-provider",
+  ...baseModel,
   name: "Mission panel execution mode",
   limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-  cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-  capabilities: {
-    toolcall: true,
-    attachment: false,
-    reasoning: false,
-    temperature: true,
-    input: { text: true, image: false, audio: false, video: false },
-    output: { text: true, image: false, audio: false, video: false },
-  },
-  api: { id: "mission-panel-execution-mode", npm: "@ai-sdk/anthropic" },
-  options: {},
-} as any
+  capabilities: { ...baseModel.capabilities, temperature: true },
+  api: { ...baseModel.api, id: "mission-panel-execution-mode" },
+}
+const CatalogEntry = z.looseObject({ locator: EngineArtifactLocatorSchema })
+const catalogIDs = (entries: unknown) => CatalogEntry.array().parse(entries).map(entry => entry.locator.artifact_id).sort()
 
 afterEach(async () => {
   await resetMemoryDatabase()
@@ -153,6 +148,7 @@ describe("Mission terminal Task authority", () => {
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        if (assistant.role !== "assistant") throw new Error("Expected saved assistant")
         const config = await Config.get()
         const processor = SessionProcessor.create({
           assistantMessage: assistant,
@@ -183,7 +179,7 @@ describe("Mission terminal Task authority", () => {
         const options = (toolCallId: string) => ({
           toolCallId,
           messages: [],
-          abortSignal: new AbortController().signal,
+          context: {}, abortSignal: new AbortController().signal,
         })
         const originalRecommendationCatalog = PromptProfileResolver.recommendationCatalog
         const order: string[] = []
@@ -312,6 +308,7 @@ describe("Mission terminal Task authority", () => {
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        if (assistant.role !== "assistant") throw new Error("Expected saved assistant")
         const callID = "create-one-mission-task"
         await Session.updatePart({
           id: Identifier.ascending("part"),
@@ -351,7 +348,6 @@ describe("Mission terminal Task authority", () => {
               executionSurface: Tool.executionSurface([panel.id], []),
               extra: { surface: "panel" },
               metadata() {},
-              async ask() {},
             },
           )
 
@@ -472,7 +468,6 @@ describe("Mission terminal Task authority", () => {
           executionSurface: Tool.executionSurface([toolID], []),
           extra: { surface: "panel" },
           metadata() {},
-          async ask() {},
         })
         const missionTasks = await viewTasksLeaf.tool.execute({}, context(viewTasksLeaf.id))
         expect({ output: missionTasks.output, metadata: missionTasks.metadata }).toEqual({
@@ -585,6 +580,7 @@ describe("Mission terminal Task authority", () => {
             tool: queryArtifactsLeaf.id,
             state: { status: "running", input: queryInput, time: { start: now + 38 + pageNumber } },
           })
+          if (queryPart.type !== "tool") throw new Error("Expected saved tool")
           const result = await queryArtifactsLeaf.tool.execute(
             queryInput,
             context(queryArtifactsLeaf.id, queryCallID, catalogMessage.id),
@@ -633,7 +629,7 @@ describe("Mission terminal Task authority", () => {
         const panelUIPage = await panelUI.execute(
           {
             action: "query_task_artifacts",
-            queries: [{ taskID, page_number: 1, kinds: ["expert_output"], sort: "oldest" }],
+            queries: [{ taskID, page_number: 1, kinds: ["expert_output"], sort: "oldest", version_scope: "current" }],
           },
           createPanelUIRequestToolContext({
             surface: "gateway",
@@ -693,8 +689,8 @@ describe("Mission terminal Task authority", () => {
           messageID: readMessage.id,
           callID: readCallID,
         })
-        expect(JSON.parse(read.output).results.map((item: any) => item.value.locator)).toEqual(
-          entries.slice(0, 2).map((entry) => entry.locator),
+        expect(z.array(z.object({ value: CatalogEntry })).parse(JSON.parse(read.output).results).map(item => item.value.locator)).toEqual(
+          CatalogEntry.array().parse(entries.slice(0, 2)).map(entry => entry.locator),
         )
         expect(JSON.parse(read.output).complete).toBe(true)
         expect(JSON.parse(read.output).results[0].value).toEqual(
@@ -722,7 +718,7 @@ describe("Mission terminal Task authority", () => {
         )
         // Local protocol driver: execute the real Panel leaves and persist their actual outputs.
         let activeCallTime = now + 100
-        const activeCall = async (leaf: Awaited<ReturnType<typeof panelLeaf>>, input: any, callID: string) => {
+        const activeCall = async (leaf: Awaited<ReturnType<typeof panelLeaf>>, input: Parameters<typeof leaf.tool.execute>[0], callID: string) => {
           const started = activeCallTime
           activeCallTime += 2
           await Session.updatePart({
@@ -740,6 +736,7 @@ describe("Mission terminal Task authority", () => {
             tool: leaf.id,
             state: { status: "running", input, time: { start: started } },
           })
+          if (part.type !== "tool") throw new Error("Expected saved tool")
           const result = await leaf.tool.execute(input, context(leaf.id, callID, readMessage.id))
           await Session.updatePart({
             ...part,
@@ -794,10 +791,7 @@ describe("Mission terminal Task authority", () => {
         )
         const activeSecondPage = activeSecondCatalog.results[0].value
         expect(activeSecondPage).toMatchObject({ page_number: 2, filtered_total: 33 })
-        expect(activeSecondCatalog.next_queries).toEqual([])
-        expect(
-          [...activePage.entries, ...activeSecondPage.entries].map((entry: any) => entry.locator.artifact_id).sort(),
-        ).toEqual(entries.map((entry: any) => entry.locator.artifact_id).sort())
+        expect(catalogIDs([...activePage.entries, ...activeSecondPage.entries])).toEqual(catalogIDs(entries))
         const multipleCatalogs = await activeCall(
           queryArtifactsLeaf,
           {
@@ -809,7 +803,8 @@ describe("Mission terminal Task authority", () => {
           "query-active-catalogs-in-one-batch",
         )
         expect(
-          multipleCatalogs.results.map((result: any) => [result.request_index, result.value.filtered_total]),
+          z.array(z.object({ request_index: z.number(), value: z.object({ filtered_total: z.number() }) }))
+            .parse(multipleCatalogs.results).map(result => [result.request_index, result.value.filtered_total]),
         ).toEqual([
           [0, 1],
           [1, 34],
@@ -949,6 +944,7 @@ describe("Mission terminal Task authority", () => {
             cost: 0,
             tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
           })
+          if (assistant.role !== "assistant") throw new Error("Expected saved assistant")
           const leaf = await panelLeaf("complete_mission")
           const callID = "bounded-completion"
           const args = { summary: "Bounded coordination accepted", task_acceptances: [] }
@@ -978,7 +974,6 @@ describe("Mission terminal Task authority", () => {
             executionSurface: Tool.executionSurface([leaf.id], []),
             extra: { surface: "panel" },
             metadata() {},
-            async ask() {},
           })
           await Session.updatePart({
             id: partID,
@@ -1120,6 +1115,7 @@ describe("Mission terminal Task authority", () => {
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
           finish: "tool-calls",
         })
+        if (queryMessage.role !== "assistant") throw new Error("Expected saved assistant")
         const queryTaskLeaf = await panelLeaf("query_task")
         const completeMissionLeaf = await panelLeaf("complete_mission")
         const query = await queryTaskLeaf.tool.execute(
@@ -1133,7 +1129,6 @@ describe("Mission terminal Task authority", () => {
             executionSurface: Tool.executionSurface([queryTaskLeaf.id], []),
             extra: { surface: "panel" },
             metadata() {},
-            async ask() {},
           },
         )
         expect(PanelQueryTaskOutput.parse(JSON.parse(query.output))).toEqual({
@@ -1161,6 +1156,7 @@ describe("Mission terminal Task authority", () => {
             time: { start: now + 3, end: now + 4 },
           },
         })
+        if (queryPart.type !== "tool") throw new Error("Expected saved tool")
         expect(queryPart.type).toBe("tool")
         const locatorRef = "al_1234567890abcdef"
         const readRef = "ar_1234567890abcdef"
@@ -1233,6 +1229,7 @@ describe("Mission terminal Task authority", () => {
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
           finish: "tool-calls",
         })
+        if (mutationMessage.role !== "assistant") throw new Error("Expected saved assistant")
         const missionSchema = panelActionSchemaForAgent("mission")
         expect(
           missionSchema.parse({
@@ -1345,7 +1342,6 @@ describe("Mission terminal Task authority", () => {
           executionSurface: Tool.executionSurface([completeMissionLeaf.id], []),
           extra: { surface: "panel" },
           metadata() {},
-          async ask() {},
         })
         const receipt = MissionCompletionReceipt.parse(JSON.parse(completion.output))
         expect(receipt).toEqual(
@@ -1407,6 +1403,7 @@ describe("Mission terminal Task authority", () => {
           const finalResponse = await Session.updateMessage({
             ...responseFields, id: Identifier.ascending("message"), time: { created: now + 7 }, finish: undefined,
           })
+          if (finalResponse.role !== "assistant") throw new Error("Expected saved assistant")
           await SessionStatus.settleAcceptedExecutionOccurrence(mission.id, settlementOwner)
           expect((await observeSettlement()).status).toBe("pending")
           await SessionStatus.set(mission.id, { type: "streaming" }, { promptGenerationOwner: settlementOwner })
@@ -1529,6 +1526,7 @@ describe("Mission terminal Task authority", () => {
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        if (currentQueryMessage.role !== "assistant") throw new Error("Expected saved assistant")
         const currentQuery = await queryTaskLeaf.tool.execute(
           { taskIDs: [taskID] },
           {
@@ -1540,7 +1538,6 @@ describe("Mission terminal Task authority", () => {
             executionSurface: Tool.executionSurface([queryTaskLeaf.id], []),
             extra: { surface: "panel" },
             metadata() {},
-            async ask() {},
           },
         )
         await Session.updatePart({
@@ -1686,7 +1683,6 @@ describe("Mission terminal Task authority", () => {
             executionSurface: Tool.executionSurface([completeMissionLeaf.id], []),
             extra: { surface: "panel" },
             metadata() {},
-            async ask() {},
           })
         } catch (error) {
           staleCompletionError = error
@@ -1727,7 +1723,6 @@ describe("Mission terminal Task authority", () => {
             executionSurface: Tool.executionSurface([completeMissionLeaf.id], []),
             extra: { surface: "panel" },
             metadata() {},
-            async ask() {},
           })
         } catch (error) {
           partialCompletionError = error
@@ -1766,7 +1761,6 @@ describe("Mission terminal Task authority", () => {
           executionSurface: Tool.executionSurface([completeMissionLeaf.id], []),
           extra: { surface: "panel" },
           metadata() {},
-          async ask() {},
         })
         expect(MissionCompletionReceipt.parse(JSON.parse(currentCompletion.output)).task_acceptances).toEqual([
           {

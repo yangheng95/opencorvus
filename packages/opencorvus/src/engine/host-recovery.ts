@@ -23,7 +23,7 @@ import { Scheduler } from "@/scheduler"
 import { EventService } from "@/scheduler/event-service"
 import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
 import { joinAll, mapBounded, settledWork } from "@/util/queue"
-import { Database, desc, eq } from "@/storage/db"
+import { Database, asc, desc, eq, gt } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
 
 const MISSION_RECOVERY_CONCURRENCY = 4
@@ -66,39 +66,50 @@ function discoverStartedTaskExecutionDirectories(input?: {
   const directories: string[] = []
   const failures: StartedTaskDirectoryDiscovery["failures"] = []
 
-  const cleanup = Database.use(db => db.selectDistinct({ id: EngineTaskTable.id })
-    .from(ProtocolEventTable).innerJoin(EngineTaskTable, pendingTaskStop).all())
-  for (const taskID of new Set([...listRecoverableTaskIDs(), ...cleanup.map(row => row.id)])) {
-    const task = findTask(taskID)
-    if (!task) {
-      failures.push({
-        taskID,
-        directory: "",
-        error: `Started incomplete Task ${taskID} disappeared during host recovery discovery`,
-      })
-      continue
+  Database.readSnapshot(db => {
+    const discover = (taskID: string) => {
+      const task = findTask(taskID)
+      if (!task) {
+        failures.push({
+          taskID,
+          directory: "",
+          error: `Started incomplete Task ${taskID} disappeared during host recovery discovery`,
+        })
+        return
+      }
+      const project = Project.get(task.project_id)
+      if (!project) {
+        failures.push({
+          taskID,
+          directory: "",
+          error: `Started incomplete Task ${taskID} belongs to missing project ${task.project_id}`,
+        })
+        return
+      }
+      if (input?.scopeProjectWorktree && !Project.samePath(project.worktree, input.scopeProjectWorktree)) return
+      try {
+        const directory = taskRootDirectory(task)
+        if (!directories.some((candidate) => Project.samePath(candidate, directory))) directories.push(directory)
+      } catch (error) {
+        failures.push({
+          taskID,
+          directory: project.worktree,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
     }
-    const project = Project.get(task.project_id)
-    if (!project) {
-      failures.push({
-        taskID,
-        directory: "",
-        error: `Started incomplete Task ${taskID} belongs to missing project ${task.project_id}`,
-      })
-      continue
+    const active = new Set(listRecoverableTaskIDs())
+    for (const id of active) discover(id)
+    const id = EngineTaskTable.id
+    let after: string | undefined
+    for (;;) {
+      const cleanup = db.selectDistinct({ id }).from(ProtocolEventTable).innerJoin(EngineTaskTable, pendingTaskStop)
+        .where(after === undefined ? undefined : gt(id, after)).orderBy(asc(id)).limit(128).all()
+      for (const row of cleanup) if (!active.has(row.id)) discover(row.id)
+      if (cleanup.length < 128) break
+      after = cleanup.at(-1)!.id
     }
-    if (input?.scopeProjectWorktree && !Project.samePath(project.worktree, input.scopeProjectWorktree)) continue
-    try {
-      const directory = taskRootDirectory(task)
-      if (!directories.some((candidate) => Project.samePath(candidate, directory))) directories.push(directory)
-    } catch (error) {
-      failures.push({
-        taskID,
-        directory: project.worktree,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }
+  })
 
   directories.sort((left, right) => left.localeCompare(right))
   return { directories, failures }

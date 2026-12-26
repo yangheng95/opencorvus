@@ -1,3 +1,4 @@
+import { PortableInventory } from "@opencorvus-ai/util/portable-inventory"
 import { z } from "zod"
 import { ArtifactProducerSchema } from "./artifact-producer.js"
 import { ProjectRelativePathSchema } from "./project-path.js"
@@ -38,7 +39,7 @@ export const TaskArtifactRecordKeySchema = TaskArtifactPortableSegmentSchema.ref
 )
 
 export const TaskArtifactTreeNameSchema = TaskArtifactRecordKeySchema.refine(
-  (value) => value !== "manifest.json",
+  (value) => value.toLowerCase() !== "manifest.json",
   "manifest.json is reserved for the snapshot manifest",
 )
 
@@ -70,8 +71,7 @@ export const TaskArtifactPublicationInventorySchema = z
   .array(TaskArtifactPublicationFileSchema)
   .min(1)
   .superRefine((files, context) => {
-    const seen = new Map<string, string>()
-    const seenPathPrefixes = new Map<string, { identity: string; kind: "directory" | "file" }>()
+    const seenPathPrefixes = new PortableInventory()
     for (const [index, file] of files.entries()) {
       if (index > 0 && compareTaskArtifactPublicationFiles(files[index - 1]!, file) >= 0) {
         context.addIssue({
@@ -81,7 +81,6 @@ export const TaskArtifactPublicationInventorySchema = z
         })
       }
       const identity = `${file.tree}/${file.path}`
-      addCaseCollisionIssue({ context, path: [index], seen, identity, subject: "publication file" })
       addPathPrefixCollisionIssue({
         context,
         path: [index],
@@ -98,8 +97,7 @@ export const TaskArtifactSnapshotTreeSchema = z
   })
   .strict()
   .superRefine((tree, context) => {
-    const seen = new Map<string, string>()
-    const seenPathPrefixes = new Map<string, { identity: string; kind: "directory" | "file" }>()
+    const seenPathPrefixes = new PortableInventory()
     for (const [index, file] of tree.files.entries()) {
       if (index > 0 && compareTaskArtifactPathsByUTF8(tree.files[index - 1]!.path, file.path) >= 0) {
         context.addIssue({
@@ -108,13 +106,6 @@ export const TaskArtifactSnapshotTreeSchema = z
           message: "task artifact manifest files must be strictly UTF-8 byte-sorted by path",
         })
       }
-      addCaseCollisionIssue({
-        context,
-        path: ["files", index, "path"],
-        seen,
-        identity: file.path,
-        subject: "manifest file path",
-      })
       addPathPrefixCollisionIssue({
         context,
         path: ["files", index, "path"],
@@ -196,8 +187,7 @@ export const TaskArtifactSetSchema = z
   })
   .strict()
   .superRefine((artifactSet, context) => {
-    const seen = new Map<string, string>()
-    const seenPathPrefixes = new Map<string, { identity: string; kind: "directory" | "file" }>()
+    const seenPathPrefixes = new PortableInventory()
     for (const [index, artifact] of artifactSet.artifacts.entries()) {
       if (index > 0 && compareTaskArtifactPathsByUTF8(artifactSet.artifacts[index - 1]!.path, artifact.path) >= 0) {
         context.addIssue({
@@ -220,13 +210,6 @@ export const TaskArtifactSetSchema = z
           message: "task artifact set entries must bind one exact snapshot tree",
         })
       }
-      addCaseCollisionIssue({
-        context,
-        path: ["artifacts", index, "path"],
-        seen,
-        identity: artifact.path,
-        subject: "artifact-set path",
-      })
       addPathPrefixCollisionIssue({
         context,
         path: ["artifacts", index, "path"],
@@ -360,27 +343,19 @@ function addCaseCollisionIssue(input: {
 function addPathPrefixCollisionIssue(input: {
   context: z.RefinementCtx
   path: PropertyKey[]
-  seen: Map<string, { identity: string; kind: "directory" | "file" }>
+  seen: PortableInventory
   identity: string
   subject: string
 }): void {
-  const segments = input.identity.split("/")
-  for (let index = 0; index < segments.length; index++) {
-    const prefix = segments.slice(0, index + 1).join("/")
-    const kind = index === segments.length - 1 ? "file" : "directory"
-    const folded = prefix.toLowerCase()
-    const prior = input.seen.get(folded)
-    if (prior && (prior.identity !== prefix || prior.kind !== kind)) {
-      input.context.addIssue({
-        code: "custom",
-        path: input.path,
-        message:
-          prior.identity !== prefix
-            ? `${input.subject} prefix ${prefix} case-collides with ${prior.identity}`
-            : `${input.subject} prefix ${prefix} cannot be both a file and a directory`,
-      })
-      return
-    }
-    input.seen.set(folded, { identity: prefix, kind })
-  }
+  const issue = input.seen.add(input.identity)
+  if (!issue) return
+  const { identity, kind, prior } = issue
+  input.context.addIssue({
+    code: "custom",
+    path: input.path,
+    message: prior.kind !== kind
+      ? input.subject + " prefix " + identity + " cannot be both a file and a directory"
+      : prior.identity === identity ? input.subject + " must be unique"
+        : input.subject + " prefix " + identity + " case-collides with " + prior.identity,
+  })
 }

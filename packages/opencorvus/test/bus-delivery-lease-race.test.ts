@@ -6,7 +6,7 @@ import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@op
 test("two real processes fence the original terminal receipt inside delivery lease acquisition", async () => {
   const root = await createManagedTemporaryDirectory(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "bus-terminal-lease-")
   const children: ReturnType<typeof spawn>[] = []
-  function spawn(mode: string) {
+  function spawn(mode: string): { child: Bun.Subprocess; stdout: Promise<string>; stderr: Promise<string> } {
     const child = Bun.spawn(
       [process.execPath, path.join(import.meta.dir, "fixture/bus-delivery-lease-child.ts"), mode, root],
       {

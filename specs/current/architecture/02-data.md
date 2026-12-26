@@ -1122,9 +1122,10 @@ Control Agent 的文本、tool call 与 tool result 只写普通 Session message
 直接表写入文件是 `quicknote/service.ts`。Project delete 可以编排项目级清理事务，
 但必须调用这些领域 writer API，不能直接删除其它领域表。
 
-`project` 表的唯一直接表写入文件是 `project/project.ts`。Project delete 和
-Project GC（Garbage Collection，垃圾回收）可以编排项目生命周期，但必须调用
-`Project.deleteRows` 等项目领域 API，不能直接写 `ProjectTable`。
+`project` 表的直接写入归 Project（项目）领域所有。`project/project.ts` 负责项目创建和属性更新，
+`project/project-registry.ts` 在登记事务内维护沙箱目录，`project/identity-convergence.ts`
+在身份归并事务内更新主记录并删除重复记录，`project/delete.ts` 在删除事务内移除项目记录。
+其他领域和垃圾回收流程通过项目领域接口发起变更，不能直接写 `ProjectTable`。
 
 直接写表须遵守上面的领域所有权。复核写入边界时应检查表定义和所有写入调用点。
 `bun run check:database-migrations` 在内存数据库中重放迁移并与 `SCHEMA_DDL` 核对。

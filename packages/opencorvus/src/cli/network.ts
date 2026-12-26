@@ -5,7 +5,7 @@ import { DEFAULT_MDNS_DOMAIN, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from ".
 const options = {
   port: {
     type: "number" as const,
-    describe: local("port to listen on", "监听端口"),
+    describe: local("port to listen on (0 selects a free port)", "监听端口（0 表示由系统分配）"),
     defaultDescription: String(DEFAULT_SERVER_PORT),
   },
   hostname: {

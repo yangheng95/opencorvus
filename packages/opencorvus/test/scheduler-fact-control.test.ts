@@ -180,6 +180,7 @@ describe("scheduler immutable fact control", () => {
           job: projectEventJobInTransaction(
             db,
             db.select().from(EventJobTable).where(eq(EventJobTable.id, jobID)).get()!,
+            now + 5,
           ),
         }))).toMatchObject({
           fire: { status: "succeeded", message_id: "message:fact-event", time_completed: now + 4 },

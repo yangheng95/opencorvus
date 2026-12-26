@@ -38,6 +38,7 @@ import {
   refreshDiscoveryState as refreshDiscoveryStateImpl,
 } from "./installed-inventory"
 import {
+  assertCatalogOwner,
   withCatalogCallback,
   recoverOpenSkillReplacement,
   withCatalogMutationOwner as withCatalogMutationOwnerImpl,
@@ -825,9 +826,11 @@ async function replaceSkillDirectories(
           throw new Error("Skill target changed while preparing its replacement")
         }
         if (replacement.beforeDigest !== null) {
+          assertCatalogOwner()
           await rename(replacement.target, replacement.backup)
           await replacementCut("target-backed-up", index)
         }
+        assertCatalogOwner()
         await rename(replacement.staging, replacement.target)
         await replacementCut("target-installed", index)
       }

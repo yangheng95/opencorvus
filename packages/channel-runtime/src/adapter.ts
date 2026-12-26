@@ -34,7 +34,6 @@ export interface ChannelAdapter {
   readonly platform: string
   /** Webhook acknowledgements and sync cursors require a committed backend occurrence. */
   readonly durableIngress?: boolean
-  readonly textLimit?: number
   onFailure?(handler: (error: unknown) => void): void
   replyDestination?(channel: string): ReplyDestination
   start(signal?: AbortSignal): Promise<void>

@@ -1,9 +1,50 @@
 import type { ChannelAdapter, IncomingMessage } from "./adapter"
 import { conversationKey, type Generation, type ChannelRuntimeStartReceipt } from "./contracts"
 
+const loginCleanupTimeoutMs = 1000
 const capacity = 1000
 const conversationLimit = 64
 type Dispatch = (message: IncomingMessage, accepted?: () => void) => Promise<void>
+
+// These SDKs do not accept an AbortSignal during login. Retire the physical
+// client on cancellation, including a connection established after retirement.
+export async function startClient(
+  signal: AbortSignal | undefined,
+  start: () => Promise<unknown>,
+  retire: () => void,
+  close: () => Promise<unknown>,
+) {
+  signal?.throwIfAborted()
+  if (!signal) {
+    await start()
+    return
+  }
+  const pending = Promise.withResolvers<void>()
+  const abort = () => pending.reject(signal.reason)
+  signal.addEventListener("abort", abort, { once: true })
+  const login = Promise.resolve().then(() => {
+    signal.throwIfAborted()
+    return start()
+  })
+  try {
+    await Promise.race([login, pending.promise])
+    signal.throwIfAborted()
+  } catch (error) {
+    if (!signal.aborted) throw error
+    retire()
+    const cleanup = () => Promise.resolve().then(close).catch(() => undefined)
+    void login.then(cleanup, () => undefined)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([cleanup(), new Promise<void>(resolve => { timer = setTimeout(resolve, loginCleanupTimeoutMs) })])
+    } finally {
+      clearTimeout(timer)
+    }
+    throw signal.reason
+  } finally {
+    signal.removeEventListener("abort", abort)
+  }
+}
 
 class Conversations {
   private readonly conversations = new Map<string, { tail?: Promise<void>; depth: number }>()

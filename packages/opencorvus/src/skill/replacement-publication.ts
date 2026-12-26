@@ -135,9 +135,10 @@ export namespace SkillReplacementPublication {
     input: Omit<Entry, "published" | "configuredRevision" | "terminal" | "configurationDisposition">,
   ): Promise<void> {
     const entry = Entry.parse({ ...input, published: false })
-    await withCatalogOwner(async () => {
+    await withCatalogOwner(async owner => {
       const existing = await open()
       if (existing) throw new Error(`Skill catalog already has open replacement ${existing.operationID}`)
+      owner.assertCurrent()
       await store().create({
         occurrenceID: entry.operationID,
         kind: KIND,

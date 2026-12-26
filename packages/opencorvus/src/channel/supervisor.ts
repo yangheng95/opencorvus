@@ -126,8 +126,8 @@ export namespace ChannelSupervisor {
     const current = await state()
     const view = snapshot(current)
     const failure = current.runtime?.health.failedChannels.find((item) => item.channel === id)
-    if (failure) return { runtime_status: "error", runtime_detail: failureDetail(failure.detail, current.plan?.env) }
-    if (view.channels.includes(id) || current.plan?.channels.includes(id)) {
+    if (failure) return { runtime_status: "error", runtime_detail: failureDetail(failure.detail, current.plan?.env, failure.channel) }
+    if (view.channels.includes(id) || (view.status !== "running" && current.plan?.channels.includes(id))) {
       return { runtime_status: view.status, runtime_detail: view.detail }
     }
     return { runtime_status: view.status === "unavailable" ? "unavailable" : "disabled", runtime_detail: view.detail }
@@ -138,9 +138,10 @@ export namespace ChannelSupervisor {
   }
 }
 
-function failureDetail(message: string, env?: Record<string, string>) {
+function failureDetail(message: string, env?: Record<string, string>, channel?: string) {
   // Adapter errors can include the upstream response or request URL.
   for (const item of ChannelCatalog) {
+    if (channel && channel !== item.id) continue
     for (const field of item.fields) {
       const secret = field.type === "secret" && field.env && env?.[field.env]
       if (secret) message = message.replaceAll(secret, "[redacted]")
@@ -280,7 +281,7 @@ async function startInProcess(env: Record<string, string>, current: State): Prom
   // spawned one could disagree about what "configured" means.
   const { bootstrapChannelRuntime, ADAPTER_HINT } = await import("@opencorvus-ai/channel-runtime")
 
-  const { runtime, adapterNames } = await bootstrapChannelRuntime({
+  const { runtime, adapterNames, diagnostics } = await bootstrapChannelRuntime({
     env,
     onDiagnostic: (message) => {
       if (current.runtime) appendLog(current, failureDetail(message, env))
@@ -289,6 +290,7 @@ async function startInProcess(env: Record<string, string>, current: State): Prom
   })
 
   if (adapterNames.length === 0) {
+    if (diagnostics.length) throw new Error(diagnostics.map(item => item.message).join("; "))
     throw new Error(`No chat channel configured. ${ADAPTER_HINT}`)
   }
   log.info("channel runtime starting", { channels: adapterNames })

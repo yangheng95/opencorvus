@@ -55,7 +55,15 @@ export type DurablePublicationOccurrence = {
   terminal?: DurablePublicationTerminal
 }
 
-export type DurablePublicationSubjectOwner = Readonly<{ isCurrent(): boolean }>
+export class DurablePublicationOwnershipLostError extends Error {
+  override readonly name = "DurablePublicationOwnershipLostError"
+
+  constructor(cause?: unknown) {
+    super("Durable publication subject lock was compromised", { cause })
+  }
+}
+
+export type DurablePublicationSubjectOwner = Readonly<{ isCurrent(): boolean; assertCurrent(): void }>
 
 type SubjectCallbackScope = {
   lease: string
@@ -121,12 +129,12 @@ function segment(value: string, label: string): string {
   return value
 }
 
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`
+export function stablePublicationValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stablePublicationValue).join(",")}]`
   if (value && typeof value === "object") {
     return `{${Object.entries(value as Record<string, unknown>)
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`)
+      .map(([key, item]) => `${JSON.stringify(key)}:${stablePublicationValue(item)}`)
       .join(",")}}`
   }
   return JSON.stringify(value)
@@ -173,6 +181,7 @@ async function writeExclusive(
   value: unknown,
   fact: "intent" | "phase" | "terminal",
   kind: string,
+  owner: DurablePublicationSubjectOwner,
 ): Promise<void> {
   const body = `${JSON.stringify(value, null, 2)}\n`
   const temporary = path.join(path.dirname(file), `.tmp-${path.basename(file)}-${randomUUID()}`)
@@ -186,6 +195,7 @@ async function writeExclusive(
     handle = undefined
     await cut(`${fact}-temp-synced`, kind)
     try {
+      owner.assertCurrent()
       await link(temporary, file)
       published = true
       await cut(`${fact}-published`, kind)
@@ -193,7 +203,7 @@ async function writeExclusive(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
       const existing = JSON.parse(await readFile(file, "utf8")) as unknown
-      if (stable(existing) !== stable(value)) {
+      if (stablePublicationValue(existing) !== stablePublicationValue(value)) {
         throw new Error(`Durable publication fact already exists with different content: ${file}`, { cause: error })
       }
     }
@@ -259,11 +269,17 @@ export class DurablePublicationStore {
         const current = DurablePublicationStore.activeScope(DurablePublicationStore.heldSubjects.getStore()?.get(key))
         return current?.lease === lease && DurablePublicationStore.activeSubjectLeases.get(key) === lease
       },
+      assertCurrent() {
+        if (!this.isCurrent()) throw new DurablePublicationOwnershipLostError()
+      },
     })
     const operation = Promise.resolve().then(() =>
       DurablePublicationStore.heldSubjects.run(next, async () => {
         try {
-          return await run(owner)
+          owner.assertCurrent()
+          const result = await run(owner)
+          owner.assertCurrent()
+          return result
         } finally {
           while (scope.pending.size > 0) await Promise.allSettled([...scope.pending])
           scope.active = false
@@ -300,7 +316,10 @@ export class DurablePublicationStore {
     const inherited = DurablePublicationStore.activeScope(
       DurablePublicationStore.heldSubjects.getStore()?.get(leaseKey),
     )
-    if (inherited && DurablePublicationStore.activeSubjectLeases.get(leaseKey) === inherited.lease) {
+    if (inherited) {
+      if (DurablePublicationStore.activeSubjectLeases.get(leaseKey) !== inherited.lease) {
+        throw new DurablePublicationOwnershipLostError()
+      }
       return DurablePublicationStore.runSubjectCallback(leaseKey, inherited.lease, inherited, run)
     }
     // Order local root contenders before they attempt the shared file lease.
@@ -314,21 +333,27 @@ export class DurablePublicationStore {
       const target = path.join(lockDirectory, subjectKey)
       const provision = await open(target, "a", 0o600)
       await provision.close()
-      let compromised: unknown
+      const lease = randomUUID()
+      let compromised: DurablePublicationOwnershipLostError | undefined
       const release = await lockfile.lock(target, {
         realpath: false,
         retries: { forever: true, factor: 1.2, minTimeout: 25, maxTimeout: 250, randomize: true },
         onCompromised(error) {
-          compromised ??= error
+          compromised ??= new DurablePublicationOwnershipLostError(error)
+          if (DurablePublicationStore.activeSubjectLeases.get(leaseKey) === lease) {
+            DurablePublicationStore.activeSubjectLeases.delete(leaseKey)
+            admission.resolve()
+          }
         },
       })
-      const lease = randomUUID()
-      DurablePublicationStore.activeSubjectLeases.set(leaseKey, lease)
       try {
+        if (compromised) throw compromised
+        DurablePublicationStore.activeSubjectLeases.set(leaseKey, lease)
         const result = await DurablePublicationStore.runSubjectCallback(leaseKey, lease, undefined, run)
-        if (compromised)
-          throw new Error(`Durable publication subject lock was compromised: ${subject}`, { cause: compromised })
+        if (compromised) throw compromised
         return result
+      } catch (error) {
+        throw compromised ?? error
       } finally {
         if (DurablePublicationStore.activeSubjectLeases.get(leaseKey) === lease) {
           DurablePublicationStore.activeSubjectLeases.delete(leaseKey)
@@ -349,7 +374,7 @@ export class DurablePublicationStore {
 
   async create(input: Omit<DurablePublicationIntent, "schemaVersion">): Promise<DurablePublicationOccurrence> {
     const intent = DurablePublicationIntent.parse({ schemaVersion: 1, ...input })
-    return this.withSubjectLock(intent.kind, intent.subject, async () => {
+    return this.withSubjectLock(intent.kind, intent.subject, async (owner) => {
       const directory = this.occurrenceDirectory(intent.kind, intent.occurrenceID)
       const kindDirectory = path.dirname(directory)
       const stagingRoot = path.join(this.root, ".staging", intent.kind)
@@ -358,10 +383,11 @@ export class DurablePublicationStore {
       const staging = await mkdtemp(path.join(stagingRoot, `${intent.occurrenceID}-`))
       try {
         await cut("occurrence-staging-created", intent.kind)
-        await writeExclusive(path.join(staging, "intent.json"), intent, "intent", intent.kind)
+        await writeExclusive(path.join(staging, "intent.json"), intent, "intent", intent.kind, owner)
         await syncDirectory(staging)
         let published = false
         try {
+          owner.assertCurrent()
           await rename(staging, directory)
           published = true
         } catch (error) {
@@ -371,7 +397,7 @@ export class DurablePublicationStore {
           const code = (error as NodeJS.ErrnoException).code
           if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EPERM") throw error
           const existing = await this.read(intent.kind, intent.occurrenceID)
-          if (stable(existing.intent) !== stable(intent)) {
+          if (stablePublicationValue(existing.intent) !== stablePublicationValue(intent)) {
             throw new Error(`Durable publication occurrence already exists with different intent: ${directory}`)
           }
         }
@@ -394,7 +420,7 @@ export class DurablePublicationStore {
     input: Omit<DurablePublicationPhase, "schemaVersion">,
   ): Promise<DurablePublicationOccurrence> {
     const initial = await this.read(kind, input.occurrenceID)
-    return this.withSubjectLock(kind, initial.intent.subject, async () => {
+    return this.withSubjectLock(kind, initial.intent.subject, async (owner) => {
       const occurrence = await this.read(kind, input.occurrenceID)
       if (occurrence.terminal) {
         throw new Error(`Durable publication ${input.occurrenceID} is already ${occurrence.terminal.outcome}`)
@@ -403,7 +429,7 @@ export class DurablePublicationStore {
       const previous = occurrence.phases.at(-1)
       if (previous && phase.sequence <= previous.sequence) {
         const replay = occurrence.phases.find((item) => item.sequence === phase.sequence)
-        if (replay && stable(replay) === stable(phase)) return occurrence
+        if (replay && stablePublicationValue(replay) === stablePublicationValue(phase)) return occurrence
         throw new Error(
           `Durable publication ${phase.occurrenceID} phase sequence ${phase.sequence} does not advance ${previous.sequence}`,
         )
@@ -412,7 +438,7 @@ export class DurablePublicationStore {
       await mkdir(phases, { recursive: true })
       await syncDirectory(occurrence.directory)
       const filename = phaseFilename(phase)
-      await writeExclusive(path.join(phases, filename), phase, "phase", kind)
+      await writeExclusive(path.join(phases, filename), phase, "phase", kind, owner)
       return this.read(kind, phase.occurrenceID)
     })
   }
@@ -422,10 +448,10 @@ export class DurablePublicationStore {
     input: Omit<DurablePublicationTerminal, "schemaVersion">,
   ): Promise<DurablePublicationOccurrence> {
     const initial = await this.read(kind, input.occurrenceID)
-    return this.withSubjectLock(kind, initial.intent.subject, async () => {
+    return this.withSubjectLock(kind, initial.intent.subject, async (owner) => {
       const occurrence = await this.read(kind, input.occurrenceID)
       const terminal = DurablePublicationTerminal.parse({ schemaVersion: 1, ...input })
-      await writeExclusive(path.join(occurrence.directory, "terminal.json"), terminal, "terminal", kind)
+      await writeExclusive(path.join(occurrence.directory, "terminal.json"), terminal, "terminal", kind, owner)
       return this.read(kind, terminal.occurrenceID)
     })
   }

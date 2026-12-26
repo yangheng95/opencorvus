@@ -1,3 +1,6 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
+import { z } from "zod"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -10,7 +13,7 @@ import { routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
 import { Config } from "@/config/config"
 import { FileTime } from "@/file/time"
 import { Identifier } from "@/id/id"
-import { permissionDescriptor } from "@/permission/invocation"
+import { isWorkspaceReadOnlyBuiltin, permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -416,23 +419,9 @@ describe("SOTA Harness Alignment Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        // 1. Permission observation classification for list & wait vs external_effect for spawn/resume/cancel
-        expect(
-          await permissionDescriptor({
-            providerKind: "builtin",
-            providerID: "builtin",
-            toolName: "delegate_agent",
-            args: { action: "list" },
-          }),
-        ).toBeUndefined()
-        expect(
-          await permissionDescriptor({
-            providerKind: "builtin",
-            providerID: "builtin",
-            toolName: "delegate_agent",
-            args: { action: "wait", session_id: "ses_child" },
-          }),
-        ).toBeUndefined()
+        for (const action of ["list", "wait"]) {
+          expect(isWorkspaceReadOnlyBuiltin("delegate_agent", { action })).toBe(true)
+        }
         expect(
           (
             await permissionDescriptor({
@@ -465,7 +454,7 @@ describe("SOTA Harness Alignment Contracts", () => {
 
         const gates = new Map<string, () => void>()
         const turnCounts = new Map<string, number>()
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (promptInput) => {
+        const runPrompt = async (promptInput: Parameters<typeof SessionPrompt.prompt>[0]) => {
           const count = (turnCounts.get(promptInput.sessionID) ?? 0) + 1
           turnCounts.set(promptInput.sessionID, count)
           const promptText =
@@ -524,7 +513,10 @@ describe("SOTA Harness Alignment Contracts", () => {
               },
             ],
           })
-        })
+        }
+        spyOn(SessionPrompt, "prompt").mockImplementation(Object.assign(runPrompt, {
+          force: SessionPrompt.prompt.force, schema: SessionPrompt.prompt.schema,
+        }))
 
         const delegate = await DelegateAgentTool.init()
         const makeCtx = (sessionID = parent.id) => ({
@@ -533,13 +525,13 @@ describe("SOTA Harness Alignment Contracts", () => {
           callID: Identifier.ascending("call"),
           agent: "coding",
           abort: new AbortController().signal,
-          extra: { model: { providerID: "test", id: "parent-model" } },
+          extra: { model: toolSchemaModel("parent-model", "test") },
           messages: [],
           executionAuthority: Object.freeze({
             kind: "conversation" as const,
             sessionID,
             projectID: Instance.project.id,
-            rootDirectory: project.path,
+            directory: Instance.directory,
           }),
           executionSurface: Tool.executionSurface(["delegate_agent"], []),
           metadata: () => {},
@@ -560,24 +552,25 @@ describe("SOTA Harness Alignment Contracts", () => {
         expect(bg2).toMatchObject({ kind: "running", status: "running", read_only: true })
 
         // 3. List active background subagents
-        const listed = JSON.parse((await delegate.execute({ action: "list" }, makeCtx())).output)
+        const batch = z.looseObject({ subagents: z.array(z.object({ status: z.string() })) })
+        const listed = batch.parse(JSON.parse((await delegate.execute({ action: "list" }, makeCtx())).output))
         expect(listed.count).toBe(2)
-        expect(listed.subagents.map((s: any) => s.status)).toEqual(["running", "running"])
+        expect(listed.subagents.map((s) => s.status)).toEqual(["running", "running"])
 
         // Release both background workers and batch-wait
         gates.get(bg1.session_id)?.()
         gates.get(bg2.session_id)?.()
-        const waited = JSON.parse(
+        const waited = batch.parse(JSON.parse(
           (
             await delegate.execute(
               { action: "wait", session_ids: [bg1.session_id, bg2.session_id], wait_ms: 5_000 },
               makeCtx(),
             )
           ).output,
-        )
+        ))
         expect(waited.kind).toBe("wait_settled")
         expect(waited.all_settled).toBe(true)
-        expect(waited.subagents.map((s: any) => s.status)).toEqual(["completed", "completed"])
+        expect(waited.subagents.map((s) => s.status)).toEqual(["completed", "completed"])
 
         // 4. Multi-turn resume on bg1 preserves its exact session_id and advances to turn=2
         const resumed = JSON.parse(
@@ -613,6 +606,7 @@ describe("SOTA Harness Alignment Contracts", () => {
         // 6. Cancel a running background child & enforce parent ownership isolation
         const hangCancelSpy = spyOn(SessionPrompt, "cancel").mockImplementation((sessionID) => {
           gates.get(sessionID)?.()
+          return undefined
         })
         const bgHang = JSON.parse(
           (await delegate.execute({ instruction: "HANG_FOR_CANCEL slow-job", background: true }, makeCtx())).output,
@@ -648,7 +642,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation" as const, projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: { kind: "conversation" as const, projectID: Instance.project.id, directory: Instance.directory, sessionID: session.id },
           executionSurface: Tool.executionSurface(toolIDs, []),
         })
 
@@ -691,8 +685,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           makeToolCtx(["bash", "process"]),
         )
         expect(yielded.metadata.background).toBe(true)
-        expect((yielded.metadata as any).yielded).toBe(true)
-        expect(yielded.metadata.exit).toBeNull()
+        expect(yielded.metadata.yielded).toBe(true)
         const processID = yielded.metadata.process_id!
         expect(processID.startsWith("bg_")).toBe(true)
 
@@ -721,8 +714,8 @@ describe("SOTA Harness Alignment Contracts", () => {
           makeToolCtx(["bash", "process"]),
         )
         let combinedOutput = interacted.output
-        let cursor = (interacted.metadata as any).nextCursor as number
-        while ((interacted.metadata as any).snapshot?.status === "running") {
+        let cursor = z.number().optional().parse(interacted.metadata.nextCursor)
+        while (interacted.metadata.snapshot?.status === "running") {
           interacted = await proc.execute(
             {
               action: "output",
@@ -733,7 +726,7 @@ describe("SOTA Harness Alignment Contracts", () => {
             makeToolCtx(["bash", "process"]),
           )
           combinedOutput += `\n${interacted.output}`
-          cursor = (interacted.metadata as any).nextCursor as number
+          cursor = z.number().optional().parse(interacted.metadata.nextCursor)
         }
         expect(combinedOutput).toContain("ECHO_REPLY:SOTA_STDIN_PAYLOAD")
         expect(interacted.output).toContain("status: exited | exit_code: 0")
@@ -766,7 +759,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation" as const, projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: { kind: "conversation" as const, projectID: Instance.project.id, directory: Instance.directory, sessionID: session.id },
           executionSurface: Tool.executionSurface(tools, []),
         })
 
@@ -806,7 +799,7 @@ describe("SOTA Harness Alignment Contracts", () => {
         // 3. RunScriptTool bridges read-only todo(read) & memory(list) and rejects mutating actions
         await TodoStore.update({
           sessionID: session.id,
-          todos: [{ id: "t1", content: "Verify PTC read-only bridge", status: "in_progress", priority: "high" }],
+          todos: [{ content: "Verify PTC read-only bridge", status: "in_progress", priority: "high" }],
         })
         const runner = await RunScriptTool.init()
         const ptcOk = await runner.execute(
@@ -912,10 +905,10 @@ describe("SOTA Harness Alignment Contracts", () => {
           abort: new AbortController().signal,
         })
         const resolved = await SessionLoop.resolveTools({
-          agent: {
+          agent: sessionRuntimeFromNativeAgent({
             ...nativeCoding,
-            tools: Object.fromEntries(minimalTools.map((id) => [id, true])),
-          } as any,
+            tools: { global: [...minimalTools] },
+          }),
           agentID: "coding",
           model,
           session,

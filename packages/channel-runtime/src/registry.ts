@@ -1,5 +1,6 @@
 import { ChannelCatalog, type ChannelName, channelRequiredFields, resolveChannel } from "@opencorvus-ai/channel-config"
 import type { ChannelAdapter } from "./adapter"
+import type { ChannelRuntimeStartReceipt } from "./contracts"
 
 type Env = Record<string, string | undefined>
 type Values = Record<string, string | undefined>
@@ -125,7 +126,10 @@ function need(id: ChannelName) {
 }
 
 export function registerAdapters(
-  runtime: { register(adapter: ChannelAdapter): unknown },
+  runtime: {
+    register(adapter: ChannelAdapter): unknown
+    setBootstrapFailures?: (failures: ChannelRuntimeStartReceipt["failedChannels"]) => void
+  },
   env: Env,
   create: AdapterFactory,
 ) {
@@ -163,5 +167,6 @@ export function registerAdapters(
     names.push(item.id)
   }
 
+  runtime.setBootstrapFailures?.(diagnostics.map(({ channel, code, message }) => ({ channel, code, detail: message })))
   return { names, warns, diagnostics }
 }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import path from "node:path"
 import z from "zod"
-import { DurablePublicationStore, type DurablePublicationOccurrence } from "@opencorvus-ai/util/durable-publication"
+import { DurablePublicationStore, stablePublicationValue, type DurablePublicationOccurrence } from "@opencorvus-ai/util/durable-publication"
 import { Global } from "@/global"
 import { Database } from "@/storage/db"
 import { Worktree } from "@/worktree"
@@ -79,17 +79,6 @@ function occurrenceID(input: {
     .slice(0, 40)
 }
 
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value)
-}
-
 function fromOccurrence(occurrence: DurablePublicationOccurrence): ProjectWorktreeDeletionEntry {
   const payload = Payload.parse(occurrence.intent.payload)
   const expectedID = occurrenceID(payload)
@@ -117,7 +106,7 @@ async function appendPhase(
   const occurrence = await store().read(kind(entry), entry.occurrenceID)
   const current = occurrence.phases.find((phase) => phase.sequence === sequence)
   if (current) {
-    if (current.name !== name || stable(current.payload) !== stable(payload)) {
+    if (current.name !== name || stablePublicationValue(current.payload) !== stablePublicationValue(payload)) {
       throw new Error(`Project worktree deletion ${entry.occurrenceID} phase ${sequence} changed identity`)
     }
     return
@@ -257,7 +246,7 @@ export namespace ProjectWorktreeDeletion {
           throw error
         })
       if (existing) {
-        if (stable(existing.intent.payload) !== stable(payload)) {
+        if (stablePublicationValue(existing.intent.payload) !== stablePublicationValue(payload)) {
           throw new Error(`Project worktree deletion ${id} already has another immutable intent`)
         }
         return fromOccurrence(existing)

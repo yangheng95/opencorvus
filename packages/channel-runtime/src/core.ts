@@ -23,6 +23,7 @@ export class ChannelRuntime {
   private readonly candidates = new Map<string, ChannelAdapter>()
   private adapters: ChannelAdapter[] = []
   private readonly session = new SessionCoordinator<SessionEntry>()
+  private bootstrapFailures: ChannelRuntimeStartReceipt["failedChannels"] = []
   private generation = new Generation(0)
   private lifecycle = new AdapterLifecycle(this.generation, this.adapters)
   private client!: OpenCorvusClient
@@ -57,8 +58,17 @@ export class ChannelRuntime {
     return this
   }
 
-  get health() {
+  setBootstrapFailures(failures: ChannelRuntimeStartReceipt["failedChannels"]) {
+    this.bootstrapFailures = Object.freeze(failures.map(failure => Object.freeze({ ...failure })))
+  }
+
+  private receipt(): ChannelRuntimeStartReceipt {
     const { channels, failedChannels } = this.lifecycle.receipt()
+    return Object.freeze({ channels, failedChannels: Object.freeze([...this.bootstrapFailures, ...failedChannels]) })
+  }
+
+  get health() {
+    const { channels, failedChannels } = this.receipt()
     return {
       channels: this.running ? channels : [],
       failedChannels,
@@ -147,7 +157,7 @@ export class ChannelRuntime {
   async start(): Promise<ChannelRuntimeStartReceipt> {
     if (this.stopPromise) throw new Error("Channel runtime stopping")
     if (this.startPromise) return this.startPromise
-    if (this.running && !this.lifecycle.terminal) return this.lifecycle.receipt()
+    if (this.running && !this.lifecycle.terminal) return this.receipt()
     const retire = this.running || this.health.cleanupPending
     const generation = new Generation(this.generation.id + 1)
     // Retirement is part of this start. A concurrent stop must also own the
@@ -163,7 +173,7 @@ export class ChannelRuntime {
       })
       .then(() => {
         generation.signal.throwIfAborted()
-        return this.lifecycle.receipt()
+        return this.receipt()
       })
       .catch(async (error) => {
         if (this.generation === generation && !this.stopPromise) {
@@ -194,7 +204,7 @@ export class ChannelRuntime {
     const connection = { directory, username: this.options.username, password: this.options.password }
     if (baseUrl) this.client = createOpenCorvusClient({ baseUrl, ...connection })
     else {
-      const opened = await createOpenCorvus({ port: this.options.port ?? 0, ...connection, signal: generation.signal })
+      const opened = await createOpenCorvus({ port: this.options.port, ...connection, signal: generation.signal })
       this.server = opened.server
       this.client = opened.client
     }

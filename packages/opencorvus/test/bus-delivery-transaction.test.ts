@@ -45,6 +45,6 @@ test("a rejected delivery rolls back its savepoint while adjacent deliveries com
 })
 
 test("a source transaction receives the explicit retired-context admission error", () => {
-  expect(() => Database.immediateTransaction(() => commitDeliveryTransaction(() => 1)))
+  expect(() => Database.immediateTransaction<void>(() => { commitDeliveryTransaction(() => 1) }))
     .toThrow("Bus delivery writes require the source database context to be retired")
 })

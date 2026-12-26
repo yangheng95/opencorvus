@@ -4,8 +4,30 @@ import { z } from "zod"
 export const ATTACHMENT_ROUTE_PREFIX = "/attachment"
 export const AttachmentDownloadFilenameSchema = z.string().min(1).max(1024)
 
-/** The write tool consumes a stored blob identity. Capture its complete digest for the receipt. */
-export const ATTACHMENT_WRITE_URL_PATTERN = /^\/attachment\/[^/\\?#\s]+\/([a-f0-9]{64})\.[^/\\?#\s]+$/
+const SAFE_EXTENSION = "[a-z0-9][a-z0-9_-]{0,15}"
+export const SAFE_EXTENSION_RE = new RegExp("^" + SAFE_EXTENSION + "$")
+export const ATTACHMENT_COMPOUND_EXTENSIONS = {
+  directory: "directory.json",
+  receipt: "work-artifact-receipt.json",
+  archive: "tar.gz",
+} as const
+const compound = Object.values(ATTACHMENT_COMPOUND_EXTENSIONS).map(extension => extension.replaceAll(".", "\\."))
+const blobPattern = "([0-9a-f]{64})\\.(?:" + [...compound, SAFE_EXTENSION].join("|") + ")"
+export const ATTACHMENT_WRITE_URL_PATTERN = new RegExp("^/attachment/[^/\\\\?#\\s]+/" + blobPattern + "$")
+export const ATTACHMENT_REFERENCE_RE = new RegExp('/attachment/[^/"\\s]+/' + blobPattern + '(?![.a-z0-9_-])', "gi")
+const blobName = new RegExp(`^${blobPattern}$`, "i")
+const stagingName = new RegExp(
+  String.raw`^\.(${blobPattern})\.staging-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.metadata\.json)?$`,
+  "i",
+)
+
+/** Both a published blob and its temporary sibling identify one canonical name. */
+export function parseAttachmentName(name: string) {
+  const staging = stagingName.exec(name)
+  const canonical = staging?.[1] ?? name
+  const match = blobName.exec(canonical)
+  if (match) return { sha: match[1]!.toLowerCase(), canonical, staging: Boolean(staging) }
+}
 
 function isSafeAttachmentSegment(segment: string): boolean {
   return segment !== "." && segment !== ".." && !/[\u0000-\u001f\u007f]/.test(segment)

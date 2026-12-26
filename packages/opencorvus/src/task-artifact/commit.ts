@@ -144,14 +144,6 @@ export async function publishEngineResourceSnapshot(input: {
         }
       })
       files.sort((left, right) => compareTaskArtifactPathsByUTF8(left.path, right.path))
-      for (const [index, file] of files.entries()) {
-        if (index > 0 && file.path === files[index - 1]!.path) {
-          throw new Error(`${input.context} resource path is duplicated: ${file.path}`)
-        }
-        const target = path.join(stageRoot, tree, ...file.path.split("/"))
-        await fs.mkdir(path.dirname(target), { recursive: true })
-        await writeSyncedExclusiveFile(target, file.source.bytes, `${input.context} ${tree}/${file.path}`)
-      }
       const manifestFiles = files.map(({ source: _source, ...file }) => file)
       const manifest = TaskArtifactSnapshotManifestSchema.parse({
         schema_version: 2,
@@ -168,6 +160,11 @@ export async function publishEngineResourceSnapshot(input: {
         producer: input.producer,
         trees: { [tree]: { files: manifestFiles } },
       })
+      for (const file of files) {
+        const target = path.join(stageRoot, tree, ...file.path.split("/"))
+        await fs.mkdir(path.dirname(target), { recursive: true })
+        await writeSyncedExclusiveFile(target, file.source.bytes, `${input.context} ${tree}/${file.path}`)
+      }
       const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
       await writeSyncedExclusiveFile(path.join(stageRoot, "manifest.json"), manifestBytes, `${input.context} manifest`)
       await syncDirectoryMetadata(path.join(stageRoot, tree), `${input.context} resource tree`)

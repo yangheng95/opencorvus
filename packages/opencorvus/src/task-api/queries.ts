@@ -197,19 +197,21 @@ export async function readMissionTaskArtifact(input: {
 }
 
 export async function getProjectBoard(opts?: { limit?: number; query?: string; status?: TaskActivityStatus }) {
-  const project = Project.get(Instance.project.id) ?? Instance.project
-  const rows = listProjectTasks(Instance.project.id, opts)
-  const tasks = taskItems(listTaskRows(rows))
+  return Database.readSnapshot(() => {
+    const project = Project.get(Instance.project.id) ?? Instance.project
+    const rows = listProjectTasks(Instance.project.id, opts)
+    const tasks = taskItems(listTaskRows(rows))
 
-  return {
-    project: {
-      id: project.id,
-      name: project.name,
-      worktree: project.worktree,
-    },
-    summary: taskSummary(rows),
-    tasks,
-  }
+    return {
+      project: {
+        id: project.id,
+        name: project.name,
+        worktree: project.worktree,
+      },
+      summary: taskSummary(rows),
+      tasks,
+    }
+  })
 }
 
 export async function getGlobalTaskBoard(opts?: {
@@ -221,11 +223,13 @@ export async function getGlobalTaskBoard(opts?: {
   cursor?: number
   cursorTaskID?: string
 }) {
-  const rows = listGlobalTasks(opts)
-  return {
-    summary: taskSummary(rows.map((item) => item.task)),
-    tasks: taskItems(rows),
-  }
+  return Database.readSnapshot(() => {
+    const rows = listGlobalTasks(opts)
+    return {
+      summary: taskSummary(rows.map((item) => item.task)),
+      tasks: taskItems(rows),
+    }
+  })
 }
 
 /** Surface the per-session AgentTrace event stream so the overlay's debug

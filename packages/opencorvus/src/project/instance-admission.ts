@@ -352,8 +352,6 @@ export function createInstanceAdmission(
             if (!lifecycleQuiet(entry) || cache.get(key) !== entry || entry.rollback) continue
             assertContextHealthy(entry)
             input.signal?.throwIfAborted()
-            assertNotDisposing(directory)
-            assertProjectAdmissionOpen(initial)
             lease.serving = true
           }
           return await leaseContext.provide(lease, () =>

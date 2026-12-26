@@ -5,7 +5,7 @@ import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@op
 test("a real Fire commit followed by process exit recovers its exact accepted set and original receipt", async () => {
   const root = await createManagedTemporaryDirectory(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "event-source-restart-")
   const children: ReturnType<typeof spawn>[] = []
-  function spawn(mode: string) {
+  function spawn(mode: string): { child: Bun.Subprocess; stdout: Promise<string>; stderr: Promise<string> } {
     const child = Bun.spawn(
       [process.execPath, path.join(import.meta.dir, "fixture/bus-delivery-lease-child.ts"), mode, root],
       {

@@ -1,3 +1,4 @@
+import { weComAgentId, weComAgentIdError } from "@opencorvus-ai/channel-config"
 import { providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
@@ -13,13 +14,6 @@ function pick(xml: string, tag: string) {
   return xml.match(plain)?.[1]
 }
 
-function parseAgentId(raw: string): number {
-  const trimmed = raw.trim()
-  if (!/^\d+$/.test(trimmed)) throw new Error("WeCom agentId must be a positive integer")
-  const parsed = Number(trimmed)
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error("WeCom agentId must be a positive integer")
-  return parsed
-}
 
 export class WeComAdapter implements ChannelAdapter {
   readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
@@ -50,7 +44,9 @@ export class WeComAdapter implements ChannelAdapter {
   }) {
     this.corpId = opts.corpId
     this.secret = opts.secret
-    this.numericAgentId = parseAgentId(opts.agentId)
+    const agent = weComAgentId.safeParse(opts.agentId)
+    if (!agent.success) throw new Error(weComAgentIdError)
+    this.numericAgentId = agent.data
     this.callbackToken = opts.token
     this.encodingAesKey = opts.encodingAesKey
     if (!this.callbackToken.trim()) throw new Error("WeCom callback token is required")

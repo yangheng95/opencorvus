@@ -8,7 +8,7 @@ test("concurrent durable Bus publications deliver exact values and preserve repl
   if (!root) throw new Error("Task writer test requires repository runtime")
   const directory = await createManagedTemporaryDirectory(root, "bus-writer-")
   const children: ReturnType<typeof spawn>[] = []
-  function spawn(mode: string, label = "") {
+  function spawn(mode: string, label = ""): { child: Bun.Subprocess; stdout: Promise<string>; stderr: Promise<string> } {
     const child = Bun.spawn(
       [
         process.execPath,
@@ -36,7 +36,7 @@ test("concurrent durable Bus publications deliver exact values and preserve repl
   }
   try {
     await read(spawn("init"))
-    let original: unknown
+    let original: unknown[] = []
     for (const mode of ["bus-publish", "bus-replay"]) {
       const workers = Array.from({ length: 4 }, (_, index) => spawn(mode, String(index)))
       const deadline = Date.now() + 30_000

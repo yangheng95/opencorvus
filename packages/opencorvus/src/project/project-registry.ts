@@ -6,7 +6,7 @@ import { GlobalBus } from "@/bus/global"
 import { readdir, stat } from "fs/promises"
 import { assertProjectDurableAdmissionOpen, ProjectDurableAdmissionClosedError } from "./deletion-registry"
 import { ProjectDirectoryAdmission } from "./directory-admission"
-import { samePath, isMissingPathError } from "./project-identity"
+import { comparePath, samePath, isMissingPathError } from "./project-identity"
 import { fromRow, Info, RegisteredDirectoryConflictError, Event } from "./project-contracts"
 
 export const DurableAdmissionClosedError = ProjectDurableAdmissionClosedError
@@ -258,7 +258,7 @@ export function removeExactSandboxRows(
   directories: readonly string[],
   expected: { sandboxes: readonly string[]; timeUpdated: number },
 ): Info {
-  const targets = new Set(directories)
+  const targets = new Set(directories.map(comparePath))
   assertRegistryAdmissionOpen(db, id)
   const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, id)).get()
   if (!row) throw new Error(`Project not found: ${id}`)
@@ -270,7 +270,7 @@ export function removeExactSandboxRows(
     throw new Error(`Project sandbox authority changed during explicit release: ${id}`)
   }
   const remainingTargets = new Set(targets)
-  for (const sandbox of row.sandboxes) remainingTargets.delete(sandbox)
+  for (const sandbox of row.sandboxes) remainingTargets.delete(comparePath(sandbox))
   if (remainingTargets.size > 0) {
     throw new Error(`Project sandbox authority changed during explicit release: ${id}`)
   }
@@ -278,7 +278,7 @@ export function removeExactSandboxRows(
   return fromRow(
     db
       .update(ProjectTable)
-      .set({ sandboxes: row.sandboxes.filter((sandbox) => !targets.has(sandbox)), time_updated: Date.now() })
+      .set({ sandboxes: row.sandboxes.filter((sandbox) => !targets.has(comparePath(sandbox))), time_updated: Date.now() })
       .where(eq(ProjectTable.id, id))
       .returning()
       .get(),

@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { expect, test } from "bun:test"
 import {
   ArtifactReadBatchInputSchema,
@@ -68,8 +69,8 @@ test("Artifact reads share one byte budget and retain each progressing offset", 
       next_offset: read.byte_offset + read.max_bytes,
     }),
   }))
-  const output = JSON.parse(result.output)
-  expect(output.results.map((item: any) => item.value.text.length)).toEqual([12288, 12288])
+  const output = z.looseObject({ results: z.array(z.object({ value: z.object({ text: z.string() }) })) }).parse(JSON.parse(result.output))
+  expect(output.results.map((item) => item.value.text.length)).toEqual([12288, 12288])
   expect(output.next_reads).toEqual([
     { ...reads[0], byte_offset: 12288 },
     { ...reads[1], byte_offset: 12296 },
@@ -118,8 +119,8 @@ test("media batches defer a whole attachment when their encoded byte budget fill
     output: JSON.stringify({ id: item.id, complete: true, next_offset: null }),
     attachments: [{ type: "file", mime: "image/png", url: payload }],
   }))
-  const value = JSON.parse(result.output)
-  expect(value.results.map((entry: any) => entry.value.id)).toEqual(["a"])
+  const value = z.looseObject({ results: z.array(z.object({ value: z.object({ id: z.string() }) })) }).parse(JSON.parse(result.output))
+  expect(value.results.map((entry) => entry.value.id)).toEqual(["a"])
   expect(value.next_reads).toEqual([reads[1]])
   expect(result.attachments?.length).toBe(1)
 })
@@ -151,17 +152,22 @@ test("query continuations and deferred queries compose into a progressing next b
       }),
     }
   }
-  const next = (_query: (typeof queries)[number], page: any) =>
+  const next: Parameters<typeof artifactSearchBatch<(typeof queries)[number]>>[2] = (_query, page) =>
     page.next_cursor ? { cursor: page.next_cursor } : undefined
-  const first = JSON.parse((await artifactSearchBatch(queries, search, next)).output)
+  const pageResult = z.looseObject({
+    next_queries: z.array(z.object({ request_index: z.number().int(), cursor: z.string() })),
+    pending_queries: z.array(z.number().int()),
+    results: z.array(z.object({ request_index: z.number().int(), value: z.object({ entries: z.string().array() }) })),
+  })
+  const first = pageResult.parse(JSON.parse((await artifactSearchBatch(queries, search, next)).output))
   expect(first.next_queries).toEqual([{ request_index: 0, cursor: "next" }])
   expect(first.pending_queries).toEqual([1])
   const continued = [
-    ...first.next_queries.map(({ request_index, ...patch }: any) => ({ ...queries[request_index], ...patch })),
+    ...first.next_queries.map(({ request_index, ...patch }) => ({ ...queries[request_index], ...patch })),
     ...first.pending_queries.map((index: number) => queries[index]),
   ]
-  const second = JSON.parse((await artifactSearchBatch(continued, search, next)).output)
-  expect(second.results.map((entry: any) => entry.request_index)).toEqual([0, 1])
+  const second = pageResult.parse(JSON.parse((await artifactSearchBatch(continued, search, next)).output))
+  expect(second.results.map((entry) => entry.request_index)).toEqual([0, 1])
   expect(second.results[0].value.entries).toEqual(["continued"])
   expect(second.next_queries).toEqual([{ request_index: 1, cursor: "next" }])
 })

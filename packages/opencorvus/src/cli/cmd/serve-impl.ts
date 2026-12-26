@@ -220,7 +220,7 @@ async function publishStartupFailure(args: ArgumentsCamelCase<ServeOptions>, err
   try {
     await publishStartupReceipt(args, {
       outcome: "failed",
-      error: error instanceof Error ? error.message : String(error),
+      error: (error instanceof Error ? error.message : String(error)).trim() || (error instanceof Error ? error.name : "Empty startup exception"),
       ...startupFailureDiagnostics(error),
     })
   } catch (publishError) {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { attachmentDownloadUrl, attachmentNameFromUrl, parseAttachmentResourceUrl } from "../src/attachment-resource"
+import { parseAttachmentName, recordedAttachmentEndpoint, attachmentDownloadUrl, attachmentNameFromUrl, parseAttachmentResourceUrl } from "../src/attachment-resource"
 
 test("canonical identities and named actions round-trip caller filenames without a host", () => {
   const url = "/attachment/project/012345.zip"
@@ -27,4 +27,18 @@ test("rejects traversal segments and control characters in attachment resource U
     expect(parseAttachmentResourceUrl(invalid)).toBeUndefined()
     expect(() => attachmentDownloadUrl({ url: invalid })).toThrow(TypeError)
   }
+})
+
+test("recorded endpoints and the storage parser agree on the complete blob name", () => {
+  const sha = "a".repeat(64)
+  const projectID = "project"
+  const cases = ["tar.gz", "directory.json", "work-artifact-receipt.json", "png", "png.metadata.json", "a.b", "a".repeat(17)]
+  const identities = cases.flatMap(extension => {
+    const name = sha + "." + extension
+    const endpoint = recordedAttachmentEndpoint({ url: "/attachment/project/" + name, sha, size: 123 })
+    if (endpoint) expect(endpoint).toMatchObject({ projectID, bytes: 123 })
+    expect(Boolean(endpoint)).toBe(Boolean(parseAttachmentName(name)))
+    return endpoint ? [extension] : []
+  })
+  expect(identities).toEqual(["tar.gz", "directory.json", "work-artifact-receipt.json", "png"])
 })

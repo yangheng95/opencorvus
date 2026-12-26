@@ -1,5 +1,5 @@
 import { Identifier } from "@/id/id"
-import { Database, and, asc, desc, eq, gt, inArray, lte, or, sql, type SQL } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import { Context } from "@/util/context"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
@@ -621,19 +621,29 @@ export namespace ProtocolStore {
     )
     const epoch = Database.physicalConnectionEpoch()
     let position = tip()
-    return () => {
+    function drain(deliver: (event: EventView) => void) {
       if (epoch !== Database.physicalConnectionEpoch()) throw new Error("Protocol event database changed")
       const end = tip()
       if (end < position) throw new Error("Protocol event cursor invalidated")
-      if (end === position) return []
-      // Filtering by aggregate in this query can make SQLite scan the
-      // aggregate index for the complete history of every Task.
-      const events = readEventWindow((db) =>
-        db.select().from(ProtocolEventTable).where(and(gt(row, position), lte(row, end))).orderBy(asc(row)).all().filter(accept),
-      )
-      position = end
-      return events
+      while (position < end) {
+        if (epoch !== Database.physicalConnectionEpoch()) throw new Error("Protocol event database changed")
+        let through = position
+        const events = readEventWindow(db => {
+          const page = db.select({ position: row, event: ProtocolEventTable }).from(ProtocolEventTable)
+            .where(and(gt(row, position), lte(row, end))).orderBy(asc(row)).limit(128).all()
+          // A page may be entirely foreign to this subscriber.
+          through = page.at(-1)?.position ?? end
+          return page.flatMap(item => accept(item.event) ? [item.event] : [])
+        })
+        position = through
+        for (const event of events) deliver(event)
+      }
     }
+    return Object.assign(() => {
+      const events: EventView[] = []
+      drain(event => events.push(event))
+      return events
+    }, { drain })
   }
 
   export function createTaskEventReader() {

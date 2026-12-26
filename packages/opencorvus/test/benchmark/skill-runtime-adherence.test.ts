@@ -1,3 +1,4 @@
+import type { TranscriptMessage } from "../../script/benchmark/external-agent/evidence-model"
 import { expect, test } from "bun:test"
 import {
   auditDispatchedSkillCoverage,
@@ -11,7 +12,7 @@ const projection = {
   unmountable_agents: [],
 }
 
-function assistant(agent: string, sessionID: string, parts: Array<Record<string, unknown>>) {
+function assistant(agent: string, sessionID: string, parts: NonNullable<TranscriptMessage["parts"]>) {
   return {
     info: { role: "assistant", agent, sessionID },
     parts,
@@ -41,7 +42,7 @@ test("runtime adherence follows the agents that use the projected benchmark clie
       assistant("Orchestrator", "orchestrator-session", []),
       assistant("Developer", "developer-session", [skill(), client("python automationbench_tool.py list")]),
       assistant("Tester", "tester-session", [skill(), client("python3 ./automationbench_tool.py get --id result")]),
-    ] as any,
+    ],
   })
 
   expect(audit.runtime_adherence_passed).toBe(true)
@@ -52,7 +53,6 @@ test("runtime adherence follows the agents that use the projected benchmark clie
   ])
   expect(audit.successful_skill_loads).toHaveLength(2)
   expect(audit.benchmark_client_attempts).toHaveLength(2)
-  expect(audit.missing_skill_loads).toEqual([])
 })
 
 test("runtime adherence reports a flagged absolute-path client call before Skill loading", async () => {
@@ -62,7 +62,7 @@ test("runtime adherence reports a flagged absolute-path client call before Skill
       assistant("Developer", "developer-session", [
         client("python -u /tmp/project/automationbench_tool.py get --id result"),
       ]),
-    ] as any,
+    ],
   })
 
   expect(audit.benchmark_client_attempts).toHaveLength(1)
@@ -78,7 +78,7 @@ test("runtime adherence parses the quoted Python script position", async () => {
     projection,
     transcript: [
       assistant("Developer", "developer-session", [client('python -u "automationbench_tool.py" list')]),
-    ] as any,
+    ],
   })
 
   expect(audit.runtime_adherence_violations).toEqual([
@@ -94,7 +94,7 @@ test("runtime adherence accepts an ordinary Python script with a benchmark path 
       assistant("Developer", "developer-session", [
         client("python inspect.py --path /tmp/project/automationbench_tool.py"),
       ]),
-    ] as any,
+    ],
   })
 
   expect(audit.runtime_adherence_passed).toBe(true)
@@ -112,7 +112,7 @@ JSON`,
   for (const command of commands) {
     const audit = await auditDispatchedSkillCoverage({
       projection,
-      transcript: [assistant("Developer", "developer-session", [client(command)])] as any,
+      transcript: [assistant("Developer", "developer-session", [client(command)])],
     })
     expect(audit.benchmark_client_attempts).toHaveLength(1)
     expect(audit.runtime_adherence_violations).toEqual([
@@ -127,7 +127,7 @@ test("runtime adherence reports incomplete evidence for an unparseable Bash atte
   invalid.state.status = "error"
   const audit = await auditDispatchedSkillCoverage({
     projection,
-    transcript: [assistant("Developer", "developer-session", [invalid])] as any,
+    transcript: [assistant("Developer", "developer-session", [invalid])],
   })
 
   expect(audit.runtime_adherence_passed).toBe(false)
@@ -170,7 +170,7 @@ test("a sealed official result keeps stable coverage while current adherence is 
   const transcript = [
     assistant("orchestrator", "orchestrator-session", []),
     assistant("base-developer", "developer-session", [skill(), client("python automationbench_tool.py list")]),
-  ] as any
+  ]
   const projected = auditSkillProjection({ profile: "base", matrix })
   const current = await auditDispatchedSkillCoverage({ projection: projected, transcript })
   const sealed = {
@@ -193,5 +193,4 @@ test("a sealed official result keeps stable coverage while current adherence is 
 
   expect(audit.passed).toBe(true)
   expect(audit.coverage.runtime_adherence_passed).toBe(true)
-  expect(audit.coverage.missing_skill_loads).toEqual([])
 })

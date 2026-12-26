@@ -1,9 +1,11 @@
+import { PortableInventory } from "@opencorvus-ai/util/portable-inventory"
+import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
 import { withCatalogProjection } from "./publication-owner"
 import z from "zod"
 import path from "path"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
-import { rename, rm } from "node:fs/promises"
+import { lstat, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises"
 import { Config } from "../config/config"
 import { ConfigPaths } from "../config/paths"
 import { Instance } from "../project/instance"
@@ -44,8 +46,7 @@ import {
 
 export namespace Skill {
   const log = Log.create({ service: "skill" })
-  const builtinMaterializations = new Map<string, Promise<string>>()
-  const bundleMaterializations = new Map<string, Promise<string>>()
+  const materializations = new Map<string, Promise<string>>()
   export const BundleFile = z.union([
     z.string(),
     z
@@ -187,9 +188,7 @@ export namespace Skill {
   }
 
   function decodeBundleFile(file: BundleFile | BuiltinSkillFile) {
-    if (typeof file === "string") return file
-    if (file.encoding === "base64") return Buffer.from(file.content, "base64")
-    return file.content
+    return typeof file === "string" ? Buffer.from(file) : Buffer.from(file.content, file.encoding)
   }
 
   export function supportingFilePathSegments(value: string) {
@@ -211,26 +210,17 @@ export namespace Skill {
     return segments
   }
 
-  function validateBundleFiles(files: Readonly<Record<string, BundleFile>>) {
-    const fileKeys = new Set<string>()
-    const directoryKeys = new Set<string>()
+  type SupportFiles = Readonly<Record<string, BundleFile | BuiltinSkillFile>>
+
+  function validateBundleFiles(files: SupportFiles) {
+    const inventory = new PortableInventory(["SKILL.md"])
     for (const relativePath of Object.keys(files).sort()) {
-      const segments = supportingFilePathSegments(relativePath)
-      const fileKey = relativePath.toLowerCase()
-      if (fileKeys.has(fileKey)) {
-        throw new InvalidError({ path: relativePath, message: "Duplicate bundled Skill path after normalization." })
-      }
-      if (directoryKeys.has(fileKey)) {
-        throw new InvalidError({ path: relativePath, message: "Bundled Skill file collides with a directory." })
-      }
-      for (let index = 1; index < segments.length; index++) {
-        const directoryKey = segments.slice(0, index).join("/").toLowerCase()
-        if (fileKeys.has(directoryKey)) {
-          throw new InvalidError({ path: relativePath, message: "Bundled Skill directory collides with a file." })
-        }
-        directoryKeys.add(directoryKey)
-      }
-      fileKeys.add(fileKey)
+      supportingFilePathSegments(relativePath)
+      const issue = inventory.add(relativePath)
+      if (issue) throw new InvalidError({
+        path: relativePath,
+        message: "Bundled Skill path collides with " + issue.prior.kind + " " + issue.prior.identity,
+      })
     }
   }
 
@@ -249,8 +239,6 @@ export namespace Skill {
     label: string
   }) {
     const { source } = input
-    const dir = path.join(input.cacheRoot, builtinCacheKey(source.name))
-    const skillPath = path.join(dir, "SKILL.md")
     const parsedSource = ConfigMarkdown.parseText(source.skill, `${input.label} ${source.name}`)
     const definition = parseDefinition(parsedSource.data, `${input.label} ${source.name}`)
     if (definition.name !== source.name) {
@@ -259,34 +247,72 @@ export namespace Skill {
         message: `Built-in Skill descriptor identity ${JSON.stringify(source.name)} does not match frontmatter name ${JSON.stringify(definition.name)}.`,
       })
     }
-    await rm(dir, { recursive: true, force: true })
-    const next = ConfigMarkdown.stringify(parsedSource.content, parsedSource.data)
-    await Filesystem.write(skillPath, next)
-    await Promise.all(
-      Object.entries(source.files).map(([file, content]) => {
-        const target = path.join(dir, ...supportingFilePathSegments(file))
-        if (!Filesystem.contains(dir, target)) {
-          throw new InvalidError({ path: file, message: "Built-in Skill path escapes materialization root." })
-        }
-        return Filesystem.write(target, decodeBundleFile(content))
-      }),
-    )
-    return skillPath
+    const skill = ConfigMarkdown.stringify(parsedSource.content, parsedSource.data)
+    return publishMaterialization(input.cacheRoot, builtinCacheKey(source.name), skill, source.files)
   }
 
-  async function bundleMaterializedComplete(dir: string, bundle: NonNullable<Info["bundle"]>): Promise<boolean> {
-    if (!(await Filesystem.exists(path.join(dir, "SKILL.md")))) return false
-    for (const relativePath of Object.keys(bundle.files)) {
-      const target = path.join(dir, ...supportingFilePathSegments(relativePath))
-      if (!Filesystem.contains(dir, target) || !(await Filesystem.exists(target))) return false
+  async function publishMaterialization(root: string, key: string, skill: string, files: SupportFiles) {
+    validateBundleFiles(files)
+    const entries = new Map([["SKILL.md", Buffer.from(skill)]])
+    for (const name of Object.keys(files).sort()) {
+      entries.set(name, decodeBundleFile(files[name]!))
     }
-    return true
+    // Readers keep their immutable revision even when a new built-in is installed.
+    const hash = createHash("sha256").update(JSON.stringify(key))
+    for (const [name, bytes] of entries) hash.update(JSON.stringify([name, bytes.length])).update(bytes)
+    const dir = path.join(root, hash.digest("hex"))
+    const active = materializations.get(dir)
+    if (active) return active
+
+    async function complete(directory: string) {
+      try {
+        if (!(await lstat(directory)).isDirectory()) return false
+        const inventory = await readdir(directory, { recursive: true, withFileTypes: true })
+        if (inventory.some(item => !item.isDirectory() && !item.isFile())) return false
+        if (inventory.filter(item => item.isFile()).length !== entries.size) return false
+        for (const [name, bytes] of entries) {
+          const target = path.join(directory, name)
+          if (!(await lstat(target)).isFile() || !(await readFile(target)).equals(bytes)) return false
+        }
+        return true
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+        throw error
+      }
+    }
+
+    const operation = new DurablePublicationStore(root).withSubjectLock("skill-cache", dir, async owner => {
+      const location = path.join(dir, "SKILL.md")
+      if (await complete(dir)) return location
+      const staging = await mkdtemp(path.join(root, ".tmp-"))
+      try {
+        for (const [name, bytes] of entries) await Filesystem.write(path.join(staging, name), bytes)
+        if (!(await complete(staging))) throw new Error("Incomplete staged Skill materialization")
+        // Only a damaged cache can occupy this content-addressed destination.
+        const damaged = staging + ".damaged"
+        if (await Filesystem.exists(dir)) {
+          owner.assertCurrent()
+          await rename(dir, damaged)
+        }
+        owner.assertCurrent()
+        await rename(staging, dir)
+        await rm(damaged, { recursive: true, force: true })
+        return location
+      } finally {
+        await rm(staging, { recursive: true, force: true })
+      }
+    })
+    materializations.set(dir, operation)
+    try {
+      return await operation
+    } finally {
+      materializations.delete(dir)
+    }
   }
 
   async function installBundle(info: Pick<Info, "name" | "bundle">) {
     const bundle = info.bundle
     if (!bundle) throw new InvalidError({ path: info.name, message: "Skill has no bundled directory snapshot." })
-    validateBundleFiles(bundle.files)
     const parsed = ConfigMarkdown.parseText(bundle.skill, `bundled skill ${info.name}`)
     const definition = parseDefinition(parsed.data, `bundled skill ${info.name}`)
     if (definition.name !== info.name) {
@@ -295,66 +321,24 @@ export namespace Skill {
         message: `Bundled Skill identity ${JSON.stringify(definition.name)} does not match projected name ${JSON.stringify(info.name)}.`,
       })
     }
-    const dir = path.join(Global.Path.cache, "projected-skills", bundle.key)
-    const targetSkillPath = path.join(dir, "SKILL.md")
-    if (await bundleMaterializedComplete(dir, bundle)) {
-      return targetSkillPath
-    }
-    if (await Filesystem.exists(dir)) {
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
-    }
-    const stagingDir = path.join(
-      Global.Path.cache,
-      "projected-skills",
-      `.tmp-${bundle.key.slice(0, 12)}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    )
-    try {
-      await Filesystem.write(path.join(stagingDir, "SKILL.md"), bundle.skill)
-      for (const [relativePath, content] of Object.entries(bundle.files)) {
-        const target = path.join(stagingDir, ...supportingFilePathSegments(relativePath))
-        if (!Filesystem.contains(stagingDir, target)) {
-          throw new InvalidError({ path: relativePath, message: "Bundled Skill path escapes materialization root." })
-        }
-        await Filesystem.write(target, decodeBundleFile(content))
-      }
-      try {
-        await rename(stagingDir, dir)
-      } catch (renameError) {
-        if (!(await bundleMaterializedComplete(dir, bundle))) {
-          throw renameError
-        }
-      }
-      return targetSkillPath
-    } finally {
-      await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined)
-    }
+    return publishMaterialization(path.join(Global.Path.cache, "projected-skills"), bundle.key, bundle.skill, bundle.files)
   }
 
   export async function materializeBuiltin(name: string) {
     const source = builtinSource(name)
     if (!source)
       throw new InvalidError({ path: `builtin:${name}`, message: `Unknown built-in Skill ${JSON.stringify(name)}.` })
-    const current = builtinMaterializations.get(source.name)
-    if (current) return current
-    const materialized = materializeBuiltinSource({
+    return materializeBuiltinSource({
       source,
       cacheRoot: builtinPath(),
       label: "builtin skill",
     })
-    builtinMaterializations.set(source.name, materialized)
-    try {
-      return await materialized
-    } catch (error) {
-      if (builtinMaterializations.get(source.name) === materialized) builtinMaterializations.delete(source.name)
-      throw error
-    }
   }
 
   export async function refreshBuiltin(name: string) {
     if (!builtinSource(name)) {
       throw new InvalidError({ path: `builtin:${name}`, message: `Unknown built-in Skill ${JSON.stringify(name)}.` })
     }
-    builtinMaterializations.delete(name)
     return materializeBuiltin(name)
   }
 
@@ -367,20 +351,7 @@ export namespace Skill {
       }
       return info.location
     }
-    const current = bundleMaterializations.get(info.bundle.key)
-    if (current) {
-      const existing = await current
-      if (await bundleMaterializedComplete(path.dirname(existing), info.bundle)) return existing
-      if (bundleMaterializations.get(info.bundle.key) === current) bundleMaterializations.delete(info.bundle.key)
-    }
-    const materialized = installBundle(info)
-    bundleMaterializations.set(info.bundle.key, materialized)
-    try {
-      return await materialized
-    } catch (error) {
-      if (bundleMaterializations.get(info.bundle.key) === materialized) bundleMaterializations.delete(info.bundle.key)
-      throw error
-    }
+    return installBundle(info)
   }
 
   export function builtinRisk(name: string) {

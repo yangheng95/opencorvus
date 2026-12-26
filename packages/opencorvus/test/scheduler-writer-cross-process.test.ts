@@ -8,7 +8,7 @@ test("concurrent scheduler senders persist exact notifications and replay their 
   if (!root) throw new Error("Scheduler writer test requires repository runtime")
   const directory = await createManagedTemporaryDirectory(root, "scheduler-writer-")
   const children: ReturnType<typeof spawn>[] = []
-  function spawn(mode: string, label = "", wave = "") {
+  function spawn(mode: string, label = "", wave = ""): { child: Bun.Subprocess; stdout: Promise<string>; stderr: Promise<string> } {
     const child = Bun.spawn(
       [
         process.execPath,
@@ -38,7 +38,7 @@ test("concurrent scheduler senders persist exact notifications and replay their 
   try {
     await fs.mkdir(path.join(directory, "project"), { recursive: true })
     await read(spawn("seed"))
-    const waves = []
+    const waves: { invocation: string; eventID: string; inboxID: string }[][] = []
     for (const wave of ["first", "replay"]) {
       const workers = Array.from({ length: 4 }, (_, index) => spawn("send", String(index), wave))
       const deadline = Date.now() + 30_000

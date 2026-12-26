@@ -62,8 +62,8 @@ test("W1: serializeCriticInspection deduplicates identical diffs and partitionCr
     storedDiff: combined,
     effectiveDiff: combined,
     layers: [
-      { key: "skills/alpha/SKILL.md", layer: "global" as const },
-      { key: "skills/beta/SKILL.md", layer: "global" as const },
+      { key: "skills/alpha/SKILL.md", before: null, after: "global" as const },
+      { key: "skills/beta/SKILL.md", before: null, after: "global" as const },
     ],
     microTools: [],
     expertSquads: [],
@@ -74,11 +74,16 @@ test("W1: serializeCriticInspection deduplicates identical diffs and partitionCr
   expect(single.mode).toBe("single")
 
   // Distinct storedDiff and effectiveDiff exceeding budget partition into lossless bounded chunks.
+  const addition = (id: string, code: string) => ({
+    id, before: null, after: {
+      source: "global" as const, code, spec: { id, description: id, timeout_ms: 15000, readonly: true, parameters: {} },
+    },
+  })
   const distinct = {
     storedDiff: combined,
     effectiveDiff: `${fileA}\r\n+inherited global clause\n\n${fileB}\n+${"\\\"".repeat(8000)}\n\n`,
     layers: identical.layers,
-    microTools: [{ id: "inspect_schema", readonly: true, parameters: {}, source: "return { ok: true }" }],
+    microTools: [addition("inspect_schema", "return { ok: true }")],
     expertSquads: [],
   }
   const partitioned = RsiEvolutionEngine.partitionCriticInspection(distinct, 6_000)
@@ -109,7 +114,7 @@ test("W1: serializeCriticInspection deduplicates identical diffs and partitionCr
   const oversized = RsiEvolutionEngine.partitionCriticInspection(
     {
       ...distinct,
-      microTools: [{ id: "huge", readonly: true, parameters: {}, source: "x".repeat(8_000) }],
+      microTools: [addition("huge", "x".repeat(8_000))],
     },
     4_000,
   )
@@ -405,7 +410,7 @@ test("W4: getDeploymentSync, batched Store.recent(), >256-generation skill linea
   })
 
   // Batched Store.recent() returns latest 12 operations with activationID populated
-  const recent = Store.recent("global", 12)
+  const recent = Store.recent("global")
   expect(recent.length).toBe(12)
   expect(recent[0]!.operationID).toBe("act-deep-0270")
   expect(recent[0]!.activationID).toBe("act-deep-0270")

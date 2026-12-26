@@ -13,7 +13,6 @@ import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical
 
 export namespace MissionSkillCatalog {
   const PATTERN = "*/SKILL.md"
-  const builtinMaterializations = new Map<string, Promise<string>>()
 
   export const Summary = z
     .object({
@@ -380,19 +379,10 @@ export namespace MissionSkillCatalog {
         message: `Unknown built-in Mission Skill ${JSON.stringify(info.name)}.`,
       })
     }
-    const current = builtinMaterializations.get(source.name)
-    if (current) return current
-    const materialized = Skill.materializeBuiltinSource({
+    return Skill.materializeBuiltinSource({
       source,
       cacheRoot: path.join(Global.Path.cache, "builtin-mission-skills"),
       label: "builtin mission skill",
     })
-    builtinMaterializations.set(source.name, materialized)
-    try {
-      return await materialized
-    } catch (error) {
-      if (builtinMaterializations.get(source.name) === materialized) builtinMaterializations.delete(source.name)
-      throw error
-    }
   }
 }

@@ -1,3 +1,8 @@
+import { z } from "zod"
+import { Message } from "@/session/message"
+import { SessionConnectedEvent } from "@/engine/model"
+import { rightSidebarConversationExperience } from "@/chat/identity"
+import { GlobalChatStartIdentityConflictError } from "@/chat/global-chat-start"
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
@@ -85,7 +90,7 @@ function sessionEventReader(response: Response) {
   const decoder = new TextDecoder()
   let buffered = ""
   return {
-    async next(type: string): Promise<any> {
+    async next(type: string): Promise<unknown> {
       const deadline = Date.now() + 5_000
       while (Date.now() < deadline) {
         const frames = buffered.split("\n\n")
@@ -139,13 +144,11 @@ describe("global Chat start API", () => {
       if (!firstWake) await firstAssistantStarted.promise
       return persist(...args)
     })
-    const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
+    const create = SessionProcessor.create
+    const processor = spyOn(SessionProcessor, "create").mockImplementation(input => {
       const assistant = input.assistantMessage
       return {
-        message: assistant,
-        partFromToolCall() {
-          return undefined
-        },
+        ...create(input),
         process: withPreparedProcessorStep(async () => {
           physicalTurns += 1
           firstAssistantStarted.resolve()
@@ -162,7 +165,7 @@ describe("global Chat start API", () => {
           await Session.updateMessage(assistant)
           return "stop"
         }),
-      } as any
+      }
     })
     try {
       const body = {
@@ -205,16 +208,16 @@ describe("global Chat start API", () => {
         `/session/${encodeURIComponent(first.session.id)}/events?directory=${encodeURIComponent(first.session.directory)}`,
       )
       const events = sessionEventReader(streamResponse)
-      const connected = await events.next("session.connected")
+      const connected = SessionConnectedEvent.parse(await events.next("session.connected"))
       const liveAssistantPartPromise = (async () => {
         while (true) {
-          const event = await events.next("message.part.updated")
+          const event = z.object({ payload: z.object({ part: Message.VisiblePart }) }).parse(await events.next("message.part.updated"))
           if (
             event.payload.part.messageID !== first.messageID &&
             event.payload.part.type === "text" &&
             event.payload.part.text === "global Chat streamed reply"
           ) {
-            return event
+            return event.payload.part
           }
         }
       })()
@@ -271,12 +274,12 @@ describe("global Chat start API", () => {
         requestID: first.requestID,
         sessionID: first.session.id,
         messageID: first.messageID,
-        experience: (first.session.metadata as any)?.conversation?.experience,
+        experience: rightSidebarConversationExperience(first.session),
         connectedSessionID: connected.payload.sessionID,
-        connectedMessageIDs: connected.payload.conversationSnapshot.transcript.map((message: any) => message.info.id),
-        liveAssistantSessionID: liveAssistantPart.session_id,
-        liveAssistantMessageID: liveAssistantPart.payload.part.messageID,
-        liveAssistantText: liveAssistantPart.payload.part.text,
+        connectedMessageIDs: connected.payload.conversationSnapshot.transcript.map((message) => message.info.id),
+        liveAssistantSessionID: liveAssistantPart.sessionID,
+        liveAssistantMessageID: liveAssistantPart.messageID,
+        liveAssistantText: liveAssistantPart.text,
         roles: messages.map((message) => message.info.role),
         texts: messages.flatMap((message) =>
           message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
@@ -299,7 +302,7 @@ describe("global Chat start API", () => {
         invalidDefaultRetryStatus: invalidDefaultRetryResponse.status,
         invalidDefaultRetrySessionID: invalidDefaultRetry.session.id,
         invalidDefaultConflictStatus: invalidDefaultConflictResponse.status,
-        invalidDefaultConflictName: ((await invalidDefaultConflictResponse.json()) as any).name,
+        invalidDefaultConflictName: GlobalChatStartIdentityConflictError.Schema.parse(await invalidDefaultConflictResponse.json()).name,
         physicalTurns,
       }).toEqual({
         status: 202,
@@ -314,7 +317,7 @@ describe("global Chat start API", () => {
         connectedSessionID: first.session.id,
         connectedMessageIDs: expect.arrayContaining([first.messageID]),
         liveAssistantSessionID: first.session.id,
-        liveAssistantMessageID: messages.find((message) => message.info.role === "assistant")?.info.id,
+        liveAssistantMessageID: messages.find((message) => message.info.role === "assistant")!.info.id,
         liveAssistantText: "global Chat streamed reply",
         roles: ["user", "assistant"],
         texts: [body.text, "global Chat streamed reply"],

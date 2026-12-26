@@ -1,3 +1,4 @@
+import { Ripgrep } from "@/file/ripgrep"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -17,7 +18,7 @@ async function find(directory: string, params: Record<string, string>) {
       headers: { "x-opencorvus-directory": directory },
     }),
   )
-  return { status: response.status, body: await response.json() }
+  return { status: response.status, body: Ripgrep.Match.shape.data.array().parse(await response.json()) }
 }
 
 test("GET /find supports explicit limit, caseSensitive, fixedStrings, wholeWord, and glob filters", async () => {
@@ -36,7 +37,7 @@ test("GET /find supports explicit limit, caseSensitive, fixedStrings, wholeWord,
   })
   expect(caseInsensitive.status).toBe(200)
   expect(caseInsensitive.body).toHaveLength(2)
-  expect(caseInsensitive.body.map((item: any) => [item.path.text, item.line_number])).toEqual([
+  expect(caseInsensitive.body.map((item) => [item.path.text, item.line_number])).toEqual([
     ["alpha.ts", 1],
     ["alpha.ts", 2],
   ])
@@ -46,21 +47,21 @@ test("GET /find supports explicit limit, caseSensitive, fixedStrings, wholeWord,
     caseSensitive: "true",
   })
   expect(caseSensitive.status).toBe(200)
-  expect(caseSensitive.body.map((item: any) => [item.path.text, item.line_number])).toEqual([["alpha.ts", 2]])
+  expect(caseSensitive.body.map((item) => [item.path.text, item.line_number])).toEqual([["alpha.ts", 2]])
 
   const fixed = await find(project.path, {
     pattern: "(foo+)",
     fixedStrings: "true",
   })
   expect(fixed.status).toBe(200)
-  expect(fixed.body.map((item: any) => [item.path.text, item.line_number])).toEqual([["alpha.ts", 3]])
+  expect(fixed.body.map((item) => [item.path.text, item.line_number])).toEqual([["alpha.ts", 3]])
 
   const wholeWord = await find(project.path, {
     pattern: "needle",
     wholeWord: "true",
   })
   expect(wholeWord.status).toBe(200)
-  expect(wholeWord.body.map((item: any) => [item.path.text, item.line_number])).toEqual([["alpha.ts", 4]])
+  expect(wholeWord.body.map((item) => [item.path.text, item.line_number])).toEqual([["alpha.ts", 4]])
 
   const higherLimit = await find(project.path, {
     pattern: "hit-line",
@@ -74,14 +75,14 @@ test("GET /find supports explicit limit, caseSensitive, fixedStrings, wholeWord,
     glob: "*.ts,!beta.md",
   })
   expect(excludedGlob.status).toBe(200)
-  expect(excludedGlob.body.map((item: any) => item.path.text)).toEqual(["alpha.ts"])
+  expect(excludedGlob.body.map((item) => item.path.text)).toEqual(["alpha.ts"])
 
   const braceGlob = await find(project.path, {
     pattern: "needleValue",
     glob: "*.{ts,md},!beta.md",
   })
   expect(braceGlob.status).toBe(200)
-  expect(braceGlob.body.map((item: any) => item.path.text)).toEqual(["alpha.ts"])
+  expect(braceGlob.body.map((item) => item.path.text)).toEqual(["alpha.ts"])
 }, 60_000)
 
 test("GET /find supports wholeWord matching combined with fixedStrings and glob", async () => {
@@ -98,5 +99,5 @@ test("GET /find supports wholeWord matching combined with fixedStrings and glob"
     glob: "words.ts",
   })
   expect(wholeWord.status).toBe(200)
-  expect(wholeWord.body.map((item: any) => item.line_number)).toEqual([1, 3])
+  expect(wholeWord.body.map((item) => item.line_number)).toEqual([1, 3])
 }, 30_000)

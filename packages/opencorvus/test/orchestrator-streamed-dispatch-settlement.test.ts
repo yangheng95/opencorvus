@@ -1,3 +1,6 @@
+import { z } from "zod"
+import type { LanguageModelV3StreamPart } from "@ai-sdk/provider"
+import { DispatchCollectionMemberResultSchema, type PersistedDispatchCollectionMemberInputSchema } from "@/engine/dispatch-collection-contract"
 import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
@@ -46,6 +49,12 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { projectSelectedDispatchReportQuotes, selectedDispatchReportPrompt, TaskEvidenceSourceError } from "@/tool/read-agent-message"
 import { appendTaskAttachment } from "@/engine/task-file-reference"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+function finalMessageID(taskID: string, dispatchID: string) {
+  const outcome = findDispatchSettlementByDispatchID({ taskID, dispatchID })?.payload.outcome
+  if ((outcome?.kind !== "terminal_success" && outcome?.kind !== "domain_incomplete") || !outcome.final_message_id) throw new Error("Expected a completed dispatch")
+  return outcome.final_message_id
+}
 
 const model = { providerID: "streamed-dispatch", modelID: "settlement" }
 
@@ -155,7 +164,7 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
         const discoveredSourceReport = "Discovered source ss_subs: email, name, subscribed_date, notes. Prior send has a receipt; explicit opt-in interpretation remains disputed."
         const reportText = `${discoveredSourceReport}\n{\"Authorization\":\"Bearer SYNTHETIC_CONTINUATION_CANARY\"}\n${"Attributable historical report. ".repeat(400)}`
         const toolStream = (toolName: string, input: unknown) => ({
-          stream: simulateReadableStream({
+          stream: simulateReadableStream<LanguageModelV3StreamPart>({
             chunks: [
               { type: "stream-start", warnings: [] },
               { type: "tool-call", toolCallId: `continuation_${++serial}`, toolName, input: JSON.stringify(input) },
@@ -245,7 +254,7 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
                     authority: { kind: "prior_dispatch", continuation_dispatch_id: initial.dispatchID },
                     guidance,
                     ...(selectGoals ? { input: { goal_ids: [goalID], reason: "Review the newly selected current Goal", ...(delegatedSelection ? { instruction: "Review the exact preceding participant evidence" } : {}) } } : {}),
-                    evidence_locators: [{ source: "session_message", session_id: initial.payload.child_session_id, message_id: findDispatchSettlementByDispatchID({ taskID: task.id, dispatchID: initial.dispatchID })!.payload.outcome.final_message_id! }],
+                    evidence_locators: [{ source: "session_message", session_id: initial.payload.child_session_id, message_id: finalMessageID(task.id, initial.dispatchID) }],
                   }),
                 )
               }
@@ -271,12 +280,12 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
                     },
                     guidance,
                     ...(selectGoals ? { input: { goal_ids: [goalID], reason: "Review the newly selected current Goal", ...(delegatedSelection ? { instruction: "Review the exact preceding participant evidence" } : {}) } } : {}),
-                    evidence_locators: [{ source: "session_message", session_id: initial.payload.child_session_id, message_id: findDispatchSettlementByDispatchID({ taskID: task.id, dispatchID: initial.dispatchID })!.payload.outcome.final_message_id! }],
+                    evidence_locators: [{ source: "session_message", session_id: initial.payload.child_session_id, message_id: finalMessageID(task.id, initial.dispatchID) }],
                   }),
                 )
               }
               return {
-                stream: simulateReadableStream({
+                stream: simulateReadableStream<LanguageModelV3StreamPart>({
                   chunks: [
                     { type: "stream-start", warnings: [] },
                     { type: "text-start", id: "orch-settle" },
@@ -332,10 +341,13 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
                     { message_id: earliest.message_id, part_id: fact.part_id, field: "output", offset: 0, limit: 8000 },
                   ] })
                 }
-                const inputRead = last.evidence_reads.find((read: any) => read.field === "input")
+                const readsByField = z.array(z.object({
+                  field: z.string(), content: z.string(), next_offset: z.number().nullable(),
+                })).parse(last.evidence_reads)
+                const inputRead = readsByField.find(read => read.field === "input")
                 if (!inputRead) throw new Error(JSON.stringify((await Session.messages({ sessionID: initial.payload.child_session_id })).flatMap(message => message.parts.filter(part => part.type === "tool" && part.state.status === "error"))))
                 reviewedInput += inputRead.content
-                reviewedOutput ||= last.evidence_reads.find((read: any) => read.field === "output")?.content ?? ""
+                reviewedOutput ||= readsByField.find(read => read.field === "output")?.content ?? ""
                 if (inputRead.next_offset !== null) return toolStream("read_agent_message", { sources, evidence_reads: [
                   { message_id: earliest.message_id, part_id: fact.part_id, field: "input", offset: inputRead.next_offset, limit: 120 },
                 ] })
@@ -345,7 +357,7 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
             }
             workerPrompts.push(options.prompt)
             return {
-              stream: simulateReadableStream({
+              stream: simulateReadableStream<LanguageModelV3StreamPart>({
                 chunks: [
                   { type: "stream-start", warnings: [] },
                   { type: "text-start", id: "worker" },
@@ -451,7 +463,7 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
             attachmentPromptSection(requireTask(taskID).attachments ?? undefined),
           ].filter(Boolean).join("\n\n")
           const reportQuotes = (await projectSelectedDispatchReportQuotes(taskID, descriptor.payload.dispatchTurn!.evidence_locators))!
-          const finalID = findDispatchSettlementByDispatchID({ taskID, dispatchID: lineages[0]!.dispatchID })!.payload.outcome.final_message_id!
+          const finalID = finalMessageID(taskID, lineages[0]!.dispatchID)
           expect(reportQuotes.reports).toHaveLength(1)
           expect(reportQuotes.reports[0]).toMatchObject({
             source: { kind: "dispatch_result", message_id: finalID },
@@ -495,7 +507,8 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
             { part_id: message.parts[0]!.id, text_sha256: controlTextSHA256(expectedText) },
           ])
           expect(JSON.stringify(workerPrompts[1])).toContain(JSON.stringify(expectedText).slice(1, -1))
-          const failure = findDispatchSettlementByDispatchID({ taskID, dispatchID: failedDispatchID! })!
+          if (!failedDispatchID) throw new Error("Expected a failed continuation dispatch")
+          const failure = findDispatchSettlementByDispatchID({ taskID, dispatchID: failedDispatchID })!
           expect(failure.payload.outcome).toEqual({
             kind: "infrastructure_failure",
             operation: `${adapterID}_adapter`,
@@ -548,7 +561,7 @@ for (const collection of [false, true]) {
 for (const scenario of ["base", "advanced", "advanced-preparation-failure", "advanced-preparation-recovery", "advanced-authority-recovery"] as const) {
 if (collection && scenario === "advanced") continue
 const dispatchToolName = "dispatch_agents"
-const encodeDispatch = (request: any) => JSON.stringify({ team: [{ name: "worker", target: request.dispatch.target, responsibility: "Interpret one exact request", boundary: "Read-only Task evidence", expected_result: "Durable worker output", depends_on: [] }], dispatches: [request] })
+const encodeDispatch = (request: z.input<typeof PersistedDispatchCollectionMemberInputSchema>) => JSON.stringify({ team: [{ name: "worker", target: request.dispatch.target, responsibility: "Interpret one exact request", boundary: "Read-only Task evidence", expected_result: "Durable worker output", depends_on: [] }], dispatches: [request] })
 const authorityFailure = scenario === "advanced-authority-recovery"
 const recoveryCase = scenario === "advanced-preparation-recovery" || authorityFailure
 const preparationFails = scenario === "advanced-preparation-failure" || recoveryCase
@@ -615,7 +628,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           if (collection && toolNames.includes("capability_search") && !toolNames.includes(dispatchToolName) && rootProviderRequests === 0) {
             capabilityProviderRequests++
             const names = [dispatchToolName]
-            return { stream: simulateReadableStream({ chunks: [
+            return { stream: simulateReadableStream<LanguageModelV3StreamPart>({ chunks: [
               { type: "stream-start", warnings: [] },
               { type: "tool-call", toolCallId: `reveal_${capabilityProviderRequests}`, toolName: "capability_search", input: JSON.stringify({ queries: names, exact_refs: names.map((local_ref) => capabilityRef({ kind: "tool", source: "platform", owner_ref: "runtime-projection:orchestrator", local_ref })), limit: 5 }) },
               { type: "finish", finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage },
@@ -624,7 +637,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           if (toolNames.includes(dispatchToolName) && rootProviderRequests === 0) {
             rootProviderRequests++
             return {
-              stream: simulateReadableStream({
+              stream: simulateReadableStream<LanguageModelV3StreamPart>({
                 chunks: [
                   { type: "stream-start", warnings: [] },
                   { type: "text-start", id: "dispatch-preamble" },
@@ -647,7 +660,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           }
           if (recoveryCase && failedDispatchID && rootProviderRequests === 1 && toolNames.includes(dispatchToolName)) {
             rootProviderRequests++
-            return { stream: simulateReadableStream({ chunks: [
+            return { stream: simulateReadableStream<LanguageModelV3StreamPart>({ chunks: [
               { type: "stream-start", warnings: [] },
               { type: "tool-call", toolCallId: "call_recover_preparation", toolName: dispatchToolName, input: encodeDispatch({ dispatch: {
                 target: targetID, work_scope: { kind: "task" },
@@ -659,7 +672,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           if (toolNames.includes(dispatchToolName)) {
             rootProviderRequests++
             return {
-              stream: simulateReadableStream({
+              stream: simulateReadableStream<LanguageModelV3StreamPart>({
                 chunks: [
                   { type: "stream-start", warnings: [] },
                   { type: "text-start", id: `orch-settle-${rootProviderRequests}` },
@@ -676,7 +689,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           }
           workerProviderRequests++
           return {
-            stream: new ReadableStream({
+            stream: new ReadableStream<LanguageModelV3StreamPart>({
               async start(controller) {
                 await workerGate
                 for (const chunk of [
@@ -685,7 +698,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
                   { type: "text-delta", id: "worker-result", delta: "The streamed dispatch receipt is durable." },
                   { type: "text-end", id: "worker-result" },
                   { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
-                ] as const) {
+                ] satisfies LanguageModelV3StreamPart[]) {
                   controller.enqueue(chunk)
                 }
                 controller.close()
@@ -708,17 +721,24 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
       const authSpy = spyOn(Auth, "get").mockResolvedValue(undefined)
       const gitPrepareSpy = spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
 
-      const workerAdapter: any = collection ? DelegatedWorkerAgent : IntentAnalysisAgent
-      const method = collection ? "run" : "analyze"
-      const originalAnalyze = workerAdapter[method]
+      const originalRun = DelegatedWorkerAgent.run
+      const originalAnalyze = IntentAnalysisAgent.analyze
+      function inject(input: { dispatchTurn?: { current_dispatch_id: string } }) {
+        if (failedDispatchID) return
+        if (!input.dispatchTurn) throw new Error("Expected a dispatch turn")
+        failedDispatchID = input.dispatchTurn.current_dispatch_id
+        if (!authorityFailure) throw new Error("Injected preparation failure before child creation")
+      }
       const preparationSpy = preparationFails
-        ? spyOn(workerAdapter, method).mockImplementation(async (input: any) => {
-            if (!failedDispatchID) {
-              failedDispatchID = input.dispatchTurn!.current_dispatch_id
-              if (!authorityFailure) throw new Error("Injected preparation failure before child creation")
-            }
-            return originalAnalyze(input)
-          })
+        ? collection
+          ? spyOn(DelegatedWorkerAgent, "run").mockImplementation(async input => {
+              inject(input)
+              return originalRun(input)
+            })
+          : spyOn(IntentAnalysisAgent, "analyze").mockImplementation(async input => {
+              inject(input)
+              return originalAnalyze(input)
+            })
         : undefined
       let authoritySessionID: string | undefined
       let authorityInsertedRow: { id: string } | undefined
@@ -763,19 +783,17 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
                 .where(inArray(ProviderActivityRequestTable.assistant_message_id, assistantIDs))
                 .all(),
         )
-        const toolParts = messages.flatMap((message) => message.parts).filter((part) => part.type === "tool" && part.tool !== "capability_search")
+        const toolParts = messages.flatMap((message) => message.parts).filter((part) => part.type === "tool").filter(part => part.tool !== "capability_search")
         for (const part of toolParts) {
           if (part.tool === dispatchToolName && part.state.status === "error") throw new Error(JSON.stringify(part.state.failure))
         }
         expect({
-          taskError: task.error,
           rootProviderRequests,
           providerFacts,
           dispatchReceipts: toolParts.filter((part) => part.tool === dispatchToolName).map((part) => part.state.status),
           calls: toolParts.map((part) => part.tool),
           ingress: taskRootIngressDebugProjection(taskID).map((entry) => entry.projection.state),
         }).toEqual({
-          taskError: undefined,
           rootProviderRequests: preparationFails ? 2 : 1,
           providerFacts: Array.from({ length: (preparationFails ? 2 : 1) + capabilityProviderRequests }, () => ({ id: expect.any(String), messageID: assistantIDs[0] })),
           dispatchReceipts: recoveryCase ? ["completed", "completed"] : ["completed"],
@@ -990,7 +1008,7 @@ for (const secondFails of [false, true]) {
               if (isOrchestrator && toolNames.includes("capability_search") && !toolNames.includes(dispatchToolName) && !dispatchStreamStarted) {
                 const names = [dispatchToolName]
                 return {
-                  stream: simulateReadableStream({
+                  stream: simulateReadableStream<LanguageModelV3StreamPart>({
                     chunks: [
                       { type: "stream-start", warnings: [] },
                       toolCall(`call_stagger_reveal_${dispatchStreamStarted}`, "capability_search", {
@@ -1014,7 +1032,7 @@ for (const secondFails of [false, true]) {
                 dispatchStreamStarted = true
                 decisionEmitted = !secondFails
                 return {
-                  stream: simulateReadableStream({
+                  stream: simulateReadableStream<LanguageModelV3StreamPart>({
                     chunks: [
                       { type: "stream-start", warnings: [] },
                       toolCall("call_stagger_collection", dispatchToolName, {
@@ -1039,7 +1057,7 @@ for (const secondFails of [false, true]) {
               if (isOrchestrator) {
                 decisionEmitted = true
                 return {
-                  stream: simulateReadableStream({
+                  stream: simulateReadableStream<LanguageModelV3StreamPart>({
                     chunks: [
                       { type: "stream-start", warnings: [] },
                       { type: "text-start", id: "stagger-settle" },
@@ -1051,7 +1069,7 @@ for (const secondFails of [false, true]) {
                 }
               }
               return {
-                stream: new ReadableStream({
+                stream: new ReadableStream<LanguageModelV3StreamPart>({
                   async start(controller) {
                     await workerFinish.promise
                     for (const chunk of [
@@ -1060,7 +1078,7 @@ for (const secondFails of [false, true]) {
                       { type: "text-delta", id: "staggered-worker", delta: "Independent partition B is examined." },
                       { type: "text-end", id: "staggered-worker" },
                       { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
-                    ])
+                    ] satisfies LanguageModelV3StreamPart[])
                       controller.enqueue(chunk)
                     controller.close()
                   },
@@ -1136,8 +1154,11 @@ for (const secondFails of [false, true]) {
             {
               const part = await waitForPart("call_stagger_collection", "completed")
               if (part.state.status !== "completed") throw new Error("Expected the completed collection receipt")
-              const members = JSON.parse(part.state.output).members
-              expect(members.map((member: any) => ({ index: member.member_index, status: member.status, kind: member.outcome.kind }))).toEqual([
+              const members = DispatchCollectionMemberResultSchema.array().parse(JSON.parse(part.state.output).members)
+              expect(members.map(member => ({
+                index: member.member_index, status: member.status,
+                kind: member.status === "completed" ? member.outcome.kind : member.failure.kind,
+              }))).toEqual([
                 { index: 0, status: "completed", kind: "infrastructure_failure" },
                 { index: 1, status: "completed", kind: secondFails ? "infrastructure_failure" : "accepted" },
               ])

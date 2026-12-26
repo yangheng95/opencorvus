@@ -1,3 +1,4 @@
+import { startClient } from "../adapter-lifecycle"
 import { providerReceipt } from "../adapter"
 import {
   AttachmentBuilder,
@@ -35,8 +36,15 @@ export class DiscordAdapter implements ChannelAdapter {
   private token: string
   private handler?: MessageHandler
 
+  private retired = false
+
   constructor(opts: { token: string }) {
-    this.client = new Client({
+    this.token = opts.token
+    this.client = this.createClient()
+  }
+
+  private createClient() {
+    const client = new Client({
       intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
@@ -46,11 +54,13 @@ export class DiscordAdapter implements ChannelAdapter {
       partials: [Partials.Channel],
     })
 
-    this.client.once("ready", () => {
+    client.once("ready", () => {
+      if (client !== this.client || this.retired) return
       console.log(`[Discord] Logged in as ${this.client.user?.tag}`)
     })
 
-    this.client.on("messageCreate", async (msg: Message) => {
+    client.on("messageCreate", async (msg: Message) => {
+      if (client !== this.client || this.retired) return
       if (!allow(msg)) return
       if (!this.handler) return
 
@@ -69,15 +79,20 @@ export class DiscordAdapter implements ChannelAdapter {
       }
     })
 
-    this.token = opts.token
+    return client
   }
 
-  async start(): Promise<void> {
-    await this.client.login(this.token)
+  async start(signal?: AbortSignal): Promise<void> {
+    if (this.retired) {
+      this.client = this.createClient()
+      this.retired = false
+    }
+    const client = this.client
+    await startClient(signal, () => client.login(this.token), () => { this.retired = true }, () => client.destroy())
   }
 
   async stop(): Promise<void> {
-    await this.client.destroy()
+    if (!this.retired) await this.client.destroy()
   }
 
   private async textChannel(id: string): Promise<SendChannel> {

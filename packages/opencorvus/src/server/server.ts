@@ -90,7 +90,7 @@ export namespace Server {
     }
   }
   export type ListenOptions = {
-    port: number
+    port?: number
     hostname: string
     mdns?: boolean
     mdnsDomain?: string
@@ -827,29 +827,14 @@ export namespace Server {
         },
         websocket,
       } as const
-      let failure: unknown
-      const tryServe = (port: number) => {
-        try {
-          return Bun.serve({ ...args, port })
-        } catch (error) {
-          failure = error
-          return undefined
-        }
-      }
-      let server: ReturnType<typeof Bun.serve> | undefined
-      if (opts.randomPort) {
-        if (opts.port !== 0) {
-          throw new Error(`randomPort=true requires port=0, got ${opts.port}`)
-        }
-        server = tryServe(0)
-      } else if (opts.port === 0) {
-        server = tryServe(DEFAULT_SERVER_PORT) ?? tryServe(0)
-      } else {
-        server = tryServe(opts.port)
-      }
-      if (!server) {
-        const detail = failure instanceof Error ? failure.message : failure ? String(failure) : "unknown"
-        throw new Error(`Failed to start server on port ${opts.port}: ${detail}`, { cause: failure })
+      const port = opts.port ?? DEFAULT_SERVER_PORT
+      if (opts.randomPort && port !== 0) throw new Error("randomPort=true requires port=0, got " + port)
+      let server: ReturnType<typeof Bun.serve>
+      try {
+        server = Bun.serve({ ...args, port })
+      } catch (failure) {
+        const detail = failure instanceof Error ? failure.message : String(failure)
+        throw new Error("Failed to start server on port " + port + ": " + detail, { cause: failure })
       }
       boundServer = server
       extensionRelay = new BrowserExtensionRelay(server.port!)

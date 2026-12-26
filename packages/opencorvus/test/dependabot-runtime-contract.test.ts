@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -44,7 +45,7 @@ test.each([
     // Both GitLab 6.9.3 and 6.20.1 serialize this route as text-only.
     const media = npm !== "gitlab-ai-provider"
     const userText = media ? "Inspect this image" : "Inspect this upgrade"
-    const requests: Record<string, any>[] = []
+    const requests: ProviderPacket[] = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -52,7 +53,7 @@ test.each([
         if (new URL(request.url).pathname.endsWith("/direct_access")) {
           return Response.json({ headers: {}, token: "owned-local-participant" })
         }
-        const body = (await request.json()) as Record<string, any>
+        const body = ProviderPacket.parse(await request.json())
         requests.push(body)
         const delta = {
           id: "dependabot-stream",
@@ -177,7 +178,7 @@ test("ACP 1.4 routes session configuration, listing, fork and resume in a declar
           options: { apiKey: "owned-local-participant" },
           models: {
             first: { name: "First", limit: { context: 10000, output: 1000 } },
-            second: { name: "Second", limit: { context: 10000, output: 1000 }, variants: { precise: {} } },
+            second: { name: "Second", limit: { context: 10000, output: 1000 }, reasoning: true, variants: { precise: {} } },
           },
         },
       },

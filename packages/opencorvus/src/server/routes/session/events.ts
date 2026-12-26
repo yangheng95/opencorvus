@@ -232,7 +232,7 @@ export function SessionEventRoutes() {
             const readExecution = ProtocolStore.createSessionExecutionReader(ownsSession)
             const fail = (error: unknown) => cleanup({ closeStream: true, error })
             const deliverExecution = () => {
-              for (const event of readExecution()) receiveProtocolEvent(event)
+              readExecution.drain(receiveProtocolEvent)
             }
             const receiveLive = bind((event: ProtocolEventView) => {
               if (closed) return

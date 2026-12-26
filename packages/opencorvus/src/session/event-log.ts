@@ -1,6 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks"
-import fs from "node:fs"
-import path from "node:path"
+import { subscribeExternalDatabaseWake as subscribeDatabaseWake } from "./external-database-wake"
 import z from "zod"
 import { Database, and, asc, desc, eq, getColumns, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import { SessionEventTable, SessionTable, type SessionEventKind } from "./session.sql"
@@ -9,7 +7,6 @@ import { packRolloutOutputs } from "./rollout-outputs"
 import type { Message } from "./message"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
-import { runOutsideInstanceContext } from "@/project/instance"
 import {
   SessionEventKindSchema,
   SessionEventRolloutLineSchema,
@@ -187,105 +184,6 @@ function notifyWake(sessionID: string, batch: readonly SessionEventRecord[]): vo
   }
 }
 
-const externalWatches = new Map<string, ReturnType<typeof watchDatabase>>()
-
-function readDataVersion(filename: string) {
-  try {
-    // A late file event must not open a connection or compare versions across handles.
-    if (!Database.hasOpenConnection() || Database.Client().$client.filename !== filename) return
-    const [row] = Database.allFinalized<{ data_version: number }>("PRAGMA data_version")
-    if (row) return { epoch: Database.physicalConnectionEpoch(), version: row.data_version }
-  } catch {
-    return undefined
-  }
-}
-
-function watchDatabase(filename: string) {
-  const listeners = new Set<() => void>()
-  const base = path.basename(filename)
-  let last = readDataVersion(filename)
-  let watcher: fs.FSWatcher | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
-  let retryMs = 0
-
-  let verification: ReturnType<typeof setTimeout> | undefined
-  let verificationMs = 0
-
-  function check() {
-    if (!listeners.size || verification) return
-    const next = readDataVersion(filename)
-    if (!next) {
-      // A native edge is outstanding until this connection can verify it.
-      // Watch reopening and version verification own independent timers.
-      verificationMs = Math.min(verificationMs ? verificationMs * 2 : 50, 5000)
-      verification = setTimeout(() => {
-        verification = undefined
-        check()
-      }, verificationMs)
-      verification.unref()
-      return
-    }
-    verificationMs = 0
-    if (next.epoch === last?.epoch && next.version === last.version) return
-    last = next
-    for (const wake of [...listeners]) {
-      if (!listeners.has(wake)) continue
-      try {
-        wake()
-      } catch (error) {
-        log.warn("external database wake listener failed", { error })
-      }
-    }
-  }
-
-  // Back off only while the native watch is unavailable. No idle polling.
-  function retryOpen() {
-    if (!listeners.size || retry) return
-    retryMs = Math.min(retryMs ? retryMs * 2 : 250, 5_000)
-    retry = setTimeout(() => {
-      retry = undefined
-      start(true)
-    }, retryMs)
-    retry.unref()
-  }
-
-  function start(recovering = false) {
-    if (watcher || retry || !listeners.size) return
-    try {
-      const current = fs.watch(path.dirname(filename), { persistent: false }, (_, file) => {
-        if (watcher !== current || (file && !String(file).startsWith(base))) return
-        recovering = false
-        retryMs = 0
-        check()
-      })
-      watcher = current
-      current.on("error", error => {
-        log.warn("external database watch failed", { error })
-        current.close()
-      })
-      current.once("close", () => {
-        if (watcher !== current) return
-        watcher = undefined
-        if (!listeners.size) return
-        if (recovering) retryOpen()
-        else start(true)
-      })
-      if (recovering) check()
-    } catch (error) {
-      log.warn("external database watch unavailable", { error })
-      retryOpen()
-    }
-  }
-  return {
-    listeners,
-    start,
-    close() {
-      if (retry) clearTimeout(retry)
-      if (verification) clearTimeout(verification)
-      watcher?.close()
-    },
-  }
-}
 
 export namespace SessionEventLog {
   export const ImportError = RolloutImportError
@@ -507,7 +405,7 @@ export namespace SessionEventLog {
     return summarize(events)
   }
 
-  function summarize(events: readonly (SessionEventRecord | SummaryGroup)[]): SessionEventSummary {
+  function summarize(events: Iterable<SessionEventRecord | SummaryGroup>): SessionEventSummary {
     const counts: Record<SessionEventKind, number> = {
       user_input: 0,
       assistant_turn: 0,
@@ -578,10 +476,10 @@ export namespace SessionEventLog {
   }
 
   function projectMetrics(
-    events: readonly SessionEventRecord[],
+    events: Iterable<SessionEventRecord>,
     output: { entries: SessionEventTimelineEntry[] } | { samples: Map<string, CompletedAssistantSample> },
   ) {
-    const summary = projectSummary(events)
+    const summary = summarize(events)
     let inputTokens = 0
     let outputTokens = 0
     let reasoningTokens = 0
@@ -626,7 +524,9 @@ export namespace SessionEventLog {
       if ("samples" in output) {
         if (step?.completed) {
           output.samples.set(event.ref_id, {
-            refID: event.ref_id, identity: p, promptTokens: step.prompt, cacheReadTokens: step.read,
+            refID: event.ref_id,
+            identity: { parent_id: p.parent_id, agent: p.agent, provider_id: p.provider_id, model_id: p.model_id },
+            promptTokens: step.prompt, cacheReadTokens: step.read,
           })
         }
         continue
@@ -703,6 +603,31 @@ export namespace SessionEventLog {
     }
   }
 
+  // Project only scorecard fields. Each traversal restarts at the same snapshot.
+  function scorecardEvents(db: Database.TxOrDb, sessionID: string): Iterable<SessionEventRecord> {
+    const table = SessionEventTable
+    const fields = ["finish", "outcome", "duration_ms", "error_name", "error_kind", "cost", "tokens", "tool",
+      "parent_id", "agent", "provider_id", "model_id", "repeat_guard", "capability_reveal_tools",
+      "message_id", "control_kind", "receipts"]
+    const pairs = fields.map(key => sql`${key}, json_extract(${table.payload}, ${"$." + key})`)
+    const payload = sql`json_patch(json_object(${sql.join(pairs, sql`,`)}),
+      case when json_type(${table.payload}, '$.completed_at') is null then '{}'
+      else '{"completed_at":1}' end)`.mapWith(table.payload)
+    return {
+      *[Symbol.iterator]() {
+        let after = 0
+        for (;;) {
+          const rows = db.select({ ...getColumns(table), payload }).from(table)
+            .where(and(eq(table.session_id, sessionID), gt(table.seq, after)))
+            .orderBy(asc(table.seq)).limit(128).all()
+          yield* rows
+          if (rows.length < 128) return
+          after = rows.at(-1)!.seq
+        }
+      },
+    }
+  }
+
   /**
    * Deterministic SOTA Harness Benchmark Scorecard computed directly from a
    * Session's append-only `SessionEventLog` rollout. Evaluates first-turn
@@ -714,7 +639,11 @@ export namespace SessionEventLog {
     sessionID: string,
     preloadedEvents?: readonly SessionEventRecord[],
   ): HarnessBenchmarkScorecard {
-    const events = preloadedEvents?.filter((event) => event.session_id === sessionID) ?? list(sessionID)
+    if (preloadedEvents) return scorecard(sessionID, preloadedEvents.filter(event => event.session_id === sessionID))
+    return Database.readSnapshot(db => scorecard(sessionID, scorecardEvents(db, sessionID)))
+  }
+
+  function scorecard(sessionID: string, events: Iterable<SessionEventRecord>): HarnessBenchmarkScorecard {
     const completedAssistantByRef = new Map<string, CompletedAssistantSample>()
     const timeline = projectMetrics(events, { samples: completedAssistantByRef })
     const revealAssistantRefIDs = new Set<string>()
@@ -767,13 +696,14 @@ export namespace SessionEventLog {
       }
     }
 
-    const completedSamples = [...completedAssistantByRef.values()]
+    const completedSamples = completedAssistantByRef.values()
     const userTurns = timeline.summary.counts.user_input
-    const assistantTurns = completedSamples.length
+    const assistantTurns = completedAssistantByRef.size
     const avgAssistantTurnsPerUserTurn =
       userTurns > 0 ? Number((assistantTurns / userTurns).toFixed(2)) : assistantTurns
 
-    const firstTurnPromptTokens = completedSamples[0]?.promptTokens ?? 0
+    let previous = completedSamples.next().value
+    const firstTurnPromptTokens = previous?.promptTokens ?? 0
     const uncachedInputTokens = timeline.totals.inputTokens
     const cacheReadTokens = timeline.totals.cacheReadTokens
     const cacheWriteTokens = timeline.totals.cacheWriteTokens
@@ -800,9 +730,9 @@ export namespace SessionEventLog {
     let otherFollowUpTurns = 0
     let estimatedRevealCacheLossTokens = 0
 
-    for (let idx = 1; idx < completedSamples.length; idx += 1) {
-      const prev = completedSamples[idx - 1]!
-      const curr = completedSamples[idx]!
+    for (const curr of completedSamples) {
+      const prev = previous!
+      previous = curr
       count(followUp, curr)
       // A new input rematerializes the role's tool surface. It may drop
       // closed connections even when no capability search occurred.
@@ -989,23 +919,7 @@ export namespace SessionEventLog {
     }
   }
 
-  /**
-   * Subscribes to cross-process SQLite commits using OS filesystem watch events
-   * on the database/WAL directory gated by `PRAGMA data_version`, avoiding
-   * repeating timer-based SQLite polling while a session sits in standby.
-   */
   export function subscribeExternalDatabaseWake(listener: () => void): () => void {
-    const filename = Database.Client().$client.filename
-    if (!filename || filename === ":memory:") return () => {}
-    const watch = externalWatches.get(filename) ?? watchDatabase(filename)
-    externalWatches.set(filename, watch)
-    const wake = Database.runOutsideContext(() => AsyncLocalStorage.bind(listener))
-    watch.listeners.add(wake)
-    Database.runOutsideContext(() => runOutsideInstanceContext(watch.start))
-    return () => {
-      if (!watch.listeners.delete(wake) || watch.listeners.size) return
-      externalWatches.delete(filename)
-      watch.close()
-    }
+    return subscribeDatabaseWake(listener)
   }
 }

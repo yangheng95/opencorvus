@@ -1,3 +1,4 @@
+import { baseline as baselineMetadata, result as resultMetadata } from "./fixture/git-checkpoint"
 import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -66,7 +67,7 @@ describe("Engine Git closed execution environment", () => {
           })
 
           const prepared = await EngineGit.prepare(requireTask(taskID))
-          expect((prepared.task.metadata as any).git.baseline.mode).toBe("created_commit")
+          expect(baselineMetadata.parse(prepared.task.metadata).git.baseline.mode).toBe("created_commit")
           await fs.writeFile(path.join(project.path, "declared.log"), "declared raw bytes\n")
           const acceptance = await EngineGit.commitAcceptanceRound({
             task: requireTask(taskID),
@@ -84,8 +85,9 @@ describe("Engine Git closed execution environment", () => {
           await fs.mkdir(path.join(project.path, "space name.txt"))
           await fs.writeFile(path.join(project.path, "space name.txt", "nested.txt"), "replacement bytes")
           const completed = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
-          expect((completed.task.metadata as any).git.result.mode).toBe("created_commit")
-          const resultCommit = (completed.task.metadata as any).git.result.commit
+          const checkpoint = resultMetadata.parse(completed.task.metadata).git.result
+          expect(checkpoint.mode).toBe("created_commit")
+          const resultCommit = checkpoint.commit
 
           const blob = await requireSuccess(
             await hostGit(["show", `${resultCommit}:sample.txt`], { cwd: project.path }),
@@ -95,7 +97,7 @@ describe("Engine Git closed execution environment", () => {
             await hostGit(["show", `${resultCommit}:binary.bin`], { cwd: project.path }),
           )
           expect(binaryBlob.stdout).toEqual(binaryBytes)
-          const receipt = (completed.task.metadata as any).git.result.checkpoint_receipt
+          const receipt = checkpoint.checkpoint_receipt
           expect(receipt).toMatchObject({
             checkpoint_stage: "result",
             repository_count: 1,
@@ -144,8 +146,9 @@ describe("Engine Git closed execution environment", () => {
             )
             expect(linkBlob.stdout).toEqual(Buffer.from("sample.txt"))
           }
-          const repositories = (completed.task.metadata as any).git.result.repositories
+          const repositories = checkpoint.repositories
           const repositoryReceipt = repositories[0].receipt
+          if (!repositoryReceipt) throw new Error("Expected checkpoint receipt")
           expect({
             snapshotPaths: repositoryReceipt.snapshot_path_count,
             classifiedPaths:
@@ -204,7 +207,7 @@ describe("Engine Git closed execution environment", () => {
           })
 
           const prepared = await EngineGit.prepare(requireTask(taskID))
-          expect((prepared.task.metadata as any).git.baseline.repositories).toEqual([
+          expect(baselineMetadata.parse(prepared.task.metadata).git.baseline.repositories).toEqual([
             expect.objectContaining({
               path: ".",
               commit: expect.stringMatching(/^[0-9a-f]{64}$/),
@@ -216,7 +219,7 @@ describe("Engine Git closed execution environment", () => {
           const resultBytes = Buffer.from([...source, 42])
           await fs.writeFile(path.join(project.path, "sha256.bin"), resultBytes)
           const completed = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
-          const metadata = (completed.task.metadata as any).git.result
+          const metadata = resultMetadata.parse(completed.task.metadata).git.result
           const blob = await requireSuccess(
             await hostGit(["show", `${metadata.commit}:sha256.bin`], { cwd: project.path }),
           )

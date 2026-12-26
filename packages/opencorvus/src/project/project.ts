@@ -408,7 +408,7 @@ export namespace Project {
                 time: { created: resolvedAt, updated: resolvedAt },
               }
           const sandboxes = [...current.sandboxes]
-          if (proposedSandbox && !sandboxes.includes(proposedSandbox)) sandboxes.push(proposedSandbox)
+          if (proposedSandbox && !sandboxes.some(sandbox => samePath(sandbox, proposedSandbox))) sandboxes.push(proposedSandbox)
           const changed =
             !currentRow || current.worktree !== data.worktree || !sameDirectoryList(current.sandboxes, sandboxes)
           const generation = currentRow?.generation ?? randomUUID()
@@ -956,7 +956,7 @@ export namespace Project {
       assertRegistryAdmissionOpen(db, id)
       const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, id)).get()
       if (!row) throw new Error(`Project not found: ${id}`)
-      const sandboxes = row.sandboxes.filter((s) => Filesystem.windowsPath(path.resolve(s)) !== target)
+      const sandboxes = row.sandboxes.filter((s) => !samePath(path.resolve(s), target))
       return db
         .update(ProjectTable)
         .set({ sandboxes, time_updated: Date.now() })

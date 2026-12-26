@@ -1,3 +1,5 @@
+import { Message } from "@/session/message"
+import { z } from "zod"
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -111,8 +113,8 @@ async function facts(request: PermissionRequest, ownerDirectory: string) {
     assert(grant)
     const processReceipt = currentControlLeaseInTransaction(db, "runtime_process", lease.owner_occurrence_id)
     assert(processReceipt, "Actual physical owner receipt required")
-    const tool = messages.body.flatMap((message: any) => message.parts).find((part: any) =>
-      part.type === "tool" && part.messageID === request.messageID && part.callID === request.toolCallID)
+    const tool = Message.VisibleWithParts.array().parse(messages.body).flatMap(message => message.parts)
+      .filter(part => part.type === "tool").find(part => part.messageID === request.messageID && part.callID === request.toolCallID)
     assert(tool && tool.tool === "webfetch")
     const result = db.select().from(PermissionExecutionResultTable)
       .where(eq(PermissionExecutionResultTable.attempt_id, start.attempt_id)).get()
@@ -132,7 +134,7 @@ try {
     process: currentRuntimeProcessOccurrence() })
   server = await listenWithRecoveredServerRuntime({
     options: { hostname: "127.0.0.1", port: 0, randomPort: true },
-    recover: async () => assertStartedTaskProjectRecoverySucceeded(await recoverStartedTaskExecutions({ scopeProjectWorktree: directory })),
+    recover: async () => { assertStartedTaskProjectRecoverySucceeded(await recoverStartedTaskExecutions({ scopeProjectWorktree: directory })) },
     disposeInstances: () => Instance.disposeAll(),
   })
   await server.recovery
@@ -171,10 +173,10 @@ try {
       return Boolean(request)
     }, "actual webfetch authorization")
     const before = await api(`/session/${session.id}/message`)
-    const originalTool = before.body.flatMap((entry: any) => entry.parts).find((part: any) =>
-      part.type === "tool" && part.messageID === request!.messageID && part.callID === request!.toolCallID)
+    const originalTool = Message.VisibleWithParts.array().parse(before.body).flatMap(message => message.parts)
+      .filter(part => part.type === "tool").find(part => part.messageID === request!.messageID && part.callID === request!.toolCallID)
     assert(originalTool && originalTool.tool === "webfetch" && originalTool.state.status === "running")
-    assert.equal(originalTool.state.input.url, url)
+    assert.equal(z.object({ url: z.string() }).parse(originalTool.state.input).url, url)
     const approved = await api(`/permission/${request!.id}/reply`, "POST", {
       decision: "allow_once", message: `Retrieve only the public owned CSV for permission owner ${label}.`,
     })
@@ -192,10 +194,10 @@ try {
       await write(`${mode}-http.json`, http)
       process.exit(23)
     }
-    let completed: any
+    let completed: Message.VisibleWithParts | undefined
     await until(async () => {
       const messages = await api(`/session/${session.id}/message`)
-      const candidates = messages.body.filter((entry: any) => entry.info.role === "assistant" &&
+      const candidates = Message.VisibleWithParts.array().parse(messages.body).filter(entry => entry.info.role === "assistant" &&
         entry.info.parentID === messageID && entry.info.finish === "stop" && entry.info.time.completed)
       assert(candidates.length <= 1, "One natural exact-input final reply")
       completed = candidates[0]
@@ -203,6 +205,7 @@ try {
     }, "actual original-input final reply")
     const promptResponse = await currentPrompt
     assert.equal(promptResponse.status, 200)
+    assert(completed)
     assert.equal(promptResponse.body.info.id, completed.info.id)
     await write(`${label}-completed.json`, { completed, promptResponse, snapshot: await facts(request!, directory),
       history: await api("/permission/history"), endedAt: Date.now() })
