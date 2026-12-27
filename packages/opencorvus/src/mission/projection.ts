@@ -26,6 +26,7 @@ const MissionTaskProjection = z.object({
   cancellationStatus: z.enum(["none", "cancelling"]),
   activityStatus: TaskActivityStatus,
   latestTurnFailed: z.boolean().optional(),
+  latestTurnStopped: z.boolean().optional(),
   priority: z.enum(["critical", "high", "normal", "low"]),
   source: z.string(),
   productPillar: ProductPillarSchema,
@@ -52,6 +53,7 @@ export const MissionRecord = z.object({
   archived: z.number().optional(),
   interruptible: z.boolean(),
   latestTurnFailed: z.boolean().optional(),
+  latestTurnStopped: z.boolean().optional(),
   productPillar: ProductPillarSchema,
   boardLane: MissionBoardLane,
   pendingInteractions: z.number().int().nonnegative(),
@@ -76,40 +78,55 @@ function missionTaskStats(tasks: MissionTaskProjectionValue[]): MissionTaskStats
   )
 }
 
-function failedLatestTurns(sessionIDs: string[]) {
-  const replies = Database.use(db => db.all<{ sessionID: string; failed: number | null }>(sql`
-    SELECT s.id AS sessionID, (
-      SELECT json_extract(reply.data, '$.error') IS NOT NULL
-      FROM message AS reply
-      WHERE reply.session_id = s.id
-        AND ${assistantAcceptsInputSql({ data: sql`reply.data`, userMessageID: sql`latest.id` })}
-        AND coalesce(json_extract(reply.data, '$.summary'), 0) <> 1
-        AND coalesce(json_extract(reply.data, '$.author'), '') <> 'compaction'
-      ORDER BY reply.time_created DESC, reply.id DESC LIMIT 1
-    ) AS failed
-    FROM session AS s
-    JOIN message AS latest ON latest.id = (
-      SELECT id FROM message WHERE session_id = s.id AND json_extract(data, '$.role') = 'user'
-      ORDER BY time_created DESC, id DESC LIMIT 1
-    )
-    WHERE s.id IN (SELECT value FROM json_each(${JSON.stringify(sessionIDs)}))
-  `))
-  return new Set(replies.filter(row => row.failed).map(row => row.sessionID))
+type LatestTurnOutcome = "failed" | "stopped"
+
+function latestTurnOutcomes(sessionIDs: string[]) {
+  if (sessionIDs.length === 0) return new Map<string, LatestTurnOutcome>()
+  const replies = Database.use((db) =>
+    db.all<{ sessionID: string; errorJson: string | null; errorName: string | null }>(sql`
+      SELECT s.id AS sessionID,
+        json_extract(reply.data, '$.error') AS errorJson,
+        json_extract(reply.data, '$.error.name') AS errorName
+      FROM session AS s
+      JOIN message AS latest ON latest.id = (
+        SELECT id FROM message WHERE session_id = s.id AND json_extract(data, '$.role') = 'user'
+        ORDER BY time_created DESC, id DESC LIMIT 1
+      )
+      LEFT JOIN message AS reply ON reply.id = (
+        SELECT r.id
+        FROM message AS r
+        WHERE r.session_id = s.id
+          AND ${assistantAcceptsInputSql({ data: sql`r.data`, userMessageID: sql`latest.id` })}
+          AND coalesce(json_extract(r.data, '$.summary'), 0) <> 1
+          AND coalesce(json_extract(r.data, '$.author'), '') <> 'compaction'
+        ORDER BY r.time_created DESC, r.id DESC LIMIT 1
+      )
+      WHERE s.id IN (SELECT value FROM json_each(${JSON.stringify(sessionIDs)}))
+    `),
+  )
+  const outcomes = new Map<string, LatestTurnOutcome>()
+  for (const row of replies) {
+    if (row.errorJson === null) continue
+    outcomes.set(row.sessionID, row.errorName === "MessageAbortedError" ? "stopped" : "failed")
+  }
+  return outcomes
 }
 
 function projectMissionTasks(session: MissionSession) {
   const rows = listTaskRows(
     listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
   )
-  const failed = failedLatestTurns([session.id, ...rows.flatMap(({ task }) => task.session_id ? [task.session_id] : [])])
+  const outcomes = latestTurnOutcomes([session.id, ...rows.flatMap(({ task }) => task.session_id ? [task.session_id] : [])])
   const tasks = rows.map(({ task, directory }) => {
+    const outcome = task.session_id !== null ? outcomes.get(task.session_id) : undefined
     return MissionTaskProjection.parse({
       id: task.id,
       title: task.title,
       description: task.request,
       cancellationStatus: task.stopping ? "cancelling" : "none",
       activityStatus: task.activity_status,
-      latestTurnFailed: task.session_id !== null && failed.has(task.session_id),
+      latestTurnFailed: outcome === "failed",
+      latestTurnStopped: outcome === "stopped",
       priority: task.priority,
       source: task.source,
       productPillar: task.product_pillar,
@@ -120,7 +137,12 @@ function projectMissionTasks(session: MissionSession) {
       started: task.time_started,
     })
   })
-  return { tasks, latestTurnFailed: failed.has(session.id) }
+  const missionOutcome = outcomes.get(session.id)
+  return {
+    tasks,
+    latestTurnFailed: missionOutcome === "failed",
+    latestTurnStopped: missionOutcome === "stopped",
+  }
 }
 
 function pendingMissionSessionInteractionCount(session: Pick<MissionSession, "id" | "projectID">): number {
@@ -160,7 +182,7 @@ function pendingMissionSessionInteractionCount(session: Pick<MissionSession, "id
 }
 
 export function missionRecord(session: MissionSession): MissionRecordValue {
-  const { tasks, latestTurnFailed } = projectMissionTasks(session)
+  const { tasks, latestTurnFailed, latestTurnStopped } = projectMissionTasks(session)
   const interruptible = resolveSessionActivityStatus(session.id) === "active"
   const pendingByTask = pendingInteractionCounts(tasks.map((task) => task.id))
   const pendingInteractions =
@@ -169,6 +191,7 @@ export function missionRecord(session: MissionSession): MissionRecordValue {
   const board = missionBoardProjection(session, {
     interruptible,
     hasFailedTurn: latestTurnFailed || tasks.some(task => task.activityStatus === "inactive" && task.latestTurnFailed),
+    hasStoppedTurn: latestTurnStopped || tasks.some(task => task.activityStatus === "inactive" && task.latestTurnStopped),
     pendingInteractions,
     taskActivityStates: tasks.map((task) => ({
       activityStatus: task.activityStatus,
@@ -185,6 +208,7 @@ export function missionRecord(session: MissionSession): MissionRecordValue {
     archived: session.time.archived,
     interruptible,
     latestTurnFailed,
+    latestTurnStopped,
     productPillar: session.productPillar,
     boardLane: board.lane,
     pendingInteractions: board.pendingInteractions,

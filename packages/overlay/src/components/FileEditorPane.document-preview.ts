@@ -223,6 +223,9 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     if (image?.encoding === "base64" && image.mimeType?.startsWith("image/")) {
       return `data:${image.mimeType};base64,${image.content}`
     }
+    if (image?.type === "text" && !image.encoding && image.mimeType === "image/svg+xml") {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image.content)}`
+    }
     throw new Error(t("file.load_failed", { name: path }))
   }
   const previewImages = createMemo<(MarkdownImageReader & { reads: Map<string, SharedResourceRead | undefined> }) | undefined>(() => {

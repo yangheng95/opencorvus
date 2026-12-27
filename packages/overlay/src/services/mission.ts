@@ -92,9 +92,13 @@ export function activeMissionHandoff(
 }
 
 type ListedMission = MissionListResponse[number]
-export type MissionTask = ListedMission["tasks"][number] & { latestTurnFailed?: boolean }
+export type MissionTask = ListedMission["tasks"][number] & {
+  latestTurnFailed?: boolean
+  latestTurnStopped?: boolean
+}
 export type MissionRecord = Omit<ListedMission, "tasks"> & {
   latestTurnFailed?: boolean
+  latestTurnStopped?: boolean
   tasks: MissionTask[]
 }
 export type MissionBoardLane = MissionRecord["boardLane"]
@@ -192,8 +196,9 @@ export async function loadMissions(
   }
   for (const mission of data) {
     if ([mission, ...mission.tasks].some(item =>
-      item.latestTurnFailed !== undefined && typeof item.latestTurnFailed !== "boolean")) {
-      throw new TypeError("loadMissions: invalid latestTurnFailed")
+      (item.latestTurnFailed !== undefined && typeof item.latestTurnFailed !== "boolean") ||
+      (item.latestTurnStopped !== undefined && typeof item.latestTurnStopped !== "boolean"))) {
+      throw new TypeError("loadMissions: invalid latestTurn outcome flags")
     }
   }
   return data

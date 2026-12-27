@@ -223,12 +223,23 @@
   grid-template-columns: calc(42px * var(--ui-scale)) minmax(0, 1fr);
 }
 
+.msg-artifact-notebook__gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-lg) var(--ui-gap-sm);
+}
+
 .msg-artifact-notebook__prompt {
-  padding: var(--ui-gap-lg) var(--ui-gap-md);
   color: var(--accent-fg);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   text-align: right;
+}
+
+.msg-artifact-notebook__copy {
+  flex: none;
 }
 
 .msg-artifact-notebook__code .msg-artifact-code {

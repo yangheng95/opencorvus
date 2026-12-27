@@ -383,6 +383,14 @@ export async function readProjectImage(
 ) {
   try {
     const file = await read(path, consumer)
+    if (file.type === "text" && !file.encoding && file.mimeType === "image/svg+xml") {
+      return {
+        value:
+          "data:image/svg+xml;charset=utf-8;base64," +
+          uint8ToBase64(new TextEncoder().encode(file.content)) +
+          fragment,
+      }
+    }
     if (file.encoding !== "base64" || !file.mimeType?.startsWith("image/")) throw new TypeError("Unsupported preview resource")
     return { value: "data:" + file.mimeType + ";base64," + file.content + fragment }
   } catch (cause) {

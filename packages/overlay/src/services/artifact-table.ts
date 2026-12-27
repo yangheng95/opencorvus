@@ -1,4 +1,11 @@
 import type { InteractiveArtifactPayload } from "./interactive-artifact"
+import {
+  artifactExportFilenames,
+  artifactExports,
+  artifactLabelFilename,
+  artifactTableCSV,
+  type ArtifactExport,
+} from "./artifact-export"
 import { matchesSearchTerms } from "./text-search"
 
 type TablePayload = Extract<InteractiveArtifactPayload, { renderer: "table@1" }>
@@ -60,4 +67,61 @@ export function createArtifactTablePresentation(locale: string, labels: { yes: s
     matchesRow: (query: string, row: TablePayload["rows"][number], columns: readonly TablePayload["columns"][number][]) =>
       matchesSearchTerms(query, columns.flatMap((column) => [row[column.id], formatCell(row[column.id], column.dataType)])),
   }
+}
+
+function appendJsonExtension(stem: string): string {
+  return stem.toLowerCase().endsWith(".json") ? stem : `${stem}.json`
+}
+
+/** Serialize declared table columns and ordered rows into structured JSON. */
+export function artifactTableJSON(
+  payload: Pick<TablePayload, "columns" | "rows">,
+  rows: readonly TablePayload["rows"][number][] = payload.rows,
+): string {
+  const orderedRows = rows.map((row) =>
+    Object.fromEntries(payload.columns.map((column) => [column.id, row[column.id] ?? null])),
+  )
+  return JSON.stringify(
+    {
+      columns: payload.columns,
+      rows: orderedRows,
+    },
+    null,
+    2,
+  )
+}
+
+export function buildTableArtifactExports(input: {
+  payload: TablePayload
+  customExportFiles?: () => ArtifactExport[]
+  currentRows?: readonly TablePayload["rows"][number][]
+  currentResultsLabel: string
+}): ArtifactExport[] {
+  const original = input.customExportFiles ? input.customExportFiles() : artifactExports(input.payload)
+  const baseName = artifactLabelFilename(input.payload.title)
+  const exports: ArtifactExport[] = [...original]
+  if (!input.customExportFiles) {
+    exports.push({
+      filename: appendJsonExtension(baseName),
+      mime: "application/json",
+      text: artifactTableJSON(input.payload),
+    })
+  }
+  if (input.currentRows !== undefined) {
+    const stem = `${baseName} - ${input.currentResultsLabel}`
+    exports.push({
+      filename: `${stem}.csv`,
+      mime: "text/csv;charset=utf-8",
+      text: artifactTableCSV(input.payload, [...input.currentRows]),
+    })
+    if (!input.customExportFiles) {
+      exports.push({
+        filename: `${stem}.json`,
+        mime: "application/json",
+        text: artifactTableJSON(input.payload, input.currentRows),
+      })
+    }
+  }
+  const filenames = artifactExportFilenames(exports.map((file) => file.filename))
+  return exports.map((file, index) => ({ ...file, filename: filenames[index]! }))
 }

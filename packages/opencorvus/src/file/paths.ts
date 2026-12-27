@@ -123,7 +123,6 @@ const imageExtensions = new Set([
   "ico",
   "tif",
   "tiff",
-  "svg",
   "svgz",
   "avif",
   "apng",
@@ -170,6 +169,7 @@ const textExtensions = new Set([
   "mdx",
   "txt",
   "xml",
+  "svg",
   "html",
   "htm",
   "css",
@@ -326,6 +326,16 @@ export async function isPathAllowed(input: string) {
 }
 
 const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+const MAX_FILE_COMPONENT_LENGTH = 255
+
+export function isPathTooLongError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "ENAMETOOLONG"
+  )
+}
 
 export function entryNameKey(name: string): string {
   return process.platform === "win32" ? name.toLowerCase() : name
@@ -338,6 +348,9 @@ function assertEntryBasename(input: { name: string; label: string; error: "uploa
       return new UploadInvalidNameError({ name, message })
     }
     return new InvalidPathError({ path: name, message })
+  }
+  if (name.length > MAX_FILE_COMPONENT_LENGTH) {
+    throw createError(`${label} name exceeds maximum length (${MAX_FILE_COMPONENT_LENGTH}): ${name}`)
   }
   switch (classifyEntryBasename(name, process.platform === "win32")) {
     case "empty":
@@ -426,7 +439,18 @@ function relativePathFor(fullPath: string): string {
   return path.relative(Instance.directory, fullPath)
 }
 
+function assertValidRelativePathComponents(file: string): void {
+  if (process.platform === "win32" && /^[A-Za-z]:/.test(file)) {
+    throw fileInvalidPath({ path: file, message: `File path must not contain a Windows drive prefix: ${file}` })
+  }
+  for (const segment of file.split(/[\\/]+/)) {
+    if (!segment || segment === "." || segment === "..") continue
+    assertFileEntryName(segment)
+  }
+}
+
 export function basenameForEntry(file: string): string {
+  assertValidRelativePathComponents(file)
   return assertFileEntryName(path.basename(file))
 }
 
@@ -445,6 +469,7 @@ export async function assertAllowedFilePath(input: { file: string; fullPath: str
   if (input.file.includes("\0")) {
     throw fileInvalidPath({ path: input.file, message: `File path contains a null byte: ${input.file}` })
   }
+  assertValidRelativePathComponents(input.file)
   if (!(await isPathAllowed(input.fullPath))) {
     throw fileInvalidPath({ path: input.file, message: `Access denied: path escapes project directory` })
   }

@@ -28,6 +28,7 @@ export const ModelsCommand = cmd({
       .option("dir", targetOptions.dir)
   },
   handler: async (args) => {
+    const { Config } = await import("../../config/config")
     const { Instance } = await import("../../project/instance")
     const { Provider } = await import("../../provider/provider")
     await Instance.provide({
@@ -43,7 +44,8 @@ export const ModelsCommand = cmd({
           UI.println(UI.Style.TEXT_SUCCESS_BOLD + "Provider registry cache refreshed" + UI.Style.TEXT_NORMAL)
         }
 
-        const providers = await Provider.list()
+        const config = await Config.get()
+        const { providers, database } = await Provider.catalog({ config })
         const { publicModel } = await import("../../provider/provider-declarations")
 
         function printModels(providerID: string, verbose?: boolean) {
@@ -63,6 +65,20 @@ export const ModelsCommand = cmd({
           const provider = providers[args.provider]
           if (!provider) {
             process.exitCode = ExitCode.FAILURE
+            const disabled = new Set(config.disabled_providers ?? [])
+            const enabled = config.enabled_providers ? new Set(config.enabled_providers) : undefined
+            const known = database[args.provider]
+            if (disabled.has(args.provider) || (known && enabled && !enabled.has(args.provider))) {
+              UI.error(`Provider is disabled: ${args.provider}`)
+              return
+            }
+            if (known) {
+              const count = Object.keys(known.models).length
+              UI.error(
+                `Provider is not connected: ${args.provider} (${count} catalog ${count === 1 ? "model" : "models"} available; configure credentials or run \`opencorvus auth login\` to connect)`,
+              )
+              return
+            }
             UI.error(`Provider not found: ${args.provider}`)
             return
           }

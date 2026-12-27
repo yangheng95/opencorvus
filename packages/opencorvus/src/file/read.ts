@@ -101,11 +101,17 @@ function previewFormat(file: string, full: string, reference?: AttachmentStore.R
 } {
   if (reference) {
     const mimeType = baseMediaType(reference.mime)
-    if (mimeType === "application/pdf" || isImage(mimeType)) return { kind: "base64", mimeType }
-    if (isDecodableText(reference.mime, reference.filename)) return { kind: "text", mimeType }
+    if (mimeType === "application/pdf" || (isImage(mimeType) && mimeType !== "image/svg+xml")) {
+      return { kind: "base64", mimeType }
+    }
+    if (mimeType === "image/svg+xml" || isDecodableText(reference.mime, reference.filename)) {
+      return { kind: "text", mimeType }
+    }
     return mimeType === "application/octet-stream" ? { kind: "binary" } : { kind: "binary", mimeType }
   }
-  if (path.extname(file).toLowerCase() === ".pdf") return { kind: "base64", mimeType: "application/pdf" }
+  const ext = path.extname(file).toLowerCase()
+  if (ext === ".pdf") return { kind: "base64", mimeType: "application/pdf" }
+  if (ext === ".svg") return { kind: "text", mimeType: "image/svg+xml" }
   if (isImageByExtension(file)) return { kind: "base64", mimeType: getImageMimeType(file) }
   const text = isTextByExtension(file) || isTextByName(file)
   if (!text && isBinaryByExtension(file)) return { kind: "binary" }
@@ -140,7 +146,12 @@ export async function readResolvedContent(file: string, full: string, identity?:
     return { type: "binary", content: "", sizeBytes: bytes.byteLength, decodeFailureEncoding: error.encoding.toUpperCase(), ...label }
   }
   if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
-  const text = { type: "text" as const, content, ...label, ...(delimitedTextFormat(mimeType) && { mimeType }) }
+  const text = {
+    type: "text" as const,
+    content,
+    ...label,
+    ...((delimitedTextFormat(mimeType) || mimeType === "image/svg+xml") && { mimeType }),
+  }
   if (reference || identity === undefined || !isUtf8Text(bytes)) return text
   return { ...text, revision: contentRevision(identity, bytes), resourceID: contentResourceID(identity) }
 }

@@ -14,8 +14,9 @@ import { For, Show, createEffect, createMemo, on, type JSX } from "solid-js"
 import type { TableCell } from "../../utils/delimited-text-edit"
 import { observeSelection, type DocumentSelectionController } from "../DocumentSelectionActions"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import { artifactExportFilenames, artifactExports, artifactLabelFilename, artifactTableCSV, type ArtifactExport } from "../../services/artifact-export"
+import type { ArtifactExport } from "../../services/artifact-export"
 import {
+  buildTableArtifactExports,
   compareArtifactTableBooleans,
   compareArtifactTableDates,
   compareArtifactTableNumbers,
@@ -161,20 +162,13 @@ export function TableArtifact(props: TableArtifactProps) {
   })
 
   const hasView = () => !!filter().trim() || sorting().length > 0
-  const files = (): ArtifactExport[] => {
-    const original = props.exportFiles ? props.exportFiles() : artifactExports(props.payload)
-    if (!hasView()) return original
-    const exports: ArtifactExport[] = [
-      ...original,
-      {
-        filename: `${artifactLabelFilename(props.payload.title)} - ${t("artifact.table.current_results")}.csv`,
-        mime: "text/csv;charset=utf-8",
-        text: artifactTableCSV(props.payload, table.getPrePaginationRowModel().rows.map((row) => row.original)),
-      },
-    ]
-    const filenames = artifactExportFilenames(exports.map((file) => file.filename))
-    return exports.map((file, index) => ({ ...file, filename: filenames[index]! }))
-  }
+  const files = (): ArtifactExport[] =>
+    buildTableArtifactExports({
+      payload: props.payload,
+      customExportFiles: props.exportFiles,
+      currentRows: hasView() ? table.getPrePaginationRowModel().rows.map((row) => row.original) : undefined,
+      currentResultsLabel: t("artifact.table.current_results"),
+    })
 
   const body = (
     <>

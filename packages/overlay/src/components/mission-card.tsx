@@ -76,6 +76,14 @@ export function MissionBoardCard(props: {
     return project.distinctPath ? ` ${projectNameID} ${projectParentID}` : ` ${projectNameID}`
   }
   const taskCounts = createMemo(() => missionTaskCounts(props.mission.tasks))
+  const hasFailedTurn = createMemo(() =>
+    Boolean(props.mission.latestTurnFailed) || taskCounts().failedTaskCount > 0,
+  )
+  const hasStoppedTurn = createMemo(() =>
+    !hasFailedTurn() &&
+    (Boolean(props.mission.latestTurnStopped) ||
+      props.mission.tasks.some((task) => task.latestTurnStopped === true)),
+  )
   const taskProgressLabel = createMemo(() =>
     t(props.mission.tasks.length === 1 ? "mission_board.task_progress_one" : "mission_board.task_progress", {
       inactive: taskCounts().completedIdleCount.toLocaleString(localeTag()),
@@ -175,9 +183,11 @@ export function MissionBoardCard(props: {
               </span>
             </Show>
           </Show>
-          <Show when={props.mission.boardLane !== "running" && !taskCounts().running &&
-            (props.mission.latestTurnFailed || taskCounts().failedTaskCount > 0)}>
+          <Show when={props.mission.boardLane !== "running" && !taskCounts().running && hasFailedTurn()}>
             <Badge class="mission-board-card__attention" size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>
+          </Show>
+          <Show when={props.mission.boardLane !== "running" && !taskCounts().running && hasStoppedTurn()}>
+            <Badge class="mission-board-card__attention" size="sm" tone="warn">{t("card.cancelled_reason_title")}</Badge>
           </Show>
           <Show when={props.mission.pendingInteractions > 0}>
             <Badge class="mission-board-card__attention" size="sm" tone="warn">
@@ -202,7 +212,11 @@ export function MissionBoardCard(props: {
                   title={task.title}
                   aria-label={t("mission_board.open_task", {
                     title: task.title,
-                    status: task.latestTurnFailed ? t("permissions.event.execution_failed") : taskActivityStatusLabel(task.activityStatus),
+                    status: task.latestTurnFailed
+                      ? t("permissions.event.execution_failed")
+                      : task.latestTurnStopped
+                        ? t("card.cancelled_reason_title")
+                        : taskActivityStatusLabel(task.activityStatus),
                   })}
                   aria-disabled={props.actionBusy || undefined}
                   onClick={() => {
@@ -213,6 +227,9 @@ export function MissionBoardCard(props: {
                   <span class="mission-board-card__task-meta">
                     <Show when={task.latestTurnFailed}>
                       <Badge size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>
+                    </Show>
+                    <Show when={!task.latestTurnFailed && task.latestTurnStopped}>
+                      <Badge size="sm" tone="warn">{t("card.cancelled_reason_title")}</Badge>
                     </Show>
                     <Show when={task.activityStatus === "running"}>
                       <Badge size="sm" tone={taskStatusTone(task.activityStatus)}>
