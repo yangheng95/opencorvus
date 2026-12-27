@@ -1,5 +1,5 @@
 import { t } from "../interactive/i18n"
-import { registeredCommandNames } from "../registry"
+import { registeredCommandNames } from "../command-info"
 import type { Options } from "../execution/run"
 
 type Input = Omit<Options, "words"> & {

@@ -31,3 +31,21 @@ export const commands = {
   debug: { command: "debug", describe: "debugging and troubleshooting tools" },
   generate: { command: "generate", describe: "generate the OpenAPI specification" },
 } as const
+
+export const externalCommands = {
+  sandbox: { command: "sandbox <subcommand>", describe: "inspect and validate OS sandbox isolation" },
+  completion: { command: "completion", describe: "generate shell completion script" },
+} as const
+
+export function registeredCommandNames(): string[] {
+  const names = new Set<string>([
+    externalCommands.completion.command,
+    externalCommands.sandbox.command.split(" ")[0]!,
+  ])
+  for (const [key, { command }] of Object.entries(commands)) {
+    if (key === "interactive") continue
+    names.add(command.split(" ")[0]!)
+    if (key === "run") names.add("exec")
+  }
+  return [...names].sort()
+}

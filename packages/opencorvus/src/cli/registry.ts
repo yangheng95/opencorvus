@@ -1,5 +1,5 @@
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs"
-import { commands } from "./command-info"
+import { commands, externalCommands, registeredCommandNames } from "./command-info"
 import { localized } from "./interactive/i18n"
 
 function lazy<Input, Output>(info: { command: string; describe: string }, load: () => Promise<CommandModule<Input, Output>>) {
@@ -41,7 +41,7 @@ const groups = {
     lazy(commands.doctor, async () => (await import("./cmd/doctor")).DoctorCommand),
     // The external command supplies the complete option and subcommand tree.
     lazy(
-      { command: "sandbox <subcommand>", describe: "inspect and validate OS sandbox isolation" },
+      externalCommands.sandbox,
       async () => (await import("./cmd/sandbox")).SandboxCommand,
     ),
   ],
@@ -63,17 +63,9 @@ const groups = {
   ],
 }
 
-const completion = { command: "completion", describe: "generate shell completion script" }
+const completion = externalCommands.completion
 
-export function registeredCommandNames(): string[] {
-  const names = new Set<string>([completion.command])
-  for (const { command } of Object.values(groups).flat()) {
-    const primary = command.split(" ")[0]!
-    names.add(primary)
-    if (command === commands.run.command) names.add("exec")
-  }
-  return [...names].sort()
-}
+export { registeredCommandNames }
 
 export function commandHelp() {
   const lines: string[] = []
