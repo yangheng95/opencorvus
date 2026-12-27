@@ -55,10 +55,47 @@ export function PresentationArtifact(props: {
   let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
+  let activeControl: HTMLButtonElement | undefined
+  let disposed = false
   const initialized = () => renderer.state().status === "ready"
   const [notesVisible, setNotesVisible] = createSignal(false)
   const resetNotesScroll = () => {
     host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: 0, left: 0 })
+  }
+  const trackControlFocusIn = (event: FocusEvent) => {
+    if (!host) return
+    const target = event.target
+    if (target instanceof HTMLButtonElement && host.contains(target) && Boolean(target.closest(".controls"))) {
+      activeControl = target
+      return
+    }
+    activeControl = undefined
+  }
+  const trackControlFocusOut = (event: FocusEvent) => {
+    if (!host) return
+    const next = event.relatedTarget
+    if (next instanceof Node && !host.contains(next)) {
+      activeControl = undefined
+    }
+  }
+  const restoreDisabledControlFocus = () => {
+    if (disposed || !host || !activeControl) return
+    const doc = host.ownerDocument
+    const active = doc.activeElement
+    const disabled =
+      activeControl.disabled ||
+      activeControl.getAttribute("aria-disabled") === "true" ||
+      !activeControl.isConnected
+    if (disabled) {
+      activeControl = undefined
+      if (!active || active === doc.body || active === host || host.contains(active)) {
+        host.focus({ preventScroll: true })
+      }
+      return
+    }
+    if (active && active !== doc.body && active !== activeControl) {
+      activeControl = undefined
+    }
   }
   const syncSlideInteraction = () => {
     if (!deck || !host) return
@@ -69,6 +106,8 @@ export function PresentationArtifact(props: {
       if (inactive && slide.contains(host.ownerDocument.activeElement)) host.focus({ preventScroll: true })
       slide.inert = inactive
     }
+    restoreDisabledControlFocus()
+    if (activeControl) queueMicrotask(restoreDisabledControlFocus)
   }
 
   const toggleNotes = () => {
@@ -271,6 +310,8 @@ export function PresentationArtifact(props: {
     currentDeck.on("slidechanged", syncSlideInteraction)
     currentDeck.on("overviewshown", syncSlideInteraction)
     currentDeck.on("overviewhidden", syncSlideInteraction)
+    host.addEventListener("focusin", trackControlFocusIn, true)
+    host.addEventListener("focusout", trackControlFocusOut, true)
     observer = new ResizeObserver(scheduleLayout)
     observer.observe(host)
     let syncedTheme = host.ownerDocument.documentElement.dataset.theme || "light"
@@ -334,6 +375,10 @@ export function PresentationArtifact(props: {
         )
       }
     } finally {
+      disposed = true
+      activeControl = undefined
+      host?.removeEventListener("focusin", trackControlFocusIn, true)
+      host?.removeEventListener("focusout", trackControlFocusOut, true)
       contentObserver?.disconnect()
       contentObserver = undefined
       stopThemeObserver?.()

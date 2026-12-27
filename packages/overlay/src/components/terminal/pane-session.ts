@@ -50,7 +50,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     setErrorDetails, setErrorKey, errorSummary, enqueueInput, resetInput, captureFocusOwner,
     restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
-    currentDirectory, shortDirectory, activeProfile, resolvedTitle, publishTabState, updateScrollState,
+    currentDirectory, shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, publishTabState, updateScrollState,
     applyTerminalTheme, scheduleRemoteResize, fitScheduler, resetTerminalOutput, teardownActiveSession,
   } = state
 
@@ -526,7 +526,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
-    shortDirectory, activeProfile, resolvedTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
+    shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
     finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession,
   }
 }

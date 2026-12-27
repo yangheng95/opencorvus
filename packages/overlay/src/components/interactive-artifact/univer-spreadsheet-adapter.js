@@ -92,26 +92,121 @@ function spreadsheetLocale(language) {
   return language === "zh-CN" ? LocaleType.ZH_CN : LocaleType.EN_US
 }
 
-export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot, initialSheetId) {
+export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot, initialSheetId, closeLabel = "Close") {
   const locale = spreadsheetLocale(language)
   const data = snapshot === undefined ? workbookSnapshot(payload, locale) : JSON.parse(snapshot)
+  const doc = host.ownerDocument
+  let currentCloseLabel = closeLabel
   let userActivated = false
+  let stoleFocusDuringInit = false
+  let lastExternalFocus =
+    doc.activeElement instanceof HTMLElement &&
+    doc.activeElement !== doc.body &&
+    !host.contains(doc.activeElement)
+      ? doc.activeElement
+      : undefined
+  let accessoryObserver
+  const syncAccessorySurfaces = () => {
+    for (const sidebar of host.querySelectorAll("[data-u-comp='sidebar']")) {
+      if (!(sidebar instanceof HTMLElement)) continue
+      const closed = sidebar.getAttribute("aria-expanded") !== "true"
+      if (closed) {
+        if (!sidebar.inert) sidebar.inert = true
+        if (sidebar.getAttribute("aria-hidden") !== "true") sidebar.setAttribute("aria-hidden", "true")
+        const active = host.ownerDocument.activeElement
+        if (active instanceof HTMLElement && sidebar.contains(active)) active.blur()
+      } else {
+        if (sidebar.inert) sidebar.inert = false
+        if (sidebar.getAttribute("aria-hidden") === "true") sidebar.removeAttribute("aria-hidden")
+      }
+    }
+    for (const node of host.querySelectorAll(".univer-hidden, [data-oc-hidden-accessory='true']")) {
+      if (!(node instanceof HTMLElement)) continue
+      if (node.matches("[data-u-comp='sidebar']")) continue
+      const hidden = node.classList.contains("univer-hidden")
+      for (const button of node.querySelectorAll("button")) {
+        if (
+          button.dataset.ocProgressClose === "true" ||
+          (!button.getAttribute("aria-label")?.trim() && !button.textContent?.trim())
+        ) {
+          button.dataset.ocProgressClose = "true"
+          if (button.getAttribute("aria-label") !== currentCloseLabel) {
+            button.setAttribute("aria-label", currentCloseLabel)
+          }
+        }
+      }
+      if (hidden) {
+        if (node.dataset.ocHiddenAccessory !== "true") node.dataset.ocHiddenAccessory = "true"
+        if (!node.inert) node.inert = true
+        if (node.getAttribute("aria-hidden") !== "true") node.setAttribute("aria-hidden", "true")
+        const active = host.ownerDocument.activeElement
+        if (active instanceof HTMLElement && node.contains(active)) active.blur()
+      } else {
+        if (node.dataset.ocHiddenAccessory === "true") delete node.dataset.ocHiddenAccessory
+        if (node.inert) node.inert = false
+        if (node.getAttribute("aria-hidden") === "true") node.removeAttribute("aria-hidden")
+      }
+    }
+    for (const button of host.querySelectorAll("button[data-oc-progress-close='true']")) {
+      if (button.getAttribute("aria-label") !== currentCloseLabel) {
+        button.setAttribute("aria-label", currentCloseLabel)
+      }
+    }
+  }
+  const isUniverInternalEditor = (element) =>
+    element.isContentEditable ||
+    element.id?.includes("__INTERNAL_EDITOR__") ||
+    Boolean(element.closest("[data-u-comp='editor']"))
+  const isUniverPortalEditor = (element) =>
+    element.id?.includes("__INTERNAL_EDITOR__") ||
+    Boolean(element.closest("[data-u-comp='editor']")) ||
+    (element.isContentEditable && element.className === "" && element.parentElement === doc.body)
+  const restoreExternalFocus = (fallback) => {
+    const candidate =
+      fallback instanceof HTMLElement &&
+      fallback.isConnected &&
+      fallback !== doc.body &&
+      !host.contains(fallback) &&
+      !isUniverPortalEditor(fallback)
+        ? fallback
+        : lastExternalFocus instanceof HTMLElement &&
+            lastExternalFocus.isConnected &&
+            lastExternalFocus !== doc.body &&
+            !host.contains(lastExternalFocus)
+          ? lastExternalFocus
+          : undefined
+    if (candidate) candidate.focus({ preventScroll: true })
+  }
   const activateByPointer = () => {
     userActivated = true
+  }
+  const handleDocumentPointerDown = (event) => {
+    const target = event.target
+    if (target instanceof Node && !host.contains(target)) {
+      lastExternalFocus = undefined
+    }
+  }
+  const handleDocumentFocusIn = (event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || target === doc.body) return
+    if (host.contains(target)) return
+    if (!userActivated && isUniverPortalEditor(target)) {
+      stoleFocusDuringInit = true
+      const previous = event.relatedTarget
+      target.blur()
+      restoreExternalFocus(previous)
+      return
+    }
+    lastExternalFocus = target
   }
   const guardPassiveFocus = (event) => {
     const target = event.target
     if (!(target instanceof HTMLElement) || target === host) return
-    const isInternalEditor =
-      target.isContentEditable ||
-      target.id?.includes("__INTERNAL_EDITOR__") ||
-      Boolean(target.closest("[data-u-comp='editor']"))
-    if (!userActivated && isInternalEditor) {
+    if (!userActivated && isUniverInternalEditor(target)) {
+      stoleFocusDuringInit = true
       const previous = event.relatedTarget
       target.blur()
-      if (previous instanceof HTMLElement && previous.isConnected && !host.contains(previous)) {
-        previous.focus({ preventScroll: true })
-      }
+      restoreExternalFocus(previous)
     }
   }
   const releaseFocusScope = (event) => {
@@ -120,13 +215,25 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   }
   const handleEscape = (event) => {
     if (event.key !== "Escape") return
-    const active = document.activeElement
+    const active = doc.activeElement
     if (active instanceof HTMLElement && host.contains(active) && active !== host) {
       userActivated = false
       active.blur()
       host.focus({ preventScroll: true })
     }
   }
+  const cleanupListeners = () => {
+    accessoryObserver?.disconnect()
+    accessoryObserver = undefined
+    doc.removeEventListener("pointerdown", handleDocumentPointerDown, true)
+    doc.removeEventListener("focusin", handleDocumentFocusIn, true)
+    host.removeEventListener("pointerdown", activateByPointer, true)
+    host.removeEventListener("focusin", guardPassiveFocus, true)
+    host.removeEventListener("focusout", releaseFocusScope, true)
+    host.removeEventListener("keydown", handleEscape, true)
+  }
+  doc.addEventListener("pointerdown", handleDocumentPointerDown, true)
+  doc.addEventListener("focusin", handleDocumentFocusIn, true)
   host.addEventListener("pointerdown", activateByPointer, true)
   host.addEventListener("focusin", guardPassiveFocus, true)
   host.addEventListener("focusout", releaseFocusScope, true)
@@ -164,19 +271,28 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     }
     const themeService = univer.__getInjector().get(ThemeService)
     const undoRedoService = univer.__getInjector().get(IUndoRedoService)
+    syncAccessorySurfaces()
+    accessoryObserver = new MutationObserver(() => syncAccessorySurfaces())
+    accessoryObserver.observe(host, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-expanded", "class"],
+    })
     return {
       ready: async () => {
         if (!payload.editable) await workbook.getWorkbookPermission().setReadOnly()
-        const active = document.activeElement
-        if (!userActivated && active instanceof HTMLElement && host.contains(active)) {
+        syncAccessorySurfaces()
+        const active = doc.activeElement
+        if (!userActivated && active instanceof HTMLElement && (host.contains(active) || isUniverPortalEditor(active))) {
           active.blur()
+          restoreExternalFocus(undefined)
+        } else if (!userActivated && stoleFocusDuringInit && (!active || active === doc.body)) {
+          restoreExternalFocus(undefined)
         }
       },
       dispose: () => {
-        host.removeEventListener("pointerdown", activateByPointer, true)
-        host.removeEventListener("focusin", guardPassiveFocus, true)
-        host.removeEventListener("focusout", releaseFocusScope, true)
-        host.removeEventListener("keydown", handleEscape, true)
+        cleanupListeners()
         univer.dispose()
       },
       undo: () => univerAPI.undo(),
@@ -196,7 +312,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       activeSheetId: () => workbook.getActiveSheet?.()?.getSheetId?.() ?? undefined,
       snapshot: () => JSON.stringify(workbook.save()),
       setDarkMode: (enabled) => themeService.setDarkMode(enabled),
-      setLocale: (language) => univerAPI.setLocale(spreadsheetLocale(language)),
+      setLocale: (language, nextCloseLabel) => {
+        if (typeof nextCloseLabel === "string" && nextCloseLabel.trim()) currentCloseLabel = nextCloseLabel
+        univerAPI.setLocale(spreadsheetLocale(language))
+        syncAccessorySurfaces()
+      },
       fitColumns: () => {
         const sheet = workbook.getActiveSheet()
         const range = sheet.getDataRange()
@@ -205,6 +325,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       exportFiles: () => artifactSpreadsheetExports(payload.title, workbook.save()),
     }
   } catch (error) {
+    cleanupListeners()
     univer.dispose()
     throw error
   }

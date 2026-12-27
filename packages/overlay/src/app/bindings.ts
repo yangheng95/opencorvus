@@ -116,7 +116,28 @@ export function installHostBindings() {
     }),
   )
 
+  let artifactFocusGeneration = 0
+  let artifactFocusFrame: number | undefined
+  const cancelArtifactFocus = () => {
+    artifactFocusGeneration += 1
+    if (artifactFocusFrame !== undefined) {
+      cancelAnimationFrame(artifactFocusFrame)
+      artifactFocusFrame = undefined
+    }
+  }
+  const findArtifactFocusTarget = (view: HTMLElement): HTMLElement | undefined => {
+    const candidates = view.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )
+    for (const candidate of candidates) {
+      if (candidate.closest("[inert]")) continue
+      if (candidate.getClientRects().length === 0) continue
+      return candidate
+    }
+    return undefined
+  }
   disposers.push(
+    cancelArtifactFocus,
     registerReviewPanelPresenter(() => {
       presentRightDockPanel("diff")
     }),
@@ -124,19 +145,40 @@ export function installHostBindings() {
       openTab: (tabID, options) => {
         showRightDockForExplicitAction()
         openRightDockTab({ id: tabID, panel: "artifact" })
-        scheduleRightDockReveal(
-          tabID,
-          options?.focus
-            ? (view) => {
-                const target =
-                  view.querySelector<HTMLElement>(
-                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-                  ) ?? view
-                if (target === view && !target.hasAttribute("tabindex")) target.tabIndex = -1
-                target.focus({ preventScroll: true })
-              }
-            : undefined,
-        )
+        scheduleRightDockReveal(tabID)
+        cancelArtifactFocus()
+        if (!options?.focus) return
+        const origin = document.activeElement
+        const generation = artifactFocusGeneration
+        const attempt = (remaining: number) => {
+          artifactFocusFrame = undefined
+          if (generation !== artifactFocusGeneration) return
+          const view = document.getElementById(`centerWorkbenchArtifact-${tabID}`)
+          const active = document.activeElement
+          const canClaim =
+            !active ||
+            active === document.body ||
+            active === origin ||
+            !active.isConnected ||
+            Boolean(view?.contains(active))
+          if (!canClaim) return
+          if (view?.isConnected && view.dataset.active === "true") {
+            const target = findArtifactFocusTarget(view)
+            if (target) {
+              target.focus({ preventScroll: true })
+              return
+            }
+          }
+          if (remaining > 0) {
+            artifactFocusFrame = requestAnimationFrame(() => attempt(remaining - 1))
+            return
+          }
+          if (view?.isConnected && view.dataset.active === "true") {
+            if (!view.hasAttribute("tabindex")) view.tabIndex = -1
+            view.focus({ preventScroll: true })
+          }
+        }
+        artifactFocusFrame = requestAnimationFrame(() => attempt(45))
       },
       closeTab: (tabID) => {
         void closeRightDockTab(tabID)

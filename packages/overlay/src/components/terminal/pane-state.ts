@@ -185,6 +185,9 @@ export function createPaneState(
   const resolvedTitle = createMemo(
     () => customTitle() || session()?.title || activeProfile()?.label || t("right_dock.tool.terminal"),
   )
+  const paneDisplayTitle = createMemo(() =>
+    props.split ? `${resolvedTitle()} ${props.paneIndex + 1}` : resolvedTitle(),
+  )
 
   function publishTabState(nextStatus: TerminalTabRuntimeState["status"], nextExitCode?: number | null) {
     if (!primary) return
@@ -329,7 +332,7 @@ export function createPaneState(
     setErrorDetails, setErrorKey, errorSummary, enqueueInput, resetInput, captureFocusOwner,
     restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
-    currentDirectory, shortDirectory, activeProfile, resolvedTitle, publishTabState, updateScrollState,
+    currentDirectory, shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, publishTabState, updateScrollState,
     applyTerminalTheme, scheduleRemoteResize, fitScheduler, resetTerminalOutput, teardownActiveSession,
     get outputStream() { return outputStream },
     set outputStream(value: typeof outputStream) { outputStream = value },

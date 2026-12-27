@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createEffect, createMemo, createResource, lazy, onCleanup } from "solid-js"
+import { Match, Show, Switch, createEffect, createMemo, createResource, createUniqueId, lazy, onCleanup } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority } from "../services/api-state"
 import { activeProjectDirectory } from "../services/project-directory"
@@ -143,7 +143,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
     const artifactID = source()?.artifactID
     if (!artifactID) return
     if (returnFocusFrame !== undefined) cancelAnimationFrame(returnFocusFrame)
-    returnFocusFrame = requestAnimationFrame(() => {
+    const attemptReturnFocus = (remaining: number) => {
       returnFocusFrame = undefined
       const active = document.activeElement
       if (active && active !== document.body) return
@@ -155,8 +155,15 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
         anchor?.querySelector<HTMLElement>(
           'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
         )
-      target?.focus({ preventScroll: true })
-    })
+      if (target && !target.closest("[inert]") && target.getClientRects().length > 0) {
+        target.focus({ preventScroll: true })
+        return
+      }
+      if (remaining > 0) {
+        returnFocusFrame = requestAnimationFrame(() => attemptReturnFocus(remaining - 1))
+      }
+    }
+    returnFocusFrame = requestAnimationFrame(() => attemptReturnFocus(20))
   })
   onCleanup(() => {
     if (returnFocusFrame !== undefined) cancelAnimationFrame(returnFocusFrame)
@@ -173,6 +180,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
       title,
       part: props.part,
       iconName: fileIconName(title),
+      focus: true,
     })
   }
 
@@ -311,48 +319,55 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
           </Show>
         }
       >
-        {(tabID) => (
-          <div
-            ref={dockedCardEl}
-            class="msg-artifact-docked"
-            data-ui="interactive-artifact-docked"
-            data-artifact-id={source()?.artifactID}
-          >
-            <div class="msg-artifact-docked__info">
-              <Icon name="panel-right" size="compact" />
-              <div class="msg-artifact-docked__copy">
-                <strong>{artifact()?.payload.title || t("project_runtime.interactive_delivery")}</strong>
-                <span>{t("artifact.dock.opened_hint")}</span>
+        {(tabID) => {
+          const titleID = createUniqueId()
+          const focusLabelID = createUniqueId()
+          const returnLabelID = createUniqueId()
+          return (
+            <div
+              ref={dockedCardEl}
+              class="msg-artifact-docked"
+              data-ui="interactive-artifact-docked"
+              data-artifact-id={source()?.artifactID}
+            >
+              <div class="msg-artifact-docked__info">
+                <Icon name="panel-right" size="compact" />
+                <div class="msg-artifact-docked__copy">
+                  <strong id={titleID}>{artifact()?.payload.title || t("project_runtime.interactive_delivery")}</strong>
+                  <span>{t("artifact.dock.opened_hint")}</span>
+                </div>
+              </div>
+              <div class="msg-artifact-docked__actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="artifact-dock-focus"
+                  aria-labelledby={`${focusLabelID} ${titleID}`}
+                  onClick={() => focusRightDockArtifactTab(tabID())}
+                >
+                  <span id={focusLabelID}>{t("artifact.dock.focus")}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="artifact-dock-return"
+                  aria-labelledby={`${returnLabelID} ${titleID}`}
+                  onClick={() => {
+                    const active = document.activeElement
+                    returnFocusPending = Boolean(!active || active === document.body || dockedCardEl?.contains(active))
+                    requestCloseRightDockArtifactTab(tabID())
+                  }}
+                >
+                  <span id={returnLabelID}>{t("artifact.dock.return_inline")}</span>
+                </Button>
               </div>
             </div>
-            <div class="msg-artifact-docked__actions">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                tone="neutral"
-                data-ui="artifact-dock-focus"
-                onClick={() => focusRightDockArtifactTab(tabID())}
-              >
-                {t("artifact.dock.focus")}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                data-ui="artifact-dock-return"
-                onClick={() => {
-                  const active = document.activeElement
-                  returnFocusPending = Boolean(!active || active === document.body || dockedCardEl?.contains(active))
-                  requestCloseRightDockArtifactTab(tabID())
-                }}
-              >
-                {t("artifact.dock.return_inline")}
-              </Button>
-            </div>
-          </div>
-        )}
+          )
+        }}
       </Show>
     </Show>
   )

@@ -29,7 +29,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
-    shortDirectory, activeProfile, resolvedTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
+    shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
     finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession,
   } = createPaneSession(props)
   let searchResultsSub: IDisposable | undefined
@@ -212,7 +212,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       return true
     })
     pane.terminal.open(pane.viewportHost)
-    createEffect(() => localizeTerminal(pane.terminal))
+    createEffect(() => localizeTerminal(pane.terminal, undefined, props.split ? paneDisplayTitle() : undefined))
     applyTerminalTheme()
     stopThemeObserver = observeAppliedTheme(() => {
       applyTerminalTheme()
@@ -352,6 +352,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     shortDirectory,
     activeProfile,
     resolvedTitle,
+    paneDisplayTitle,
     openRename,
     finishRename,
     sendTerminalToChat,

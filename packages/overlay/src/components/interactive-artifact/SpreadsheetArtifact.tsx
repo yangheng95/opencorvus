@@ -44,7 +44,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   }
 
   let disposed = false
-  createEffect(() => runtime()?.setLocale(getLocale()))
+  createEffect(() => runtime()?.setLocale(getLocale(), t("common.close")))
   onMount(() => {
     if (!host) return
     stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
@@ -57,6 +57,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
         appliedColorScheme() === "dark",
         props.payload.editable ? artifactSpreadsheetSnapshot(owner.id, owner.authority) : undefined,
         artifactSpreadsheetActiveSheet(owner.id, owner.authority),
+        t("common.close"),
       )
       pending = mounted
       void mounted

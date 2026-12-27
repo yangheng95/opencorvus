@@ -175,7 +175,7 @@ function TerminalPane(props: TerminalPaneProps) {
   const {
     primary, operationFailure, selectedProfileID, status, exitCode, errorDetails, errorSummary, searchOpen,
     searchQuery, updateSearchQuery, searchCaseSensitive, setSearchCaseSensitive, searchRegex,
-    setSearchRegex, searchRegexError, scrolledUp, setScrolledUp, resolvedTitle, searchStatusText,
+    setSearchRegex, searchRegexError, scrolledUp, setScrolledUp, paneDisplayTitle, searchStatusText,
     sendTerminalToChat, outputOwner, startSession, retrySession, truncationNotice, runSearch, refreshSearchHighlights, toggleSearch,
     statusLabel, bindings,
   } = controller
@@ -190,7 +190,7 @@ function TerminalPane(props: TerminalPaneProps) {
       onFocusIn={props.onFocusPane}
       onPointerDown={props.onFocusPane}
       data-status={status()}
-      aria-label={resolvedTitle()}
+      aria-label={paneDisplayTitle()}
       onKeyDown={(event) => {
         if (event.defaultPrevented || isImeKeyboardEvent(event)) return
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
@@ -206,7 +206,7 @@ function TerminalPane(props: TerminalPaneProps) {
       <Show when={props.split}>
         <div class="terminal-panel__pane-header">
           <span class="terminal-panel__status-dot" data-status={status()} aria-hidden="true" />
-          <span>{resolvedTitle()}</span>
+          <span>{paneDisplayTitle()}</span>
           <Show when={!primary}>
             <button
               type="button"
