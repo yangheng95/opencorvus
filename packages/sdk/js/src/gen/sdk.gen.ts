@@ -6706,9 +6706,6 @@ export class Control extends HeyApiClient {
             workflowCursor?: string
           }
         | {
-            action: "multica_catalog"
-          }
-        | {
             action: "query_task"
             /**
              * Additional details for explicit taskIDs.
@@ -6802,158 +6799,6 @@ export class Control extends HeyApiClient {
                */
               version_scope?: "current" | "historical" | "all"
             }>
-          }
-        | {
-            action: "read_task_artifact"
-            reads: Array<{
-              /**
-               * Host-minted reference to one exact locator emitted earlier in this Session Turn.
-               */
-              artifact_locator_ref: string
-              artifact_transport_version: 2
-              /**
-               * Zero-based byte offset within the exact locator identified by artifact_locator_ref.
-               */
-              byte_offset?: number
-              /**
-               * inline returns a bounded text chunk or a complete binary attachment. materialized_file verifies the complete immutable bytes of a text or binary resource at byte_offset=0 and returns its local cache path for bounded inspection.
-               */
-              delivery?: "inline" | "materialized_file"
-              /**
-               * Maximum text bytes in this exact-read chunk. Web resource transport preserves original encoding; model inline text uses UTF-8 code-point boundaries. Binary resources use one complete attachment and ignore text pagination.
-               */
-              max_bytes?: number
-              taskID: string
-            }>
-          }
-        | {
-            action: "read_task_message"
-            /**
-             * Aggregate UTF-8 text byte window for this batch call; defaults to 30,000.
-             */
-            max_bytes?: number
-            /**
-             * One to eight exact Task participant Message identities or Host-returned continuations, each Message listed once.
-             */
-            messages: Array<{
-              /**
-               * UTF-8 offset. Omit it or use 0 for an initial Message identity; a positive continuation offset requires the exact text_part_id returned in next_messages.
-               */
-              byte_offset?: number
-              /**
-               * Exact Message ID belonging to this Task Session.
-               */
-              messageID: string
-              /**
-               * Exact Session ID belonging to this Task.
-               */
-              sessionID: string
-              /**
-               * Exact text Part ID returned in next_messages.
-               */
-              text_part_id?: string
-            }>
-            /**
-             * Source Task in the current Mission lineage.
-             */
-            taskID: string
-          }
-        | {
-            action: "read_task_dispatch_evidence"
-            /**
-             * Optional exact visible text, Tool input, output, or failure chunks from the selected sources' causal Part inventory in this or an earlier call. Use field='text' for a text Part, including narration in earlier assistant Messages. Keep sources anchored to the settled final; earlier message_id values are chunk targets, not dispatch_result anchors. Copy returned message_id and part_id values exactly. Each omitted limit requests 8000 characters, even for a short field. The sum of every effective limit in one call must be at most 30000 characters. At most 3 reads fit with all limits omitted. For 4–8 reads, explicitly allocate limits within that total; eight reads can each request 3750 characters. Follow next_offset until null.
-             */
-            evidence_reads?: Array<{
-              field: "text" | "input" | "output" | "failure"
-              /**
-               * Requested character budget for this chunk; omission consumes 8000 of the 30000-character aggregate call budget.
-               */
-              limit?: number
-              message_id: string
-              offset?: number
-              part_id: string
-            }>
-            /**
-             * Optional older-page cursors returned by a prior causal Part Message inventory.
-             */
-            inventory_before?: Array<{
-              before_message_id: string
-              before_part_id: string
-              source:
-                | {
-                    kind: "dispatch_result"
-                    message_id: string
-                  }
-                | {
-                    dispatch_id: string
-                    kind: "dispatch_origin"
-                  }
-            }>
-            /**
-             * 'digest' returns report text (up to 1600 UTF-16 units including the omission marker), Part IDs and tool summaries. 'reads_only' returns origins and requested chunks. 'full' (default) returns reports and paged inventories. Its compact reference array is included when its JSON fits 40000 UTF-16 units.
-             */
-            mode?: "full" | "digest" | "reads_only"
-            /**
-             * One to eight ordered Task evidence sources: an exact physically settled worker final report or the root Tool facts preceding an exact dispatch.
-             */
-            sources: Array<
-              | {
-                  kind: "dispatch_result"
-                  message_id: string
-                }
-              | {
-                  dispatch_id: string
-                  kind: "dispatch_origin"
-                }
-            >
-            /**
-             * Current child Task in this Mission lineage.
-             */
-            taskID: string
-          }
-        | {
-            action: "complete_mission"
-            /**
-             * Concise user-facing summary of the accepted Mission outcome.
-             */
-            summary: string
-            /**
-             * Complete current Mission child-Task acceptance set. Empty is valid only when Mission completed bounded coordination without child Tasks.
-             */
-            task_acceptances: Array<{
-              /**
-               * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.
-               */
-              evidence_read_refs: Array<string>
-              /**
-               * Current child Task accepted by this Mission decision.
-               */
-              task_id: string
-            }>
-          }
-        | {
-            action: "block_mission"
-            /**
-             * Truthful user-facing summary of the blocked Mission.
-             */
-            summary: string
-            /**
-             * Complete current child-Task set and exact fully read evidence for each settled idle observation.
-             */
-            task_reviews: Array<{
-              /**
-               * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.
-               */
-              evidence_read_refs: Array<string>
-              /**
-               * Current idle child Task reviewed before blocking this Mission.
-               */
-              task_id: string
-            }>
-            /**
-             * Original outcome obligations that remain unmet because of the evidenced external authority or capability boundary.
-             */
-            unresolved_criteria: Array<string>
           }
         | {
             action: "create_task"
@@ -7194,36 +7039,6 @@ export class Control extends HeyApiClient {
             variant?: string
           }
         | {
-            action: "wake_mission"
-            /**
-             * Complete user-visible popup question, in the user's language, that explains why durable Mission orchestration is recommended for this request and asks whether to route there.
-             */
-            reason: string
-            /**
-             * Full workflow request to hand to Mission.
-             */
-            request: string
-            /**
-             * Short Mission title shown in the Work Ledger.
-             */
-            title?: string
-          }
-        | {
-            action: "wake_work"
-            /**
-             * Complete user-visible popup question, in the user's language, that restates the user's explicit request to continue in Work and asks for confirmation.
-             */
-            reason: string
-            /**
-             * Full request to hand to Work.
-             */
-            request: string
-            /**
-             * Short title shown for the new Work conversation.
-             */
-            title?: string
-          }
-        | {
             action: "send_task_message"
             /**
              * Explicit provider/model reference for this Task continuation.
@@ -7246,304 +7061,6 @@ export class Control extends HeyApiClient {
              */
             user_id?: string
             variant?: string | null
-          }
-        | {
-            /**
-             * Full next ledger, retaining the original reviewed observation anchor and all open grants; current_ledger_revision_artifact_id must name the active repair wave's exact current ledger. Use complete reads bound to the current Task observation.
-             */
-            acceptance_gap: {
-              criteria: Array<
-                | {
-                    criterion_id: string
-                    disposition: "failed" | "unresolved" | "stale_evidence"
-                    finding: string
-                    invalidating_evidence_read_refs: Array<string>
-                    irreducible_blocker_evidence_read_refs: Array<string>
-                    observation_evidence_read_refs: Array<string>
-                    repair_action: {
-                      expected_evidence_kind: string
-                      operation: string
-                      parameters: {
-                        [key: string]: unknown
-                      }
-                      target: string
-                    }
-                    repair_evidence_read_refs: Array<string>
-                    resolution_evidence_read_refs: Array<string>
-                    responsibility:
-                      | {
-                          /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
-                           */
-                          kind: "task_owner"
-                        }
-                      | {
-                          kind: "workflow_node"
-                          workflow_id: string
-                          workflow_node_id: string
-                        }
-                      | {
-                          agent_id: string
-                          dispatch_lineage_id: string
-                          kind: "direct_dispatch"
-                          package_revision: {
-                            id: string
-                            namespace: string
-                            package_digest: string
-                            project_id: string | null
-                            scope: "built_in" | "project" | "global"
-                            version: string
-                          }
-                        }
-                    state: "open"
-                  }
-                | {
-                    criterion_id: string
-                    finding: string
-                    invalidating_evidence_read_refs: Array<string>
-                    irreducible_blocker_evidence_read_refs: Array<string>
-                    observation_evidence_read_refs: Array<string>
-                    repair_evidence_read_refs: Array<string>
-                    resolution_evidence_read_refs: Array<string>
-                    responsibility:
-                      | {
-                          /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
-                           */
-                          kind: "task_owner"
-                        }
-                      | {
-                          kind: "workflow_node"
-                          workflow_id: string
-                          workflow_node_id: string
-                        }
-                      | {
-                          agent_id: string
-                          dispatch_lineage_id: string
-                          kind: "direct_dispatch"
-                          package_revision: {
-                            id: string
-                            namespace: string
-                            package_digest: string
-                            project_id: string | null
-                            scope: "built_in" | "project" | "global"
-                            version: string
-                          }
-                        }
-                    state: "accepted"
-                  }
-                | {
-                    criterion_id: string
-                    finding: string
-                    invalidating_evidence_read_refs: Array<string>
-                    irreducible_blocker_evidence_read_refs: Array<string>
-                    observation_evidence_read_refs: Array<string>
-                    repair_evidence_read_refs: Array<string>
-                    resolution_evidence_read_refs: Array<string>
-                    responsibility:
-                      | {
-                          /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
-                           */
-                          kind: "task_owner"
-                        }
-                      | {
-                          kind: "workflow_node"
-                          workflow_id: string
-                          workflow_node_id: string
-                        }
-                      | {
-                          agent_id: string
-                          dispatch_lineage_id: string
-                          kind: "direct_dispatch"
-                          package_revision: {
-                            id: string
-                            namespace: string
-                            package_digest: string
-                            project_id: string | null
-                            scope: "built_in" | "project" | "global"
-                            version: string
-                          }
-                        }
-                    state: "blocked"
-                  }
-              >
-              current_ledger_revision_artifact_id: string | null
-              gap_id: string
-            }
-            action: "extend_task_acceptance"
-            taskID: string
-          }
-        | {
-            /**
-             * Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the repair wave. The Host renders the visible Mission repair Message from this single structure.
-             */
-            acceptance_gap: {
-              criteria: Array<
-                | {
-                    criterion_id: string
-                    disposition: "failed" | "unresolved" | "stale_evidence"
-                    finding: string
-                    invalidating_evidence_read_refs: Array<string>
-                    irreducible_blocker_evidence_read_refs: Array<string>
-                    observation_evidence_read_refs: Array<string>
-                    repair_action: {
-                      expected_evidence_kind: string
-                      operation: string
-                      parameters: {
-                        [key: string]: unknown
-                      }
-                      target: string
-                    }
-                    repair_evidence_read_refs: Array<string>
-                    resolution_evidence_read_refs: Array<string>
-                    responsibility:
-                      | {
-                          /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
-                           */
-                          kind: "task_owner"
-                        }
-                      | {
-                          kind: "workflow_node"
-                          workflow_id: string
-                          workflow_node_id: string
-                        }
-                      | {
-                          agent_id: string
-                          dispatch_lineage_id: string
-                          kind: "direct_dispatch"
-                          package_revision: {
-                            id: string
-                            namespace: string
-                            package_digest: string
-                            project_id: string | null
-                            scope: "built_in" | "project" | "global"
-                            version: string
-                          }
-                        }
-                    state: "open"
-                  }
-                | {
-                    criterion_id: string
-                    finding: string
-                    invalidating_evidence_read_refs: Array<string>
-                    irreducible_blocker_evidence_read_refs: Array<string>
-                    observation_evidence_read_refs: Array<string>
-                    repair_evidence_read_refs: Array<string>
-                    resolution_evidence_read_refs: Array<string>
-                    responsibility:
-                      | {
-                          /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
-                           */
-                          kind: "task_owner"
-                        }
-                      | {
-                          kind: "workflow_node"
-                          workflow_id: string
-                          workflow_node_id: string
-                        }
-                      | {
-                          agent_id: string
-                          dispatch_lineage_id: string
-                          kind: "direct_dispatch"
-                          package_revision: {
-                            id: string
-                            namespace: string
-                            package_digest: string
-                            project_id: string | null
-                            scope: "built_in" | "project" | "global"
-                            version: string
-                          }
-                        }
-                    state: "accepted"
-                  }
-                | {
-                    criterion_id: string
-                    finding: string
-                    invalidating_evidence_read_refs: Array<string>
-                    irreducible_blocker_evidence_read_refs: Array<string>
-                    observation_evidence_read_refs: Array<string>
-                    repair_evidence_read_refs: Array<string>
-                    resolution_evidence_read_refs: Array<string>
-                    responsibility:
-                      | {
-                          /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
-                           */
-                          kind: "task_owner"
-                        }
-                      | {
-                          kind: "workflow_node"
-                          workflow_id: string
-                          workflow_node_id: string
-                        }
-                      | {
-                          agent_id: string
-                          dispatch_lineage_id: string
-                          kind: "direct_dispatch"
-                          package_revision: {
-                            id: string
-                            namespace: string
-                            package_digest: string
-                            project_id: string | null
-                            scope: "built_in" | "project" | "global"
-                            version: string
-                          }
-                        }
-                    state: "blocked"
-                  }
-              >
-              current_ledger_revision_artifact_id: string | null
-              gap_id: string
-            }
-            action: "resume_task"
-            /**
-             * Explicit additional cross-Task evidence to deliver atomically with this same-Task repair. Provide {authority:'task_artifact',source_task_id,locator}. Only this flat source set is imported; exact existing imports are reused and the accepted receipt records actual mappings.
-             */
-            artifact_sources?: Array<{
-              authority: "task_artifact"
-              locator:
-                | {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                | {
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    source: "task_artifact_snapshot"
-                  }
-                | {
-                    ref: {
-                      bytes: number
-                      media_type: string
-                      path: string
-                      sha256: string
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      tree: string
-                    }
-                    source: "task_artifact_resource"
-                  }
-              source_task_id: string
-            }>
-            /**
-             * Settled idle source Task in the current Mission lineage.
-             */
-            taskID: string
           }
         | {
             action: "respond_interaction"
@@ -7730,23 +7247,6 @@ export class Control extends HeyApiClient {
              * Task ID whose verification checks should change.
              */
             taskID: string
-          }
-        | {
-            action: "capture_overlay_screenshot"
-            /**
-             * Optional title hint within the managed OpenCorvus desktop process only.
-             */
-            match?: string
-          }
-        | {
-            action: "select_workspace"
-            target: {
-              /**
-               * ID of the Task or Session to focus.
-               */
-              id: string
-              kind: "task" | "session"
-            }
           }
         | {
             action: "create_session"
@@ -9219,15 +8719,28 @@ export class Automations extends HeyApiClient {
   /**
    * List scheduled automation Fire history
    *
-   * Lists logical Fire occurrences with immutable target-run receipts, including terminal Fires that reserved no target runs.
+   * Lists logical Fire occurrences with immutable target-run receipts, including terminal Fires that reserved no target runs. Pass limit and/or cursor for bounded keyset pagination (next cursor returned in x-opencorvus-next-cursor).
    */
   public fires<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
+      limit?: number
+      cursor?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "id" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "limit" },
+            { in: "query", key: "cursor" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<
       GlobalAutomationsFiresResponses,
       GlobalAutomationsFiresErrors,
@@ -9280,14 +8793,29 @@ export class Automations extends HeyApiClient {
 
   /**
    * List scheduled automation target executions
+   *
+   * Lists scheduled automation target executions. Pass limit and/or cursor for bounded keyset pagination (next cursor returned in x-opencorvus-next-cursor).
    */
   public runs<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
+      limit?: number
+      cursor?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "id" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "limit" },
+            { in: "query", key: "cursor" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<
       GlobalAutomationsRunsResponses,
       GlobalAutomationsRunsErrors,
@@ -12370,44 +11898,6 @@ export class Task extends HeyApiClient {
       "x-opencorvus-directory"?: string
       query_directory?: string
       "init-git"?: boolean
-      artifactSources?: Array<{
-        authority: "task_artifact"
-        locator:
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        source_task_id: string
-      }>
       attachments?: Array<
         | {
             filename?: string
@@ -12604,7 +12094,6 @@ export class Task extends HeyApiClient {
               map: "directory",
             },
             { in: "query", key: "init-git" },
-            { in: "body", key: "artifactSources" },
             { in: "body", key: "attachments" },
             { in: "body", key: "budget" },
             { in: "body", key: "channelBinding" },

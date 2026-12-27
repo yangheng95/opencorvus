@@ -3740,12 +3740,9 @@
             "type": "object"
           },
           "default_agent": {
-            "description": "Default agent to use when none is specified. Must be a primary agent. When omitted, the built-in default is 'coding'; an invalid configured agent is an error.",
+            "description": "Default agent to use when none is specified. Must be a selectable non-hidden primary agent ('coding'). When omitted, the built-in default is 'coding'; an invalid configured agent is an error.",
             "enum": [
-              "coding",
-              "chat",
-              "control",
-              "mission"
+              "coding"
             ],
             "type": "string"
           },
@@ -60992,19 +60989,6 @@
                     "additionalProperties": false,
                     "properties": {
                       "action": {
-                        "const": "multica_catalog",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
                         "const": "query_task",
                         "type": "string"
                       },
@@ -61247,436 +61231,6 @@
                     },
                     "required": [
                       "queries",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "read_task_artifact",
-                        "type": "string"
-                      },
-                      "reads": {
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifact_locator_ref": {
-                              "description": "Host-minted reference to one exact locator emitted earlier in this Session Turn.",
-                              "pattern": "^al_[A-Za-z0-9_-]{16}$",
-                              "type": "string"
-                            },
-                            "artifact_transport_version": {
-                              "const": 2,
-                              "type": "number"
-                            },
-                            "byte_offset": {
-                              "default": 0,
-                              "description": "Zero-based byte offset within the exact locator identified by artifact_locator_ref.",
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "delivery": {
-                              "default": "inline",
-                              "description": "inline returns a bounded text chunk or a complete binary attachment. materialized_file verifies the complete immutable bytes of a text or binary resource at byte_offset=0 and returns its local cache path for bounded inspection.",
-                              "enum": [
-                                "inline",
-                                "materialized_file"
-                              ],
-                              "type": "string"
-                            },
-                            "max_bytes": {
-                              "default": 24576,
-                              "description": "Maximum text bytes in this exact-read chunk. Web resource transport preserves original encoding; model inline text uses UTF-8 code-point boundaries. Binary resources use one complete attachment and ignore text pagination.",
-                              "maximum": 65536,
-                              "minimum": 1,
-                              "type": "integer"
-                            },
-                            "taskID": {
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "artifact_transport_version",
-                            "artifact_locator_ref",
-                            "taskID"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 8,
-                        "minItems": 1,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "reads",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "read_task_message",
-                        "type": "string"
-                      },
-                      "max_bytes": {
-                        "description": "Aggregate UTF-8 text byte window for this batch call; defaults to 30,000.",
-                        "maximum": 30000,
-                        "minimum": 1,
-                        "type": "integer"
-                      },
-                      "messages": {
-                        "description": "One to eight exact Task participant Message identities or Host-returned continuations, each Message listed once.",
-                        "items": {
-                          "properties": {
-                            "byte_offset": {
-                              "description": "UTF-8 offset. Omit it or use 0 for an initial Message identity; a positive continuation offset requires the exact text_part_id returned in next_messages.",
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "messageID": {
-                              "description": "Exact Message ID belonging to this Task Session.",
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "sessionID": {
-                              "description": "Exact Session ID belonging to this Task.",
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "text_part_id": {
-                              "description": "Exact text Part ID returned in next_messages.",
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "sessionID",
-                            "messageID"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 8,
-                        "minItems": 1,
-                        "type": "array"
-                      },
-                      "taskID": {
-                        "description": "Source Task in the current Mission lineage.",
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "taskID",
-                      "messages",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "read_task_dispatch_evidence",
-                        "type": "string"
-                      },
-                      "evidence_reads": {
-                        "description": "Optional exact visible text, Tool input, output, or failure chunks from the selected sources' causal Part inventory in this or an earlier call. Use field='text' for a text Part, including narration in earlier assistant Messages. Keep sources anchored to the settled final; earlier message_id values are chunk targets, not dispatch_result anchors. Copy returned message_id and part_id values exactly. Each omitted limit requests 8000 characters, even for a short field. The sum of every effective limit in one call must be at most 30000 characters. At most 3 reads fit with all limits omitted. For 4–8 reads, explicitly allocate limits within that total; eight reads can each request 3750 characters. Follow next_offset until null.",
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "field": {
-                              "enum": [
-                                "text",
-                                "input",
-                                "output",
-                                "failure"
-                              ],
-                              "type": "string"
-                            },
-                            "limit": {
-                              "default": 8000,
-                              "description": "Requested character budget for this chunk; omission consumes 8000 of the 30000-character aggregate call budget.",
-                              "maximum": 30000,
-                              "minimum": 1,
-                              "type": "integer"
-                            },
-                            "message_id": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "offset": {
-                              "default": 0,
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "part_id": {
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "message_id",
-                            "part_id",
-                            "field"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 8,
-                        "type": "array"
-                      },
-                      "inventory_before": {
-                        "description": "Optional older-page cursors returned by a prior causal Part Message inventory.",
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "before_message_id": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "before_part_id": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "source": {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "kind": {
-                                      "const": "dispatch_result",
-                                      "type": "string"
-                                    },
-                                    "message_id": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "message_id"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "dispatch_id": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "const": "dispatch_origin",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "dispatch_id"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "source",
-                            "before_message_id",
-                            "before_part_id"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 8,
-                        "type": "array"
-                      },
-                      "mode": {
-                        "description": "'digest' returns report text (up to 1600 UTF-16 units including the omission marker), Part IDs and tool summaries. 'reads_only' returns origins and requested chunks. 'full' (default) returns reports and paged inventories. Its compact reference array is included when its JSON fits 40000 UTF-16 units.",
-                        "enum": [
-                          "full",
-                          "digest",
-                          "reads_only"
-                        ],
-                        "type": "string"
-                      },
-                      "sources": {
-                        "description": "One to eight ordered Task evidence sources: an exact physically settled worker final report or the root Tool facts preceding an exact dispatch.",
-                        "items": {
-                          "oneOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "kind": {
-                                  "const": "dispatch_result",
-                                  "type": "string"
-                                },
-                                "message_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "message_id"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "dispatch_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "kind": {
-                                  "const": "dispatch_origin",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "kind",
-                                "dispatch_id"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        },
-                        "maxItems": 8,
-                        "minItems": 1,
-                        "type": "array"
-                      },
-                      "taskID": {
-                        "description": "Current child Task in this Mission lineage.",
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "taskID",
-                      "sources",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "complete_mission",
-                        "type": "string"
-                      },
-                      "summary": {
-                        "description": "Concise user-facing summary of the accepted Mission outcome.",
-                        "maxLength": 4000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "task_acceptances": {
-                        "description": "Complete current Mission child-Task acceptance set. Empty is valid only when Mission completed bounded coordination without child Tasks.",
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "evidence_read_refs": {
-                              "description": "Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.",
-                              "items": {
-                                "description": "Host-minted reference to one persisted read chunk in this Mission Session for the Task's exact current idle observation.",
-                                "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                "type": "string"
-                              },
-                              "maxItems": 64,
-                              "minItems": 1,
-                              "type": "array"
-                            },
-                            "task_id": {
-                              "description": "Current child Task accepted by this Mission decision.",
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "task_id",
-                            "evidence_read_refs"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 128,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "summary",
-                      "task_acceptances",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "block_mission",
-                        "type": "string"
-                      },
-                      "summary": {
-                        "description": "Truthful user-facing summary of the blocked Mission.",
-                        "maxLength": 4000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "task_reviews": {
-                        "description": "Complete current child-Task set and exact fully read evidence for each settled idle observation.",
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "evidence_read_refs": {
-                              "description": "Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.",
-                              "items": {
-                                "description": "Host-minted reference to one persisted read chunk in this Mission Session for the Task's exact current idle observation.",
-                                "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                "type": "string"
-                              },
-                              "maxItems": 64,
-                              "minItems": 1,
-                              "type": "array"
-                            },
-                            "task_id": {
-                              "description": "Current idle child Task reviewed before blocking this Mission.",
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "task_id",
-                            "evidence_read_refs"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 128,
-                        "minItems": 1,
-                        "type": "array"
-                      },
-                      "unresolved_criteria": {
-                        "description": "Original outcome obligations that remain unmet because of the evidenced external authority or capability boundary.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "maxItems": 32,
-                        "minItems": 1,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "summary",
-                      "unresolved_criteria",
-                      "task_reviews",
                       "action"
                     ],
                     "type": "object"
@@ -62309,72 +61863,6 @@
                     "additionalProperties": false,
                     "properties": {
                       "action": {
-                        "const": "wake_mission",
-                        "type": "string"
-                      },
-                      "reason": {
-                        "description": "Complete user-visible popup question, in the user's language, that explains why durable Mission orchestration is recommended for this request and asks whether to route there.",
-                        "maxLength": 1000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "request": {
-                        "description": "Full workflow request to hand to Mission.",
-                        "maxLength": 32000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "title": {
-                        "description": "Short Mission title shown in the Work Ledger.",
-                        "maxLength": 80,
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "request",
-                      "reason",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "wake_work",
-                        "type": "string"
-                      },
-                      "reason": {
-                        "description": "Complete user-visible popup question, in the user's language, that restates the user's explicit request to continue in Work and asks for confirmation.",
-                        "maxLength": 1000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "request": {
-                        "description": "Full request to hand to Work.",
-                        "maxLength": 32000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "title": {
-                        "description": "Short title shown for the new Work conversation.",
-                        "maxLength": 200,
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "request",
-                      "reason",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
                         "const": "send_task_message",
                         "type": "string"
                       },
@@ -62415,1561 +61903,6 @@
                       "taskID",
                       "text",
                       "source",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "acceptance_gap": {
-                        "additionalProperties": false,
-                        "description": "Full next ledger, retaining the original reviewed observation anchor and all open grants; current_ledger_revision_artifact_id must name the active repair wave's exact current ledger. Use complete reads bound to the current Task observation.",
-                        "properties": {
-                          "criteria": {
-                            "items": {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "criterion_id": {
-                                      "maxLength": 160,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "disposition": {
-                                      "enum": [
-                                        "failed",
-                                        "unresolved",
-                                        "stale_evidence"
-                                      ],
-                                      "type": "string"
-                                    },
-                                    "finding": {
-                                      "maxLength": 8000,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "invalidating_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "irreducible_blocker_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "observation_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "minItems": 1,
-                                      "type": "array"
-                                    },
-                                    "repair_action": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "expected_evidence_kind": {
-                                          "maxLength": 160,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "operation": {
-                                          "maxLength": 1000,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "parameters": {
-                                          "additionalProperties": {},
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "type": "object"
-                                        },
-                                        "target": {
-                                          "maxLength": 1000,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "operation",
-                                        "target",
-                                        "expected_evidence_kind",
-                                        "parameters"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "repair_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "resolution_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "responsibility": {
-                                      "oneOf": [
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "task_owner",
-                                              "description": "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "workflow_node",
-                                              "type": "string"
-                                            },
-                                            "workflow_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "workflow_node_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "workflow_id",
-                                            "workflow_node_id"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "agent_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "dispatch_lineage_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "kind": {
-                                              "const": "direct_dispatch",
-                                              "type": "string"
-                                            },
-                                            "package_revision": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "id": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "namespace": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "package_digest": {
-                                                  "pattern": "^[a-f0-9]{64}$",
-                                                  "type": "string"
-                                                },
-                                                "project_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "minLength": 1,
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "scope": {
-                                                  "enum": [
-                                                    "built_in",
-                                                    "project",
-                                                    "global"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "version": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "scope",
-                                                "project_id",
-                                                "namespace",
-                                                "id",
-                                                "version",
-                                                "package_digest"
-                                              ],
-                                              "type": "object"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "package_revision",
-                                            "agent_id",
-                                            "dispatch_lineage_id"
-                                          ],
-                                          "type": "object"
-                                        }
-                                      ]
-                                    },
-                                    "state": {
-                                      "const": "open",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "criterion_id",
-                                    "state",
-                                    "disposition",
-                                    "finding",
-                                    "responsibility",
-                                    "observation_evidence_read_refs",
-                                    "repair_evidence_read_refs",
-                                    "resolution_evidence_read_refs",
-                                    "invalidating_evidence_read_refs",
-                                    "irreducible_blocker_evidence_read_refs",
-                                    "repair_action"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "criterion_id": {
-                                      "maxLength": 160,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "finding": {
-                                      "maxLength": 8000,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "invalidating_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "irreducible_blocker_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "observation_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "repair_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "resolution_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "minItems": 1,
-                                      "type": "array"
-                                    },
-                                    "responsibility": {
-                                      "oneOf": [
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "task_owner",
-                                              "description": "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "workflow_node",
-                                              "type": "string"
-                                            },
-                                            "workflow_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "workflow_node_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "workflow_id",
-                                            "workflow_node_id"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "agent_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "dispatch_lineage_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "kind": {
-                                              "const": "direct_dispatch",
-                                              "type": "string"
-                                            },
-                                            "package_revision": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "id": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "namespace": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "package_digest": {
-                                                  "pattern": "^[a-f0-9]{64}$",
-                                                  "type": "string"
-                                                },
-                                                "project_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "minLength": 1,
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "scope": {
-                                                  "enum": [
-                                                    "built_in",
-                                                    "project",
-                                                    "global"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "version": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "scope",
-                                                "project_id",
-                                                "namespace",
-                                                "id",
-                                                "version",
-                                                "package_digest"
-                                              ],
-                                              "type": "object"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "package_revision",
-                                            "agent_id",
-                                            "dispatch_lineage_id"
-                                          ],
-                                          "type": "object"
-                                        }
-                                      ]
-                                    },
-                                    "state": {
-                                      "const": "accepted",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "criterion_id",
-                                    "state",
-                                    "finding",
-                                    "responsibility",
-                                    "observation_evidence_read_refs",
-                                    "repair_evidence_read_refs",
-                                    "resolution_evidence_read_refs",
-                                    "invalidating_evidence_read_refs",
-                                    "irreducible_blocker_evidence_read_refs"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "criterion_id": {
-                                      "maxLength": 160,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "finding": {
-                                      "maxLength": 8000,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "invalidating_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "irreducible_blocker_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "minItems": 1,
-                                      "type": "array"
-                                    },
-                                    "observation_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "repair_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "resolution_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "responsibility": {
-                                      "oneOf": [
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "task_owner",
-                                              "description": "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "workflow_node",
-                                              "type": "string"
-                                            },
-                                            "workflow_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "workflow_node_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "workflow_id",
-                                            "workflow_node_id"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "agent_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "dispatch_lineage_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "kind": {
-                                              "const": "direct_dispatch",
-                                              "type": "string"
-                                            },
-                                            "package_revision": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "id": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "namespace": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "package_digest": {
-                                                  "pattern": "^[a-f0-9]{64}$",
-                                                  "type": "string"
-                                                },
-                                                "project_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "minLength": 1,
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "scope": {
-                                                  "enum": [
-                                                    "built_in",
-                                                    "project",
-                                                    "global"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "version": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "scope",
-                                                "project_id",
-                                                "namespace",
-                                                "id",
-                                                "version",
-                                                "package_digest"
-                                              ],
-                                              "type": "object"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "package_revision",
-                                            "agent_id",
-                                            "dispatch_lineage_id"
-                                          ],
-                                          "type": "object"
-                                        }
-                                      ]
-                                    },
-                                    "state": {
-                                      "const": "blocked",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "criterion_id",
-                                    "state",
-                                    "finding",
-                                    "responsibility",
-                                    "observation_evidence_read_refs",
-                                    "repair_evidence_read_refs",
-                                    "resolution_evidence_read_refs",
-                                    "invalidating_evidence_read_refs",
-                                    "irreducible_blocker_evidence_read_refs"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            "maxItems": 128,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          "current_ledger_revision_artifact_id": {
-                            "anyOf": [
-                              {
-                                "minLength": 1,
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "gap_id": {
-                            "maxLength": 160,
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "gap_id",
-                          "current_ledger_revision_artifact_id",
-                          "criteria"
-                        ],
-                        "type": "object"
-                      },
-                      "action": {
-                        "const": "extend_task_acceptance",
-                        "type": "string"
-                      },
-                      "taskID": {
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "taskID",
-                      "acceptance_gap",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "acceptance_gap": {
-                        "additionalProperties": false,
-                        "description": "Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the repair wave. The Host renders the visible Mission repair Message from this single structure.",
-                        "properties": {
-                          "criteria": {
-                            "items": {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "criterion_id": {
-                                      "maxLength": 160,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "disposition": {
-                                      "enum": [
-                                        "failed",
-                                        "unresolved",
-                                        "stale_evidence"
-                                      ],
-                                      "type": "string"
-                                    },
-                                    "finding": {
-                                      "maxLength": 8000,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "invalidating_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "irreducible_blocker_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "observation_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "minItems": 1,
-                                      "type": "array"
-                                    },
-                                    "repair_action": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "expected_evidence_kind": {
-                                          "maxLength": 160,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "operation": {
-                                          "maxLength": 1000,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "parameters": {
-                                          "additionalProperties": {},
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "type": "object"
-                                        },
-                                        "target": {
-                                          "maxLength": 1000,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "operation",
-                                        "target",
-                                        "expected_evidence_kind",
-                                        "parameters"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "repair_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "resolution_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "responsibility": {
-                                      "oneOf": [
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "task_owner",
-                                              "description": "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "workflow_node",
-                                              "type": "string"
-                                            },
-                                            "workflow_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "workflow_node_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "workflow_id",
-                                            "workflow_node_id"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "agent_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "dispatch_lineage_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "kind": {
-                                              "const": "direct_dispatch",
-                                              "type": "string"
-                                            },
-                                            "package_revision": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "id": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "namespace": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "package_digest": {
-                                                  "pattern": "^[a-f0-9]{64}$",
-                                                  "type": "string"
-                                                },
-                                                "project_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "minLength": 1,
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "scope": {
-                                                  "enum": [
-                                                    "built_in",
-                                                    "project",
-                                                    "global"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "version": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "scope",
-                                                "project_id",
-                                                "namespace",
-                                                "id",
-                                                "version",
-                                                "package_digest"
-                                              ],
-                                              "type": "object"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "package_revision",
-                                            "agent_id",
-                                            "dispatch_lineage_id"
-                                          ],
-                                          "type": "object"
-                                        }
-                                      ]
-                                    },
-                                    "state": {
-                                      "const": "open",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "criterion_id",
-                                    "state",
-                                    "disposition",
-                                    "finding",
-                                    "responsibility",
-                                    "observation_evidence_read_refs",
-                                    "repair_evidence_read_refs",
-                                    "resolution_evidence_read_refs",
-                                    "invalidating_evidence_read_refs",
-                                    "irreducible_blocker_evidence_read_refs",
-                                    "repair_action"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "criterion_id": {
-                                      "maxLength": 160,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "finding": {
-                                      "maxLength": 8000,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "invalidating_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "irreducible_blocker_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "observation_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "repair_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "resolution_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "minItems": 1,
-                                      "type": "array"
-                                    },
-                                    "responsibility": {
-                                      "oneOf": [
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "task_owner",
-                                              "description": "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "workflow_node",
-                                              "type": "string"
-                                            },
-                                            "workflow_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "workflow_node_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "workflow_id",
-                                            "workflow_node_id"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "agent_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "dispatch_lineage_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "kind": {
-                                              "const": "direct_dispatch",
-                                              "type": "string"
-                                            },
-                                            "package_revision": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "id": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "namespace": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "package_digest": {
-                                                  "pattern": "^[a-f0-9]{64}$",
-                                                  "type": "string"
-                                                },
-                                                "project_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "minLength": 1,
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "scope": {
-                                                  "enum": [
-                                                    "built_in",
-                                                    "project",
-                                                    "global"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "version": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "scope",
-                                                "project_id",
-                                                "namespace",
-                                                "id",
-                                                "version",
-                                                "package_digest"
-                                              ],
-                                              "type": "object"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "package_revision",
-                                            "agent_id",
-                                            "dispatch_lineage_id"
-                                          ],
-                                          "type": "object"
-                                        }
-                                      ]
-                                    },
-                                    "state": {
-                                      "const": "accepted",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "criterion_id",
-                                    "state",
-                                    "finding",
-                                    "responsibility",
-                                    "observation_evidence_read_refs",
-                                    "repair_evidence_read_refs",
-                                    "resolution_evidence_read_refs",
-                                    "invalidating_evidence_read_refs",
-                                    "irreducible_blocker_evidence_read_refs"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "criterion_id": {
-                                      "maxLength": 160,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "finding": {
-                                      "maxLength": 8000,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "invalidating_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "irreducible_blocker_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "minItems": 1,
-                                      "type": "array"
-                                    },
-                                    "observation_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "repair_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "resolution_evidence_read_refs": {
-                                      "items": {
-                                        "description": "Host-minted reference to persisted complete-read facts for one exact locator in this Session Turn.",
-                                        "pattern": "^ar_[A-Za-z0-9_-]{16}$",
-                                        "type": "string"
-                                      },
-                                      "maxItems": 64,
-                                      "type": "array"
-                                    },
-                                    "responsibility": {
-                                      "oneOf": [
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "task_owner",
-                                              "description": "The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "kind": {
-                                              "const": "workflow_node",
-                                              "type": "string"
-                                            },
-                                            "workflow_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "workflow_node_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "workflow_id",
-                                            "workflow_node_id"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "agent_id": {
-                                              "maxLength": 160,
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "dispatch_lineage_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "kind": {
-                                              "const": "direct_dispatch",
-                                              "type": "string"
-                                            },
-                                            "package_revision": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "id": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "namespace": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                },
-                                                "package_digest": {
-                                                  "pattern": "^[a-f0-9]{64}$",
-                                                  "type": "string"
-                                                },
-                                                "project_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "minLength": 1,
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "scope": {
-                                                  "enum": [
-                                                    "built_in",
-                                                    "project",
-                                                    "global"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "version": {
-                                                  "minLength": 1,
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "scope",
-                                                "project_id",
-                                                "namespace",
-                                                "id",
-                                                "version",
-                                                "package_digest"
-                                              ],
-                                              "type": "object"
-                                            }
-                                          },
-                                          "required": [
-                                            "kind",
-                                            "package_revision",
-                                            "agent_id",
-                                            "dispatch_lineage_id"
-                                          ],
-                                          "type": "object"
-                                        }
-                                      ]
-                                    },
-                                    "state": {
-                                      "const": "blocked",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "criterion_id",
-                                    "state",
-                                    "finding",
-                                    "responsibility",
-                                    "observation_evidence_read_refs",
-                                    "repair_evidence_read_refs",
-                                    "resolution_evidence_read_refs",
-                                    "invalidating_evidence_read_refs",
-                                    "irreducible_blocker_evidence_read_refs"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            "maxItems": 128,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          "current_ledger_revision_artifact_id": {
-                            "anyOf": [
-                              {
-                                "minLength": 1,
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "gap_id": {
-                            "maxLength": 160,
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "gap_id",
-                          "current_ledger_revision_artifact_id",
-                          "criteria"
-                        ],
-                        "type": "object"
-                      },
-                      "action": {
-                        "const": "resume_task",
-                        "type": "string"
-                      },
-                      "artifact_sources": {
-                        "description": "Explicit additional cross-Task evidence to deliver atomically with this same-Task repair. Provide {authority:'task_artifact',source_task_id,locator}. Only this flat source set is imported; exact existing imports are reused and the accepted receipt records actual mappings.",
-                        "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "authority": {
-                              "const": "task_artifact",
-                              "type": "string"
-                            },
-                            "locator": {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "artifact_id": {
-                                      "maxLength": 512,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "catalog_revision": {
-                                      "exclusiveMinimum": 0,
-                                      "maximum": 9007199254740991,
-                                      "type": "integer"
-                                    },
-                                    "expected_sha256": {
-                                      "pattern": "^[a-f0-9]{64}$",
-                                      "type": "string"
-                                    },
-                                    "source": {
-                                      "const": "engine_artifact",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "source",
-                                    "artifact_id",
-                                    "catalog_revision",
-                                    "expected_sha256"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "snapshot": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "manifest_sha256": {
-                                          "pattern": "^[a-f0-9]{64}$",
-                                          "type": "string"
-                                        },
-                                        "project_id": {
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "schema_version": {
-                                          "const": 2,
-                                          "type": "number"
-                                        },
-                                        "snapshot_id": {
-                                          "format": "uuid",
-                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                          "type": "string"
-                                        },
-                                        "task_id": {
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "schema_version",
-                                        "project_id",
-                                        "task_id",
-                                        "snapshot_id",
-                                        "manifest_sha256"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "source": {
-                                      "const": "task_artifact_snapshot",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "source",
-                                    "snapshot"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "ref": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "bytes": {
-                                          "maximum": 9007199254740991,
-                                          "minimum": 0,
-                                          "type": "integer"
-                                        },
-                                        "media_type": {
-                                          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
-                                          "type": "string"
-                                        },
-                                        "path": {
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "sha256": {
-                                          "pattern": "^[a-f0-9]{64}$",
-                                          "type": "string"
-                                        },
-                                        "snapshot": {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "manifest_sha256": {
-                                              "pattern": "^[a-f0-9]{64}$",
-                                              "type": "string"
-                                            },
-                                            "project_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            },
-                                            "schema_version": {
-                                              "const": 2,
-                                              "type": "number"
-                                            },
-                                            "snapshot_id": {
-                                              "format": "uuid",
-                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                              "type": "string"
-                                            },
-                                            "task_id": {
-                                              "minLength": 1,
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "schema_version",
-                                            "project_id",
-                                            "task_id",
-                                            "snapshot_id",
-                                            "manifest_sha256"
-                                          ],
-                                          "type": "object"
-                                        },
-                                        "tree": {
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "snapshot",
-                                        "tree",
-                                        "path",
-                                        "media_type",
-                                        "bytes",
-                                        "sha256"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "source": {
-                                      "const": "task_artifact_resource",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "source",
-                                    "ref"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            "source_task_id": {
-                              "maxLength": 512,
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "authority",
-                            "source_task_id",
-                            "locator"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 64,
-                        "type": "array"
-                      },
-                      "taskID": {
-                        "description": "Settled idle source Task in the current Mission lineage.",
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "taskID",
-                      "acceptance_gap",
                       "action"
                     ],
                     "type": "object"
@@ -64604,59 +62537,6 @@
                     "additionalProperties": false,
                     "properties": {
                       "action": {
-                        "const": "capture_overlay_screenshot",
-                        "type": "string"
-                      },
-                      "match": {
-                        "description": "Optional title hint within the managed OpenCorvus desktop process only.",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
-                        "const": "select_workspace",
-                        "type": "string"
-                      },
-                      "target": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "id": {
-                            "description": "ID of the Task or Session to focus.",
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "kind": {
-                            "enum": [
-                              "task",
-                              "session"
-                            ],
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "id"
-                        ],
-                        "type": "object"
-                      }
-                    },
-                    "required": [
-                      "target",
-                      "action"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "action": {
                         "const": "create_session",
                         "type": "string"
                       }
@@ -65171,6 +63051,33 @@
             },
             "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "GatewayActionForbiddenError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Gateway action is not allowed on the gateway surface"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -65517,6 +63424,33 @@
               }
             },
             "description": "Task not found in the current project"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ControlMessageRequestConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Control message request_id conflict with different payload"
           }
         },
         "summary": "Handle gateway control message",
@@ -73357,9 +71291,26 @@
     },
     "/global/automations/{id}/fires": {
       "get": {
-        "description": "Lists logical Fire occurrences with immutable target-run receipts, including terminal Fires that reserved no target runs.",
+        "description": "Lists logical Fire occurrences with immutable target-run receipts, including terminal Fires that reserved no target runs. Pass limit and/or cursor for bounded keyset pagination (next cursor returned in x-opencorvus-next-cursor).",
         "operationId": "global.automations.fires",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -73690,6 +71641,9 @@
                       "fireId": {
                         "type": "string"
                       },
+                      "fireStartedAt": {
+                        "type": "number"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -73800,6 +71754,7 @@
                       "outcome",
                       "disposition",
                       "closureEventID",
+                      "fireStartedAt",
                       "startedAt",
                       "completedAt",
                       "error"
@@ -73891,8 +71846,26 @@
     },
     "/global/automations/{id}/runs": {
       "get": {
+        "description": "Lists scheduled automation target executions. Pass limit and/or cursor for bounded keyset pagination (next cursor returned in x-opencorvus-next-cursor).",
         "operationId": "global.automations.runs",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -73949,6 +71922,9 @@
                       },
                       "fireId": {
                         "type": "string"
+                      },
+                      "fireStartedAt": {
+                        "type": "number"
                       },
                       "id": {
                         "type": "string"
@@ -74060,6 +72036,7 @@
                       "outcome",
                       "disposition",
                       "closureEventID",
+                      "fireStartedAt",
                       "startedAt",
                       "completedAt",
                       "error"
@@ -89014,11 +86991,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskProjectMismatchError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "GoalRevisionConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project or stale goal revision conflict"
           }
         },
         "summary": "Delete goal",
@@ -89201,11 +87219,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskProjectMismatchError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "GoalRevisionConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project or stale goal revision conflict"
           }
         },
         "summary": "Update goal title",
@@ -100030,28 +98089,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "MissionSessionAuthorityError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageRequestConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Mission execution is owned by the canonical Mission API"
+            "description": "Mission execution authority or control request_id conflict"
           }
         },
         "summary": "Handle desktop panel message",
@@ -100487,28 +98570,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "MissionSessionAuthorityError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageRequestConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Mission execution is owned by the canonical Mission API"
+            "description": "Mission execution authority or control request_id conflict"
           }
         },
         "summary": "Handle desktop panel message with streaming",
@@ -123052,12 +121159,32 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "CompactionCancelledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Mission or root session execution authority conflict"
+            "description": "Mission or root session execution authority conflict, or compaction cancelled"
           },
           "502": {
             "content": {
@@ -130277,195 +128404,6 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "artifactSources": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "authority": {
-                          "const": "task_artifact",
-                          "type": "string"
-                        },
-                        "locator": {
-                          "oneOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "artifact_id": {
-                                  "maxLength": 512,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "catalog_revision": {
-                                  "exclusiveMinimum": 0,
-                                  "maximum": 9007199254740991,
-                                  "type": "integer"
-                                },
-                                "expected_sha256": {
-                                  "pattern": "^[a-f0-9]{64}$",
-                                  "type": "string"
-                                },
-                                "source": {
-                                  "const": "engine_artifact",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "source",
-                                "artifact_id",
-                                "catalog_revision",
-                                "expected_sha256"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "snapshot": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "manifest_sha256": {
-                                      "pattern": "^[a-f0-9]{64}$",
-                                      "type": "string"
-                                    },
-                                    "project_id": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "schema_version": {
-                                      "const": 2,
-                                      "type": "number"
-                                    },
-                                    "snapshot_id": {
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                      "type": "string"
-                                    },
-                                    "task_id": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "schema_version",
-                                    "project_id",
-                                    "task_id",
-                                    "snapshot_id",
-                                    "manifest_sha256"
-                                  ],
-                                  "type": "object"
-                                },
-                                "source": {
-                                  "const": "task_artifact_snapshot",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "source",
-                                "snapshot"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "ref": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "bytes": {
-                                      "maximum": 9007199254740991,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
-                                    "media_type": {
-                                      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
-                                      "type": "string"
-                                    },
-                                    "path": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "sha256": {
-                                      "pattern": "^[a-f0-9]{64}$",
-                                      "type": "string"
-                                    },
-                                    "snapshot": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "manifest_sha256": {
-                                          "pattern": "^[a-f0-9]{64}$",
-                                          "type": "string"
-                                        },
-                                        "project_id": {
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        "schema_version": {
-                                          "const": 2,
-                                          "type": "number"
-                                        },
-                                        "snapshot_id": {
-                                          "format": "uuid",
-                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                          "type": "string"
-                                        },
-                                        "task_id": {
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "schema_version",
-                                        "project_id",
-                                        "task_id",
-                                        "snapshot_id",
-                                        "manifest_sha256"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "tree": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "snapshot",
-                                    "tree",
-                                    "path",
-                                    "media_type",
-                                    "bytes",
-                                    "sha256"
-                                  ],
-                                  "type": "object"
-                                },
-                                "source": {
-                                  "const": "task_artifact_resource",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "source",
-                                "ref"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        },
-                        "source_task_id": {
-                          "maxLength": 512,
-                          "minLength": 1,
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "authority",
-                        "source_task_id",
-                        "locator"
-                      ],
-                      "type": "object"
-                    },
-                    "maxItems": 64,
-                    "type": "array"
-                  },
                   "attachments": {
                     "items": {
                       "anyOf": [
@@ -131534,12 +129472,32 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExecutionCapsuleTreeInspectionConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Task project binding or package revision conflict"
+            "description": "Task project binding, package revision, or workspace inspection conflict"
           },
           "410": {
             "content": {

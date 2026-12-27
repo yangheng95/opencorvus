@@ -112,7 +112,7 @@
   - `bun run check:database-migrations`：**OCV2 v32，32 步重放含外键校验、117 Drizzle 映射、278 索引、132 外键通过**。
   - `bun run check:architecture-index`：**21 篇架构文档、100 条本地链接通过**；`check:control-lease-owners`（21 owner / 23 acquire 点）、`check:control-state-redundancy`（57 表）全通过。
   - `bun run --cwd packages/overlay check:i18n`（2 语言、6011 顶级键）、`check:css-tokens`（15181 引用、288 全局令牌、138 样式表、950 TS/TSX 文件）全通过。
-  - 说明：`packages/opencorvus/src/server/routes/` 下仍存在 11 个并发外部脏路由文件，故本轮未重写共享 `packages/sdk/openapi.json` 及生成产物以避免混入他人未提交路由契约。
+  - `bun run api:routes-check`（基于干净 `HEAD` 快照同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/*` 后验证）：**73 路由文件、14 条流全部通过**；`bun run docs:check`（同步 `packages/web/src/content/docs/{,zh-cn/}reference/api.mdx`）：**483 操作、29 分组全部通过**（零外部脏路由污染）。
 - **可见有头 Chromium（`headless: false`，Node.js Playwright，独立端口 `18415`/`18425`，全链路 `stream: true`）实机视觉复验与人工逐张审图**：
   - `BL-02`（Windows / UNC 路径保留反斜杠）：中文亮色 `01-bl02-bl08-zh-light-1440.png` 与英文暗色 `13-bl08-approval-en-dark-1440.png` 实机人工审图确认普通文本与行内代码均完整保留 `C:\demo\.hidden\note.txt` 与 `\\server\share\.env`。
   - `BL-03`（`1024×768` 离线横幅不遮挡标题）：中文亮色 `03-bl03-offline-en-dark-1024.png`、恢复态 `04-bl03-recovered-en-dark-1024.png` 与英文暗色 `14-bl03-offline-en-dark-1024.png` 实测横幅底边 `y=82` 与 `.chat-header` 顶边 `y=82` 零重叠，恢复后标题自动回位。
