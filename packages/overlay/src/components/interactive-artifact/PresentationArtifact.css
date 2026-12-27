@@ -263,7 +263,18 @@
   color: var(--accent) !important;
 }
 
+.msg-artifact-presentation__feedback {
+  flex: 0 0 auto;
+  margin: 0 0 var(--ui-gap-sm) 0;
+}
+
+.msg-artifact[data-artifact-renderer="Presentation"][data-artifact-workspace]:popover-open > .msg-artifact__body {
+  display: flex;
+  flex-direction: column;
+}
+
 .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact-presentation {
+  flex: 1 1 0;
   width: 100%;
   max-width: none;
   height: 100%;

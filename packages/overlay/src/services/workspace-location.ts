@@ -1,4 +1,12 @@
-import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory } from "@opencorvus-ai/transport-protocol"
+import {
+  ARTIFACT_SPACE_CATEGORIES,
+  ArtifactSpaceOwnerKind,
+  ArtifactSpaceSort,
+  type ArtifactSpaceCategory,
+} from "@opencorvus-ai/transport-protocol"
+
+export const ARTIFACT_SPACE_LAYOUTS = ["grid", "list"] as const
+export type ArtifactSpaceLayout = (typeof ARTIFACT_SPACE_LAYOUTS)[number]
 
 type SessionWorkspaceLocation =
   | { kind: "conversation"; sessionID: string; directory: string; experience: "chat" | "work" }
@@ -8,6 +16,12 @@ type SpaceWorkspaceLocation = {
   kind: "space"
   directory?: string
   category?: ArtifactSpaceCategory
+  ownerKind?: ArtifactSpaceOwnerKind
+  pinnedOnly?: boolean
+  includeArchived?: boolean
+  includeForkCopies?: boolean
+  sort?: ArtifactSpaceSort
+  layout?: ArtifactSpaceLayout
   entryID?: string
   search?: string
 }
@@ -37,6 +51,12 @@ const LOCATION_PARAMS = [
   "productPillar",
   "surface",
   "category",
+  "owner",
+  "pinned",
+  "archived",
+  "forks",
+  "sort",
+  "layout",
   "entryID",
   "q",
 ] as const
@@ -49,6 +69,14 @@ function canonicalValue(params: URLSearchParams, name: string): string | undefin
   const value = values[0]?.trim()
   if (!value) throw new WorkspaceLocationError(`Workspace location parameter "${name}" must be non-empty`)
   return value
+}
+
+function canonicalBooleanFlag(params: URLSearchParams, name: string): boolean | undefined {
+  const value = canonicalValue(params, name)
+  if (value === undefined) return undefined
+  if (value === "1" || value === "true") return true
+  if (value === "0" || value === "false") return false
+  throw new WorkspaceLocationError(`Unsupported Artifact Space flag "${name}=${value}"`)
 }
 
 export function workspaceLocationFromSearch(search: string): WorkspaceLocation | null {
@@ -65,11 +93,28 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
   const productPillar = canonicalValue(params, "productPillar")
   const surface = canonicalValue(params, "surface")
   const category = canonicalValue(params, "category")
+  const owner = canonicalValue(params, "owner")
+  const pinned = canonicalBooleanFlag(params, "pinned")
+  const archived = canonicalBooleanFlag(params, "archived")
+  const forks = canonicalBooleanFlag(params, "forks")
+  const sort = canonicalValue(params, "sort")
+  const layout = canonicalValue(params, "layout")
   const entryID = canonicalValue(params, "entryID")
   const q = canonicalValue(params, "q")
-  if (surface || category || entryID || q) {
+  const hasSpaceParams = Boolean(
+    category ||
+      owner ||
+      pinned !== undefined ||
+      archived !== undefined ||
+      forks !== undefined ||
+      sort ||
+      layout ||
+      entryID ||
+      q,
+  )
+  if (surface || hasSpaceParams) {
     if (surface === "mission-board") {
-      if (taskID || sessionID || sessionKind || directory || experience || launcher || productPillar || category || entryID || q) {
+      if (taskID || sessionID || sessionKind || directory || experience || launcher || productPillar || hasSpaceParams) {
         throw new WorkspaceLocationError("Mission board location cannot be combined with other workspace parameters")
       }
       return { kind: "mission-board" }
@@ -83,10 +128,27 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
     if (category && !(ARTIFACT_SPACE_CATEGORIES as readonly string[]).includes(category)) {
       throw new WorkspaceLocationError(`Unsupported Artifact Space category "${category}"`)
     }
+    const parsedOwner = owner ? ArtifactSpaceOwnerKind.safeParse(owner) : undefined
+    if (parsedOwner && !parsedOwner.success) {
+      throw new WorkspaceLocationError(`Unsupported Artifact Space owner "${owner}"`)
+    }
+    const parsedSort = sort ? ArtifactSpaceSort.safeParse(sort) : undefined
+    if (parsedSort && !parsedSort.success) {
+      throw new WorkspaceLocationError(`Unsupported Artifact Space sort "${sort}"`)
+    }
+    if (layout && !(ARTIFACT_SPACE_LAYOUTS as readonly string[]).includes(layout)) {
+      throw new WorkspaceLocationError(`Unsupported Artifact Space layout "${layout}"`)
+    }
     return {
       kind: "space",
       ...(directory ? { directory } : {}),
       ...(category ? { category: category as ArtifactSpaceCategory } : {}),
+      ...(parsedOwner?.success ? { ownerKind: parsedOwner.data } : {}),
+      ...(pinned ? { pinnedOnly: true } : {}),
+      ...(archived ? { includeArchived: true } : {}),
+      ...(forks ? { includeForkCopies: true } : {}),
+      ...(parsedSort?.success && parsedSort.data !== "newest" ? { sort: parsedSort.data } : {}),
+      ...(layout && layout !== "grid" ? { layout: layout as ArtifactSpaceLayout } : {}),
       ...(entryID ? { entryID } : {}),
       ...(q ? { search: q } : {}),
     }
@@ -163,6 +225,12 @@ export function workspaceLocationHref(location: WorkspaceLocation | null, baseHr
     url.searchParams.set("surface", "space")
     if (location.directory) url.searchParams.set("directory", location.directory)
     if (location.category) url.searchParams.set("category", location.category)
+    if (location.ownerKind) url.searchParams.set("owner", location.ownerKind)
+    if (location.pinnedOnly) url.searchParams.set("pinned", "1")
+    if (location.includeArchived) url.searchParams.set("archived", "1")
+    if (location.includeForkCopies) url.searchParams.set("forks", "1")
+    if (location.sort && location.sort !== "newest") url.searchParams.set("sort", location.sort)
+    if (location.layout && location.layout !== "grid") url.searchParams.set("layout", location.layout)
     if (location.entryID) url.searchParams.set("entryID", location.entryID)
     if (location.search?.trim()) url.searchParams.set("q", location.search.trim())
   } else if (location?.kind === "launcher") {

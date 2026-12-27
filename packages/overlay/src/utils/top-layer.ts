@@ -33,6 +33,32 @@ function findWorkspaceTabbableElements(container: HTMLElement): HTMLElement[] {
   )
 }
 
+/**
+ * Resolve the initial focus target when expanding an artifact into an in-app
+ * modal workspace. Prefer a visible, enabled `[data-workspace-initial-focus]`
+ * keyboard surface when declared (e.g. interactive presentation deck),
+ * otherwise fall back to focusing the first tabbable control only when focus is
+ * currently outside the workspace.
+ */
+export function resolveWorkspaceInitialFocus(
+  container: HTMLElement,
+  activeElement: Element | null,
+): HTMLElement | undefined {
+  const preferred = Array.from(container.querySelectorAll<HTMLElement>("[data-workspace-initial-focus]")).find(
+    (el) =>
+      !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      !el.matches(':disabled, [aria-disabled="true"]') &&
+      el.getClientRects().length > 0,
+  )
+  if (preferred) {
+    return activeElement && preferred.contains(activeElement) ? undefined : preferred
+  }
+  if (!activeElement || !container.contains(activeElement)) {
+    return findWorkspaceTabbableElements(container)[0] ?? container
+  }
+  return undefined
+}
+
 function isExternalEditorPortal(element: HTMLElement): boolean {
   return (
     element.id.includes("__INTERNAL_EDITOR__") ||
@@ -139,10 +165,8 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     element.setAttribute("popover", "manual")
     element.showPopover()
     const releaseBackground = isolateWorkspaceBackground(element)
-    if (!doc.activeElement || !element.contains(doc.activeElement)) {
-      const initialFocus = findWorkspaceTabbableElements(element)[0] ?? element
-      initialFocus.focus({ preventScroll: true })
-    }
+    const initialFocus = resolveWorkspaceInitialFocus(element, doc.activeElement)
+    if (initialFocus) initialFocus.focus({ preventScroll: true })
     const onKeyDownCapture = (event: KeyboardEvent) => {
       if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
       if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {

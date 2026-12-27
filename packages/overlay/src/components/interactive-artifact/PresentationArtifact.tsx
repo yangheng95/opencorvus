@@ -11,9 +11,12 @@ import { FilePart } from "../FilePart"
 import { StaticTextPart } from "../TextPart"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { Button } from "../ui/Button"
+import { Feedback } from "../ui/Feedback"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactPresentationPosition, setArtifactPresentationPosition } from "../../store/conversation-ui"
+import { formatErrorDetails } from "../../utils/error-details"
+import { isPresentationKeyboardActive, togglePresentationFullscreen } from "../../utils/presentation-fullscreen"
 import { observeReadingViewport } from "../../utils/top-layer"
 
 type PresentationPayload = Extract<InteractiveArtifactPayload, { renderer: "presentation@1" }>
@@ -62,8 +65,20 @@ export function PresentationArtifact(props: {
   let disposed = false
   const initialized = () => renderer.state().status === "ready"
   const [notesVisible, setNotesVisible] = createSignal(false)
+  const [fullscreenError, setFullscreenError] = createSignal<{ cause: unknown }>()
   const resetNotesScroll = () => {
+    setFullscreenError(undefined)
     host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: 0, left: 0 })
+  }
+  const handleFullscreenToggle = async () => {
+    if (disposed || !host || !initialized()) return
+    const result = await togglePresentationFullscreen(host, host.ownerDocument)
+    if (disposed) return
+    if (!result.ok && "cause" in result) {
+      setFullscreenError({ cause: result.cause })
+      return
+    }
+    setFullscreenError(undefined)
   }
   const trackControlFocusIn = (event: FocusEvent) => {
     if (!host) return
@@ -309,6 +324,14 @@ export function PresentationArtifact(props: {
         }
       })
     }
+    const isDeckFocusActive = () =>
+      isPresentationKeyboardActive({
+        revealFocused: currentDeck.isFocused(),
+        hostConnected: Boolean(host?.isConnected),
+        activeInsideHost: Boolean(
+          host && host.ownerDocument.activeElement instanceof Node && host.contains(host.ownerDocument.activeElement),
+        ),
+      })
     const currentDeck = new Reveal(host, {
       embedded: true,
       // Narrow workspace panes keep slide navigation and Solid-owned content.
@@ -324,7 +347,7 @@ export function PresentationArtifact(props: {
       slideNumber: "c/t",
       keyboard: true,
       keyboardCondition: (event: KeyboardEvent) => {
-        if (!currentDeck.isFocused()) return false
+        if (!isDeckFocusActive()) return false
         if (
           event.key === "Escape" &&
           !currentDeck.isOverview() &&
@@ -353,6 +376,9 @@ export function PresentationArtifact(props: {
       margin: 0.06,
     })
     deck = currentDeck
+    currentDeck.addKeyBinding(70, () => {
+      void handleFullscreenToggle()
+    })
     const syncContent = createAnimationFrameScheduler(() => {
       if (deck !== currentDeck || !initialized() || !host?.isConnected) return
       currentDeck.syncSlideAccessibility()
@@ -383,7 +409,7 @@ export function PresentationArtifact(props: {
       if (!deck.isOverview()) return
       if (host.querySelector(":scope > .r-overlay")) return
       const insideWorkspace = Boolean(host.closest("[data-artifact-workspace]:popover-open"))
-      if (!insideWorkspace && !deck.isFocused()) return
+      if (!insideWorkspace && !isDeckFocusActive()) return
       event.preventDefault()
       event.stopPropagation()
       event.stopImmediatePropagation()
@@ -508,10 +534,39 @@ export function PresentationArtifact(props: {
       }
     >
       <RendererFailure state={renderer.state()} title={t("artifact.presentation.load_failed")} />
+      <Show when={fullscreenError()}>
+        {(failure) => (
+          <Feedback
+            class="msg-artifact-presentation__feedback"
+            data-ui="presentation-fullscreen-error"
+            tone="warning"
+            title={t("artifact.presentation.fullscreen")}
+            details={formatErrorDetails(failure().cause)}
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="presentation-fullscreen-error-dismiss"
+                onClick={() => {
+                  setFullscreenError(undefined)
+                  if (host?.isConnected) host.focus({ preventScroll: true })
+                }}
+              >
+                {t("common.close")}
+              </Button>
+            }
+          >
+            {t("artifact.actions.failure_details")}
+          </Feedback>
+        )}
+      </Show>
       <div
         hidden={renderer.failed()}
         class="reveal msg-artifact-presentation"
         data-aspect-ratio={props.payload.aspectRatio}
+        data-workspace-initial-focus=""
         role="region"
         aria-roledescription={t("artifact.presentation.deck")}
         aria-label={props.payload.title}

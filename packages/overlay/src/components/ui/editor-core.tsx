@@ -6,6 +6,8 @@ import { diff } from "@codemirror/merge"
 import { isolateHistory, redo, undo } from "@codemirror/commands"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
 import {
+  closeHoverTooltips,
+  hasHoverTooltips,
   highlightTrailingWhitespace,
   highlightWhitespace,
   hoverTooltip,
@@ -16,6 +18,8 @@ import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, on, onCleanup, onMount, splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
+import { isCodeEditorHoverEligible } from "../../utils/code-editor-hover"
+import { hasBlockingModalLayer } from "../../utils/top-layer"
 import { lintGutter } from "@codemirror/lint"
 import {
   diagnosticScope,
@@ -329,7 +333,26 @@ export function createEditorCore(props: CodeEditorProps) {
       target.scrollIntoView({ block: "nearest", inline: "nearest" })
     }
     editor.dom.addEventListener("focusin", revealPanelFocus)
-    onCleanup(() => editor.dom.removeEventListener("focusin", revealPanelFocus))
+    const doc = editor.dom.ownerDocument
+    const syncHoverVisibility = () => {
+      if (view !== editor) return
+      if (!hover && !hasHoverTooltips(editor.state)) return
+      if (!editorHoverEligible(editor)) dismissHoverTooltip()
+    }
+    const hoverVisibilityObserver = typeof ResizeObserver === "function" ? new ResizeObserver(syncHoverVisibility) : undefined
+    hoverVisibilityObserver?.observe(host)
+    doc.addEventListener("focusin", syncHoverVisibility, true)
+    doc.addEventListener("pointerdown", syncHoverVisibility, true)
+    doc.addEventListener("keydown", syncHoverVisibility, true)
+    doc.addEventListener("visibilitychange", syncHoverVisibility)
+    onCleanup(() => {
+      editor.dom.removeEventListener("focusin", revealPanelFocus)
+      hoverVisibilityObserver?.disconnect()
+      doc.removeEventListener("focusin", syncHoverVisibility, true)
+      doc.removeEventListener("pointerdown", syncHoverVisibility, true)
+      doc.removeEventListener("keydown", syncHoverVisibility, true)
+      doc.removeEventListener("visibilitychange", syncHoverVisibility)
+    })
     local.onNavigationReady?.({
       history: action => view === editor && !local.readOnly && !editor.composing &&
         (action === "undo" ? undo(editor) : redo(editor)),
@@ -430,6 +453,10 @@ export function createEditorCore(props: CodeEditorProps) {
   createEffect(() => {
     const readOnly = !!local.readOnly
     view?.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtensions(readOnly)) })
+  })
+
+  createEffect(() => {
+    if (rest.hidden) dismissHoverTooltip()
   })
 
   createEffect(() => {
@@ -554,6 +581,26 @@ export function createEditorCore(props: CodeEditorProps) {
   }
   let hover: AbortController | undefined
   let navigate: AbortController | undefined
+
+  function editorHoverEligible(editor: EditorView): boolean {
+    const dom = editor.dom
+    const doc = dom.ownerDocument
+    return isCodeEditorHoverEligible({
+      connected: dom.isConnected,
+      hiddenOrInertAncestor: Boolean(dom.closest('[hidden], [inert], [aria-hidden="true"], [data-open="false"]')),
+      hasLayoutBox: dom.getClientRects().length > 0,
+      blockingModalOpen: hasBlockingModalLayer(doc),
+      documentHidden: doc.visibilityState === "hidden",
+    })
+  }
+
+  function dismissHoverTooltip(): void {
+    hover?.abort()
+    hover = undefined
+    if (view && hasHoverTooltips(view.state)) {
+      view.dispatch({ effects: closeHoverTooltips })
+    }
+  }
   async function goToDefinition(editor: EditorView, offset: number) {
     const directory = local.directory
     if (!directory || !editor.state.wordAt(offset)) return
@@ -588,14 +635,16 @@ export function createEditorCore(props: CodeEditorProps) {
     hoverTooltip(async (editor, offset) => {
       const directory = local.directory
       const word = editor.state.wordAt(offset)
-      if (!directory || !word) return null
+      if (!directory || !word || !editorHoverEligible(editor)) return null
       hover?.abort()
       hover = new AbortController()
       const { signal } = hover
       const doc = editor.state.doc
       try {
         const result = await fetchLspHover(directory, documentRequest(editor, offset), signal)
-        if (signal.aborted || editor.state.doc !== doc || !result.found || !result.contents) return null
+        if (signal.aborted || editor.state.doc !== doc || !editorHoverEligible(editor) || !result.found || !result.contents) {
+          return null
+        }
         const contents = result.contents
         return {
           pos: word.from, end: word.to, above: true,
@@ -614,11 +663,12 @@ export function createEditorCore(props: CodeEditorProps) {
   ]
 
   function cancelLanguageRequests() {
-    hover?.abort()
+    dismissHoverTooltip()
     navigate?.abort()
   }
 
   function disposeEditor() {
+    dismissHoverTooltip()
     if (view) local.onRetireReadingPosition?.({
       selection: view.state.selection,
       scroll: view.scrollSnapshot(),

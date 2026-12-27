@@ -12,7 +12,7 @@ import {
 } from "@tanstack/solid-table"
 import { For, Show, createEffect, createMemo, on, type JSX } from "solid-js"
 import type { TableCell } from "../../utils/delimited-text-edit"
-import { computeScrollRevealTop } from "../../utils/table-navigation"
+import { computeScrollRevealTop, computeTableAppendRevealState } from "../../utils/table-navigation"
 import { observeSelection, type DocumentSelectionController } from "../DocumentSelectionActions"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import type { ArtifactExport } from "../../services/artifact-export"
@@ -40,7 +40,7 @@ export interface TableEditor {
   readonly active?: TableCell
   readonly ready: boolean
   begin(cell: TableCell): void
-  append(): void
+  append(): number | undefined
   remove(record: number): Promise<void>
   render(): JSX.Element
 }
@@ -246,8 +246,32 @@ export function TableArtifact(props: TableArtifactProps) {
             {t("artifact.table.reset_view")}
           </Button>
           <Show when={editor()}>
-            <Button type="button" variant="outline" tone="neutral" size="sm" data-ui="table-add-row"
-              disabled={!editor()?.ready} onClick={() => editor()?.append()}>
+            <Button
+              type="button"
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              data-ui="table-add-row"
+              disabled={!editor()?.ready}
+              onClick={() => {
+                const currentEditor = editor()
+                if (!currentEditor?.ready) return
+                const appendedRecord = currentEditor.append()
+                if (appendedRecord === undefined) return
+                setDisplay(
+                  computeTableAppendRevealState({
+                    nextRowCount: appendedRecord,
+                    pageSize: pagination().pageSize,
+                  }),
+                )
+                queueMicrotask(() => {
+                  const firstColumn = props.payload.columns[0]?.id
+                  if (firstColumn && editor()?.ready) {
+                    editor()?.begin({ sourceRecord: appendedRecord, column: firstColumn, originalValue: "" })
+                  }
+                })
+              }}
+            >
               <Icon name="plus" size="compact" />
               <span>{t("table_edit.add")}</span>
             </Button>

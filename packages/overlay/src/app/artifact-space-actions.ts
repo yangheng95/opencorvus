@@ -38,7 +38,13 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
     pushWorkspaceLocation({
       kind: "space",
       ...(directory ? { directory } : {}),
-      ...(intent?.category ? { category: intent.category } : {}),
+      ...(intent?.category && intent.category !== "all" ? { category: intent.category } : {}),
+      ...(intent?.ownerKind && intent.ownerKind !== "all" ? { ownerKind: intent.ownerKind } : {}),
+      ...(intent?.pinnedOnly ? { pinnedOnly: true } : {}),
+      ...(intent?.includeArchived ? { includeArchived: true } : {}),
+      ...(intent?.includeForkCopies ? { includeForkCopies: true } : {}),
+      ...(intent?.sort && intent.sort !== "newest" ? { sort: intent.sort } : {}),
+      ...(intent?.layout && intent.layout !== "grid" ? { layout: intent.layout } : {}),
       ...(entryID ? { entryID } : {}),
       ...(search ? { search } : {}),
     })

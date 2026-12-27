@@ -30,6 +30,7 @@ import {
   projectLedgerDisplayName,
 } from "../utils/project-directory"
 import type { IconName } from "../components/ui/Icon"
+import type { ArtifactSpaceLayout } from "./workspace-location"
 
 export type {
   ArtifactSpaceRemovalHint,
@@ -58,7 +59,13 @@ export interface ArtifactSpaceQueryParams {
 
 export interface ArtifactSpaceNavigationIntent {
   directory?: string
-  category?: ArtifactSpaceCategory
+  category?: ArtifactSpaceCategory | "all"
+  ownerKind?: ArtifactSpaceOwnerKind | "all"
+  pinnedOnly?: boolean
+  includeArchived?: boolean
+  includeForkCopies?: boolean
+  sort?: ArtifactSpaceSort
+  layout?: ArtifactSpaceLayout
   entryID?: string
   search?: string
   resetFilters?: boolean

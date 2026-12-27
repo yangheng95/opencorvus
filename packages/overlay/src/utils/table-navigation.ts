@@ -5,6 +5,30 @@ export interface TableCellKey {
   column: string
 }
 
+export interface TableAppendRevealPlan {
+  query: string
+  tableSorting: []
+  tablePageIndex: number
+}
+
+/**
+ * Compute the display-state update required to guarantee a newly appended blank
+ * row is visible rather than silently hidden behind an active filter, sort, or
+ * earlier page.
+ */
+export function computeTableAppendRevealState(input: {
+  nextRowCount: number
+  pageSize: number
+}): TableAppendRevealPlan {
+  const size = Math.max(1, Math.trunc(input.pageSize))
+  const rows = Math.max(1, Math.trunc(input.nextRowCount))
+  return {
+    query: "",
+    tableSorting: [],
+    tablePageIndex: Math.floor((rows - 1) / size),
+  }
+}
+
 /**
  * Resolve the next focus target among currently rendered editable table cells
  * after committing or cancelling an inline cell edit.

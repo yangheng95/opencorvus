@@ -484,10 +484,17 @@ export async function restoreClientLocation(location: ClientWorkspaceLocation, a
     assertApiAuthorityCurrent(authority)
     batch(() => {
       setPendingArtifactSpaceIntent({
-        ...(location.directory ? { directory: location.directory } : {}),
-        ...(location.category ? { category: location.category } : {}),
+        resetFilters: true,
+        directory: location.directory ?? "",
+        category: location.category ?? "all",
+        ownerKind: location.ownerKind ?? "all",
+        pinnedOnly: Boolean(location.pinnedOnly),
+        includeArchived: Boolean(location.includeArchived),
+        includeForkCopies: Boolean(location.includeForkCopies),
+        sort: location.sort ?? "newest",
+        layout: location.layout ?? "grid",
         ...(location.entryID ? { entryID: location.entryID } : {}),
-        ...(location.search ? { search: location.search } : {}),
+        search: location.search ?? "",
       })
       setRightDockVisible(false)
       setPrimaryWorkspaceSurface("space")

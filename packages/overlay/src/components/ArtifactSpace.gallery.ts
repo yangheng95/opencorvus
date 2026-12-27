@@ -110,35 +110,52 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   createEffect(() => {
     const intent = pendingArtifactSpaceIntent()
     if (!intent || !props.active()) return
-    setPendingArtifactSpaceIntent(null)
-    if (intent.resetFilters) {
-      resetFilterSignals(false)
-      if (!intent.entryID) {
-        setSelectedID(null)
-        setDirectSelectedItem(null)
-        setInspectorExpanded(false)
+    batch(() => {
+      setPendingArtifactSpaceIntent(null)
+      if (intent.resetFilters) {
+        resetFilterSignals(false)
+        if (!intent.entryID) {
+          setSelectedID(null)
+          setDirectSelectedItem(null)
+          setInspectorExpanded(false)
+        }
       }
-    }
-    if (intent.directory !== undefined) setDirectory(intent.directory)
-    if (intent.category !== undefined) setCategory(intent.category)
-    if (intent.search !== undefined) {
-      setSearchInput(intent.search)
-      setDebouncedSearch(intent.search.trim())
-    }
-    setIncoming(intent.entryID ? { id: intent.entryID, origin: document.activeElement } : undefined)
+      if (intent.directory !== undefined) setDirectory(intent.directory)
+      if (intent.category !== undefined) setCategory(intent.category)
+      if (intent.ownerKind !== undefined) setOwnerKind(intent.ownerKind)
+      if (intent.pinnedOnly !== undefined) setPinnedOnly(intent.pinnedOnly)
+      if (intent.includeArchived !== undefined) setIncludeArchived(intent.includeArchived)
+      if (intent.includeForkCopies !== undefined) setIncludeForkCopies(intent.includeForkCopies)
+      if (intent.sort !== undefined) setSort(intent.sort)
+      if (intent.layout !== undefined) setLayout(intent.layout)
+      if (intent.search !== undefined) {
+        setSearchInput(intent.search)
+        setDebouncedSearch(intent.search.trim())
+      }
+      setIncoming(intent.entryID ? { id: intent.entryID, origin: document.activeElement } : undefined)
+    })
   })
 
   // Keep URL synchronized while Space is the active primary surface.
   createEffect(() => {
     if (!props.active()) return
     const currentCategory = category()
+    const currentOwnerKind = ownerKind()
     const currentDir = directory().trim()
     const currentEntry = selectedID()
     const currentSearch = searchInput().trim()
+    const currentSort = sort()
+    const currentLayout = layout()
     replaceWorkspaceLocation({
       kind: "space",
       ...(currentDir ? { directory: currentDir } : {}),
       ...(currentCategory !== "all" ? { category: currentCategory } : {}),
+      ...(currentOwnerKind !== "all" ? { ownerKind: currentOwnerKind } : {}),
+      ...(pinnedOnly() ? { pinnedOnly: true } : {}),
+      ...(includeArchived() ? { includeArchived: true } : {}),
+      ...(includeForkCopies() ? { includeForkCopies: true } : {}),
+      ...(currentSort !== "newest" ? { sort: currentSort } : {}),
+      ...(currentLayout !== "grid" ? { layout: currentLayout } : {}),
       ...(currentEntry ? { entryID: currentEntry } : {}),
       ...(currentSearch ? { search: currentSearch } : {}),
     })

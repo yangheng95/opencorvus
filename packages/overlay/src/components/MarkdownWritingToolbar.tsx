@@ -39,6 +39,7 @@ export function MarkdownWritingToolbar(props: {
 }) {
   let picker!: HTMLInputElement
   let headingTrigger: HTMLButtonElement | undefined
+  let pendingHeading: (typeof HEADING_LEVELS)[number] | undefined
   const [headingOpen, setHeadingOpen] = createSignal(false)
   const [link, setLink] = createSignal<string>()
   const [invalid, setInvalid] = createSignal(false)
@@ -66,7 +67,10 @@ export function MarkdownWritingToolbar(props: {
     <div class="document-tools markdown-writing" role="group" aria-label={t("markdown.writing")} data-ui="markdown-writing-toolbar">
       <DropdownMenu.Root
         open={headingOpen()}
-        onOpenChange={(next) => setHeadingOpen(props.disabled ? false : next)}
+        onOpenChange={(next) => {
+          if (next) pendingHeading = undefined
+          setHeadingOpen(props.disabled ? false : next)
+        }}
         placement="bottom-start"
         gutter={4}
         fitViewport
@@ -88,12 +92,26 @@ export function MarkdownWritingToolbar(props: {
           <Icon name="chevron-down" size="compact" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal mount={topLayerPortalMount(headingTrigger)}>
-          <DropdownMenu.Content class="markdown-writing__heading-menu" data-ui="markdown-heading-menu">
+          <DropdownMenu.Content
+            class="markdown-writing__heading-menu"
+            data-ui="markdown-heading-menu"
+            onCloseAutoFocus={(event) => {
+              const level = pendingHeading
+              if (level === undefined) return
+              pendingHeading = undefined
+              event.preventDefault()
+              queueMicrotask(() => {
+                if (!props.disabled) props.apply({ kind: "heading", level })
+              })
+            }}
+          >
             <For each={HEADING_LEVELS}>{(level) => (
               <DropdownMenu.Item
                 class="markdown-writing__heading-item"
                 data-level={level}
-                onSelect={() => props.apply({ kind: "heading", level })}
+                onSelect={() => {
+                  pendingHeading = level
+                }}
               >
                 <span>H{level}</span>
               </DropdownMenu.Item>

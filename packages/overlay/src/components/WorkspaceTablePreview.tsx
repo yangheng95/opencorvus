@@ -244,7 +244,9 @@ export function WorkspaceTablePreview(props: {
     },
     append() {
       const doc = document()
-      if (!(doc instanceof Error) && editor.ready) apply(doc, props.owner, { kind: "append" })
+      if (doc instanceof Error || !editor.ready) return undefined
+      const nextRecord = Math.max(1, doc.records.length)
+      return apply(doc, props.owner, { kind: "append" }) ? nextRecord : undefined
     },
     async remove(sourceRecord) {
       const doc = document()
