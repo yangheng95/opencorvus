@@ -46,7 +46,12 @@ export async function inspectScopedCapabilitySnapshot(input: ScopedConnectionInp
         `Scoped MCP server ${input.key} inventory did not stabilize after ${SCOPED_INVENTORY_STABILITY_ATTEMPTS} reads`,
       )
     },
-    { skipToolListVerification: true, reconnectOnTransportFailure: true, signal: input.signal },
+    {
+      skipToolListVerification: true,
+      reconnectOnTransportFailure: true,
+      retireInvalidInventory: true,
+      signal: input.signal,
+    },
   )
 }
 

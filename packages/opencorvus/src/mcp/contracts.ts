@@ -306,6 +306,7 @@ export type ScopedConnectionOwnerState = {
 
 export type ScopedUseOptions = Pick<CreateOptions, "skipToolListVerification"> & {
   reconnectOnTransportFailure?: boolean
+  retireInvalidInventory?: boolean
   signal?: AbortSignal
 }
 

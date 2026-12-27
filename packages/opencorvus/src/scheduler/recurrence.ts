@@ -36,15 +36,20 @@ export namespace Recurrence {
       invalid(rule, "RFC 5545 recurrence requires an anchored DTSTART with TZID or UTC Z suffix")
     }
     if (!RRULE_PATTERN.test(normalized)) invalid(rule, "RFC 5545 recurrence requires an RRULE")
+    const canonicalLines: string[] = []
     for (const line of normalized.split("\n")) {
       const separator = line.indexOf(":")
-      const property = line.slice(0, separator).split(";")[0]!.toUpperCase()
+      const prefix = line.slice(0, separator)
+      const property = prefix.split(";")[0]!.toUpperCase()
       const value = line.slice(separator + 1)
       if (["DTSTART", "RDATE", "EXDATE"].includes(property)) {
         for (const date of value.split(",")) assertCalendarDate(rule, date)
+        canonicalLines.push(line)
+        continue
       }
       if (property === "RRULE" || property === "EXRULE") {
         const fields = new Set<string>()
+        const canonicalFields: string[] = []
         let ordinal = false
         let frequency = ""
         for (const field of value.toUpperCase().split(";")) {
@@ -76,18 +81,27 @@ export namespace Recurrence {
           const range = selectors.get(name)
           if (range) {
             const [min, max] = range
+            const parsedValues: number[] = []
             for (const item of raw.split(",")) {
               const n = Number(item)
               if (!/^[+-]?\d+$/.test(item) || n < min || n > max || (min < 0 && n === 0)) {
                 invalid(rule, "Invalid " + name + " selector: " + item)
               }
+              parsedValues.push(n)
             }
+            // RFC 5545 numeric selectors are value sets. Deduplicate and sort
+            // ascending so rrule expands day candidates chronologically without
+            // skipping earlier clock instants or double-counting COUNT/BYSETPOS.
+            const uniqueSorted = [...new Set(parsedValues)].sort((a, b) => a - b)
+            canonicalFields.push(`${name}=${uniqueSorted.join(",")}`)
+            continue
           }
           if (name === "INTERVAL" || name === "COUNT") {
             if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 2_147_483_647) {
               invalid(rule, name + " must be a positive RFC 5545 integer")
             }
           }
+          canonicalFields.push(field)
         }
         if (ordinal && (frequency !== "MONTHLY" && frequency !== "YEARLY" || fields.has("BYWEEKNO")))
           invalid(rule, "Ordinal BYDAY requires MONTHLY or YEARLY without BYWEEKNO")
@@ -99,12 +113,15 @@ export namespace Recurrence {
           invalid(rule, "BYSETPOS requires a selector")
         if (!fields.has("FREQ")) invalid(rule, "A recurrence rule requires one FREQ")
         if (fields.has("COUNT") && fields.has("UNTIL")) invalid(rule, "COUNT and UNTIL are mutually exclusive")
+        canonicalLines.push(`${prefix}:${canonicalFields.join(";")}`)
+        continue
       }
+      canonicalLines.push(line)
     }
     const timeZone = start[1]
     if (timeZone) assertTimeZone(rule, timeZone)
     try {
-      return rrulestr(normalized)
+      return rrulestr(canonicalLines.join("\n"))
     } catch (error) {
       invalid(rule, `Invalid RFC 5545 recurrence rule: ${message(error)}`)
     }

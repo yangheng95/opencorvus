@@ -16,6 +16,14 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "quiet",
   "stream",
   "show-usage",
+  "summary",
+  "timeline",
+  "benchmark",
+  "all",
+  "yes",
+  "follow",
+  "live",
+  "idle-exit",
 ])
 
 /** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */

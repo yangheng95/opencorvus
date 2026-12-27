@@ -43,7 +43,75 @@ type ProcessSettlementScope = {
 let processSettlementGate: ProcessSettlementScope | undefined
 
 const ownedPublicationOwners = new Map<string, OwnedPublication>()
+const messageDrainTails = new Map<string, Promise<void>>()
 let automaticDrainSuppressedForTest = false
+
+const MESSAGE_ORDERED_EVENT_TYPES = new Set([
+  "message.updated",
+  "message.part.updated",
+  "message.part.removed",
+  "message.moved",
+])
+
+export function durableMessageOrderingKey(
+  projectID: string,
+  eventType: string,
+  properties: unknown,
+): string | undefined {
+  if (!MESSAGE_ORDERED_EVENT_TYPES.has(eventType)) return undefined
+  if (!properties || typeof properties !== "object") return undefined
+  const record = properties as Record<string, unknown>
+  const info = record.info && typeof record.info === "object" ? (record.info as Record<string, unknown>) : undefined
+  const part = record.part && typeof record.part === "object" ? (record.part as Record<string, unknown>) : undefined
+  const messageID = info?.id ?? part?.messageID ?? record.messageID
+  if (typeof messageID !== "string" || !messageID) return undefined
+  return `${projectID}:${messageID}`
+}
+
+export function serializeDurableMessageDrain<T>(key: string | undefined, run: () => Promise<T>): Promise<T> {
+  if (!key) return run()
+  const prior = messageDrainTails.get(key)
+  const operation = prior ? prior.catch(() => undefined).then(run) : run()
+  const tail = operation.then(
+    () => undefined,
+    () => undefined,
+  )
+  messageDrainTails.set(key, tail)
+  void tail.finally(() => {
+    if (messageDrainTails.get(key) === tail) messageDrainTails.delete(key)
+  })
+  return operation
+}
+
+export function projectCommittedMessagePayload(payload: Envelope): Envelope {
+  if (payload.type !== "message.updated") return payload
+  const props = payload.properties
+  if (!props || typeof props !== "object") return payload
+  const record = props as Record<string, unknown>
+  const info = record.info && typeof record.info === "object" ? (record.info as Record<string, unknown>) : undefined
+  if (!info || info.role !== "user" || info.pendingDelivery !== true) return payload
+  const messageID = info.id
+  const sessionID = info.sessionID
+  if (typeof messageID !== "string" || typeof sessionID !== "string" || !messageID || !sessionID) return payload
+  // Read the authoritative committed message row directly (same layer-safe
+  // SQLite pattern as bus/index.ts and outbox-facts.ts) so delayed drains or
+  // retries never regress a user message whose pendingDelivery was cleared,
+  // even when clearance took the fast localProjection path.
+  const current = Database.use((db) =>
+    db.get<{ pending: number | null }>(
+      sql`SELECT json_extract(data, '$.pendingDelivery') AS pending FROM message WHERE id = ${messageID} AND session_id = ${sessionID}`,
+    ),
+  )
+  if (!current || current.pending === 1) return payload
+  const { pendingDelivery: _stalePending, ...clearedInfo } = info
+  return {
+    ...payload,
+    properties: {
+      ...record,
+      info: clearedInfo,
+    },
+  }
+}
 
 type Envelope<Properties = unknown, Type extends string = string> = subscriptions.Envelope<Properties, Type>
 type Publication = publication.Publication
@@ -328,7 +396,8 @@ async function executeDurableRow(row: DurableRow, signal: AbortSignal) {
   )
   if (!deferred.has("global") && !phaseSettled(row, "global")) {
     try {
-      const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload: recordEnvelope(payload) }).map((target) => ({
+      const globalPayload = projectCommittedMessagePayload(payload)
+      const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload: recordEnvelope(globalPayload) }).map((target) => ({
         id: target.id,
         durable: target.durable,
         effectContract: target.effectContract,
@@ -362,29 +431,32 @@ function executeDurableOccurrence(id: string): Publication {
   try {
     reservation = RuntimeExecutionSettlement.reserve("protocol_publication", `${row.event_type}:${id}:outbox`)
     const owner = Database.use((db) => publicationOwner(db, row))
-    operation = (["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(row, phase))
-      ? Promise.resolve()
-      : owner.kind !== "bound"
-        ? preserveUnavailablePublication(row, owner.kind)
-        : Instance.current()?.project.id === row.project_id &&
-            Instance.current()?.projectGeneration === owner.generation
-          ? runAsInstanceActivity(() => executeDurableRow(row, reservation!.signal))
-          : (async () => {
-              const resumedActive = await Instance.tryProvideActive({
-                directory: owner.directory,
-                fn: async () => {
-                  await executeDurableRow(row, reservation!.signal)
-                  return true
-                },
-              })
-              if (resumedActive) return
-              const { runWithInitializedIndependentProject } = await import("../project/independent-project-execution")
-              await runWithInitializedIndependentProject({
-                directory: owner.directory,
-                signal: reservation!.signal,
-                fn: () => executeDurableRow(row, reservation!.signal),
-              })
-            })()
+    const orderKey = durableMessageOrderingKey(row.project_id, row.event_type, row.properties)
+    const runRow = () =>
+      (["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(row, phase))
+        ? Promise.resolve()
+        : owner.kind !== "bound"
+          ? preserveUnavailablePublication(row, owner.kind)
+          : Instance.current()?.project.id === row.project_id &&
+              Instance.current()?.projectGeneration === owner.generation
+            ? runAsInstanceActivity(() => executeDurableRow(row, reservation!.signal))
+            : (async () => {
+                const resumedActive = await Instance.tryProvideActive({
+                  directory: owner.directory,
+                  fn: async () => {
+                    await executeDurableRow(row, reservation!.signal)
+                    return true
+                  },
+                })
+                if (resumedActive) return
+                const { runWithInitializedIndependentProject } = await import("../project/independent-project-execution")
+                await runWithInitializedIndependentProject({
+                  directory: owner.directory,
+                  signal: reservation!.signal,
+                  fn: () => executeDurableRow(row, reservation!.signal),
+                })
+              })()
+    operation = serializeDurableMessageDrain(orderKey, runRow)
     reservation.settleWith(operation)
   } catch (error) {
     reservation?.settle()

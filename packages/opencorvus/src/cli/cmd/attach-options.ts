@@ -35,6 +35,18 @@ export function coerceSingleChoice<const T extends readonly string[]>(
   }
 }
 
+/** Reject repeated or invalid values for an optional single-choice CLI option. */
+export function coerceOptionalSingleChoice<const T extends readonly string[]>(
+  allowed: T,
+  flag: string,
+): (raw: unknown) => T[number] | undefined {
+  const required = coerceSingleChoice(allowed, flag)
+  return (raw: unknown): T[number] | undefined => {
+    if (raw === undefined) return undefined
+    return required(raw)
+  }
+}
+
 /** Reject repeated or blank values for an optional singleton string CLI option. */
 export function coerceSingleString(flag: string): (raw: unknown) => string | undefined {
   return (raw: unknown): string | undefined => {

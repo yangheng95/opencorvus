@@ -89,14 +89,46 @@ export function sessionChoice(s: Session, state: string, now = Date.now()) {
   }
 }
 
+export class InteractiveTerminalRequiredError extends Error {
+  override readonly name = "InteractionRequired"
+  readonly data: { message: string }
+
+  constructor(message: string) {
+    super(message)
+    this.data = { message }
+  }
+}
+
+export function requireInteractiveTerminal(
+  message: string,
+  streams: { stdin?: { isTTY?: boolean }; output?: { isTTY?: boolean } } = {},
+): void {
+  const stdin = streams.stdin ?? process.stdin
+  const output = streams.output ?? process.stderr
+  if (stdin.isTTY && output.isTTY) return
+  throw new InteractiveTerminalRequiredError(message)
+}
+
 type Choose = (title: string, options: { value: string; label: string; hint?: string }[]) => Promise<string | undefined>
 async function choose(title: string, options: Parameters<Choose>[1]) {
+  requireInteractiveTerminal(
+    local(
+      "Interactive terminal required to select a session. Provide a session ID explicitly.",
+      "选择会话需要交互式终端，请显式提供会话标识。",
+    ),
+  )
   const prompts = await import("@clack/prompts")
   const answer = await prompts.autocomplete({ message: title, options, output: process.stderr, maxItems: 10 })
   if (prompts.isCancel(answer)) throw new UI.CancelledError()
   return answer
 }
 async function query(title: string) {
+  requireInteractiveTerminal(
+    local(
+      "Interactive terminal required to search sessions interactively. Provide a session ID explicitly.",
+      "交互式搜索会话需要交互式终端，请显式提供会话标识。",
+    ),
+  )
   const prompts = await import("@clack/prompts")
   const text = await prompts.text({ message: title, output: process.stderr })
   if (prompts.isCancel(text)) throw new UI.CancelledError()

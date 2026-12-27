@@ -1,5 +1,6 @@
 import z from "zod"
 import {
+  type Node as JsoncNode,
   type ParseError as JsoncParseError,
   applyEdits,
   createScanner,
@@ -17,6 +18,7 @@ import {
   Info,
   isRecord,
   InvalidError,
+  JsonError,
   type Source,
   PermissionRule,
   type ConfigLoadOptions,
@@ -143,7 +145,60 @@ export function patchJsonc(input: string, patch: unknown, path: string[] = [], l
   }, input)
 }
 
-export const parseConfigData = ConfigPaths.parseExpanded
+function offsetToLineCol(text: string, offset: number): { line: number; col: number } {
+  let line = 1
+  let lineStart = 0
+  for (let i = 0; i < offset && i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      line += 1
+      lineStart = i + 1
+    }
+  }
+  return { line, col: offset - lineStart + 1 }
+}
+
+/** Reject duplicate decoded object keys in JSONC before projecting or modifying a config file. */
+export function assertNoDuplicateJsoncKeys(text: string, configSource: string, maskReferences = false): void {
+  const sourceText = maskReferences ? text.replace(/\{(?:env|file):[^}]+\}/g, (token) => "1".repeat(token.length)) : text
+  const errors: JsoncParseError[] = []
+  const root = parseTree(sourceText, errors, { allowTrailingComma: true })
+  if (!root || errors.length > 0) return
+
+  const walk = (node: JsoncNode, path: string[]) => {
+    if (node.type === "object" && node.children) {
+      const seen = new Map<string, number>()
+      for (const prop of node.children) {
+        if (prop.type !== "property" || !prop.children || prop.children.length < 2) continue
+        const keyNode = prop.children[0]!
+        const valueNode = prop.children[1]!
+        if (typeof keyNode.value === "string") {
+          const firstOffset = seen.get(keyNode.value)
+          if (firstOffset !== undefined) {
+            const first = offsetToLineCol(text, firstOffset)
+            const duplicate = offsetToLineCol(text, keyNode.offset)
+            const fullKey = [...path, keyNode.value].join(".")
+            throw new JsonError({
+              path: configSource,
+              message: `Duplicate key ${JSON.stringify(fullKey)} at line ${duplicate.line}, column ${duplicate.col} (previously defined at line ${first.line}, column ${first.col})`,
+            })
+          }
+          seen.set(keyNode.value, keyNode.offset)
+          walk(valueNode, [...path, keyNode.value])
+        }
+      }
+      return
+    }
+    if (node.type === "array" && node.children) {
+      node.children.forEach((item, index) => walk(item, [...path, String(index)]))
+    }
+  }
+  walk(root, [])
+}
+
+export function parseConfigData(text: string, configSource: string) {
+  assertNoDuplicateJsoncKeys(text, configSource)
+  return ConfigPaths.parseExpanded(text, configSource)
+}
 
 // Apply only the moves made by the layer projection, preserving unrelated authored text.
 export function canonicalBuiltinText(text: string, source: Source, projected: Source): string {
@@ -210,6 +265,9 @@ export async function migrateCanonicalConfigText(original: string, origin: Confi
   let literal = treeSource()
   const syntaxErrors: JsoncParseError[] = []
   let tree = parseTree(literal, syntaxErrors, { allowTrailingComma: true })
+  if (syntaxErrors.length === 0) {
+    assertNoDuplicateJsoncKeys(text, filepath, true)
+  }
   // Malformed sources retain the canonical reader's expanded diagnostic coordinates.
   for (const field of syntaxErrors.length ? [] : legacyFields) {
     const node = tree && findNodeAtLocation(tree, field.path)
@@ -256,6 +314,7 @@ export async function migrateCanonicalConfigText(original: string, origin: Confi
     tree = parseTree(literal, [], { allowTrailingComma: true })
   }
   const expanded = await ConfigPaths.substitute(text, origin)
+  assertNoDuplicateJsoncKeys(expanded.text, filepath)
   const source = ConfigPaths.parseExpanded(expanded.text, filepath)
   return { text, source, expanded, changed: text !== original }
 }

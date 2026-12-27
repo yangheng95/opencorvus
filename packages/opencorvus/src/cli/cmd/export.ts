@@ -62,8 +62,16 @@ export const ExportCommand = cmd({
     }),
   handler: async (args) => {
     const { withTarget } = await import("../execution/target")
-    const { pickSession } = await import("../execution/session")
+    const { pickSession, requireInteractiveTerminal } = await import("../execution/session")
     const { exportSession } = await import("../execution/export")
+    if (!args.sessionID) {
+      requireInteractiveTerminal(
+        local(
+          "Export requires a session ID in non-interactive mode. Usage: opencorvus export <sessionID>",
+          "非交互模式下导出必须提供会话标识。用法：opencorvus export <sessionID>",
+        ),
+      )
+    }
     await withTarget(
       args,
       async (target) => {

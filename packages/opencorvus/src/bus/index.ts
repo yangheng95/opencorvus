@@ -148,14 +148,27 @@ export namespace Bus {
         const recipients = localProjection(db, owner.projectID, payload)
         if (recipients) {
           const precedingDurableIDs = [...(transactionDurablePublications.get(db) ?? [])]
-          retry = () => publishPrepared(payload, owner.directory, recipients)
+          const orderKey = durable.durableMessageOrderingKey(owner.projectID, def.type, parsed)
+          const runPrepared = () => {
+            const committed = durable.projectCommittedMessagePayload(payload)
+            return publishPrepared(committed, owner.directory, recipients)
+          }
+          const retryPreparedLocal = (): Publication => {
+            const pub = durable.serializeDurableMessageDrain(orderKey, runPrepared) as Publication
+            Object.defineProperties(pub, {
+              occurrenceID: { value: id, enumerable: true },
+              retry: { value: retryPreparedLocal, enumerable: false },
+            })
+            return pub
+          }
+          retry = retryPreparedLocal
           Database.effect(() => {
             Database.runOutsideContext(() => {
               void runAsInstanceActivity(async () => {
                 if (precedingDurableIDs.length > 0) {
                   await Promise.all(precedingDurableIDs.map((priorID) => durable.waitForPendingDurableDrain(priorID)))
                 }
-                return publishPrepared(payload, owner.directory, recipients)
+                return durable.serializeDurableMessageDrain(orderKey, runPrepared)
               }).catch((error) => {
                 log.warn("live projection failed", { type: def.type, error: String(error) })
               })

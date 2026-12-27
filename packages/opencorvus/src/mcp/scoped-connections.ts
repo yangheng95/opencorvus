@@ -332,6 +332,20 @@ export function createScopedConnectionOwner(
                 { status: "failed", error: credentialSafeErrorMessage(error) },
                 "inventory-collision",
               )
+            } else if (
+              activeConnection &&
+              options.retireInvalidInventory &&
+              !options.signal?.aborted &&
+              !(error instanceof CatalogBindingStaleError) &&
+              !(error instanceof ScopedConnectionOwnerClosedError)
+            ) {
+              retireConnectionEntry(
+                ownerKey,
+                entry,
+                activeConnection,
+                { status: "failed", error: credentialSafeErrorMessage(error) },
+                "inventory-invalid",
+              )
             }
             throw error
           }

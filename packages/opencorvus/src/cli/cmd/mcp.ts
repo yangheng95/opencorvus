@@ -6,7 +6,7 @@ import { splitCommandArgs } from "../argv"
 import { local, number, stateLabel } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
-import { serverAddress } from "./attach-options"
+import { coerceSingleString, serverAddress } from "./attach-options"
 import { attachDirectory } from "./attach"
 import { UI } from "../ui"
 import type { MCP } from "../../mcp"
@@ -196,6 +196,7 @@ const McpListCommand = cmd({
       })
       .option("dir", {
         type: "string",
+        coerce: coerceSingleString("--dir"),
         describe: local("project directory to inspect (default: current directory)", "要检查的项目目录（默认当前目录）"),
       }),
   async handler(args) {

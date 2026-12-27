@@ -364,6 +364,14 @@ const SessionDeleteCommand = cmd({
       }
 
       if (!args.sessionID && !args.all) {
+        const { requireInteractiveTerminal } = await import("../execution/session")
+        requireInteractiveTerminal(
+          local(
+            "Interactive terminal required to select sessions to delete. Pass a <sessionID> or --all (optionally with --search) and --yes.",
+            "选择要删除的会话需要交互式终端。请显式提供 <sessionID> 或 --all（可配合 --search）并传入 --yes。",
+          ),
+          { output: process.stdout },
+        )
         const selected = await prompts.multiselect({
           message: local("Select sessions to delete", "选择要删除的会话"),
           options: filtered.map((session) => ({
@@ -385,6 +393,14 @@ const SessionDeleteCommand = cmd({
       assertSessionDeleteTargets(targets)
 
       if (!args.yes) {
+        const { requireInteractiveTerminal } = await import("../execution/session")
+        requireInteractiveTerminal(
+          local(
+            "Interactive terminal required to confirm session deletion. Re-run with --yes to confirm non-interactively.",
+            "确认删除会话需要交互式终端。请传入 --yes 进行非交互确认。",
+          ),
+          { output: process.stdout },
+        )
         const message =
           targets.length === 1
             ? local(`Delete session "${targets[0]!.title}"?`, `删除会话“${targets[0]!.title}”？`)

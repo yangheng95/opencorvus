@@ -1,4 +1,4 @@
-import { coerceSingleChoice, coerceSingleString, serverAddress } from "./cmd/attach-options"
+import { coerceOptionalSingleChoice, coerceSingleChoice, coerceSingleString, serverAddress } from "./cmd/attach-options"
 import { local } from "./interactive/i18n"
 
 export const targetOptions = {
@@ -61,6 +61,7 @@ export const turnOptions = {
     type: "string",
     choices: ["auto", "always", "never"],
     default: "auto",
+    coerce: coerceSingleChoice(["auto", "always", "never"] as const, "--color"),
     describe: local("terminal color policy", "终端配色策略"),
   },
   stream: {
@@ -110,11 +111,13 @@ export const executionFlags = {
   preset: {
     type: "string",
     choices: ["read-only", "auto", "full-access"] as const,
+    coerce: coerceOptionalSingleChoice(["read-only", "auto", "full-access"] as const, "--preset"),
     describe: local("session security preset", "会话安全预设"),
   },
   "permission-mode": {
     type: "string",
     choices: ["ask", "workspace_auto", "full_access"] as const,
+    coerce: coerceOptionalSingleChoice(["ask", "workspace_auto", "full_access"] as const, "--permission-mode"),
     describe: local("session authorization mode", "会话授权模式"),
   },
   sandbox: {

@@ -1,4 +1,5 @@
 import { SandboxModeSchema } from "@/sandbox/mode"
+import { coerceOptionalSingleChoice } from "./attach-options"
 import { executionFlags, turnOptions } from "../run-options"
 import { local } from "../interactive/i18n"
 export { targetOptions, turnOptions } from "../run-options"
@@ -25,7 +26,11 @@ export function executionOptions(yargs: Argv) {
   return yargs
     .options({
       ...executionFlags,
-      sandbox: { ...executionFlags.sandbox, choices: SandboxModeSchema.options },
+      sandbox: {
+        ...executionFlags.sandbox,
+        choices: SandboxModeSchema.options,
+        coerce: coerceOptionalSingleChoice(SandboxModeSchema.options, "--sandbox"),
+      },
     })
     .check((args) => {
       for (const name of [

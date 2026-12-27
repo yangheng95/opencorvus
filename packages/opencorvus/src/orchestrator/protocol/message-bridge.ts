@@ -298,7 +298,18 @@ function messageEventSuperseded(
   return Database.use((db) => {
     const current = db.select().from(MessageTable).where(eq(MessageTable.id, messageID)).get()
     if (!current) return false
-    if (current.session_id === sourceSessionID) return toolProgressSuperseded({ type, properties })
+    if (current.session_id === sourceSessionID) {
+      if (toolProgressSuperseded({ type, properties })) return true
+      if (
+        type === Message.Event.Updated.type &&
+        info?.role === "user" &&
+        info.pendingDelivery === true &&
+        (current.data as { pendingDelivery?: unknown }).pendingDelivery !== true
+      ) {
+        return true
+      }
+      return false
+    }
     const invalid = () =>
       new Error(`bridge: message ${messageID} has no exact durable Move covering ${type}/${occurrenceID ?? "unowned"}`)
     if (

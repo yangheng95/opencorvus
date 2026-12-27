@@ -101,7 +101,10 @@ export async function runCli(args = process.argv.slice(2)) {
     await cli.parseAsync()
   } catch (error) {
     if (error && typeof error === "object" && "name" in error && error.name === "UICancelledError") return
-    process.exitCode = ExitCode.FAILURE
+    process.exitCode =
+      error && typeof error === "object" && "name" in error && error.name === "InteractionRequired"
+        ? ExitCode.INTERACTION_REQUIRED
+        : ExitCode.FAILURE
     const log = await reportFailure?.(error)
     if (invocation.json) return writeRunError(error)
     const formatted =

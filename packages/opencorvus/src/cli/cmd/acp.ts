@@ -3,6 +3,7 @@ import { commands } from "../command-info"
 import path from "node:path"
 import { cmd } from "./cmd"
 import type { Server } from "@/server/server"
+import { coerceSingleString } from "./attach-options"
 import { withNetworkOptions, resolveNetworkOptions } from "../network"
 
 export async function listenForAcp(options: Server.ListenOptions) {
@@ -45,6 +46,7 @@ export const AcpCommand = cmd({
     return withNetworkOptions(yargs).option("cwd", {
       describe: "working directory",
       type: "string",
+      coerce: coerceSingleString("--cwd"),
       default: process.cwd(),
     })
   },
