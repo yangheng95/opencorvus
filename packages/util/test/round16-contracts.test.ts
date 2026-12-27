@@ -5,9 +5,33 @@ import {
   unicodeCaseInsensitiveGlob,
   unicodeCaseInsensitiveIncludes,
 } from "../src/unicode-search"
+import { isCanonicalProjectRelativePath } from "../src/project-path"
 import { isValidHttpDestinationUrl, parseHttpDestinationUrl } from "../src/http-url"
 
 describe("Round 16 util contracts (BM-02, BM-06, BO-10)", () => {
+  test("canonical paths preserve Unicode identity through UTF-8 encoding", () => {
+    for (const name of ["dir/\u{1f310}.txt", "dir/\ufffd.txt"]) {
+      expect(isCanonicalProjectRelativePath(name)).toBe(true)
+      expect(new TextDecoder().decode(new TextEncoder().encode(name))).toBe(name)
+    }
+    for (const name of ["dir/\ud800.txt", "dir/\udfff.txt"]) {
+      expect(isCanonicalProjectRelativePath(name)).toBe(false)
+    }
+  })
+
+  test("GLOB budgets cover framing, encoded folds and escaped metacharacters", () => {
+    for (const [term, pattern] of [["", "**"], ["\0", "[]"], ["*", "*[*]*"], ["é", "*[éÉ]*"]] as const) {
+      const maxBytes = new TextEncoder().encode(pattern).length
+      expect(unicodeCaseInsensitiveGlob(term, { maxBytes })).toBe(pattern)
+      expect(() => unicodeCaseInsensitiveGlob(term, { maxBytes: maxBytes - 1 })).toThrow(SearchPatternTooComplexError)
+    }
+    for (const maxBytes of [NaN, Infinity, 0, -1, 1.5, MAX_SQLITE_GLOB_PATTERN_BYTES + 1]) {
+      expect(() => unicodeCaseInsensitiveGlob("", { maxBytes })).toThrow(RangeError)
+    }
+    const maxBytes = MAX_SQLITE_GLOB_PATTERN_BYTES
+    expect(unicodeCaseInsensitiveGlob("1".repeat(maxBytes - 2), { maxBytes })).toHaveLength(maxBytes)
+  })
+
   test("BM-02: unicodeCaseInsensitiveGlob ignores positional array index arguments from Array.prototype.map", () => {
     const mapped = ["ready.", "foo-bar.ts", "v1.2.3"].map(
       unicodeCaseInsensitiveGlob as unknown as (term: string, index: number) => string,

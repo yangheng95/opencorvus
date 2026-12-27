@@ -74,6 +74,36 @@ describe("website download manifest", () => {
     }
   })
 
+  test("binds the release page and each asset to the configured repository and exact endpoint", () => {
+    for (const alter of [
+      (url: string) => url.replace("yangheng95", "another-owner"),
+      (url: string) => url.replace("github.com", "github.com:0"),
+      (url: string) => url.replace("/v1.2.3", "/v1.2.4"),
+      (url: string) => url + "/tail",
+      (url: string) => url + "?redirect=1",
+    ]) {
+      const row = release("1.2.3", "2026-08-09T07:43:43Z")
+      expect(() => generateWebsiteDownloadManifest([{ ...row, html_url: alter(row.html_url) }]))
+        .toThrow("Release URL is not bound to v1.2.3")
+      const asset = row.assets[0]!
+      asset.browser_download_url = alter(asset.browser_download_url)
+      expect(() => generateWebsiteDownloadManifest([row])).toThrow("Release asset URL is not bound to v1.2.3")
+    }
+    const row = release("1.2.3", "2026-08-09T07:43:43Z")
+    row.assets[0]!.browser_download_url = row.assets[1]!.browser_download_url
+    expect(() => generateWebsiteDownloadManifest([row])).toThrow("Release asset URL is not bound to v1.2.3")
+  })
+
+  test("an older dispatched release keeps its own configured page and asset URLs", () => {
+    const older = release("1.2.3", "2026-12-19T12:00:00Z")
+    const newer = release("1.2.4", "2026-12-20T12:00:00Z")
+    const exact = generateWebsiteDownloadManifest([newer, older], "v1.2.3")
+    expect(exact).toMatchObject({ version: "1.2.3", releaseUrl: older.html_url })
+    expect(exact.assets.map((asset) => asset.url).sort()).toEqual(
+      older.assets.filter(({ name }) => !name.endsWith(".app.tar.gz")).map((asset) => asset.browser_download_url).sort(),
+    )
+  })
+
   test("reports an unpublished dispatch and an incomplete selected release precisely", () => {
     const current = release("0.0.38-beta", "2026-08-09T07:43:43Z")
     expect(() => generateWebsiteDownloadManifest([current], "0.0.39-beta")).toThrow(

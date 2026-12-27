@@ -39,16 +39,18 @@
 		-Last-Modified
 	}
 
-	# Unhashed media, papers, examples, demos and games also carry 1980-01-01 mtimes; prevent
-	# multi-year RFC 9111 heuristic browser caching while preserving ETag and Range delivery.
+	# Equal-size media replacements share the same normalized timestamp.
+	# Discard both metadata validators while leaving byte ranges available.
 	@mutable_media {
 		method GET HEAD
 		path /media/* /papers/* /games/* /examples/parcel-notes.zip /demos/*
 		not path */ *.html *.md
 	}
+	request_header @mutable_media -If-None-Match
 	request_header @mutable_media -If-Modified-Since
 	header @mutable_media {
 		Cache-Control "public, no-cache, must-revalidate"
+		-Etag
 		-Last-Modified
 	}
 

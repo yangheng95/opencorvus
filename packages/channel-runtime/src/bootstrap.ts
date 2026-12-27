@@ -78,9 +78,7 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
     platform: process.platform,
     home: homedir(),
   })
-  const dashscope = await applyDashscopeRuntime(paths.data)
   const serverUrl = env.OPENCORVUS_CHANNEL_SERVER_URL?.trim()
-  if (serverUrl) say("Attaching to existing OpenCorvus server")
 
   const runtime = new ChannelRuntime({
     baseUrl: serverUrl,
@@ -97,6 +95,8 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
     sharedFile: env.OPENCORVUS_SHARED_SESSION_FILE,
   })
 
+  if (serverUrl) say("Attaching to existing OpenCorvus server")
+  const dashscope = await applyDashscopeRuntime(paths.data)
   const sttPipeline = await createConfiguredSTT(env, paths.temporary)
   if (sttPipeline) {
     runtime.setSTT(sttPipeline)

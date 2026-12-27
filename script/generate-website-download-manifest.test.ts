@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test"
+import rootPackage from "../package.json" with { type: "json" }
 import { generateWebsiteDownloadManifest } from "./generate-website-download-manifest"
 import { cliArchiveNames } from "./release-asset-contract"
 
 function release(version: string, day: string) {
-  const root = "https://github.com/example/opencorvus/releases"
+  const root = new URL("releases", rootPackage.repository.url + "/").href
   const names = [
     ...["windows-x64", "darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"].flatMap(cliArchiveNames),
     ...[

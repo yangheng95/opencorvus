@@ -1,4 +1,5 @@
-import { base, deadline } from "../../adapters/http"
+import { channelServiceBase } from "@opencorvus-ai/channel-config"
+import { deadline } from "../../adapters/http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 import { SttError, type AudioBuffer, type STTProvider, type STTResult } from "../types"
 import { SttTranscriptionError } from "../pipeline"
@@ -21,7 +22,7 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
     this.errorLabel = opts.errorLabel
     this.apiKey = opts.apiKey
     this.model = opts.model ?? ""
-    this.baseURL = base((opts.baseURL ?? "").trim())
+    this.baseURL = channelServiceBase(opts.baseURL?.trim() ?? "") ?? ""
   }
 
   async isAvailable(): Promise<boolean> {

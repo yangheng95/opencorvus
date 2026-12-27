@@ -17,9 +17,12 @@ See [CLI](../cli/) for all flags. Set `OPENCORVUS_SERVER_PASSWORD` when binding 
 
 ## Architecture
 
-- `server.ts` — HTTP entrypoint, mounts route modules.
+- `server.ts` starts the HTTP listener and calls `createHttpApp` in `http-app.ts`.
+- `http-app.ts` mounts `/global/transport`, `/global`, `/auth` and `/ui` and selects the project context.
+- `routes/app.ts` composes the project routes and serves the `/event` subscription.
 - `defaults.ts` — default port, hostname, and server URL rules.
-- `event.ts` — SSE event multiplexer.
+- `event.ts` defines connection, heartbeat and disposal events and builds event envelopes.
+- `sse.ts` provides the shared Server-Sent Events (SSE) transport.
 - `mdns.ts` — optional mDNS service discovery.
 - `overlay-ui.ts` — serves the static Overlay UI under `/ui/`.
 - `in-process-client.ts` serves embedded callers. The ACP command connects to the prepared listener.

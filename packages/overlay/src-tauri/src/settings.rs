@@ -219,6 +219,9 @@ fn parse_overlay_server_base_url(value: &str) -> Result<tauri::Url, String> {
             "Use the username and password fields instead of credentials in the server URL.",
         ));
     }
+    if url.port() == Some(0) {
+        return Err(failure("invalid_port", "Server URL port must be positive."));
+    }
     Ok(url)
 }
 

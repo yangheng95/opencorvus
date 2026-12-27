@@ -16,6 +16,25 @@ enum Failure {
 }
 
 impl Failure {
+    fn from_walk(error: &ignore::Error) -> Self {
+        fn is_policy(error: &ignore::Error) -> bool {
+            use ignore::Error::*;
+            match error {
+                Partial(errors) => errors.iter().any(is_policy),
+                WithLineNumber { err, .. } | WithPath { err, .. } | WithDepth { err, .. } => {
+                    is_policy(err)
+                }
+                Glob { .. } | UnrecognizedFileType(_) | InvalidDefinition => true,
+                Io(_) | Loop { .. } => false,
+            }
+        }
+        if is_policy(error) {
+            Self::Policy(error.to_string())
+        } else {
+            Self::Traversal(error.to_string())
+        }
+    }
+
     fn report(&self, root: &Path, mut stderr: impl Write) -> ExitCode {
         let (code, tag, message) = match self {
             Self::Traversal(msg) => (2, "traversal", msg.clone()),
@@ -49,9 +68,9 @@ fn write_entry(
     root: &Path,
     output: &Mutex<impl Write>,
 ) -> Result<(), Failure> {
-    let entry = entry.map_err(|e| Failure::Traversal(e.to_string()))?;
+    let entry = entry.map_err(|e| Failure::from_walk(&e))?;
     if let Some(error) = entry.error() {
-        return Err(Failure::Policy(format!("{:?}: {error}", entry.path())));
+        return Err(Failure::from_walk(error));
     }
     if entry.depth() == 0 {
         return Ok(());
@@ -202,13 +221,19 @@ mod tests {
 
     #[test]
     fn unsupported_arguments_exit_with_usage_status() {
-        for invalid in [vec!["--no-such-argument"], vec!["--version", "bad"], vec!["/extra/path"]] {
+        for invalid in [
+            vec!["--no-such-argument"],
+            vec!["--version", "bad"],
+            vec!["/extra/path"],
+        ] {
             let mut stdout = Vec::new();
             let mut stderr = Vec::new();
             let code = run_cli(invalid, &mut stdout, &mut stderr);
             assert_eq!(code, ExitCode::from(2));
             assert!(stdout.is_empty());
-            assert!(String::from_utf8(stderr).unwrap().contains("opencorvus-project-index:"));
+            assert!(String::from_utf8(stderr)
+                .unwrap()
+                .contains("opencorvus-project-index:"));
         }
     }
 
@@ -218,6 +243,26 @@ mod tests {
         let code = write_version("version", &mut [0u8; 0][..], &mut errors);
         assert_eq!(code, ExitCode::from(5));
         assert!(String::from_utf8(errors).unwrap().contains("error=output"));
+    }
+
+    #[test]
+    fn ancestor_ignore_and_traversal_failures_have_distinct_statuses() {
+        let root = std::env::temp_dir().join(format!("index-parent-{}", std::process::id()));
+        let child = root.join("child");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(root.join(".ignore"), "[z-a]\n").unwrap();
+        let mut errors = vec![];
+        let result = scan(&child, io::sink(), &mut errors);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(result, ExitCode::from(3));
+        assert!(String::from_utf8(errors)
+            .unwrap()
+            .contains("error=ignore-policy"));
+        let mut errors = vec![];
+        assert_eq!(scan(&child, io::sink(), &mut errors), ExitCode::from(2));
+        assert!(String::from_utf8(errors)
+            .unwrap()
+            .contains("error=traversal"));
     }
 
     #[test]

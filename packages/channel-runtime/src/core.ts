@@ -1,4 +1,5 @@
 import { createOpenCorvus, createOpenCorvusClient, type Event, type OpenCorvusClient } from "@opencorvus-ai/sdk"
+import { channelServiceBase } from "@opencorvus-ai/channel-config"
 import { deliveryDiagnostic, type ChannelAdapter, type IncomingMessage } from "./adapter"
 import { AdapterLifecycle } from "./adapter-lifecycle"
 import { Generation, type ChannelRuntimeOptions, type ChannelRuntimeStartReceipt, type SessionEntry } from "./contracts"
@@ -37,7 +38,10 @@ export class ChannelRuntime {
   private shared?: SharedSession
 
   constructor(private readonly options: Readonly<ChannelRuntimeOptions> = {}) {
-    this.options = Object.freeze({ ...options })
+    const raw = options.baseUrl?.trim()
+    const baseUrl = raw ? channelServiceBase(raw) : undefined
+    if (raw && !baseUrl) throw new Error("Channel server URL must be a valid HTTP(S) service base with a positive port")
+    this.options = Object.freeze({ ...options, baseUrl })
   }
 
   setSTT(pipeline: STTPipeline): void {
@@ -200,7 +204,7 @@ export class ChannelRuntime {
     const shared = this.sharedSession()
     if (shared) await shared.load()
     generation.signal.throwIfAborted()
-    const baseUrl = this.options.baseUrl?.trim()
+    const baseUrl = this.options.baseUrl
     const connection = { directory, username: this.options.username, password: this.options.password }
     if (baseUrl) this.client = createOpenCorvusClient({ baseUrl, ...connection })
     else {

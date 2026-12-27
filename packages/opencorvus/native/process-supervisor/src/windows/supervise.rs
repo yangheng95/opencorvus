@@ -11,7 +11,7 @@ use super::settlement::{
     terminate_job_once, wait_for_job_active_process_zero, SettlementBudget,
 };
 use super::spawn::prepare_target;
-use super::transfer::commit_transfer_if_requested;
+use super::transfer::{commit_transfer_if_requested, TransferError};
 use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
     GetExitCodeProcess, ResumeThread, WaitForSingleObject,
@@ -37,7 +37,7 @@ fn pre_target_identity(request: &Request) -> (String, String, String) {
     }
 }
 
-// Breakaway applies only to children created after the transfer. Once the
+// Breakaway begins at successor Job configuration. Once the
 // successor exits, terminate provisional members and arm the existing budget.
 // The former owner's cancellation file no longer controls this Job.
 fn settle_transferred_job(
@@ -235,9 +235,22 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
         if transferred {
             continue;
         }
-        if let Some(reason) = cancellation_reason(owner.0, &request.cancel_file)
-            .map_err(|error| fail("owner", error))?
-        {
+        let mut cancellation = cancellation_reason(owner.0, &request.cancel_file)
+            .map_err(|error| fail("owner", error))?;
+        if cancellation.is_none() && !cancelled {
+            match commit_transfer_if_requested(
+                &request,
+                &target,
+                &target_instance_id,
+                &helper_instance_id,
+                owner.0,
+            ) {
+                Ok(committed) => transferred = committed,
+                Err(TransferError::Cancelled(reason)) => cancellation = Some(reason),
+                Err(error) => return Err(fail("transfer", error.to_string())),
+            }
+        }
+        if let Some(reason) = cancellation {
             if root_cancellation_reason.is_none() {
                 root_cancellation_reason = Some(reason);
             }
@@ -251,16 +264,6 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
                 &mut cancelled,
             )
             .map_err(|error| fail("cancel", error))?;
-        } else if !cancelled
-            && commit_transfer_if_requested(
-                &request,
-                &target,
-                &target_instance_id,
-                &helper_instance_id,
-            )
-            .map_err(|error| fail("transfer", error.to_string()))?
-        {
-            transferred = true;
         }
     }
     let code = if transferred {

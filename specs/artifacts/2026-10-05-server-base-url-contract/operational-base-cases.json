@@ -2,6 +2,22 @@
   "schema": "opencorvus.server-base-url-cases.v1",
   "cases": [
     {
+      "id": "zero-port",
+      "input": "http://localhost:0",
+      "expected": {
+        "reason": "invalid_port",
+        "message": "Server URL port must be positive."
+      }
+    },
+    {
+      "id": "ipv6-zero-port",
+      "input": "https://[::1]:000/prefix",
+      "expected": {
+        "reason": "invalid_port",
+        "message": "Server URL port must be positive."
+      }
+    },
+    {
       "id": "http-loopback",
       "input": "http://127.0.0.1:7878",
       "expected": {

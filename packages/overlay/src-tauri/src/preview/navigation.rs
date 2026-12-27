@@ -109,12 +109,12 @@ fn is_tauri_internal_host(host: &str) -> bool {
 }
 
 pub(super) fn validate_destination(url: &tauri::Url) -> Result<(), String> {
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err("browser preview URL must use HTTP or HTTPS".into());
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err("browser preview URL must not contain credentials".into());
-    }
+    use crate::contracts::{validate_http_destination, HttpDestinationError};
+    validate_http_destination(url).map_err(|error| match error {
+        HttpDestinationError::Protocol => "browser preview URL must use HTTP or HTTPS",
+        HttpDestinationError::Credentials => "browser preview URL must not contain credentials",
+        HttpDestinationError::ZeroPort => "browser preview URL port must be positive",
+    })?;
     if url.host_str().is_some_and(is_tauri_internal_host) {
         return Err("browser preview URL cannot target an internal desktop host".into());
     }
@@ -151,6 +151,20 @@ pub(crate) fn navigate_url<R: Runtime>(
 mod tests {
     use super::*;
     use crate::preview::{scope::BrowserPreviewScopeOwner, BrowserPreviewPageInfo};
+
+    #[test]
+    fn preview_requires_an_addressable_http_port() {
+        assert_eq!(
+            parse_browser_preview_navigation_url("https://[::1]:0").unwrap_err(),
+            "browser preview URL port must be positive"
+        );
+        assert_eq!(
+            parse_browser_preview_navigation_url("https://[::1]:8443/a")
+                .unwrap()
+                .port(),
+            Some(8443)
+        );
+    }
 
     #[test]
     fn guest_document_start_retires_page_requests_and_selections_in_the_same_scope() {

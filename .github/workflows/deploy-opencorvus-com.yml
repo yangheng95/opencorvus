@@ -10,6 +10,7 @@ on:
       - "expert-squads/builtin/**"
       - "examples/parcel-notes/**"
       - "packages/util/src/markdown-preview.ts"
+      - "packages/util/src/capability-ref.ts"
       - "script/release-version.ts"
       - "script/desktop-update-channel.ts"
       - "script/release-automation.ts"

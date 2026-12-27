@@ -17,9 +17,12 @@ opencorvus serve --hostname 127.0.0.1 --port 7878
 
 ## 架构
 
-- `server.ts` — HTTP 入口，挂载所有路由模块
+- `server.ts` 启动 HTTP 监听器，调用 `http-app.ts` 中的 `createHttpApp` 创建应用。
+- `http-app.ts` 挂载 `/global/transport`、`/global`、`/auth` 和 `/ui`，并选择项目上下文。
+- `routes/app.ts` 组合项目路由，提供 `/event` 事件订阅。
 - `defaults.ts` — 默认端口、主机和 server URL 规则
-- `event.ts` — SSE 事件多路复用
+- `event.ts` 定义连接、心跳和释放事件，构造事件信封。
+- `sse.ts` 为各路由提供共用的服务端推送事件（Server-Sent Events，SSE）传输逻辑。
 - `mdns.ts` — 可选 mDNS 服务发现
 - `overlay-ui.ts` — 在 `/ui/` 提供 Overlay UI 静态资源
 - `in-process-client.ts` 提供进程内调用。ACP 命令使用已准备好的监听地址。

@@ -3,6 +3,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { compare } from "semver"
+import rootPackage from "../package.json" with { type: "json" }
 
 import { cliArchiveNames, overlayBundlePatterns } from "./release-asset-contract"
 import { nativeReleasePlatforms, type NativeReleasePlatform } from "./release-platform-contract"
@@ -46,6 +47,7 @@ type GitHubRelease = {
   assets?: unknown
 }
 
+const releasesUrl = new URL("releases/", rootPackage.repository.url + "/").href
 const displayOrder = { windows: 0, macos: 1, linux: 2 } as const
 const downloadRows = nativeReleasePlatforms.toSorted((a, b) => displayOrder[a.platform] - displayOrder[b.platform])
 
@@ -74,17 +76,8 @@ function requiredString(value: unknown, label: string) {
 
 function releaseAssetUrl(asset: GitHubReleaseAsset, version: string, name: string) {
   const raw = requiredString(asset.browser_download_url, `Release asset URL for ${name}`)
-  const url = new URL(raw)
-  const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent)
-  const tagIndex = parts.findIndex((part, index) => part === "download" && parts[index - 1] === "releases") + 1
-  if (
-    url.protocol !== "https:" ||
-    url.hostname !== "github.com" ||
-    tagIndex === 0 ||
-    parts[tagIndex] !== `v${version}` ||
-    parts[tagIndex + 1] !== name
-  ) {
-    throw new Error(`Release asset URL is not bound to v${version}: ${raw}`)
+  if (raw !== `${releasesUrl}download/v${version}/${encodeURIComponent(name)}`) {
+    throw new Error(`Release asset URL is not bound to v${version}: ${name}`)
   }
   return raw
 }
@@ -155,13 +148,8 @@ export function generateWebsiteDownloadManifest(
   const selected = candidates[0]!
   const release = selected.release
   const releaseUrl = requiredString(release.html_url, `Release URL for v${selected.version}`)
-  const parsedReleaseUrl = new URL(releaseUrl)
-  if (
-    parsedReleaseUrl.protocol !== "https:" ||
-    parsedReleaseUrl.hostname !== "github.com" ||
-    !parsedReleaseUrl.pathname.endsWith(`/releases/tag/v${selected.version}`)
-  ) {
-    throw new Error(`Release URL is not bound to v${selected.version}: ${releaseUrl}`)
+  if (releaseUrl !== `${releasesUrl}tag/v${selected.version}`) {
+    throw new Error(`Release URL is not bound to v${selected.version}`)
   }
   if (!Array.isArray(release.assets)) throw new Error(`Release assets are missing for v${selected.version}`)
   const assets = release.assets as GitHubReleaseAsset[]

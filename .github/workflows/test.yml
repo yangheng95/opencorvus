@@ -103,6 +103,19 @@ jobs:
           bun ./script/generate.ts
           bun ./script/generated-artifacts.ts --check-clean-worktree
 
+      - name: Check native Rust lint attributes
+        if: needs.changes.outputs.scope == 'code'
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          roots = ("packages/overlay/src-tauri/src", "packages/opencorvus/native/process-supervisor/src", "packages/opencorvus/native/project-index/src")
+          suppression = re.compile(r"#\s*!?\s*\[\s*allow\s*\(")
+          for root in roots:
+              for source in pathlib.Path(root).rglob("*.rs"):
+                  if suppression.search(source.read_text(encoding="utf-8")):
+                      raise SystemExit(f"Rust lint suppression in {source}")
+          PY
+
       - name: Verify production dependencies and runtime contracts
         if: needs.changes.outputs.scope == 'code'
         run: |
@@ -275,6 +288,8 @@ jobs:
           OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
         shell: bash
         run: |
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml -- -D warnings
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol --all-targets -- -D warnings
           cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features --all-targets -- -D warnings
 
@@ -386,7 +401,10 @@ jobs:
       - name: Run SDK contracts
         run: bun run --cwd packages/sdk/js test
 
-      - name: Run plugin and channel webhook contracts
+      - name: Run all channel configuration contracts together
+        run: bun test --cwd packages/channel-config ./test
+
+      - name: Run plugin and isolated channel webhook contracts
         run: |
           bun test --cwd packages/plugin ./test/
           bun test --cwd packages/channel-config ./test/webhook-defaults.test.ts
@@ -441,6 +459,8 @@ jobs:
         env:
           OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
         run: |
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml -- -D warnings
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol --all-targets -- -D warnings
           cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features --all-targets -- -D warnings
           cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml

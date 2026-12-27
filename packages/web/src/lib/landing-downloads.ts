@@ -58,7 +58,7 @@ export function resolveLandingDownloads(
   latestVersion: string,
   selectedVersion?: string,
 ): LandingDownloads {
-  if (!parsed && selectedVersion) throw new Error("The selected release is missing its download manifest")
+  if (!parsed && selectedVersion !== undefined) throw new Error("The selected release is missing its download manifest")
   if (!parsed) return releaseIndex
   if (
     parsed.protocol !== "opencorvus/website-downloads@1" ||
@@ -71,9 +71,9 @@ export function resolveLandingDownloads(
     )
   }
 
-  if (selectedVersion && selectedVersion !== parsed.version)
+  if (selectedVersion !== undefined && selectedVersion !== parsed.version)
     throw new Error("Download manifest differs from the selected release")
-  if (!selectedVersion && compareChangelogVersions(parsed.version, latestVersion) < 0) return releaseIndex
+  if (selectedVersion === undefined && compareChangelogVersions(parsed.version, latestVersion) < 0) return releaseIndex
 
   const desktop = parsed.assets.filter((asset) => asset.product === "desktop")
   const groups = (["windows", "macos", "linux"] as const)
@@ -81,7 +81,7 @@ export function resolveLandingDownloads(
       platform,
       label: PLATFORM_LABEL[platform],
       assets: desktop
-        .filter((asset) => asset.platform === platform)
+        .filter((asset) => asset.platform === platform && FORMAT_ORDER[platform].includes(asset.format))
         .sort((left, right) => {
           const order = FORMAT_ORDER[platform]
           const byArch = left.architecture.localeCompare(right.architecture)
@@ -91,7 +91,10 @@ export function resolveLandingDownloads(
     }))
     .filter((group) => group.assets.length > 0)
 
-  if (groups.length === 0) return releaseIndex
+  if (groups.length === 0) {
+    if (selectedVersion !== undefined) throw new Error("The selected release has no desktop installers")
+    return releaseIndex
+  }
   return { version: parsed.version, releaseUrl: parsed.releaseUrl, groups }
 }
 

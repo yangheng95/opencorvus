@@ -69,15 +69,16 @@ export interface UnicodeGlobOptions {
 
 /** A bound SQLite GLOB value with the same case equivalence and literal input characters. */
 export function unicodeCaseInsensitiveGlob(term: string, options?: UnicodeGlobOptions): string {
-  const maxBytes =
-    typeof options === "object" && options !== null && typeof options.maxBytes === "number"
-      ? options.maxBytes
-      : MAX_SQLITE_GLOB_PATTERN_BYTES
+  const maxBytes = options?.maxBytes === undefined ? MAX_SQLITE_GLOB_PATTERN_BYTES : options.maxBytes
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_SQLITE_GLOB_PATTERN_BYTES) {
+    throw new RangeError("maxBytes must be an integer from 1 to " + MAX_SQLITE_GLOB_PATTERN_BYTES)
+  }
+  let totalBytes = 2 // Both the wildcard pair and the embedded-NUL pattern require two bytes.
+  if (totalBytes > maxBytes) throw new SearchPatternTooComplexError(totalBytes, maxBytes)
   // SQLite GLOB evaluates C-strings and truncates at embedded NUL bytes. An unclosed
   // character class ("[]") never matches any string in SQLite GLOB, preserving literal semantics.
   if (term.includes("\0")) return "[]"
   let pattern = "*"
-  let totalBytes = 2 // leading and trailing "*"
   for (const point of term) {
     const entry = variants.get(point)
     const piece = entry?.glob ?? (point === "*" ? "[*]" : point === "?" ? "[?]" : point === "[" ? "[[]" : point)

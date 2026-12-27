@@ -55,9 +55,8 @@ fn archive_url(value: &str) -> bool {
         return false;
     };
     let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-    (url.scheme() == "https" || (url.scheme() == "http" && local))
-        && url.username().is_empty()
-        && url.password().is_none()
+    crate::contracts::validate_http_destination(&url).is_ok()
+        && (url.scheme() == "https" || local)
         && url.fragment().is_none()
 }
 
@@ -124,6 +123,20 @@ pub(crate) fn accept_expert_squad_install_handoff<R: Runtime>(app: &AppHandle<R>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn archive_destinations_require_secure_transport_or_loopback() {
+        for (url, admitted) in [
+            ("https://example.org/archive.zip", true),
+            ("http://[::1]:8080/archive.zip", true),
+            ("http://localhost:0/archive.zip", false),
+            ("https://example.org:0/archive.zip", false),
+            ("https://user@example.org/a", false),
+            ("http://example.org/a", false),
+        ] {
+            assert_eq!(super::archive_url(url), admitted, "{url}");
+        }
+    }
+
     use super::*;
 
     fn handoff(id: &str) -> String {

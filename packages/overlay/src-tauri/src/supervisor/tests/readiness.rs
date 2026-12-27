@@ -550,6 +550,39 @@ fn process_exit_ends_the_active_migration_wait() {
 }
 
 #[test]
+fn receipt_requires_one_unambiguous_terminal_fact() {
+    with_live_child(7878, |_, info, launch| {
+        for (mut fact, diagnostic) in [
+            (
+                serde_json::json!({"outcome":"listening", "pid":info.pid, "url":info.url, "error":null}),
+                "unknown field `error`",
+            ),
+            (
+                serde_json::json!({"outcome":"failed", "error":"busy", "url":info.url}),
+                "unknown field `url`",
+            ),
+            (
+                serde_json::json!({"outcome":"failed", "error":"busy", "pid":info.pid}),
+                "unknown field `pid`",
+            ),
+            (
+                serde_json::json!({"outcome":"failed", "error":" \t"}),
+                "failure message must be nonblank",
+            ),
+        ] {
+            fact["schemaVersion"] = 1.into();
+            fact["occurrenceID"] = launch.id.clone().into();
+            fs::write(launch.startup_receipt_path(), fact.to_string()).unwrap();
+            let error = acknowledged(launch, &info).unwrap_err();
+            assert!(
+                error.starts_with(&format!("Invalid startup receipt: {diagnostic}")),
+                "{error}"
+            );
+        }
+    });
+}
+
+#[test]
 fn receipt_binds_launch_pid_and_origin_before_probing() {
     with_live_child(7878, |_, info, launch| {
         assert_eq!(

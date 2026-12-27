@@ -68,15 +68,17 @@ pub(crate) fn validate_external_open_url(raw: &str) -> Result<tauri::Url, String
         return Err("An external URL is required".to_string());
     }
     let parsed = tauri::Url::parse(trimmed).map_err(|_| "Not a valid URL".to_string())?;
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return Err(format!(
+    use crate::contracts::{validate_http_destination, HttpDestinationError};
+    validate_http_destination(&parsed).map_err(|error| match error {
+        HttpDestinationError::Protocol => format!(
             "Only http(s) URLs can be opened externally; got {}",
             parsed.scheme()
-        ));
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("URLs with embedded credentials cannot be opened externally".to_string());
-    }
+        ),
+        HttpDestinationError::Credentials => {
+            "URLs with embedded credentials cannot be opened externally".to_string()
+        }
+        HttpDestinationError::ZeroPort => "External URL port must be positive".to_string(),
+    })?;
     Ok(parsed)
 }
 
@@ -584,6 +586,7 @@ mod tests {
             "http://127.0.0.1:7878/ui/"
         );
         for (blocked, expected) in [
+            ("http://[::1]:0/", "External URL port must be positive"),
             ("", "An external URL is required"),
             ("   ", "An external URL is required"),
             ("https://user:secret@[broken", "Not a valid URL"),

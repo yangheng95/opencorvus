@@ -1,3 +1,4 @@
+import { parseHttpDestinationUrl } from "@opencorvus-ai/util/http-url"
 import {
   type BrowserPreviewNativeBounds,
   type BrowserPreviewNativeNavigationAction,
@@ -150,8 +151,10 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
       return true
     case "expertSquadInstallHandoff.acknowledge":
       return isNonBlankString(obj["raw"])
-    case "open-url":
-      return typeof obj["url"] === "string"
+    case "open-url": {
+      const url = parseHttpDestinationUrl(obj["url"])
+      return !!url && !url.username && !url.password
+    }
     case "open-path":
       return typeof obj["path"] === "string"
     case "file.save":

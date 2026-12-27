@@ -29,12 +29,12 @@ primary error. Output does not determine readiness. Failed credential-free
 packaged first-run checks retain their isolated runtime and result path for
 diagnosis; successful checks remove that owned temporary runtime.
 
-The SDK observes the exact receipt file through one bounded-lifetime stat
-watcher. Directory notifications are not readiness authority: an atomic
-publisher's temporary-file event can arrive before the final rename, and
-runtime event coalescing can omit that final notification. Observation stops
-on the validated receipt, failure, or caller cancellation; each launch keeps
-its own directory and occurrence identity. Startup deadlines remain unchanged.
+The SDK immediately reads the exact receipt file for the launch occurrence,
+then polls it every 50 milliseconds. Reads are serialized. Ticks during a read
+coalesce into one immediate follow-up read, including when publication races
+the first read. A validated receipt, failure or caller cancellation clears
+the interval and removes the abort listener. Each launch owns a separate
+directory and occurrence identity. Startup deadlines remain unchanged.
 
 The bound listener's URL supplies the origin for ACP requests, the serve
 startup receipt, the published server address, and restart readiness. The
@@ -282,7 +282,21 @@ retain their launcher's restart owner.
 Windows observes the canonical detached helper's actual inherited Job
 containment through one strict protocol3 capability operation, then repeats
 that physical check in the real helper. The host's own silent-breakaway child
-management Job is not an external lifecycle owner. Job flags are never relaxed.
+management Job is not an external lifecycle owner. The helper never relaxes
+the inherited containing Job's flags.
+
+For a detached successor, the helper publishes pending intent and configures
+the dedicated successor Job with `KILL_ON_JOB_CLOSE` and `SILENT_BREAKAWAY_OK`.
+Existing members stay in the Job. Children created from configuration onward
+can break away, including during preparation before the receipt is published.
+The helper rechecks the predecessor handle and cancellation file before granting
+the exact successor a non-inheritable, zero-access lifetime handle and again
+before committing the receipt. Only the helper holds termination authority.
+Before the grant, helper exit closes the last handle. After the grant, a live
+successor can retain the configured Job across helper exit and recovery can
+complete the matching pending transfer. On successor exit the helper settles
+remaining provisional members, or the kernel closes the last handle if the
+helper has already exited.
 
 The replacement command uses the actual executable and the original CLI
 arguments. The existing compiled-runtime identity from the canonical build

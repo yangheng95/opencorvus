@@ -1,3 +1,4 @@
+/// <reference lib="es2024.string" />
 import { classifyEntryBasename } from "./entry-basename.js"
 
 export const PROJECT_RELATIVE_PATH_CONTRACT =
@@ -13,6 +14,7 @@ export function isCanonicalProjectRelativePath(value: unknown): value is string 
     typeof value !== "string" ||
     !value ||
     value.startsWith(" ") ||
+    !value.isWellFormed() ||
     value !== value.normalize("NFC") ||
     value.includes("\\") ||
     value.includes("\0") ||

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import cases from "../../../specs/artifacts/2026-10-05-server-base-url-contract/operational-base-cases.json"
 import {
   isNativeCommand,
+  parseNativeCommand,
   isOverlayPersistedSettings,
   joinServerBaseUrl,
   parseServerBaseUrl,
@@ -9,6 +10,17 @@ import {
 } from "../src"
 
 describe("operational server base contract", () => {
+  test("admits addressable external URLs with paths and fragments", () => {
+    const capabilities = { notificationReplacementTag: false }
+    for (const url of ["https://example.org/path#top", "http://[::1]:7878/ui/"]) {
+      const command = { kind: "open-url", url }
+      expect(parseNativeCommand(command, capabilities)).toEqual(command)
+    }
+    for (const url of ["http://localhost:0", "https://user@example.org", "file:///example"]) {
+      expect(() => parseNativeCommand({ kind: "open-url", url }, capabilities)).toThrow("Invalid native command payload")
+    }
+  })
+
   test.each(cases.cases)("projects the shared authored $id case", ({ input, expected }) => {
     if (expected.url !== undefined) {
       expect(parseServerBaseUrl(input).href).toBe(expected.url)

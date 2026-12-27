@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import fs from "node:fs/promises"
-import os from "node:os"
-import path from "node:path"
-import { classifyCIPaths, resolveCIScope } from "./ci-scope"
+import { classifyCIPaths, classifyGitDiff, resolveCIScope } from "./ci-scope"
 
 test("compiled Markdown alone selects the complete code checks", () => {
   expect(classifyCIPaths(["CHANGELOG.md"])).toBe("code")
@@ -12,7 +9,7 @@ test("compiled Markdown alone selects the complete code checks", () => {
   expect(classifyCIPaths(["README.md", "specs/current/architecture/02-data.md"])).toBe("docs")
 })
 
-test("classifies prose separately from compiled Markdown and arbitrary source changes", () => {
+test("classifies prose separately from compiled Markdown and arbitrary source changes", async () => {
   expect(classifyCIPaths(["README.zh-CN.md", "specs/records/2026-09/release.md", "docs/packaging.md"])).toBe("docs")
   for (const source of [
     "expert-squads/builtin/team/README.md",
@@ -23,41 +20,34 @@ test("classifies prose separately from compiled Markdown and arbitrary source ch
   ]) {
     expect(classifyCIPaths(["README.md", source])).toBe("code")
   }
-  expect(resolveCIScope({ event: "workflow_dispatch" })).toBe("code")
-  expect(resolveCIScope({ event: "push", base: "0".repeat(40) })).toBe("code")
-  expect(() => resolveCIScope({ event: "push", base: "--output=unexpected" })).toThrow(
+  expect(await resolveCIScope({ event: "workflow_dispatch" })).toBe("code")
+  expect(await resolveCIScope({ event: "push", base: "0".repeat(40) })).toBe("code")
+  await expect(resolveCIScope({ event: "push", base: "--output=unexpected" })).rejects.toThrow(
     "CI base must be an exact Git commit SHA",
   )
 })
 
-test("reads the complete actual Git range including renamed compiled inputs", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-ci-scope-"))
-  expect(path.dirname(await fs.realpath(root)).toLowerCase()).toBe((await fs.realpath(os.tmpdir())).toLowerCase())
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=CI Test", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false", ...args],
-      { cwd: root, encoding: "utf8" },
-    ).trim()
-  const commit = () => {
-    git("add", ".")
-    git("-c", "core.hooksPath=/dev/null", "commit", "-m", "CI scope fixture")
-    return git("rev-parse", "HEAD")
+test("streams large documentation ranges and classifies both sides of a rename", async () => {
+  async function* paths(rename: boolean) {
+    for (let i = 0; i < 1024; i++) yield "docs/长路径.md\0".repeat(128)
+    yield "docs/next"
+    yield ".md\0docs/old-source.md\0"
+    if (rename) {
+      yield "sour"
+      yield "ce.ts\0"
+    }
   }
-  try {
-    git("init")
-    await fs.writeFile(path.join(root, "source.ts"), "export const value = 1\n")
-    const base = commit()
-    await fs.writeFile(path.join(root, "README.md"), "Documentation\n")
-    commit()
-    expect(resolveCIScope({ event: "push", base, cwd: root })).toBe("docs")
-    expect(resolveCIScope({ event: "pull_request", base, cwd: root })).toBe("docs")
-    await fs.mkdir(path.join(root, "docs"))
-    await fs.rename(path.join(root, "source.ts"), path.join(root, "docs", "old-source.md"))
-    commit()
-    expect(resolveCIScope({ event: "push", base, cwd: root })).toBe("code")
-    expect(resolveCIScope({ event: "pull_request", base, cwd: root })).toBe("code")
-  } finally {
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10 })
+  expect(await classifyGitDiff(paths(false))).toBe("docs")
+  expect(await classifyGitDiff(paths(true))).toBe("code")
+})
+
+test("streams exact push and pull request ranges and propagates Git failures", async () => {
+  const base = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+  for (const event of ["push", "pull_request"]) {
+    expect(await resolveCIScope({ event, base })).toBe("docs")
   }
+  // A local blob cannot be a merge base. Using an existing object also keeps
+  // partial clones from fetching a missing object while exercising Git failure.
+  const blob = execFileSync("git", ["rev-parse", "HEAD:package.json"], { encoding: "utf8" }).trim()
+  await expect(resolveCIScope({ event: "pull_request", base: blob })).rejects.toThrow("Git diff failed")
 })

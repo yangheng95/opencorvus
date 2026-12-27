@@ -161,15 +161,23 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
     assert.equal(response.status, 304)
     assert.equal(response.headers.get("cache-control"), "public, max-age=31536000, immutable")
   })
-  await t.test("unhashed media, papers, games, examples and demos require revalidation without 1980 Last-Modified", async () => {
+  await t.test("equal-size mutable media replacements serve current bytes and ranges", async () => {
     for (const url of ["/media/showcase/sample.png", "/papers/sample.pdf", "/games/obsidian-bastion/main.js", "/examples/parcel-notes.zip", "/demos/demo.js"]) {
       const first = await request(url)
       assert.equal(first.status, 200)
       assert.equal(first.headers.get("cache-control"), "public, no-cache, must-revalidate")
-      assert.equal(first.headers.get("last-modified"), null)
-      const range = await request(url, { headers: { Range: "bytes=0-6" } })
+      assert.equal(await first.text(), initial)
+      await put(url.slice(1), current)
+      const headers = { "If-None-Match": etag, "If-Modified-Since": legacy.headers.get("last-modified") }
+      const updated = await request(url, { headers })
+      assert.equal(updated.status, 200, url)
+      assert.equal(await updated.text(), current)
+      assert.equal(updated.headers.get("etag"), null)
+      assert.equal(updated.headers.get("last-modified"), null)
+      const range = await request(url, { headers: { ...headers, Range: "bytes=8-9" } })
       assert.equal(range.status, 206)
-      assert.equal(await range.text(), "version")
+      assert.equal(range.headers.get("content-range"), "bytes 8-9/10")
+      assert.equal(await range.text(), "61")
     }
   })
   await t.test("ordinary assets retain range delivery", async () => {

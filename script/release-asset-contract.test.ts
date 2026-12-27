@@ -1,4 +1,13 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { artifactEmbeddedExecutableRelativePaths } from "../packages/opencorvus/script/build-artifact"
+import { WORK_ARTIFACT_RUNTIME_LOCK } from "../packages/opencorvus/script/work-artifact-runtime-lock"
+import {
+  WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST,
+  workArtifactManagedPackageFiles,
+} from "../packages/opencorvus/src/work-artifact/runtime/package-manifest"
 import {
   cliArchiveNames,
   overlayBundlePatterns,
@@ -166,3 +175,59 @@ describe("Overlay release asset contract", () => {
     })
   })
 })
+
+function checkAssets(...args: string[]) {
+  const result = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "check-release-assets.ts"), ...args])
+  return { status: result.exitCode, output: result.stdout.toString().trim(), error: result.stderr.toString() }
+}
+
+test("release checker diagnoses malformed inventories before filesystem lookup", () => {
+  for (const [message, ...args] of [
+    ["cli mode requires --dir and --platforms", "cli", "--dir", "--platforms", "windows-x64"],
+    ["cli mode requires at least one platform", "cli", "--dir", ".", "--platforms", ", "],
+    ["Unsupported native release platform", "cli", "--dir", ".", "--platforms", "windows-invalid"],
+    ["overlay mode requires --dir", "overlay", "--platform", "linux-arm64", "--version", "1.0.0"],
+  ] as const) {
+    const result = checkAssets(...args)
+    expect(result.status).toBe(1)
+    expect(result.error).toContain(message)
+  }
+}, 30000)
+
+test("CLI archives and overlay signatures must be regular files", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "release-check-"))
+  try {
+    const platform = "linux-arm64"
+    const root = path.join(dir, "opencorvus-" + platform)
+    const packages = workArtifactManagedPackageFiles({
+      lock: WORK_ARTIFACT_RUNTIME_LOCK, target: { os: "linux", arch: "arm64" },
+    })
+    for (const name of [
+      ...artifactEmbeddedExecutableRelativePaths(platform), ...packages.map((file) => file.path),
+      WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, "browser-runtime-node/worker.mjs",
+      "browser-runtime-node/node_modules/playwright/package.json", "ui/index.html", "ui/app.js", "ui/app.css",
+    ]) {
+      const file = path.join(root, name)
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, "asset")
+    }
+    const cli = () => checkAssets("cli", "--dir", dir, "--platforms", platform, "--require-archives")
+    const archive = root + ".tar.gz"
+    mkdirSync(archive)
+    expect(cli().error).toContain("Missing required file: " + archive)
+    rmSync(archive, { recursive: true })
+    writeFileSync(archive, "archive")
+    expect(cli()).toMatchObject({ status: 0, output: "CLI assets validated for linux-arm64" })
+    const overlay = () => checkAssets("overlay", "--dir", dir, "--platform", platform, "--version", "1.0.0", "--require-updater")
+    const bundle = path.join(dir, "OpenCorvus_1.0.0_aarch64.AppImage")
+    writeFileSync(path.join(dir, "opencorvus-overlay"), "binary")
+    writeFileSync(bundle, "bundle")
+    mkdirSync(bundle + ".sig")
+    expect(overlay().error).toContain("Missing required file: " + bundle + ".sig")
+    rmSync(bundle + ".sig", { recursive: true })
+    writeFileSync(bundle + ".sig", "signature")
+    expect(overlay()).toMatchObject({ status: 0, output: "Overlay assets validated for linux-arm64" })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 30000)

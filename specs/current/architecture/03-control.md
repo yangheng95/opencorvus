@@ -548,7 +548,8 @@ Turn。Runtime 闭包不是可持久化的续跑协议；历史 terminal executi
 **代码**：`src/server/`
 
 - 承载 overlay / CLI / 外部 bot 的 HTTP API
-- 关键路由（挂载关系以 `src/server/routes/app.ts` 为准）：
+- `src/server/http-app.ts` 负责外层应用组合，挂载 `/global/transport`、`/global`、`/auth` 和 `/ui`，处理根路径重定向并选择项目上下文。
+- `src/server/routes/app.ts` 负责项目路由组合和 `/event` 订阅。各路由模块的职责如下。
   - `server/routes/app.ts` 在 `/api/v1` 下挂载 `quicknote/routes.ts` 的 `QuickNoteRoutes`。集合 `/notes` 支持列表和创建，单条 `/notes/:noteID` 支持读取、更新和删除。`quicknote/service.ts` 按当前项目隔离笔记，`project/delete.ts` 在项目删除事务内调用 `deleteProjectNotes`。
   - `routes/channel.ts` — `ChannelIngress.message` HTTP 端点
   - `routes/panel.ts` — `ControlMessage.handle` / `handleStream`（含 panel SSE 流）
@@ -557,8 +558,8 @@ Turn。Runtime 闭包不是可持久化的续跑协议；历史 terminal executi
   - `routes/permission.ts` · `routes/project.ts` · `routes/config.ts` · `routes/question.ts` ·
     `routes/provider.ts` · `routes/mcp.ts` · `routes/file.ts` · `routes/skill.ts` ·
     `routes/browser-preview.ts` · `routes/terminal.ts` · `routes/pty.ts` ·
-    `routes/gateway.ts` · `routes/global.ts` · `routes/app.ts` · `routes/attachment.ts` ·
-    `routes/auth.ts` · `routes/coding.ts` · `routes/documentation.ts` · `routes/mission.ts` ·
+    `routes/gateway.ts` · `routes/attachment.ts` ·
+    `routes/coding.ts` · `routes/documentation.ts` · `routes/mission.ts` ·
     `routes/plugin.ts` · `routes/experimental.ts` · `routes/export.ts`
 - 服务端推送事件（Server-Sent Events，SSE）共用 `server/sse.ts` 的传输边界。具体入口包括
   `routes/task-event-stream.ts`（Task）和 `routes/session/events.ts`（Session、Mission、Side Chat），

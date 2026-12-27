@@ -75,6 +75,7 @@ export const OVERLAY_PERSISTED_SETTINGS_KEYS = [
 export type OverlaySettingsField = (typeof OVERLAY_PERSISTED_SETTINGS_KEYS)[number]
 
 const SERVER_BASE_URL_MESSAGES = {
+  invalid_port: "Server URL port must be positive.",
   malformed: "Server URL is not a valid absolute URL.",
   unsupported_protocol: "Server URL must use HTTP or HTTPS.",
   query: "Server URL must not include a query.",
@@ -107,6 +108,7 @@ export function parseServerBaseUrl(value: string): URL {
   components.hash = ""
   if (components.href !== url.href) throw new ServerBaseUrlError("fragment")
   if (url.username || url.password) throw new ServerBaseUrlError("user_info")
+  if (url.port === "0") throw new ServerBaseUrlError("invalid_port")
   return url
 }
 

@@ -44,6 +44,47 @@ function provider(
 }
 
 describe("STT pipeline", () => {
+  test("checks the remote server before attaching", async () => {
+    for (const url of ["http://127.0.0.1:0", "ftp://example.org", "https://example.org/?q=1"]) {
+      await expect(bootstrapChannelRuntime({ env: { OPENCORVUS_CHANNEL_SERVER_URL: url } })).rejects.toThrow(
+        "Channel server URL must be a valid HTTP(S) service base",
+      )
+    }
+  })
+
+  test("speech providers validate destinations during initialization", async () => {
+    for (const [provider, key] of [
+      ["deepgram", "DEEPGRAM"], ["google-gemini", "GOOGLE"], ["openai-whisper", "OPENAI"], ["groq", "GROQ"],
+    ] as const) {
+      const configure = (baseURL: string) => createConfiguredSTT({
+        STT_PROVIDER: provider,
+        [key + "_API_KEY"]: "example",
+        ["STT_" + key + "_MODEL"]: "example",
+        ["STT_" + key + "_BASE_URL"]: baseURL,
+      })
+      await expect(configure("https://example.org:0/v1")).rejects.toMatchObject({ reason: "provider_unavailable" })
+      expect(await configure("https://example.org/proxy/v1/")).toBeInstanceOf(STTPipeline)
+    }
+  })
+
+  test("sends transcription requests beneath the configured path prefix", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      fetch(request) {
+        return Response.json({ results: { channels: [{ alternatives: [{ transcript: new URL(request.url).pathname }] }] } })
+      },
+    })
+    try {
+      const pipeline = await createConfiguredSTT({
+        STT_PROVIDER: "deepgram", DEEPGRAM_API_KEY: "example", STT_DEEPGRAM_MODEL: "example",
+        STT_DEEPGRAM_BASE_URL: server.url.origin + "/prefix/v1/",
+      })
+      expect((await pipeline?.transcribe(audio()))?.text).toBe("/prefix/v1/listen")
+    } finally {
+      await server.stop(true)
+    }
+  })
+
   test("rejects retired provider-order env", async () => {
     await expect(createConfiguredSTT({ STT_PROVIDERS: "groq,openai-whisper" })).rejects.toThrow("retired")
   })

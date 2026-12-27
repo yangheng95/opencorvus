@@ -1,9 +1,10 @@
 use super::handles::SuspendedTarget;
-use super::job::release_transferred_job;
+use super::job::{configure_successor_job, grant_job_lifetime};
 use super::protocol::{
     LaunchRequest, ProcessOwner, RestartReady, TransferHelper, TransferReceipt, TransferRequest,
 };
 use super::receipts::publish;
+use super::settlement::cancellation_reason;
 use std::fs;
 use std::path::Path;
 use windows_sys::Win32::Foundation::HANDLE;
@@ -11,6 +12,7 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
 #[derive(Debug)]
 pub(super) enum TransferError {
+    Cancelled(&'static str),
     Prepare(String),
     PreCommitRelease(String),
     Publish(String),
@@ -29,10 +31,21 @@ impl From<&str> for TransferError {
 impl std::fmt::Display for TransferError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Cancelled(reason) => f.write_str(reason),
             Self::Prepare(error) => f.write_str(error),
             Self::PreCommitRelease(error) => write!(f, "Pre-commit Job release failed: {error}"),
             Self::Publish(error) => write!(f, "Commit transfer receipt failed: {error}"),
         }
+    }
+}
+
+pub(super) fn check_predecessor(
+    predecessor: HANDLE,
+    cancel_file: &str,
+) -> Result<(), TransferError> {
+    match cancellation_reason(predecessor, cancel_file)? {
+        Some(reason) => Err(TransferError::Cancelled(reason)),
+        None => Ok(()),
     }
 }
 
@@ -41,6 +54,7 @@ pub(super) fn commit_transfer_if_requested(
     target: &SuspendedTarget,
     target_identity: &str,
     helper_identity: &str,
+    predecessor: HANDLE,
 ) -> Result<bool, TransferError> {
     if !request.detached {
         return Ok(false);
@@ -92,7 +106,9 @@ pub(super) fn commit_transfer_if_requested(
             process_instance_id: helper_identity,
         },
     };
-    commit_receipt(root, target.job.0, target.process.0, &receipt)?;
+    commit_receipt(root, target.job.0, target.process.0, &receipt, || {
+        check_predecessor(predecessor, &request.cancel_file)
+    })?;
     Ok(true)
 }
 
@@ -101,6 +117,7 @@ pub(super) fn prepare_transfer(
     job: HANDLE,
     target: HANDLE,
     receipt: &TransferReceipt<'_>,
+    check_owner: impl Fn() -> Result<(), TransferError>,
 ) -> Result<(), TransferError> {
     let pending = root.join("transfer-pending.json");
     if pending.try_exists().map_err(|e| e.to_string())?
@@ -114,7 +131,10 @@ pub(super) fn prepare_transfer(
     let mut intent = serde_json::to_value(receipt).map_err(|e| e.to_string())?;
     intent["outcome"] = serde_json::json!("pending");
     publish(&pending.to_string_lossy(), &intent)?;
-    release_transferred_job(job, target).map_err(TransferError::PreCommitRelease)
+    configure_successor_job(job).map_err(TransferError::PreCommitRelease)?;
+    // Only a fully configured Job may survive the helper through the target.
+    check_owner()?;
+    grant_job_lifetime(job, target).map_err(TransferError::PreCommitRelease)
 }
 
 pub(super) fn commit_receipt(
@@ -122,8 +142,10 @@ pub(super) fn commit_receipt(
     job: HANDLE,
     target: HANDLE,
     receipt: &TransferReceipt<'_>,
+    check_owner: impl Fn() -> Result<(), TransferError>,
 ) -> Result<(), TransferError> {
-    prepare_transfer(root, job, target, receipt)?;
+    prepare_transfer(root, job, target, receipt, &check_owner)?;
+    check_owner()?;
     publish(
         &root.join("transfer-receipt.json").to_string_lossy(),
         receipt,

@@ -54,7 +54,8 @@ export type ChannelWebhookListener = {
   port: number
 }
 
-function webhookPort(raw: string | number): number | undefined {
+function webhookPort(raw: unknown): number | undefined {
+  if (typeof raw !== "number" && typeof raw !== "string") return
   if (typeof raw === "string" && !/^\d+$/.test(raw.trim())) return
   const port = Number(raw)
   if (Number.isInteger(port) && port >= 0 && port <= 65535) return port
@@ -97,9 +98,12 @@ export function buildChannelSchema(id: ChannelName, ref: string) {
   const shape = Object.fromEntries(
     channelInfo(id).fields.map((field) => [
       field.key,
-      field.type === "boolean"
-        ? z.boolean().optional().describe(field.description)
-        : z.string().optional().describe(field.description),
+      (field.key === "webhookPort"
+        ? z.union([z.string(), z.number()]).refine((value) => webhookPort(value) !== undefined, "invalid_webhook_port")
+        : field.type === "boolean"
+          ? z.boolean()
+          : z.string()
+      ).optional().describe(field.description),
     ]),
   ) as Record<string, z.ZodTypeAny>
   return z.object(shape).strict().meta({ ref })
@@ -211,7 +215,7 @@ export function resolveChannel(
     if (field.key === "webhookPort" || field.key === "webhookPath") {
       if (configured === undefined) acc[field.key] = env[field.env]
       else if (field.key === "webhookPath") acc[field.key] = typeof configured === "string" ? configured : ""
-      else acc[field.key] = typeof configured === "string" || (typeof configured === "number" && Number.isFinite(configured)) ? String(configured) : ""
+      else acc[field.key] = typeof configured === "number" || typeof configured === "string" ? String(configured) : ""
       return acc
     }
     acc[field.key] =

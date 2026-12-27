@@ -65,11 +65,11 @@ fn external_save_requires_retirement_and_preserves_the_managed_document_on_refus
             let mut external = managed.clone();
             external.server_url = "https://remote.invalid".into();
             external.auto_server = false;
-            let save = || {
+            let save = |payload| {
                 mutate_overlay_settings(
                     &path,
                     OverlaySettingsMutation {
-                        payload: external.clone(),
+                        payload,
                         fields: vec!["serverUrl".to_owned()],
                         project_composer_intent: None,
                     },
@@ -77,9 +77,17 @@ fn external_save_requires_retirement_and_preserves_the_managed_document_on_refus
                     || Err("unexpected recovery".into()),
                 )
             };
+            let mut zero = external.clone();
+            zero.server_url = "http://localhost:0".into();
+            assert_eq!(
+                save(zero).unwrap_err(),
+                "[ServerBaseUrlError:invalid_port] Server URL port must be positive."
+            );
+            assert_eq!(load_overlay_settings(&path), Ok(Some(managed.clone())));
+            assert_eq!(server.current_outcome(), Ok(ready.clone()));
             let shutdown = respond_once(listener, http_response("409 Conflict", r#"{"ok":false}"#));
             assert_eq!(
-                save().unwrap_err(),
+                save(external.clone()).unwrap_err(),
                 "shutdown refused: HTTP 409: supervisor occurrence identity mismatch"
             );
             shutdown.join().unwrap();
@@ -92,7 +100,7 @@ fn external_save_requires_retirement_and_preserves_the_managed_document_on_refus
             });
             fs::write(&launch.shutdown_request_path, settlement.to_string()).unwrap();
             crate::supervisor::tests::exit_live_child(server);
-            assert_eq!(save(), Ok(external.clone()));
+            assert_eq!(save(external.clone()), Ok(external.clone()));
             assert_eq!(load_overlay_settings(&path), Ok(Some(external)));
             assert_eq!(server.current_outcome(), Ok(ManagedServerOutcome::External));
             let evidence: serde_json::Value =

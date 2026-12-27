@@ -8,6 +8,25 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
+pub(crate) enum HttpDestinationError {
+    Protocol,
+    Credentials,
+    ZeroPort,
+}
+
+pub(crate) fn validate_http_destination(url: &tauri::Url) -> Result<(), HttpDestinationError> {
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(HttpDestinationError::Protocol);
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(HttpDestinationError::Credentials);
+    }
+    if url.port() == Some(0) {
+        return Err(HttpDestinationError::ZeroPort);
+    }
+    Ok(())
+}
+
 pub(crate) const STARTUP_PROGRESS_EVENT: &str = "overlay:startup-progress";
 
 include!(concat!(env!("OUT_DIR"), "/server_defaults.rs"));

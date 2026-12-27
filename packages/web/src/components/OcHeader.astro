@@ -17,6 +17,12 @@ const zh = locale === "zh-cn"
 const switchTarget = new URL(languageHref, Astro.url)
 if (zh && current === "home") switchTarget.searchParams.set("oc-locale", "root")
 const switchHref = switchTarget.pathname + switchTarget.search + switchTarget.hash
+const normalizePath = (path: string) => path.replace(/\/+$/, "") || "/"
+const currentPath = normalizePath(Astro.url.pathname)
+function currentPage(href: string) {
+  const target = new URL(href, Astro.url)
+  return !target.hash && normalizePath(target.pathname) === currentPath ? "page" : undefined
+}
 const home = publicPath(locale)
 const marketHref = publicPath(locale, "/market/")
 const docsHref = publicPath(locale, "/start/quickstart/")
@@ -46,7 +52,7 @@ const copy = {
 
 <div class="oc-header-wrapper" data-oc-header>
   <header class="oc-header-bar" aria-label={zh ? "主导航" : "Primary navigation"}>
-    <a class="oc-brand" href={home} aria-current={current === "home" ? "page" : undefined}>
+    <a class="oc-brand" href={home} aria-current={currentPage(home)}>
       <span class="oc-brand-mark">
         <img class="oc-brand-light" src={BrandLightUrl} width="28" height="28" alt="" loading="eager" decoding="async" />
         <img class="oc-brand-dark" src={BrandDarkUrl} width="28" height="28" alt="" loading="eager" decoding="async" />
@@ -55,11 +61,11 @@ const copy = {
     </a>
 
     <nav class="oc-nav" aria-label={zh ? "页面章节" : "Sections"}>
-      {anchors.map((item) => <a href={item.href}>{item.label}</a>)}
-      <a href={marketHref} aria-current={current === "market" || current === "squad" ? "page" : undefined}
+      {anchors.map((item) => <a href={item.href} aria-current={currentPage(item.href)}>{item.label}</a>)}
+      <a href={marketHref} aria-current={currentPage(marketHref)}
         >{copy.market}</a
       >
-      <a href={docsHref}>{copy.docs}</a>
+      <a href={docsHref} aria-current={currentPage(docsHref)}>{copy.docs}</a>
     </nav>
 
     <div class="oc-header-actions">
@@ -95,7 +101,7 @@ const copy = {
 
 <dialog aria-label={copy.menu} class="oc-mobile-menu" id="oc-mobile-menu" data-oc-menu data-open="false">
   <div class="oc-mobile-menu-header">
-    <a class="oc-brand" href={home}>
+    <a class="oc-brand" href={home} aria-current={currentPage(home)}>
       <span class="oc-brand-mark">
         <img class="oc-brand-light" src={BrandLightUrl} width="28" height="28" alt="" decoding="async" />
         <img class="oc-brand-dark" src={BrandDarkUrl} width="28" height="28" alt="" decoding="async" />
@@ -110,9 +116,9 @@ const copy = {
     </button>
   </div>
   <div class="oc-mobile-menu-body">
-    {anchors.map((item) => <a class="oc-mobile-menu-item" href={item.href}>{item.label}</a>)}
-    <a class="oc-mobile-menu-item" href={marketHref}>{copy.market}</a>
-    <a class="oc-mobile-menu-item" href={docsHref}>{copy.docs}</a>
+    {anchors.map((item) => <a class="oc-mobile-menu-item" href={item.href} aria-current={currentPage(item.href)}>{item.label}</a>)}
+    <a class="oc-mobile-menu-item" href={marketHref} aria-current={currentPage(marketHref)}>{copy.market}</a>
+    <a class="oc-mobile-menu-item" href={docsHref} aria-current={currentPage(docsHref)}>{copy.docs}</a>
     <a class="oc-mobile-menu-item" href={config.github} rel="noopener">GitHub</a>
   </div>
   <div class="oc-mobile-menu-footer">

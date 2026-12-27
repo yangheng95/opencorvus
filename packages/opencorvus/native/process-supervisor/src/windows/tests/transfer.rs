@@ -58,6 +58,109 @@ fn interrupted_transfer_keeps_exact_intent_and_successor_job_lifetime() {
     exercise_transfer(false, true)
 }
 
+fn assert_successor_limits(job: windows_sys::Win32::Foundation::HANDLE) {
+    use windows_sys::Win32::System::JobObjects::{
+        JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    };
+    let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    assert_ne!(
+        unsafe {
+            QueryInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_mut(&mut limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+                std::ptr::null_mut(),
+            )
+        },
+        0
+    );
+    assert_eq!(
+        limits.BasicLimitInformation.LimitFlags,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
+    );
+}
+
+#[test]
+fn cancellation_at_native_transfer_boundaries_retains_predecessor_authority() {
+    use super::super::{
+        settlement::terminate_job_once,
+        transfer::{check_predecessor, commit_receipt, TransferError},
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    for cancel_at in [1, 2] {
+        let root = env::temp_dir().join(format!(
+            "transfer-cancel-{}-{cancel_at}",
+            std::process::id()
+        ));
+        fs::create_dir(&root).unwrap();
+        let cancel = root.join("cancel");
+        let target = create_suspended_target(&detached_request(), None).unwrap();
+        let owner = ProcessOwner {
+            occurrence_id: "parent".into(),
+            pid: std::process::id(),
+            process_instance_id: "parent-instance".into(),
+        };
+        let successor = ProcessOwner {
+            occurrence_id: "successor".into(),
+            pid: target.pid,
+            process_instance_id: process_instance_id(target.process.0).unwrap(),
+        };
+        let receipt = TransferReceipt {
+            protocol: 1,
+            request_id: "native-transfer",
+            outcome: "committed",
+            previous_owner: &owner,
+            successor: &successor,
+            helper: TransferHelper {
+                pid: std::process::id(),
+                process_instance_id: "helper",
+            },
+        };
+        let checks = std::cell::Cell::new(0);
+        let result = commit_receipt(&root, target.job.0, target.process.0, &receipt, || {
+            assert_successor_limits(target.job.0);
+            checks.set(checks.get() + 1);
+            if checks.get() == cancel_at {
+                fs::write(&cancel, b"cancel").unwrap();
+            }
+            check_predecessor(unsafe { GetCurrentProcess() }, cancel.to_str().unwrap())
+        });
+        assert!(matches!(
+            result,
+            Err(TransferError::Cancelled("cancel_requested"))
+        ));
+        if cancel_at == 1 {
+            // A helper loss before the grant closes the last Job reference.
+            drop(target.job);
+        } else {
+            terminate_job_once(target.job.0, &mut false).unwrap();
+        }
+        assert_eq!(
+            unsafe { WaitForSingleObject(target.process.0, 5000) },
+            WAIT_OBJECT_0
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn predecessor_exit_remains_authoritative_before_publication() {
+    use super::super::transfer::{check_predecessor, TransferError};
+    use std::os::windows::io::AsRawHandle;
+    let mut predecessor = Command::new(env::var("COMSPEC").unwrap())
+        .args(["/d", "/c", "exit", "0"])
+        .spawn()
+        .unwrap();
+    assert!(predecessor.wait().unwrap().success());
+    assert!(matches!(
+        check_predecessor(predecessor.as_raw_handle(), ""),
+        Err(TransferError::Cancelled("owner_exited"))
+    ));
+}
+
 fn exercise_transfer(fail_release: bool, interrupt: bool) {
     let root = env::temp_dir().join(format!(
         "transfer-test-{}-{fail_release}-{interrupt}",
@@ -99,6 +202,7 @@ fn exercise_transfer(fail_release: bool, interrupt: bool) {
             std::ptr::null_mut(),
             target.process.0,
             &receipt,
+            || Ok(()),
         )
         .unwrap_err();
         assert!(matches!(
@@ -128,8 +232,14 @@ fn exercise_transfer(fail_release: bool, interrupt: bool) {
         return;
     }
     if interrupt {
-        super::super::transfer::prepare_transfer(&root, target.job.0, target.process.0, &receipt)
-            .unwrap();
+        super::super::transfer::prepare_transfer(
+            &root,
+            target.job.0,
+            target.process.0,
+            &receipt,
+            || Ok(()),
+        )
+        .unwrap();
         let file = root.join("transfer-pending.json");
         let mut expected = serde_json::to_value(&receipt).unwrap();
         expected["outcome"] = serde_json::json!("pending");
@@ -139,8 +249,14 @@ fn exercise_transfer(fail_release: bool, interrupt: bool) {
         );
         fs::remove_file(file).unwrap();
     } else {
-        super::super::transfer::commit_receipt(&root, target.job.0, target.process.0, &receipt)
-            .unwrap();
+        super::super::transfer::commit_receipt(
+            &root,
+            target.job.0,
+            target.process.0,
+            &receipt,
+            || Ok(()),
+        )
+        .unwrap();
         let file = root.join("transfer-receipt.json");
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap(),
@@ -149,6 +265,7 @@ fn exercise_transfer(fail_release: bool, interrupt: bool) {
         fs::remove_file(file).unwrap();
     }
     fs::remove_dir(root).unwrap();
+    assert_successor_limits(target.job.0);
     drop(target.job);
     assert_eq!(unsafe { ResumeThread(target.thread.0) }, 1);
     assert_eq!(
@@ -238,8 +355,10 @@ fn exercise_successor_exit(block_exit: bool) {
             process_instance_id: "helper",
         },
     };
-    super::super::transfer::commit_receipt(&root, target.job.0, target.process.0, &receipt)
-        .unwrap();
+    super::super::transfer::commit_receipt(&root, target.job.0, target.process.0, &receipt, || {
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(
         unsafe { WaitForSingleObject(target.process.0, 5000) },
         WAIT_OBJECT_0

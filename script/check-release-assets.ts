@@ -8,6 +8,7 @@ import {
   WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST,
   workArtifactManagedPackageFiles,
 } from "../packages/opencorvus/src/work-artifact/runtime/package-manifest"
+import { nativeReleasePlatform } from "./release-platform-contract"
 import { overlayBundlePatterns, overlayUpdaterContract, updaterSignatureName } from "./release-asset-contract"
 
 const args = process.argv.slice(2)
@@ -19,7 +20,8 @@ if (!mode || !["cli", "overlay"].includes(mode)) {
 
 function flag(name: string) {
   const idx = args.indexOf(name)
-  return idx >= 0 ? args[idx + 1] : undefined
+  const value = idx >= 0 ? args[idx + 1]?.trim() : undefined
+  return value?.startsWith("--") ? undefined : value
 }
 
 function version(name: string) {
@@ -28,18 +30,16 @@ function version(name: string) {
   return value.replace(/^v(?=\d)/, "")
 }
 
-function exists(p: string) {
-  return fs.existsSync(p)
+function isFile(file: string) {
+  return fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true
 }
 
 function list(dir: string) {
-  return exists(dir) ? fs.readdirSync(dir) : []
+  return fs.readdirSync(dir).filter((name) => isFile(path.join(dir, name)))
 }
 
 function requireFile(file: string) {
-  if (!exists(file)) {
-    throw new Error(`Missing required file: ${file}`)
-  }
+  if (!isFile(file)) throw new Error(`Missing required file: ${file}`)
 }
 
 function requireMatchingFile(dir: string, pattern: RegExp, label: string) {
@@ -61,7 +61,6 @@ function overlayExecutablePattern(platform: string): RegExp {
 // previously hardcoded `app.js` / `styles.css` (a stale assumption from
 // when the panel was a single hand-written bundle).
 function walk(dir: string, base: string = dir): string[] {
-  if (!exists(dir)) return []
   const out: string[] = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
@@ -86,34 +85,32 @@ function requireUiBundle(uiRoot: string) {
 }
 
 function workArtifactTarget(platform: string) {
-  const [rawOs, arch, abi] = platform.split("-")
-  const os = rawOs === "windows" ? "win32" : rawOs
-  if ((os !== "win32" && os !== "darwin" && os !== "linux") || (arch !== "x64" && arch !== "arm64")) {
-    throw new Error(`Unsupported Work Artifact release target: ${platform}`)
+  const musl = platform.endsWith("-musl")
+  const native = platform.replace(/-musl$/, "")
+  const row = nativeReleasePlatform(native.replace(/-baseline$/, ""))
+  if ((musl && row.hostPlatform !== "linux") || (native.endsWith("-baseline") && row.architecture !== "x64")) {
+    throw new Error(`Unsupported CLI platform: ${platform}`)
   }
-  return { os, arch, ...(abi === "musl" ? { abi: "musl" as const } : {}) }
+  return { os: row.hostPlatform, arch: row.architecture, ...(musl ? { abi: "musl" as const } : {}) }
 }
 
+const rawDir = flag("--dir")
 if (mode === "cli") {
-  const dir = path.resolve(flag("--dir") || "")
   const rawPlatforms = flag("--platforms")
-  const current = version("--version")
+  if (!rawDir || !rawPlatforms) throw new Error("cli mode requires --dir and --platforms")
+  const platforms = rawPlatforms.split(",").map((item) => item.trim()).filter(Boolean)
+  if (!platforms.length) throw new Error("cli mode requires at least one platform")
+  const targets = platforms.map((platform) => ({ platform, target: workArtifactTarget(platform) }))
+  const dir = path.resolve(rawDir)
   const requireArchives = args.includes("--require-archives")
-  if (!dir || !rawPlatforms) {
-    throw new Error("cli mode requires --dir and --platforms")
-  }
-  const platforms = rawPlatforms
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
-  for (const platform of platforms) {
+  for (const { platform, target } of targets) {
     const root = path.join(dir, `opencorvus-${platform}`)
     const ui = path.join(root, "ui")
-    if (!exists(root)) throw new Error(`Missing CLI platform directory: ${root}`)
+    if (!fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Missing CLI platform directory: ${root}`)
     for (const executable of artifactEmbeddedExecutableRelativePaths(platform)) requireFile(path.join(root, executable))
     for (const file of workArtifactManagedPackageFiles({
       lock: WORK_ARTIFACT_RUNTIME_LOCK,
-      target: workArtifactTarget(platform),
+      target,
     })) {
       requireFile(path.join(root, ...file.path.split("/")))
     }
@@ -130,15 +127,16 @@ if (mode === "cli") {
   process.exit(0)
 }
 
-const dir = path.resolve(flag("--dir") || "")
 const platform = flag("--platform")
 const current = version("--version")
 const requireBundle = args.includes("--require-bundle")
 const requireUpdater = args.includes("--require-updater")
-if (!dir || !platform || !current) {
+if (!rawDir || !platform || !current) {
   throw new Error("overlay mode requires --dir, --platform and --version")
 }
 
+nativeReleasePlatform(platform)
+const dir = path.resolve(rawDir)
 requireMatchingFile(dir, overlayExecutablePattern(platform), `${platform} overlay binary`)
 
 // build-overlay.ts runs `tauri build --no-bundle`, so per-platform

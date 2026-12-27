@@ -48,3 +48,17 @@ test("an exact dispatched manifest retains its installer even when a newer chang
     version:"1.2.3",releaseUrl:manifest("1.2.3").releaseUrl,
   })
 })
+
+test("selected releases must project at least one supported desktop installer", () => {
+  const release = manifest("1.2.3")
+  const asset = release.assets[0]!
+  for (const assets of [[], [{ ...asset, product: "cli" as const }], [{ ...asset, format: "DMG" as const }]]) {
+    const input = { ...release, assets }
+    expect(() => resolveLandingDownloads(input, "1.2.4", release.version)).toThrow(
+      "The selected release has no desktop installers",
+    )
+    expect(resolveLandingDownloads(input, release.version)).toEqual({
+      version: null, groups: [], releaseUrl: `${config.github}/releases`,
+    })
+  }
+})

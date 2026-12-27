@@ -12,7 +12,7 @@ use std::{
 };
 
 #[derive(Deserialize)]
-#[serde(tag = "outcome", rename_all = "lowercase")]
+#[serde(tag = "outcome", rename_all = "lowercase", deny_unknown_fields)]
 enum StartupFact {
     Starting {
         stage: String,
@@ -187,6 +187,9 @@ pub(super) fn read_startup_receipt(
             database_path,
             backup_path,
         } => {
+            if error.trim().is_empty() {
+                return Err("Invalid startup receipt: failure message must be nonblank".into());
+            }
             let mut detail = format!("Managed backend startup failed: {error}");
             if let Some(code) = error_code.as_ref().filter(|code| !code.trim().is_empty()) {
                 detail.push_str(&format!("\nerrorCode: {code}"));
