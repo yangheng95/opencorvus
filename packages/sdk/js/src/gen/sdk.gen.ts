@@ -6816,7 +6816,7 @@ export class Control extends HeyApiClient {
                */
               byte_offset?: number
               /**
-               * inline returns one bounded content chunk. materialized_file verifies one complete text resource and returns an immutable local cache path for bounded command-line inspection.
+               * inline returns a bounded text chunk or a complete binary attachment. materialized_file verifies the complete immutable bytes of a text or binary resource at byte_offset=0 and returns its local cache path for bounded inspection.
                */
               delivery?: "inline" | "materialized_file"
               /**

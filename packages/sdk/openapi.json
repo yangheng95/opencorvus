@@ -4834,7 +4834,6 @@
         "properties": {
           "content": {
             "maxLength": 2000,
-            "minLength": 1,
             "pattern": "\\S",
             "type": "string"
           }
@@ -14112,9 +14111,6 @@
               },
               "spec": {
                 "additionalProperties": {},
-                "propertyNames": {
-                  "type": "string"
-                },
                 "type": "object"
               },
               "title": {
@@ -14732,9 +14728,6 @@
                         },
                         "properties": {
                           "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
-                          },
                           "type": "object"
                         },
                         "type": {
@@ -15487,9 +15480,6 @@
                     },
                     "spec": {
                       "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
                       "type": "object"
                     },
                     "title": {
@@ -18257,6 +18247,9 @@
                   "reason"
                 ],
                 "type": "object"
+              },
+              "diagnostic": {
+                "type": "string"
               },
               "message": {
                 "type": "string"
@@ -30602,7 +30595,6 @@
         "properties": {
           "content": {
             "maxLength": 2000,
-            "minLength": 1,
             "pattern": "\\S",
             "type": "string"
           }
@@ -60929,7 +60921,7 @@
                             },
                             "delivery": {
                               "default": "inline",
-                              "description": "inline returns one bounded content chunk. materialized_file verifies one complete text resource and returns an immutable local cache path for bounded command-line inspection.",
+                              "description": "inline returns a bounded text chunk or a complete binary attachment. materialized_file verifies the complete immutable bytes of a text or binary resource at byte_offset=0 and returns its local cache path for bounded inspection.",
                               "enum": [
                                 "inline",
                                 "materialized_file"
@@ -162177,6 +162169,7 @@
                                 "type": "string"
                               },
                               "sessionID": {
+                                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "started": {
@@ -162233,6 +162226,7 @@
                                       "type": "string"
                                     },
                                     "id": {
+                                      "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                       "type": "string"
                                     },
                                     "kind": {
@@ -162368,6 +162362,7 @@
                                 "type": "string"
                               },
                               "id": {
+                                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "kind": {
@@ -162557,6 +162552,7 @@
                                 "type": "string"
                               },
                               "sessionID": {
+                                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "started": {
@@ -162798,6 +162794,7 @@
                                 "type": "string"
                               },
                               "sessionID": {
+                                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "started": {
@@ -162854,6 +162851,7 @@
                                       "type": "string"
                                     },
                                     "id": {
+                                      "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                       "type": "string"
                                     },
                                     "kind": {
@@ -162989,6 +162987,7 @@
                                 "type": "string"
                               },
                               "id": {
+                                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "kind": {
@@ -163178,6 +163177,7 @@
                                 "type": "string"
                               },
                               "sessionID": {
+                                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "started": {
@@ -164118,6 +164118,7 @@
                           "type": "string"
                         },
                         "sessionID": {
+                          "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                           "type": "string"
                         },
                         "started": {
@@ -164174,6 +164175,7 @@
                                 "type": "string"
                               },
                               "id": {
+                                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
                               "kind": {
@@ -164309,6 +164311,7 @@
                           "type": "string"
                         },
                         "id": {
+                          "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                           "type": "string"
                         },
                         "kind": {
@@ -164498,6 +164501,7 @@
                           "type": "string"
                         },
                         "sessionID": {
+                          "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                           "type": "string"
                         },
                         "started": {
