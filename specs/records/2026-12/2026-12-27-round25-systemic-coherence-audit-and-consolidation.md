@@ -123,17 +123,23 @@
 ## Deferred / Blocked Items Explicitly Tracked
 - **`CO-U3` historical Mission admission DB backfill**, **`CR-U2` persistent Retry-After storage**, and **`CR-06` persisted channel rejection evidence**: require new versioned SQLite migrations (deferred because `packages/opencorvus/src/storage/migrations/*` is live-dirty in peer workspace).
 - **`CO-U5` native vs listing ignore-policy contract unification**: `specs/current/architecture/07-panel.md` currently codifies root-only listing/mutation rules as the intentional contract; deferred for explicit product-contract alignment while `CR-R04` fixes the unambiguous POSIX root/backslash defect.
-- **`CP-U2` `workspace-search-model.tsx` leading/trailing whitespace recall**: deferred because `packages/overlay/src/components/workspace-search-model.tsx` is live-dirty in peer workspace (`CP-15` project-scoped search revision is repaired cleanly via `services/file-workbench.ts` without touching the dirty file).
+- **`CP-U2` `workspace-search-model.tsx` leading/trailing whitespace recall**, **`CP-S1` `work-ledger-actions.ts`**, **`CP-S5`/`CP-01`/`CP-02` `app/dock.ts` & `terminal/pane-state.ts`**, and **`CP-07` `right-dock-chat-bridge.ts`**: held because those 5 Overlay paths became live-dirty in peer workspace (all 8 Overlay splits were still delivered by activating verified backups `CP-B9` `right-dock/controller.ts → split-interactions.ts` and `CP-B10` `expert-squad/catalog-reads.ts → catalog-state.ts`, and `CP-15` project-scoped search revision was repaired cleanly via `services/file-workbench.ts`).
 
 ---
 
-## Delivery Ledger *(to be backfilled in Wave 137)*
+## Delivery Ledger
 
-| Wave | Scope | Commit | Verification |
+| Wave | Scope | Commit | Independent Verification |
 |---|---|---|---|
-| Plan | Round 25 Audit & Plan (`CO`/`CP`/`CQ`/`CR`) | *(pending)* | Spot-verified against disk & live dirty fence |
-| Wave 133 | Backend `CO` (P0 recurrence + 17 fixes + 8 zero-cycle splits) | *(pending)* | *(pending)* |
-| Wave 134 | Shared/Channel/Rust/Docs `CR` (sidecar `--port 0`, channel P1s, Rust/docs) | *(pending)* | *(pending)* |
-| Wave 135 | Overlay `CP` (21 fixes + 8 strict `0/0/0` splits + 5 Knip) | *(pending)* | *(pending)* |
-| Wave 136 | Test tree `CQ` (22→0 diags, 20→0 `any`, Rule III/IV, 17 Knip) | *(pending)* | *(pending)* |
-| Wave 137 | Full hard gates, dual builds, visible Chromium visual audit, ledger & push | *(pending)* | *(pending)* |
+| Plan | Round 25 Audit & Plan (`CO`/`CP`/`CQ`/`CR`) | `47dc5293a` | 4 read-only Astra audits (`CO`/`CP`/`CQ`/`CR`) + 6 verbatim coordinator spot-checks + live dirty-fence check |
+| Wave 133 | Backend `CO` (P0 recurrence + 17 fixes + 8 zero-cycle non-DDL splits, 38 files) | `5c61df193` | `round25-co-coherence.test.ts` 24/24, `skill-replacement-config-scope.test.ts` 4/4, `module-topology` `0/0` cycles (2,089 modules), `control-lease-owners` 21/21, all 8 parents `<= 607` LOC (0 non-DDL backend files `> 830` LOC) |
+| Wave 134 | Shared/Channel/Rust/Docs `CR` (sidecar `--port 0`, channel P1s, Rust/docs, 50 files) | `fc4925eb1` | Channel/shared/backend contract tests PASS, 5/5 shared `tsc --noEmit` PASS, `architecture-index` (21 docs / 100 targets), `render-api-md --treeish HEAD --check` (483 ops / 29 groups), 3 Rust crates (`opencorvus-overlay` 168/168, `process-supervisor` 24/24, `project-index` 5/5 = **197/197 tests**, **0 Clippy warnings**, **0 `#[allow(`**) |
+| Wave 135 | Overlay `CP` (19 fixes + 8 strict `0/0/0` splits + 4 owned Knip cleanups, 44 files) | `4d41a8e66` | `overlay typecheck` 0 errors, `check:css-tokens` 15,113 refs / 288 tokens 0 violations, strict `0 / 0 / 0` cycles across 957 modules (0 child-to-parent edges), `round25-cp-services.test.ts` 11/11 (pure non-UI), all 8 parents `<= 589` LOC |
+| Wave 136 | Test tree `CQ` (22→0 target diags, 20→0 `any`, Rule III/IV, 17 Knip files, 37 files) | `e7e9309d9` | Programmatic `tsc --noEmit` 0 allowlist diags & 0 `AnyKeyword`, `check:dead-code` exit 0, 6 non-UI backend/plugin suites 40/40 (455 expects), 1 pure-UI Overlay test deleted (`harness-round10-ui-contracts.test.ts`), 0 UI tests executed |
+| Wave 137 | Full `HEAD` snapshot gates, dual production builds, 18-shot visible Chromium manual visual audit, ledger/indexes & push | *(this commit)* | `turbo typecheck` 9/9 + `sdk-imports` + `ai-runtime` + `database-migrations` (v31) + `expert-squad-types`, `api:routes-check` (70 files / 14 streams), `docs:check` (483 ops / 29 groups), `module-topology` (`0/0` cycles), `package-topology`, `sync-version` (`0.3.12`), `website-boundary` (86 decls / 0 changed), `check:css-tokens`, `check:dead-code`, `overlay build:vite` + `web astro build` (398 HTML pages), 18-shot visible headed Chromium (`headless: false`, `1440×900`, EN Dark + ZH Light) manual inspection (`0` console/page/HTTP errors) |
+
+### Visible Headed Chromium Manual Visual Verification (`1440×900`, `headless: false`, `0` Errors)
+- **EN Dark (`en-US`, dark theme)**: Active session + `OverlayComposer` (`01`), `QuickOpenDialog` (`02`), `Mission Skills` (`04`), `GlobalPreferencesSection` active edit mode (`05`), `Squad Market` 117 bundled squads (`06`), `SessionForkLineagePill` fork `#1` (`11`), `MCP Connections` + `McpConnectionForm` (`12`), Right Dock launcher (`15`), Right Dock `Review` / `ChangesPanel` (`17`).
+- **ZH Light (`zh-CN`, light theme)**: Active session + `OverlayComposer` (`07`), `QuickOpenDialog` (`10`), `多步任务技能` (`08`), `记忆与上下文 / 个人偏好` (`09`), `SessionForkLineagePill` 分支 `#2` (`13`), `MCP 连接` + 新增表单 (`14`), 右侧停靠栏 (`16`), 右侧 `审阅 / ChangesPanel` 实时 Git 差异 (`18`).
+- Every screenshot was inspected directly via `read_file` with 0 console errors, 0 page errors, 0 layout/clipping/localization defects.
+
