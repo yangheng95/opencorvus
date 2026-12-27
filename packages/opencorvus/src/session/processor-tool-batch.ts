@@ -240,6 +240,7 @@ export async function executeBatch(
 
       const batchMonitor = beginToolBatch(ctx.idleMs)
       const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
+      const admitted = new Set<CollectedToolCall>()
       let visibleCalendar = ctx.visibleCalendar
       let checkCatalog = input.resolvePendingSkillCatalogUpdate
       const contextCommit = new FifoPermitPool(1)
@@ -285,6 +286,7 @@ export async function executeBatch(
               return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
             }
             await observeWorkspaceAccess(call.toolName, call.input)
+            admitted.add(call)
           },
           onCompleted: async (call, rawOutput) => {
             recordWorkspaceToolOutcome(call.toolName, call.input, "completed")
@@ -339,7 +341,8 @@ export async function executeBatch(
             applyToolResultControl(control)
           },
           onError: async (call, error) => {
-            recordWorkspaceToolOutcome(call.toolName, call.input, "error", error)
+            // Preempted waves and rejected calls also receive error receipts.
+            if (admitted.has(call)) recordWorkspaceToolOutcome(call.toolName, call.input, "error", error)
             await persistToolCallError({
               toolCallId: call.toolCallId,
               toolName: call.toolName,

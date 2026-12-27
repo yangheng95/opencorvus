@@ -389,7 +389,7 @@ export namespace PtyHost {
       await removal
       return true
     } catch (error) {
-      if (s.sessions.get(input.id) === session && session.status === "running") {
+      if (s.sessions.get(input.id) === session) {
         session.removing = false
         session.removalPromise = undefined
       }

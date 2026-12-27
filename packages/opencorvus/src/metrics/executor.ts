@@ -429,15 +429,15 @@ async function runShell(spec: MetricSpec, context: MetricExecutorContext, taskID
     return measured(result.exitCode === expected ? 1 : 0, execution, shellOutputResources(result))
   }
   if (config.parse === "stdout_number") {
-    const match = result.stdout.match(/-?\d+(?:\.\d+)?/)
-    if (!match)
+    const token = result.stdout.trim()
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token))
       return unavailableAttempt(
         "parse_failed",
-        "Shell scorer stdout contains no numeric value",
+        "Shell scorer stdout must contain one decimal or scientific-notation number",
         execution,
         shellOutputResources(result),
       )
-    const value = Number(match[0])
+    const value = Number(token)
     return Number.isFinite(value)
       ? measured(value, execution, shellOutputResources(result))
       : unavailableAttempt(

@@ -13,6 +13,8 @@ import { PhysicalOperationScope } from "@/util/physical-operation-scope"
 // RPC means Remote Procedure Call. JSON means JavaScript Object Notation.
 const RPC_PREFIX = "\u001eopencorvus-package-tool-rpc-v1:"
 const NATIVE_PACKAGE_TOOL_INACTIVITY_MS = 300_000
+const MAX_RPC_FRAME_BYTES = 16 * 1024 * 1024
+const STDERR_TAIL_BYTES = 64 * 1024
 
 type CapsuleContext = Pick<
   ToolContext,
@@ -85,16 +87,16 @@ async function responseBody(response: Response): Promise<string | null> {
 }
 
 async function encode(value: unknown): Promise<unknown> {
-  if (value === undefined) return { __rpc_type: "undefined" }
-  if (typeof value === "bigint") return { __rpc_type: "bigint", value: String(value) }
+  if (value === undefined) return { tag: "undefined" }
+  if (typeof value === "bigint") return { tag: "bigint", value: String(value) }
   if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
-    return { __rpc_type: "bytes", value: Buffer.from(value).toString("base64") }
+    return { tag: "bytes", value: Buffer.from(value).toString("base64") }
   }
-  if (value instanceof URL) return { __rpc_type: "url", value: value.href }
-  if (value instanceof Date) return { __rpc_type: "date", value: value.toISOString() }
+  if (value instanceof URL) return { tag: "url", value: value.href }
+  if (value instanceof Date) return { tag: "date", value: value.toISOString() }
   if (value instanceof Response) {
     return {
-      __rpc_type: "response",
+      tag: "response",
       status: value.status,
       statusText: value.statusText,
       headers: [...value.headers.entries()],
@@ -106,7 +108,7 @@ async function encode(value: unknown): Promise<unknown> {
   }
   if (value instanceof Request) {
     return {
-      __rpc_type: "request",
+      tag: "request",
       url: value.url,
       method: value.method,
       headers: [...value.headers.entries()],
@@ -114,7 +116,7 @@ async function encode(value: unknown): Promise<unknown> {
       redirect: value.redirect,
     }
   }
-  if (value instanceof AbortSignal) return { __rpc_type: "abort_signal" }
+  if (value instanceof AbortSignal) return { tag: "abort_signal" }
   if (Array.isArray(value)) return Promise.all(value.map(encode))
   if (value && typeof value === "object") {
     if (isFileMetadata(value)) {
@@ -149,7 +151,7 @@ async function encode(value: unknown): Promise<unknown> {
         if (record[key] !== undefined) fields[key] = await encode(record[key])
       }
       return {
-        __rpc_type: typeof record.name === "string" ? "dirent" : "stats",
+        tag: typeof record.name === "string" ? "dirent" : "stats",
         fields,
         fileTypes: {
           isBlockDevice: value.isBlockDevice(),
@@ -165,7 +167,9 @@ async function encode(value: unknown): Promise<unknown> {
     const entries = await Promise.all(
       Object.entries(value).map(async ([key, item]) => [key, await encode(item)] as const),
     )
-    return Object.fromEntries(entries)
+    // Only envelopes carry tags. Business keys (including "__proto__")
+    // always travel as entry values and are defined as own data properties.
+    return { tag: "record", entries }
   }
   return value
 }
@@ -178,13 +182,13 @@ function decode(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(decode)
   if (!value || typeof value !== "object") return value
   const record = value as Record<string, unknown>
-  if (record.__rpc_type === "undefined") return undefined
-  if (record.__rpc_type === "bigint") return BigInt(String(record.value))
-  if (record.__rpc_type === "bytes") return Buffer.from(String(record.value), "base64")
-  if (record.__rpc_type === "url") return new URL(String(record.value))
-  if (record.__rpc_type === "date") return new Date(String(record.value))
-  if (record.__rpc_type === "abort_signal") return undefined
-  if (record.__rpc_type === "request") {
+  if (record.tag === "undefined") return undefined
+  if (record.tag === "bigint") return BigInt(String(record.value))
+  if (record.tag === "bytes") return Buffer.from(String(record.value), "base64")
+  if (record.tag === "url") return new URL(String(record.value))
+  if (record.tag === "date") return new Date(String(record.value))
+  if (record.tag === "abort_signal") return undefined
+  if (record.tag === "request") {
     const body = record.body === null ? undefined : Buffer.from(String(record.body), "base64")
     return new Request(String(record.url), {
       method: String(record.method),
@@ -194,7 +198,7 @@ function decode(value: unknown): unknown {
       ...(body ? ({ duplex: "half" } as Record<string, unknown>) : {}),
     } as RequestInit)
   }
-  if (record.__rpc_type === "response") {
+  if (record.tag === "response") {
     const response = new Response(record.body === null ? undefined : Buffer.from(String(record.body), "base64"), {
       status: Number(record.status),
       statusText: String(record.statusText),
@@ -207,13 +211,21 @@ function decode(value: unknown): unknown {
     })
     return response
   }
-  if (record.__rpc_type === "stats" || record.__rpc_type === "dirent") {
+  if (record.tag === "stats" || record.tag === "dirent") {
     const fields = Object.fromEntries(
       Object.entries((record.fields ?? {}) as Record<string, unknown>).map(([key, item]) => [key, decode(item)]),
     )
     return Object.freeze({ ...fields, ...fileTypeMethods((record.fileTypes ?? {}) as Record<string, unknown>) })
   }
-  return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, decode(item)]))
+  if (record.tag === "record" && Array.isArray(record.entries)) {
+    return Object.fromEntries(record.entries.map((entry: unknown) => {
+      if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string") {
+        throw new Error("Invalid package tool RPC record entry")
+      }
+      return [entry[0], decode(entry[1])]
+    }))
+  }
+  throw new Error("Invalid package tool RPC envelope")
 }
 
 export const PackageToolCapsuleRpc = Object.freeze({ encode, decode })
@@ -283,30 +295,33 @@ function fileTypes(types) {
   return Object.fromEntries(Object.entries(types).map(([name, value]) => [name, () => value === true]));
 }
 async function encode(value) {
-  if (value === undefined) return { __rpc_type: "undefined" };
-  if (typeof value === "bigint") return { __rpc_type: "bigint", value: String(value) };
-  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return { __rpc_type: "bytes", value: Buffer.from(value).toString("base64") };
-  if (value instanceof URL) return { __rpc_type: "url", value: value.href };
-  if (value instanceof Date) return { __rpc_type: "date", value: value.toISOString() };
+  if (value === undefined) return { tag: "undefined" };
+  if (typeof value === "bigint") return { tag: "bigint", value: String(value) };
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return { tag: "bytes", value: Buffer.from(value).toString("base64") };
+  if (value instanceof URL) return { tag: "url", value: value.href };
+  if (value instanceof Date) return { tag: "date", value: value.toISOString() };
   if (value instanceof Request) return {
-    __rpc_type: "request", url: value.url, method: value.method, headers: [...value.headers.entries()],
+    tag: "request", url: value.url, method: value.method, headers: [...value.headers.entries()],
     body: value.body ? Buffer.from(await value.arrayBuffer()).toString("base64") : null, redirect: value.redirect,
   };
-  if (value instanceof AbortSignal) return { __rpc_type: "abort_signal" };
+  if (value instanceof AbortSignal) return { tag: "abort_signal" };
   if (Array.isArray(value)) return Promise.all(value.map(encode));
-  if (value && typeof value === "object") return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key, item]) => [key, await encode(item)])));
+  if (value && typeof value === "object") {
+    const entries = await Promise.all(Object.entries(value).map(async ([key, item]) => [key, await encode(item)]));
+    return { tag: "record", entries };
+  }
   return value;
 }
 function decode(value) {
   if (Array.isArray(value)) return value.map(decode);
   if (!value || typeof value !== "object") return value;
-  if (value.__rpc_type === "undefined") return undefined;
-  if (value.__rpc_type === "bigint") return BigInt(value.value);
-  if (value.__rpc_type === "bytes") return Buffer.from(value.value, "base64");
-  if (value.__rpc_type === "url") return new URL(value.value);
-  if (value.__rpc_type === "date") return new Date(value.value);
-  if (value.__rpc_type === "abort_signal") return undefined;
-  if (value.__rpc_type === "response") {
+  if (value.tag === "undefined") return undefined;
+  if (value.tag === "bigint") return BigInt(value.value);
+  if (value.tag === "bytes") return Buffer.from(value.value, "base64");
+  if (value.tag === "url") return new URL(value.value);
+  if (value.tag === "date") return new Date(value.value);
+  if (value.tag === "abort_signal") return undefined;
+  if (value.tag === "response") {
     const response = new Response(value.body === null ? undefined : Buffer.from(value.body, "base64"), { status: value.status, statusText: value.statusText, headers: value.headers });
     Object.defineProperties(response, {
       url: { value: value.url, enumerable: true }, redirected: { value: value.redirected, enumerable: true },
@@ -314,17 +329,21 @@ function decode(value) {
     });
     return response;
   }
-  if (value.__rpc_type === "stats" || value.__rpc_type === "dirent") {
+  if (value.tag === "stats" || value.tag === "dirent") {
     return Object.freeze({ ...Object.fromEntries(Object.entries(value.fields || {}).map(([key, item]) => [key, decode(item)])), ...fileTypes(value.fileTypes || {}) });
   }
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decode(item)]));
+  if (value.tag === "record" && Array.isArray(value.entries)) {
+    return Object.fromEntries(value.entries.map(([key, item]) => [key, decode(item)]));
+  }
+  throw new Error("Invalid package tool RPC envelope");
 }
 function remoteError(payload) {
   return Object.assign(new Error(payload && payload.message || "Package ToolHost RPC failed"), payload || {});
 }
 async function hostCall(path, args) {
+  const encoded = await encode(args);
   const id = String(++callSequence);
-  send({ kind: "host_call", id, path, args: await encode(args) });
+  send({ kind: "host_call", id, path, args: encoded });
   return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
 }
 function hostProxy(start) {
@@ -584,11 +603,14 @@ export async function runPackageToolRpc(input: {
   start: unknown
 }): Promise<unknown> {
   const { handle, inactivityMs } = input
-  let stderr = ""
+  let stderr = Buffer.alloc(0)
   let outputBuffer = ""
+  let frameBytes = 0
   let terminal = false
   const calls = new Set<Promise<void>>()
-  const callIDs = new Set<string>()
+  // The worker assigns IDs at emission, after async encoding. One sequence
+  // counter rejects replay for the whole invocation, including in-flight calls.
+  let lastCallID = 0
   let inactivityTimer: ReturnType<typeof setTimeout> | undefined
   let resolveResult: (value: unknown) => void = () => {}
   let rejectResult: (error: unknown) => void = () => {}
@@ -602,7 +624,7 @@ export async function runPackageToolRpc(input: {
     inactivityTimer = setTimeout(() => {
       fail(
         new ExecutionCapsuleRuntimeUnavailableError(
-          `Package tool ${input.ref} produced no process or RPC activity for ${inactivityMs}ms`,
+          `Package tool ${input.ref} produced no RPC activity for ${inactivityMs}ms`,
         ),
       )
     }, inactivityMs)
@@ -618,10 +640,10 @@ export async function runPackageToolRpc(input: {
     close(error)
     rejectResult(error)
   }
-  handle.stderr?.setEncoding("utf8")
   handle.stderr?.on("data", (chunk) => {
-    resetInactivity()
-    stderr += String(chunk)
+    if (terminal) return
+    const tail = Buffer.from(chunk).subarray(-STDERR_TAIL_BYTES)
+    stderr = Buffer.concat([stderr.subarray(Math.max(0, stderr.length + tail.length - STDERR_TAIL_BYTES)), tail])
   })
   const write = (message: unknown) => {
     if (terminal) return
@@ -673,8 +695,7 @@ export async function runPackageToolRpc(input: {
     if (
       message.kind !== "host_call" ||
       typeof message.id !== "string" ||
-      !message.id ||
-      callIDs.has(message.id) ||
+      message.id !== String(lastCallID + 1) ||
       !Array.isArray(message.path) ||
       !message.path.length ||
       message.path.some((part) => typeof part !== "string" || !part) ||
@@ -682,7 +703,7 @@ export async function runPackageToolRpc(input: {
     ) {
       throw new Error("Invalid package tool Host RPC call")
     }
-    callIDs.add(message.id)
+    lastCallID++
     // Enter an admitted Host call before parsing any following terminal frame,
     // including when both frames arrive in the same process-output chunk.
     const pending = physical.run(() => dispatch(message))
@@ -697,16 +718,27 @@ export async function runPackageToolRpc(input: {
   }
   handle.stdout?.setEncoding("utf8")
   handle.stdout?.on("data", (chunk) => {
-    resetInactivity()
-    outputBuffer += String(chunk)
-    for (;;) {
-      const newline = outputBuffer.indexOf("\n")
-      if (newline < 0) break
-      const line = outputBuffer.slice(0, newline)
-      outputBuffer = outputBuffer.slice(newline + 1)
+    const data = String(chunk)
+    for (let start = 0; !terminal && start < data.length;) {
+      const newline = data.indexOf("\n", start)
+      const fragment = data.slice(start, newline < 0 ? data.length : newline)
+      frameBytes += Buffer.byteLength(fragment)
+      if (frameBytes > MAX_RPC_FRAME_BYTES) {
+        fail(new ExecutionCapsuleRuntimeUnavailableError(
+          `Package tool ${input.ref} exceeded the RPC frame limit of ${MAX_RPC_FRAME_BYTES} bytes`,
+        ))
+        return
+      }
+      outputBuffer += fragment
+      if (newline < 0) return
+      const line = outputBuffer
+      start = newline + 1
+      frameBytes = 0
+      outputBuffer = ""
       if (!line.startsWith(RPC_PREFIX)) continue
       try {
         admit(JSON.parse(line.slice(RPC_PREFIX.length)) as RpcMessage)
+        resetInactivity()
       } catch (error) {
         fail(error)
       }

@@ -1,12 +1,8 @@
 import { resolveAgentModel, resolveProjectedWorkerModel } from "@/agent/model"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { Bus } from "@/bus"
-import { Provider } from "@/provider/provider"
-import { Session } from "@/session"
+import type { Provider } from "@/provider/provider"
 import type { Message } from "@/session/message"
 import type { SessionRuntimeContract } from "@/session/runtime-contract"
-import { sessionLifecycleOrderKey } from "@/session/status"
-import { NamedError } from "@opencorvus-ai/util/error"
 
 function workerTurnDescriptorPayloadForRuntimeContract(
   contract: SessionRuntimeContract | undefined,
@@ -66,17 +62,5 @@ export async function resolveSessionTurnModel(input: {
             sessionID: input.sessionID,
             explicitModel: input.lastUser.model,
           })
-  ).catch(async (e) => {
-    if (Provider.ModelNotFoundError.isInstance(e)) {
-      const hint = e.data.suggestions?.length ? ` Did you mean: ${e.data.suggestions.join(", ")}?` : ""
-      await Bus.publish(Session.Event.Error, {
-        sessionID: input.sessionID,
-        orderKey: sessionLifecycleOrderKey(input.sessionID),
-        error: new NamedError.Unknown({
-          message: `Model not found: ${e.data.providerID}/${e.data.modelID}.${hint}`,
-        }).toObject(),
-      })
-    }
-    throw e
-  })
+  )
 }

@@ -59,6 +59,30 @@ export namespace SessionInbox {
       .where(and(eq(SessionInboxItemTable.session_id, sessionID), eq(SessionInboxItemTable.request_id, requestID))).get()
   }
 
+  /** A removed item has no position, but its immutable request identity is still occupied.
+   * An active claim is live even between removal from the lane and message admission. */
+  export function requestOccurrence(sessionID: string, requestID: string) {
+    return Database.readSnapshot(db => {
+      const row = requestRow(db, sessionID, requestID)
+      if (!row) return
+      const events = readEvents(db, sessionID)
+      const queue = readPositions(db, sessionID, events)
+      const matches = (entry: Position) => entry.id === row.id
+      const occurrence = { itemID: row.id, metadata: row.metadata }
+      if (queue.nextTurn.some(matches) || queue.nextStep.some(matches)) {
+        return { ...occurrence, disposition: "pending" } as const
+      }
+      if (queue.activeClaim?.items.some(matches)) return { ...occurrence, disposition: "claimed" } as const
+      // Match the claim of this item, even for batched steering inputs and
+      // returned claims. Request and admitted message identities can differ.
+      const claim = events.findLast(({ kind, payload }) =>
+        kind === "claimed" && Array.isArray(payload.itemIDs) && payload.itemIDs.includes(row.id))
+      const admitted = claim && events.some(({ kind, payload }) =>
+        kind === "admitted" && payload.claimID === claim.payload.claimID)
+      return { ...occurrence, disposition: admitted ? "admitted" : "cancelled" } as const
+    })
+  }
+
   const views = createInboxView<
     Database.TxOrDb, Entry, ProjectionState, Queue, SessionPromptOwner.Authority,
     SessionPromptOwner.ObservedAuthority, ReturnType<typeof readEvents>[number]

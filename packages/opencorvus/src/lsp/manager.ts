@@ -596,16 +596,35 @@ type EditorWorkspace = {
 type EditorDocument = EditorWorkspace & { path: string; content?: string }
 type EditorPosition = EditorDocument & { line: number; character: number }
 
-async function editorFile(root: string, file: string) {
-  if (!file.trim() || path.win32.parse(file).root || /[\\\0]/.test(file) ||
-    file.split("/").some(part => !part || part === "." || part === ".." || /^\.git$/i.test(part))) {
+function normalizeEditorRelativePath(file: string): string {
+  if (!file.trim() || file.includes("\0") || path.win32.parse(file).root || file.startsWith("/") || file.startsWith("\\")) {
     throw new EditorPathError("Expected a workspace-relative path")
   }
-  const absolute = path.resolve(root, file)
-  if (!scripts.workspaceRelative(root, absolute) || !(await stat(absolute)).isFile()) {
+  const slashed = file.replace(/\\/g, "/")
+  if (slashed.endsWith("/")) {
+    throw new EditorPathError("Expected a workspace-relative path")
+  }
+  const rawSegments = slashed.split("/")
+  let start = 0
+  while (start < rawSegments.length && rawSegments[start] === ".") start += 1
+  const segments = rawSegments.slice(start)
+  if (
+    segments.length === 0 ||
+    segments.some((part) => !part || part === "." || part === ".." || /^\.git$/i.test(part))
+  ) {
+    throw new EditorPathError("Expected a workspace-relative path")
+  }
+  return segments.join("/")
+}
+
+async function editorFile(root: string, file: string): Promise<{ absolute: string; relative: string }> {
+  const normalized = normalizeEditorRelativePath(file)
+  const absolute = path.resolve(root, normalized)
+  const relative = scripts.workspaceRelative(root, absolute)
+  if (!relative || !(await stat(absolute)).isFile()) {
     throw new EditorPathError("Expected a file inside the workspace")
   }
-  return absolute
+  return { absolute, relative }
 }
 
 const wirePosition = LspPositionSchema
@@ -645,32 +664,81 @@ async function editorService(input: EditorDocument, file: string, resolved?: Lsp
 }
 
 async function inspectDocument(input: EditorDocument, file: string, resolved?: LspServerSpec | null) {
+  if (!enabled(input.config)) {
+    return {
+      file: input.path,
+      diagnostics: [] as scripts.Diagnostic[],
+      status: "disabled" as const,
+      totalErrors: 0,
+      totalWarnings: 0,
+    }
+  }
   const service = await editorService(input, file, resolved)
   const diagnostics: scripts.Diagnostic[] = []
-  if (!service) return { file: input.path, diagnostics }
-  if (service.kind === "typescript") return {
-    file: input.path, server: "ts", diagnostics: scripts.diagnostics(input.workspaceRoot, file, input.content, service.idle),
+  if (!service) {
+    return {
+      file: input.path,
+      diagnostics,
+      status: "unavailable" as const,
+      totalErrors: 0,
+      totalWarnings: 0,
+    }
+  }
+  if (service.kind === "typescript") {
+    const items = scripts.documentDiagnostics(input.workspaceRoot, file, input.content, service.idle)
+    return {
+      file: input.path,
+      server: "ts",
+      status: "ok" as const,
+      diagnostics: items,
+      totalErrors: items.filter((item) => item.severity === "error").length,
+      totalWarnings: items.filter((item) => item.severity === "warning").length,
+    }
   }
   const { client, text } = service
   const timeout = (input.config && input.config.diagnostics_timeout_ms) || DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS
   const result = await client.documentDiagnostics(file, text, false, timeout, input.signal)
-  for (const item of result.diagnostics.slice(0, scripts.maxDiagnostics)) {
+  let totalErrors = 0
+  let totalWarnings = 0
+  for (const item of result.diagnostics) {
+    const severity = item.severity === 2 ? "warning" : item.severity === 3 ? "info" : item.severity === 4 ? "hint" : "error"
+    if (severity === "error") totalErrors += 1
+    else if (severity === "warning") totalWarnings += 1
     diagnostics.push({
-      ...editorRange(item.range), message: item.message, source: item.source ?? client.id, code: item.code,
-      severity: item.severity === 2 ? "warning" : item.severity === 3 ? "info" : item.severity === 4 ? "hint" : "error",
+      ...editorRange(item.range),
+      message: item.message,
+      source: item.source ?? client.id,
+      code: item.code,
+      severity,
     })
   }
-  return { file: input.path, server: client.id, diagnostics, diagnosticStatus: result.status, version: result.version }
+  return {
+    file: input.path,
+    server: client.id,
+    status: "ok" as const,
+    diagnostics,
+    totalErrors,
+    totalWarnings,
+    diagnosticStatus: result.status,
+    version: result.version,
+  }
 }
 
 async function diagnosticsForEditor(input: EditorDocument) {
-  return inspectDocument(input, await editorFile(input.workspaceRoot, input.path))
+  const { absolute, relative } = await editorFile(input.workspaceRoot, input.path)
+  const result = await inspectDocument({ ...input, path: relative }, absolute)
+  const truncated = result.diagnostics.length > scripts.maxDiagnostics
+  return {
+    ...result,
+    diagnostics: result.diagnostics.slice(0, scripts.maxDiagnostics),
+    truncated,
+  }
 }
 
 async function hoverForEditor(input: EditorPosition) {
   const { workspaceRoot, line, character, content, signal } = input
-  const file = await editorFile(workspaceRoot, input.path)
-  const service = await editorService(input, file)
+  const { absolute: file, relative } = await editorFile(workspaceRoot, input.path)
+  const service = await editorService({ ...input, path: relative }, file)
   if (!service) return { found: false }
   if (service.kind === "typescript") return scripts.hover(workspaceRoot, file, line, character, content, service.idle)
   const raw = await service.client.hover(file, service.text, { line: line - 1, character: character - 1 }, signal, false)
@@ -682,8 +750,8 @@ async function hoverForEditor(input: EditorPosition) {
 
 async function definitionForEditor(input: EditorPosition) {
   const { workspaceRoot, line, character, content, signal } = input
-  const file = await editorFile(workspaceRoot, input.path)
-  const service = await editorService(input, file)
+  const { absolute: file, relative } = await editorFile(workspaceRoot, input.path)
+  const service = await editorService({ ...input, path: relative }, file)
   if (!service) return { locations: [] }
   if (service.kind === "typescript") return { locations: scripts.definition(workspaceRoot, file, line, character, content, service.idle) }
   const raw = await service.client.definition(file, service.text, { line: line - 1, character: character - 1 }, signal, false)
@@ -698,17 +766,38 @@ async function definitionForEditor(input: EditorPosition) {
 
 async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; limit?: number }) {
   const { workspaceRoot, config } = input
-  const paths = await Promise.all((input.paths ?? []).map(file => editorFile(workspaceRoot, file)))
-  if (!enabled(config)) return { files: [], totalErrors: 0, totalWarnings: 0 }
+  const resolved = await Promise.all((input.paths ?? []).map((file) => editorFile(workspaceRoot, file)))
+  if (!enabled(config)) {
+    return {
+      files: [],
+      totalErrors: 0,
+      totalWarnings: 0,
+      truncated: false,
+      incomplete: true,
+      skippedFiles: resolved.map((item) => ({ path: item.relative, reason: "disabled" as const })),
+    }
+  }
   registerWorkspaceForInstanceCleanup(workspaceRoot)
   const servers = new Map<string, LspServerSpec | null>()
   return scripts.workspaceProblems(workspaceRoot, {
-    paths, limit: input.limit, signal: input.signal, idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,
+    paths: resolved.map((item) => item.absolute),
+    limit: input.limit,
+    signal: input.signal,
+    idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,
     async inspect(file) {
       const ext = path.extname(file)
       if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config, which, workspaceRoot) ?? null)
-      const result = await inspectDocument({ ...input, path: path.relative(workspaceRoot, file) }, file, servers.get(ext))
-      return result.diagnostics
+      const relative = scripts.workspaceRelative(workspaceRoot, file) ?? path.relative(workspaceRoot, file).replace(/\\/g, "/")
+      const result = await inspectDocument({ ...input, path: relative }, file, servers.get(ext))
+      return {
+        diagnostics: result.diagnostics,
+        totalErrors: result.totalErrors,
+        totalWarnings: result.totalWarnings,
+        incomplete:
+          result.status !== "ok" ||
+          (result.diagnosticStatus !== undefined && result.diagnosticStatus !== "received"),
+        status: result.status,
+      }
     },
   })
 }

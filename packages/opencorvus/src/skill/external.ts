@@ -558,6 +558,16 @@ export async function parseExternalSkillFile(filePath: string): Promise<Normaliz
   }
 }
 
+export async function externalSupportingIdentity(location: string) {
+  const dir = path.dirname(location)
+  const entries: [string, string][] = []
+  for (const name of (await readdir(dir)).sort()) {
+    if (name === path.basename(location)) continue
+    entries.push([name, await digestFilesystemTree(path.join(dir, name))])
+  }
+  return canonicalWireSha256("external-skill-supporting", entries)
+}
+
 export function externalSkillCandidate(location: string, ecosystem: ExternalSkillEcosystem, parsed: NormalizedExternalSkillData) {
   const dir = path.dirname(location)
   return {
@@ -566,14 +576,7 @@ export function externalSkillCandidate(location: string, ecosystem: ExternalSkil
       ...parsed, content: parsed.content.replaceAll("\r\n", "\n"),
     })),
     directory: lazy(async () => Filesystem.normalizeForCompare(await Filesystem.realpath(dir))),
-    supporting: lazy(async () => {
-      const entries: [string, string][] = []
-      for (const name of (await readdir(dir)).sort()) {
-        if (name === path.basename(location)) continue
-        entries.push([name, await digestFilesystemTree(path.join(dir, name))])
-      }
-      return canonicalWireSha256("external-skill-supporting", entries)
-    }),
+    supporting: lazy(() => externalSupportingIdentity(location)),
   }
 }
 

@@ -1,3 +1,4 @@
+import { NamedError } from "@opencorvus-ai/util/error"
 // Executable callers enter through session/prompt, which installs the application bindings.
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { Message } from "./message"
@@ -388,7 +389,13 @@ export async function executeActiveTurn({
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
         abort.throwIfAborted()
       }
-      SessionPromptState.beginExecutionOccurrence(sessionID, lastUser.id, abort)
+      if (compaction?.control.kind === "manual_summarize") {
+        // Manual compaction is an independent operator control, not an
+        // execution occurrence of the already-completed coding input.
+        SessionPromptState.beginControlExecution(sessionID, compaction.control.id, abort)
+      } else {
+        SessionPromptState.beginExecutionOccurrence(sessionID, lastUser.id, abort)
+      }
       // Keep process-local activity continuous while preparing the turn
       // without writing a durable execution lifecycle event before
       // Session.beginAssistantReplyWithCommit clears pendingDelivery.
@@ -532,54 +539,9 @@ export async function executeActiveTurn({
           openAssistant,
         })
       } catch (error) {
-        const permanentSetupError =
-          Provider.ModelNotFoundError.isInstance(error) ||
-          Provider.InitError.isInstance(error) ||
-          MissingModelConfigError.isInstance(error) ||
-          ConfigCandidateValidationError.isInstance(error)
-        if (!permanentSetupError) throw error
-        const now = Date.now()
-        const replyError = Message.fromError(error, { providerID: stepInput.lastUser.model.providerID })
-        const failedReply = Message.Assistant.parse({
-          id: openAssistant
-            ? openAssistant.id
-            : activationID
-              ? Identifier.deterministic("message", `task-root-assistant-v1\0${stepInput.lastUser.id}`)
-              : Identifier.ascending("message"),
-          parentID: stepInput.lastUser.id,
-          acceptedInputMessageIDs: [...stepInput.acceptedInputMessageIDs],
-          role: "assistant",
-          author: stepInput.lastUser.agent,
-          agent: stepInput.lastUser.agent,
-          variant: stepInput.lastUser.variant,
-          path: {
-            cwd: Instance.directory,
-            root: Instance.worktree,
-          },
-          cost: 0,
-          tokens: {
-            total: 0,
-            input: 0,
-            output: 0,
-            reasoning: 0,
-            cache: { read: 0, write: 0 },
-          },
-          modelID: stepInput.lastUser.model.modelID,
-          providerID: stepInput.lastUser.model.providerID,
-          ...(activationID ? { activationID } : {}),
-          finish: "error",
-          error: replyError,
-          time: {
-            created: openAssistant?.time.created ?? now,
-            completed: now,
-          },
-          sessionID,
-        })
-        await Session.updateMessage(failedReply)
-        await Bus.publish(Session.Event.Error, {
-          sessionID,
-          orderKey: sessionLifecycleOrderKey(sessionID),
-          error: replyError,
+        await settleModelResolutionFailure({
+          sessionID, lastUser: stepInput.lastUser, acceptedInputMessageIDs: stepInput.acceptedInputMessageIDs,
+          activationID, openAssistant, error,
         })
         return "stop"
       }
@@ -725,4 +687,70 @@ export async function executeActiveTurn({
   } finally {
     surfaceCache.clear()
   }
+}
+
+/** The active Turn owns both the durable assistant and its subsequent error publication. */
+export async function settleModelResolutionFailure({
+  sessionID, lastUser, acceptedInputMessageIDs, activationID, openAssistant, error,
+}: {
+  sessionID: string
+  lastUser: Message.User
+  acceptedInputMessageIDs: readonly string[]
+  activationID?: string
+  openAssistant?: Message.Assistant
+  error: unknown
+}) {
+  const permanentSetupError =
+    Provider.ModelNotFoundError.isInstance(error) ||
+    Provider.InitError.isInstance(error) ||
+    MissingModelConfigError.isInstance(error) ||
+    ConfigCandidateValidationError.isInstance(error)
+  if (!permanentSetupError) throw error
+  const now = Date.now()
+  const replyError = Provider.ModelNotFoundError.isInstance(error)
+    ? new NamedError.Unknown({
+        message: `Model not found: ${error.data.providerID}/${error.data.modelID}.` +
+          (error.data.suggestions?.length ? ` Did you mean: ${error.data.suggestions.join(", ")}?` : ""),
+      }).toObject()
+    : Message.fromError(error, { providerID: openAssistant?.providerID ?? lastUser.model.providerID })
+  const assistant = openAssistant ?? {
+    id: activationID
+      ? Identifier.deterministic("message", `task-root-assistant-v1\0${lastUser.id}`)
+      : Identifier.ascending("message"),
+    parentID: lastUser.id,
+    acceptedInputMessageIDs: [...acceptedInputMessageIDs],
+    role: "assistant",
+    author: lastUser.agent,
+    agent: lastUser.agent,
+    variant: lastUser.variant,
+    path: {
+      cwd: Instance.directory,
+      root: Instance.worktree,
+    },
+    cost: 0,
+    tokens: {
+      total: 0,
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    },
+    modelID: lastUser.model.modelID,
+    providerID: lastUser.model.providerID,
+    ...(activationID ? { activationID } : {}),
+    sessionID,
+    time: { created: now },
+  }
+  const failedReply = Message.Assistant.parse({
+    ...assistant,
+    finish: "error",
+    error: replyError,
+    time: { ...assistant.time, completed: now },
+  })
+  await Session.updateMessage(failedReply)
+  await Bus.publish(Session.Event.Error, {
+    sessionID,
+    orderKey: sessionLifecycleOrderKey(sessionID),
+    error: replyError,
+  })
 }

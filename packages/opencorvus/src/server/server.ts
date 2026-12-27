@@ -605,8 +605,19 @@ export namespace Server {
 
       const streamSockets = createStreamSocketTransport((request) => App().fetch(request))
       type SocketOwner = StreamSocketOwner | RelaySocketOwner
+      let draining = false
+      const connections = new Set<Bun.ServerWebSocket<SocketOwner>>()
       const websocket: Bun.WebSocketHandler<SocketOwner> = {
         ...streamSocketWebSocketHandler,
+        open(socket) {
+          if (draining) return socket.close(1001, "Listener stopping")
+          connections.add(socket)
+          socket.data.open(socket)
+        },
+        close(socket) {
+          connections.delete(socket)
+          socket.data.close()
+        },
         message(socket, data) {
           if ("message" in socket.data) return socket.data.message(data)
           streamSocketWebSocketHandler.message(socket)
@@ -616,6 +627,7 @@ export namespace Server {
         hostname: opts.hostname,
         idleTimeout: 0,
         fetch(request: Request, server: Bun.Server<SocketOwner>) {
+          if (draining) return new Response("Listener stopping", { status: 503 })
           const path = new URL(request.url).pathname
           if (request.method === "GET") {
             if (path === STREAM_SOCKET_PATH) return streamSockets.upgrade(request, server)
@@ -680,6 +692,32 @@ export namespace Server {
           } catch (error) {
             failures.push(error)
           }
+          const cleanup = (run: () => void) => {
+            try {
+              run()
+            } catch (error) {
+              failures.push(error)
+            }
+          }
+          draining = true
+          try {
+            if (listenerStopFailuresForTest > 0) {
+              listenerStopFailuresForTest -= 1
+              throw new Error("injected server listener stop failure")
+            }
+            // Graceful stop awaits upgraded connections. Drain their owners
+            // without invalidating this listener's ticket or relay services.
+            for (const socket of connections) cleanup(() => socket.close(1001, "Listener stopping"))
+            await originalStop(closeActiveConnections)
+            listenerStopped = true
+          } catch (error) {
+            draining = false
+            failures.push(error)
+            cleanup(() => rsiGate?.rollback())
+            throw new ListenerSettlementError(false, failures)
+          }
+          cleanup(() => streamSockets.dispose())
+          cleanup(() => extensionRelay.dispose())
           try {
             await runtimeMemoryMetrics.stop()
           } catch (error) {
@@ -697,31 +735,8 @@ export namespace Server {
               failures.push(error)
             }
           }
-          const cleanup = (run: () => void) => {
-            try {
-              run()
-            } catch (error) {
-              failures.push(error)
-            }
-          }
-          cleanup(() => streamSockets.dispose())
-          cleanup(() => extensionRelay.dispose())
-          try {
-            if (listenerStopFailuresForTest > 0) {
-              listenerStopFailuresForTest -= 1
-              throw new Error("injected server listener stop failure")
-            }
-            await originalStop(closeActiveConnections)
-            listenerStopped = true
-          } catch (error) {
-            failures.push(error)
-          }
-          if (listenerStopped) {
-            cleanup(() => rsiGate?.commit())
-            cleanup(() => releaseNativeControl?.())
-          } else {
-            cleanup(() => rsiGate?.rollback())
-          }
+          cleanup(() => rsiGate?.commit())
+          cleanup(() => releaseNativeControl?.())
           if (failures.length) throw new ListenerSettlementError(listenerStopped, failures)
         })()
         quiesceOperation = operation

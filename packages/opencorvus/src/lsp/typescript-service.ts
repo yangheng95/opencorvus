@@ -1,6 +1,7 @@
 import path from "node:path"
 import { createRequire } from "node:module"
-import { existsSync, realpathSync, statSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import ts from "typescript"
 import ignore from "ignore"
 import { Filesystem } from "@/util/filesystem"
@@ -8,6 +9,7 @@ import { Filesystem } from "@/util/filesystem"
 export const scriptExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
 export const maxFiles = 200
 export const maxDiagnostics = 500
+const declaration = /\.d\.[cm]?ts$/i
 const maxWorkspaces = 4
 const STDLIB_SENTINEL = "lib.es5.d.ts"
 let cachedDefaultLibDir: string | null | undefined
@@ -117,14 +119,18 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     configFile,
   )
   const settings = parsedProject.options
+  let declarations: string[] = []
   const discoverProjectFiles = () => {
     const project = configFile
       ? ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile)
       : ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings)
+    // Compiler roots include ambient declarations even when the reportable
+    // sources have filled the workspace scan budget.
+    declarations = configFile ? project.fileNames.filter(name => declaration.test(name)) : []
     const selected = new Map<string, string>()
     for (const name of project.fileNames) {
       if (selected.size >= maxFiles) break
-      if (!supportsScript(name) || /\.d\.[cm]?ts$/i.test(name)) continue
+      if (!supportsScript(name) || declaration.test(name)) continue
       const relative = workspaceRelative(root, name)
       if (relative && !ignored.ignores(relative) && !/(^|\/)(node_modules|\.git|\.opencorvus)\//.test(relative)) {
         const resolved = path.resolve(name)
@@ -144,9 +150,18 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     const normalized = path.normalize(name)
     return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase()
   }
+  const readDiskText = (name: string): string | undefined => {
+    try {
+      const bytes = readFileSync(name)
+      return decodeText(bytes, undefined, { ignoreBOM: true })
+    } catch (error) {
+      if (error instanceof TextDecodingError) return ts.sys.readFile(name)
+      return ts.sys.readFile(name)
+    }
+  }
   const readDiskVersion = (name: string) => {
     const key = fileKey(name)
-    const text = ts.sys.readFile(name)
+    const text = readDiskText(name)
     if (text === undefined) {
       diskSnapshots.delete(key)
       return ""
@@ -164,7 +179,7 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     getCurrentDirectory: () => root,
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
-    getScriptFileNames: () => files,
+    getScriptFileNames: () => [...new Set([...files, ...declarations])],
     getScriptVersion: (name) => (buffer?.key === fileKey(name) ? buffer.version : readDiskVersion(name)),
     getScriptSnapshot(name) {
       const key = fileKey(name)
@@ -199,7 +214,6 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
         ? service.getSyntacticDiagnostics(file)
         : [...service.getSyntacticDiagnostics(file), ...service.getSemanticDiagnostics(file)]
     return raw
-      .slice(0, maxDiagnostics)
       .map((item) => ({
         ...span(item.file!, item.start ?? 0, item.length ?? 0),
         severity:
@@ -232,7 +246,7 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
       const discovered = discoverProjectFiles()
       const merged = new Map<string, string>()
       for (const candidate of [...paths, ...discovered]) {
-        if (!supportsScript(candidate)) continue
+        if (!supportsScript(candidate) || declaration.test(candidate)) continue
         const resolved = path.resolve(candidate)
         const key = Filesystem.normalizeForCompare(resolved)
         if (!merged.has(key)) merged.set(key, resolved)
@@ -242,7 +256,7 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
       if (paths.length > 0) {
         const requested = new Map<string, string>()
         for (const candidate of paths) {
-          if (!supportsScript(candidate)) continue
+          if (!supportsScript(candidate) || declaration.test(candidate)) continue
           const resolved = path.resolve(candidate)
           const key = Filesystem.normalizeForCompare(resolved)
           if (!requested.has(key)) requested.set(key, resolved)
@@ -276,7 +290,7 @@ export function disposeAll() {
 function workspace(root: string, idle?: number) {
   const key = Filesystem.normalizeForCompare(root)
   const config = ["tsconfig.json", "jsconfig.json"].map((file) => path.join(root, file)).find(ts.sys.fileExists)
-  const stamp = config ? version(config) : ""
+  const stamp = `${config ? version(config) : ""}|${version(path.join(root, ".gitignore"))}`
   let current = services.get(key)
   if (current && (current.configFile !== config || current.configVersion !== stamp)) {
     disposeWorkspace(root)
@@ -291,6 +305,11 @@ function workspace(root: string, idle?: number) {
 }
 
 export function diagnostics(root: string, file: string, content?: string, idle?: number) {
+  return documentDiagnostics(root, file, content, idle).slice(0, maxDiagnostics)
+}
+
+/** Workspace aggregation needs every severity before it clips display items. */
+export function documentDiagnostics(root: string, file: string, content?: string, idle?: number) {
   const project = workspace(root, idle)
   project.prepare(file, content)
   return project.diagnostics(file)
@@ -343,6 +362,15 @@ export type Diagnostic = Omit<ReturnType<typeof diagnostics>[number], "severity"
   code?: string | number
 }
 
+export type FileDiagnosticInspection = {
+  diagnostics: Diagnostic[]
+  totalErrors: number
+  totalWarnings: number
+  truncated?: boolean
+  incomplete?: boolean
+  status: "ok" | "unavailable" | "disabled"
+}
+
 export async function workspaceProblems(
   root: string,
   options: {
@@ -350,7 +378,7 @@ export async function workspaceProblems(
     limit?: number
     idle?: number
     signal?: AbortSignal
-    inspect?: (file: string) => Promise<Diagnostic[]>
+    inspect?: (file: string) => Promise<FileDiagnosticInspection>
   } = {},
 ) {
   const project = workspace(root, options.idle)
@@ -359,31 +387,75 @@ export async function workspaceProblems(
   const candidatesByKey = new Map<string, string>()
   const sourceList = paths.length > 0 ? paths : discovered
   for (const candidate of sourceList) {
+    if (declaration.test(candidate)) continue
     const resolved = path.resolve(candidate)
     const key = Filesystem.normalizeForCompare(resolved)
     if (!candidatesByKey.has(key)) candidatesByKey.set(key, resolved)
   }
-  const candidates = candidatesByKey.values()
-  const files: Array<{ path: string; errors: number; warnings: number; diagnostics: Diagnostic[] }> = []
+  const candidateList = [...candidatesByKey.values()]
+  const files: Array<{
+    path: string
+    errors: number
+    warnings: number
+    diagnostics: Diagnostic[]
+    truncated?: boolean
+  }> = []
+  const skippedFiles: Array<{ path: string; reason: "unavailable" | "disabled" }> = []
   let remaining = Math.min(options.limit ?? maxDiagnostics, maxDiagnostics)
   let totalErrors = 0
   let totalWarnings = 0
+  let truncated = candidateList.length > maxFiles
+  let incomplete = truncated
   let checked = 0
-  for (const file of candidates) {
+  for (const file of candidateList) {
     options.signal?.throwIfAborted()
     if (checked++ >= maxFiles) break
     const relative = workspaceRelative(root, file)
     if (!relative) continue
-    const items = options.inspect ? await options.inspect(file) : project.diagnostics(file)
-    if (!items.length) continue
-    const fileErrors = items.filter((item) => item.severity === "error").length
-    const fileWarnings = items.filter((item) => item.severity === "warning").length
+    let summary: FileDiagnosticInspection
+    if (options.inspect) {
+      summary = await options.inspect(file)
+    } else {
+      const items = project.diagnostics(file)
+      summary = {
+        diagnostics: items,
+        totalErrors: items.filter((item) => item.severity === "error").length,
+        totalWarnings: items.filter((item) => item.severity === "warning").length,
+        status: "ok",
+      }
+    }
+    if (summary.status !== "ok") {
+      skippedFiles.push({ path: relative, reason: summary.status })
+      incomplete = true
+      continue
+    }
+    if (summary.truncated) {
+      truncated = true
+      incomplete = true
+    }
+    if (summary.incomplete) {
+      incomplete = true
+    }
+    const fileErrors = summary.totalErrors
+    const fileWarnings = summary.totalWarnings
     totalErrors += fileErrors
     totalWarnings += fileWarnings
-    if (remaining <= 0) continue
-    const diagnostics = items.slice(0, remaining)
+    if (!summary.diagnostics.length && fileErrors === 0 && fileWarnings === 0) continue
+    if (remaining <= 0) {
+      truncated = true
+      continue
+    }
+    const diagnostics = summary.diagnostics.slice(0, remaining)
+    const fileTruncated = Boolean(summary.truncated) || diagnostics.length < summary.diagnostics.length
+    if (fileTruncated) truncated = true
     remaining -= diagnostics.length
-    files.push({ path: relative, diagnostics, errors: fileErrors, warnings: fileWarnings })
+    files.push({
+      path: relative,
+      diagnostics,
+      errors: fileErrors,
+      warnings: fileWarnings,
+      ...(fileTruncated ? { truncated: true } : {}),
+    })
   }
-  return { files, totalErrors, totalWarnings }
+  return { files, totalErrors, totalWarnings, truncated, incomplete, skippedFiles }
 }

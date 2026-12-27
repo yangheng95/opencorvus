@@ -1,0 +1,250 @@
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import z from "zod"
+import { PublicationRead } from "@/bus/publication-read"
+import { Config } from "../../config/config"
+import {
+  AuthReadUnavailableResponse,
+  ExpertSquadCatalogCursorErrorResponses,
+  badRequestOrNamedErrorResponse,
+  errors,
+  namedErrorResponse,
+} from "../error"
+import { GlobalConversationService } from "@/chat/global-chat-service"
+import { RightSidebarConversationSessionResponse } from "@/chat/session"
+import { GlobalChatStartInput, GlobalChatStartResponse, startGlobalChat } from "@/chat/global-chat-start"
+import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
+import { ExpertSquadCatalogPageSchema, ExpertSquadCatalogSearchQuerySchema } from "@/expert-squad/catalog"
+import { MissionSkillCatalog } from "@/mission-skill/catalog"
+import { Skill } from "@/skill"
+import { UsageStats } from "@/usage"
+import { GlobalAutomationRoutes } from "./global-automations"
+
+const GlobalConversationCreateRequest = z
+  .object({
+    requestID: z.string().trim().min(1).max(200).optional(),
+    model: Config.ModelId.optional(),
+    variant: z.string().trim().min(1).optional(),
+  })
+  .strict()
+
+const GlobalComposerReferencesResponse = z
+  .object({
+    skills: z
+      .object({
+        skills: Skill.Summary.array(),
+        issues: Skill.Warning.array(),
+      })
+      .strict(),
+    expert_squads: z
+      .object({
+        page: ExpertSquadCatalogPageSchema,
+      })
+      .strict(),
+    mission_skills: MissionSkillCatalog.Response,
+  })
+  .strict()
+
+export function globalConversationRoutes() {
+  return new Hono()
+    .get(
+      "/publication",
+      describeRoute({
+        summary: "List durable publication history",
+        operationId: "global.publication.list",
+        responses: {
+          200: {
+            description: "Retained source identities, including settled and retired history",
+            content: { "application/json": { schema: resolver(PublicationRead.ListResult) } },
+          },
+            ...errors(400),
+        },
+      }),
+      validator("query", PublicationRead.ListInput),
+      (c) => c.json(PublicationRead.list(c.req.valid("query"))),
+    )
+    .get(
+      "/publication/source",
+      describeRoute({
+        summary: "Read durable publication evidence",
+        operationId: "global.publication.read",
+        responses: {
+          200: {
+            description: "Original stored source bytes and paged delivery facts",
+            content: { "application/json": { schema: resolver(PublicationRead.Result) } },
+          },
+            ...errors(400, 404),
+        },
+      }),
+      validator("query", PublicationRead.Input),
+      (c) => c.json(PublicationRead.read(c.req.valid("query"))),
+    )
+    .get(
+      "/usage",
+      describeRoute({
+        summary: "Get natural-period Provider usage",
+        description:
+          "Aggregate persisted streamed Provider calls across all projects by their event time for one IANA calendar period.",
+        operationId: "global.usage",
+        responses: {
+          200: {
+            description: "Natural-period Token, cost, Provider, model, comparison, and time-series statistics",
+            content: { "application/json": { schema: resolver(UsageStats.Response) } },
+          },
+          ...errors(400),
+        },
+      }),
+      validator("query", UsageStats.Query),
+      async (c) => c.json(await UsageStats.read(c.req.valid("query"))),
+    )
+    .route("/", GlobalAutomationRoutes())
+    .post(
+      "/chat",
+      describeRoute({
+        summary: "Create Chat in a temporary project",
+        description:
+          "Create one dated UUID project under the OpenCorvus data directory and one right-sidebar Chat session owned by it. Reuse requestID to recover the same project and session after a lost response.",
+        operationId: "global.chat.create",
+        responses: {
+          201: {
+            description: "Chat session with concrete temporary project ownership",
+            content: { "application/json": { schema: resolver(RightSidebarConversationSessionResponse) } },
+          },
+          400: badRequestOrNamedErrorResponse("Chat creation rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError"),
+          409: namedErrorResponse("Chat creation identity conflicts with its accepted input or target", "GlobalCreationAllocationConflictError", "GlobalCreationAcceptedTargetConflictError"),
+          410: namedErrorResponse("The accepted Chat or its carrying project is unavailable", "GlobalCreationAcceptedTargetUnavailableError", "GlobalCreationAllocatedProjectUnavailableError"),
+        },
+      }),
+      validator("json", GlobalConversationCreateRequest.optional()),
+      async (c) =>
+        c.json(
+          await GlobalConversationService.createEmpty({
+            experience: "chat",
+            requestID: c.req.valid("json")?.requestID,
+            model: c.req.valid("json")?.model,
+            variant: c.req.valid("json")?.variant,
+          }),
+          201,
+        ),
+    )
+    .post(
+      "/chat/start",
+      describeRoute({
+        summary: "Start a global Chat",
+        description:
+          "Create one visible global Chat, durably accept and schedule its first user message, and return canonical Session streaming coordinates. Retry the same requestID to converge on the same Chat turn.",
+        operationId: "global.chat.start",
+        responses: {
+          202: {
+            description: "Global Chat start accepted",
+            content: { "application/json": { schema: resolver(GlobalChatStartResponse) } },
+          },
+          400: badRequestOrNamedErrorResponse("Global Chat start rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError"),
+          409: namedErrorResponse(
+            "Global Chat start request identity is already bound to another payload",
+            "GlobalChatStartIdentityConflictError",
+            "AttachmentMediaTypeConflictError",
+          ),
+          410: namedErrorResponse(
+            "Previously accepted Global Chat target is no longer retained",
+            "GlobalCreationAcceptedTargetUnavailableError",
+          ),
+          503: AuthReadUnavailableResponse,
+        },
+      }),
+      validator("json", GlobalChatStartInput),
+      async (c) => c.json(await startGlobalChat(c.req.valid("json")), 202),
+    )
+    .post(
+      "/work",
+      describeRoute({
+        summary: "Create Work in a temporary project",
+        description:
+          "Create one dated UUID project under the OpenCorvus data directory and one right-sidebar Work session owned by it. Reuse requestID to recover the same project and session after a lost response.",
+        operationId: "global.work.create",
+        responses: {
+          201: {
+            description: "Work session with concrete temporary project ownership",
+            content: { "application/json": { schema: resolver(RightSidebarConversationSessionResponse) } },
+          },
+          400: badRequestOrNamedErrorResponse("Work creation rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError"),
+          409: namedErrorResponse("Work creation identity conflicts with its accepted input or target", "GlobalCreationAllocationConflictError", "GlobalCreationAcceptedTargetConflictError"),
+          410: namedErrorResponse("The accepted Work or its carrying project is unavailable", "GlobalCreationAcceptedTargetUnavailableError", "GlobalCreationAllocatedProjectUnavailableError"),
+        },
+      }),
+      validator("json", GlobalConversationCreateRequest.optional()),
+      async (c) =>
+        c.json(
+          await GlobalConversationService.createEmpty({
+            experience: "work",
+            requestID: c.req.valid("json")?.requestID,
+            model: c.req.valid("json")?.model,
+            variant: c.req.valid("json")?.variant,
+          }),
+          201,
+        ),
+    )
+    .get(
+      "/composer-references",
+      describeRoute({
+        summary: "List global Composer references",
+        description:
+          "Return the built-in and user-global Skills, Expert Squads, and Mission Skills available before a project-backed Code or Work conversation exists. This read-only route does not create a Project or Session.",
+        operationId: "global.composerReferences",
+        responses: {
+          200: {
+            description: "Directory-free Composer reference catalog",
+            content: { "application/json": { schema: resolver(GlobalComposerReferencesResponse) } },
+          },
+          ...errors(500),
+        },
+      }),
+      async (c) => {
+        const [skills, expertSquadPage, missionSkills] = await Promise.all([
+          Skill.globalSummaries(),
+          PromptProfileResolver.searchCatalog({ limit: 20 }),
+          MissionSkillCatalog.globalSummaries(),
+        ])
+        return c.json(
+          GlobalComposerReferencesResponse.parse({
+            skills,
+            expert_squads: {
+              page: expertSquadPage,
+            },
+            mission_skills: missionSkills,
+          }),
+        )
+      },
+    )
+    .get(
+      "/composer-expert-squads",
+      describeRoute({
+        summary: "Search global Composer expert squads",
+        description:
+          "Returns a bounded page of built-in and user-global Expert Squads without creating a Project or Session.",
+        operationId: "global.composerExpertSquads",
+        responses: {
+          200: {
+            description: "Bounded global Composer Expert Squad page",
+            content: { "application/json": { schema: resolver(ExpertSquadCatalogPageSchema) } },
+          },
+          ...ExpertSquadCatalogCursorErrorResponses,
+          ...errors(500),
+        },
+      }),
+      validator("query", ExpertSquadCatalogSearchQuerySchema),
+      async (c) => {
+        const query = c.req.valid("query")
+        return c.json(
+          await PromptProfileResolver.searchCatalog({
+            view: query.view,
+            query: query.query,
+            productPillar: query.productPillar,
+            cursor: query.cursor,
+            limit: query.limit,
+          }),
+        )
+      },
+    )
+}

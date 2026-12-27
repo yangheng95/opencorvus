@@ -747,6 +747,7 @@ export const AuthorOfficeSpreadsheetInput = z
             })
             return
           }
+          let selectedNumber = false
           for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
             const dataRow = source.rows[sourceRow - sourceHeaderRow - 1]
             const literal = dataRow?.[formula.column - 1]
@@ -766,7 +767,7 @@ export const AuthorOfficeSpreadsheetInput = z
                     ? "COUNTA range must contain only non-empty literal text, numbers, booleans or blanks"
                     : "formula range must contain only literal numbers or blanks",
               })
-              break
+              return
             }
             const invalidMatch = conditions.findIndex((condition) => {
               const match = dataRow?.[condition.column - 1]
@@ -781,8 +782,26 @@ export const AuthorOfficeSpreadsheetInput = z
                     ? "formula numeric condition range must contain only literal numbers or blanks"
                     : "formula condition range must contain only literal text or blanks",
               })
-              break
+              return
             }
+            if (formula.function === "AVERAGE" && typeof literal === "number" && conditions.every(condition => {
+              const match = dataRow?.[condition.column - 1]
+              if ("equals" in condition) {
+                return typeof match === "string" && match.toUpperCase() === condition.equals.toUpperCase()
+              }
+              if (typeof match !== "number") return false
+              switch (condition.compare) {
+                case "=": return match === condition.value
+                case "<>": return match !== condition.value
+                case ">": return match > condition.value
+                case ">=": return match >= condition.value
+                case "<": return match < condition.value
+                case "<=": return match <= condition.value
+              }
+            })) selectedNumber = true
+          }
+          if (formula.function === "AVERAGE" && !selectedNumber) {
+            ctx.addIssue({ code: "custom", path: field, message: "AVERAGE requires at least one matching numeric cell" })
           }
         })
       })
