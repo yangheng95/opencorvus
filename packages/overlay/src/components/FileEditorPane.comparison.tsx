@@ -52,9 +52,8 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
       formClass="file-comparison-frame"
       onClose={retireComparison}
       onCloseAutoFocus={(event) => {
-        const generation = refs.adoptedComparisonGeneration
         refs.adoptedComparisonGeneration = undefined
-        if (generation !== refs.loadGeneration || error()) return
+        if (error()) return
         const action = leaveDialogOpen()
           ? document.getElementById(unsavedDialogID)?.querySelector<HTMLButtonElement>('[data-ui="file-editor-leave-cancel"]')
           : (refs.readerFrame?.querySelector<HTMLButtonElement>('[data-ui="file-editor-compare"]')

@@ -68,10 +68,19 @@
 .channel-row-actions {
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-md);
-  flex-shrink: 0;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+@container settings-content (width < 360px) {
+  .channel-row-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 /* Channel-doc card: inset card carrying the channel's docs link,

@@ -265,11 +265,12 @@ export function createOverlayState() {
     const resizer = document.getElementById("rsiDockResizer")
     const focused = document.activeElement
     if (!open && (dock?.contains(focused) || focused === resizer) && !untrack(() => dialogStore.config.open)) {
-      const toggle =
-        document.querySelector<HTMLButtonElement>('[data-ui="chat-header-rsi-dock-toggle"]') ??
-        document.querySelector<HTMLButtonElement>('[data-ui="work-ledger-rsi"]')
-      if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
-        toggle.focus({ preventScroll: true })
+      for (const selector of ['[data-ui="chat-header-rsi-dock-toggle"]', '[data-ui="work-ledger-rsi"]']) {
+        const toggle = document.querySelector<HTMLButtonElement>(selector)
+        if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
+          toggle.focus({ preventScroll: true })
+          break
+        }
       }
     }
     if (dock) {

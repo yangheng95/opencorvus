@@ -224,7 +224,7 @@
   box-sizing: border-box;
   grid-template-columns: minmax(0, 1fr);
   bottom: var(--ui-gap-xl);
-  z-index: var(--ui-z-toast);
+  z-index: calc(var(--ui-z-dialog) - 1);
   display: grid;
   grid-auto-rows: max-content;
   gap: var(--ui-gap-sm);

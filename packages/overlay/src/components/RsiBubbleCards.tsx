@@ -23,17 +23,48 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 
+export function restoreBubbleDismissFocus() {
+  queueMicrotask(() => {
+    if (document.activeElement && document.activeElement !== document.body) return
+    const next = document.querySelector<HTMLElement>(
+      '.rsi-evolution-bubble-stack button:not([disabled]), .rsi-evolution-bubble-stack summary',
+    )
+    if (next?.isConnected && next.getClientRects().length) {
+      next.focus({ preventScroll: true })
+      return
+    }
+    for (const selector of ['[data-ui="chat-header-rsi-dock-toggle"]', '[data-ui="work-ledger-rsi"]']) {
+      const toggle = document.querySelector<HTMLButtonElement>(selector)
+      if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
+        toggle.focus({ preventScroll: true })
+        return
+      }
+    }
+  })
+}
+
 function createBubbleDismissal() {
-  let card: HTMLElement
+  let card: HTMLElement | undefined
   let disposed = false
+  let pendingFocusRestore = false
   const [exiting, setExiting] = createSignal(false)
-  onCleanup(() => { disposed = true })
+  onCleanup(() => {
+    disposed = true
+    if (
+      pendingFocusRestore &&
+      (!document.activeElement || document.activeElement === document.body || card?.contains(document.activeElement))
+    ) {
+      pendingFocusRestore = false
+      restoreBubbleDismissFocus()
+    }
+  })
   function dismiss(complete: () => void) {
     if (exiting()) return
+    pendingFocusRestore = Boolean(card && document.activeElement && card.contains(document.activeElement))
     setExiting(true)
     queueMicrotask(async () => {
       if (disposed) return
-      if (allowsMotion()) {
+      if (card && allowsMotion()) {
         // Cancellation (including a reduced-motion switch) also completes dismissal.
         await Promise.allSettled(card.getAnimations().map(animation => animation.finished))
       }

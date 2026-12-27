@@ -61,7 +61,11 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
       onKeyDown={(event) => {
         if (event.defaultPrevented || !selectedItem() || isImeKeyboardEvent(event) || !isPlainEscapeKey(event)) return
         const target = event.target instanceof Element ? event.target : null
-        if (target?.closest('[role="dialog"], [role="menu"], [role="listbox"], input, textarea, [contenteditable="true"]')) {
+        if (
+          target?.closest(
+            '[role="dialog"], [role="menu"], [role="listbox"], input:not([type="radio"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, [contenteditable="true"]',
+          )
+        ) {
           return
         }
         event.preventDefault()

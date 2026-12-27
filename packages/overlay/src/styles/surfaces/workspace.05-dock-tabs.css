@@ -41,7 +41,7 @@
     max-width: 100%;
   }
 
-  .workspace-main:has(.rsi-dock[data-open="true"]) > .chat {
+  .workspace-main:has(.rsi-dock[data-open="true"]) > .conversation-workspace {
     display: none;
   }
 
@@ -280,6 +280,10 @@
   width: var(--ui-right-dock-tab-preferred-width);
   min-width: var(--ui-right-dock-tab-min-width);
   max-width: var(--ui-right-dock-tab-preferred-width);
+}
+
+.right-dock-tab-shell:has(.right-dock-tab__badge[data-has-text="true"]) {
+  min-width: calc(132px * var(--ui-scale));
 }
 
 .right-dock-tab-shell[data-pinned="true"] {

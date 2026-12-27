@@ -242,6 +242,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             <Popover.Content
               class="oc-stat-dialog"
               data-ui="floating-status-hud-popover"
+              aria-label={
+                snapshot().effectiveScope === "session"
+                  ? t(partialUsage() ? "floating_hud.usage_title_loaded" : "floating_hud.usage_title")
+                  : t("floating_hud.usage_title_global")
+              }
               onOpenAutoFocus={focusPopoverContainer}
             >
               <div class="oc-stat-dialog__title">
@@ -402,6 +407,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             <Popover.Content
               class="oc-ctx-dialog"
               data-ui="floating-status-hud-context-popover"
+              aria-label={
+                snapshot().context.occupancyPct !== null
+                  ? t("floating_hud.context_used_label")
+                  : t("floating_hud.context_window")
+              }
               onOpenAutoFocus={focusPopoverContainer}
             >
               <div class="oc-ctx-dialog__header">

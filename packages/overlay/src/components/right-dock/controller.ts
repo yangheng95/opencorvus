@@ -163,9 +163,17 @@ export function createRightDockController(props: RightDockProps) {
     const activeMinWidth = activeEl
       ? Math.max(regularMinWidth, Number.parseFloat(getComputedStyle(activeEl).minWidth) || 136)
       : Math.max(regularMinWidth, 136)
+    const minWidthByTab = new Map<string, number>()
+    for (const el of tabEls) {
+      const id = el.dataset.tab
+      if (!id) continue
+      const computed = Number.parseFloat(getComputedStyle(el).minWidth)
+      if (Number.isFinite(computed) && computed > 0) minWidthByTab.set(id, computed)
+    }
     const widthForTab = (tabID: string | undefined, pinned: boolean) => {
-      if (tabID && tabID === activeKey) return activeMinWidth
-      return pinned ? pinnedMinWidth : regularMinWidth
+      const base = tabID && tabID === activeKey ? activeMinWidth : pinned ? pinnedMinWidth : regularMinWidth
+      const own = tabID ? minWidthByTab.get(tabID) : undefined
+      return own !== undefined ? Math.max(base, own) : base
     }
     const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap) || 0
     const overflowControlWidth = (Number.parseFloat(getComputedStyle(moreBtn).width) || 36) + dockGap

@@ -244,6 +244,24 @@
   white-space: nowrap;
 }
 
+@media (max-width: 520px) {
+  .session-fork-lineage {
+    min-width: calc(28px * var(--ui-scale));
+    flex: 0 0 auto;
+  }
+
+  .session-fork-lineage__pill[data-ui="session-fork-parent-link"],
+  .session-fork-lineage__pill[data-ui="session-fork-parent-link"].oc-button {
+    --oc-button-padding-x: var(--ui-gap-xs);
+    padding: 0 var(--ui-gap-xs);
+    gap: 0;
+  }
+
+  .session-fork-lineage__pill[data-ui="session-fork-parent-link"] .session-fork-lineage__label {
+    display: none;
+  }
+}
+
 .session-fork-lineage__worktree.oc-badge {
   display: inline-flex;
   align-items: center;

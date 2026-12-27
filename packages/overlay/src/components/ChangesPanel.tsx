@@ -95,14 +95,26 @@ export function ChangesPanel(props: ChangesPanelProps) {
                         if (shouldStopDropdownFormKeyDown(event)) event.stopPropagation()
                       }}
                       onSubmit={async (event) => {
-                      event.preventDefault()
-                      const name = branchName().trim()
-                      if (isValidGitBranchName(name) && await runGit(dir => createVcsBranch(dir, { name }))) {
-                        setBranchName("")
+                        event.preventDefault()
+                        const name = branchName().trim()
+                        if (!isValidGitBranchName(name)) return
+                        const ok = await runGit(dir => createVcsBranch(dir, { name }))
+                        if (ok) {
+                          setBranchName("")
+                          void fetchBranches()
+                        }
                         setBranchMenuOpen(false)
-                        void fetchBranches()
-                      }
-                    }}>
+                        requestAnimationFrame(() => {
+                          const trigger = document.querySelector<HTMLButtonElement>('[data-ui="changes-branch-switcher"]')
+                          if (
+                            trigger?.isConnected &&
+                            !trigger.disabled &&
+                            (!document.activeElement || document.activeElement === document.body)
+                          ) {
+                            trigger.focus({ preventScroll: true })
+                          }
+                        })
+                      }}>
                       <input class="dock-input" data-ui="git-create-branch-input" spellcheck={false} autocomplete="off" autocapitalize="off" disabled={busy()} value={branchName()}
                         aria-invalid={branchName().trim() && !isValidGitBranchName(branchName()) ? "true" : undefined}
                         onInput={event => setBranchName(event.currentTarget.value)}

@@ -151,6 +151,7 @@
 
 .memory-global-note-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--ui-gap-sm);
   min-width: 0;
@@ -163,7 +164,7 @@
 }
 
 .memory-global-note-form .oc-text-field {
-  flex: 1 1 auto;
+  flex: 1 1 min(100%, calc(180px * var(--ui-scale)));
   min-width: 0;
 }
 

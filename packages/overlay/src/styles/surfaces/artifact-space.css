@@ -255,11 +255,21 @@
     padding: var(--ui-gap-md);
     overflow-y: visible;
   }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__canvas {
+    display: none;
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space-inspector {
+    width: 100%;
+    min-width: 0;
+    border-left: 0;
+  }
 }
 
 .artifact-space__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(244px * var(--ui-scale)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(244px * var(--ui-scale))), 1fr));
   gap: var(--ui-gap-md);
   align-items: stretch;
 }

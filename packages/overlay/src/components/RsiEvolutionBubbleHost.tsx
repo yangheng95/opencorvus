@@ -21,7 +21,7 @@ import { localeTag, t } from "../utils/i18n"
 import { RsiGatewayConversationModal } from "./RsiGatewayConversationModal"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Button } from "./ui/Button"
-import { ProactiveBubbleCard, EvolutionBubbleCard } from "./RsiBubbleCards"
+import { ProactiveBubbleCard, EvolutionBubbleCard, restoreBubbleDismissFocus } from "./RsiBubbleCards"
 
 export function RsiEvolutionBubbleHost() {
   const connection = createMemo(() => connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status)
@@ -77,16 +77,32 @@ export function RsiEvolutionBubbleHost() {
 
   const critical = createMemo(() => rsiInbox().items.filter(pinned))
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
-  // Defer noncritical proactive suggestions while Settings is open so fixed
-  // bottom-right cards never obstruct settings controls or discard active drafts.
-  const proactive = createMemo(() => (dialogStore.config.open ? undefined : activeProactiveOpportunity()))
+  // Defer workspace evolution bubbles while Settings or the RSI dock is open so
+  // fixed bottom-right cards never obstruct settings controls, modals, or dock views.
+  const proactive = createMemo(() =>
+    dialogStore.config.open || rsiDockOpen() ? undefined : activeProactiveOpportunity(),
+  )
   // ConnectionBanner already surfaces global backend outages; only surface RSI
   // notification sync retries while the backend itself is online.
   const showSyncError = () => appStore.connectionStatus === "online" && rsiSyncError()
+  const showBubbleStack = createMemo(
+    () =>
+      !dialogStore.config.open &&
+      !rsiDockOpen() &&
+      Boolean(rsiInbox().gap || showSyncError() || critical().length || groups().length || proactive()),
+  )
+
+  let gapDismissPendingFocus = false
+  createEffect(() => {
+    if (rsiInbox().gap) return
+    if (!gapDismissPendingFocus) return
+    gapDismissPendingFocus = false
+    restoreBubbleDismissFocus()
+  })
 
   return (
     <>
-      <Show when={rsiInbox().gap || showSyncError() || critical().length || groups().length || proactive()}>
+      <Show when={showBubbleStack()}>
         <section
           class="rsi-evolution-bubble-stack"
           aria-label={t("rsi.bubble.region_label")}
@@ -97,35 +113,54 @@ export function RsiEvolutionBubbleHost() {
           </Show>
           <Show when={rsiInbox().gap}>
             {(gap) => (
-              <div class="rsi-evolution-bubble">
+              <div class="rsi-evolution-bubble" data-ui="rsi-gap-bubble">
                 <span class="rsi-bubble-sheen" aria-hidden="true" />
-                <strong>{t("rsi.event.gap")}</strong>
-                <RsiInfoIcon
-                  label={t("rsi.info.bubble_details")}
-                  entries={[
-                    {
-                      label: t("rsi.info.sequence"),
-                      value: `${gap().from.toLocaleString(localeTag())}–${gap().to.toLocaleString(localeTag())}`,
-                    },
-                    ...gap().recovery.flatMap((r) => [
-                      { label: t("rsi.info.scope"), value: r.deployment.scopeKey, mono: true },
-                      { label: t("rsi.info.commit"), value: r.deployment.commitSha, mono: true },
-                      { label: t("rsi.info.operation_id"), value: r.stagedOperationID ?? "", mono: true },
-                    ]),
-                  ]}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="solid"
-                  tone="accent"
-                  onClick={() => {
-                    acknowledgeGap()
-                    void openRsiDock({ scope: "global", subTab: "generations" }).catch(() => {})
-                  }}
-                >
-                  {t("rsi.bubble.open_genome")}
-                </Button>
+                <div class="rsi-evolution-bubble-head">
+                  <div class="rsi-evolution-bubble-badges">
+                    <RsiInfoIcon
+                      label={t("rsi.info.bubble_details")}
+                      entries={[
+                        {
+                          label: t("rsi.info.sequence"),
+                          value: `${gap().from.toLocaleString(localeTag())}–${gap().to.toLocaleString(localeTag())}`,
+                        },
+                        ...gap().recovery.flatMap((r) => [
+                          { label: t("rsi.info.scope"), value: r.deployment.scopeKey, mono: true },
+                          { label: t("rsi.info.commit"), value: r.deployment.commitSha, mono: true },
+                          { label: t("rsi.info.operation_id"), value: r.stagedOperationID ?? "", mono: true },
+                        ]),
+                      ]}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    tone="neutral"
+                    data-ui="rsi-gap-dismiss"
+                    onClick={(event) => {
+                      gapDismissPendingFocus = document.activeElement === event.currentTarget
+                      acknowledgeGap()
+                    }}
+                  >
+                    {t("common.close")}
+                  </Button>
+                </div>
+                <strong class="rsi-evolution-bubble-title">{t("rsi.event.gap")}</strong>
+                <div class="rsi-evolution-bubble-actions">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="solid"
+                    tone="accent"
+                    onClick={() => {
+                      acknowledgeGap()
+                      void openRsiDock({ scope: "global", subTab: "generations" }).catch(() => {})
+                    }}
+                  >
+                    {t("rsi.bubble.open_genome")}
+                  </Button>
+                </div>
               </div>
             )}
           </Show>
