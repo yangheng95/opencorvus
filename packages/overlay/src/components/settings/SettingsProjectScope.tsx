@@ -16,7 +16,7 @@ export function SettingsProjectScopeLabel(props: ProjectScopeProps) {
       directory: props.directory,
       customName: props.customName ?? workLedgerProject(props.directory)?.title,
       unknownName: t("task.project.unknown"),
-      implicitProjectName: t("work_ledger.implicit_project"),
+      implicitProjectName: t("work_ledger.implicit_project_row"),
     }
     return {
       name: projectLedgerDisplayName(input),

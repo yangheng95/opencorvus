@@ -21,6 +21,9 @@ type SpreadsheetPayload = Extract<InteractiveArtifactPayload, { renderer: "sprea
 export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateKey: string }) {
   const renderer = createRenderer()
   let host: HTMLDivElement | undefined
+  let undoButton: HTMLButtonElement | undefined
+  let redoButton: HTMLButtonElement | undefined
+  let fitColumnsButton: HTMLButtonElement | undefined
   let stopWheelGuard: (() => void) | undefined
   let stopThemeObserver: (() => void) | undefined
   let stopHistoryObserver: (() => void) | undefined
@@ -31,9 +34,35 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   let pending: ReturnType<typeof mountUniverSpreadsheet> | undefined
   const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
 
-  async function runHistory(action: () => Promise<boolean>) {
+  async function runHistory(kind: "undo" | "redo", action: () => Promise<boolean>, trigger?: HTMLButtonElement) {
+    const hadFocus = Boolean(trigger && document.activeElement === trigger)
     try {
       if (!(await action())) throw new Error(t("artifact.spreadsheet.history_failed"))
+      if (hadFocus && !disposed) {
+        requestAnimationFrame(() => {
+          if (disposed) return
+          const active = document.activeElement
+          const focusLost =
+            !active ||
+            active === document.body ||
+            active === document.documentElement ||
+            (active === trigger && Boolean(trigger?.disabled))
+          if (!focusLost) return
+          const counterpart = kind === "undo" ? redoButton : undoButton
+          const candidates = [trigger, counterpart, fitColumnsButton, host]
+          for (const candidate of candidates) {
+            if (
+              candidate?.isConnected &&
+              !("disabled" in candidate && candidate.disabled) &&
+              candidate.getClientRects().length > 0 &&
+              !candidate.closest('[inert], [hidden], [aria-hidden="true"]')
+            ) {
+              candidate.focus({ preventScroll: true })
+              return
+            }
+          }
+        })
+      }
     } catch (error) {
       reportError({
         id: "spreadsheet-history",
@@ -123,25 +152,39 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
             <>
               <Show when={props.payload.editable}>
                 <Button
+                  ref={(element: HTMLButtonElement) => {
+                    undoButton = element
+                  }}
                   variant="ghost"
                   size="sm"
                   tone="neutral"
                   disabled={history().undos === 0}
-                  onClick={() => void runHistory(() => mounted().undo())}
+                  onClick={(event) => void runHistory("undo", () => mounted().undo(), event.currentTarget)}
                 >
                   {t("artifact.spreadsheet.undo")}
                 </Button>
                 <Button
+                  ref={(element: HTMLButtonElement) => {
+                    redoButton = element
+                  }}
                   variant="ghost"
                   size="sm"
                   tone="neutral"
                   disabled={history().redos === 0}
-                  onClick={() => void runHistory(() => mounted().redo())}
+                  onClick={(event) => void runHistory("redo", () => mounted().redo(), event.currentTarget)}
                 >
                   {t("artifact.spreadsheet.redo")}
                 </Button>
               </Show>
-              <Button variant="ghost" size="sm" tone="neutral" onClick={() => mounted().fitColumns()}>
+              <Button
+                ref={(element: HTMLButtonElement) => {
+                  fitColumnsButton = element
+                }}
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                onClick={() => mounted().fitColumns()}
+              >
                 {t("artifact.spreadsheet.fit_columns")}
               </Button>
             </>

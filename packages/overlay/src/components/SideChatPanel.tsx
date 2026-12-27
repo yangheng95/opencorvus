@@ -327,7 +327,21 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
               title={t("chat.scroll_bottom")}
               aria-label={t("chat.scroll_bottom")}
               disabled={fileEditorReserved()}
-              onClick={scrollToLatest}
+              onClick={(event) => {
+                const active = document.activeElement
+                const jumpHadFocus = Boolean(active === event.currentTarget || event.currentTarget.contains(active))
+                scrollToLatest()
+                if (!jumpHadFocus) return
+                const textarea = sessionState.textarea
+                if (
+                  textarea?.isConnected &&
+                  !textarea.disabled &&
+                  textarea.getClientRects().length &&
+                  !textarea.closest('[inert], [hidden], [aria-hidden="true"]')
+                ) {
+                  textarea.focus({ preventScroll: true })
+                }
+              }}
             >
               <Icon name="chevron-down" size="medium" />
             </Button>

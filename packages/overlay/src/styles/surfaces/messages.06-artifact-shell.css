@@ -97,6 +97,7 @@
 
 .msg-artifact__actions {
   position: relative;
+  flex-wrap: wrap;
 }
 
 .msg-artifact__actions .oc-button,
@@ -122,14 +123,22 @@
 }
 
 .msg-artifact__action-status {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: var(--ui-z-raised);
+  position: static;
+  flex: none;
+  pointer-events: none;
   color: var(--text-muted);
-  background: var(--surface);
   font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
   white-space: nowrap;
+}
+
+.msg-artifact__action-status:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
 }
 
 .msg-artifact__body {

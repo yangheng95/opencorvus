@@ -1,6 +1,7 @@
 import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
+import { workLedgerProject } from "../services/work-ledger"
 import { pending } from "./settings/rsi-presentation"
 import { openRsiDock } from "../services/rsi-dock-control"
 import {
@@ -34,6 +35,7 @@ export function RsiEvolutionBubbleHost() {
       return
     }
     const dir = activeProjectDirectory().trim()
+    const registeredProjectID = dir ? workLedgerProject(dir)?.id : undefined
     const scope = !dir ? "global" : rsiDockOpen() ? rsiDockScope() : "project"
     const authority = captureApiAuthority()
     const gateway = rsiGatewayInstance()
@@ -47,7 +49,13 @@ export function RsiEvolutionBubbleHost() {
     const current = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
     setRsiOverviewState(previous => refreshOverviewState(previous, owner))
     const loadOverview = () => {
-      void fetchRsiOverview({ scope, directory: dir || undefined, authority, signal: controller.signal })
+      void fetchRsiOverview({
+        scope,
+        directory: dir || undefined,
+        projectID: scope === "project" ? registeredProjectID : undefined,
+        authority,
+        signal: controller.signal,
+      })
         .then(overview => {
           if (!current()) return
           if (!(scope === "project" ? overview.project : overview.global) ||
@@ -58,12 +66,12 @@ export function RsiEvolutionBubbleHost() {
         })
         .catch(error => {
           if (!current()) return
-          const code =
-            error && typeof error === "object" && "body" in error
-              ? (error as { body?: { error?: { code?: string } } }).body?.error?.code
-              : undefined
-          if (scope === "project" && code === "project_identity_required" && identityRetryCount < 4) {
-            const delayMs = 1_500 * Math.pow(2, identityRetryCount)
+          const body = error && typeof error === "object" && "body" in error
+            ? (error as { body?: { code?: string; error?: { code?: string } } }).body
+            : undefined
+          const code = body?.error?.code ?? body?.code
+          if (scope === "project" && code === "project_identity_required" && identityRetryCount < 6) {
+            const delayMs = Math.min(4_000, 1_000 * Math.pow(2, identityRetryCount))
             identityRetryCount += 1
             poll = setTimeout(loadOverview, delayMs)
             return

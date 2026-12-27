@@ -79,7 +79,7 @@ export function createMailboxState(view: MailboxView, disposed: () => boolean) {
       directory,
       customName: workLedgerProject(directory)?.title,
       unknownName: t("task.project.unknown"),
-      implicitProjectName: t("work_ledger.implicit_project"),
+      implicitProjectName: t("work_ledger.implicit_project_row"),
     })
   const hasAcceptedMailbox = () => loadedAuthorityRevision() === currentAuthority().revision
   const activeCountText = createMemo(() =>

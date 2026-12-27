@@ -267,22 +267,26 @@ export function PresentationArtifact(props: {
     const position = artifactPresentationPosition(owner.id, owner.authority)
     let initialNotesScrollTop = position?.notesScrollTop
     const dimensions = PRESENTATION_DIMENSIONS[props.payload.aspectRatio]
-    let lastNarrow: boolean | undefined
+    let lastConfigKey: string | undefined
     const applyResponsiveDeckSize = (targetDeck: RevealApi | undefined) => {
       if (!host) return
       const width = host.clientWidth
       const narrow = width > 0 && width < 520
-      if (narrow === lastNarrow) return
-      lastNarrow = narrow
+      const compact = width > 0 && width < 360
+      const logicalWidth = narrow
+        ? Math.max(320, Math.min(560, Math.round((width * 1.4) / 20) * 20))
+        : dimensions.width
+      const logicalHeight = narrow
+        ? Math.round((logicalWidth * dimensions.height) / dimensions.width)
+        : dimensions.height
+      const margin = compact ? 0.02 : narrow ? 0.03 : 0.06
+      const configKey = `${narrow ? "n" : "w"}:${compact ? "c" : "r"}:${logicalWidth}x${logicalHeight}:${margin}`
+      if (configKey === lastConfigKey) return
+      lastConfigKey = configKey
       host.dataset.narrow = narrow ? "true" : "false"
+      host.dataset.compact = compact ? "true" : "false"
       if (!targetDeck) return
-      if (narrow) {
-        const logicalWidth = 560
-        const logicalHeight = Math.round((logicalWidth * dimensions.height) / dimensions.width)
-        targetDeck.configure({ width: logicalWidth, height: logicalHeight, margin: 0.03 })
-      } else {
-        targetDeck.configure({ width: dimensions.width, height: dimensions.height, margin: 0.06 })
-      }
+      targetDeck.configure({ width: logicalWidth, height: logicalHeight, margin })
     }
     const scheduleLayout = () => {
       if (!initialized() || layoutFrame !== undefined) return

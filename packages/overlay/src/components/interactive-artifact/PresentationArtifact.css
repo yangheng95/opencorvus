@@ -74,6 +74,10 @@
   padding: calc(20px * var(--ui-scale)) calc(24px * var(--ui-scale));
 }
 
+.msg-artifact-presentation[data-compact="true"] .slides .msg-artifact-presentation__slide {
+  padding: calc(14px * var(--ui-scale)) calc(18px * var(--ui-scale));
+}
+
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide[data-rendered-slide="true"] {
   padding: 0;
   overflow: hidden;

@@ -39,7 +39,7 @@ export function projectName(project: MemoryProjectOption): string {
     directory: project.directory,
     customName: project.customName,
     unknownName: t("task.project.unknown"),
-    implicitProjectName: t("work_ledger.implicit_project"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
   })
 }
 

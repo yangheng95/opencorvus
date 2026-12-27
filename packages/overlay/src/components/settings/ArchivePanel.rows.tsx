@@ -70,7 +70,7 @@ export function archiveProjectName(row: WorkLedgerItemRow): string {
     directory: row.directory,
     customName: workLedgerProject(row.directory)?.title,
     unknownName: t("task.project.unknown"),
-    implicitProjectName: t("work_ledger.implicit_project"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
   })
 }
 

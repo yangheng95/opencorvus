@@ -9,6 +9,7 @@ import {
   workLedgerConversationTitle,
   workLedgerPresentationLabel,
   workLedgerPresentationStatus,
+  workLedgerProject,
   workLedgerRenameLabel,
   type WorkLedgerChatRow,
   type WorkLedgerItemRow,
@@ -21,7 +22,7 @@ import { composerDraftText, workspaceComposerDraftKey } from "../../services/com
 import { detailStamp, relativeTime } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
 import { formatNumber, t } from "../../utils/i18n"
-import { projectDirectoryLabel } from "../../utils/project-directory"
+import { projectLedgerDisplayName } from "../../utils/project-directory"
 import { Icon } from "../ui/Icon"
 import { canForkChatInWorktree } from "../../services/session-fork"
 import { Badge } from "../ui/Badge"
@@ -114,7 +115,13 @@ export function WorkLedgerRowView(props: {
   }
   const tooltipFolderName = () => {
     const directory = row().directory.trim()
-    return directory ? projectDirectoryLabel(directory, "").name.trim() : ""
+    if (!directory) return ""
+    return projectLedgerDisplayName({
+      directory,
+      customName: workLedgerProject(directory)?.title,
+      unknownName: "",
+      implicitProjectName: t("work_ledger.implicit_project_row"),
+    }).trim()
   }
   const tooltipMissionRequest = () => {
     const current = row()

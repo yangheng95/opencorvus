@@ -153,9 +153,20 @@ export async function openAutomationSession(session: AutomationRunSession): Prom
   await selectConversationWithUILifecycle(session.id, session.directory, session.experience ?? "chat")
 }
 
+let cancelPendingComposerFocus: (() => void) | undefined
+
 function tryFocusLiveComposer(origin: Element | null): boolean {
   const active = document.activeElement
-  if (active && active !== origin && active !== document.body && active.isConnected) return true
+  const originDialog = origin?.closest('dialog, [role="dialog"]')
+  const focusStillWaiting =
+    !active ||
+    active === origin ||
+    active === document.body ||
+    active === document.documentElement ||
+    !active.isConnected ||
+    active.id === "chatScroll" ||
+    Boolean(originDialog && originDialog.contains(active))
+  if (!focusStillWaiting) return true
   const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
   if (
     target?.isConnected &&
@@ -164,7 +175,7 @@ function tryFocusLiveComposer(origin: Element | null): boolean {
     !target.closest('[inert], [hidden], [aria-hidden="true"]')
   ) {
     target.focus({ preventScroll: true })
-    return true
+    return document.activeElement === target
   }
   return false
 }
@@ -174,12 +185,73 @@ export function focusReadyComposerForSelection(
   authority: ApiAuthority,
   origin: Element | null,
 ): void {
-  const attempt = (remainingFrames: number) => {
-    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return
-    if (tryFocusLiveComposer(origin) || remainingFrames <= 0) return
-    requestAnimationFrame(() => attempt(remainingFrames - 1))
+  cancelPendingComposerFocus?.()
+  cancelPendingComposerFocus = undefined
+  if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return
+  if (tryFocusLiveComposer(origin)) return
+
+  let settled = false
+  let frame: number | undefined
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  let observer: MutationObserver | undefined
+  const originDialog = origin?.closest('dialog, [role="dialog"]')
+
+  const cleanup = () => {
+    if (settled) return
+    settled = true
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+    if (timeout !== undefined) clearTimeout(timeout)
+    timeout = undefined
+    observer?.disconnect()
+    observer = undefined
+    document.removeEventListener("focusin", handleFocusIn, true)
+    if (cancelPendingComposerFocus === cleanup) cancelPendingComposerFocus = undefined
   }
-  queueMicrotask(() => attempt(4))
+
+  const check = () => {
+    frame = undefined
+    if (settled) return
+    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) {
+      cleanup()
+      return
+    }
+    if (tryFocusLiveComposer(origin)) cleanup()
+  }
+
+  const scheduleCheck = () => {
+    if (settled || frame !== undefined) return
+    frame = requestAnimationFrame(check)
+  }
+
+  const handleFocusIn = (event: FocusEvent) => {
+    if (settled) return
+    const target = event.target
+    if (
+      target instanceof Element &&
+      target !== document.body &&
+      target !== document.documentElement &&
+      target !== origin &&
+      target.id !== "chatScroll" &&
+      !(originDialog && originDialog.contains(target))
+    ) {
+      cleanup()
+    }
+  }
+
+  cancelPendingComposerFocus = cleanup
+  document.addEventListener("focusin", handleFocusIn, true)
+  if (typeof MutationObserver !== "undefined" && document.body) {
+    observer = new MutationObserver(scheduleCheck)
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["disabled", "inert", "hidden", "aria-hidden"],
+    })
+  }
+  timeout = setTimeout(cleanup, 10_000)
+  queueMicrotask(scheduleCheck)
 }
 
 export function focusComposerInput(origin: Element | null): void {
