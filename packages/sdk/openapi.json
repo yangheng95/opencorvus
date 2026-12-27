@@ -10822,6 +10822,10 @@
       "ExpertSquadCatalogPage": {
         "additionalProperties": false,
         "properties": {
+          "active_effective": {
+            "minLength": 1,
+            "type": "string"
+          },
           "catalog_revision": {
             "pattern": "^[a-f0-9]{64}$",
             "type": "string"
@@ -34877,6 +34881,22 @@
             "description": "The canonical original is already published with another media type"
           },
           "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "message": {
+                      "description": "Human-readable maximum attachment byte limit error.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Uploaded attachment exceeds the maximum allowed byte size"
           },
           "422": {
@@ -35356,7 +35376,15 @@
             "description": "Attachment belongs to another project"
           },
           "404": {
-            "description": "Not found"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "const": "Not found",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown attachment"
           }
         },
         "summary": "Read a verified attachment reference",
@@ -42601,7 +42629,7 @@
             }
           },
           {
-            "description": "Compound cursor updated timestamp (milliseconds since epoch)",
+            "description": "Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
@@ -42611,7 +42639,7 @@
             }
           },
           {
-            "description": "Compound cursor session ID",
+            "description": "Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorSessionID",
             "schema": {
@@ -44061,7 +44089,7 @@
             }
           },
           {
-            "description": "Compound cursor updated timestamp (milliseconds since epoch)",
+            "description": "Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
@@ -44071,7 +44099,7 @@
             }
           },
           {
-            "description": "Compound cursor session ID",
+            "description": "Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorSessionID",
             "schema": {
@@ -84895,6 +84923,7 @@
             }
           },
           {
+            "description": "Compound cursor timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursor, cursorTaskID.",
             "in": "query",
             "name": "cursor",
             "schema": {
@@ -84904,6 +84933,7 @@
             }
           },
           {
+            "description": "Compound cursor task ID. Must be supplied together with all compound cursor fields: cursor, cursorTaskID.",
             "in": "query",
             "name": "cursorTaskID",
             "schema": {
@@ -90679,6 +90709,7 @@
             }
           },
           {
+            "description": "Compound cursor creation timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorCreatedAt, cursorID.",
             "in": "query",
             "name": "cursorCreatedAt",
             "schema": {
@@ -90688,6 +90719,7 @@
             }
           },
           {
+            "description": "Compound cursor mailbox item ID. Must be supplied together with all compound cursor fields: cursorCreatedAt, cursorID.",
             "in": "query",
             "name": "cursorID",
             "schema": {
@@ -93192,7 +93224,7 @@
         "operationId": "mission.list",
         "parameters": [
           {
-            "description": "Compound cursor updated timestamp (milliseconds since epoch)",
+            "description": "Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
@@ -93202,7 +93234,7 @@
             }
           },
           {
-            "description": "Compound cursor session ID",
+            "description": "Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorSessionID",
             "schema": {
@@ -93390,6 +93422,7 @@
                         "properties": {
                           "text": {
                             "maxLength": 32000,
+                            "pattern": "\\S",
                             "type": "string"
                           }
                         },
@@ -94202,16 +94235,17 @@
                   },
                   "request": {
                     "maxLength": 32000,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "requestID": {
                     "maxLength": 200,
-                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "title": {
                     "maxLength": 200,
-                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -94366,6 +94400,7 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -95884,6 +95919,7 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -96545,10 +96581,12 @@
                 "properties": {
                   "expectedRequest": {
                     "maxLength": 32000,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "request": {
                     "maxLength": 32000,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -96702,6 +96740,7 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -98182,6 +98221,7 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -103071,6 +103111,46 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "icon": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "url"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "color"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "icon"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "commands": {
+                        "required": [
+                          "start"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "commands"
+                    ]
+                  }
+                ],
                 "properties": {
                   "commands": {
                     "additionalProperties": false,
@@ -103102,7 +103182,8 @@
                 "type": "object"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -106028,6 +106109,18 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "title"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "size"
+                    ]
+                  }
+                ],
                 "properties": {
                   "size": {
                     "additionalProperties": false,
@@ -106057,7 +106150,8 @@
                 "type": "object"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -107360,7 +107454,7 @@
         "operationId": "session.listGlobal",
         "parameters": [
           {
-            "description": "Compound cursor updated timestamp (milliseconds since epoch)",
+            "description": "Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
@@ -107370,7 +107464,7 @@
             }
           },
           {
-            "description": "Compound cursor session ID",
+            "description": "Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.",
             "in": "query",
             "name": "cursorSessionID",
             "schema": {
@@ -151542,7 +151636,7 @@
             }
           },
           {
-            "description": "Resume the live transcript after this sequence.",
+            "description": "Resume the live transcript after this sequence. Must be supplied together with all compound cursor fields: after_live_sequence, after_live_epoch.",
             "in": "query",
             "name": "after_live_sequence",
             "schema": {
@@ -151552,7 +151646,7 @@
             }
           },
           {
-            "description": "The live projection epoch the after_live_sequence cursor belongs to.",
+            "description": "The live projection epoch the after_live_sequence cursor belongs to. Must be supplied together with all compound cursor fields: after_live_sequence, after_live_epoch.",
             "in": "query",
             "name": "after_live_epoch",
             "schema": {
@@ -162390,6 +162484,7 @@
             }
           },
           {
+            "description": "Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
@@ -162399,7 +162494,7 @@
             }
           },
           {
-            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "description": "Compound cursor pin state (true or false). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.",
             "in": "query",
             "name": "cursorPinned",
             "schema": {
@@ -162411,6 +162506,7 @@
             }
           },
           {
+            "description": "Compound cursor work ledger row key. Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.",
             "in": "query",
             "name": "cursorRowKey",
             "schema": {
@@ -163052,6 +163148,7 @@
             }
           },
           {
+            "description": "Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
@@ -163061,7 +163158,7 @@
             }
           },
           {
-            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "description": "Compound cursor pin state (true or false). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.",
             "in": "query",
             "name": "cursorPinned",
             "schema": {
@@ -163073,6 +163170,7 @@
             }
           },
           {
+            "description": "Compound cursor work ledger row key. Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.",
             "in": "query",
             "name": "cursorRowKey",
             "schema": {

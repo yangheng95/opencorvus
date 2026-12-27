@@ -15816,17 +15816,27 @@ export class Project2 extends HeyApiClient {
       "x-opencorvus-directory"?: string
       projectID: string
       directory?: string
-      commands?: {
-        /**
-         * Startup script to run when creating a new workspace (worktree)
-         */
-        start?: string
+      body: (
+        | unknown
+        | {
+            icon: unknown
+          }
+        | {
+            commands: unknown
+          }
+      ) & {
+        commands?: {
+          /**
+           * Startup script to run when creating a new workspace (worktree)
+           */
+          start?: string
+        }
+        icon?: {
+          color?: string
+          url?: string
+        }
+        name?: string
       }
-      icon?: {
-        color?: string
-        url?: string
-      }
-      name?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -15838,9 +15848,7 @@ export class Project2 extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "projectID" },
             { in: "query", key: "directory" },
-            { in: "body", key: "commands" },
-            { in: "body", key: "icon" },
-            { in: "body", key: "name" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -16714,11 +16722,13 @@ export class Pty extends HeyApiClient {
       "x-opencorvus-directory"?: string
       ptyID: string
       directory?: string
-      size?: {
-        cols: number
-        rows: number
+      body: unknown & {
+        size?: {
+          cols: number
+          rows: number
+        }
+        title?: string
       }
-      title?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -16730,8 +16740,7 @@ export class Pty extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "ptyID" },
             { in: "query", key: "directory" },
-            { in: "body", key: "size" },
-            { in: "body", key: "title" },
+            { key: "body", map: "body" },
           ],
         },
       ],

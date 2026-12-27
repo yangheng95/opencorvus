@@ -3017,6 +3017,7 @@ export type ExpertSquadCatalogInspection = {
 }
 
 export type ExpertSquadCatalogPage = {
+  active_effective?: string
   catalog_revision: string
   entries: Array<ExpertSquadCatalogIndexEntry>
   next_cursor: string | null
@@ -9793,7 +9794,12 @@ export type AttachmentCreateErrors = {
   /**
    * Uploaded attachment exceeds the maximum allowed byte size
    */
-  413: unknown
+  413: {
+    /**
+     * Human-readable maximum attachment byte limit error.
+     */
+    message: string
+  }
   /**
    * Uploaded image bytes are empty or unreadable
    */
@@ -9979,9 +9985,9 @@ export type AttachmentReferenceErrors = {
    */
   403: AttachmentProjectBoundaryError
   /**
-   * Not found
+   * Unknown attachment
    */
-  404: unknown
+  404: "Not found"
 }
 
 export type AttachmentReferenceError = AttachmentReferenceErrors[keyof AttachmentReferenceErrors]
@@ -12612,11 +12618,11 @@ export type CodingChatSessionsListData = {
      */
     directory?: string
     /**
-     * Compound cursor updated timestamp (milliseconds since epoch)
+     * Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorUpdated?: number
     /**
-     * Compound cursor session ID
+     * Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorSessionID?: string
     /**
@@ -13203,11 +13209,11 @@ export type CodingWorkSessionsListData = {
      */
     directory?: string
     /**
-     * Compound cursor updated timestamp (milliseconds since epoch)
+     * Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorUpdated?: number
     /**
-     * Compound cursor session ID
+     * Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorSessionID?: string
     /**
@@ -26969,7 +26975,13 @@ export type TaskGlobalListData = {
     limit?: number
     taskID?: string
     directory?: string
+    /**
+     * Compound cursor timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursor, cursorTaskID.
+     */
     cursor?: number
+    /**
+     * Compound cursor task ID. Must be supplied together with all compound cursor fields: cursor, cursorTaskID.
+     */
     cursorTaskID?: string
   }
   url: "/global/tasks"
@@ -28947,7 +28959,13 @@ export type MailboxListData = {
     view?: "active" | "archived"
     limit?: number
     search?: string
+    /**
+     * Compound cursor creation timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorCreatedAt, cursorID.
+     */
     cursorCreatedAt?: number
+    /**
+     * Compound cursor mailbox item ID. Must be supplied together with all compound cursor fields: cursorCreatedAt, cursorID.
+     */
     cursorID?: string
   }
   url: "/mailbox"
@@ -29961,11 +29979,11 @@ export type MissionListData = {
   path?: never
   query?: {
     /**
-     * Compound cursor updated timestamp (milliseconds since epoch)
+     * Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorUpdated?: number
     /**
-     * Compound cursor session ID
+     * Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorSessionID?: string
     /**
@@ -33348,7 +33366,15 @@ export type ProjectDeleteResponses = {
 export type ProjectDeleteResponse = ProjectDeleteResponses[keyof ProjectDeleteResponses]
 
 export type ProjectUpdateData = {
-  body?: {
+  body: (
+    | unknown
+    | {
+        icon: unknown
+      }
+    | {
+        commands: unknown
+      }
+  ) & {
     commands?: {
       /**
        * Startup script to run when creating a new workspace (worktree)
@@ -34630,7 +34656,7 @@ export type PtyGetResponses = {
 export type PtyGetResponse = PtyGetResponses[keyof PtyGetResponses]
 
 export type PtyUpdateData = {
-  body?: {
+  body: unknown & {
     size?: {
       cols: number
       rows: number
@@ -35202,11 +35228,11 @@ export type SessionListGlobalData = {
   path?: never
   query?: {
     /**
-     * Compound cursor updated timestamp (milliseconds since epoch)
+     * Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorUpdated?: number
     /**
-     * Compound cursor session ID
+     * Compound cursor session ID. Must be supplied together with all compound cursor fields: cursorUpdated, cursorSessionID.
      */
     cursorSessionID?: string
     /**
@@ -48099,11 +48125,11 @@ export type TaskConversationSessionData = {
      */
     after_event_sequence?: number
     /**
-     * Resume the live transcript after this sequence.
+     * Resume the live transcript after this sequence. Must be supplied together with all compound cursor fields: after_live_sequence, after_live_epoch.
      */
     after_live_sequence?: number
     /**
-     * The live projection epoch the after_live_sequence cursor belongs to.
+     * The live projection epoch the after_live_sequence cursor belongs to. Must be supplied together with all compound cursor fields: after_live_sequence, after_live_epoch.
      */
     after_live_epoch?: number
   }
@@ -51622,11 +51648,17 @@ export type WorkLedgerListData = {
     directory?: string
     search?: string
     limit?: number
+    /**
+     * Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.
+     */
     cursorUpdated?: number
     /**
-     * Strict HTTP query boolean. Accepts only "true" or "false".
+     * Compound cursor pin state (true or false). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.
      */
     cursorPinned?: "true" | "false"
+    /**
+     * Compound cursor work ledger row key. Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.
+     */
     cursorRowKey?: string
   }
   url: "/work-ledger"
@@ -51776,11 +51808,17 @@ export type WorkLedgerListArchivedData = {
     directory?: string
     search?: string
     limit?: number
+    /**
+     * Compound cursor updated timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.
+     */
     cursorUpdated?: number
     /**
-     * Strict HTTP query boolean. Accepts only "true" or "false".
+     * Compound cursor pin state (true or false). Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.
      */
     cursorPinned?: "true" | "false"
+    /**
+     * Compound cursor work ledger row key. Must be supplied together with all compound cursor fields: cursorPinned, cursorUpdated, cursorRowKey.
+     */
     cursorRowKey?: string
   }
   url: "/work-ledger/archive"
