@@ -116,7 +116,7 @@ const htmlToMarkdownService = (() => {
 
 export const WebFetchParameters = z
   .object({
-    url: z.string().describe("HTTP/HTTPS URL to fetch"),
+    url: z.string().refine(isHttpWebpageUrl, "URL must start with http:// or https://").describe("HTTP/HTTPS URL to fetch"),
     format: z
       .enum(["text", "markdown", "html"])
       .default("markdown")

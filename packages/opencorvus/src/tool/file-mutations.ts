@@ -278,6 +278,48 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
     intent(file: string, restore: Undo["restore"]) {
       return intent(undo, file, restore)
     },
+    async ensureParentDir(file: string) {
+      ctx.abort.throwIfAborted()
+      const missing: string[] = []
+      let current = path.dirname(path.resolve(file))
+      while (true) {
+        const stat = await leaf(files, current)
+        if (stat) {
+          if (!stat.isDirectory()) {
+            throw Object.assign(new Error(`Parent path is not a directory: ${current}`), { code: "EEXIST" })
+          }
+          break
+        }
+        const parent = path.dirname(current)
+        if (parent === current) break
+        missing.push(current)
+        current = parent
+      }
+      for (let i = missing.length - 1; i >= 0; i--) {
+        ctx.abort.throwIfAborted()
+        const dir = missing[i]!
+        try {
+          await files.mkdir(dir)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+            const existing = await leaf(files, dir)
+            if (existing?.isDirectory()) continue
+          }
+          throw error
+        }
+        const createdStat = await files.lstat(dir, { bigint: true })
+        const createdIdentity = mutationStamp(createdStat).identity
+        const publishedDir = intent(undo, dir, async () => {
+          const currentStat = await leaf(files, dir)
+          if (!currentStat) return
+          if (!currentStat.isDirectory() || mutationStamp(currentStat).identity !== createdIdentity) return
+          const remaining = await files.readdir(dir)
+          if (remaining.length > 0) return
+          await files.rm(dir, { recursive: true, force: false })
+        })
+        publishedDir()
+      }
+    },
     async format<T>(file: string, format: (candidate: string) => Promise<T>) {
       const publication = published.get(file)
       if (!publication) throw mutationConflict(file)

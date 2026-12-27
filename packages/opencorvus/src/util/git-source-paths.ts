@@ -110,13 +110,45 @@ async function included(run: Runner, candidates: string[], root: string) {
   })
 }
 
+export type GitIndexedEntry = { mode: string; object: string; stage: number; pathname: string }
+
+function parseIndexedStageRecords(result: GitResult, label: string): GitIndexedEntry[] {
+  const indexed: GitIndexedEntry[] = []
+  for (const record of records(result, label)) {
+    const separator = record.indexOf("\t")
+    const [tag, mode, object, stage] = record.slice(0, separator).split(" ")
+    if (
+      separator < 0 ||
+      (tag !== "H" && tag !== "S" && tag !== "M") ||
+      !/^[0-7]{6}$/.test(mode ?? "") ||
+      !/^[a-f0-9]{40,64}$/.test(object ?? "") ||
+      !/^[0-3]$/.test(stage ?? "")
+    )
+      fail("protocol_error", record, "Git index returned an invalid stage entry")
+    indexed.push({ mode: mode!, object: object!, stage: Number(stage), pathname: relativePath(record.slice(separator + 1)) })
+  }
+  return indexed
+}
+
+/** Read tracked index entries from a Git repository without modifying its index. */
+export async function readGitTrackedEntries(
+  root: string,
+  run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
+): Promise<GitIndexedEntry[]> {
+  const result = await run(["--no-optional-locks", "ls-files", "-t", "--stage", "-z", "--", "."])
+  if (result.exitCode !== 0) {
+    fail("git_failure", "ls-files", result.stderr.toString().trim() || `Git ls-files exited ${result.exitCode}`)
+  }
+  return parseIndexedStageRecords(result, "Git tracked entries")
+}
+
 /** Read the index and its untracked boundaries from one Git process. */
 async function gitSourceEntries(run: Runner) {
   const result = await run(["ls-files", "-t", "--stage", "--others", "--exclude-standard", "--directory", "-z", "--", "."])
   if (result.exitCode !== 0) {
     fail("git_failure", "ls-files", result.stderr.toString().trim() || `Git ls-files exited ${result.exitCode}`)
   }
-  const indexed: Array<{ mode: string; object: string; stage: number; pathname: string }> = []
+  const indexed: GitIndexedEntry[] = []
   const other: string[] = []
   for (const record of records(result, "Git source entries")) {
     if (record.startsWith("? ")) {
@@ -142,8 +174,11 @@ async function gitSourceEntries(run: Runner) {
 export async function gitSourceSnapshot(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
+  extraIndexed: readonly GitIndexedEntry[] = [],
 ) {
-  const { indexed, other } = await gitSourceEntries(run)
+  const { indexed: rawIndexed, other } = await gitSourceEntries(run)
+  const preparedTrackedSet = new Set(rawIndexed.map((entry) => entry.pathname))
+  const indexed = extraIndexed.length ? [...rawIndexed, ...extraIndexed] : rawIndexed
   const tracked = [...new Set(indexed.map((entry) => entry.pathname))].sort()
   const inspected = new Set<string>()
   await assertUniqueAncestors(root, tracked, inspected)
@@ -219,7 +254,15 @@ export async function gitSourceSnapshot(
     pending = [...new Set((await included(run, children.flat(), root)).map(relativePath))]
   }
   const others = [...untracked].sort()
-  return { tracked, untracked: others, paths: [...new Set([...tracked, ...others])].sort(), indexed, trackedSet, gitlinks }
+  return {
+    tracked,
+    untracked: others,
+    paths: [...new Set([...tracked, ...others])].sort(),
+    indexed,
+    trackedSet,
+    preparedTrackedSet,
+    gitlinks,
+  }
 }
 
 export async function gitSourcePaths(

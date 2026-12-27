@@ -15,20 +15,44 @@ export const GLOB_MAX_SCAN_FILES = 5_000
 
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
-  parameters: z.object({
-    pattern: z.string().optional(),
-    patterns: z.array(z.string().min(1)).min(1).max(16).optional(),
-    path: z
-      .string()
-      .optional()
-      .describe("Directory to search; omit to use the current workspace directory."),
-    limit: numericInput(z.number().int().min(1).max(MAX_GLOB_RESULT_LIMIT))
-      .optional()
-      .describe(`Max matches to return (default ${DEFAULT_GLOB_RESULT_LIMIT}, max ${MAX_GLOB_RESULT_LIMIT})`),
-    offset: numericInput(z.number().int().min(0))
-      .optional()
-      .describe("0-based result offset for pagination (default 0)"),
-  }),
+  parameters: z
+    .object({
+      pattern: z.string().optional(),
+      patterns: z.array(z.string().min(1)).min(1).max(16).optional(),
+      path: z
+        .string()
+        .optional()
+        .describe("Directory to search; omit to use the current workspace directory."),
+      limit: numericInput(z.number().int().min(1).max(MAX_GLOB_RESULT_LIMIT))
+        .optional()
+        .describe(`Max matches to return (default ${DEFAULT_GLOB_RESULT_LIMIT}, max ${MAX_GLOB_RESULT_LIMIT})`),
+      offset: numericInput(z.number().int().min(0))
+        .optional()
+        .describe("0-based result offset for pagination (default 0)"),
+    })
+    .superRefine((params, ctx) => {
+      const hasSingle = typeof params.pattern === "string" && params.pattern.trim().length > 0
+      const hasBatch = Array.isArray(params.patterns) && params.patterns.length > 0
+      if (hasSingle && hasBatch) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["patterns"],
+          message: "Provide either `pattern` or `patterns`, not both.",
+        })
+      } else if (!hasSingle && !hasBatch) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pattern"],
+          message: "Either `pattern` (non-empty string) or `patterns` (non-empty array of glob strings) is required.",
+        })
+      } else if (hasBatch && params.patterns!.every((item) => item.trim().length === 0)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["patterns"],
+          message: "At least one non-empty glob pattern is required.",
+        })
+      }
+    }),
   async execute(params, ctx) {
     const hasSingle = typeof params.pattern === "string" && params.pattern.trim().length > 0
     const hasBatch = Array.isArray(params.patterns) && params.patterns.length > 0

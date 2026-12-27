@@ -18,12 +18,14 @@ export type BashOutputObserver = (input: { stream: "stdout" | "stderr"; chunk: s
 
 export function bashParameters(declared: ReturnType<typeof Shell.forTool>) {
   return z.object({
-    command: z.string().describe("Command to run"),
-    timeout: numericInput(z.number().describe("Timeout ms")).optional(),
+    command: z.string().min(1, "command is required").describe("Command to run"),
+    timeout: numericInput(z.number().finite().positive("Timeout must be a positive number").describe("Timeout ms")).optional(),
     workdir: z.string().describe(`Working dir (default ${Instance.directory})`).optional(),
     description: z.string().describe("5-10 word summary"),
     background: z.boolean().describe("Run in background (manage via `process`)").optional(),
-    leaseTimeout: numericInput(z.number().describe("Background lease ms (default 3600000)")).optional(),
+    leaseTimeout: numericInput(
+      z.number().finite().positive("leaseTimeout must be a positive number").describe("Background lease ms (default 3600000)"),
+    ).optional(),
     yield_time_ms: numericInput(
       z.number().int().min(100).max(300_000).describe("Inline wait ms (100-300000) before background handoff"),
     ).optional(),

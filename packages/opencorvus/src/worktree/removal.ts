@@ -237,25 +237,48 @@ async function inspectDirtyWorktree(directory: string, occurrenceID: string): Pr
       truncated: boolean
     }
 > {
-  const result = await runGit(["--no-optional-locks", "status", "--porcelain=v2", "--no-renames", "-z", "--untracked-files=all"], {
-    cwd: directory,
-    timeoutProfile: "fast",
-  })
+  const [result, ignoredResult] = await Promise.all([
+    runGit(["--no-optional-locks", "status", "--porcelain=v2", "--no-renames", "-z", "--untracked-files=all"], {
+      cwd: directory,
+      timeoutProfile: "fast",
+    }),
+    // Share destructive-operation inventory with WorktreeGC.gitClean: ignored
+    // local files (such as .env or local notes) must require explicit discard
+    // confirmation before recursive directory removal.
+    runGit(["--no-optional-locks", "ls-files", "--others", "--ignored", "--exclude-standard", "-z"], {
+      cwd: directory,
+      timeoutProfile: "fast",
+    }),
+  ])
   if (result.exitCode !== 0) {
     throw new RemoveFailedError({
       message: errorText(result) || `Failed to inspect uncommitted worktree changes: ${directory}`,
     })
   }
+  if (ignoredResult.exitCode !== 0) {
+    throw new RemoveFailedError({
+      message: errorText(ignoredResult) || `Failed to inspect ignored worktree files: ${directory}`,
+    })
+  }
   // Porcelain v2 includes HEAD and index object IDs, file modes and all
   // conflict stages. Disable rename folding so both paths have a record.
   const raw = new TextDecoder("utf-8", { fatal: true }).decode(result.stdout)
-  if (!raw) return { dirty: false }
+  const ignoredRaw = new TextDecoder("utf-8", { fatal: true }).decode(ignoredResult.stdout)
+  if (!raw && !ignoredRaw) return { dirty: false }
   const digest = createHash("sha256").update(occurrenceID)
   const paths: string[] = []
-  for (const record of raw.split("\0").filter(Boolean).sort()) {
+  const records: Array<{ record: string; relative: string }> = []
+  for (const record of raw.split("\0").filter(Boolean)) {
     const fields = record.startsWith("1 ") ? 8 : record.startsWith("u ") ? 10 : record.startsWith("? ") ? 1 : 0
     const relative = record.split(" ").slice(fields).join(" ")
     if (!fields || !relative) throw new RemoveFailedError({ message: "Unexpected Git status record" })
+    records.push({ record, relative })
+  }
+  for (const ignoredPath of ignoredRaw.split("\0").filter(Boolean)) {
+    records.push({ record: `! ${ignoredPath}`, relative: ignoredPath })
+  }
+  records.sort((left, right) => (left.record < right.record ? -1 : left.record > right.record ? 1 : 0))
+  for (const { record, relative } of records) {
     paths.push(relative)
     digest.update(JSON.stringify([record, await workingContent(directory, relative)]))
   }

@@ -55,6 +55,7 @@ export const SearchCodeTool = Tool.define("search_code", {
   parameters: z.object({
     pattern: z
       .string()
+      .min(1, "pattern is required")
       .describe(
         'Required regex (or literal when fixed_strings=true) pattern to search for in file contents. This field is named "pattern"; do not use "query".',
       ),

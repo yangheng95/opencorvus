@@ -88,10 +88,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
     parameters: bashParameters(declared),
     async execute(params, ctx) {
       ctx.abort.throwIfAborted()
-      if (params.timeout !== undefined && params.timeout < 0) {
+      if (params.timeout !== undefined && (!Number.isFinite(params.timeout) || params.timeout <= 0)) {
         throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number.`)
       }
-      if (params.leaseTimeout !== undefined && params.leaseTimeout < 0) {
+      if (params.leaseTimeout !== undefined && (!Number.isFinite(params.leaseTimeout) || params.leaseTimeout <= 0)) {
         throw new Error(`Invalid leaseTimeout value: ${params.leaseTimeout}. leaseTimeout must be a positive number.`)
       }
       const sandboxEscalated = params.sandbox_permissions === "require_escalated"

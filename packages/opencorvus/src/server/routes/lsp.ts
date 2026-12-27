@@ -4,6 +4,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { DiagnosticStatusSchema } from "@/lsp/client"
 import { EditorPathError, LspManager } from "@/lsp/manager"
 import { maxDiagnostics, maxFiles } from "@/lsp/typescript-service"
 import { validator } from "../validator"
@@ -25,7 +26,7 @@ const Diagnostic = Range.extend({
   code: z.union([z.string(), z.number()]).optional(),
   source: z.string().optional(),
 }).meta({ ref: "EditorDiagnostic" })
-const DiagnosticStatus = z.enum(["received", "timeout", "superseded", "closed"])
+const DiagnosticStatus = DiagnosticStatusSchema
 const Diagnostics = z.strictObject({
   file: FilePath,
   server: z.string().optional(),

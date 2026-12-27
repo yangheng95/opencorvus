@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto"
 import path from "path"
 import fs from "fs/promises"
 import { isUtf8 } from "node:buffer"
+import { Global } from "../global"
+import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { Log } from "../util/log"
 import { Flag } from "../flag/flag"
 import { Config } from "../config/config"
@@ -406,19 +408,180 @@ export namespace Snapshot {
     }
   }
 
+  type RevertPreimage =
+    | { kind: "absent" }
+    | { kind: "symlink"; target: string }
+    | { kind: "file"; backupPath: string; mode: number; digest: string }
+    | { kind: "directory"; entries: Array<{ relativePath: string; preimage: Exclude<RevertPreimage, { kind: "directory" }> }> }
+
+  async function collectDirectoryDescendants(dirPath: string): Promise<string[]> {
+    const descendants: string[] = []
+    const entries = await fs.readdir(dirPath, { withFileTypes: true })
+    for (const entry of entries) {
+      const childPath = path.join(dirPath, entry.name)
+      if (entry.isDirectory()) {
+        descendants.push(...(await collectDirectoryDescendants(childPath)))
+      } else {
+        descendants.push(childPath)
+      }
+    }
+    return descendants
+  }
+
+  async function assertDirectoryReplacementsCovered(git: string, eligible: readonly Change[]) {
+    const root = currentProject().worktree
+    const coveredKeys = new Set<string>()
+    for (const change of eligible) {
+      coveredKeys.add(snapshotPathKey(change.file))
+      for (const stale of change.removeBeforeCheckout ?? []) {
+        coveredKeys.add(snapshotPathKey(stale))
+      }
+    }
+    for (const change of eligible) {
+      if (!change.before) continue
+      const absolute = path.join(root, change.file)
+      const stat = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined
+        throw error
+      })
+      if (!stat?.isDirectory()) continue
+      const descendants = await collectDirectoryDescendants(absolute)
+      const uncovered: string[] = []
+      for (const descendant of descendants) {
+        const relative = toWorktreeRelative(descendant)
+        if (!coveredKeys.has(snapshotPathKey(relative))) uncovered.push(relative)
+      }
+      if (uncovered.length > 0) {
+        uncovered.sort()
+        const sample = uncovered.slice(0, 10).join(", ")
+        const more = uncovered.length > 10 ? ` (+${uncovered.length - 10} more)` : ""
+        throw new SnapshotIntegrityError({
+          message: `Refusing to replace directory ${change.file} with snapshot file: directory contains unsnapshotted entries (${sample}${more}).`,
+          operation: "snapshot revert directory coverage",
+          cwd: currentProject().directory,
+          worktree: root,
+          gitDir: git,
+        })
+      }
+    }
+  }
+
+  async function captureLeafPreimage(
+    absolute: string,
+    journalDir: string,
+    index: { next: number },
+  ): Promise<Exclude<RevertPreimage, { kind: "directory" }>> {
+    const stat = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined
+      throw error
+    })
+    if (!stat) return { kind: "absent" }
+    if (stat.isSymbolicLink()) return { kind: "symlink", target: await fs.readlink(absolute) }
+    if (stat.isFile()) {
+      const backupPath = path.join(journalDir, `preimage-${index.next++}`)
+      const bytes = await fs.readFile(absolute)
+      await fs.writeFile(backupPath, bytes)
+      return { kind: "file", backupPath, mode: stat.mode, digest: sha256(bytes) }
+    }
+    throw new Error(`Unsupported filesystem entry for snapshot revert journal: ${absolute}`)
+  }
+
+  async function capturePreimage(
+    root: string,
+    relative: string,
+    journalDir: string,
+    index: { next: number },
+  ): Promise<RevertPreimage> {
+    const absolute = path.join(root, relative)
+    const stat = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined
+      throw error
+    })
+    if (!stat) return { kind: "absent" }
+    if (stat.isDirectory()) {
+      const descendants = await collectDirectoryDescendants(absolute)
+      const entries: Array<{ relativePath: string; preimage: Exclude<RevertPreimage, { kind: "directory" }> }> = []
+      for (const descendant of descendants) {
+        entries.push({
+          relativePath: toWorktreeRelative(descendant),
+          preimage: await captureLeafPreimage(descendant, journalDir, index),
+        })
+      }
+      return { kind: "directory", entries }
+    }
+    return captureLeafPreimage(absolute, journalDir, index)
+  }
+
+  async function restoreLeafPreimage(
+    absolute: string,
+    preimage: Exclude<RevertPreimage, { kind: "directory" }>,
+  ): Promise<void> {
+    if (preimage.kind === "absent") {
+      await fs.rm(absolute, { force: true, recursive: true })
+      return
+    }
+    if (preimage.kind === "symlink") {
+      const existing = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined
+        throw error
+      })
+      if (existing?.isSymbolicLink() && (await fs.readlink(absolute)) === preimage.target) return
+      await fs.mkdir(path.dirname(absolute), { recursive: true })
+      await fs.rm(absolute, { force: true, recursive: true })
+      const resolvedTarget = path.resolve(path.dirname(absolute), preimage.target)
+      const targetStat = await fs.stat(resolvedTarget).catch(() => undefined)
+      const type = process.platform === "win32" ? (targetStat?.isDirectory() ? "dir" : "file") : undefined
+      await fs.symlink(preimage.target, absolute, type)
+      return
+    }
+    const existing = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined
+      throw error
+    })
+    if (existing?.isFile()) {
+      const currentBytes = await fs.readFile(absolute)
+      if (sha256(currentBytes) === preimage.digest) return
+    }
+    await fs.mkdir(path.dirname(absolute), { recursive: true })
+    if (existing?.isDirectory() || existing?.isSymbolicLink()) {
+      await fs.rm(absolute, { force: true, recursive: true })
+    }
+    await fs.copyFile(preimage.backupPath, absolute)
+    if (process.platform !== "win32") await fs.chmod(absolute, preimage.mode).catch(() => undefined)
+  }
+
+  async function restorePreimage(root: string, relative: string, preimage: RevertPreimage): Promise<void> {
+    const absolute = path.join(root, relative)
+    if (preimage.kind === "directory") {
+      const existing = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined
+        throw error
+      })
+      if (existing && !existing.isDirectory()) await fs.rm(absolute, { force: true, recursive: true })
+      await fs.mkdir(absolute, { recursive: true })
+      for (const child of preimage.entries) {
+        await restoreLeafPreimage(path.join(root, child.relativePath), child.preimage)
+      }
+      return
+    }
+    await restoreLeafPreimage(absolute, preimage)
+  }
+
   async function applyRevert(git: string, changes: Map<string, Change>, mode: "exact" | "if-unchanged") {
-    const revertedFiles: string[] = []
+    const root = currentProject().worktree
+    const eligible: Change[] = []
     const skippedFiles: string[] = []
     for (const batch of gitPathBatches(changes.values(), change => change.file, MAX_SNAPSHOT_PATHS)) {
       const live = mode === "if-unchanged" ? await worktreeEntries(git, batch) : undefined
-      const eligible = batch.filter(({ file, before, after, afterFile, continuous, resumed }) => {
+      for (const change of batch) {
+        const { file, before, after, afterFile, continuous, resumed } = change
         if (live) {
           const current = live.get(file)
           const expectedAfterFile = resumed ? (resumed.file ?? file) : (afterFile ?? file)
           const caseRename = process.platform === "win32" && path.basename(expectedAfterFile) !== path.basename(file)
           const beforeCaseMatches = !caseRename || current?.baseName === path.basename(file)
           const afterCaseMatches = !caseRename || current?.baseName === path.basename(expectedAfterFile)
-          if (current !== null && sameEntry(current, before) && beforeCaseMatches) return false
+          if (current !== null && sameEntry(current, before) && beforeCaseMatches) continue
           if (
             !continuous ||
             current === null ||
@@ -426,38 +589,133 @@ export namespace Snapshot {
             !afterCaseMatches
           ) {
             skippedFiles.push(file)
-            return false
+            continue
           }
         }
-        return true
-      })
-      const symlinks = eligible.filter((change) => change.before?.mode === "120000")
-      const regular = eligible.filter((change) => change.before?.mode !== "120000")
-      for (const link of symlinks) {
-        await restoreSnapshotSymlink(git, link)
-        revertedFiles.push(link.file)
-      }
-      for (const [hash, group] of Map.groupBy(regular, change => change.before ? change.hash : undefined)) {
-        const files = group.map(change => change.file)
-        if (hash) {
-          for (const change of group) {
-            for (const stale of change.removeBeforeCheckout ?? []) {
-              await removeSnapshotAbsentFile(path.join(currentProject().worktree, stale))
-            }
-          }
-          await checkoutSnapshotPaths(git, hash, files)
-        } else {
-          for (const file of files) await removeSnapshotAbsentFile(path.join(currentProject().worktree, file))
-        }
-        revertedFiles.push(...files)
+        eligible.push(change)
       }
     }
-    return { revertedFiles, skippedFiles }
+    if (eligible.length === 0) return { revertedFiles: [], skippedFiles }
+
+    // Verify all directory-to-file replacements before any filesystem mutation.
+    await assertDirectoryReplacementsCovered(git, eligible)
+
+    // Capture a durable preimage journal for every physical target so partial
+    // failures (such as Windows sharing violations) never leave a half-reverted tree.
+    const journalDir = await Global.createTemporaryDirectory("snapshot-revert-journal-")
+    let preserveJournal = false
+    const preimages = new Map<string, { file: string; preimage: RevertPreimage }>()
+    const counter = { next: 0 }
+    try {
+      for (const change of eligible) {
+        for (const target of [...(change.removeBeforeCheckout ?? []), change.file]) {
+          const key = snapshotPathKey(target)
+          if (preimages.has(key)) continue
+          preimages.set(key, {
+            file: target,
+            preimage: await capturePreimage(root, target, journalDir, counter),
+          })
+        }
+      }
+
+      const appliedKeys: string[] = []
+      const appliedSet = new Set<string>()
+      const markTouched = (file: string) => {
+        const key = snapshotPathKey(file)
+        if (!appliedSet.has(key)) {
+          appliedSet.add(key)
+          appliedKeys.push(key)
+        }
+      }
+
+      const revertedFiles: string[] = []
+      try {
+        for (const batch of gitPathBatches(eligible, change => change.file, MAX_SNAPSHOT_PATHS)) {
+          const symlinks = batch.filter((change) => change.before?.mode === "120000")
+          const regular = batch.filter((change) => change.before?.mode !== "120000")
+          for (const link of symlinks) {
+            for (const stale of link.removeBeforeCheckout ?? []) markTouched(stale)
+            markTouched(link.file)
+            await restoreSnapshotSymlink(git, link)
+            revertedFiles.push(link.file)
+          }
+          for (const [hash, group] of Map.groupBy(regular, change => change.before ? change.hash : undefined)) {
+            const files = group.map(change => change.file)
+            if (hash) {
+              for (const change of group) {
+                for (const stale of change.removeBeforeCheckout ?? []) {
+                  markTouched(stale)
+                  await removeSnapshotAbsentFile(path.join(root, stale))
+                }
+                markTouched(change.file)
+              }
+              await checkoutSnapshotPaths(git, hash, files)
+            } else {
+              for (const file of files) {
+                markTouched(file)
+                await removeSnapshotAbsentFile(path.join(root, file))
+              }
+            }
+            revertedFiles.push(...files)
+          }
+        }
+      } catch (applyError) {
+        const rollbackFailures: Array<{ file: string; error: string }> = []
+        for (let i = appliedKeys.length - 1; i >= 0; i--) {
+          const record = preimages.get(appliedKeys[i]!)
+          if (!record) continue
+          try {
+            await restorePreimage(root, record.file, record.preimage)
+          } catch (rollbackError) {
+            rollbackFailures.push({
+              file: record.file,
+              error: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+            })
+          }
+        }
+        if (rollbackFailures.length > 0) {
+          preserveJournal = true
+          await fs
+            .writeFile(
+              path.join(journalDir, "manifest.json"),
+              JSON.stringify(
+                {
+                  operation: "snapshot revert rollback",
+                  worktree: root,
+                  originalError: applyError instanceof Error ? applyError.message : String(applyError),
+                  outstanding: rollbackFailures,
+                },
+                null,
+                2,
+              ),
+              "utf8",
+            )
+            .catch(() => undefined)
+          throw new SnapshotIntegrityError(
+            {
+              message:
+                `Snapshot revert failed (${applyError instanceof Error ? applyError.message : String(applyError)}) ` +
+                `and rollback left unrecovered paths [${rollbackFailures.map((item) => item.file).join(", ")}]; ` +
+                `recovery journal preserved at ${journalDir}`,
+              operation: "snapshot revert rollback",
+              cwd: currentProject().directory,
+              worktree: root,
+              gitDir: git,
+            },
+            { cause: applyError },
+          )
+        }
+        throw applyError
+      }
+      return { revertedFiles, skippedFiles }
+    } finally {
+      if (!preserveJournal) await removeManagedDirectoryTree(journalDir)
+    }
   }
 
   export async function diff(hash: string) {
     return withSnapshotIndex(async (git, indexFile) => {
-      const result = await gitText(
+      return await gitText(
         runGit([...snapshotArgs(git), "-c", "core.quotepath=false", "diff", "--no-ext-diff", hash, "--", "."], {
           cwd: currentProject().worktree,
           env: { GIT_INDEX_FILE: indexFile },
@@ -465,7 +723,6 @@ export namespace Snapshot {
         }),
         "snapshot diff",
       )
-      return result.trim()
     })
   }
 
@@ -739,6 +996,7 @@ export namespace Snapshot {
         cwd: currentProject().directory,
         prefix: snapshotArgs(git),
         env: { GIT_INDEX_FILE: indexFile },
+        trackedIndexCwd: currentProject().directory,
         timeoutProfile: "default",
       })
       return read(git, indexFile)

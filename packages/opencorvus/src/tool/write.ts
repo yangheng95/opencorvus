@@ -124,7 +124,7 @@ export const WriteTool = Tool.define("write", {
         const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
 
         ctx.abort.throwIfAborted()
-        await files.mkdir(path.dirname(filepath), { recursive: true })
+        await mutations.ensureParentDir(filepath)
         ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(params.content, "utf8")
         assertTextBytesNotBinary(submittedBytes, filepath)
@@ -134,7 +134,7 @@ export const WriteTool = Tool.define("write", {
         let contentNew: string
         try {
           const result = await mutations.format(filepath, candidate =>
-            Format.file(candidate, processAuthority, { trigger: "tool_write" }),
+            Format.file(candidate, processAuthority, { trigger: "tool_write", displayFile: filepath }),
           )
           if (typeof result.formatted === "object") formatting = result.formatted.warning
           afterBytes = result.afterBytes

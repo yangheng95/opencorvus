@@ -8,7 +8,16 @@ import { createInstanceState } from "@/project/instance-state"
 import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
 import { Log } from "@/util/log"
-import { LspClient, filePathToUri, uriToFilePath, type LspDiagnostic, type LspPosition, type LspRange } from "./client"
+import {
+  LspClient,
+  LspPositionSchema,
+  LspRangeSchema,
+  filePathToUri,
+  uriToFilePath,
+  type LspDiagnostic,
+  type LspPosition,
+  type LspRange,
+} from "./client"
 import z from "zod"
 import * as scripts from "./typescript-service"
 import { javascriptBindingDiagnostics, MAX_BINDING_SOURCE_CHARS, supportsBindingDiagnostics } from "./javascript-bindings"
@@ -582,8 +591,8 @@ async function editorFile(root: string, file: string) {
   return absolute
 }
 
-const wirePosition = z.object({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() })
-const wireRange = z.object({ start: wirePosition, end: wirePosition })
+const wirePosition = LspPositionSchema
+const wireRange = LspRangeSchema
 const wireContent = z.union([z.string(), z.object({ value: z.string() }).transform(item => item.value)])
 const wireHover = z.object({ contents: z.union([wireContent, wireContent.array()]), range: wireRange.optional() })
 const wireLocation = z.union([

@@ -236,7 +236,7 @@ export namespace Format {
   export async function file(
     file: string,
     authority: FormatterProcessAuthority,
-    options?: { trigger?: FormatTrigger },
+    options?: { trigger?: FormatTrigger; displayFile?: string },
   ): Promise<boolean | { warning: string; failed: true }> {
     if (options?.trigger === "tool_write" && !(await currentState()).autoFormatOnToolWrite) {
       return false
@@ -244,8 +244,9 @@ export namespace Format {
     const ext = path.extname(file)
     const formatters = await getFormatter(ext, authority)
     if (formatters.length === 0) return false
+    const displayFile = options?.displayFile ?? file
     const warnings: string[] = []
-    log.info("formatting", { file })
+    log.info("formatting", { file, ...(options?.displayFile ? { displayFile } : {}) })
 
     for (const item of formatters) {
       log.info("running", { command: item.command })
@@ -258,15 +259,18 @@ export namespace Format {
         }
         const result = await runFormatterProcess(authority, options)
         if (result.exitCode !== 0) {
-          warnings.push(`Formatter ${item.name} exited with code ${result.exitCode} for ${file}.`)
-          log.warn("formatter exited unsuccessfully", { file, name: item.name, code: result.exitCode })
+          warnings.push(`Formatter ${item.name} exited with code ${result.exitCode} for ${displayFile}.`)
+          log.warn("formatter exited unsuccessfully", { file, displayFile, name: item.name, code: result.exitCode })
         }
       } catch (error) {
-        warnings.push(`Formatter ${item.name} failed for ${file}: ${error instanceof Error ? error.message : String(error)}`)
+        warnings.push(
+          `Formatter ${item.name} failed for ${displayFile}: ${error instanceof Error ? error.message : String(error)}`,
+        )
         log.error("failed to format file", {
           error,
           command: item.command,
           file,
+          displayFile,
         })
       }
     }

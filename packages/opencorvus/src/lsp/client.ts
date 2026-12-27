@@ -2,11 +2,39 @@ import { withKeyedLock } from "@/util/lock"
 import { awaitWithAbort } from "@/util/abort"
 import path from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
+import z from "zod"
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { Log } from "@/util/log"
 import { Process } from "@/util/process"
 
 const log = Log.create({ service: "lsp-client" })
+
+export const LspPositionSchema = z.object({
+  line: z.number().int().nonnegative(),
+  character: z.number().int().nonnegative(),
+})
+
+export const LspRangeSchema = z.object({
+  start: LspPositionSchema,
+  end: LspPositionSchema,
+})
+
+export const DiagnosticStatusSchema = z.enum(["received", "unversioned", "timeout", "superseded", "closed"])
+export type DiagnosticStatus = z.infer<typeof DiagnosticStatusSchema>
+
+const PublishDiagnosticSchema = z.object({
+  range: LspRangeSchema,
+  severity: z.number().int().min(1).max(4).optional(),
+  code: z.union([z.string(), z.number()]).optional(),
+  source: z.string().optional(),
+  message: z.string(),
+})
+
+const PublishDiagnosticsParamsSchema = z.object({
+  uri: z.string().min(1),
+  version: z.number().int().optional(),
+  diagnostics: PublishDiagnosticSchema.array(),
+})
 
 export interface LspPosition {
   line: number
@@ -19,7 +47,6 @@ export interface LspRange {
 }
 
 type SyncedDocument = { uri: string; version: number }
-type DiagnosticStatus = "received" | "unversioned" | "timeout" | "superseded" | "closed"
 
 export interface LspDiagnostic {
   range: LspRange
@@ -393,17 +420,23 @@ export class LspClient {
         return
       }
       if (message.method === "textDocument/publishDiagnostics" && message.params && typeof message.params === "object") {
-        const params = message.params as { uri?: string; diagnostics?: LspDiagnostic[]; version?: number }
-        if (typeof params.uri === "string" && Array.isArray(params.diagnostics)) {
-          const uri = canonicalDocumentUri(params.uri)
-          const openVersion = this.documentVersions.get(uri) ?? 0
-          const version = params.version
-          const known = this.diagnosticsByUri.get(uri)?.version
-          if (version !== undefined && (!Number.isSafeInteger(version) || version < openVersion)) return
-          if (known !== undefined && (version === undefined || version < known)) return
-          this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics })
-          for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
+        const parsed = PublishDiagnosticsParamsSchema.safeParse(message.params)
+        if (!parsed.success) {
+          log.warn("rejected malformed LSP publishDiagnostics payload", {
+            id: this.id,
+            issues: parsed.error.issues.slice(0, 4).map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+          })
+          return
         }
+        const params = parsed.data
+        const uri = canonicalDocumentUri(params.uri)
+        const openVersion = this.documentVersions.get(uri) ?? 0
+        const version = params.version
+        const known = this.diagnosticsByUri.get(uri)?.version
+        if (version !== undefined && (!Number.isSafeInteger(version) || version < openVersion)) return
+        if (known !== undefined && (version === undefined || version < known)) return
+        this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics })
+        for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
       }
     }
   }

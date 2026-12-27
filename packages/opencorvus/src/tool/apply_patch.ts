@@ -25,7 +25,7 @@ function resolvePatchTargetPath(rawPath: string): string {
 }
 
 const PatchParams = z.object({
-  patchText: z.string().describe("V4A patch (`*** Begin Patch` ... `*** End Patch`)"),
+  patchText: z.string().min(1, "patchText is required").describe("V4A patch (`*** Begin Patch` ... `*** End Patch`)"),
 })
 
 export const ApplyPatchTool = Tool.define("apply_patch", {
@@ -159,6 +159,43 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       }
     }
 
+    // Reject file-vs-ancestor hierarchy conflicts before creating directories or writing any file.
+    const survivingFiles = new Map<string, string>()
+    for (const change of fileChanges) {
+      if (change.type === "delete") continue
+      const target = change.movePath ?? change.filePath
+      survivingFiles.set(FileTime.revisionKey(target), target)
+    }
+    const deletedKeys = new Set<string>()
+    for (const change of fileChanges) {
+      if (change.type === "delete" || change.type === "move") {
+        deletedKeys.add(FileTime.revisionKey(change.filePath))
+      }
+    }
+    for (const [, target] of survivingFiles) {
+      let ancestor = path.dirname(target)
+      while (true) {
+        const ancestorKey = FileTime.revisionKey(ancestor)
+        const conflictingFile = survivingFiles.get(ancestorKey)
+        if (conflictingFile) {
+          throw new Error(
+            `apply_patch verification failed: path conflict between file ${conflictingFile} and nested target ${target}`,
+          )
+        }
+        if (!deletedKeys.has(ancestorKey)) {
+          const stat = await taskFileHost.lstat(ancestor).catch(() => undefined)
+          if (stat && !stat.isDirectory()) {
+            throw new Error(
+              `apply_patch verification failed: ancestor path ${ancestor} for ${target} is an existing file`,
+            )
+          }
+        }
+        const nextParent = path.dirname(ancestor)
+        if (nextParent === ancestor) break
+        ancestor = nextParent
+      }
+    }
+
     function comparison(change: (typeof fileChanges)[number]) {
       const { diff, comparison } = toolTextChange(change.filePath, change.oldContent, change.newContent)
       return {
@@ -209,7 +246,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
 
             switch (change.type) {
               case "add":
-                await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
+                await mutations.ensureParentDir(change.filePath)
                 submittedBytes = Buffer.from(change.newContent, "utf8")
                 await mutations.create(change.filePath, submittedBytes)
                 updates.push({ file: change.filePath, event: "add" })
@@ -224,7 +261,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               case "move":
                 if (change.movePath) {
                   const destPath = change.movePath
-                  await taskFileHost.mkdir(path.dirname(destPath), { recursive: true })
+                  await mutations.ensureParentDir(destPath)
                   submittedBytes = Buffer.from(change.newContent, "utf8")
                   await mutations.create(destPath, submittedBytes, beforeMode)
                   await mutations.remove(change.filePath, change.oldBytes!)
@@ -241,7 +278,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
 
             if (edited) {
               const { formatted, afterBytes } = await mutations.format(edited, candidate =>
-                Format.file(candidate, processAuthority, { trigger: "tool_write" }),
+                Format.file(candidate, processAuthority, { trigger: "tool_write", displayFile: edited }),
               )
               if (typeof formatted === "object") formatting.push(formatted.warning)
               const committed = afterBytes.toString("utf-8")
