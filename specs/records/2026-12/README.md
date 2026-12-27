@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Round 13 — OpenCorvus Harness 实机审计与系统性架构优化（Slices AS–AV，端口 `18291`–`18295`，46/46 项 `[CLEAN]` 缺陷全量根治含 OCV2 v32 迁移与 11 图可见 Chromium 视觉复核）](2026-12-27-round13-18291-astra-real-machine-audit-and-optimization.md)
 - [Harness Slices AW–AX Astra 实机深度审计与源码根因修复记录（15/15 项零冲突根治，含 1 P1 与 11 图可见 Chrome 视觉验收）](2026-12-27-harness-slices-aw-ax-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 第十二轮 Astra 实机深度审计（Slices AS–AV，端口 18011–18024，23 项确证缺陷 / 17 项零冲突根治与 9 项可见 Chromium 视觉复核）与源码优化方案](2026-12-27-round12-harness-slices-as-av-ports-18011-18024-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AS–AT，12/12 项确证缺陷全量零冲突根治含可见有头 Chrome 13 图视觉复核）源码优化与复验方案](2026-12-27-harness-slices-as-at-astra-audit-and-optimization.md)
