@@ -253,6 +253,7 @@ export function createComposerSubmission(
     const quotation = quote ? { ...quote } : undefined
     let scope = { key: normalizeComposerDraftKey(submittedDraftKey), epoch: boardStore.selectEpoch }
     let dispatched = false
+    let clearedAtDispatch = false
     let accepted = false
     let acceptedInput: AcceptedSessionInput | undefined
     let revision: ComposerDraftRevision | undefined
@@ -325,6 +326,14 @@ export function createComposerSubmission(
         props.sessionInbox && (busy() || stopping() || sessionInboxHasPending(props.sessionInbox.sessionID))
           ? requestedLane ?? (busy() ? activeBusyLane() : "next_turn")
           : undefined
+      if (props.conversationActive && ownsScope()) {
+        clearedAtDispatch = true
+        writeText("")
+        setCaretPosition(0)
+        resetMentionInteraction()
+        resetSlashInteraction()
+        if (elements.textareaRef?.isConnected) elements.textareaRef.setSelectionRange(0, 0)
+      }
       const submission: ComposerSubmissionCallbacks = {
         onScope: (key, epoch) => {
           if (!owns()) throw new DOMException("Composer submission retired", "AbortError")
@@ -352,6 +361,14 @@ export function createComposerSubmission(
             }
           }
           dispatched = true
+          if (!clearedAtDispatch && ownsScope()) {
+            clearedAtDispatch = true
+            writeText("")
+            setCaretPosition(0)
+            resetMentionInteraction()
+            resetSlashInteraction()
+            if (elements.textareaRef?.isConnected) elements.textareaRef.setSelectionRange(0, 0)
+          }
         },
         onAccepted: (input) => {
           if (!dispatched || accepted) return
@@ -403,6 +420,13 @@ export function createComposerSubmission(
       if (!dispatched) throw new Error("Composer submission completed without crossing the dispatch boundary")
     } catch (error) {
       if (!ownsScope()) return
+      if (clearedAtDispatch && !accepted && !text() && composerDraftText(scope.key) === authoredText) {
+        writeText(authoredText)
+        setCaretPosition(authoredText.length)
+        if (elements.textareaRef?.isConnected) {
+          elements.textareaRef.setSelectionRange(authoredText.length, authoredText.length)
+        }
+      }
       if (error instanceof DOMException && error.name === "AbortError") return
       if (!(error instanceof ComposerMentionDirectiveError) && !(error instanceof ComposerCommandError)) {
         console.error("[ChatComposer] submit failed", error)

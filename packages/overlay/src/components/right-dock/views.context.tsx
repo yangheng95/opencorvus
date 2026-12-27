@@ -8,7 +8,29 @@ import type { RightDockProps } from "./model"
 type DockController = ReturnType<typeof createRightDockController>
 
 export function renderDockContext(controller: DockController, props: RightDockProps) {
-  const { contextMenuTarget, setContextMenuTarget, splitTab, contextMenuTab, closeTab } = controller
+  const { contextMenuTarget, setContextMenuTarget, splitTab, contextMenuTab, closeTab, bindings } = controller
+  let pendingPinFocusTabID: string | null = null
+  const restoreTabFocusAfterPin = (tabID: string) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (active && active !== document.body && active.isConnected) return
+        const tabButton = bindings.stripEl?.querySelector<HTMLButtonElement>(
+          `button.right-dock-tab[data-tab="${CSS.escape(tabID)}"]:not(:disabled)`,
+        ) ?? document.querySelector<HTMLButtonElement>(
+          `button.right-dock-tab[data-tab="${CSS.escape(tabID)}"]:not(:disabled)`,
+        )
+        if (tabButton?.isConnected) {
+          tabButton.focus({ preventScroll: true })
+          return
+        }
+        const overflow = bindings.moreBtnEl?.isConnected && !bindings.moreBtnEl.disabled
+          ? bindings.moreBtnEl
+          : document.querySelector<HTMLButtonElement>('[data-ui="right-dock-tab-switcher-trigger"]:not(:disabled)')
+        if (overflow?.isConnected) overflow.focus({ preventScroll: true })
+      })
+    })
+  }
   return (
     <DropdownMenu.Root
       open={Boolean(contextMenuTab())}
@@ -36,13 +58,28 @@ export function renderDockContext(controller: DockController, props: RightDockPr
             }
             const allClosable = () => props.tabs().some((item) => !item.pinned)
             return (
-              <DropdownMenu.Content class="right-dock-menu" data-ui="right-dock-tab-context-menu">
+              <DropdownMenu.Content
+                class="right-dock-menu"
+                data-ui="right-dock-tab-context-menu"
+                onCloseAutoFocus={(event) => {
+                  const id = pendingPinFocusTabID
+                  if (!id) return
+                  pendingPinFocusTabID = null
+                  event.preventDefault()
+                  restoreTabFocusAfterPin(id)
+                }}
+              >
                 <DropdownMenu.Item
                   as="button"
                   type="button"
                   class="right-dock-menu-item"
                   data-ui="right-dock-ctx-pin"
-                  onSelect={() => props.onTogglePin(targetID())}
+                  onSelect={() => {
+                    const id = targetID()
+                    pendingPinFocusTabID = id
+                    props.onTogglePin(id)
+                    restoreTabFocusAfterPin(id)
+                  }}
                 >
                   <Icon name="pin" size="compact" />
                   <span>{t(isPinned() ? "right_dock.tab.unpin" : "right_dock.tab.pin")}</span>

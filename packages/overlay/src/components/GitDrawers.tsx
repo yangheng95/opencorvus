@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { captureApiAuthority } from "../services/api"
 import { loadCommitReview } from "../services/diff"
 import { ChangeLineStats } from "./DiffView.stats"
@@ -31,11 +31,15 @@ export function GitDrawers(props: {
   const [message, setMessage] = createSignal("")
   const [include, setInclude] = createSignal(false)
   const triggerRefs: Partial<Record<"history" | "stash", HTMLButtonElement>> = {}
+  let drawersRef: HTMLDivElement | undefined
   let stashInputRef: HTMLInputElement | undefined
   let logController: AbortController | undefined
   let stashController: AbortController | undefined
   let focusFrame = 0
   let disposed = false
+  const [pendingStashFocus, setPendingStashFocus] = createSignal<
+    { rowIndex: number; removedOid: string; beforeRevision: number } | undefined
+  >(undefined)
   onCleanup(() => {
     disposed = true
     if (focusFrame) window.cancelAnimationFrame(focusFrame)
@@ -148,6 +152,39 @@ export function GitDrawers(props: {
     drawer() === "stash"
       ? stashes.loading && stashItems() === undefined
       : log.loading && logItems() === undefined
+  createEffect(() => {
+    const pending = pendingStashFocus()
+    if (!pending) return
+    if (drawer() !== "stash") {
+      setPendingStashFocus(undefined)
+      return
+    }
+    if (props.busy || stashes.loading) return
+    const items = stashItems()
+    if (items === undefined) return
+    const removed = !items.some((entry) => entry.oid === pending.removedOid)
+    if (!removed && props.revision <= pending.beforeRevision) return
+    setPendingStashFocus(undefined)
+    if (focusFrame) window.cancelAnimationFrame(focusFrame)
+    focusFrame = window.requestAnimationFrame(() => {
+      focusFrame = 0
+      if (disposed || drawer() !== "stash") return
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected && drawersRef?.contains(active) === false) return
+      const rows = Array.from(drawersRef?.querySelectorAll<HTMLElement>('[data-ui="git-stash-record"]') ?? [])
+      if (rows.length > 0) {
+        const nextRow = rows[Math.min(Math.max(0, pending.rowIndex), rows.length - 1)]
+        const nextAction = nextRow?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        if (nextAction?.isConnected) {
+          nextAction.focus({ preventScroll: true })
+          return
+        }
+      }
+      if (stashInputRef?.isConnected && !stashInputRef.disabled) {
+        stashInputRef.focus({ preventScroll: true })
+      }
+    })
+  })
   const retryActiveDrawer = () => {
     if (drawerBusy() || props.busy) return
     if (drawer() === "stash") void refetchStashes()
@@ -156,6 +193,7 @@ export function GitDrawers(props: {
 
   return (
     <div
+      ref={drawersRef}
       class="git-drawers"
       onKeyDown={(event) => {
         if (!drawer() || event.defaultPrevented || !isPlainEscapeKey(event)) return
@@ -272,8 +310,8 @@ export function GitDrawers(props: {
               when={drawer() === "history"}
               fallback={
                 <For each={stashItems()} fallback={<p class="empty-hint">{t("git_review.no_stash")}</p>}>
-                  {(stash) => (
-                    <div class="git-record">
+                  {(stash, stashIndex) => (
+                    <div class="git-record" data-ui="git-stash-record">
                       <strong>{stash.ref} · {stash.oid.slice(0, 10)}</strong> {stash.message}
                       <div class="git-form">
                         <time>{date(stash.date)}</time>
@@ -285,23 +323,32 @@ export function GitDrawers(props: {
                               size="sm"
                               tone={op === "drop" ? "danger" : "neutral"}
                               disabled={props.busy}
-                              onClick={() =>
-                                void props.run(
-                                  (dir) =>
-                                    op === "drop"
-                                      ? dropVcsStash(dir, { ref: stash.ref, expectedOid: stash.oid })
-                                      : applyVcsStash(dir, { ref: stash.ref, expectedOid: stash.oid, pop: op === "pop" }),
-                                  op === "apply"
-                                    ? undefined
-                                    : {
-                                        label: t("git_review." + op),
-                                        message: t("git_review.confirm_" + op, {
-                                          ref: `${stash.ref} · ${stash.oid.slice(0, 10)}`,
-                                          message: stash.message,
-                                        }),
-                                      },
-                                )
-                              }
+                              onClick={() => {
+                                const rowIndex = stashIndex()
+                                const removedOid = stash.oid
+                                const beforeRevision = props.revision
+                                void props
+                                  .run(
+                                    (dir) =>
+                                      op === "drop"
+                                        ? dropVcsStash(dir, { ref: stash.ref, expectedOid: stash.oid })
+                                        : applyVcsStash(dir, { ref: stash.ref, expectedOid: stash.oid, pop: op === "pop" }),
+                                    op === "apply"
+                                      ? undefined
+                                      : {
+                                          label: t("git_review." + op),
+                                          message: t("git_review.confirm_" + op, {
+                                            ref: `${stash.ref} · ${stash.oid.slice(0, 10)}`,
+                                            message: stash.message,
+                                          }),
+                                        },
+                                  )
+                                  .then((ok) => {
+                                    if (ok && op !== "apply" && !disposed && drawer() === "stash") {
+                                      setPendingStashFocus({ rowIndex, removedOid, beforeRevision })
+                                    }
+                                  })
+                              }}
                             >
                               {t("git_review." + op)}
                             </Button>
@@ -315,7 +362,7 @@ export function GitDrawers(props: {
             >
               <For each={logItems()} fallback={<p class="empty-hint">{t("git_review.no_history")}</p>}>
                 {(entry) => (
-                  <button type="button" class="git-record" disabled={props.busy}
+                  <button type="button" class="git-record" data-commit={entry.hash} disabled={props.busy}
                     aria-pressed={props.selectedCommit === entry.hash}
                     onClick={() => props.onSelectCommit(props.selectedCommit === entry.hash ? undefined : entry.hash)}>
                     <code title={entry.hash}>{entry.shortHash}</code> {entry.subject}
@@ -336,12 +383,34 @@ export function GitDrawers(props: {
 
 export function GitCommitReview(props: { directory: string; revision: string; onClose: () => void }) {
   const controller = new AbortController()
+  let containerRef: HTMLDivElement | undefined
   onCleanup(() => controller.abort())
   const [review, { refetch }] = createResource(() => loadCommitReview(props.directory, props.revision, controller.signal))
+  const handleClose = () => {
+    const active = document.activeElement
+    const hadFocus = Boolean(containerRef && active && containerRef.contains(active))
+    const revision = props.revision
+    const panel = containerRef?.closest<HTMLElement>(".right-dock-panel") ?? document
+    props.onClose()
+    if (!hadFocus) return
+    window.requestAnimationFrame(() => {
+      const current = document.activeElement
+      if (current && current !== document.body && current.isConnected) return
+      const record = panel.querySelector<HTMLButtonElement>(
+        `button.git-record[data-commit="${CSS.escape(revision)}"]:not(:disabled)`,
+      )
+      if (record?.isConnected) {
+        record.focus({ preventScroll: true })
+        return
+      }
+      const historyToggle = panel.querySelector<HTMLButtonElement>('[data-ui="git-log-section"]:not(:disabled)')
+      if (historyToggle?.isConnected) historyToggle.focus({ preventScroll: true })
+    })
+  }
   return (
-    <div class="file-changes-view">
+    <div ref={containerRef} class="file-changes-view">
       <div class="git-form">
-        <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>
+        <Button type="button" variant="outline" size="sm" tone="neutral" onClick={handleClose}>
           <Icon name="close" size="compact" />
           {t("common.close")} · {t("chat.git.commit")}
         </Button>

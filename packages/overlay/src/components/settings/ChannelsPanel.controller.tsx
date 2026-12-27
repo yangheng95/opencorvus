@@ -378,6 +378,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   async function handleSavePublicUrl() {
     const input = publicUrlInput
     if (!configurationReady() || !input || savePending("public-url") || !publicUrlDirty()) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     if (!validatePublicUrl(localPublicUrl())) {
       if (noticeFormIdentity() === "public-url") clearNotice()
       if (input.isConnected) input.focus({ preventScroll: true })
@@ -392,6 +393,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       ...configOwner,
       ownsResponse: () => ownsSave(owner),
     }
+    let adoptedSave = false
     try {
       const saved = await updateConfig((current) => {
         current.server = current.server || {}
@@ -401,6 +403,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       }, requestOptions)
       if (ownsSave(owner)) {
         const adopted = adoptPublicUrlSave(editRevision, configuredPublicUrl(saved))
+        adoptedSave = adopted
         showNotice(
           { key: adopted ? "common.saved" : "channel.public_url_earlier_saved" },
           adopted ? "success" : "warning",
@@ -410,7 +413,9 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     } catch (e) {
       if (ownsSave(owner)) {
         const committed = committedConfigFromError(e)
-        const newerDraft = committed && !adoptPublicUrlSave(editRevision, configuredPublicUrl(committed))
+        const adopted = Boolean(committed && adoptPublicUrlSave(editRevision, configuredPublicUrl(committed)))
+        adoptedSave = adopted
+        const newerDraft = Boolean(committed && !adopted)
         const key = newerDraft
           ? "channel.public_url_earlier_saved_with_issues"
           : committed ? "channel.config_saved_with_issues" : "channel.public_url_save_failed"
@@ -421,7 +426,16 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
         )
       }
     } finally {
-      if (ownsSave(owner)) setSavingOwner(null)
+      const owned = ownsSave(owner)
+      if (owned) setSavingOwner(null)
+      if (owned && adoptedSave) {
+        queueMicrotask(() => {
+          if (!panelMounted || !input.isConnected || input.disabled) return
+          const active = document.activeElement
+          if (active && active !== document.body && active !== trigger) return
+          input.focus({ preventScroll: true })
+        })
+      }
     }
   }
 

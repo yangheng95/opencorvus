@@ -116,10 +116,13 @@ export function createProvidersController(): ProvidersController {
 
   async function handleDelete(id: string) {
     if (providerMutationBusy(id)) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const deletedIndex = [...providerEntries().keys()].indexOf(id)
     const submittedEdit = providerEdits.capture(id)
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     const owns = () => options.isCurrentDirectory(directory)
+    let deletedSuccessfully = false
     setFormError(null)
     setDeletingProviders((prev) => new Set(prev).add(id))
     try {
@@ -130,6 +133,7 @@ export function createProvidersController(): ProvidersController {
         method: "DELETE",
         authority: options.authority,
       })) as ProviderRemovalReceipt
+      deletedSuccessfully = true
       publishProviderMutation({
         authority: options.authority,
         scope:
@@ -167,6 +171,35 @@ export function createProvidersController(): ProvidersController {
         next.delete(id)
         return next
       })
+      if (deletedSuccessfully) {
+        window.requestAnimationFrame(() => {
+          if (!owns()) return
+          const active = document.activeElement
+          if (active && active !== document.body && active !== trigger && active.isConnected) return
+          const remainingCustom = [...providerEntries().keys()]
+          if (remainingCustom.length > 0) {
+            const nextID = remainingCustom[Math.min(Math.max(0, deletedIndex), remainingCustom.length - 1)]!
+            const nextAction = document.querySelector<HTMLElement>(
+              `[data-testid="provider-custom-row-${CSS.escape(nextID)}"] [data-provider-search-action]:not(:disabled)`,
+            )
+            if (nextAction?.isConnected) {
+              nextAction.focus({ preventScroll: true })
+              return
+            }
+          }
+          const firstCatalogAction = document.querySelector<HTMLElement>(
+            '[data-testid^="provider-catalog-row-"] [data-provider-search-action]:not(:disabled)',
+          )
+          if (firstCatalogAction?.isConnected) {
+            firstCatalogAction.focus({ preventScroll: true })
+            return
+          }
+          const searchInput = connectionState.refs.providerSearchInput
+          if (searchInput?.isConnected && !searchInput.disabled) {
+            searchInput.focus({ preventScroll: true })
+          }
+        })
+      }
     }
   }
 

@@ -41,6 +41,27 @@ export function parseOscShellMarker(oscNumber: 133 | 633, data: string): OscShel
   }
 }
 
+function matchedSubmittedPromptLength(text: string, submittedPrompt: string): number {
+  if (!submittedPrompt) return 0
+  if (text === submittedPrompt || text.endsWith("\n" + submittedPrompt)) return submittedPrompt.length
+  const lastLine = text.slice(text.lastIndexOf("\n") + 1)
+  if (!lastLine) return 0
+  // PowerShell prompt (e.g. "PS C:\\repo> " -> "PS C:\\repo\\src> " after `cd src`).
+  if (/^PS [^\r\n]+>\s*$/.test(submittedPrompt) && /^PS [^\r\n]+>\s*$/.test(lastLine)) {
+    return lastLine.length
+  }
+  // Windows cmd.exe prompt (e.g. "C:\\repo>" -> "C:\\repo\\src>").
+  if (/^[A-Za-z]:\\[^\r\n]*>\s*$/.test(submittedPrompt) && /^[A-Za-z]:\\[^\r\n]*>\s*$/.test(lastLine)) {
+    return lastLine.length
+  }
+  // Standard POSIX prompt carrying a stable prefix before cwd and a trailing sigil (e.g. "user@host:~/dir$ ").
+  const posix = /^([^\r\n:]+:)[^\r\n]*([$#%]\s*)$/.exec(submittedPrompt)
+  if (posix && lastLine.startsWith(posix[1]!) && lastLine.endsWith(posix[2]!)) {
+    return lastLine.length
+  }
+  return 0
+}
+
 export function createCommandBlockTracker(options: { maxBlocks?: number; maxOutputChars?: number } = {}) {
   const maxBlocks = Math.max(1, options.maxBlocks ?? 20)
   const maxOutputChars = Math.max(1, options.maxOutputChars ?? TERMINAL_BLOCK_OUTPUT_LIMIT)
@@ -104,11 +125,13 @@ export function createCommandBlockTracker(options: { maxBlocks?: number; maxOutp
       if (!block || !chunk) return
       const cleaned = stripAnsi(chunk).replace(/\r\n?/g, "\n")
       const text = block.output + cleaned
-      // An exact return of the observed prompt can close a submitted line.
+      // A return of the observed shell prompt (including a changed directory
+      // prompt of the same shell family after `cd`) closes a submitted line.
       // Only the shell's D marker supplies an exit code.
-      if (block.source === "submitted" && submittedPrompt &&
-        (text === submittedPrompt || text.endsWith("\n" + submittedPrompt))) {
-        update({ ...block, output: text.slice(0, -submittedPrompt.length).slice(-maxOutputChars) })
+      const matchedPromptLength =
+        block.source === "submitted" ? matchedSubmittedPromptLength(text, submittedPrompt) : 0
+      if (matchedPromptLength > 0) {
+        update({ ...block, output: text.slice(0, -matchedPromptLength).slice(-maxOutputChars) })
         finish(null, now)
       } else {
         update({ ...block, output: text.slice(-maxOutputChars) })

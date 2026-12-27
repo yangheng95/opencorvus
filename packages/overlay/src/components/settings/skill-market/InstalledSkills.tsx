@@ -3,6 +3,7 @@ import { Disclosure } from "../../ui/Disclosure"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { builtinSkillDescription } from "../../../utils/builtin-skill-description"
 import { guardNativeFormEnter } from "../../../utils/keyboard"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { Badge } from "../../ui/Badge"
@@ -472,6 +473,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                         (item as SkillItem & { merged_locations?: string[] }).merged_locations ?? []
                       const mounting = () => mountingSkillNames().has(item.name)
                       const mounted = () => isSkillMountedInActiveSquad(item.name)
+                      const localizedDesc = () => builtinSkillDescription(item)
                       return (
                         <Disclosure.Root
                           class="skill-installed-item"
@@ -493,7 +495,9 @@ export function InstalledSkills(input: { model: SkillModel }) {
                           >
                             <span class="skill-installed-copy">
                               <strong>{item.name}</strong>
-                              <span class="skill-installed-preview">{item.description}</span>
+                              <span class="skill-installed-preview" lang={localizedDesc().lang}>
+                                {localizedDesc().text}
+                              </span>
                             </span>
                             <span style={{ display: "inline-flex", "align-items": "center", gap: "var(--ui-gap-xs)", "flex-shrink": "0" }}>
                               <Show when={policyDenied()}>
@@ -507,7 +511,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                               class="extension-settings-row"
                               desc={
                                 <div class="skill-detail-desc-stack">
-                                  <span>{item.description || ""}</span>
+                                  <span lang={localizedDesc().lang}>{localizedDesc().text || ""}</span>
                                   <Show when={item.compatibility}>
                                     {(note) => (
                                       <span class="skill-compatibility-note">

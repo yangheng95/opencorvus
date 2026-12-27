@@ -103,6 +103,58 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   let univer
   const initialFocus = doc.activeElement
   let accessoryObserver
+  let savedAncestorScroll = null
+  let scrollRestoreFrame = 0
+  const captureAncestorScroll = () => {
+    const entries = []
+    let current = host.parentElement
+    while (current) {
+      if (
+        current.scrollTop !== 0 ||
+        current.scrollLeft !== 0 ||
+        current.scrollHeight > current.clientHeight ||
+        current.scrollWidth > current.clientWidth
+      ) {
+        entries.push({ element: current, scrollTop: current.scrollTop, scrollLeft: current.scrollLeft })
+      }
+      current = current.parentElement
+    }
+    return entries
+  }
+  const restoreAncestorScroll = (entries) => {
+    if (!entries?.length) return
+    for (const entry of entries) {
+      if (!entry.element.isConnected) continue
+      if (entry.element.scrollTop !== entry.scrollTop) entry.element.scrollTop = entry.scrollTop
+      if (entry.element.scrollLeft !== entry.scrollLeft) entry.element.scrollLeft = entry.scrollLeft
+    }
+  }
+  const clearSavedScroll = () => {
+    savedAncestorScroll = null
+    if (scrollRestoreFrame) {
+      window.cancelAnimationFrame(scrollRestoreFrame)
+      scrollRestoreFrame = 0
+    }
+  }
+  const snapshotAncestorScroll = () => {
+    if (retired) return
+    savedAncestorScroll = captureAncestorScroll()
+  }
+  const preserveAncestorScrollOnInternalFocus = (event) => {
+    const target = event.target
+    if (retired || !(target instanceof HTMLElement) || target === host) return
+    if (!isUniverInternalEditor(target)) return
+    const snapshot = savedAncestorScroll
+    if (!snapshot?.length) return
+    restoreAncestorScroll(snapshot)
+    if (scrollRestoreFrame) window.cancelAnimationFrame(scrollRestoreFrame)
+    scrollRestoreFrame = window.requestAnimationFrame(() => {
+      scrollRestoreFrame = 0
+      if (retired) return
+      restoreAncestorScroll(snapshot)
+      savedAncestorScroll = null
+    })
+  }
   const syncAccessorySurfaces = () => {
     if (retired) return
     for (const sidebar of host.querySelectorAll("[data-u-comp='sidebar']")) {
@@ -156,17 +208,26 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     element.id?.includes("__INTERNAL_EDITOR__") ||
     Boolean(element.closest("[data-u-comp='editor']"))
   // Another sheet may use an identical internal editor ID. Only this host owns its descendants.
-  const activate = () => { userActivated = true }
+  const activate = () => {
+    userActivated = true
+    snapshotAncestorScroll()
+  }
   const guardPassiveFocus = (event) => {
     const target = event.target
-    if (retired || !initializing || userActivated || !(target instanceof HTMLElement) || target === host) return
+    if (retired || !(target instanceof HTMLElement) || target === host) return
     if (!isUniverInternalEditor(target)) return
+    if (!initializing || userActivated) {
+      preserveAncestorScrollOnInternalFocus(event)
+      return
+    }
+    const passiveSnapshot = savedAncestorScroll ?? captureAncestorScroll()
     const previous = event.relatedTarget ?? initialFocus
     target.blur()
     if (previous instanceof HTMLElement && previous.isConnected && previous !== doc.body &&
         !host.contains(previous) && doc.activeElement === doc.body) {
       previous.focus({ preventScroll: true })
     }
+    restoreAncestorScroll(passiveSnapshot)
   }
   const releaseFocusScope = (event) => {
     if (!(event.relatedTarget instanceof Node) || !host.contains(event.relatedTarget)) userActivated = false
@@ -183,9 +244,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   const dispose = () => {
     if (retired) return
     retired = true
+    clearSavedScroll()
     accessoryObserver?.disconnect()
     host.removeEventListener("pointerdown", activate, true)
     host.removeEventListener("keydown", activate, true)
+    host.removeEventListener("wheel", clearSavedScroll, true)
     host.removeEventListener("focusin", guardPassiveFocus, true)
     host.removeEventListener("focusout", releaseFocusScope, true)
     host.removeEventListener("keydown", handleEscape, true)
@@ -194,6 +257,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   try {
     host.addEventListener("pointerdown", activate, true)
     host.addEventListener("keydown", activate, true)
+    host.addEventListener("wheel", clearSavedScroll, true)
     host.addEventListener("focusin", guardPassiveFocus, true)
     host.addEventListener("focusout", releaseFocusScope, true)
     host.addEventListener("keydown", handleEscape, true)

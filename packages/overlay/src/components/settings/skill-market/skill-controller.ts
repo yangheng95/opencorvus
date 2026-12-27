@@ -1,6 +1,7 @@
 import { createEffect, createSignal, createMemo, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { t } from "../../../utils/i18n"
+import { builtinSkillSearchTerms } from "../../../utils/builtin-skill-description"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
 import {
   pathRevealFailureText,
@@ -103,7 +104,7 @@ export function createSkillController(scope: ResourceScope) {
       ? skills.filter((skill) =>
           matchesSearchTerms(query, [
             skill.name,
-            skill.description,
+            ...builtinSkillSearchTerms(skill),
             (skill as SkillItem & { external_ecosystem?: string }).external_ecosystem,
             skill.compatibility,
           ]),
@@ -253,6 +254,9 @@ export function createSkillController(scope: ResourceScope) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
       return
     }
+    const visibleBefore = matchingInstalledSkills().map((item) => item.name)
+    const deletedIndex = visibleBefore.indexOf(name)
+    const activeBefore = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     skillConfirmOpen = true
     let confirmed = false
     try {
@@ -270,7 +274,31 @@ export function createSkillController(scope: ResourceScope) {
       await deleteSkill(source, kind, owner)
       if (skillScope() !== owner) return
       await refreshSkillLibrary(directory)
-      if (skillScope() === owner) notifyResourceChange()
+      if (skillScope() === owner) {
+        notifyResourceChange()
+        window.requestAnimationFrame(() => {
+          if (skillScope() !== owner) return
+          const active = document.activeElement
+          if (active && active !== document.body && active !== activeBefore && active.isConnected) return
+          const summaries = Array.from(
+            refs.installedSkillList?.querySelectorAll<HTMLElement>(".skill-installed-item > summary") ?? [],
+          )
+          if (summaries.length > 0) {
+            const target = summaries[Math.min(Math.max(0, deletedIndex), summaries.length - 1)]
+            if (target?.isConnected) {
+              target.focus({ preventScroll: true })
+              return
+            }
+          }
+          if (refs.installedSkillSearchInput?.isConnected) {
+            refs.installedSkillSearchInput.focus({ preventScroll: true })
+            return
+          }
+          if (refs.skillInstallTrigger?.isConnected) {
+            refs.skillInstallTrigger.focus({ preventScroll: true })
+          }
+        })
+      }
     } catch (e) {
       if (skillScope() === owner) setPanelError(e)
     } finally {

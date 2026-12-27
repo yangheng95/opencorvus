@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Accessor } from "solid-js"
 import type { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Popover } from "./ui/Popover"
@@ -36,6 +36,36 @@ export function ChatComposerToolbar(input: {
   } = controller
   const [loaderAnchor, setLoaderAnchor] = createSignal<HTMLElement>()
   const [loaderTrigger, setLoaderTrigger] = createSignal<HTMLButtonElement>()
+  let sendStopButtonRef: HTMLButtonElement | undefined
+  let restoreFocusAfterStop = false
+  let stopFocusFrame = 0
+  onCleanup(() => {
+    if (stopFocusFrame) window.cancelAnimationFrame(stopFocusFrame)
+    stopFocusFrame = 0
+  })
+  createEffect<boolean>((wasStopMode) => {
+    const nowStopMode = stopMode()
+    if (wasStopMode && !nowStopMode) {
+      const shouldRestore =
+        restoreFocusAfterStop || (sendStopButtonRef !== undefined && document.activeElement === sendStopButtonRef)
+      restoreFocusAfterStop = false
+      if (shouldRestore) {
+        if (stopFocusFrame) window.cancelAnimationFrame(stopFocusFrame)
+        stopFocusFrame = window.requestAnimationFrame(() => {
+          stopFocusFrame = 0
+          const active = document.activeElement
+          if (active && active !== document.body && active !== sendStopButtonRef) return
+          const textarea = refs.textareaRef
+          if (textarea?.isConnected && !textarea.disabled) {
+            textarea.focus({ preventScroll: true })
+          }
+        })
+      }
+    } else if (!nowStopMode && !busy()) {
+      restoreFocusAfterStop = false
+    }
+    return nowStopMode
+  }, false)
   const activeExpertSquadPackage = () =>
     props.launchContext.origin === "task-request" ? props.activeExpertSquadPackage : null
   const selectedReferenceCount = createMemo(() => {
@@ -233,6 +263,7 @@ export function ChatComposerToolbar(input: {
               aria-label={stopLabel()}
               onClick={(event) => {
                 event.preventDefault()
+                if (document.activeElement === event.currentTarget) restoreFocusAfterStop = true
                 if (!stopping()) props.stopAction?.run()
               }}
             >
@@ -250,6 +281,9 @@ export function ChatComposerToolbar(input: {
         <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport disabled={!stopMode() || !stopDescription()}>
           <Tooltip.Trigger
             as={Button}
+            ref={(element: HTMLButtonElement) => {
+              sendStopButtonRef = element
+            }}
             id={stopMode() ? (props.stopID ?? "btnTaskInterrupt") : (props.sendID ?? "chatSend")}
             variant="solid"
             size="icon"
@@ -266,6 +300,7 @@ export function ChatComposerToolbar(input: {
             onClick={(e) => {
               if (stopMode()) {
                 e.preventDefault()
+                if (document.activeElement === e.currentTarget) restoreFocusAfterStop = true
                 if (!stopping()) props.stopAction?.run()
               }
             }}

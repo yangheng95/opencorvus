@@ -121,11 +121,30 @@ export function createSquadActions(scope: SquadCatalog) {
     }
   }
 
+  function restoreDetailFocusAfterRefresh(
+    isCurrent: () => boolean,
+    trigger: HTMLElement | undefined,
+    hadDetailFocus: boolean,
+  ) {
+    window.requestAnimationFrame(() => {
+      if (!isCurrent() || !scope.detailOpen()) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== trigger && active.isConnected) return
+      if (!hadDetailFocus && active !== document.body) return
+      const target = scope.refs.installedBackButton?.isConnected
+        ? scope.refs.installedBackButton
+        : scope.refs.installedDetailHeading
+      if (target?.isConnected) target.focus({ preventScroll: true })
+    })
+  }
+
   async function activateProject() {
     if (!canActivateProject()) return
     const squad = currentSquad()
     const captured = captureCatalogActionScope()
     if (!captured) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const hadDetailFocus = Boolean(trigger && scope.refs.installedLayout?.contains(trigger))
     const actionScope = captured.scope
     const actionScopeIdentity = captured.identity
     const directory = actionScope.directory
@@ -141,6 +160,7 @@ export function createSquadActions(scope: SquadCatalog) {
         await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
         if (!captured.current()) return
         showNotice(t("expert_squad.activated_project"), "active")
+        restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)
       },
       actionScopeIdentity,
       captured.current,
@@ -152,6 +172,8 @@ export function createSquadActions(scope: SquadCatalog) {
     const squad = currentSquad()
     const captured = captureCatalogActionScope()
     if (!captured) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const hadDetailFocus = Boolean(trigger && scope.refs.installedLayout?.contains(trigger))
     const actionScope = captured.scope
     const actionScopeIdentity = captured.identity
     const sessionID = actionScope.kind === "session" ? actionScope.sessionID : ""
@@ -165,6 +187,7 @@ export function createSquadActions(scope: SquadCatalog) {
         await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
         if (!captured.current()) return
         showNotice(t("expert_squad.activated_session"), "active")
+        restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)
       },
       actionScopeIdentity,
       captured.current,
@@ -175,6 +198,8 @@ export function createSquadActions(scope: SquadCatalog) {
     if (!canClearSessionOverride()) return
     const captured = captureCatalogActionScope()
     if (!captured) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const hadDetailFocus = Boolean(trigger && scope.refs.installedLayout?.contains(trigger))
     const actionScope = captured.scope
     const actionScopeIdentity = captured.identity
     const sessionID = actionScope.kind === "session" ? actionScope.sessionID : ""
@@ -188,6 +213,7 @@ export function createSquadActions(scope: SquadCatalog) {
         await refreshCatalog({ kind: "effective" }, actionScope, actionScopeIdentity)
         if (!captured.current()) return
         showNotice(t("expert_squad.cleared_session_override"), "active")
+        restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)
       },
       actionScopeIdentity,
       captured.current,

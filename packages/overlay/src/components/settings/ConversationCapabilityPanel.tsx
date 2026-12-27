@@ -15,6 +15,7 @@ import {
 import { matchesSearchTerms } from "../../services/text-search"
 import { workLedgerProject } from "../../services/work-ledger"
 import { localeTag, t } from "../../utils/i18n"
+import { builtinSkillDescription, builtinSkillSearchTerms } from "../../utils/builtin-skill-description"
 import { formatErrorDetails } from "../../utils/error-details"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Badge, type BadgeTone } from "../ui/Badge"
@@ -99,7 +100,9 @@ export default function ConversationCapabilityPanel(props: {
   const filteredSkills = createMemo(() => {
     const query = skillQuery().trim()
     const skills = installedSkills()
-    return query ? skills.filter((skill) => matchesSearchTerms(query, [skill.name, skill.description])) : skills
+    return query
+      ? skills.filter((skill) => matchesSearchTerms(query, [skill.name, ...builtinSkillSearchTerms(skill)]))
+      : skills
   })
   const hasSkillResults = () => filteredSkills().length > 0
   const hasFilteredSkillResults = () => Boolean(skillQuery().trim()) && hasSkillResults()
@@ -416,6 +419,7 @@ export default function ConversationCapabilityPanel(props: {
                             const override = () => item()?.override ?? "inherit"
                             const policyDenied = () => item()?.source === "policy_denied"
                             const badge = () => sourceBadge(item()?.source ?? (effective() ? "default_inherited" : "unassigned"))
+                            const localizedDesc = () => builtinSkillDescription(skill())
                             let description: HTMLDetailsElement | undefined
                             return (
                               <SettingsRow
@@ -441,15 +445,15 @@ export default function ConversationCapabilityPanel(props: {
                                       aria-keyshortcuts={skillResultKeyShortcuts()}
                                       on:keydown={skillDetailNavigation.handleResultKeyDown}
                                     >
-                                      <span class="conversation-capability-description-preview">
-                                        {skill().description || t("settings.product.skill_available")}
+                                      <span class="conversation-capability-description-preview" lang={localizedDesc().lang}>
+                                        {localizedDesc().text || t("settings.product.skill_available")}
                                       </span>
                                       <span class="conversation-capability-description-label">
                                         {t("common.details")}
                                       </span>
                                     </Disclosure.Trigger>
-                                    <Disclosure.Content>
-                                      {skill().description || t("settings.product.skill_available")}
+                                    <Disclosure.Content lang={localizedDesc().lang}>
+                                      {localizedDesc().text || t("settings.product.skill_available")}
                                     </Disclosure.Content>
                                   </Disclosure.Root>
                                 }

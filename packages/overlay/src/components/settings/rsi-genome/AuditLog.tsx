@@ -35,6 +35,7 @@ export function AuditLog(input: { model: GenomeModel }) {
     usd,
     loadLogs,
   } = input.model
+  let allFilterChipRef: HTMLButtonElement | undefined
   return (
     <Disclosure.Root
       variant="surface"
@@ -69,6 +70,9 @@ export function AuditLog(input: { model: GenomeModel }) {
           >
             {(actionOpt) => (
               <button
+                ref={(element) => {
+                  if (actionOpt === "all") allFilterChipRef = element
+                }}
                 type="button"
                 class="rsi-filter-chip"
                 data-active={logActionFilter() === actionOpt ? "true" : "false"}
@@ -102,9 +106,16 @@ export function AuditLog(input: { model: GenomeModel }) {
                         variant="outline"
                         tone="neutral"
                         data-ui="rsi-logs-filter-reset"
-                        onClick={() => setLogActionFilter("all")}
+                        onClick={() => {
+                          setLogActionFilter("all")
+                          queueMicrotask(() => {
+                            if (allFilterChipRef?.isConnected) {
+                              allFilterChipRef.focus({ preventScroll: true })
+                            }
+                          })
+                        }}
                       >
-                        {t("rsi.logs.filter.all")}
+                        {t("mission_board.reset_filters")}
                       </Button>
                     </SettingsEmpty>
                   )}
