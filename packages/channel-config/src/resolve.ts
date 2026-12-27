@@ -12,17 +12,34 @@ export function isValidCallbackEncodingAesKey(raw: string): boolean {
   return Buffer.from(`${value}=`, "base64").length === 32
 }
 
-const CHANNEL_WEBHOOK_HOST_WILDCARDS = new Set(["", "0.0.0.0", "::", "[::]"])
+const CHANNEL_WEBHOOK_HOST_WILDCARDS = new Set(["", "0.0.0.0", "::"])
 
-export function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string {
-  const value = (raw?.trim() || fallback.trim() || "0.0.0.0").toLowerCase()
+function canonicalizeBindHost(raw: string): string {
+  const value = raw.trim().toLowerCase()
+  if (!value) return ""
   if (value === "localhost") return "127.0.0.1"
+  const unbracketed = value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value
+  if (unbracketed.includes(":") && !/[\s/?#@%]/.test(unbracketed)) {
+    try {
+      const hostname = new URL(`http://[${unbracketed}]/`).hostname
+      if (hostname.startsWith("[") && hostname.endsWith("]")) return hostname.slice(1, -1)
+    } catch {
+      return value
+    }
+  }
   return value
 }
 
+export function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string {
+  const selected = raw?.trim() || fallback.trim() || "0.0.0.0"
+  return canonicalizeBindHost(selected)
+}
+
 export function webhookBindHostsOverlap(left: string, right: string): boolean {
-  if (left === right) return true
-  return CHANNEL_WEBHOOK_HOST_WILDCARDS.has(left) || CHANNEL_WEBHOOK_HOST_WILDCARDS.has(right)
+  const a = canonicalizeBindHost(left)
+  const b = canonicalizeBindHost(right)
+  if (a === b) return true
+  return CHANNEL_WEBHOOK_HOST_WILDCARDS.has(a) || CHANNEL_WEBHOOK_HOST_WILDCARDS.has(b)
 }
 
 export type ChannelWebhookListener = {

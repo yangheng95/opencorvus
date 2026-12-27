@@ -54,24 +54,26 @@ export const ChannelFieldPlaceholder = z.discriminatedUnion("kind", [
 ])
 
 export type ChannelField = {
-  key: string
-  labelKey: string
-  type: z.infer<typeof ChannelFieldType>
-  description: string
-  placeholder?: z.infer<typeof ChannelFieldPlaceholder>
-  env?: string
-  required?: boolean
+  readonly key: string
+  readonly labelKey: string
+  readonly type: z.infer<typeof ChannelFieldType>
+  readonly description: string
+  readonly placeholder?: Readonly<z.infer<typeof ChannelFieldPlaceholder>>
+  readonly env?: string
+  readonly required?: boolean
 }
 
-export type ChannelImplementation = { kind: "native" } | { kind: "planned"; reason: string }
+export type ChannelImplementation =
+  | { readonly kind: "native" }
+  | { readonly kind: "planned"; readonly reason: string }
 
 type Spec = {
-  id: ChannelName
-  name: string
-  schemaName: string
-  docsUrl: string
-  implementation: ChannelImplementation
-  fields: readonly ChannelField[]
+  readonly id: ChannelName
+  readonly name: string
+  readonly schemaName: string
+  readonly docsUrl: string
+  readonly implementation: ChannelImplementation
+  readonly fields: readonly ChannelField[]
 }
 
 export function channelDocsUrl(id: ChannelName, locale: string) {
@@ -79,18 +81,29 @@ export function channelDocsUrl(id: ChannelName, locale: string) {
   return `https://opencorvus.com${prefix}/channels/${id}/`
 }
 
+function freezeField(field: ChannelField): ChannelField {
+  return Object.freeze({
+    ...field,
+    ...(field.placeholder ? { placeholder: Object.freeze({ ...field.placeholder }) } : {}),
+  })
+}
+
 export function define(
   input: Omit<Spec, "schemaName" | "docsUrl" | "implementation"> &
     Partial<Pick<Spec, "schemaName" | "docsUrl" | "implementation">>,
 ): Spec {
-  return {
+  const implementation: ChannelImplementation = input.implementation
+    ? Object.freeze({ ...input.implementation })
+    : Object.freeze({ kind: "native" as const })
+  return Object.freeze({
     ...input,
     schemaName: input.schemaName ?? input.name.replace(/[^A-Za-z0-9]/g, ""),
     docsUrl:
       input.docsUrl ??
-      (input.implementation?.kind === "planned"
+      (implementation.kind === "planned"
         ? `https://docs.openclaw.ai/channels/${input.id}`
         : channelDocsUrl(input.id, "en")),
-    implementation: input.implementation ?? { kind: "native" },
-  }
+    implementation,
+    fields: Object.freeze(input.fields.map(freezeField)),
+  })
 }
