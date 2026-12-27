@@ -441,6 +441,18 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
               </div>
 
               <div class="oc-ctx-dialog__body" data-ui="floating-status-hud-context-categories">
+                <Show
+                  when={snapshot().context.hasComposition}
+                  fallback={
+                    <div class="oc-ctx-dialog__unavailable" data-ui="floating-status-hud-context-unavailable" role="status">
+                      {t(
+                        snapshot().context.usedTokens > 0
+                          ? "floating_hud.ctx.breakdown_unavailable"
+                          : "floating_hud.ctx.no_breakdown_yet",
+                      )}
+                    </div>
+                  }
+                >
                 <For each={snapshot().context.categories}>
                   {(cat) => {
                     const comp = () => sessionContext()?.composition
@@ -522,6 +534,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     )
                   }}
                 </For>
+                </Show>
                 <Show when={snapshot().context.freeTokens !== null}>
                   {(_) => {
                     const freeTokens = () => snapshot().context.freeTokens ?? 0

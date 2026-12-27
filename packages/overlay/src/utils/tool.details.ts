@@ -583,9 +583,6 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
     return firstNonEmptyString(safeInput.pattern, safeInput.query, safeInput.q)
   if (n === "glob" || n === "findfiles") return firstNonEmptyString(safeInput.pattern, safeInput.glob)
   if (n === "agent" || n === "spawnagent") return firstNonEmptyString(safeInput.description, safeInput.prompt)
-  if (typeof safeInput.raw === "string" && safeInput.raw.trim()) return safeInput.raw.trim()
-  if (typeof safeState.raw === "string" && safeState.raw.trim())
-    return shortValue(safeState.raw)
   const resultDetail = displayToolResultDetail(name, safeState)
   if (resultDetail) return resultDetail
   if (
@@ -595,12 +592,22 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
   ) {
     return localizeStructuredToolTitle(safeState.title) ?? safeState.title
   }
+  if (n === "publishinteractiveartifact") {
+    const artifact = record(safeInput.artifact) ? safeInput.artifact : undefined
+    const artifactTitle = firstNonEmptyString(artifact?.title, safeInput.title)
+    if (artifactTitle) return shortValue(artifactTitle)
+  }
+  if (safeState.status !== "completed") {
+    if (typeof safeInput.raw === "string" && safeInput.raw.trim()) return shortValue(safeInput.raw)
+    if (typeof safeState.raw === "string" && safeState.raw.trim()) return shortValue(safeState.raw)
+  }
   // Generic detail extraction for tools outside the named handlers.
   // Failures have already supplied their canonical message above; successful
   // result text takes precedence over generic input fields.
   const outputText = shortValue(safeState.output)
   if (outputText) return outputText
-  for (const value of Object.values(safeInput)) {
+  for (const [key, value] of Object.entries(safeInput)) {
+    if (key === "raw" && safeState.status === "completed") continue
     if (typeof value === "string" && value.trim()) return shortValue(value)
   }
   return ""

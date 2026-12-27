@@ -29,6 +29,12 @@ export function documentOutputTree(blocks: readonly Source[]) {
     if (tag === "button" && attr("data-image-preview-trigger") !== undefined)
       return node.childNodes.flatMap(child => "tagName" in child && child.tagName === "img" ? rebuild(child, block) : [])
     if (tag === "div" && attr("class") === "md-code-toolbar") return []
+    const mathSource = attr("data-math-source")
+    if (mathSource !== undefined) {
+      return tag === "div"
+        ? [{ tag: "p", children: [{ tag: "code", children: [mathSource] }] }]
+        : [{ tag: "code", children: [mathSource] }]
+    }
     if (tag === "span" || tag === "div") return children()
     if (!semantic.has(tag)) return []
     if (tag === "img") {

@@ -74,6 +74,32 @@ export function artifactMapPoints(features: MapFeatures): Array<{ feature: MapFe
   })
 }
 
+export type LocalMapStyle = {
+  version: 8
+  sources: Record<string, never>
+  layers: Array<{
+    id: "opencorvus-local-background"
+    type: "background"
+    paint: { "background-color": string }
+  }>
+}
+
+/** Local vector canvas style used when the external geographic basemap is unreachable,
+ *  so locally supplied GeoJSON points, polylines, polygons, popups and Fit remain usable. */
+export function createLocalMapStyle(backgroundColor: string): LocalMapStyle {
+  return {
+    version: 8,
+    sources: {},
+    layers: [
+      {
+        id: "opencorvus-local-background",
+        type: "background",
+        paint: { "background-color": backgroundColor },
+      },
+    ],
+  }
+}
+
 export type ArtifactMapVectorTheme = {
   marker: string
   casing: string

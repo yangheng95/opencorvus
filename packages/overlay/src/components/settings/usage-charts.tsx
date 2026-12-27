@@ -1,7 +1,11 @@
-import { For, Show, createMemo, createUniqueId, onCleanup } from "solid-js"
+import { For, Show, createEffect, createMemo, createUniqueId, onCleanup } from "solid-js"
 import type { OfficialUsageSource, UsageStatistics } from "@opencorvus-ai/sdk"
 import { type KeyboardDelegate, createListState } from "@kobalte/core"
-import { createUsageIntervalFormatter, formatDetailedCostUSD } from "../../utils/format-usage"
+import {
+  createUsageIntervalFormatter,
+  formatDetailedCostUSD,
+  targetUsageActivityBucketIndex,
+} from "../../utils/format-usage"
 import { formatNumber, formatPercent, localeTag, t } from "../../utils/i18n"
 import { renderedListPageIndex, revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Icon } from "../ui/Icon"
@@ -97,8 +101,13 @@ function UsageBucketDetails(props: { tokens: number; interval: string }) {
 
 export function UsageActivityGrid(props: { data: UsageStatistics; section: () => HTMLElement | undefined }) {
   let scrollElement: HTMLDivElement | undefined
+  let revealedRangeKey: string | undefined
+  let revealFrame = 0
   const bucketElements = new Map<string, HTMLLIElement>()
   const { focusOnly, preferFocus, trackPointer } = createTooltipInputPriority()
+  onCleanup(() => {
+    if (revealFrame) cancelAnimationFrame(revealFrame)
+  })
 
   const buckets = () => props.data.buckets
   const isYear = () => props.data.period === "year"
@@ -201,6 +210,34 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
   const yearColumn = (index: number) => Math.floor((index + yearOffset()) / DAYS_PER_WEEK) + 1
   const column = (index: number) => isYear() ? yearColumn(index) : index + 1
   const columnCount = () => Math.max(1, column(buckets().length - 1))
+
+  createEffect(() => {
+    const data = props.data
+    const first = data.buckets[0]
+    const last = data.buckets.at(-1)
+    if (!first || !last) return
+    const key = `${data.period}:${first.start}:${last.end}`
+    if (key === revealedRangeKey) return
+    if (revealFrame) cancelAnimationFrame(revealFrame)
+    revealFrame = requestAnimationFrame(() => {
+      revealFrame = 0
+      if (!scrollElement?.isConnected) return
+      revealedRangeKey = key
+      if (scrollElement.scrollWidth <= scrollElement.clientWidth) return
+      const targetIndex = targetUsageActivityBucketIndex(data.buckets)
+      if (targetIndex === null) return
+      const targetBucket = data.buckets[targetIndex]
+      const targetElement = targetBucket ? bucketElements.get(targetBucket.start.toString()) : undefined
+      if (!targetElement) return
+      const viewportRect = scrollElement.getBoundingClientRect()
+      const bucketRect = targetElement.getBoundingClientRect()
+      if (bucketRect.right > viewportRect.right || bucketRect.left < viewportRect.left) {
+        const maxScroll = Math.max(0, scrollElement.scrollWidth - scrollElement.clientWidth)
+        const targetScroll = bucketRect.right - viewportRect.right + scrollElement.scrollLeft + 16
+        scrollElement.scrollLeft = Math.min(maxScroll, Math.max(0, targetScroll))
+      }
+    })
+  })
 
   return (
     <div

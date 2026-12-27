@@ -281,6 +281,14 @@ export function PresentationArtifact(props: {
       keyboard: true,
       keyboardCondition: (event: KeyboardEvent) => {
         if (!currentDeck.isFocused()) return false
+        if (
+          event.key === "Escape" &&
+          !currentDeck.isOverview() &&
+          !host?.querySelector(":scope > .r-overlay") &&
+          Boolean(host?.closest("[data-artifact-workspace]:popover-open"))
+        ) {
+          return false
+        }
         // Focusable Markdown tables retain the browser's own scrolling keys.
         const target = event.target
         return !(

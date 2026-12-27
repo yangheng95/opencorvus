@@ -11,7 +11,11 @@ import {
 } from "lightweight-charts"
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
-import { artifactCandlestickVolumeData, createArtifactCandlestickPresentation } from "../../services/artifact-candlestick"
+import {
+  artifactCandlestickVolumeData,
+  computeCandlestickKeyboardRange,
+  createArtifactCandlestickPresentation,
+} from "../../services/artifact-candlestick"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { observeAppliedTheme, themeColor } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
@@ -62,6 +66,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
   let currentVolume: ISeriesApi<"Histogram"> | undefined
   let fitted = true
+  let steppingKeyboard = false
   const fitData = () => {
     fitted = true
     currentChart?.timeScale().fitContent()
@@ -103,10 +108,20 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
     }
     event.preventDefault()
     const target = props.series[nextIndex]!
-    setCrosshairTime(target.time)
     if (currentChart && currentCandles) {
-      currentChart.setCrosshairPosition(target.close, target.time as UTCTimestamp, currentCandles)
+      steppingKeyboard = true
+      try {
+        const visibleRange = currentChart.timeScale().getVisibleLogicalRange()
+        const nextRange = computeCandlestickKeyboardRange(visibleRange, nextIndex, props.series.length)
+        if (nextRange) {
+          currentChart.timeScale().setVisibleLogicalRange(nextRange)
+        }
+        currentChart.setCrosshairPosition(target.close, target.time as UTCTimestamp, currentCandles)
+      } finally {
+        steppingKeyboard = false
+      }
     }
+    setCrosshairTime(target.time)
   }
   createEffect(() => {
     const next = presentation()
@@ -188,6 +203,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       })) as CandlestickData<UTCTimestamp>[],
     )
     const readCrosshair = (event: MouseEventParams) => {
+      if (steppingKeyboard) return
       const time = event.time
       setCrosshairTime(event.point && typeof time === "number" && event.seriesData.has(candles) && pointsByTime().has(time)
         ? time

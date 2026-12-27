@@ -88,29 +88,27 @@ export function MissionBoardLanes(props: {
           </div>
         }
       >
-        <Show when={props.layout === "list"}>
-          <nav class="mission-board__status-navigation" aria-label={t("mission_board.status_navigation")}>
-            <For each={MISSION_BOARD_LANES}>
-              {(lane) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tone="neutral"
-                  aria-label={t("mission_board.jump_to_status", {
-                    status: t(`mission_board.lane.${lane}`),
-                    count: laneMissions(lane).length.toLocaleString(localeTag()),
-                  })}
-                  disabled={laneMissions(lane).length === 0}
-                  onClick={() => jumpToLane(lane)}
-                >
-                  {t(`mission_board.lane.${lane}`)}
-                  <Badge size="sm" tone="muted">{laneMissions(lane).length.toLocaleString(localeTag())}</Badge>
-                </Button>
-              )}
-            </For>
-          </nav>
-        </Show>
+        <nav class="mission-board__status-navigation" aria-label={t("mission_board.status_navigation")}>
+          <For each={MISSION_BOARD_LANES}>
+            {(lane) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                aria-label={t("mission_board.jump_to_status", {
+                  status: t(`mission_board.lane.${lane}`),
+                  count: laneMissions(lane).length.toLocaleString(localeTag()),
+                })}
+                disabled={laneMissions(lane).length === 0}
+                onClick={() => jumpToLane(lane)}
+              >
+                {t(`mission_board.lane.${lane}`)}
+                <Badge size="sm" tone="muted">{laneMissions(lane).length.toLocaleString(localeTag())}</Badge>
+              </Button>
+            )}
+          </For>
+        </nav>
         <div
           ref={props.viewportRef}
           class="mission-board__lanes"

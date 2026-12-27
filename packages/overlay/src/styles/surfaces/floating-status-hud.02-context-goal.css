@@ -126,6 +126,13 @@
   border-top: var(--oc-border-width) solid var(--border);
 }
 
+.oc-ctx-dialog__unavailable {
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-reading);
+}
+
 .oc-ctx-cat {
   display: flex;
   flex-direction: column;

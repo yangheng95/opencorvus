@@ -34,6 +34,7 @@ import { ATTACHMENT_ROUTE_PREFIX, parseAttachmentResourceUrl } from "@opencorvus
 import { imagePreviewTriggerHtmlAttributes } from "./image-preview-trigger"
 import { localeTag, t } from "./i18n"
 import { decodeMarkdownFilePath } from "./server-path"
+import { blockMathExtension, inlineMathExtension } from "./markdown-math"
 
 const MARKDOWN_RENDER_CHAR_LIMIT = 120_000
 const CODE_BLOCK_RENDER_CHAR_LIMIT = 120_000
@@ -201,6 +202,8 @@ marked.use({
     },
   },
   extensions: [
+    blockMathExtension,
+    inlineMathExtension,
     {
       name: "growingAttachment",
       renderer(token) {

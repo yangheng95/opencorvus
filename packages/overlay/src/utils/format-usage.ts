@@ -99,6 +99,21 @@ export function createUsageIntervalFormatter(locale: string, timeZone: string) {
   }
 }
 
+/** Pick the chronological bucket that should be initially visible when a wide
+ *  usage grid overflows horizontally: current-time bucket first, then latest active bucket. */
+export function targetUsageActivityBucketIndex(
+  buckets: ReadonlyArray<{ start: number; end: number; tokens: { total: number } }>,
+  nowMs = Date.now(),
+): number | null {
+  if (buckets.length === 0) return null
+  const currentIndex = buckets.findIndex((bucket) => bucket.start <= nowMs && nowMs < bucket.end)
+  if (currentIndex >= 0) return currentIndex
+  for (let index = buckets.length - 1; index >= 0; index--) {
+    if (buckets[index]!.tokens.total > 0) return index
+  }
+  return buckets.length - 1
+}
+
 /** Minimal card shape consumed by the usage aggregator. Kept
  *  independent of the full `CardNode` interface so tests can build
  *  fixtures without importing the store. */

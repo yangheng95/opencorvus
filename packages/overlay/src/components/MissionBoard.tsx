@@ -78,10 +78,12 @@ export function MissionBoard(props: MissionBoardProps) {
   const laneHeadings: Partial<Record<MissionBoardLane, HTMLHeadingElement>> = {}
   let actionGeneration = 0
   let mounted = true
+  let searchRevealFrame: number | undefined
   onCleanup(() => {
     mounted = false
     actionGeneration++
     createReturnFocus = undefined
+    if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
   })
   const projectContextID = createUniqueId()
   const searchHintID = createUniqueId()
@@ -298,14 +300,50 @@ export function MissionBoard(props: MissionBoardProps) {
     })
   }
 
+  createEffect(
+    on([layout, search, visibleMissions], ([currentLayout, query, missions]) => {
+      if (currentLayout !== "board" || !query.trim() || missions.length === 0) return
+      const firstMatchLane = MISSION_BOARD_LANES.find((lane) => laneMissions(lane).length > 0)
+      if (!firstMatchLane) return
+      if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
+      searchRevealFrame = requestAnimationFrame(() => {
+        searchRevealFrame = undefined
+        if (!mounted || !lanesElement?.isConnected || layout() !== "board") return
+        const active = lanesElement.ownerDocument.activeElement
+        if (active instanceof HTMLElement && lanesElement.contains(active) && active.closest('[data-ui="mission-board-card"]')) {
+          return
+        }
+        const heading = laneHeadings[firstMatchLane]
+        const laneElement = heading?.closest<HTMLElement>(".mission-board-lane")
+        if (!laneElement || !lanesElement.contains(laneElement)) return
+        if (lanesElement.scrollWidth <= lanesElement.clientWidth) return
+        const viewportRect = lanesElement.getBoundingClientRect()
+        const laneRect = laneElement.getBoundingClientRect()
+        if (laneRect.left < viewportRect.left || laneRect.right > viewportRect.right) {
+          lanesElement.scrollLeft = Math.max(0, laneRect.left - viewportRect.left + lanesElement.scrollLeft)
+        }
+      })
+    }, { defer: true }),
+  )
+
   function jumpToLane(lane: MissionBoardLane): void {
     const heading = laneHeadings[lane]
     const viewport = lanesElement
     if (!viewport || !heading || !viewport.contains(heading)) return
-    viewport.scrollTo({
-      top: Math.max(0, heading.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop),
-      left: 0,
-    })
+    if (layout() === "board") {
+      const laneElement = heading.closest<HTMLElement>(".mission-board-lane") ?? heading
+      const viewportRect = viewport.getBoundingClientRect()
+      const laneRect = laneElement.getBoundingClientRect()
+      viewport.scrollTo({
+        top: 0,
+        left: Math.max(0, laneRect.left - viewportRect.left + viewport.scrollLeft),
+      })
+    } else {
+      viewport.scrollTo({
+        top: Math.max(0, heading.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop),
+        left: 0,
+      })
+    }
     heading.focus({ preventScroll: true })
   }
 

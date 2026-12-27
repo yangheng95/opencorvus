@@ -267,6 +267,7 @@
         "github-slugger": "2.0.0",
         "highlight.js": "^11.11.1",
         "jsonc-parser": "3.3.1",
+        "katex": "0.18.11",
         "lightweight-charts": "5.2.0",
         "linkify-it": "6.1.0",
         "lucide-solid": "1.17.0",

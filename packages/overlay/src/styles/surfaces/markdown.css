@@ -551,3 +551,19 @@ a[data-api-resource-url][aria-busy="true"],
   width: 100%;
   max-width: calc(420px * var(--ui-scale));
 }
+
+.md-math {
+  color: inherit;
+}
+
+.md-math--block {
+  margin: var(--ui-gap-md) 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
+.md-math--block .katex-display {
+  margin: var(--ui-gap-xs) 0;
+}

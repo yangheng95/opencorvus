@@ -4,6 +4,29 @@ import type { InteractiveArtifactPayload } from "./interactive-artifact"
 
 type CandleSeries = Extract<InteractiveArtifactPayload, { renderer: "candlestick@1" }>["series"]
 
+export type CandlestickLogicalRange = { from: number; to: number }
+
+/** Keep the current zoom span and shift the visible logical range minimally so
+ *  a keyboard-selected bar is inside the viewport before placing the crosshair. */
+export function computeCandlestickKeyboardRange(
+  visibleRange: CandlestickLogicalRange | null | undefined,
+  targetIndex: number,
+  totalBars: number,
+): CandlestickLogicalRange | null {
+  if (!visibleRange || totalBars <= 0 || targetIndex < 0 || targetIndex >= totalBars) return null
+  const { from, to } = visibleRange
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null
+  if (targetIndex >= from && targetIndex <= to) return null
+  const maxIndex = totalBars - 1
+  const span = Math.min(Math.max(1, to - from), Math.max(1, maxIndex))
+  if (targetIndex > to) {
+    const nextTo = Math.min(maxIndex, targetIndex)
+    return { from: Math.max(0, nextTo - span), to: nextTo }
+  }
+  const nextFrom = Math.max(0, targetIndex)
+  return { from: nextFrom, to: Math.min(maxIndex, nextFrom + span) }
+}
+
 export function artifactCandlestickVolumeData(
   series: CandleSeries,
   colors: { up: string; down: string },

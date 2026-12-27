@@ -59,6 +59,8 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       if (event.key !== "Escape" || event.defaultPrevented || hasBlockingModalLayer(doc)) return
       if (!element.matches(":popover-open")) return
       event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
       closeArtifactWorkspace(element)
     }
     const onPointerDown = (event: PointerEvent) => {

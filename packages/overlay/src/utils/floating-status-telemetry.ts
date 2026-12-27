@@ -314,17 +314,19 @@ export function computeContextWindowMetrics(input: {
     usableLimitTokens !== null ? Math.max(0, usableLimitTokens - effectiveUsedTokens) : null
 
   const categories: ContextCategoryRowMetrics[] = []
-  for (const key of CANONICAL_CATEGORY_ORDER) {
-    const existing = byCategory.get(key)
-    if (existing) {
-      const tokens = finiteNonNegative(existing.tokens)
-      const windowPct =
-        windowDenominator > 0
-          ? (tokens / windowDenominator) * 100
-          : existing.sharePct
-      categories.push({ ...existing, windowPct })
-    } else if (key !== "compaction") {
-      categories.push({ key, tokens: 0, chars: 0, sharePct: 0, windowPct: 0, itemCount: 0 })
+  if (hasComposition) {
+    for (const key of CANONICAL_CATEGORY_ORDER) {
+      const existing = byCategory.get(key)
+      if (existing) {
+        const tokens = finiteNonNegative(existing.tokens)
+        const windowPct =
+          windowDenominator > 0
+            ? (tokens / windowDenominator) * 100
+            : existing.sharePct
+        categories.push({ ...existing, windowPct })
+      } else if (key !== "compaction") {
+        categories.push({ key, tokens: 0, chars: 0, sharePct: 0, windowPct: 0, itemCount: 0 })
+      }
     }
   }
 

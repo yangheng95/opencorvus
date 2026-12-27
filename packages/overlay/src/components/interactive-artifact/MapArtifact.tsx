@@ -4,16 +4,18 @@ import * as maplibregl from "maplibre-gl"
 import type { GeoJSONSource, LngLatLike } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import maplibreWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
-import { For, createEffect, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import mapBasemap from "../../config/map-basemap.json"
 import { captureApiAuthority } from "../../services/api"
-import { artifactMapBounds, artifactMapPoints, artifactMapVectorTheme } from "../../services/artifact-map"
+import { artifactMapBounds, artifactMapPoints, artifactMapVectorTheme, createLocalMapStyle } from "../../services/artifact-map"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
+import { appliedColorScheme, observeAppliedTheme, themeColor } from "../../services/theme"
 import { artifactMapPosition, setArtifactMapPosition } from "../../store/conversation-ui"
+import { formatErrorDetails } from "../../utils/error-details"
 import { localeTag, t } from "../../utils/i18n"
 import { isPlainEscapeKey } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
+import { Feedback } from "../ui/Feedback"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme, requiredThemeColor } from "./theme-color"
 import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
@@ -68,6 +70,7 @@ function syncPopupLocale(popup: maplibregl.Popup | undefined, label: string): vo
 
 export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
   const renderer = createRenderer()
+  const [basemapUnavailable, setBasemapUnavailable] = createSignal<unknown>(undefined)
   let host: HTMLDivElement | undefined
   let map: maplibregl.Map | undefined
   let stopThemeObserver: (() => void) | undefined
@@ -75,6 +78,8 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
   let activeDetail: { popup: maplibregl.Popup; label: () => string } | undefined
   let fitted = true
   let fitting = false
+  let resizing = false
+  let usingLocalBasemap = false
   const markers: maplibregl.Marker[] = []
   const bounds = artifactMapBounds(props.payload.geojson.features)
   const points = artifactMapPoints(props.payload.geojson.features)
@@ -207,16 +212,29 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactMapPosition(owner.id, owner.authority)
     const stopWheelGuard = attachArtifactWheelZoomGuard(host)
+    const styleAbort = new AbortController()
     fitted = position ? Boolean(position.fitted) : true
     let initialized = false
+    let disposed = false
     let lastWidth = Math.round(host.getBoundingClientRect().width)
     let lastHeight = Math.round(host.getBoundingClientRect().height)
-    onCleanup(() => {
-      stopWheelGuard()
+
+    const teardownMapInstance = () => {
       stopThemeObserver?.()
+      stopThemeObserver = undefined
       resizeObserver?.disconnect()
+      resizeObserver = undefined
       activeDetail?.popup.remove()
-      markers.forEach((marker) => marker.remove())
+      activeDetail = undefined
+      markers.splice(0).forEach((marker) => marker.remove())
+      map?.remove()
+      map = undefined
+    }
+
+    onCleanup(() => {
+      disposed = true
+      styleAbort.abort()
+      stopWheelGuard()
       try {
         if (map && initialized) {
           const center = map.getCenter()
@@ -235,138 +253,205 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
           )
         }
       } finally {
-        map?.remove()
-        map = undefined
+        teardownMapInstance()
       }
     })
-    renderer.capture(() => {
-      if (!host) return
-      const readVectorTheme = (element: Element) => {
-        const visual = artifactVisualTheme(element)
-        return artifactMapVectorTheme(
-          { ...visual, textOnAccent: requiredThemeColor(element, "--text-on-accent") },
-          appliedColorScheme(),
-        )
-      }
-      const initialTheme = readVectorTheme(host)
-      map = new maplibregl.Map({
-        container: host,
-        style: mapBasemap.styleUrl,
-        center: [0, 0] as LngLatLike,
-        zoom: 0,
-        attributionControl: mapBasemap.attributionControl,
-        locale: mapLocale(),
-      })
-      map.on("error", (event) => renderer.fail(event.error))
-      map.on("webglcontextlost", (event) => renderer.fail(event.originalEvent))
-      map.on("movestart", () => {
-        if (initialized && !fitting) fitted = false
-      })
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right")
-      resizeObserver = new ResizeObserver(() => {
-        if (!map || !host) return
-        map.resize()
-        const rect = host.getBoundingClientRect()
-        const width = Math.round(rect.width)
-        const height = Math.round(rect.height)
-        if (initialized && fitted && width > 0 && height > 0 && (width !== lastWidth || height !== lastHeight)) {
-          lastWidth = width
-          lastHeight = height
-          fitMap()
-        }
-      })
-      resizeObserver.observe(host)
-      map.on("load", () =>
-        renderer.capture(() => {
-          if (!map) return
-          map.addSource("artifact", {
-            type: "geojson",
-            data: themedGeoJson(initialTheme.palette),
-            generateId: true,
-          })
-          map.addLayer({
-            id: "artifact-fill",
-            type: "fill",
-            source: "artifact",
-            filter: ["==", ["geometry-type"], "Polygon"],
-            paint: { "fill-color": ["get", "__opencorvusMapColor"], "fill-opacity": 0.24 },
-          })
-          map.addLayer({
-            id: "artifact-line-casing",
-            type: "line",
-            source: "artifact",
-            filter: [
-              "in",
-              ["geometry-type"],
-              ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]],
-            ],
-            paint: { "line-color": initialTheme.casing, "line-opacity": 0.9, "line-width": 7 },
-          })
-          map.addLayer({
-            id: "artifact-line",
-            type: "line",
-            source: "artifact",
-            filter: [
-              "in",
-              ["geometry-type"],
-              ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]],
-            ],
-            paint: { "line-color": ["get", "__opencorvusMapColor"], "line-opacity": 0.94, "line-width": 4 },
-          })
-          const detailLayers = ["artifact-line", "artifact-line-casing", "artifact-fill"]
-          map.on("click", detailLayers, (event) => {
-            const target = event.originalEvent.target
-            if (target instanceof Element && target.closest(".maplibregl-marker, .maplibregl-popup")) return
-            const index = event.features?.[0]?.id
-            const feature = typeof index === "number" ? props.payload.geojson.features[index] : undefined
-            if (!map || !feature) return
-            detailPopup(feature, map.getCanvas(), () => lineLabel(feature, lineFeatures.indexOf(feature)))
-              .setLngLat(event.lngLat)
-              .addTo(map)
-          })
-          map.on("mouseenter", detailLayers, () => {
-            if (map) map.getCanvas().style.cursor = "pointer"
-          })
-          map.on("mouseleave", detailLayers, () => {
-            if (map) map.getCanvas().style.cursor = ""
-          })
-          renderMarkers(initialTheme.marker)
-          stopThemeObserver = observeAppliedTheme(() => {
-            if (!map || !host) return
-            const theme = readVectorTheme(host)
-            ;(map.getSource("artifact") as GeoJSONSource | undefined)?.setData(themedGeoJson(theme.palette))
-            map.setPaintProperty("artifact-line-casing", "line-color", theme.casing)
-            renderMarkers(theme.marker)
-          })
-          if (position && !position.fitted) {
-            fitted = false
-            fitting = true
-            try {
-              map.jumpTo(position)
-            } finally {
-              fitting = false
-            }
-          } else {
+
+    const readVectorTheme = (element: Element) => {
+      const visual = artifactVisualTheme(element)
+      return artifactMapVectorTheme(
+        { ...visual, textOnAccent: requiredThemeColor(element, "--text-on-accent") },
+        appliedColorScheme(),
+      )
+    }
+
+    const mountMap = (
+      style: maplibregl.StyleSpecification,
+      localFallback: boolean,
+      fallbackCause?: unknown,
+    ) => {
+      renderer.capture(() => {
+        if (disposed || !host) return
+        teardownMapInstance()
+        initialized = false
+        usingLocalBasemap = localFallback
+        setBasemapUnavailable(fallbackCause)
+        const initialTheme = readVectorTheme(host)
+        const currentMap = new maplibregl.Map({
+          container: host,
+          style,
+          center: [0, 0] as LngLatLike,
+          zoom: 0,
+          trackResize: false,
+          attributionControl: localFallback ? false : mapBasemap.attributionControl,
+          locale: mapLocale(),
+        })
+        map = currentMap
+        currentMap.on("error", (event) => {
+          if (disposed || map !== currentMap) return
+          if (!initialized && !localFallback && host) {
+            mountMap(
+              createLocalMapStyle(themeColor(host, "--surface-inset")),
+              true,
+              event.error ?? new Error("External geographic basemap failed to load."),
+            )
+            return
+          }
+          if (initialized) {
+            setBasemapUnavailable((prev) => prev ?? (event.error ?? true))
+            return
+          }
+          renderer.fail(event.error)
+        })
+        currentMap.on("webglcontextlost", (event) => {
+          if (map === currentMap) renderer.fail(event.originalEvent)
+        })
+        currentMap.on("movestart", (event) => {
+          if (initialized && !fitting && !resizing && event.originalEvent) fitted = false
+        })
+        currentMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right")
+        resizeObserver = new ResizeObserver(() => {
+          if (!map || map !== currentMap || !host) return
+          resizing = true
+          try {
+            currentMap.resize()
+          } finally {
+            resizing = false
+          }
+          const rect = host.getBoundingClientRect()
+          const width = Math.round(rect.width)
+          const height = Math.round(rect.height)
+          if (initialized && fitted && width > 0 && height > 0 && (width !== lastWidth || height !== lastHeight)) {
+            lastWidth = width
+            lastHeight = height
             fitMap()
           }
-          if (host) {
-            const rect = host.getBoundingClientRect()
-            lastWidth = Math.round(rect.width)
-            lastHeight = Math.round(rect.height)
-          }
-          initialized = true
-          map.once("idle", () => {
-            renderer.ready()
-            if (host && !renderer.failed()) host.dataset.ready = "true"
-          })
-        }),
-      )
-    })
+        })
+        resizeObserver.observe(host)
+        currentMap.on("load", () =>
+          renderer.capture(() => {
+            if (disposed || !map || map !== currentMap) return
+            currentMap.addSource("artifact", {
+              type: "geojson",
+              data: themedGeoJson(initialTheme.palette),
+              generateId: true,
+            })
+            currentMap.addLayer({
+              id: "artifact-fill",
+              type: "fill",
+              source: "artifact",
+              filter: ["==", ["geometry-type"], "Polygon"],
+              paint: { "fill-color": ["get", "__opencorvusMapColor"], "fill-opacity": 0.24 },
+            })
+            currentMap.addLayer({
+              id: "artifact-line-casing",
+              type: "line",
+              source: "artifact",
+              filter: [
+                "in",
+                ["geometry-type"],
+                ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]],
+              ],
+              paint: { "line-color": initialTheme.casing, "line-opacity": 0.9, "line-width": 7 },
+            })
+            currentMap.addLayer({
+              id: "artifact-line",
+              type: "line",
+              source: "artifact",
+              filter: [
+                "in",
+                ["geometry-type"],
+                ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]],
+              ],
+              paint: { "line-color": ["get", "__opencorvusMapColor"], "line-opacity": 0.94, "line-width": 4 },
+            })
+            const detailLayers = ["artifact-line", "artifact-line-casing", "artifact-fill"]
+            currentMap.on("click", detailLayers, (event) => {
+              const target = event.originalEvent.target
+              if (target instanceof Element && target.closest(".maplibregl-marker, .maplibregl-popup")) return
+              const index = event.features?.[0]?.id
+              const feature = typeof index === "number" ? props.payload.geojson.features[index] : undefined
+              if (!map || !feature) return
+              detailPopup(feature, map.getCanvas(), () => lineLabel(feature, lineFeatures.indexOf(feature)))
+                .setLngLat(event.lngLat)
+                .addTo(map)
+            })
+            currentMap.on("mouseenter", detailLayers, () => {
+              if (map) map.getCanvas().style.cursor = "pointer"
+            })
+            currentMap.on("mouseleave", detailLayers, () => {
+              if (map) map.getCanvas().style.cursor = ""
+            })
+            renderMarkers(initialTheme.marker)
+            stopThemeObserver = observeAppliedTheme(() => {
+              if (!map || map !== currentMap || !host) return
+              const theme = readVectorTheme(host)
+              if (usingLocalBasemap && currentMap.getLayer("opencorvus-local-background")) {
+                currentMap.setPaintProperty(
+                  "opencorvus-local-background",
+                  "background-color",
+                  themeColor(host, "--surface-inset"),
+                )
+              }
+              ;(currentMap.getSource("artifact") as GeoJSONSource | undefined)?.setData(themedGeoJson(theme.palette))
+              currentMap.setPaintProperty("artifact-line-casing", "line-color", theme.casing)
+              renderMarkers(theme.marker)
+            })
+            if (position && !position.fitted) {
+              fitted = false
+              fitting = true
+              try {
+                currentMap.jumpTo(position)
+              } finally {
+                fitting = false
+              }
+            } else {
+              fitMap()
+            }
+            if (host) {
+              const rect = host.getBoundingClientRect()
+              lastWidth = Math.round(rect.width)
+              lastHeight = Math.round(rect.height)
+            }
+            initialized = true
+            currentMap.once("idle", () => {
+              if (disposed || map !== currentMap) return
+              renderer.ready()
+              if (host && !renderer.failed()) host.dataset.ready = "true"
+            })
+          }),
+        )
+      })
+    }
+
+    void (async () => {
+      try {
+        const response = await fetch(mapBasemap.styleUrl, { signal: styleAbort.signal })
+        if (!response.ok) throw new Error(`HTTP ${response.status} loading ${mapBasemap.styleUrl}`)
+        const style = (await response.json()) as maplibregl.StyleSpecification
+        if (disposed || !host) return
+        mountMap(style, false)
+      } catch (error) {
+        if (disposed || styleAbort.signal.aborted || !host) return
+        mountMap(createLocalMapStyle(themeColor(host, "--surface-inset")), true, error)
+      }
+    })()
   })
 
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Map">
       <RendererFailure state={renderer.state()} title={t("artifact.map.load_failed")} />
+      <Show when={!renderer.failed() && basemapUnavailable()}>
+        {(cause) => (
+          <Feedback
+            class="msg-artifact-render-error"
+            tone="warning"
+            details={formatErrorDetails(cause()) || undefined}
+          >
+            {t("artifact.map.basemap_unavailable")}
+          </Feedback>
+        )}
+      </Show>
       <div class="msg-artifact-map-shell">
         <Button
           class="msg-artifact-map-fit"
