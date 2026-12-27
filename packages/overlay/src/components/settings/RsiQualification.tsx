@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-j
 import { isWorkspaceRelativeFile } from "@opencorvus-ai/util/workspace-file"
 import type { RsiEvolveResponse, RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "../../services/rsi-genome"
 import { pending } from "./rsi-control"
+import { formatRsiQualificationSourceLabel } from "./rsi-presentation"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Checkbox } from "../ui/Checkbox"
@@ -15,7 +16,7 @@ type Source = RsiOverviewResponse["replaySources"][number]
 
 function sourceLabel(source: Source) {
   const names = { session: t("rsi.qualify.session"), task: t("rsi.qualify.task"), mission: t("rsi.qualify.mission") }
-  return [names[source.kind], source.title, source.agent, new Date(source.time).toLocaleString(localeTag())].join(" · ")
+  return formatRsiQualificationSourceLabel(source, names[source.kind], localeTag())
 }
 
 export default function RsiQualification(props: {
@@ -122,6 +123,7 @@ export default function RsiQualification(props: {
           <SelectField
             options={props.sources.map((s) => ({ value: s.occurrenceID, label: sourceLabel(s) }))}
             value={selected()}
+            triggerTitle={source() ? sourceLabel(source()!) : undefined}
             ariaLabel={t("rsi.qualify.source")}
             placeholder={t("rsi.qualify.source")}
             onChange={(value) => {

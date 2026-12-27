@@ -8,7 +8,8 @@ import {
   summarizeChangeGroups,
   type ChangeGroup,
 } from "../services/diff"
-import { requestReviewFocus, requestReviewPanel } from "../services/review-focus"
+import { requestReviewFocus, requestReviewPanel, reviewFocusSessionScopeKey } from "../services/review-focus"
+import { activeProjectDirectory } from "../services/project-directory"
 import { hasOlderConversationHistory } from "../services/conversation"
 import { workLedgerActiveItem, workLedgerSessionExecution } from "../services/work-ledger"
 import {
@@ -187,8 +188,9 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                     class="conversation-artifact-summary__file oc-file-row"
                     title={row.file}
                     onClick={() => {
+                      const directory = selectedConversationDirectory().trim() || activeProjectDirectory().trim()
                       requestReviewFocus({
-                        taskID: activeTaskID(),
+                        taskID: reviewFocusSessionScopeKey(boardStore.selectedSource, directory),
                         groupID: row.groupID,
                         filePath: row.targetPath,
                       })

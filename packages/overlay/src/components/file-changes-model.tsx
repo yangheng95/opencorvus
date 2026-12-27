@@ -19,6 +19,7 @@ import { virtualListPageIndex } from "../utils/virtual-list-navigation"
 import { changeStatusLabel, type FileChange } from "./DiffView"
 import type { SegmentedControlOption } from "./ui/SegmentedControl"
 import {
+  cancelReviewFocus,
   completeReviewFocus,
   failReviewFocus,
   pendingReviewFocus,
@@ -409,14 +410,36 @@ export function createFileChangesModel(props: FileChangesViewProps) {
       if (position >= 0 && shouldVirtualizeRows()) refs.rowVirtualizer?.scrollToIndex(position)
       window.requestAnimationFrame(() => {
         const current = allRows().find((candidate) => candidate.key === row.key)
-        if (current) scrollRenderedRowIntoView(current)
+        if (!current) return
+        scrollRenderedRowIntoView(current)
+        const target = renderedRow(current)
+        if (target) {
+          target.focus({ preventScroll: true })
+          return
+        }
+        if (refs.listEl) {
+          pendingVirtualRowFocus = {
+            list: refs.listEl,
+            row: current,
+            rows: filteredRows(),
+            scopeKey: props.scopeKey,
+          }
+          refs.listEl.focus({ preventScroll: true })
+          settleVirtualRowFocus()
+        }
       })
     })
   }
 
   createEffect(() => {
     const request = pendingReviewFocus()
-    if (!request || request.target.taskID !== props.scopeKey) return
+    if (!request) return
+    if (request.target.taskID !== props.scopeKey) {
+      if (props.scopeKey?.startsWith("session:") && request.target.taskID.startsWith("session:")) {
+        cancelReviewFocus(request.id)
+      }
+      return
+    }
     const target = resolveReviewFocusTarget(groups(), request.target)
     if (target) {
       const row = allRows().find(

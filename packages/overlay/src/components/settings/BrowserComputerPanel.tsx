@@ -261,7 +261,7 @@ export default function BrowserComputerPanel() {
     }
   }
 
-  async function saveChanges() {
+  async function saveChanges(origin?: HTMLButtonElement) {
     const owner = draftOwner
     if (!owner || scope() !== owner || !ready() || saving() || extension()?.busy()) return
     const key = draftScopeKey()
@@ -279,6 +279,7 @@ export default function BrowserComputerPanel() {
       applySavedDraft()
       return true
     }
+    const footerOwnedAtStart = Boolean(origin && document.activeElement === origin)
     setSaving(true)
     setSaveNotice("")
     setSaveError(null)
@@ -298,7 +299,10 @@ export default function BrowserComputerPanel() {
       if (!patch) return
       await saveBrowserMode(patch.browser?.mode, { scope: "project", owner, patch })
       const savedCurrent = accepted()
-      if (current()) setSaveNotice(savedCurrent ? "automation.saved" : "settings.earlier_saved")
+      if (current()) {
+        setSaveNotice(savedCurrent ? "automation.saved" : "settings.earlier_saved")
+        restoreFooterActionFocus(origin, footerOwnedAtStart)
+      }
     } catch (error) {
       const warning = projectConfigWriteEvidence(error).kind === "committed"
       const savedCurrent = warning && accepted()
@@ -309,12 +313,35 @@ export default function BrowserComputerPanel() {
         error: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
+      if (savedCurrent) restoreFooterActionFocus(origin, footerOwnedAtStart)
     } finally {
       if (current()) setSaving(false)
     }
   }
 
-  function resetDraft() {
+  let saveFeedbackRef: HTMLDivElement | undefined
+
+  function restoreFooterActionFocus(origin?: HTMLButtonElement, ownedAtStart = false) {
+    const active = document.activeElement
+    const shouldMove =
+      (origin && active === origin) ||
+      (ownedAtStart && (active === document.body || active === null))
+    if (!shouldMove) return
+    queueMicrotask(() => {
+      if (!mounted || !panelRef?.isConnected) return
+      if (saveFeedbackRef?.isConnected) {
+        saveFeedbackRef.focus({ preventScroll: true })
+        return
+      }
+      const fallback = panelRef.querySelector<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )
+      ;(fallback ?? panelRef).focus({ preventScroll: true })
+    })
+  }
+
+  function resetDraft(origin?: HTMLButtonElement) {
+    const ownedAtStart = Boolean(origin && document.activeElement === origin)
     hasLocalEdits = false
     draftOwner = undefined
     editRevision++
@@ -323,6 +350,7 @@ export default function BrowserComputerPanel() {
     setSaveError(null)
     setCdpEndpointError(null)
     setSaveNotice("")
+    if (origin) restoreFooterActionFocus(origin, ownedAtStart)
   }
 
   return (
@@ -330,6 +358,7 @@ export default function BrowserComputerPanel() {
       ref={(el) => {
         panelRef = el
       }}
+      tabIndex={-1}
       class="automation-settings-panel"
       data-ui="browser-computer-settings-panel"
     >
@@ -633,13 +662,19 @@ export default function BrowserComputerPanel() {
 
       <Show when={saveError()}>
         {(err) => (
-          <Feedback tone={err().warning ? "warning" : "error"} details={err().details}>
-            {t(err().key, { error: err().error ?? "" })}
-          </Feedback>
+          <div ref={(el) => { saveFeedbackRef = el }} tabIndex={-1}>
+            <Feedback tone={err().warning ? "warning" : "error"} details={err().details}>
+              {t(err().key, { error: err().error ?? "" })}
+            </Feedback>
+          </div>
         )}
       </Show>
       <Show when={saveNotice()}>
-        {(notice) => <Feedback tone="success">{t(notice())}</Feedback>}
+        {(notice) => (
+          <div ref={(el) => { saveFeedbackRef = el }} tabIndex={-1}>
+            <Feedback tone="success">{t(notice())}</Feedback>
+          </div>
+        )}
       </Show>
 
       <div class="automation-settings-panel__footer">
@@ -651,8 +686,8 @@ export default function BrowserComputerPanel() {
           data-ui="settings-automation-reset"
           disabled={!dirty()}
           aria-disabled={saving() || undefined}
-          onClick={() => {
-            if (!saving()) resetDraft()
+          onClick={(event) => {
+            if (!saving()) resetDraft(event.currentTarget)
           }}
         >
           {t("automation.reset")}
@@ -666,8 +701,8 @@ export default function BrowserComputerPanel() {
           disabled={!ready() || !dirty()}
           aria-disabled={saving() || Boolean(extension()?.busy()) || undefined}
           aria-busy={saving() || undefined}
-          onClick={() => {
-            if (canSave()) void saveChanges()
+          onClick={(event) => {
+            if (canSave()) void saveChanges(event.currentTarget)
           }}
         >
           {saving() ? t("common.saving") : t("common.save")}

@@ -27,11 +27,15 @@ export type ComposerModelProjectionResult =
 let modelProjection: AbortController | undefined
 let composerModelSelectionGeneration = 0
 
+export type ComposerModelCatalogStatus = "ready" | "pending" | "failed"
+
 export interface ComposerModelStateInput {
   selectedSource: boolean
   composerModel: string
   config: { model?: unknown } | null
   modelLoading?: boolean
+  /** Readiness of the provider catalog for the current scope. Only `"ready"` (or omitted) can mark an ID unavailable. */
+  catalogStatus?: ComposerModelCatalogStatus
   /** When the provider catalog loaded cleanly, the set of currently runnable `provider/model` IDs. */
   connectedModelIDs?: ReadonlySet<string>
 }
@@ -45,6 +49,8 @@ export interface ComposerModelState {
   requiresSelection: boolean
   /** True when `effectiveModel` is saved/configured but missing from currently connected providers. */
   unavailable?: boolean
+  /** True while the provider catalog for the current scope is still loading. */
+  checking?: boolean
 }
 
 type ProjectModelConfig = { model?: unknown; variant?: unknown }
@@ -76,6 +82,13 @@ function currentCatalog(): ModelCatalog | undefined {
 
 function catalogFor(directory: string, catalog: ModelCatalog | undefined) {
   return catalog && projectDirectoryKey(directory) === projectDirectoryKey(catalog.directory) ? catalog : undefined
+}
+
+export function composerModelCatalogStatus(): ComposerModelCatalogStatus {
+  const directory = boardStore.selectedSource?.directory ?? settingsStore.directory
+  if (catalogFor(directory, currentCatalog())) return "ready"
+  if (appStore.providerLoadIssues.some((issue) => issue.resource === "catalog")) return "failed"
+  return "pending"
 }
 
 export function loadedConnectedModelIDs(): ReadonlySet<string> {
@@ -194,8 +207,16 @@ export async function resolveMissionModel(directory: string, authority: ApiAutho
  * the user to choose one instead of creating an orphaned empty Session.
  */
 export function resolveComposerModelState(input: ComposerModelStateInput): ComposerModelState {
+  const catalogPending = input.catalogStatus === "pending"
+  const catalogFailed = input.catalogStatus === "failed"
   const selected = normalizedModel(input.composerModel)
   if (selected) {
+    if (catalogPending) {
+      return { effectiveModel: selected, available: false, requiresSelection: false, checking: true }
+    }
+    if (catalogFailed) {
+      return { effectiveModel: selected, available: false, requiresSelection: false }
+    }
     if (input.connectedModelIDs && !input.connectedModelIDs.has(selected)) {
       return { effectiveModel: selected, available: false, requiresSelection: true, unavailable: true }
     }
@@ -210,6 +231,12 @@ export function resolveComposerModelState(input: ComposerModelStateInput): Compo
   }
   const configuredDefault = normalizedModel(input.config?.model)
   if (configuredDefault) {
+    if (catalogPending) {
+      return { effectiveModel: configuredDefault, available: false, requiresSelection: false, checking: true }
+    }
+    if (catalogFailed) {
+      return { effectiveModel: configuredDefault, available: false, requiresSelection: false }
+    }
     if (input.connectedModelIDs && !input.connectedModelIDs.has(configuredDefault)) {
       return { effectiveModel: configuredDefault, available: false, requiresSelection: true, unavailable: true }
     }

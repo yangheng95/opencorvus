@@ -238,8 +238,7 @@ export function PermissionsSettingsGroup() {
         meta={t("permissions.intro")}
         actions={
           <Show
-            when={mode()}
-            keyed
+            when={mode() !== undefined}
             fallback={
               <Button
                 size="sm"
@@ -258,17 +257,15 @@ export function PermissionsSettingsGroup() {
               </Button>
             }
           >
-            {(confirmedMode) => (
-              <div ref={modeControl}>
-                <SegmentedControl
-                  ariaLabel={t("permissions.mode")}
-                  size="md"
-                  options={modeOptions()}
-                  value={confirmedMode}
-                  onChange={setPermissionMode}
-                />
-              </div>
-            )}
+            <div ref={modeControl}>
+              <SegmentedControl
+                ariaLabel={t("permissions.mode")}
+                size="md"
+                options={modeOptions()}
+                value={mode()!}
+                onChange={setPermissionMode}
+              />
+            </div>
           </Show>
         }
       />

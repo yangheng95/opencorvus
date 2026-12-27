@@ -16,6 +16,7 @@ export interface SelectFieldProps<T extends SelectFieldOption> {
   readOnly?: boolean
   ariaBusy?: boolean
   placeholder?: string
+  triggerTitle?: string
   testid?: string
   class?: string
   optionData?: (option: T) => Record<string, string | undefined>
@@ -44,6 +45,7 @@ export function SelectField<T extends SelectFieldOption>(props: SelectFieldProps
       readOnly={props.readOnly}
       ariaBusy={props.ariaBusy}
       disallowEmptySelection
+      triggerTitle={props.triggerTitle}
       triggerTestID={props.testid}
       ariaLabel={props.ariaLabel}
       optionData={props.optionData}

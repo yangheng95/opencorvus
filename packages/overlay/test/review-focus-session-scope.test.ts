@@ -62,7 +62,7 @@ describe("review-focus session scope requests", () => {
       expect(reviewPanelSessionRequestID()).toBe(initialID + 1)
 
       const focusRequest = requestReviewFocus({
-        taskID: "session:ses_r87",
+        taskID: "session:session:ses_r87:d:/projects/r87",
         groupID: "agent:assistant",
         filePath: "src/format.ts",
       })
@@ -74,7 +74,7 @@ describe("review-focus session scope requests", () => {
       expect(pendingReviewFocus()).toBeUndefined()
 
       const missingRequest = requestReviewFocus({
-        taskID: "session:ses_r87",
+        taskID: "session:session:ses_r87:d:/projects/r87",
         groupID: "agent:assistant",
         filePath: "src/missing.ts",
       })

@@ -73,9 +73,13 @@ import { problemCountLabel } from "../utils/problem-label"
 import { t } from "../utils/i18n"
 import { currentConversationFileChangeSource, reduceToolFileChangeGroups } from "../utils/file-change-summary"
 import { currentChangeGroups } from "../services/diff"
-import { activeReviewTabBadge, pendingReviewFocus } from "../services/review-focus"
+import {
+  activeReviewTabBadge,
+  hasPendingReviewFocusForOwner,
+  reviewFocusSessionScopeKey,
+} from "../services/review-focus"
 import { reviewBadgeCount } from "../store/board.selection"
-import { boardStore, activeSessionID, activeBrowserPreviewTaskID } from "../store/board"
+import { boardStore, activeSessionID, activeBrowserPreviewTaskID, selectedConversationDirectory } from "../store/board"
 import { currentConversationDeliveryCount, ProjectDeliveriesPanel } from "../components/ProjectDeliveries"
 import { cardTreeStore } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
@@ -225,7 +229,11 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
           const directory = activeDirectory().trim()
           const owner = { directory, authorityRevision: captureApiAuthority().revision, selectEpoch: boardStore.selectEpoch }
           const badge = activeReviewTabBadge()
-          const scope = pendingReviewFocus() ? "session" : badge?.scope ?? "session"
+          const sessionOwnerKey = reviewFocusSessionScopeKey(
+            boardStore.selectedSource,
+            selectedConversationDirectory().trim() || directory,
+          )
+          const scope = hasPendingReviewFocusForOwner(sessionOwnerKey) ? "session" : badge?.scope ?? "session"
           const sessionCount = () => {
             const source = currentConversationFileChangeSource()
             const agentChanges = source ? reduceToolFileChangeGroups(source.inputs, source.facts, source.directory) : []

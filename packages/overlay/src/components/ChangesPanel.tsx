@@ -33,7 +33,13 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../service
 import { hasOlderConversationHistory } from "../services/conversation"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { activeProjectDirectory } from "../services/project-directory"
-import { reviewPanelSessionRequestID, setActiveReviewTabBadge } from "../services/review-focus"
+import {
+  cancelReviewFocus,
+  pendingReviewFocus,
+  reviewFocusSessionScopeKey,
+  reviewPanelSessionRequestID,
+  setActiveReviewTabBadge,
+} from "../services/review-focus"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -110,6 +116,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   })
 
   const selectScope = (next: ReviewScopeMode) => {
+    if (next !== "session") cancelReviewFocus()
     setSelectedCommit(undefined)
     if (next !== "git") git.close()
     setUserPickedScope(true)
@@ -120,13 +127,15 @@ export function ChangesPanel(props: ChangesPanelProps) {
     () => (boardStore.selectedSource?.directory?.trim() || selectedTaskDirectory().trim() || activeProjectDirectory().trim()),
   )
 
+  const sessionScopeKey = createMemo(() => reviewFocusSessionScopeKey(boardStore.selectedSource, projectDirectory()))
+
   // Reset manual scope override when switching to a different conversation/project.
   createEffect(() => {
-    void boardStore.selectedSource?.kind
-    void boardStore.selectedSource?.id
-    void projectDirectory()
+    const ownerScope = sessionScopeKey()
     void captureApiAuthority().revision
     void boardStore.selectEpoch
+    const pending = pendingReviewFocus()
+    if (pending && pending.target.taskID !== ownerScope) cancelReviewFocus(pending.id)
     setWriting(false)
     branchAbortController?.abort()
     branchAbortController = undefined
@@ -834,7 +843,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
           git={scopeMode() === "git" ? gitActions : undefined}
           groups={groups()}
           directory={projectDirectory()}
-          scopeKey={`${scopeMode()}:${activeTaskID() || projectDirectory()}`}
+          scopeKey={scopeMode() === "session" ? sessionScopeKey() : `${scopeMode()}:${projectDirectory()}`}
           emptyMessage={emptyMessage()}
           groupsSettled={panelActive() && !isLoading()}
         />

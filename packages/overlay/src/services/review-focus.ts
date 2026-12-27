@@ -1,7 +1,23 @@
 import { createSignal } from "solid-js"
+import { projectDirectoryKey } from "../utils/project-directory"
 import type { ChangeGroup, DiffTarget } from "./diff"
 
+export type ReviewFocusOwner = Readonly<{
+  kind: "task" | "session"
+  id: string
+}>
+
+export function reviewFocusSessionScopeKey(
+  source: ReviewFocusOwner | null | undefined,
+  directory: string,
+): string {
+  const dir = projectDirectoryKey(directory)
+  if (!source?.id) return `session:${dir}`
+  return `session:${source.kind}:${source.id}:${dir}`
+}
+
 export type ReviewFocusTarget = Readonly<{
+  /** Canonical review scope owner key (`reviewFocusSessionScopeKey`). */
   taskID: string
   groupID: string
   filePath: string
@@ -61,6 +77,11 @@ export function pendingReviewFocus(): ReviewFocusRequest | undefined {
   return pending()
 }
 
+export function hasPendingReviewFocusForOwner(ownerKey: string): boolean {
+  const request = pending()
+  return Boolean(request && request.target.taskID === ownerKey)
+}
+
 export function reviewFocusFailure(): ReviewFocusFailure | undefined {
   return failure()
 }
@@ -71,6 +92,13 @@ export function requestReviewFocus(target: ReviewFocusTarget): ReviewFocusReques
   setPending(request)
   requestReviewPanel()
   return request
+}
+
+export function cancelReviewFocus(requestID?: number): void {
+  const current = pending()
+  if (!current) return
+  if (requestID !== undefined && current.id !== requestID) return
+  setPending(undefined)
 }
 
 export function completeReviewFocus(requestID: number): void {

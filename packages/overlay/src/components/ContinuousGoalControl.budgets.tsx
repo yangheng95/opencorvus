@@ -1,4 +1,4 @@
-import { createEffect, on, Show } from "solid-js"
+import { createEffect, createUniqueId, on, Show } from "solid-js"
 import type { ContinuousGoal } from "../services/continuous-goal"
 import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey } from "../utils/keyboard"
@@ -110,6 +110,9 @@ export function renderGoalBudgets(form: {
       requireAboveUsed: requireAboveUsed(),
     })
   }
+  const budgetErrorID = createUniqueId()
+  const collapsedBudgetErrorKey = () => tokenError() ?? turnError()
+  const budgetInvalid = () => Boolean(collapsedBudgetErrorKey())
   return (
     <>
       <Show when={editing()}>
@@ -183,19 +186,28 @@ export function renderGoalBudgets(form: {
       </Show>
       <Disclosure.Root
         class="continuous-goal__budget-options"
+        data-invalid={budgetInvalid() ? "true" : undefined}
         open={budgetOptionsOpen()}
         onOpenChange={setBudgetOptionsOpen}
         size="md"
       >
-        <Disclosure.Trigger>
+        <Disclosure.Trigger
+          aria-invalid={budgetInvalid() || undefined}
+          aria-describedby={!budgetOptionsOpen() && budgetInvalid() ? budgetErrorID : undefined}
+        >
           {t("continuous_goal.budget_options")}
-          <span class="continuous-goal__budget-summary">
-            {tokens().trim() || turns().trim()
-              ? t("continuous_goal.budget_summary", {
-                  tokens: budgetSummaryValue(tokens()),
-                  turns: budgetSummaryValue(turns()),
-                })
-              : t("continuous_goal.unlimited")}
+          <span
+            class="continuous-goal__budget-summary"
+            data-invalid={budgetInvalid() ? "true" : undefined}
+          >
+            {budgetInvalid()
+              ? t("continuous_goal.budget_invalid_summary")
+              : tokens().trim() || turns().trim()
+                ? t("continuous_goal.budget_summary", {
+                    tokens: budgetSummaryValue(tokens()),
+                    turns: budgetSummaryValue(turns()),
+                  })
+                : t("continuous_goal.unlimited")}
           </span>
         </Disclosure.Trigger>
         <Disclosure.Content>
@@ -296,6 +308,13 @@ export function renderGoalBudgets(form: {
           <p class="continuous-goal__hint">{t("continuous_goal.pause_hint")}</p>
         </Disclosure.Content>
       </Disclosure.Root>
+      <Show when={!budgetOptionsOpen() && collapsedBudgetErrorKey()}>
+        {(key) => (
+          <p id={budgetErrorID} class="continuous-goal__budget-collapsed-error" role="alert">
+            {t(key(), { max: goalNumber(Number.MAX_SAFE_INTEGER) })}
+          </p>
+        )}
+      </Show>
       <Show when={!readOnly() && editing() && ["paused", "blocked", "budget_limited"].includes(editing()!.status)}>
         <Checkbox checked={resume()} onChange={setResume} readOnly={busy()}>
           {t("continuous_goal.resume_on_save")}

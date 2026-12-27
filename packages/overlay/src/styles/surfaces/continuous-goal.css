@@ -255,6 +255,21 @@
   font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;
 }
+.continuous-goal__budget-options[data-invalid="true"] {
+  border-color: color-mix(in srgb, var(--bad) 55%, var(--border-strong));
+}
+.continuous-goal__budget-summary[data-invalid="true"] {
+  border-color: color-mix(in srgb, var(--bad) 55%, var(--border-strong));
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  color: var(--bad);
+}
+.continuous-goal__budget-collapsed-error {
+  margin: calc(-1 * var(--ui-gap-xs)) 0 0;
+  padding: 0 var(--ui-gap-xs);
+  color: var(--bad);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
 .continuous-goal__secondary {
   display: flex;
   justify-content: flex-start;

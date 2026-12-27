@@ -379,15 +379,22 @@ button.git-record:focus-visible {
 .git-hunk-header,
 .git-section-header {
   justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--ui-gap-sm);
   position: static;
 }
 
 .git-hunk-header code {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-family: var(--mono);
+}
+
+.git-hunk-header button {
+  flex: none;
 }
 
 .change-row:has(.git-row-actions) {

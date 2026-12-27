@@ -219,7 +219,7 @@ export function TextDiffView(props: {
     <Show when={line && gitLines().first.get(line)}>
       {hunk => (
         <div class="git-hunk-header">
-          <code>{hunk().header}</code>
+          <code tabIndex={0} title={hunk().header}>{hunk().header}</code>
           <Show when={props.gitScope}>
             {scope => (
               <Button type="button" variant="outline" tone="neutral" size="sm"

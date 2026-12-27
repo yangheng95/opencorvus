@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createEffect, For, on, Show } from "solid-js"
 import { t, tc } from "../../../utils/i18n"
 import { guardModifiedSearchEscape, guardNativeFormEnter } from "../../../utils/keyboard"
 import { Badge } from "../../ui/Badge"
@@ -29,6 +29,44 @@ export function SkillSearch(input: { model: SkillModel }) {
     handleMarketInspect,
     handleMarketInstall,
   } = input.model
+  let searchInputEl: HTMLInputElement | undefined
+  let reviewSectionEl: HTMLElement | undefined
+  let reviewTriggerEl: HTMLButtonElement | undefined
+  let resultsSectionEl: HTMLElement | undefined
+
+  const closeMarketDetail = (restoreFocus = true) => {
+    setMarketDetail(undefined)
+    if (!restoreFocus) return
+    queueMicrotask(() => {
+      if (reviewTriggerEl?.isConnected && !reviewTriggerEl.disabled) {
+        reviewTriggerEl.focus({ preventScroll: true })
+        return
+      }
+      searchInputEl?.focus({ preventScroll: true })
+    })
+  }
+
+  createEffect(
+    on(
+      marketDetail,
+      (detail, previous) => {
+        if (!detail || detail === previous) return
+        const active = document.activeElement
+        const shouldHandOff =
+          active === reviewTriggerEl ||
+          active === document.body ||
+          (active instanceof Node && Boolean(resultsSectionEl?.contains(active)))
+        if (!shouldHandOff) return
+        queueMicrotask(() => {
+          if (!reviewSectionEl?.isConnected) return
+          reviewSectionEl.scrollIntoView({ block: "nearest", inline: "nearest" })
+          reviewSectionEl.focus({ preventScroll: true })
+        })
+      },
+      { defer: true },
+    ),
+  )
+
   return (
     <Show when={skillPanelActive()}>
       <SettingsGroup
@@ -37,6 +75,11 @@ export function SkillSearch(input: { model: SkillModel }) {
         description={t("skill.market_intro")}
         contentInset
         actions={<Badge tone="neutral">skills.sh</Badge>}
+        onKeyDown={(event) => {
+          if (marketDetail() && !event.defaultPrevented) {
+            handleInlineFormEscape(event, () => closeMarketDetail(), marketLoading())
+          }
+        }}
       >
         <div class="extension-settings-body">
           <form
@@ -50,6 +93,9 @@ export function SkillSearch(input: { model: SkillModel }) {
             <TextField.Root as="label">
               <TextField.Label>{t("skill.market_query")}</TextField.Label>
               <TextField.Input
+                ref={(el) => {
+                  searchInputEl = el
+                }}
                 type="search"
                 data-ui="skill-market-search-input"
                 spellcheck={false}
@@ -69,7 +115,7 @@ export function SkillSearch(input: { model: SkillModel }) {
                       event,
                       () => {
                         if (marketDetail()) {
-                          setMarketDetail(undefined)
+                          closeMarketDetail(false)
                           return
                         }
                         resetMarket()
@@ -100,8 +146,12 @@ export function SkillSearch(input: { model: SkillModel }) {
           <Show when={marketDetail()}>
             {(selected) => (
               <SettingsDetailSection
+                ref={(el) => {
+                  reviewSectionEl = el
+                }}
+                tabIndex={-1}
                 class="skill-market-detail"
-                onKeyDown={(event) => handleInlineFormEscape(event, () => setMarketDetail(undefined), marketLoading())}
+                onKeyDown={(event) => handleInlineFormEscape(event, () => closeMarketDetail(), marketLoading())}
                 title={selected().name}
                 description={selected().description}
                 actions={
@@ -156,7 +206,7 @@ export function SkillSearch(input: { model: SkillModel }) {
                     tone="neutral"
                     aria-disabled={marketLoading() || undefined}
                     onClick={() => {
-                      if (!marketLoading()) setMarketDetail(undefined)
+                      if (!marketLoading()) closeMarketDetail()
                     }}
                   >
                     {t("common.close")}
@@ -183,6 +233,9 @@ export function SkillSearch(input: { model: SkillModel }) {
           <Show when={marketSearchResult()}>
             {(result) => (
               <SettingsDetailSection
+                ref={(el) => {
+                  resultsSectionEl = el
+                }}
                 class="extension-list skill-market-results"
                 title={t("skill.market_results")}
                 actions={<Badge tone="neutral">{marketNumber(result().items.length)}</Badge>}
@@ -228,8 +281,11 @@ export function SkillSearch(input: { model: SkillModel }) {
                             title={
                               candidate.source_type === "well-known" ? t("skill.market_review_unavailable") : undefined
                             }
-                            onClick={() => {
-                              if (!marketLoading()) void handleMarketInspect(candidate)
+                            onClick={(event) => {
+                              if (!marketLoading()) {
+                                reviewTriggerEl = event.currentTarget
+                                void handleMarketInspect(candidate)
+                              }
                             }}
                           >
                             {t("skill.market_review")}

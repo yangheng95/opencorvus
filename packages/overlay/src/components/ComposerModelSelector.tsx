@@ -20,7 +20,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
-import { loadedConnectedModelIDs, orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
+import { composerModelCatalogStatus, loadedConnectedModelIDs, orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
 import {
   splitModelID,
   ProviderAccountUsageTooltip,
@@ -133,6 +133,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       composerModel: selectedModel(),
       config: appStore.config,
       modelLoading: modelLoading(),
+      catalogStatus: composerModelCatalogStatus(),
       connectedModelIDs: loadedConnectedModelIDs(),
     }),
   )
@@ -318,6 +319,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
         class="composer-model-selector"
         data-ui="composer-model-selector"
         data-loading={modelLoading() ? "true" : undefined}
+        data-checking={modelState().checking ? "true" : undefined}
         data-requires-selection={modelState().requiresSelection ? "true" : undefined}
         data-unavailable={modelState().unavailable ? "true" : undefined}
       >
@@ -332,14 +334,18 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
               disabled={props.disabled}
               data-ui="composer-model-selector-trigger"
               title={
-                modelState().unavailable
-                  ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
-                  : t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })
+                modelState().checking
+                  ? t("model_selector.model_checking_title", { model: effectiveModel() })
+                  : modelState().unavailable
+                    ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
+                    : t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })
               }
               aria-label={
-                modelState().unavailable
-                  ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
-                  : t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })
+                modelState().checking
+                  ? t("model_selector.model_checking_title", { model: effectiveModel() })
+                  : modelState().unavailable
+                    ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
+                    : t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })
               }
             >
               <Icon class="composer-model-selector-icon" name="config-agent-models" size="compact" />

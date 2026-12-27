@@ -55,6 +55,14 @@ export interface RsiReadinessSummary {
   primaryAction: RsiPrimaryAction
 }
 
+export function formatRsiQualificationSourceLabel(
+  source: Pick<RsiOverviewResponse["replaySources"][number], "kind" | "title" | "agent" | "time">,
+  kindLabel: string,
+  locale: string,
+): string {
+  return [new Date(source.time).toLocaleString(locale), kindLabel, source.title, source.agent].join(" · ")
+}
+
 const PENDING_STATES = new Set<RsiEvolveResponse["state"]>(["queued", "running", "cancelling", "reconciling"])
 export const pending = (op: RsiEvolveResponse) => PENDING_STATES.has(op.state)
 

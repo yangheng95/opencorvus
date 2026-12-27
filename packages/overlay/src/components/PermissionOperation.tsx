@@ -73,8 +73,11 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
       }
     },
   )
-  // A refresh retains the last settled result for this exact operation.
-  const accepted = () => operation()?.key === requestKey() ? operation() : undefined
+  // Never read `operation()` or `operation.latest` while `state === "pending"` — doing so
+  // suspends ancestor `<Suspense>` boundaries (such as the settings page loader) and resets scroll/focus.
+  const settled = () => operation.state === "ready" || operation.state === "refreshing"
+  const accepted = () => (settled() && operation.latest?.key === requestKey() ? operation.latest : undefined)
+  const pendingInitial = () => operation.state === "unresolved" || operation.state === "pending"
   return (
     <div class="permission-request__operation">
       <Show when={escalationReason()}>
@@ -86,7 +89,7 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
         )}
       </Show>
       <div class="permission-request__label">{t("permission.requested_operation")}</div>
-      <Show when={!operation.loading || accepted()} fallback={<p role="status">{t("common.loading")}</p>}>
+      <Show when={!pendingInitial() || accepted()} fallback={<p role="status">{t("common.loading")}</p>}>
         <Show when={accepted()?.status === "ready"} fallback={
           <Feedback
             tone="error"
