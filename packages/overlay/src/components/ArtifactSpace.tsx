@@ -281,6 +281,37 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
 
       <div class="artifact-space__workspace">
         <div ref={state.canvas} class="artifact-space__canvas" data-ui="artifact-space-canvas">
+          <Show when={state.missingLinkEntryID()}>
+            {(missingID) => (
+              <div class="artifact-space__feedback" data-ui="artifact-space-missing-link">
+                <Feedback
+                  tone="warning"
+                  title={t("workspace.location_open_failed_title")}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      data-ui="artifact-space-missing-link-dismiss"
+                      onClick={(event) => {
+                        const active = document.activeElement
+                        if (active === event.currentTarget || active?.closest('[data-ui="artifact-space-missing-link"]')) {
+                          document.getElementById("artifactSpaceTitle")?.focus({ preventScroll: true })
+                        }
+                        state.dismissMissingLink()
+                      }}
+                    >
+                      {t("common.close")}
+                    </Button>
+                  }
+                >
+                  <code>{missingID()}</code>
+                </Feedback>
+              </div>
+            )}
+          </Show>
+
           <Show when={error()}>
             {(err) => (
               <div class="artifact-space__feedback">

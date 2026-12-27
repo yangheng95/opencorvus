@@ -15,6 +15,7 @@ import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
 import { createMarketModel, isMarketEntryInstalledInScope } from "./market-model"
+import { marketInstallActionKey, marketInstalledBadgeKey } from "./market-presentation"
 import { ExpertSquadMarketPreview } from "./ExpertSquadMarketPreview"
 
 export default function ExpertSquadMarketPanel() {
@@ -25,7 +26,7 @@ export default function ExpertSquadMarketPanel() {
     galleryQuery, setGalleryQuery, galleryPillar, setGalleryPillar, loadingMore, marketRead, retryMarketRead,
     marketEntries, marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, openMarketPreview,
     marketCountText, importFolder, openArchivePicker, importArchive, installMarketEntry, installHostedHandoff,
-    scopeAvailable, galleryButtons, installing,
+    scopeAvailable, galleryButtons, deferGalleryArrowIfPending, installing,
   } = model
 
   const galleryNavigation = createSearchResultNavigation(
@@ -36,6 +37,10 @@ export default function ExpertSquadMarketPanel() {
       pageRow: (action) => action.closest<HTMLElement>(".expert-squad-market-card"),
     },
   )
+  const marketResultFocusTarget = (edge: "first" | "last") => {
+    if (deferGalleryArrowIfPending(edge)) return undefined
+    return galleryNavigation.resultFocusTarget(edge)
+  }
 
   return (
     <SettingsPanel class="expert-squad-market-entry-panel">
@@ -134,7 +139,7 @@ export default function ExpertSquadMarketPanel() {
               value={galleryQuery()}
               placeholder={t("expert_squad.market_search_placeholder")}
               ariaKeyShortcuts={marketEntries().length > 0 ? "ArrowUp ArrowDown" : undefined}
-              resultFocusTarget={galleryNavigation.resultFocusTarget}
+              resultFocusTarget={marketResultFocusTarget}
               onValueChange={setGalleryQuery}
             />
             <div class="expert-squad-market-filters" role="toolbar" aria-label={t("expert_squad.market_gallery_title")}>
@@ -156,6 +161,18 @@ export default function ExpertSquadMarketPanel() {
                 )}
               </For>
             </div>
+            <div class="expert-squad-market-scope" data-ui="expert-squad-market-scope">
+              <SelectField
+                value={installationScope()}
+                options={[
+                  { value: "global", label: t("expert_squad.local_scope_global") },
+                  { value: "project", label: t("expert_squad.local_scope_project") },
+                ]}
+                ariaLabel={t("expert_squad.local_install_scope")}
+                onChange={(value) => setInstallationScope(value as ExpertSquadInstallationScope)}
+                disabled={!scopeAvailable() || busyAction() !== null}
+              />
+            </div>
           </div>
           <Show
             when={marketEntries().length > 0}
@@ -176,9 +193,16 @@ export default function ExpertSquadMarketPanel() {
             >
               <For each={marketEntries()}>
               {(entry, index) => {
-                const installed = () => entry.installation_scopes.length > 0
+                const installedBadge = () => marketInstalledBadgeKey(entry.installation_scopes)
+                const installed = () => installedBadge() !== null
                 const installedInTargetScope = () => isMarketEntryInstalledInScope(entry, installationScope())
                 const busy = () => installing(entry)
+                const installLabelKey = () =>
+                  marketInstallActionKey({
+                    scopes: entry.installation_scopes,
+                    targetScope: installationScope(),
+                    busy: busy(),
+                  })
                 const titleID = () => `${cardIDPrefix}-title-${index()}`
                 const detailsID = () => `${cardIDPrefix}-details-${index()}`
                 const installID = () => `${cardIDPrefix}-install-${index()}`
@@ -202,8 +226,8 @@ export default function ExpertSquadMarketPanel() {
                           {entry.namespace}/{entry.id} · v{entry.version}
                         </span>
                       </div>
-                      <Show when={installed()}>
-                        <Badge tone="ok">{t("expert_squad.market_installed")}</Badge>
+                      <Show when={installedBadge()}>
+                        {(badgeKey) => <Badge tone="ok">{t(badgeKey())}</Badge>}
                       </Show>
                     </div>
                     <Show when={expertSquadDescription(entry)}>
@@ -251,13 +275,7 @@ export default function ExpertSquadMarketPanel() {
                             if (busyAction() === null) void installMarketEntry(entry)
                           }}
                         >
-                          <span id={installID()}>
-                            {busy()
-                              ? t("expert_squad.installing")
-                              : installedInTargetScope()
-                                ? t("expert_squad.market_installed")
-                                : t("expert_squad.market_install")}
-                          </span>
+                          <span id={installID()}>{t(installLabelKey())}</span>
                         </Button>
                       </div>
                     </div>

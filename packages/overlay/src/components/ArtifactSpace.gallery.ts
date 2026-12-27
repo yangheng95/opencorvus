@@ -50,6 +50,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   const [loading, setLoading] = createSignal(true)
   const [loadingMore, setLoadingMore] = createSignal(false)
   const [error, setError] = createSignal<unknown>(null)
+  const [missingLinkEntryID, setMissingLinkEntryID] = createSignal<string | null>(null)
 
   const [selectedID, setSelectedID] = createSignal<string | null>(null)
   const [directSelectedItem, setDirectSelectedItem] = createSignal<ArtifactSpaceItem | null>(null)
@@ -61,6 +62,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   let activeFetchController: AbortController | undefined
   let activeMoreController: AbortController | undefined
   let pendingCanvasFocus: { entryID: string; index: number } | null = null
+  let incomingEntryID: string | null = null
   let fetchSequence = 0
   let disposed = false
   const background = createArtifactSpaceRefresh(
@@ -288,6 +290,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setLoadingMore(false)
     setLoading(true)
     setError(null)
+    setMissingLinkEntryID(null)
     setItems([])
     setNextCursor(null)
     setFacets(EMPTY_ARTIFACT_SPACE_FACETS)
@@ -297,6 +300,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     pendingCanvasFocus = null
     const entry = intent && intent !== consumedIntent ? intent.id : null
     consumedIntent = intent
+    incomingEntryID = entry
     setSelectedID(entry)
     if (active && isApiAuthorityCurrent(authority)) void reload()
   }))
@@ -307,6 +311,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     if (!id || !props.active()) return
     const found = rows.find(row => row.id === id)
     if (found) {
+      if (incomingEntryID === id) incomingEntryID = null
       setDirectSelectedItem(found)
       return
     }
@@ -316,10 +321,17 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const current = () => owns(owner) && !controller.signal.aborted && selectedID() === id
     void getArtifactSpaceEntry(id, { authority, signal: controller.signal }).then(entry => {
       if (!current()) return
+      if (incomingEntryID === id) incomingEntryID = null
       setDirectSelectedItem(entry)
     }).catch(cause => {
       if (!current()) return
-      if (cause instanceof ApiError && cause.status === 404) handleCloseInspector()
+      if (cause instanceof ApiError && cause.status === 404) {
+        if (incomingEntryID === id) {
+          incomingEntryID = null
+          setMissingLinkEntryID(id)
+        }
+        handleCloseInspector()
+      }
       else setError(cause)
     })
   }))
@@ -456,6 +468,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   }
 
   const handleSelectItem = (item: ArtifactSpaceItem) => {
+    setMissingLinkEntryID(null)
     opener = triggerFor(item.id)
     setSelectedID(item.id)
     setDirectSelectedItem(item)
@@ -498,7 +511,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   return {
     searchInput, setSearchInput, setDirectory, category, setCategory, setOwnerKind, pinnedOnly, setPinnedOnly,
     includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, sort, setSort, layout,
-    setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, selectedItemID, inspectorExpanded,
+    setLayout, items, facets, nextCursor, loading, loadingMore, error, missingLinkEntryID,
+    dismissMissingLink: () => setMissingLinkEntryID(null),
+    selectedID, selectedItemID, inspectorExpanded,
     setInspectorExpanded, pinBusy, downloadBusy, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
     readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js"
 import { feedbackText, type LocalizedFeedback, localeTag, t, tc } from "../../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import {
@@ -97,6 +97,8 @@ export function createMarketModel() {
     localImportFeedback?: HTMLDivElement
   } = { previewReturnFocus: null }
   let pendingArchiveScope: CapturedInstallScope | null = null
+  let pendingArrowEdge: "first" | "last" | null = null
+  let retainedFocusIdentity: PackageIdentity | null = null
   let disposed = false
   let activeInstall: CapturedInstallScope | undefined
 
@@ -104,11 +106,14 @@ export function createMarketModel() {
     disposed = true
     activeInstall = undefined
     pendingArchiveScope = null
+    pendingArrowEdge = null
+    retainedFocusIdentity = null
     refs.previewReturnFocus = null
   })
 
   createEffect(() => {
     const next = galleryQuery().trim()
+    pendingArrowEdge = null
     const timer = window.setTimeout(() => setDebouncedQuery(next), 180)
     onCleanup(() => window.clearTimeout(timer))
   })
@@ -137,6 +142,18 @@ export function createMarketModel() {
 
   createEffect(() => {
     marketSource()
+    const active = document.activeElement
+    if (
+      active instanceof HTMLButtonElement &&
+      refs.galleryElement?.contains(active) &&
+      active.dataset.squadNamespace &&
+      active.dataset.squadId
+    ) {
+      retainedFocusIdentity = {
+        namespace: active.dataset.squadNamespace,
+        id: active.dataset.squadId,
+      }
+    }
     setAppendedEntries([])
     setAppendedCursor(undefined)
     setLoadingMore(false)
@@ -248,6 +265,52 @@ export function createMarketModel() {
       button.dataset.squadNamespace === entry.namespace && button.dataset.squadId === entry.id)
     return matching ?? (refs.gallerySearchInput?.isConnected ? refs.gallerySearchInput : null)
   }
+  const isSearchSettled = () =>
+    galleryQuery().trim() === debouncedQuery() &&
+    marketRead.state !== "unresolved" &&
+    marketRead.state !== "pending" &&
+    !marketRead.loading
+
+  const deferGalleryArrowIfPending = (edge: "first" | "last"): boolean => {
+    if (isSearchSettled()) return false
+    pendingArrowEdge = edge
+    const next = galleryQuery().trim()
+    if (next !== debouncedQuery()) setDebouncedQuery(next)
+    return true
+  }
+
+  createEffect(
+    on([currentMarketRead, marketEntries], ([read, entries]) => {
+      if (!read || !isSearchSettled()) return
+      if (pendingArrowEdge) {
+        const edge = pendingArrowEdge
+        pendingArrowEdge = null
+        if (refs.gallerySearchInput?.isConnected && document.activeElement === refs.gallerySearchInput && entries.length > 0) {
+          queueMicrotask(() => {
+            if (disposed || document.activeElement !== refs.gallerySearchInput) return
+            const buttons = galleryButtons()
+            const target = edge === "first" ? buttons[0] : buttons.at(-1)
+            target?.scrollIntoView({ block: "nearest" })
+            target?.focus({ preventScroll: true })
+          })
+        }
+        retainedFocusIdentity = null
+        return
+      }
+      if (retainedFocusIdentity) {
+        const identity = retainedFocusIdentity
+        retainedFocusIdentity = null
+        queueMicrotask(() => {
+          if (disposed) return
+          const active = document.activeElement
+          if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+          const target = galleryTarget(identity)
+          target?.scrollIntoView({ block: "nearest" })
+          target?.focus({ preventScroll: true })
+        })
+      }
+    }),
+  )
   const previewDetailSource = createMemo(() => {
     const entry = previewEntry()
     const directory = marketDirectory()
@@ -503,7 +566,7 @@ export function createMarketModel() {
 
   return {
     refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
-    galleryQuery, setGalleryQuery, galleryButtons, installing,
+    galleryQuery, setGalleryQuery, galleryButtons, deferGalleryArrowIfPending, installing,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
     previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,

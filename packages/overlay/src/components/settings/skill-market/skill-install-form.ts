@@ -121,6 +121,7 @@ export function createSkillInstallForm(
     if (hadFocus) {
       queueMicrotask(() => {
         if (skillScope() && !showAddSkill() && refs.skillInstallTrigger?.isConnected && document.activeElement === document.body) {
+          refs.skillInstallTrigger.scrollIntoView({ block: "nearest" })
           refs.skillInstallTrigger.focus({ preventScroll: true })
         }
       })

@@ -145,9 +145,20 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
                     !event.ctrlKey &&
                     !event.metaKey &&
                     !event.shiftKey
-                  if (!unmodifiedArrow) {
+                  if (unmodifiedArrow) {
+                    event.preventDefault()
                     event.stopPropagation()
+                    const matches = filteredSwitcherTabs()
+                    if (matches.length === 0) return
+                    const menu = event.currentTarget.closest<HTMLElement>(".right-dock-overflow-menu")
+                    const items = Array.from(
+                      menu?.querySelectorAll<HTMLElement>('[data-ui="right-dock-overflow-tab"]:not([disabled])') ?? [],
+                    )
+                    const target = event.key === "ArrowDown" ? items[0] : items.at(-1)
+                    target?.focus()
+                    return
                   }
+                  event.stopPropagation()
                 }}
               />
             </div>

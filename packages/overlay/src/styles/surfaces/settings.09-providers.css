@@ -683,6 +683,47 @@ p.provider-form-hint {
 .provider-catalog-row .provider-row-actions .oc-button {
   --oc-button-padding-x: var(--ui-gap-md);
 }
+@container settings-content (max-width: 42em) {
+  #configDialog .config-tab-panel[data-config-panel="providers"] .s-row.provider-catalog-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas:
+      "main main"
+      "summary actions";
+    row-gap: var(--ui-gap-sm);
+    column-gap: var(--ui-gap-md);
+  }
+  #configDialog .config-tab-panel[data-config-panel="providers"] .s-row.provider-catalog-row:has(.provider-row-key) {
+    grid-template-areas:
+      "main main"
+      "summary actions"
+      "key key";
+  }
+  #configDialog .config-tab-panel[data-config-panel="providers"] .s-row.provider-catalog-row:has(.provider-row-key):has(.provider-armed-warning) {
+    grid-template-areas:
+      "main main"
+      "summary actions"
+      "warning warning"
+      "key key";
+  }
+  .provider-catalog-row .provider-row-title-line {
+    flex-wrap: wrap;
+    row-gap: var(--ui-gap-xs);
+  }
+  .provider-catalog-row .provider-row-title,
+  .provider-catalog-row .provider-row-id {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  .provider-catalog-row .provider-row-summary {
+    justify-self: start;
+  }
+  .provider-catalog-row .provider-row-actions {
+    justify-self: end;
+    width: auto;
+  }
+}
 .provider-catalog-row .provider-row-key {
   display: grid;
   gap: var(--ui-gap-md);

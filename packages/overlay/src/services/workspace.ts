@@ -545,15 +545,22 @@ export async function ensureDefaultDirectory(authority = captureApiAuthority()):
   const workspaceEpoch = settingsStore.workspaceEpoch
   const directoryEpoch = settingsStore.directoryEpoch
   if (settingsStore.directory) return true
+  const admitDefaultDirectory = async (target: string): Promise<boolean> => {
+    if (target && appStore.connected) {
+      await apiJson(`project/current?${new URLSearchParams({ directory: target })}`, { authority }).catch(() => undefined)
+      assertApiAuthorityCurrent(authority)
+      if (workspaceEpoch !== settingsStore.workspaceEpoch || directoryEpoch !== settingsStore.directoryEpoch) return false
+    }
+    setProjectDirectoryContext(target, false)
+    return Boolean(target)
+  }
   if (settingsStore.savedDirectory) {
-    setProjectDirectoryContext(settingsStore.savedDirectory, false)
-    return true
+    return admitDefaultDirectory(settingsStore.savedDirectory)
   }
   const discovery = await loadDiscoveredProjects(authority)
   assertApiAuthorityCurrent(authority)
   if (workspaceEpoch !== settingsStore.workspaceEpoch || directoryEpoch !== settingsStore.directoryEpoch) return false
-  setProjectDirectoryContext(discovery.defaultDirectory, false)
-  return Boolean(discovery.defaultDirectory)
+  return admitDefaultDirectory(discovery.defaultDirectory)
 }
 
 /**

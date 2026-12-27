@@ -60,9 +60,20 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
           ? previous
           : { width, containerWidth, scale },
       )
+      const tablist = sidebar.querySelector<HTMLElement>('[data-ui="settings-dialog-tablist"]')
+      const activeEl = document.activeElement
+      if (tablist && activeEl instanceof HTMLElement && tablist.contains(activeEl)) {
+        const listRect = tablist.getBoundingClientRect()
+        const itemRect = activeEl.getBoundingClientRect()
+        if (itemRect.top < listRect.top || itemRect.bottom > listRect.bottom) {
+          activeEl.scrollIntoView({ block: "nearest" })
+        }
+      }
     })
     const sizeObserver = new ResizeObserver(measureOnFrame.schedule)
     sizeObserver.observe(sidebar, { box: "border-box" })
+    const tablistEl = sidebar.querySelector<HTMLElement>('[data-ui="settings-dialog-tablist"]')
+    if (tablistEl) sizeObserver.observe(tablistEl, { box: "border-box" })
     const host = page?.isConnected ? page : sidebar.parentElement
     if (host) sizeObserver.observe(host, { box: "border-box" })
     const scaleObserver = new MutationObserver(measureOnFrame.schedule)
