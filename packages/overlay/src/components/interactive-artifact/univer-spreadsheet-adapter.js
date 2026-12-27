@@ -119,18 +119,31 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       ? initialFocus
       : null
   let keyboardNavPending = false
+  const isExternalElement = (element) =>
+    element instanceof HTMLElement &&
+    element !== doc.body &&
+    element !== doc.documentElement &&
+    !host.contains(element) &&
+    !isUniverInternalEditorElement(element)
+  const deactivate = () => {
+    userActivated = false
+    activeSpreadsheetHosts.delete(host)
+  }
   const trackOutsideFocus = (event) => {
     const target = event.target
-    if (
-      retired ||
-      !(target instanceof HTMLElement) ||
-      target === doc.body ||
-      host.contains(target) ||
-      isUniverInternalEditorElement(target)
-    ) {
+    if (retired || !isExternalElement(target)) {
       return
     }
+    deactivate()
     lastOutsideFocus = target
+  }
+  const handleOutsidePointerDown = (event) => {
+    const target = event.target
+    if (retired || !(target instanceof HTMLElement)) return
+    if (host.contains(target) || isUniverInternalEditor(target)) return
+    // Keep Univer popups/dropdowns attached to document.body interactive while editing.
+    if (target.closest("[data-u-comp], [class*='univer-']")) return
+    deactivate()
   }
   const trackKeyboardNavigation = (event) => {
     if (retired || event.key !== "Tab") return
@@ -353,9 +366,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   }
   const releaseFocusScope = (event) => {
     const next = event.relatedTarget
-    if (next instanceof HTMLElement && (host.contains(next) || isUniverInternalEditor(next))) return
-    userActivated = false
-    activeSpreadsheetHosts.delete(host)
+    // Transient null/body focusout happens during internal Univer focus transfers
+    // (e.g. cell editor -> formula bar -> canvas). Only deactivate when focus
+    // explicitly moves to a real element outside the spreadsheet.
+    if (!isExternalElement(next)) return
+    deactivate()
   }
   const handleEscape = (event) => {
     if (event.key !== "Escape") return
@@ -381,6 +396,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     host.removeEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
     host.removeEventListener("input", preserveAncestorScrollOnEditorInput, true)
     doc.removeEventListener("wheel", clearSavedScroll, true)
+    doc.removeEventListener("pointerdown", handleOutsidePointerDown, true)
     doc.removeEventListener("focusin", trackOutsideFocus, true)
     doc.removeEventListener("keydown", trackKeyboardNavigation, true)
     doc.removeEventListener("focusin", guardPassiveFocus, true)
@@ -394,6 +410,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     host.addEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
     host.addEventListener("input", preserveAncestorScrollOnEditorInput, true)
     doc.addEventListener("wheel", clearSavedScroll, true)
+    doc.addEventListener("pointerdown", handleOutsidePointerDown, true)
     doc.addEventListener("focusin", trackOutsideFocus, true)
     doc.addEventListener("keydown", trackKeyboardNavigation, true)
     doc.addEventListener("focusin", guardPassiveFocus, true)

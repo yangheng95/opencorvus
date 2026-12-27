@@ -1,6 +1,6 @@
 import { batch } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
-import { getServerUrl, type ApiAuthority } from "../services/api-state"
+import { captureApiAuthority, getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
 import { executionDisclosureStorageKey } from "../utils/message-part"
@@ -141,6 +141,7 @@ const [store, setStore] = createStore({
   artifactTableDisplays: {} as Record<string, ArtifactTableDisplayState>,
   artifactTreeDisplays: {} as Record<string, ArtifactTreeDisplayState>,
   artifactHtmlPreviewStates: {} as Record<string, { digest: string; state: HtmlPreviewInteractiveState }>,
+  standaloneArtifactDisplays: {} as Record<string, ConversationArtifactDisplayState>,
 })
 
 export { store as conversationUiStore }
@@ -577,17 +578,33 @@ export function setToolPayloadDisplayState(id: string, value: ToolPayloadDisplay
   setStore("conversations", store.activeKey, "toolPayloadDisplays", remember(id, next))
 }
 
+function standaloneArtifactDisplayKey(id: string): string {
+  return JSON.stringify([captureApiAuthority().revision, id])
+}
+
 /** Delivery browsing follows the same API/source lifetime as other disclosures.
- * Only presentation keys live here; resources and content remain reader-owned. */
+ * Only presentation keys live here; resources and content remain reader-owned.
+ * When rendered outside an active conversation (e.g. direct Artifact Space entry),
+ * presentation state falls back to the authority-scoped standalone bucket so
+ * dashboard filters, network search, and code/diff search remain interactive. */
 export function conversationArtifactDisplayState(id: string): ConversationArtifactDisplayState | undefined {
-  return currentState()?.artifactDisplays[id]
+  if (!id) return undefined
+  const current = currentState()
+  if (current) return current.artifactDisplays[id]
+  return store.standaloneArtifactDisplays[standaloneArtifactDisplayKey(id)]
 }
 
 export function setConversationArtifactDisplayState(id: string, value: ConversationArtifactDisplayState): void {
+  if (!id) return
   const current = currentState()
-  if (!id || !current) return
-  const next = { ...current.artifactDisplays[id], ...value }
-  setStore("conversations", store.activeKey, "artifactDisplays", remember(id, next))
+  if (current) {
+    const next = { ...current.artifactDisplays[id], ...value }
+    setStore("conversations", store.activeKey, "artifactDisplays", remember(id, next))
+    return
+  }
+  const key = standaloneArtifactDisplayKey(id)
+  const next = { ...store.standaloneArtifactDisplays[key], ...value }
+  setStore("standaloneArtifactDisplays", remember(key, next))
 }
 
 export function setSideChatReadingPosition(id: string, position: ConversationReadingPosition): void {

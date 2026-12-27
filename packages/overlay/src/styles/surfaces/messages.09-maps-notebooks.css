@@ -290,12 +290,30 @@
   max-height: none;
 }
 
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Map"] > .msg-artifact__body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Map"] > .msg-artifact__body > .oc-feedback {
+  flex: none;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Map"] .msg-artifact-map-shell {
+  flex: 1 1 0;
+  width: 100%;
+  height: auto !important;
+  min-height: 0;
+  max-height: none;
+}
+
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diagram"] .msg-artifact-diagram,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diff"] .msg-artifact-diff__viewport,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Chart"] .msg-artifact-chart--vega,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Candlestick"] .msg-artifact-chart,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Map"] .msg-artifact-map,
-.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Map"] .msg-artifact-map-shell,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Spreadsheet"] .msg-artifact-spreadsheet-workspace,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Timeline"] .msg-artifact-timeline,
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Network"] .msg-artifact-network,

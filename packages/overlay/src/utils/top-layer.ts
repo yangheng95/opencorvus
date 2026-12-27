@@ -33,6 +33,14 @@ function findWorkspaceTabbableElements(container: HTMLElement): HTMLElement[] {
   )
 }
 
+function isExternalEditorPortal(element: HTMLElement): boolean {
+  return (
+    element.id.includes("__INTERNAL_EDITOR__") ||
+    element.matches('[data-u-comp="editor"]') ||
+    Boolean(element.querySelector('[data-u-comp="editor"], [id*="__INTERNAL_EDITOR__"]'))
+  )
+}
+
 /** Mark every sibling along the ancestor chain inert so the in-place top-layer workspace stays interactive while background chrome cannot receive hover, click, or Tab focus. */
 function isolateWorkspaceBackground(element: HTMLElement): () => void {
   const applied: HTMLElement[] = []
@@ -42,6 +50,7 @@ function isolateWorkspaceBackground(element: HTMLElement): () => void {
     const parent: HTMLElement = current.parentElement
     for (const sibling of Array.from(parent.children)) {
       if (!(sibling instanceof HTMLElement) || sibling === current) continue
+      if (parent === body && isExternalEditorPortal(sibling)) continue
       if (sibling.hasAttribute("inert")) continue
       sibling.setAttribute("inert", "")
       applied.push(sibling)

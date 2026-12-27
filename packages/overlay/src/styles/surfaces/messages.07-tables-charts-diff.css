@@ -371,7 +371,7 @@
 
 .msg-artifact-diff .cm-panels-top {
   border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface-alt);
+  background: var(--surface-inset);
 }
 
 .msg-artifact-diff__side {

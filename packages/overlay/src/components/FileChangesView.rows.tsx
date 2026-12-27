@@ -153,6 +153,7 @@ export function ChangeRow(props: {
         title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}
         aria-label={`${t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}: ${props.row.fileName}`}
         onPointerDown={(event) => event.stopPropagation()}
+        onFocusIn={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation()
           props.onToggleViewed()
@@ -167,6 +168,7 @@ export function ChangeRow(props: {
           return (
           <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
             onMouseDown={event => event.stopPropagation()}
+            onFocusIn={event => event.stopPropagation()}
             onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
             <Show when={props.row.item.status !== "conflicted"} fallback={
               <button type="button" disabled={props.git?.busy || scopeDisabled() || !reviewed()?.conflicted}

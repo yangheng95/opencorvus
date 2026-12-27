@@ -5,6 +5,7 @@ import {
   type ArtifactSpaceNavigationIntent,
 } from "../services/artifact-space"
 import { activeDirectory, supersedePendingWorkspaceSelection } from "../services/workspace"
+import { isApplyingWorkspaceHistoryNavigation, pushWorkspaceLocation } from "../services/workspace-location"
 import { setRightDockVisible } from "../store/right-dock"
 import { primaryWorkspaceSurface, setPrimaryWorkspaceSurface } from "./composer-runtime"
 import { closeConfigDialog } from "../services/config-dialog-control"
@@ -25,7 +26,23 @@ import { settingsStore } from "../store/settings"
 import { activeTaskSelectionError, boardStore, rootTaskSessionID } from "../store/board"
 
 export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void {
+  const alreadyInSpace = primaryWorkspaceSurface() === "space"
   supersedePendingWorkspaceSelection()
+  // Push the Space history entry BEFORE activating the Space surface so
+  // ArtifactSpace.gallery's synchronous reactive replaceWorkspaceLocation
+  // refines the new Space entry instead of overwriting the preceding surface.
+  if (!alreadyInSpace && !isApplyingWorkspaceHistoryNavigation()) {
+    const directory = intent?.directory?.trim()
+    const entryID = intent?.entryID?.trim()
+    const search = intent?.search?.trim()
+    pushWorkspaceLocation({
+      kind: "space",
+      ...(directory ? { directory } : {}),
+      ...(intent?.category ? { category: intent.category } : {}),
+      ...(entryID ? { entryID } : {}),
+      ...(search ? { search } : {}),
+    })
+  }
   batch(() => {
     if (intent) setPendingArtifactSpaceIntent(intent)
     setRightDockVisible(false)

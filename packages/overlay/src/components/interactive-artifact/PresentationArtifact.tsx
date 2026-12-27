@@ -14,6 +14,7 @@ import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactPresentationPosition, setArtifactPresentationPosition } from "../../store/conversation-ui"
+import { observeReadingViewport } from "../../utils/top-layer"
 
 type PresentationPayload = Extract<InteractiveArtifactPayload, { renderer: "presentation@1" }>
 
@@ -52,6 +53,8 @@ export function PresentationArtifact(props: {
   let labelObserver: MutationObserver | undefined
   let contentObserver: MutationObserver | undefined
   let stopThemeObserver: (() => void) | undefined
+  let stopViewportObserver: (() => void) | undefined
+  let stopOverviewEscape: (() => void) | undefined
   let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
@@ -229,6 +232,7 @@ export function PresentationArtifact(props: {
       input.setAttribute("aria-label", name)
     }
 
+    const expandedWorkspace = Boolean(element.closest("[data-artifact-workspace]:popover-open"))
     const descriptions = new Map<string, string>()
     const nativeKey = element.ownerDocument.createElement("span")
     for (const [key, action] of PRESENTATION_SHORTCUTS) {
@@ -242,9 +246,14 @@ export function PresentationArtifact(props: {
     text(":scope > .r-overlay-help th:nth-child(2)", t("artifact.presentation.help_action"))
     label(":scope > .r-overlay-help .r-overlay-close", t("artifact.presentation.help_close"))
     for (const row of element.querySelectorAll<HTMLTableRowElement>(":scope > .r-overlay-help tr")) {
-      const description = descriptions.get(row.cells.item(0)?.textContent ?? "")
+      const keyCell = row.cells.item(0)
+      const rawKey = keyCell?.textContent ?? ""
+      const description = descriptions.get(rawKey)
       const action = row.cells.item(1)
       if (description && action && action.textContent !== description) action.textContent = description
+      if (expandedWorkspace && keyCell && rawKey === "ESC, O") {
+        keyCell.textContent = "O"
+      }
     }
     const number = new Intl.NumberFormat(localeTag())
     label(
@@ -355,6 +364,35 @@ export function PresentationArtifact(props: {
     currentDeck.on("overviewhidden", syncSlideInteraction)
     host.addEventListener("focusin", trackControlFocusIn, true)
     host.addEventListener("focusout", trackControlFocusOut, true)
+    const doc = host.ownerDocument
+    const onOverviewEscapeCapture = (event: KeyboardEvent) => {
+      if (
+        disposed ||
+        !host ||
+        !deck ||
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return
+      }
+      if (!deck.isOverview()) return
+      if (host.querySelector(":scope > .r-overlay")) return
+      const insideWorkspace = Boolean(host.closest("[data-artifact-workspace]:popover-open"))
+      if (!insideWorkspace && !deck.isFocused()) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      deck.toggleOverview(false)
+      host.focus({ preventScroll: true })
+    }
+    doc.addEventListener("keydown", onOverviewEscapeCapture, true)
+    stopOverviewEscape = () => doc.removeEventListener("keydown", onOverviewEscapeCapture, true)
+    stopViewportObserver = observeReadingViewport(host, () => localizeDeck())
     observer = new ResizeObserver(scheduleLayout)
     observer.observe(host)
     let syncedTheme = host.ownerDocument.documentElement.dataset.theme || "light"
@@ -424,6 +462,10 @@ export function PresentationArtifact(props: {
       host?.removeEventListener("focusout", trackControlFocusOut, true)
       contentObserver?.disconnect()
       contentObserver = undefined
+      stopOverviewEscape?.()
+      stopOverviewEscape = undefined
+      stopViewportObserver?.()
+      stopViewportObserver = undefined
       stopThemeObserver?.()
       stopThemeObserver = undefined
       contentSync?.cancel()
