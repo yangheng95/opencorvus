@@ -9,6 +9,7 @@ import { ListboxItem, ListboxRoot, ListboxSection } from "./ui/Listbox"
 export interface ComposerCommandMenuProps {
   options: ComposerSlashOption[]
   selectedKey: string
+  enterRunsSelected?: boolean
   loading?: boolean
   error?: string
   onRetry?: () => void
@@ -135,7 +136,9 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
         <div class="composer-mention-menu-header oc-section-heading">
           <span>{t("chat.command.title")}</span>
           <Show when={groups().length > 0}>
-            <span class="composer-mention-menu-hint">{t("chat.command.keyboard_hint")}</span>
+            <span class="composer-mention-menu-hint">
+              {t(props.enterRunsSelected ? "chat.command.keyboard_hint" : "chat.mention.keyboard_hint")}
+            </span>
           </Show>
         </div>
         <Show when={props.error}>

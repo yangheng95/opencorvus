@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js"
 import { INTERACTIVE_TABLE_LIMITS } from "@opencorvus-ai/util/interactive-artifact-limits"
 import type { DelimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { showAppDialog } from "../services/app-dialog"
@@ -52,6 +52,7 @@ export function WorkspaceTablePreview(props: {
   const controller = new AbortController()
   let previewRef: HTMLDivElement | undefined
   let input: HTMLTextAreaElement | undefined
+  let lastFocusedCell: { sourceRecord: string; column: string; file: string; loadGeneration: number } | undefined
   let buffer = ""
   let composing = false
 
@@ -91,6 +92,12 @@ export function WorkspaceTablePreview(props: {
         )
       : undefined
     if (targetCell && targetCell.isConnected) {
+      lastFocusedCell = {
+        sourceRecord: targetKey!.sourceRecord,
+        column: targetKey!.column,
+        file: props.owner.file,
+        loadGeneration: props.owner.loadGeneration,
+      }
       revealCell(region, targetCell)
       targetCell.focus({ preventScroll: true })
     } else if (region.isConnected) {
@@ -123,6 +130,59 @@ export function WorkspaceTablePreview(props: {
     if (!(doc instanceof Error)) return projectDelimitedTable(props.title, doc,
       position => t("artifact.table.column", { position: position.toLocaleString(localeTag()) }))
   })
+  // Preserve keyboard focus across non-edit draft re-projections (such as Ctrl+Z / Ctrl+Y
+  // history undo/redo) so replacing row elements never drops focus to BODY and hijacks shortcuts.
+  // Match by file + loadGeneration rather than draftRevision, because undo/redo bumps draftRevision.
+  createEffect(
+    on(
+      table,
+      (nextTable) => {
+        if (!nextTable || editing()) return
+        const remembered = lastFocusedCell
+        if (
+          !remembered ||
+          remembered.file !== props.owner.file ||
+          remembered.loadGeneration !== props.owner.loadGeneration
+        ) {
+          return
+        }
+        const { file, loadGeneration } = props.owner
+        queueMicrotask(() => {
+          if (
+            controller.signal.aborted ||
+            editing() ||
+            props.owner.file !== file ||
+            props.owner.loadGeneration !== loadGeneration
+          ) {
+            return
+          }
+          const active = globalThis.document.activeElement
+          const focusLost =
+            !active ||
+            active === globalThis.document.body ||
+            active === globalThis.document.documentElement ||
+            !active.isConnected
+          if (!focusLost) return
+          const region = previewRef?.querySelector<HTMLElement>('[role="region"]')
+          if (!region?.isConnected) return
+          const targetCell = Array.from(
+            region.querySelectorAll<HTMLElement>("td[data-source-record][data-column][tabindex]"),
+          ).find(
+            (cell) =>
+              cell.dataset.sourceRecord === remembered.sourceRecord &&
+              cell.dataset.column === remembered.column,
+          )
+          if (targetCell?.isConnected) {
+            revealCell(region, targetCell)
+            targetCell.focus({ preventScroll: true })
+          } else {
+            region.focus({ preventScroll: true })
+          }
+        })
+      },
+      { defer: true },
+    ),
+  )
   const stale = () => {
     const cell = editing()
     return cell && (!props.onEdit || !sameTableOwner(cell.owner, props.owner) || cell.doc.source !== props.draft)
@@ -328,7 +388,36 @@ export function WorkspaceTablePreview(props: {
   }
 
   return (
-    <div ref={previewRef} class="file-editor-table-preview">
+    <div
+      ref={previewRef}
+      class="file-editor-table-preview"
+      onFocusIn={(event) => {
+        const td =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>("td[data-source-record][data-column][tabindex]")
+            : null
+        if (td && previewRef?.contains(td)) {
+          lastFocusedCell = {
+            sourceRecord: td.dataset.sourceRecord ?? "",
+            column: td.dataset.column ?? "",
+            file: props.owner.file,
+            loadGeneration: props.owner.loadGeneration,
+          }
+        }
+      }}
+      onFocusOut={(event) => {
+        const next = event.relatedTarget
+        if (
+          next instanceof Node &&
+          next.isConnected &&
+          next !== globalThis.document.body &&
+          next !== globalThis.document.documentElement &&
+          !previewRef?.contains(next)
+        ) {
+          lastFocusedCell = undefined
+        }
+      }}
+    >
       <Show when={table()} fallback={<Feedback tone="info" data-ui="table-edit-error">{message(document())}</Feedback>}>
         {payload => <>
           <Show when={stale() || failure()}>

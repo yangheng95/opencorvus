@@ -112,6 +112,21 @@ export function composerSlashQueryKey(query: ComposerSlashQuery): string {
   return `${query.start}:${query.end}:${query.query}`
 }
 
+/** Single source of truth for whether pressing Enter on the highlighted slash
+ *  option executes immediately vs. completes the command token into the draft. */
+export function slashOptionRunsOnEnter(
+  option: Pick<ComposerSlashOption, "name" | "hints" | "hasRequiredArguments"> | undefined,
+  query: Pick<ComposerSlashQuery, "query"> | null | undefined,
+): boolean {
+  return Boolean(
+    option &&
+      query &&
+      query.query === option.name &&
+      option.hints.length === 0 &&
+      !option.hasRequiredArguments,
+  )
+}
+
 function localizedSlashCommandDescription(
   option: Pick<ComposerSlashOption, "name" | "source" | "builtin" | "description">,
   translate: typeof t = t,

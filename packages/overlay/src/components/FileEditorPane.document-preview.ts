@@ -457,7 +457,11 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
             ? jsonTreeContainer()
             : officeSource()
               ? officeStage()
-              : undefined
+              : previewVisible() && tableFormat()
+                ? (readerFrame?.querySelector<HTMLElement>('.file-editor-table-preview [role="region"][tabindex]') ?? undefined)
+                : zipSource()
+                  ? (readerFrame?.querySelector<HTMLElement>('.zip-preview summary, .zip-preview button[aria-expanded], .zip-preview [tabindex="0"], .zip-preview button') ?? undefined)
+                  : undefined
   const ownsRenderedPreview = (preview: HTMLElement): boolean => {
     const loaded = acceptedContent()
     return !!loaded && resourceReady() && !fileEditorReserved() && ownsFileTarget(loaded.target) &&
@@ -519,6 +523,30 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     fileEditorRevealRevision()
     if (previewFocusTarget() && resourceReady() && !fileEditorReserved()) revealPreview.schedule()
     else revealPreview.cancel()
+  })
+  const lazyDomPreviewActive = () => Boolean((previewVisible() && tableFormat()) || zipSource())
+  createEffect(() => {
+    const revision = fileEditorRevealRevision()
+    if (!lazyDomPreviewActive() || !resourceReady() || fileEditorReserved()) return
+    if (previewRevealedRevision === revision) return
+    if (previewFocusTarget()) {
+      revealPreview.schedule()
+      return
+    }
+    const frame = readerFrame
+    if (!frame) return
+    const observer = new MutationObserver(() => {
+      if (previewRevealedRevision === revision) {
+        observer.disconnect()
+        return
+      }
+      if (previewFocusTarget()) {
+        observer.disconnect()
+        revealPreview.schedule()
+      }
+    })
+    observer.observe(frame, { childList: true, subtree: true })
+    onCleanup(() => observer.disconnect())
   })
   const isBusy = () => !resourceReady() || saving() || reloading()
   const activeEditor = () => props.active() && activeFileTabID() === props.tabID

@@ -529,3 +529,7 @@
   white-space: nowrap;
 }
 
+.composer-mention-option:is([data-selected], [data-highlighted], :hover):not([data-disabled]) .composer-slash-option-args {
+  color: currentColor;
+}
+

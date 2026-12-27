@@ -103,6 +103,10 @@
   white-space: nowrap;
 }
 
+.composer-mention-option:is([data-selected], [data-highlighted], :hover):not([data-disabled]) :is(.composer-mention-option-description, .composer-mention-option-kind) {
+  color: currentColor;
+}
+
 .composer-mention-empty {
   padding: var(--ui-gap-2xl) var(--ui-gap-lg);
   color: var(--text-muted);

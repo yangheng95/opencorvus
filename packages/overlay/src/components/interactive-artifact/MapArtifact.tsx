@@ -94,10 +94,20 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
     if (!map || !bounds || !host) return
     fitted = true
     const rect = host.getBoundingClientRect()
-    const padding =
+    const base =
       rect.width > 0 && rect.height > 0
-        ? Math.min(36, Math.max(12, Math.floor(Math.min(rect.width, rect.height) * 0.1)))
+        ? Math.min(36, Math.max(16, Math.floor(Math.min(rect.width, rect.height) * 0.1)))
         : 36
+    const maxVertical = rect.height > 0 ? Math.floor(rect.height * 0.35) : 72
+    const maxHorizontal = rect.width > 0 ? Math.floor(rect.width * 0.35) : 48
+    // Default MapLibre teardrop pins extend ~41px upward from their anchor coordinate;
+    // asymmetric padding keeps northernmost markers unclipped and clears bottom attribution.
+    const padding = {
+      top: Math.min(maxVertical, Math.max(52, base + 24)),
+      bottom: Math.min(maxVertical, Math.max(usingLocalBasemap ? 38 : 44, base + 14)),
+      left: Math.min(maxHorizontal, Math.max(24, base)),
+      right: Math.min(maxHorizontal, Math.max(24, base)),
+    }
     map.stop()
     fitting = true
     try {
@@ -263,6 +273,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
       return artifactMapVectorTheme(
         { ...visual, textOnAccent: requiredThemeColor(element, "--text-on-accent") },
         appliedColorScheme(),
+        usingLocalBasemap,
       )
     }
 

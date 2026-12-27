@@ -20,7 +20,7 @@ import { appStore } from "../store/app"
 import { composerModelBlockReason, composerModelCatalogStatus, loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
-import { ComposerCommandError, composerSlashQueryKey } from "../services/composer-command"
+import { ComposerCommandError, composerSlashQueryKey, slashOptionRunsOnEnter } from "../services/composer-command"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
@@ -467,12 +467,7 @@ export function createComposerSubmission(
         return
       }
       if (unmodified && e.key === "Enter") {
-        const exactZeroArg =
-          confirmOption &&
-          query &&
-          query.query === confirmOption.name &&
-          confirmOption.hints.length === 0 &&
-          !confirmOption.hasRequiredArguments
+        const exactZeroArg = slashOptionRunsOnEnter(confirmOption, query)
         if (confirmOption && !exactZeroArg) {
           e.preventDefault()
           selectSlashOption(confirmOption)

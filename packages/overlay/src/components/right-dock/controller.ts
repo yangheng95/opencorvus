@@ -175,11 +175,33 @@ export function createRightDockController(props: RightDockProps) {
       const own = tabID ? minWidthByTab.get(tabID) : undefined
       return own !== undefined ? Math.max(base, own) : base
     }
-    const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap) || 0
+    const header = strip.parentElement!
+    const headerStyle = getComputedStyle(header)
+    const dockGap = Number.parseFloat(headerStyle.columnGap) || 0
     const overflowControlWidth = (Number.parseFloat(getComputedStyle(moreBtn).width) || 36) + dockGap
     const moreShown = hidden().size > 0 || props.tabs().length >= 2
+    const actionsEl = moreBtn?.closest<HTMLElement>(".right-dock-header-actions")
+    const wrapped = Boolean(actionsEl && actionsEl.offsetTop > strip.offsetTop + 4)
+    // Prevent 1-row <-> 2-row flex-wrap oscillation when the overflow count badge
+    // itself is what pushed `.right-dock-header-actions` onto a second row:
+    // if removing the badge would unwrap actions back onto row 1, measure capacity
+    // against the single-row strip width instead of the transient wrapped full width.
+    let effectiveAvail = avail
+    if (wrapped && actionsEl && hidden().size > 0) {
+      const headerInnerWidth =
+        header.clientWidth -
+        (Number.parseFloat(headerStyle.paddingLeft) || 0) -
+        (Number.parseFloat(headerStyle.paddingRight) || 0)
+      const actionsWidth = actionsEl.getBoundingClientRect().width
+      const badgeEl = moreBtn?.querySelector<HTMLElement>(".right-dock-more__count")
+      const badgeDelta = badgeEl ? badgeEl.getBoundingClientRect().width + 4 : 0
+      const actionsWithoutBadge = Math.max(0, actionsWidth - badgeDelta)
+      if (activeMinWidth + dockGap + actionsWithoutBadge <= headerInnerWidth) {
+        effectiveAvail = Math.min(avail, Math.max(activeMinWidth, headerInnerWidth - actionsWithoutBadge - dockGap))
+      }
+    }
     const fullStripWidth =
-      moreShown && props.tabs().length >= 2 ? avail : avail + (moreShown ? overflowControlWidth : 0)
+      moreShown && props.tabs().length >= 2 ? effectiveAvail : effectiveAvail + (moreShown ? overflowControlWidth : 0)
     const allTabsMinimumWidth =
       tabEls.reduce((sum, el) => sum + widthForTab(el.dataset.tab, el.dataset.pinned === "true"), 0) +
       Math.max(0, tabEls.length - 1) * gap
@@ -188,7 +210,7 @@ export function createRightDockController(props: RightDockProps) {
       return
     }
 
-    const budget = avail - (moreShown ? 0 : overflowControlWidth)
+    const budget = effectiveAvail - (moreShown ? 0 : overflowControlWidth)
     const order = props.tabs()
     const lastKey = order[order.length - 1]?.id ?? null
     const visible = new Set<string>()

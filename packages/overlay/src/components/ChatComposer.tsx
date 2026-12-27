@@ -17,7 +17,7 @@ import { busyEnterBehavior } from "../store/session-inbox"
 import { appStore } from "../store/app"
 import { refreshActiveComposerModelFromSession } from "../services/composer-model"
 import { composerMentionDirectiveRanges, ComposerMentionDirectiveError } from "../services/composer-mention"
-import { ComposerCommandError } from "../services/composer-command"
+import { ComposerCommandError, slashOptionRunsOnEnter } from "../services/composer-command"
 import { hasMoreExpertSquads } from "../services/composer-expert-squad-catalog"
 import { ComposerMentionMenu } from "./ComposerMentionMenu"
 import { ComposerCommandMenu } from "./ComposerCommandMenu"
@@ -41,7 +41,7 @@ export function ChatComposer(props: ChatComposerProps) {
       dragover, setFocused, setCaretPosition, setHighlightedMentionKey, submissionError, setSubmissionError,
       uploadingCount, attachmentCounts, mentionCatalog,
       activeSquadMentionQuery, squadMentionLoading, activeMentionOptions, mentionMenuOpen, selectedMentionOption,
-      slashMenuOpen, activeSlashOptions, selectedSlashOption, slashCatalogLoading, slashCatalogError,
+      slashMenuOpen, activeSlashQuery, activeSlashOptions, selectedSlashOption, slashCatalogLoading, slashCatalogError,
       setHighlightedSlashKey,
       mentionPresentation, hasMentionPresentation, setComposing, prediction,
     },
@@ -426,6 +426,7 @@ export function ChatComposer(props: ChatComposerProps) {
               <ComposerCommandMenu
                 options={activeSlashOptions()}
                 selectedKey={selectedSlashOption()?.key ?? ""}
+                enterRunsSelected={slashOptionRunsOnEnter(selectedSlashOption(), activeSlashQuery())}
                 loading={slashCatalogLoading()}
                 error={slashCatalogError()}
                 onRetry={retrySlashCommands}

@@ -48,8 +48,8 @@
 }
 
 .msg-artifact-table td[data-source-record][tabindex]:focus-visible {
-  outline: var(--oc-border-width) solid var(--border-hover);
-  outline-offset: calc(-1 * var(--oc-border-width));
+  outline: calc(2px * var(--ui-scale)) solid var(--accent);
+  outline-offset: calc(-2px * var(--ui-scale));
 }
 
 .msg-artifact-table__editor {

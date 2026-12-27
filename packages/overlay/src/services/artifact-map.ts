@@ -106,8 +106,8 @@ export type ArtifactMapVectorTheme = {
   palette: string[]
 }
 
-/** The OpenFreeMap Liberty basemap is always a light daytime surface; keep
- *  on-map markers, vector lines, and casings high-contrast in both Light and Dark themes. */
+/** Keep on-map markers, vector lines, and casings high-contrast across both the light
+ *  daytime OpenFreeMap basemap and the theme-surface local fallback canvas. */
 export function artifactMapVectorTheme(
   theme: {
     accent: string
@@ -119,9 +119,10 @@ export function artifactMapVectorTheme(
     muted: string
   },
   colorScheme: "light" | "dark",
+  localBasemap = false,
 ): ArtifactMapVectorTheme {
-  const primary = colorScheme === "dark" ? theme.textOnAccent : theme.accent
-  const casing = colorScheme === "dark" ? theme.accent : theme.surface
+  const primary = colorScheme === "dark" ? (localBasemap ? theme.accent : theme.textOnAccent) : theme.accent
+  const casing = colorScheme === "dark" ? (localBasemap ? theme.surface : theme.accent) : theme.surface
   return {
     marker: primary,
     casing,

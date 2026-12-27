@@ -169,6 +169,8 @@
 
 @container right-dock-shell (width < 460px) {
   .right-dock-tabs {
+    --right-dock-active-width: calc(112px * var(--ui-scale));
+
     flex-wrap: wrap;
     height: auto;
     max-height: none;
