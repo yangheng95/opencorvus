@@ -78,7 +78,7 @@ function matchesDefinitionInput(
     row.name === input.name &&
     row.prompt === input.prompt &&
     row.status === input.status &&
-    row.recurrence === Recurrence.normalize(input.recurrence) &&
+    row.recurrence !== null && Recurrence.normalize(row.recurrence) === Recurrence.normalize(input.recurrence) &&
     row.execution_mode === (input.executionMode ?? "local") &&
     row.model_provider_id === (input.model?.providerID ?? null) &&
     row.model_id === (input.model?.modelID ?? null) &&

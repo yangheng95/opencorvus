@@ -31,43 +31,64 @@ const OPTION_TAKES_VALUE = new Set([
 ])
 const COMMAND_SEPARATORS = new Set([";", "&", "&&", "||", "\n"])
 
+function parseServerCommand(tokens: string[]) {
+  const args: string[] = []
+  let host: string | undefined
+  let port: string | undefined
+  for (let i = 0; i < tokens.length; i++) {
+    const token = stripShellQuotes(tokens[i])
+    if (!token || token === "--") continue
+    if (!token.startsWith("-")) {
+      args.push(normalizeCommandToken(token))
+      continue
+    }
+    const equals = token.indexOf("=")
+    const option = equals < 0 ? token : token.slice(0, equals)
+    if (DIRECT_FRONTEND_INFORMATION_FLAGS.has(option)) return
+    const isHost = option === "--host" || option === "-H"
+    const isPort = option === "--port" || option === "-p"
+    if (!isHost && !isPort && !OPTION_TAKES_VALUE.has(option)) continue
+    const next = stripShellQuotes(tokens[i + 1] ?? "")
+    let value: string | undefined
+    if (equals >= 0) value = stripShellQuotes(token.slice(equals + 1))
+    else if (next && !next.startsWith("-")) {
+      value = next
+      i++
+    }
+    if (isHost) host = value
+    if (isPort) port = value
+  }
+
+  const [command, action] = args
+  let target = 0
+  if (FRONTEND_EXEC_COMMANDS.has(command)) target = 1
+  if (FRONTEND_PACKAGE_MANAGERS.has(command)) {
+    if (!PACKAGE_MANAGER_EXEC_SUBCOMMANDS.has(action)) {
+      const script = action === "run" ? args[2] : action
+      return FRONTEND_SERVER_SCRIPTS.has(script) ? { host, port } : undefined
+    }
+    target = 2
+  }
+  const executable = args[target]
+  const subcommand = args[target + 1]
+  if (DIRECT_FRONTEND_SERVE_ONLY_COMMANDS.has(executable)) return subcommand === "serve" ? { host, port } : undefined
+  if (DIRECT_FRONTEND_SERVER_COMMANDS.has(executable) && !DIRECT_FRONTEND_NON_SERVER_SUBCOMMANDS.has(subcommand)) {
+    return { host, port }
+  }
+}
+
 export function isFrontendDevServerCommandTokens(tokens: string[]): boolean {
-  const executable = normalizeCommandToken(tokens[0] ?? "")
-  if (!executable) return false
-
-  if (FRONTEND_EXEC_COMMANDS.has(executable)) {
-    const targetIndex = firstCommandArgumentIndex(tokens, 1)
-    return targetIndex !== -1 && isDirectFrontendServerCommand(tokens.slice(targetIndex))
-  }
-
-  if (isDirectFrontendServerCommand(tokens)) return true
-  if (!FRONTEND_PACKAGE_MANAGERS.has(executable)) return false
-
-  const subcommandIndex = firstCommandArgumentIndex(tokens, 1)
-  if (subcommandIndex === -1) return false
-  const subcommand = normalizeCommandToken(tokens[subcommandIndex])
-
-  if (subcommand === "run") {
-    const script = commandArgument(tokens, subcommandIndex + 1)
-    return script !== undefined && FRONTEND_SERVER_SCRIPTS.has(script)
-  }
-
-  if (PACKAGE_MANAGER_EXEC_SUBCOMMANDS.has(subcommand)) {
-    const targetIndex = firstCommandArgumentIndex(tokens, subcommandIndex + 1)
-    return targetIndex !== -1 && isDirectFrontendServerCommand(tokens.slice(targetIndex))
-  }
-
-  return FRONTEND_SERVER_SCRIPTS.has(subcommand)
+  return parseServerCommand(tokens) !== undefined
 }
 
 export function deriveBrowserPreviewUrlsFromDevServerCommand(command: string): string[] {
   const urls: string[] = []
   const seen = new Set<string>()
   for (const tokens of shellCommandTokenGroups(command)) {
-    if (!isFrontendDevServerCommandTokens(tokens)) continue
-    const port = optionValue(tokens, ["--port", "-p"])
-    if (!port || !validPort(port)) continue
-    const host = browserReachableHost(optionValue(tokens, ["--host", "-H"]))
+    const parsed = parseServerCommand(tokens)
+    if (!parsed?.port || !validPort(parsed.port)) continue
+    const { port } = parsed
+    const host = browserReachableHost(parsed.host)
     const normalized = canonicalBrowserPreviewUrl(`${host}:${port}`)
     if (!normalized) continue
     if (seen.has(normalized)) continue
@@ -80,61 +101,6 @@ export function deriveBrowserPreviewUrlsFromDevServerCommand(command: string): s
 function normalizeCommandToken(value: string) {
   const stripped = stripShellQuotes(value).split(/[\\/]/).pop() ?? ""
   return stripped.replace(/\.(?:cmd|exe|ps1)$/i, "").toLowerCase()
-}
-
-function normalizeOptionToken(value: string) {
-  return stripShellQuotes(value)
-}
-
-function firstCommandArgumentIndex(tokens: string[], start: number) {
-  for (let index = start; index < tokens.length; index++) {
-    const token = tokens[index]
-    if (!token || token === "--") continue
-    if (!token.startsWith("-")) return index
-    const option = normalizeOptionToken(token)
-    if (!option.includes("=") && OPTION_TAKES_VALUE.has(option)) index++
-  }
-  return -1
-}
-
-function commandArgument(tokens: string[], start: number) {
-  const index = firstCommandArgumentIndex(tokens, start)
-  return index === -1 ? undefined : normalizeCommandToken(tokens[index])
-}
-
-function isDirectFrontendServerCommand(tokens: string[]) {
-  const executable = normalizeCommandToken(tokens[0] ?? "")
-  if (!executable) return false
-  for (let index = 1; index < tokens.length; index++) {
-    const option = normalizeOptionToken(tokens[index] ?? "")
-    if (DIRECT_FRONTEND_INFORMATION_FLAGS.has(option)) return false
-    if ((option === "--host" || option === "-H" || option === "--port" || option === "-p" || OPTION_TAKES_VALUE.has(option)) && index + 1 < tokens.length) {
-      index++
-    }
-  }
-  const subcommand = commandArgument(tokens, 1)
-  if (DIRECT_FRONTEND_SERVE_ONLY_COMMANDS.has(executable)) return subcommand === "serve"
-  if (!DIRECT_FRONTEND_SERVER_COMMANDS.has(executable)) return false
-  if (!subcommand) return true
-  return !DIRECT_FRONTEND_NON_SERVER_SUBCOMMANDS.has(subcommand)
-}
-
-function optionValue(tokens: string[], names: string[]): string | undefined {
-  const exactNames = new Set(names)
-  for (let index = 0; index < tokens.length; index++) {
-    const token = stripShellQuotes(tokens[index] ?? "")
-    const equals = token.indexOf("=")
-    if (equals > 0) {
-      const name = token.slice(0, equals)
-      if (exactNames.has(name)) return stripShellQuotes(token.slice(equals + 1))
-      continue
-    }
-    if (!exactNames.has(token)) continue
-    const next = tokens[index + 1]
-    if (!next || next.startsWith("-")) return undefined
-    return stripShellQuotes(next)
-  }
-  return undefined
 }
 
 function validPort(value: string): boolean {

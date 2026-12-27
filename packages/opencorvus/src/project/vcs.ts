@@ -80,8 +80,8 @@ export function mergeWorktreeFileUpdates(updates: readonly WorktreeFileUpdate[])
   const priority = { change: 1, add: 2, unlink: 3 } as const
   const merged = new Map<string, WorktreeFileUpdate>()
   for (const item of updates) {
-    const normalized = item.path.replace(/\\/g, "/").replace(/^\/+/, "").trim()
-    if (!normalized || normalized === "." || normalized.startsWith(".git/") || normalized === ".git") continue
+    const normalized = item.path.replace(/\\/g, "/").replace(/^\/+/, "")
+    if (!normalized || normalized.includes("\0") || normalized === "." || normalized.startsWith(".git/") || normalized === ".git") continue
     const existing = merged.get(normalized)
     if (!existing || priority[item.event] >= priority[existing.event]) {
       merged.set(normalized, { path: normalized, event: item.event })

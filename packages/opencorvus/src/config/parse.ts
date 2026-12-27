@@ -157,42 +157,66 @@ function offsetToLineCol(text: string, offset: number): { line: number; col: num
   return { line, col: offset - lineStart + 1 }
 }
 
+// The JSONC scanner skips entire strings and comments. Only bare references
+// need a placeholder, with one code unit for each authored code unit.
+function maskBareReferences(text: string) {
+  const scanner = createScanner(text)
+  const reference = /\{(?:env|file):[^}]+\}/y
+  const edits: Parameters<typeof applyEdits>[1] = []
+  while (scanner.getPosition() < text.length) {
+    scanner.scan()
+    const offset = scanner.getTokenOffset()
+    if (text[offset] !== "{") continue
+    reference.lastIndex = offset
+    const token = reference.exec(text)?.[0]
+    if (!token) continue
+    edits.push({ offset, length: token.length, content: "1".repeat(token.length) })
+    scanner.setPosition(offset + token.length)
+  }
+  return applyEdits(text, edits)
+}
+
 /** Reject duplicate decoded object keys in JSONC before projecting or modifying a config file. */
 export function assertNoDuplicateJsoncKeys(text: string, configSource: string, maskReferences = false): void {
-  const sourceText = maskReferences ? text.replace(/\{(?:env|file):[^}]+\}/g, (token) => "1".repeat(token.length)) : text
+  checkDuplicateKeys(maskReferences ? maskBareReferences(text) : text, configSource, text)
+}
+
+function checkDuplicateKeys(sourceText: string, configSource: string, text: string, original?: JsoncNode) {
   const errors: JsoncParseError[] = []
   const root = parseTree(sourceText, errors, { allowTrailingComma: true })
   if (!root || errors.length > 0) return
 
-  const walk = (node: JsoncNode, path: string[]) => {
+  const walk = (node: JsoncNode, path: string[], authored?: JsoncNode) => {
     if (node.type === "object" && node.children) {
       const seen = new Map<string, number>()
-      for (const prop of node.children) {
+      for (const [index, prop] of node.children.entries()) {
+        const prior = authored?.type === "object" ? authored.children?.[index] : undefined
         if (prop.type !== "property" || !prop.children || prop.children.length < 2) continue
         const keyNode = prop.children[0]!
         const valueNode = prop.children[1]!
         if (typeof keyNode.value === "string") {
+          const offset = prior?.children?.[0]?.offset ?? keyNode.offset
           const firstOffset = seen.get(keyNode.value)
           if (firstOffset !== undefined) {
             const first = offsetToLineCol(text, firstOffset)
-            const duplicate = offsetToLineCol(text, keyNode.offset)
+            const duplicate = offsetToLineCol(text, offset)
             const fullKey = [...path, keyNode.value].join(".")
             throw new JsonError({
               path: configSource,
               message: `Duplicate key ${JSON.stringify(fullKey)} at line ${duplicate.line}, column ${duplicate.col} (previously defined at line ${first.line}, column ${first.col})`,
             })
           }
-          seen.set(keyNode.value, keyNode.offset)
-          walk(valueNode, [...path, keyNode.value])
+          seen.set(keyNode.value, offset)
+          walk(valueNode, [...path, keyNode.value], prior?.children?.[1])
         }
       }
       return
     }
     if (node.type === "array" && node.children) {
-      node.children.forEach((item, index) => walk(item, [...path, String(index)]))
+      node.children.forEach((item, index) => walk(item, [...path, String(index)], authored?.children?.[index]))
     }
   }
-  walk(root, [])
+  walk(root, [], original)
 }
 
 export function parseConfigData(text: string, configSource: string) {
@@ -261,7 +285,7 @@ export async function migrateCanonicalConfigText(original: string, origin: Confi
   let text = original
   // A reference can itself stand for an unquoted JSON value. Preserve every
   // UTF-16 offset so edits below always copy the exact authored tokens.
-  const treeSource = () => text.replace(/\{(?:env|file):[^}]+\}/g, (token) => "1".repeat(token.length))
+  const treeSource = () => maskBareReferences(text)
   let literal = treeSource()
   const syntaxErrors: JsoncParseError[] = []
   let tree = parseTree(literal, syntaxErrors, { allowTrailingComma: true })
@@ -314,7 +338,7 @@ export async function migrateCanonicalConfigText(original: string, origin: Confi
     tree = parseTree(literal, [], { allowTrailingComma: true })
   }
   const expanded = await ConfigPaths.substitute(text, origin)
-  assertNoDuplicateJsoncKeys(expanded.text, filepath)
+  checkDuplicateKeys(expanded.text, filepath, syntaxErrors.length ? expanded.text : text, syntaxErrors.length ? undefined : tree)
   const source = ConfigPaths.parseExpanded(expanded.text, filepath)
   return { text, source, expanded, changed: text !== original }
 }

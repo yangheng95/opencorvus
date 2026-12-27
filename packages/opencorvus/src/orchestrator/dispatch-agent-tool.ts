@@ -4,7 +4,6 @@ import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "@/
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { tool } from "ai"
-import z from "zod"
 import { ProjectedAgentWorkScopeSchema } from "@/agent/projected-agent-work-scope"
 import { createDispatchAdapterExecutionContext } from "./dispatch-adapter-execution-context"
 import {
@@ -25,7 +24,6 @@ import type { ActiveTaskAcceptanceRepair } from "@/mission/acceptance-ledger"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import path from "node:path"
 import { resolveTaskEvidenceLocators } from "@/engine/evidence-locator"
-import { statSync } from "node:fs"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Session } from "@/session"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -34,166 +32,36 @@ import { taskCancellationAuthorityExecutionError } from "@/engine/cancellation-p
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
 import { taskHasUnsettledDispatchInTransaction } from "@/engine/task-observation"
-import { Log } from "@/util/log"
 import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
 import { dispatchRecoveryCandidatesInTransaction } from "@/engine/dispatch-delivery-disposition"
 import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { notifySubagentStop } from "@/hooks/runtime"
+import {
+  dispatchSupport, DispatchRepositoryInspectionError, log, type RunDispatchAgentInWorktree,
+} from "./dispatch-agent-support"
 
-const log = Log.create({ service: "dispatch-agent-tool" })
-
-function isAuthorizedTaskStopCancellation(input: {
-  taskID: string
-  sessionID: string
-  dispatchID: string
-  error: unknown
-}): boolean {
-  if (!isExecutionCancellationError(input.error)) return false
-  const matchesTask = !input.error.origin.taskID || input.error.origin.taskID === input.taskID
-  if (matchesTask && isTaskWideCancellationReason(input.error)) return true
-  return Database.use((db) =>
-    dispatchRecoveryCandidatesInTransaction(db, { descriptors: [input] }).length === 0,
-  )
+const supportOperations = {
+  Database, DispatchAdapterContractRegistry, dispatchRecoveryCandidatesInTransaction, WorkerTurnSettlementError,
+  taskHasUnsettledDispatchInTransaction, settleDispatchOrReturnExisting, resolveDispatchOccurrenceAuthority,
+  exactEngineArtifactLocator, taskPrimaryProjectRoot, Project, Session,
+  persistence: () => import("@/engine/persist"),
+  ingress: () => import("@/engine/task-root-ingress-delivery"),
 }
-
-/** Reconcile one detached member. The collection owns delivery readiness
- * only after this member's failure has been settled durably. */
-export async function reconcileDetachedDispatchFailure(
-  input: { taskID: string; dispatchID: string; target: string },
-  { sessionID: completedSessionID, outcome, executionError, error }: Parameters<Parameters<typeof detachDispatchExecution>[0]["onDeliveryFailure"]>[0],
-) {
-  const { target } = input
-  if (
-    isAuthorizedTaskStopCancellation({
-      taskID: input.taskID,
-      sessionID: completedSessionID,
-      dispatchID: input.dispatchID,
-      error: executionError ?? error,
-    })
-  ) {
-    return
+declare module "./dispatch-agent-support" {
+  interface DispatchSupportTypes {
+    operations: typeof supportOperations
+    dispatch: LiveDispatchAgentLineageHandle
+    openLineage: OpenDispatchAgentLineage
+    adapterID: AgentDispatchAdapterID
   }
-  log.error("detached dispatch completion delivery failed", {
-    taskID: input.taskID,
-    target,
-    dispatchID: input.dispatchID,
-    sessionID: completedSessionID,
-    error: error instanceof Error ? error.message : String(error),
-    errorName: error instanceof Error ? error.name : undefined,
-  })
-  let infrastructureOutcome: Extract<DispatchOutcomeResult, { kind: "infrastructure_failure" }> | undefined
-  if (outcome?.kind === "infrastructure_failure") infrastructureOutcome = outcome
-  if (!infrastructureOutcome && executionError instanceof WorkerTurnSettlementError) {
-    infrastructureOutcome = workerTurnSettlementFailureOutcome({
-      taskID: input.taskID,
-      dispatchID: input.dispatchID,
-      error: executionError,
-    })
-  }
-  if (executionError && !infrastructureOutcome) {
-    const { recordTaskInfrastructureError } = await import("@/engine/persist")
-    const infrastructureArtifactID = recordTaskInfrastructureError({
-      taskID: input.taskID,
-      component: "dispatch-agent",
-      operation: "execute-detached-worker",
-      reason:
-        executionError instanceof Error
-          ? `${executionError.name}: ${executionError.message}`
-          : String(executionError),
-      errorName: executionError instanceof Error ? executionError.name : undefined,
-      sessionID: completedSessionID,
-      context: { target, dispatchID: input.dispatchID },
-    })
-    const failedOutcome = DispatchOutcome.infrastructureFailure({
-      operation: "execute-detached-worker",
-      message: executionError instanceof Error ? executionError.message : String(executionError),
-      errorName: executionError instanceof Error ? executionError.name : undefined,
-      sessionID: completedSessionID,
-      recoveryAuthority: resolveDispatchOccurrenceAuthority({
-        taskID: input.taskID,
-        dispatchID: input.dispatchID,
-      }),
-      infrastructureError: exactEngineArtifactLocator({
-        taskID: input.taskID,
-        artifactID: infrastructureArtifactID,
-      }),
-    })
-    if (failedOutcome.kind !== "infrastructure_failure") {
-      throw new Error("Detached worker failure constructor returned a non-infrastructure outcome")
-    }
-    infrastructureOutcome = failedOutcome
-  }
-  if (infrastructureOutcome) {
-    const infrastructureFactID = infrastructureOutcome.infrastructure_error?.artifact_id
-    if (!infrastructureFactID) {
-      throw new Error(
-        `Detached dispatch infrastructure recovery has no durable fact for ${completedSessionID}`,
-      )
-    }
-    settleDispatchOrReturnExisting({
-      taskID: input.taskID,
-      dispatchID: input.dispatchID,
-      outcome: infrastructureOutcome,
-    })
-    const { reconcileSettledDispatchDelivery } = await import("@/engine/task-root-ingress-delivery")
-    const result = await reconcileSettledDispatchDelivery({
-      taskID: input.taskID,
-      sessionID: completedSessionID,
-      dispatchID: input.dispatchID,
-    })
-    if (
-      result === "delivered" ||
-      result === "already_delivered" ||
-      result === "collection_pending" ||
-      result === "suppressed_budget_exhausted"
-    )
-      return result
-    throw new Error(`Detached dispatch infrastructure recovery is ${result} for ${completedSessionID}`)
-  }
-  const { reconcileTerminalAgentLifecycleDelivery } = await import("@/engine/task-root-ingress-delivery")
-  const result = await reconcileTerminalAgentLifecycleDelivery({
-    taskID: input.taskID,
-    sessionID: completedSessionID,
-    dispatchID: input.dispatchID,
-  })
-  if (
-    result === "delivered" ||
-    result === "already_delivered" ||
-    result === "collection_pending" ||
-    result === "suppressed_budget_exhausted"
-  )
-    return result
-  throw new Error(`Detached worker lifecycle recovery is ${result} for Session ${completedSessionID}`)
 }
-
-const writeAdapters = DispatchAdapterContractRegistry.ids.filter(DispatchAdapterContractRegistry.ownsWorktreeUsage)
-
-export function resolveConcurrentWriteWorktreeUsage(input: {
-  taskID: string
-  dispatchID: string
-  adapterID: string
-  requestedUseWorktree: boolean
-  isGitVcs: boolean
-  frontierWriteMemberCount?: number
-}): { useWorktree: boolean; upgradedReason?: "concurrent_frontier_writes" | "active_task_write_dispatch" } {
-  if (input.requestedUseWorktree) return { useWorktree: true }
-  if (!input.isGitVcs) return { useWorktree: false }
-  if (!DispatchAdapterContractRegistry.ownsWorktreeUsage(input.adapterID)) return { useWorktree: false }
-  if ((input.frontierWriteMemberCount ?? 0) > 1) {
-    return { useWorktree: true, upgradedReason: "concurrent_frontier_writes" }
-  }
-  const hasOtherActiveWrite = Database.use(db =>
-    taskHasUnsettledDispatchInTransaction(db, input.taskID, {
-      excludeDispatchID: input.dispatchID,
-      adapterIDs: writeAdapters,
-    }),
-  )
-  if (hasOtherActiveWrite) {
-    return { useWorktree: true, upgradedReason: "active_task_write_dispatch" }
-  }
-  return { useWorktree: false }
-}
+const { preparePlacement, dispatchAgentBindings, dispatchAgentExecutionContract, inspectDispatchRepository,
+  workerTurnSettlementFailureOutcome, resolveConcurrentWriteWorktreeUsage, isAuthorizedTaskStopCancellation,
+  reconcileDetachedDispatchFailure } = dispatchSupport(supportOperations)
+export { dispatchAgentExecutionContract, inspectDispatchRepository, resolveConcurrentWriteWorktreeUsage,
+  reconcileDetachedDispatchFailure, DispatchRepositoryInspectionError }
+export type { RunDispatchAgentInWorktree, DispatchAgentExecutionContract } from "./dispatch-agent-support"
 
 type AcceptanceRepairSelection = Readonly<{
   gap_id: string
@@ -255,87 +123,12 @@ export type OpenDispatchAgentLineage = (input: {
   acceptanceRepair?: AcceptanceRepairSelection
 }) => DispatchAgentLineageHandle | Promise<DispatchAgentLineageHandle>
 
-export type RunDispatchAgentInWorktree = <T>(input: {
-  taskID: string
-  sessionID: string
-  existingSessionID?: string
-  targetAgentID: string
-  dispatchID: string
-  run: () => Promise<T>
-}) => Promise<T>
-
 export {
   acquireDetachedDispatchSettlementGate,
   waitForDetachedDispatchPipelinesForTest,
 } from "./detached-dispatch"
 
-function workerTurnSettlementFailureOutcome(input: {
-  taskID: string
-  dispatchID: string
-  error: WorkerTurnSettlementError
-}): Extract<DispatchOutcomeResult, { kind: "infrastructure_failure" }> {
-  const outcome = DispatchOutcome.infrastructureFailure({
-    operation: input.error.operation,
-    message: input.error.message,
-    errorName: input.error.name,
-    sessionID: input.error.sessionID,
-    finalMessageID: input.error.finalMessageID,
-    workerTurn: input.error.evidence,
-    recoveryAuthority: resolveDispatchOccurrenceAuthority({ taskID: input.taskID, dispatchID: input.dispatchID }),
-    failureIssues: [
-      {
-        code: input.error.causeErrorName,
-        path: ["worker_turn", input.error.operation],
-        message: input.error.causeMessage,
-      },
-    ],
-    ...(input.error.infrastructureArtifactID
-      ? {
-          infrastructureError: exactEngineArtifactLocator({
-            taskID: input.taskID,
-            artifactID: input.error.infrastructureArtifactID,
-          }),
-        }
-      : {}),
-  })
-  if (outcome.kind !== "infrastructure_failure") {
-    throw new Error("Worker Turn settlement failure constructor returned a non-infrastructure outcome")
-  }
-  return outcome
-}
-
-export class DispatchRepositoryInspectionError extends Error {
-  override readonly name = "DispatchRepositoryInspectionError"
-  constructor(readonly taskID: string, cause: unknown) {
-    super(`Cannot inspect dispatch repository for Task ${taskID}: ${String(cause)}`, { cause })
-  }
-}
-
-export function inspectDispatchRepository(taskID: string) {
-  try {
-    const root = taskPrimaryProjectRoot(taskID)
-    if (!statSync(root).isDirectory()) throw new Error(`Task root is not a directory: ${root}`)
-    return { root, isGitVcs: Project.isGitRepo(root) }
-  } catch (error) {
-    throw new DispatchRepositoryInspectionError(taskID, error)
-  }
-}
-
 export { detachDispatchExecution, type RunDetachedDispatch } from "./dispatch-execution"
-
-export type DispatchAgentExecutionContract = {
-  inputSchema: z.ZodType
-  ownsWorktreeUsage(target: string): boolean
-}
-
-const dispatchAgentBindings = new WeakMap<object, DispatchAgentExecutionContract & { openLineage: OpenDispatchAgentLineage }>()
-
-/** Collection validation and placement use the very same projected targets as single dispatch. */
-export function dispatchAgentExecutionContract(tool: object) {
-  const binding = dispatchAgentBindings.get(tool)
-  if (!binding) throw new Error("Dispatch Agent Tool execution contract is unavailable")
-  return binding
-}
 
 export function createDispatchAgentTool(input: {
   taskID: string
@@ -489,64 +282,9 @@ export function createDispatchAgentTool(input: {
         const executionSignal = workerAbortController.signal
         executionSignal.throwIfAborted()
         dispatchID = dispatch.dispatchID
-        // Worktree placement belongs to the Session, not to this call. The
-        // initial Turn fixed the worker Session's directory; a continuation
-        // reopens that exact Session and inherits it. luna11 showed what
-        // restating it costs: the caller flipped the flag between Turns and
-        // BuildAgent refused with a directory mismatch it could not act on,
-        // after which the caller issued a second initial dispatch and hit the
-        // one-occurrence fence.
-        const requestedUseWorktree = dispatch.existingSessionID
-          ? path.resolve((await Session.get(dispatch.existingSessionID)).directory) !==
-            path.resolve(inspectDispatchRepository(input.taskID).root)
-          : (dispatch.preparedUseWorktree ?? initialTurn?.use_worktree ?? false)
-        let useWorktree = requestedUseWorktree
-        if (
-          !dispatch.existingSessionID &&
-          !requestedUseWorktree &&
-          DispatchAdapterContractRegistry.ownsWorktreeUsage(projectedAgent.identity.dispatchAdapterID)
-        ) {
-          const { isGitVcs } = inspectDispatchRepository(input.taskID)
-          if (isGitVcs) {
-            const { frontierWriteMemberCount } = dispatch
-            const guarded = resolveConcurrentWriteWorktreeUsage({
-              taskID: input.taskID,
-              dispatchID: dispatch.dispatchID,
-              adapterID: projectedAgent.identity.dispatchAdapterID,
-              requestedUseWorktree,
-              isGitVcs,
-              frontierWriteMemberCount,
-            })
-            useWorktree = guarded.useWorktree
-            if (guarded.upgradedReason) {
-              log.info("upgrading concurrent write dispatch to managed_worktree", {
-                taskID: input.taskID,
-                dispatchID: dispatch.dispatchID,
-                target,
-                reason: guarded.upgradedReason,
-                frontierWriteMemberCount,
-              })
-            }
-          }
-        }
-        const executorTargetInput = structuredClone(dispatch.adapterInput)
-        const frozenTargetInput = DispatchAdapterContractRegistry.withDeliverySliceRevisionIDs(
-          projectedAgent.identity.dispatchAdapterID,
-          executorTargetInput,
-          dispatch.deliverySliceRevisionIDs,
+        const { adapterInput, preparedSessionID, useWorktree } = await preparePlacement(
+          input.taskID, target, projectedAgent.identity.dispatchAdapterID, dispatch, initialTurn?.use_worktree,
         )
-        const adapterInput = DispatchAdapterContractRegistry.ownsWorktreeUsage(
-          projectedAgent.identity.dispatchAdapterID,
-        )
-          ? {
-              ...frozenTargetInput,
-              worktreeUsage: useWorktree ? "managed_worktree" : "current_project",
-            }
-          : frozenTargetInput
-        const preparedSessionID = dispatch.newSessionID
-        if (!dispatch.existingSessionID && !preparedSessionID) {
-          throw new Error(`dispatch_agent ${target} has no preclaimed worker Session identity`)
-        }
         let resolveCommittedLineage!: (lineage: { sessionID: string; artifactID: string }) => void
         const committedLineage = new Promise<{ sessionID: string; artifactID: string }>((resolve) => {
           resolveCommittedLineage = resolve

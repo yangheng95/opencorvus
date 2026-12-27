@@ -26,7 +26,11 @@ export namespace Recurrence {
     ["BYMONTHDAY", [-31, 31]], ["BYYEARDAY", [-366, 366]], ["BYWEEKNO", [-53, 53]], ["BYSETPOS", [-366, 366]],
   ])
 
-  export function parse(rule: string) {
+  export function parse(rule: string): Readonly<{ normalized: string }> {
+    return Object.freeze({ normalized: normalize(rule) })
+  }
+
+  function parseRaw(rule: string) {
     const normalized = rule.replace(/\r\n?/g, "\n").trim()
     if (!normalized) invalid(rule, "Recurrence rule is required")
     const start = normalized.match(DTSTART_PATTERN)
@@ -131,7 +135,7 @@ export namespace Recurrence {
     if (!Number.isFinite(after)) {
       throw new RangeError(`Invalid recurrence cursor timestamp: ${after}`)
     }
-    const parsed = parse(rule)
+    const parsed = parseRaw(rule)
     if (!(parsed instanceof RRuleSet)) return occurrences(parsed, after).next().value ?? null
 
     // Each rule consumes its own COUNT before exclusions. Explicit dates have
@@ -139,7 +143,7 @@ export namespace Recurrence {
     const excluded = new Set(parsed.exdates().map(date => date.getTime()))
     const exclusions = parsed.exrules()
     const streams = parsed.rrules()
-      .filter(item => !exclusions.some(other => covers(other, item)))
+      .filter(item => !exclusions.some(other => covers(other, item)) && !clockCovered(item, exclusions))
       .map(item => occurrences(item, after))
     const dates = parsed.rdates().map(date => date.getTime()).filter(date => date > after)
     const heads = streams.map(stream => stream.next().value ?? Infinity)
@@ -185,6 +189,117 @@ export namespace Recurrence {
     return a
   }
 
+  function positions(values: number[], selectors: number[] | null) {
+    if (!selectors?.length) return values
+    return [...new Set(selectors.map(pos => values.at(pos > 0 ? pos - 1 : pos))
+      .filter((n): n is number => n !== undefined))].sort((a, b) => a - b)
+  }
+
+  // All subdaily arithmetic starts on a wall-clock unit boundary. Smaller
+  // fields expand within that unit, larger fields filter the clock tick.
+  function clock(o: RRule["options"]) {
+    const unit = o.freq === RRule.HOURLY ? 3600 : o.freq === RRule.MINUTELY ? 60 : 1
+    const anchor = Math.floor(o.dtstart.getTime() / (1000 * unit)) * unit
+    const minutes = unit === 3600 ? o.byminute : [0]
+    const seconds = unit > 1 ? o.bysecond : [0]
+    const offsets = minutes.flatMap(m => seconds.map(s => m * 60 + s))
+    const cycle = o.byhour?.length ? 86400 : unit <= 60 && o.byminute?.length ? 3600
+      : unit === 1 && o.bysecond?.length ? 60 : unit
+    const accepts = (tick: number) =>
+      (!o.byhour?.length || o.byhour.includes(Math.floor(tick / 3600))) &&
+      (unit > 60 || !o.byminute?.length || o.byminute.includes(Math.floor(tick / 60) % 60)) &&
+      (unit > 1 || !o.bysecond?.length || o.bysecond.includes(tick % 60))
+    return { anchor, unit, step: o.interval * unit, offsets, accepts, cycle }
+  }
+
+  type Progression = { residue: bigint; period: bigint }
+
+  // Restrict the union to the included progression. A compatible exclusion
+  // hits one class in every period/gcd ticks. Partition by the smallest such
+  // modulus until each class is covered, without enumerating a huge LCM.
+  function coveredProgression(start: bigint, step: bigint, terms: Progression[]): boolean {
+    let split = BigInt(terms.length + 1)
+    const active: Progression[] = []
+    for (const term of terms) {
+      let a = step, b = term.period
+      while (b) [a, b] = [b, a % b]
+      if ((start - term.residue) % a) continue
+      const classes = term.period / a
+      if (classes === 1n) return true
+      if (classes < split) split = classes
+      active.push(term)
+    }
+    if (split > BigInt(active.length)) return false
+    for (let i = 0n; i < split; i++) {
+      if (!coveredProgression(start + i * step, step * split, active)) return false
+    }
+    return true
+  }
+
+  function clockCovered(rule: RRule, exclusions: RRule[]) {
+    const o = rule.options
+    if (o.freq < RRule.HOURLY || !exclusions.length) return false
+    const eligible = exclusions.filter(({ options: x }) =>
+      x.freq >= RRule.HOURLY && !x.count && (!x.until || (o.until && x.until >= o.until)) &&
+      x.tzid === o.tzid && x.dtstart.getTime() === o.dtstart.getTime() &&
+      // Local gaps can change which expansion occupies a selected position.
+      !(x.tzid && x.bysetpos?.length && x.freq !== RRule.SECONDLY))
+    if (!eligible.length || !residuesCovered(rule, eligible)) return false
+    const always = eligible.filter(({ options: x }) =>
+      (!x.bymonth?.length || isDeepStrictEqual(x.bymonth, o.bymonth)) &&
+      (!x.byweekday?.length || isDeepStrictEqual(x.byweekday, o.byweekday)) &&
+      (!x.byyearday?.length || isDeepStrictEqual(x.byyearday, o.byyearday)) &&
+      (!(x.bymonthday.length || x.bynmonthday.length) ||
+        (isDeepStrictEqual(x.bymonthday, o.bymonthday) && isDeepStrictEqual(x.bynmonthday, o.bynmonthday))))
+    if (always.length === eligible.length || (always.length && residuesCovered(rule, always))) return true
+
+    // Different calendar selectors can jointly cover the same clocks. Check
+    // each distinct set of applicable exclusions once over a Gregorian cycle.
+    const checked = new Set<string>()
+    const first = Math.floor(o.dtstart.getTime() / DAY) * DAY
+    const cycleDays = [rule, ...eligible].some(({ options: x }) =>
+      x.bymonth?.length || x.bymonthday.length || x.bynmonthday.length || x.byyearday?.length) ? 146097 : 7
+    const end = Math.min(first + cycleDays * DAY, (o.until?.getTime() ?? Infinity) + DAY)
+    for (let day = first; day < end; day += DAY) {
+      if (!calendarMatches(day, o)) continue
+      const key = eligible.map(x => calendarMatches(day, x.options) ? "1" : "0").join("")
+      if (checked.has(key)) continue
+      const active = eligible.filter((_, i) => key[i] === "1")
+      if (!active.length || (active.length < eligible.length && !residuesCovered(rule, active))) return false
+      checked.add(key)
+    }
+    return true
+  }
+
+  function residuesCovered(rule: RRule, eligible: RRule[]) {
+    const o = rule.options
+    const clocks = [rule, ...eligible].map(({ options }) => ({ ...clock(options), options }))
+    const cycle = clocks.reduce((max, c) => Math.max(max, c.cycle), 1)
+    function* reachable(c: typeof clocks[number]) {
+      const period = c.step / gcd(c.step, cycle) * cycle
+      const offsets = c === clocks[0] && o.tzid ? c.offsets : positions(c.offsets, c.options.bysetpos)
+      // The least common multiple contains at most one progression per
+      // clock slot. Its size is bounded by one day even for large intervals.
+      for (let tick = (c.anchor % period + period) % period; tick < period; tick += c.step) {
+        if (!c.accepts(tick % 86400)) continue
+        for (const offset of offsets) yield { slot: (tick + offset) % cycle, residue: tick + offset, period }
+      }
+    }
+    const bySlot = new Map<number, Progression[]>()
+    for (const c of clocks.slice(1)) {
+      for (const { slot, residue, period } of reachable(c)) {
+        const terms = bySlot.get(slot) ?? []
+        terms.push({ residue: BigInt(residue), period: BigInt(period) })
+        bySlot.set(slot, terms)
+      }
+    }
+    for (const { slot, residue, period } of reachable(clocks[0])) {
+      const terms = bySlot.get(slot)
+      if (!terms || !coveredProgression(BigInt(residue), BigInt(period), terms)) return false
+    }
+    return true
+  }
+
   function calendarMatches(day: number, options: RRule["options"]) {
     const { bymonth, bymonthday, bynmonthday, byyearday, byweekday } = options
     if (!(bymonth?.length || bymonthday.length || bynmonthday.length || byyearday?.length || byweekday?.length)) return true
@@ -211,28 +326,81 @@ export namespace Recurrence {
     return Math.min(...local.getPossibleOffsets().map(value => value.toMillis()))
   }
 
+  // rrule intersects plain and ordinal weekdays. Walk the period in calendar
+  // order instead, accepting either predicate once per date. The first period
+  // includes dates before DTSTART for position selection only.
+  function* mixedWeekdays(o: RRule["options"], after: number): Generator<number, void> {
+    const origin = o.dtstart.getTime()
+    const monthly = o.freq === RRule.MONTHLY
+    const monthOrdinal = monthly || !!o.bymonth?.length
+    const until = o.until?.getTime() ?? Infinity
+    if (after >= until) return
+    let remaining = o.count ?? Infinity
+    const period = new Date(origin)
+    period.setUTCHours(0, 0, 0, 0)
+    period.setUTCDate(1)
+    if (!monthly) period.setUTCMonth(0)
+    const rest = { ...o, byweekday: [] }
+    function* candidates(first: number, end: number) {
+      for (let day = first; day < end; day += DAY) {
+        if (!calendarMatches(day, rest)) continue
+        const date = new Date(day)
+        const weekday = (date.getUTCDay() + 6) % 7
+        if (!o.byweekday.includes(weekday)) {
+          const forward = monthOrdinal ? date.getUTCDate() - 1 : (day - first) / DAY
+          const backward = monthOrdinal ? (date.setUTCMonth(date.getUTCMonth() + 1, 0) - day) / DAY : (end - day) / DAY - 1
+          if (!o.bynweekday?.some(([wd, n]) => wd === weekday &&
+            n === (n > 0 ? 1 + Math.floor(forward / 7) : -1 - Math.floor(backward / 7)))) continue
+        }
+        for (const h of o.byhour) for (const m of o.byminute) for (const s of o.bysecond) {
+          const wall = day + ((h * 60 + m) * 60 + s) * 1000
+          const time = o.tzid ? localInstant(wall, o.tzid) : wall
+          if (time !== undefined) yield time
+        }
+      }
+    }
+    while (period.getUTCFullYear() < 10000 && period.getTime() <= until + DAY) {
+      const first = period.getTime()
+      const end = new Date(first)
+      end.setUTCMonth(end.getUTCMonth() + (monthly ? 1 : 12))
+      period.setUTCMonth(period.getUTCMonth() + (monthly ? 1 : 12) * o.interval)
+      if (!o.count && end.getTime() + DAY <= after) continue
+      const stream = candidates(first, end.getTime())
+      for (const time of o.bysetpos?.length ? positions([...stream], o.bysetpos) : stream) {
+        const wall = o.tzid ? DateTime.fromMillis(time, { zone: o.tzid }).toUTC(0, { keepLocalTime: true }).toMillis() : time
+        if (wall < origin) continue
+        if (time > until) return
+        if (time > after) yield time
+        if (--remaining === 0) return
+      }
+    }
+  }
+
   function* occurrences(rule: RRule, after: number): Generator<number, void> {
     const o = rule.options
+    if (o.byweekday?.length && o.bynweekday?.length) {
+      yield* mixedWeekdays(o, after)
+      return
+    }
     if (o.freq < RRule.HOURLY) {
       for (let date = rule.after(new Date(after)); date; date = rule.after(date)) yield date.getTime()
       return
     }
     const until = o.until?.getTime() ?? Infinity
     if (after >= until) return
-    const unit = o.freq === RRule.HOURLY ? 3600_000 : o.freq === RRule.MINUTELY ? 60_000 : 1000
+    const schedule = clock(o)
+    const unit = schedule.unit * 1000
     const origin = o.dtstart.getTime()
     const firstDay = Math.floor(origin / DAY) * DAY
-    const anchor = Math.floor(origin / unit) * unit
-    const step = o.interval * unit
+    const anchor = schedule.anchor * 1000
+    const step = schedule.step * 1000
     const stride = gcd(step, DAY)
 
     // A tick t belongs to a day d iff d + t = anchor (mod step).
     // Only DAY / gcd(step, DAY) clock residues can ever be reached.
     const phases = new Map<number, number[]>()
     for (let tick = (anchor - firstDay) % stride; tick < DAY; tick += stride) {
-      if (o.byhour?.length && !o.byhour.includes(Math.floor(tick / 3600_000))) continue
-      if (unit <= 60_000 && o.byminute?.length && !o.byminute.includes(Math.floor(tick / 60_000) % 60)) continue
-      if (unit === 1000 && o.bysecond?.length && !o.bysecond.includes(tick / 1000 % 60)) continue
+      if (!schedule.accepts(tick / 1000)) continue
       const key = tick % step
       const ticks = phases.get(key)
       if (ticks) ticks.push(tick)
@@ -242,13 +410,8 @@ export namespace Recurrence {
 
     // Smaller fields expand inside a single period. Select positions after
     // removing nonexistent local times, then apply DTSTART and COUNT.
-    const minutes = unit === 3600_000 ? o.byminute : [0]
-    const seconds = unit > 1000 ? o.bysecond : [0]
-    const offsets = [...new Set(minutes.flatMap(m => seconds.map(s => (60 * m + s) * 1000)))].sort((a, b) => a - b)
-    const select = (values: number[]) => o.bysetpos?.length
-      ? [...new Set(o.bysetpos.map(pos => values.at(pos > 0 ? pos - 1 : pos))
-          .filter((n): n is number => n !== undefined))].sort((a, b) => a - b)
-      : values
+    const offsets = schedule.offsets.map(s => s * 1000)
+    const select = (values: number[]) => positions(values, o.bysetpos)
     const ordinary = select(offsets)
     if (!ordinary.length) return
     const zone = o.tzid
@@ -313,7 +476,7 @@ export namespace Recurrence {
   }
 
   export function describe(rule: string): string {
-    const parsed = parse(rule)
+    const parsed = parseRaw(rule)
     if (!(parsed instanceof RRuleSet)) return parsed.toText()
     const parts = parsed.rrules().map(entry => entry.toText())
     for (const excluded of parsed.exrules()) parts.push("except " + excluded.toText())
@@ -334,7 +497,7 @@ export namespace Recurrence {
     // RRuleSet serializes its shared anchor once per included rule.
     // rrule's serializer omits the trailing 'Z' on UNTIL when TZID is present;
     // restore the RFC 5545 UTC suffix so normalized rules remain strictly valid.
-    const lines = parse(rule)
+    const lines = parseRaw(rule)
       .toString()
       .split("\n")
       .map((line) =>

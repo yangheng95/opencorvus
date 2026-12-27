@@ -70,7 +70,8 @@ function visitSchemaObjects(
 function mergeEnumPropertySchemas(schemas: readonly Record<string, unknown>[]): Record<string, unknown> | undefined {
   const values: unknown[] = []
   for (const schema of schemas) {
-    if (schema.type !== "string") return undefined
+    if (schema.type !== "string" ||
+      Object.keys(schema).some(key => !["type", "enum", "const", "description", "title"].includes(key))) return undefined
     if ("const" in schema) {
       values.push(schema.const)
       continue
@@ -282,35 +283,10 @@ function flattenRootObjectUnionSchema(
 
   const { anyOf: _anyOf, oneOf: _oneOf, ...rawRoot } = schema
   const root = branchRefMap ? rewriteRootUnionBranchRefs(rawRoot, unionKey, branchRefMap) : rawRoot
-  const allFields = [...propertySchemas.keys()]
   const allVariantsDisallowAdditional = effectiveVariants.every((variant) => variant.additionalProperties === false)
   const requiredCommon = [...(requiredByEveryVariant ?? [])]
-  const commonRequiredSet = new Set(requiredCommon)
-  let variantConstraints: Record<string, unknown>[] | undefined
-  if (options.preserveVariantConstraints) {
-    const built = effectiveVariants.map((variant) => {
-      const variantProps = variant.properties as Record<string, unknown>
-      const variantRequired = Array.isArray(variant.required)
-        ? variant.required.filter((field): field is string => typeof field === "string")
-        : []
-      const extraRequired = variantRequired.filter((field) => !commonRequiredSet.has(field))
-      const forbidden = allFields.filter((field) => !Object.hasOwn(variantProps, field))
-      const constraint: Record<string, unknown> = {}
-      if (variantRequired.length > 0) constraint.required = variantRequired
-      if (forbidden.length === 1) {
-        constraint.not = { required: [forbidden[0]] }
-      } else if (forbidden.length > 1) {
-        constraint.not = { anyOf: forbidden.map((field) => ({ required: [field] })) }
-      }
-      return { constraint, meaningful: extraRequired.length > 0 || forbidden.length > 0 }
-    })
-    if (
-      built.some((item) => item.meaningful) &&
-      built.every((item) => Object.keys(item.constraint).length > 0)
-    ) {
-      variantConstraints = built.map((item) => item.constraint)
-    }
-  }
+  // Retain each complete rebased branch, including constraints on fields
+  // that have the same name but different value domains in other branches.
   return {
     ...root,
     ...(hoistedDefs ? { $defs: hoistedDefs } : {}),
@@ -322,7 +298,7 @@ function flattenRootObjectUnionSchema(
     ...(allVariantsDisallowAdditional && root.additionalProperties === undefined
       ? { additionalProperties: false }
       : {}),
-    ...(variantConstraints ? { anyOf: variantConstraints } : {}),
+    ...(options.preserveVariantConstraints ? { [unionKey]: effectiveVariants } : {}),
   }
 }
 

@@ -1,36 +1,19 @@
 import * as sweepOwner from "./attachment-store-sweep"
 import { storageDir, withAttachmentPairLock } from "./attachment-store-sweep"
-import {
-  SAFE_EXTENSION_RE,
-  mediaTypeOf,
-  mimeFromPath,
-  parseValidMimeType as parseValidAttachmentMimeType,
-  sameMimeIdentity,
-  extensionFor,
-  displayFilename as attachmentDisplayFilename,
-} from "./attachment-names"
-import crypto, { randomUUID } from "node:crypto"
+import { SAFE_EXTENSION_RE, mimeFromPath, parseValidMimeType as parseValidAttachmentMimeType, sameMimeIdentity, extensionFor } from "./attachment-names"
+import { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import { renameSync } from "node:fs"
-import { setImmediate } from "node:timers/promises"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
-import { createPreparedImageCache } from "@/util/prepared-image-cache"
-import {
-  ATTACHMENT_IMAGE_DISPLAY_VARIANT,
-  ATTACHMENT_IMAGE_PREVIEW_VARIANT as SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT,
-  SCREENSHOT_BROWSER_THUMBNAIL_VARIANT as SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
-} from "@opencorvus-ai/transport-protocol"
+import { ATTACHMENT_IMAGE_DISPLAY_VARIANT } from "@opencorvus-ai/transport-protocol"
 import { Project } from "@/project/project"
 import { attachmentNamespace, metadataPath, parseReferenceMetadata } from "./attachment-metadata"
 import { Database } from "@/storage/db"
-import { requireRuntimePackage } from "@/runtime/package-require"
-import { ATTACHMENT_ROUTE_PREFIX, ATTACHMENT_WRITE_URL_PATTERN, attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { ATTACHMENT_WRITE_URL_PATTERN } from "@opencorvus-ai/transport-protocol"
 import { ConversationHistory } from "@/memory/conversation-history"
-import { NamedError } from "@opencorvus-ai/util/error"
-import z from "zod"
-
-const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+import * as content from "./attachment-content"
+import { PreparedContent, hasNodeErrorCode, cleanupPublication, readAttachmentBytes } from "./attachment-content"
 
 export namespace AttachmentStore {
   export const parseValidMimeType = parseValidAttachmentMimeType
@@ -38,153 +21,31 @@ export namespace AttachmentStore {
   export const listOnDisk = sweepOwner.listOnDisk
   export const collectReferencedShas = sweepOwner.collectReferencedShas
   export const sweep = sweepOwner.sweep
-  function verifyContent(reference: Reference, size: number, sha: string) {
-    if (size !== reference.size) throw new Error(`attachment blob does not match canonical metadata: ${reference.url}`)
-    if (sha !== reference.sha) throw new Error(`attachment blob digest does not match canonical metadata: ${reference.url}`)
-  }
 
-  const CONTENT_CHUNK_BYTES = 256 * 1024
-
-  class PreparedContent {
-    readonly #sha: string
-    constructor(readonly bytes: Buffer, hash = crypto.createHash("sha256").update(bytes)) {
-      this.#sha = hash.digest("hex")
-      Object.freeze(this)
-    }
-    get sha() {
-      return this.#sha
-    }
-  }
-
-  /** The caller transfers a freshly read buffer for read-only use through
-   * publication. Project, media and occurrence names remain caller-specific. */
-  export async function prepareContent(bytes: Buffer, original?: Reference, signal?: AbortSignal) {
-    signal?.throwIfAborted()
-    const hash = crypto.createHash("sha256")
-    // Keep one ordered digest. Yield between slices so other projects can
-    // process input and cancellation before another large decode starts.
-    for (let start = 0; start < bytes.length; start += CONTENT_CHUNK_BYTES) {
-      if (start) {
-        await setImmediate()
-        signal?.throwIfAborted()
-      }
-      hash.update(bytes.subarray(start, start + CONTENT_CHUNK_BYTES))
-    }
-    const content = new PreparedContent(bytes, hash)
-    if (original) verifyContent(original, bytes.byteLength, content.sha)
-    return content
-  }
-
-  /** Calculate the canonical identity without publishing any bytes. */
-  export function describe(projectID: string, data: Buffer | PreparedContent, mime: string, displayName?: string | { generatedStem: string }) {
-    const { sha, bytes } = data instanceof PreparedContent ? data : new PreparedContent(data)
-    const ext = extensionFor(mime, typeof displayName === "string" ? displayName : undefined)
-    const filename = typeof displayName === "object"
-      ? contentAddressedDisplayFilename(`${displayName.generatedStem}.${ext}`, sha)
-      : displayName
-    const name = `${sha}.${ext}`
-    return { name, reference: { sha, url: `${ROUTE_PREFIX}/${projectID}/${name}`, mime, size: bytes.byteLength, filename } }
-  }
-
-  export const ROUTE_PREFIX = ATTACHMENT_ROUTE_PREFIX
-  export const MAX_LOCAL_FILE_ATTACHMENT_BYTES = 50 * 1024 * 1024
-  export const SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
-  export const IMAGE_PREVIEW_VARIANT = SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT
-  const IMAGE_RENDITION_MIME = "image/webp"
-  const IMAGE_RENDITION_PROFILES = {
-    [SCREENSHOT_BROWSER_THUMBNAIL_VARIANT]: { width: 360, height: 240, webp: { quality: 78, effort: 4 } },
-    [IMAGE_PREVIEW_VARIANT]: { width: 4096, height: 4096, webp: { lossless: true, effort: 4 } },
-  } as const
-  export type ImageRenditionVariant = keyof typeof IMAGE_RENDITION_PROFILES
-  export const ImageRenditionError = NamedError.create(
-    "AttachmentImageRenditionError",
-    z.object({
-      url: z.string(),
-      variant: z.enum(Object.keys(IMAGE_RENDITION_PROFILES) as ImageRenditionVariant[]),
-      message: z.string(),
-    }),
-  )
-
-  export const MediaTypeConflictError = NamedError.create(
-    "AttachmentMediaTypeConflictError",
-    z.object({
-      url: z.string(),
-      publishedMime: z.string(),
-      requestedMime: z.string(),
-      message: z.string(),
-    }),
-  )
-
-  export const ProjectBoundaryError = NamedError.create(
-    "AttachmentProjectBoundaryError",
-    z.object({
-      url: z.string(),
-      actualProjectID: z.string(),
-      expectedProjectID: z.string(),
-      message: z.string(),
-    }),
-  )
-
-  export const InvalidImageError = NamedError.create(
-    "AttachmentInvalidImageError",
-    z.object({
-      mime: z.string(),
-      size: z.number().int().nonnegative(),
-      message: z.string(),
-    }),
-  )
-
-  const VALIDATED_RASTER_IMAGE_MIMES = new Set([
-    "image/png",
-    "image/jpeg",
-    "image/webp",
-    "image/gif",
-    "image/bmp",
-    "image/avif",
-  ])
-
-  export async function validateUploadImageBytes(bytes: Buffer, mime: string): Promise<void> {
-    const mediaType = mediaTypeOf(mime)
-    if (!VALIDATED_RASTER_IMAGE_MIMES.has(mediaType)) return
-    if (bytes.byteLength === 0) {
-      throw new InvalidImageError({
-        mime,
-        size: 0,
-        message: `Uploaded ${mediaType} attachment is empty (0 bytes).`,
-      })
-    }
-    try {
-      const metadata = await sharp(bytes, { failOn: "error" }).metadata()
-      if (!metadata.width || !metadata.height) {
-        throw new Error("Decoded image has no dimensions")
-      }
-    } catch (cause) {
-      throw new InvalidImageError(
-        {
-          mime,
-          size: bytes.byteLength,
-          message: `Uploaded ${mediaType} attachment is not a valid readable image.`,
-        },
-        { cause },
-      )
-    }
-  }
-
-  export const TestHooks: {
-    afterVerifiedBlobStat?: (input: { projectID: string; name: string; abs: string }) => void | Promise<void>
-  } = {}
-
-  export type Reference = {
-    sha: string
-    url: string
-    mime: string
-    size: number
-    filename?: string
-    /** Optional caller-owned annotation; the byte store never derives domain semantics. */
-    intent?: string
-    /** Optional caller-owned provenance annotation. */
-    source?: string
-  }
+  export import prepareContent = content.prepareContent
+  export import describe = content.describe
+  export import ROUTE_PREFIX = content.ROUTE_PREFIX
+  export import MAX_LOCAL_FILE_ATTACHMENT_BYTES = content.MAX_LOCAL_FILE_ATTACHMENT_BYTES
+  export import SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = content.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
+  export import IMAGE_PREVIEW_VARIANT = content.IMAGE_PREVIEW_VARIANT
+  export type ImageRenditionVariant = content.ImageRenditionVariant
+  export import ImageRenditionError = content.ImageRenditionError
+  export import MediaTypeConflictError = content.MediaTypeConflictError
+  export import ProjectBoundaryError = content.ProjectBoundaryError
+  export import InvalidImageError = content.InvalidImageError
+  export import validateUploadImageBytes = content.validateUploadImageBytes
+  export import TestHooks = content.TestHooks
+  export type Reference = content.Reference
+  export type PublicationResidue = content.PublicationResidue
+  export import PublicationError = content.PublicationError
+  export import readBoundedLocalFile = content.readBoundedLocalFile
+  export import createContentVerifier = content.createContentVerifier
+  export interface StagedAttachment extends content.StagedAttachment {}
+  export import STAGED_REFERENCES_SUBDIR = content.STAGED_REFERENCES_SUBDIR
+  export import stagedFilenames = content.stagedFilenames
+  export import renderStagedList = content.renderStagedList
+  export import displayFilename = content.displayFilename
+  export import nameFromUrl = content.nameFromUrl
 
   /**
    * Fail closed when durable JSON/text facts still name a Project occurrence.
@@ -193,54 +54,6 @@ export namespace AttachmentStore {
    */
   export function hasProjectIdentityReference(projectID: string): boolean {
     return collectReferencedShas().has(projectID)
-  }
-
-  export type PublicationResidue = {
-    path: string
-    exists: boolean | null
-  }
-
-  export class PublicationError extends AggregateError {
-    override readonly name = "AttachmentStorePublicationError"
-
-    constructor(
-      cause: unknown,
-      cleanupFailures: unknown[],
-      public readonly residue: PublicationResidue[],
-    ) {
-      super([cause, ...cleanupFailures], "Attachment publication failed and cleanup left observable residue", {
-        cause,
-      })
-    }
-  }
-
-  async function inspectResidue(targets: string[]): Promise<PublicationResidue[]> {
-    return await Promise.all(
-      targets.map(async (target) => {
-        try {
-          await fs.lstat(target)
-          return { path: target, exists: true }
-        } catch (error) {
-          if (hasNodeErrorCode(error, "ENOENT")) return { path: target, exists: false }
-          return { path: target, exists: null }
-        }
-      }),
-    )
-  }
-
-  async function cleanupPublication(targets: string[], cause: unknown): Promise<never> {
-    const failures: unknown[] = []
-    for (const target of targets) {
-      try {
-        await fs.rm(target, { force: true })
-      } catch (error) {
-        failures.push(error)
-      }
-    }
-    if (failures.length > 0) {
-      throw new PublicationError(cause, failures, await inspectResidue(targets))
-    }
-    throw cause
   }
 
   async function inspectPublishedPair(input: {
@@ -419,6 +232,7 @@ export namespace AttachmentStore {
           if (!staged.intact || !staged.reference || !sameMimeIdentity(staged.reference.mime, mime)) {
             throw new Error(`AttachmentStore.write: staged pair failed integrity validation for ${projectID}/${name}`)
           }
+          item.reference = staged.reference
           await stage(index + 1)
         } catch (cause) {
           // Never unlink a path which existed at admission. A successful repair
@@ -431,40 +245,6 @@ export namespace AttachmentStore {
       }, signal)
     }
     await stage(0)
-  }
-
-  async function readAttachmentBytes(source: string | fs.FileHandle, signal?: AbortSignal): Promise<Buffer> {
-    signal?.throwIfAborted()
-    try {
-      return await fs.readFile(source, { signal })
-    } catch (error) {
-      // Both path and handle reads can wrap the original cancellation. Keep
-      // independent filesystem errors even if cancellation arrived concurrently.
-      if (signal?.aborted && error instanceof Error && error.name === "AbortError" &&
-        Object.is(error.cause, signal.reason)) throw signal.reason
-      throw error
-    }
-  }
-
-  /**
-   * Read a local file into memory with an upfront size guard so oversized
-   * binary attachments cannot OOM the host process before persistence.
-   */
-  export async function readBoundedLocalFile(
-    absPath: string,
-    maxBytes = MAX_LOCAL_FILE_ATTACHMENT_BYTES,
-    signal?: AbortSignal,
-  ): Promise<Buffer> {
-    signal?.throwIfAborted()
-    const stat = await fs.stat(absPath)
-    if (stat.size > maxBytes) {
-      throw new Error(`Local attachment file exceeds ${maxBytes} byte limit (${stat.size} bytes): ${absPath}`)
-    }
-    const bytes = await readAttachmentBytes(absPath, signal)
-    if (bytes.byteLength > maxBytes) {
-      throw new Error(`Local attachment file exceeds ${maxBytes} byte limit (${bytes.byteLength} bytes): ${absPath}`)
-    }
-    return bytes
   }
 
   /**
@@ -531,21 +311,6 @@ export namespace AttachmentStore {
   }
 
   /** Check the chunks actually supplied by the authorized text reader. */
-  export function createContentVerifier(reference: Reference) {
-    const hash = crypto.createHash("sha256")
-    let size = 0
-    function update(chunk: Uint8Array) {
-      hash.update(chunk)
-      size += chunk.byteLength
-    }
-    return {
-      update,
-      finish() {
-        verifyContent(reference, size, hash.digest("hex"))
-      },
-    }
-  }
-
   export type ReadAdmission = { tryAcquire(): boolean; acquire(): Promise<void> }
 
   /**
@@ -630,72 +395,13 @@ export namespace AttachmentStore {
     }
   }
 
-  const preparedRendition = createPreparedImageCache<Blob>("preview", (image) => image.size)
-
-  /** All representations start with a fresh verified original, including cache hits. */
   export async function readRepresentation(
     projectID: string,
     name: string,
     variant: ImageRenditionVariant | typeof ATTACHMENT_IMAGE_DISPLAY_VARIANT | "",
     signal?: AbortSignal,
-  ) {
-    const original = await readVerifiedFile(projectID, name, { signal })
-    if (!variant) return original
-    if (variant === ATTACHMENT_IMAGE_DISPLAY_VARIANT) {
-      if (mediaTypeOf(original.reference.mime) !== "image/svg+xml") return original
-      variant = IMAGE_PREVIEW_VARIANT
-    }
-
-    const key = JSON.stringify([attachmentNamespace(Database.Path()), original.reference.url, variant])
-    const profile = IMAGE_RENDITION_PROFILES[variant]
-    return preparedRendition(key, async () => {
-      try {
-        const image = await sharp(original.bytes, { failOn: "error" })
-          .rotate()
-          .resize({
-            width: profile.width,
-            height: profile.height,
-            fit: "inside",
-            withoutEnlargement: true,
-          })
-          .webp(profile.webp)
-          .toBuffer()
-        return new Blob([image], { type: IMAGE_RENDITION_MIME })
-      } catch (cause) {
-        throw new ImageRenditionError({
-          url: original.reference.url,
-          variant,
-          message: "Unable to generate an image rendition from this attachment.",
-        }, { cause })
-      }
-    })
-  }
-
-  /** A staged attachment — the result of copying a content-addressed task
-   *  attachment into a build worktree's `references/` subdirectory so the
-   *  build agent sees a worktree-LOCAL relative path it can pass to tools
-   *  whose sandbox checks reject paths escaping the worktree (rule 1: the
-   *  sandbox refuses every path outside the worktree; the staging step is
-   *  what gives the agent a path inside it). */
-  export interface StagedAttachment {
-    /** Path relative to the worktree (e.g. `references/screenshot.png`). */
-    relPath: string
-    /** Absolute path inside the worktree. */
-    absPath: string
-    /** MIME type carried over from the source reference. */
-    mime: string
-    /** Original filename (when present), preserved verbatim before staging. */
-    originalFilename?: string
-  }
-
-  /** Subdirectory under each build worktree where staged user-contract
-   *  attachments live. Single source for build-reference staging. */
-  export const STAGED_REFERENCES_SUBDIR = "references"
-
-  /** The same two names are used for publishing and finding an earlier staged copy. */
-  export function stagedFilenames(input: Pick<Reference, "sha" | "mime" | "filename">, index = 0) {
-    const primary = displayFilename({ ...input, index })
-    return [primary, contentAddressedDisplayFilename(primary, input.sha)] as const
+  ): Promise<{ reference: Reference; bytes: Buffer } | Blob> {
+    return content.readRepresentation(readVerifiedFile, () => attachmentNamespace(Database.Path()), projectID, name, variant, signal)
   }
 
   /** Publish the verified bytes without reopening a mutable source or overwriting local edits. */
@@ -748,38 +454,6 @@ export namespace AttachmentStore {
     }
     return staged
   }
-
-  function contentAddressedDisplayFilename(filename: string, sha: string): string {
-    const ext = path.extname(filename)
-    const stem = filename.slice(0, filename.length - ext.length)
-    return `${stem}-${sha.slice(0, 8)}${ext}`
-  }
-
-  function hasNodeErrorCode(error: unknown, code: string): boolean {
-    return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === code
-  }
-
-  /** Render a markdown bullet list of staged attachment paths for the
-   *  build agent's user message — appended alongside / instead of the URL
-   *  reference list when staging happened. */
-  export function renderStagedList(staged: readonly StagedAttachment[]): string {
-    if (staged.length === 0) return ""
-    const lines = staged
-      .map(
-        (s) => `- \`${s.relPath}\` — ${s.mime}` + (s.originalFilename ? ` (originally \`${s.originalFilename}\`)` : ""),
-      )
-      .join("\n")
-    return (
-      `\n\n## Staged Reference Files (already inside this worktree)\n` +
-      `These files were copied here so you can pass them to tools that reject paths outside the worktree.\n` +
-      `Use the relative paths verbatim — do NOT \`cp\` them again to other locations.\n${lines}`
-    )
-  }
-
-  export const displayFilename = attachmentDisplayFilename
-
-  /** Extract the stored filename (`<sha>.<ext>`) from a reference URL. */
-  export const nameFromUrl = attachmentNameFromUrl
 
   /** Resolve history, project URLs and attachment shorthand. When a workspace
    * is provided, bind an exact local store path as well. The caller admits

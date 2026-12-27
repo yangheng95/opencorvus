@@ -1,6 +1,6 @@
 import { createInstanceState } from "@/project/instance-state"
 import { Plugin } from "../plugin"
-import { map, filter, pipe, fromEntries, mapValues } from "remeda"
+import { mapValues } from "remeda"
 import z from "zod"
 import { fn } from "@opencorvus-ai/util/fn"
 import type { AuthHook, AuthOAuthResult, AuthPromptRule } from "@opencorvus-ai/plugin"
@@ -25,12 +25,11 @@ export namespace ProviderAuth {
   export type Scope = z.infer<typeof Scope>
 
   function methodsFor(hooks: Awaited<ReturnType<typeof Plugin.list>>) {
-    return pipe(
-      hooks,
-      filter((x) => x.auth?.provider !== undefined),
-      map((x) => [x.auth!.provider, x.auth!] as const),
-      fromEntries(),
-    )
+    const methods: Record<string, AuthHook> = Object.create(null)
+    for (const { auth } of hooks) {
+      if (auth?.provider !== undefined) methods[auth.provider] = auth
+    }
+    return methods
   }
 
   async function createState(hooks: Awaited<ReturnType<typeof Plugin.list>>) {

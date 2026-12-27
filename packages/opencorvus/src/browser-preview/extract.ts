@@ -27,27 +27,21 @@ export function extractBrowserPreviewUrlsFromText(text: string): string[] {
 }
 
 function trimUrlToken(token: string): string {
-  let result = token
-  while (result.length > 0) {
-    const last = result[result.length - 1]!
-    if (last === "," || last === "." || last === ";") {
-      result = result.slice(0, -1)
-      continue
-    }
-    if (last === ")" || last === "]" || last === "}") {
-      const open = last === ")" ? "(" : last === "]" ? "[" : "{"
-      let openCount = 0
-      let closeCount = 0
-      for (const ch of result) {
-        if (ch === open) openCount += 1
-        else if (ch === last) closeCount += 1
-      }
-      if (closeCount > openCount) {
-        result = result.slice(0, -1)
-        continue
-      }
-    }
-    break
+  const surplus = { ")": 0, "]": 0, "}": 0 }
+  for (const ch of token) {
+    if (ch === "(") surplus[")"]--
+    else if (ch === "[") surplus["]"]--
+    else if (ch === "{") surplus["}"]--
+    else if (ch === ")" || ch === "]" || ch === "}") surplus[ch]++
   }
-  return result
+  let end = token.length
+  while (end) {
+    const last = token[end - 1]
+    if (last === ")" || last === "]" || last === "}") {
+      if (surplus[last] <= 0) break
+      surplus[last]--
+    } else if (last !== "," && last !== "." && last !== ";") break
+    end--
+  }
+  return token.slice(0, end)
 }

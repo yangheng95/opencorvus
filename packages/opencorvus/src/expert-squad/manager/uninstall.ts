@@ -14,6 +14,7 @@ import {
   packageStateIsDisposable,
 } from "../package-journal"
 import { Filesystem } from "@/util/filesystem"
+import { findExactWorktreeRow } from "@/project/project-identity"
 import { Database } from "@/storage/db"
 import { rename, rm, lstat, mkdir } from "fs/promises"
 import { ExpertSquadRegistry } from "../registry"
@@ -65,7 +66,9 @@ async function resumeUninstall<T>(
   projectID?: string,
 ) {
   const { namespace, id, packageDigest, operationID } = intent
-  const resolvedProjectID = intent.projectID ?? projectID
+  if (location.kind === "project" && (!projectID || (intent.projectID && intent.projectID !== projectID))) {
+    throw new Error("Expert squad uninstall intent does not match the authoritative projectID")
+  }
   const targetRoot = targetRootForLocation(location, namespace, id)
   const discard = discardRootForLocation(location, id, operationID)
   const file = uninstallFile(location, id)
@@ -93,14 +96,12 @@ async function resumeUninstall<T>(
     throw new Error("Expert squad uninstall scratch does not belong to this operation")
   }
   await rm(discard, { recursive: true, force: true })
-  if (location.kind === "global" || resolvedProjectID) {
-    await ExpertSquadConfigurationStore.remove({
-      installationScope: location.kind,
-      projectID: location.kind === "project" ? (resolvedProjectID ?? null) : null,
-      namespace,
-      id,
-    })
-  }
+  await ExpertSquadConfigurationStore.remove({
+    installationScope: location.kind,
+    projectID: location.kind === "project" ? projectID! : null,
+    namespace,
+    id,
+  })
   await rm(file)
   return { namespace, id, targetRoot, installationScope: location.kind, beforeRemove }
 }
@@ -114,6 +115,11 @@ export async function uninstallPackage<T>(input: {
 }): Promise<UninstallResult & { beforeRemove: T }> {
   const id = ExpertSquadRegistry.parseID(input.id, "expert squad uninstall id")
   return await ExpertSquadInstallLock.run(id, async (lease) => {
+    if (input.installationScope === "project") {
+      if (!input.projectID?.trim()) throw new Error("Project squad uninstall requires projectID")
+      const owner = await findExactWorktreeRow(input.projectDirectory)
+      if (owner?.id !== input.projectID) throw new Error("Squad uninstall projectID does not own this worktree")
+    }
     await reconcilePendingPackageMutationUnderLease({
       projectDirectory: input.projectDirectory,
       id,

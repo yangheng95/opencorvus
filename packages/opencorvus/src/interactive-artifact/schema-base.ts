@@ -13,67 +13,48 @@ export const PRESENTATION_NOTES_MAX_CHARACTERS = 50_000
 
 export const JsonScalar = z.union([z.string(), z.number().finite(), z.boolean(), z.null()])
 
-function validateFiniteJsonValue(
-  value: unknown,
-  path: (string | number)[],
-  ctx: z.RefinementCtx,
-  seen: Set<object>,
-): void {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) {
-      ctx.addIssue({
-        code: "custom",
-        path,
-        message: "JSON numbers must be finite",
-      })
+const MAX_JSON_DEPTH = 64
+
+function validateFiniteJsonValue(root: unknown, ctx: z.RefinementCtx) {
+  type Frame = { value: unknown; path: (string | number)[]; leaving?: boolean }
+  const stack: Frame[] = [{ value: root, path: [] }]
+  const ancestors = new Set<object>()
+  while (stack.length) {
+    const { value, path, leaving } = stack.pop()!
+    const issue = (message: string) => ctx.addIssue({ code: "custom", path, message, continue: false })
+    if (path.length > MAX_JSON_DEPTH) return issue(`JSON depth exceeds ${MAX_JSON_DEPTH}`)
+    if (!path.length && (!value || typeof value !== "object" || Array.isArray(value))) {
+      return issue("JSON objects must be plain objects")
     }
-    return
-  }
-  if (typeof value !== "object") {
-    ctx.addIssue({
-      code: "custom",
-      path,
-      message: "JSON values must be string, finite number, boolean, null, array, or plain object",
-    })
-    return
-  }
-  if (seen.has(value)) {
-    ctx.addIssue({
-      code: "custom",
-      path,
-      message: "JSON values must not contain circular references",
-    })
-    return
-  }
-  seen.add(value)
-  try {
+    if (value === null || typeof value === "boolean" || typeof value === "string") continue
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return issue("JSON numbers must be finite")
+      continue
+    }
+    if (typeof value !== "object") {
+      return issue("JSON values must be string, finite number, boolean, null, array, or plain object")
+    }
+    if (leaving) {
+      ancestors.delete(value)
+      continue
+    }
+    if (ancestors.has(value)) return issue("JSON values must not contain circular references")
+    ancestors.add(value)
+    stack.push({ value, path, leaving: true })
     if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        validateFiniteJsonValue(value[i], [...path, i], ctx, seen)
-      }
-      return
+      for (let i = value.length - 1; i >= 0; i--) stack.push({ value: value[i], path: [...path, i] })
+    } else {
+      const proto = Object.getPrototypeOf(value)
+      if (proto !== Object.prototype && proto !== null) return issue("JSON objects must be plain objects")
+      for (const [key, entry] of Object.entries(value)) stack.push({ value: entry, path: [...path, key] })
     }
-    const proto = Object.getPrototypeOf(value)
-    if (proto !== Object.prototype && proto !== null) {
-      ctx.addIssue({
-        code: "custom",
-        path,
-        message: "JSON objects must be plain objects",
-      })
-      return
-    }
-    for (const [key, entry] of Object.entries(value)) {
-      validateFiniteJsonValue(entry, [...path, key], ctx, seen)
-    }
-  } finally {
-    seen.delete(value)
   }
 }
 
-export const JsonObject = z.record(z.string(), z.unknown()).superRefine((record, ctx) => {
-  validateFiniteJsonValue(record, [], ctx, new Set<object>())
-})
+// Validate the original own keys, including "__proto__", before projection.
+// Unknown preserves the record verbatim and the metadata describes its wire shape.
+export const JsonObject = z.unknown().superRefine(validateFiniteJsonValue)
+  .meta({ type: "object", additionalProperties: {} }) as z.ZodType<Record<string, unknown>>
 export const Sha256Digest = z.string().regex(/^[a-f0-9]{64}$/)
 export const StableID = z.string().trim().min(1).max(80)
 export const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)

@@ -281,13 +281,16 @@ function trailingLiteralExtension(pattern: string): string | undefined {
 }
 
 function globOverlapsLiteral(pattern: string, literal: string): boolean {
-  if (minimatch(literal, pattern, { dot: true })) return true
+  const segments = literal.split("/")
+  for (let count = segments.length; count > 0; count--) {
+    if (minimatch(segments.slice(0, count).join("/"), pattern, { dot: true })) return true
+  }
+  // A literal ancestor can own matches below it. Treat a named file with
+  // a known extension as a leaf, so e.g. *.ts and notes.md stay disjoint.
   const root = staticOwnedPathRoot(pattern)
-  // A literal directory owns everything beneath it, including a glob rooted inside that directory.
-  if (literal === "." || root === literal || root.startsWith(`${literal}/`)) return true
-  // A pure directory wildcard (e.g. `src/**` or `src/*`) overlaps a nested literal directory/file under its root.
-  if (/^(?:.+\/)?\*\*$/.test(pattern) && literalAncestryOverlaps(root, literal)) return true
-  return false
+  if (root === literal || root.startsWith(`${literal}/`)) return true
+  if (trailingLiteralExtension(literal)) return false
+  return minimatch(literal + "/", pattern, { dot: true, partial: true })
 }
 
 function ownedPathsOverlap(leftRaw: string, rightRaw: string): boolean {

@@ -93,14 +93,14 @@ export function resolveBrowserUseSettings(
   browser: z.infer<typeof BrowserUseConfigSchema> = {},
   preset?: "auto" | "read-only" | "full-access",
 ): BrowserUseConfig {
-  const resolved = resolvedBrowserConfig.parse({
+  const merged = {
     ...DEFAULT_BROWSER_USE_CONFIG,
     ...browser,
     allow_private_network: browser.allow_private_network ??
       (preset === "full-access" || DEFAULT_BROWSER_USE_CONFIG.allow_private_network),
-  })
-  BrowserConnectionSchema.parse({ mode: resolved.mode, cdp_endpoint: resolved.cdp_endpoint })
-  return resolved
+  }
+  const connection = resolveBrowserConnection(merged)
+  return resolvedBrowserConfig.parse({ ...merged, ...connection })
 }
 
 export const BrowserErrorCodeSchema = z.enum([
