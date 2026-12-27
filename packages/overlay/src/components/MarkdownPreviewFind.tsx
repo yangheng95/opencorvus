@@ -44,6 +44,39 @@ function matches(region: HTMLElement, query: string) {
   return ranges
 }
 
+function findOuterVerticalScroller(start: HTMLElement | null): HTMLElement | undefined {
+  let current = start
+  while (current && current !== current.ownerDocument.body && current !== current.ownerDocument.documentElement) {
+    const style = current.ownerDocument.defaultView?.getComputedStyle(current)
+    const overflowY = style?.overflowY ?? ""
+    if ((overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") && current.scrollHeight > current.clientHeight + 1) {
+      return current
+    }
+    current = current.parentElement
+  }
+  return undefined
+}
+
+function visibleReadableBounds(region: HTMLElement, outer: HTMLElement | undefined): { top: number; bottom: number } {
+  const doc = region.ownerDocument
+  const viewHeight = doc.defaultView?.innerHeight ?? 0
+  let top = 0
+  let bottom = viewHeight > 0 ? viewHeight : region.getBoundingClientRect().bottom
+  if (outer) {
+    const outerRect = outer.getBoundingClientRect()
+    top = Math.max(top, outerRect.top)
+    bottom = Math.min(bottom, outerRect.bottom)
+  }
+  const composer = doc.querySelector<HTMLElement>("#solidChatComposer, .chat-composer")
+  if (composer && composer.isConnected && !composer.contains(region)) {
+    const composerRect = composer.getBoundingClientRect()
+    if (composerRect.height > 0 && composerRect.top < bottom && composerRect.top > top + 32) {
+      bottom = Math.min(bottom, composerRect.top - 12)
+    }
+  }
+  return { top, bottom }
+}
+
 export function MarkdownPreviewFind(props: {
   region?: HTMLElement
   revision?: unknown
@@ -113,8 +146,27 @@ export function MarkdownPreviewFind(props: {
     const selected = new Highlight(range)
     selected.priority = 1
     CSS.highlights.set(active, selected)
+    const outer = findOuterVerticalScroller(region.parentElement)
+    const bounds = visibleReadableBounds(region, outer)
+    const regionRect = region.getBoundingClientRect()
+    const visibleTop = Math.max(regionRect.top, bounds.top)
+    const visibleBottom = Math.min(regionRect.bottom, bounds.bottom)
     const rect = range.getBoundingClientRect()
-    region.scrollTop += rect.top - region.getBoundingClientRect().top - (region.clientHeight - rect.height) / 2
+    if (visibleBottom > visibleTop + rect.height) {
+      const targetTop = visibleTop + (visibleBottom - visibleTop - rect.height) / 2
+      region.scrollTop += rect.top - targetTop
+    } else {
+      region.scrollTop += rect.top - regionRect.top - (region.clientHeight - rect.height) / 2
+    }
+    if (outer) {
+      const afterRect = range.getBoundingClientRect()
+      const nextBounds = visibleReadableBounds(region, outer)
+      const margin = Math.min(24, Math.max(8, (nextBounds.bottom - nextBounds.top - afterRect.height) / 3))
+      if (afterRect.bottom > nextBounds.bottom - margin || afterRect.top < nextBounds.top + margin) {
+        const targetTop = nextBounds.top + Math.max(margin, (nextBounds.bottom - nextBounds.top - afterRect.height) / 2)
+        outer.scrollTop += afterRect.top - targetTop
+      }
+    }
     onCleanup(() => CSS.highlights.delete(active))
   })
   return <Show when={opened()}>

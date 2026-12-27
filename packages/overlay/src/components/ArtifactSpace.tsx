@@ -1,6 +1,6 @@
 import { Key } from "@solid-primitives/keyed"
-import { For, Match, Show, Switch } from "solid-js"
-import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory } from "@opencorvus-ai/transport-protocol"
+import { createMemo, For, Match, Show, Switch, untrack } from "solid-js"
+import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory, type ArtifactSpaceItem } from "@opencorvus-ai/transport-protocol"
 import {
   artifactSpaceCategoryIcon,
   artifactSpaceCategoryLabelKey,
@@ -39,8 +39,8 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const state = createSpaceGallery(props)
   const {
     searchInput, setSearchInput, setDirectory, category, setCategory, setOwnerKind, pinnedOnly, setPinnedOnly,
-    includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, setSort, layout,
-    setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, inspectorExpanded,
+    includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, sort, setSort, layout,
+    setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, selectedItemID, inspectorExpanded,
     setInspectorExpanded, pinBusy, downloadBusy, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
     readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
@@ -345,6 +345,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                     <ArtifactSpaceCard
                       item={item()}
                       layout={layout()}
+                      sort={sort()}
                       selected={selectedID() === item().id}
                       pinBusy={pinBusy()}
                       downloadBusy={downloadBusy()}
@@ -375,21 +376,29 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
           </Switch>
         </div>
 
-        <Show when={selectedItem()}>
-          {(item) => (
-            <ArtifactSpaceInspector
-              item={item()}
-              expanded={inspectorExpanded()}
-              pinBusy={pinBusy()}
-              downloadBusy={downloadBusy()}
-              onToggleExpanded={() => setInspectorExpanded((value) => !value)}
-              onClose={handleCloseInspector}
-              onTogglePin={(entry) => void handleTogglePin(entry)}
-              onDownload={(entry) => void handleDownload(entry)}
-              onJumpToSource={(entry) => void props.onJumpToSource(entry)}
-              onQuoteInChat={(entry) => void props.onQuoteInChat(entry)}
-            />
-          )}
+        <Show when={selectedItemID()} keyed>
+          {(id) => {
+            const initial = untrack(selectedItem)!
+            const boundItem = createMemo<ArtifactSpaceItem>((prev) => {
+              const current = selectedItem()
+              return current && current.id === id ? current : prev
+            }, initial)
+            return (
+              <ArtifactSpaceInspector
+                item={boundItem()}
+                sort={sort()}
+                expanded={inspectorExpanded()}
+                pinBusy={pinBusy()}
+                downloadBusy={downloadBusy()}
+                onToggleExpanded={() => setInspectorExpanded((value) => !value)}
+                onClose={handleCloseInspector}
+                onTogglePin={(entry) => void handleTogglePin(entry)}
+                onDownload={(entry) => void handleDownload(entry)}
+                onJumpToSource={(entry) => void props.onJumpToSource(entry)}
+                onQuoteInChat={(entry) => void props.onQuoteInChat(entry)}
+              />
+            )
+          }}
         </Show>
       </div>
     </section>

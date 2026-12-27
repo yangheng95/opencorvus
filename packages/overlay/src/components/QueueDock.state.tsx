@@ -66,20 +66,29 @@ export function createQueueState(props: QueueDockProps) {
     setErrorMessage(null)
     focusEditorID = undefined
     clearPendingDrainFocus()
+    clearPendingBulkFocus()
   })
   let disposed = false
   let pendingFocus: AbortController | undefined
   let pendingDrainFocus:
     | { owner: string; itemID: string; priorIndex: number; doc: Document; intent: AbortController }
     | undefined
+  let pendingBulkFocus:
+    | { owner: string; doc: Document; intent: AbortController; kind: "resume" | "clear" }
+    | undefined
   function clearPendingDrainFocus() {
     pendingDrainFocus?.intent.abort()
     pendingDrainFocus = undefined
+  }
+  function clearPendingBulkFocus() {
+    pendingBulkFocus?.intent.abort()
+    pendingBulkFocus = undefined
   }
   onCleanup(() => {
     disposed = true
     pendingFocus?.abort()
     clearPendingDrainFocus()
+    clearPendingBulkFocus()
   })
 
   const view = createMemo(() => sessionInboxView(props.sessionID))
@@ -201,21 +210,47 @@ export function createQueueState(props: QueueDockProps) {
 
   createEffect(() => {
     const currentEntries = entries()
-    void totalCount()
+    const currentTotal = totalCount()
+    const isParked = parked()
     const pending = pendingDrainFocus
-    if (!pending) return
-    if (pending.intent.signal.aborted || occurrence() !== pending.owner) {
-      clearPendingDrainFocus()
+    if (pending) {
+      if (pending.intent.signal.aborted || occurrence() !== pending.owner) {
+        clearPendingDrainFocus()
+      } else if (!currentEntries.some((entry) => entry.id === pending.itemID)) {
+        pendingDrainFocus = undefined
+        queueMicrotask(() => {
+          if (pending.intent.signal.aborted || disposed || occurrence() !== pending.owner) return
+          pending.intent.abort()
+          const nowActive = pending.doc.activeElement
+          if (nowActive && nowActive !== pending.doc.body && nowActive.isConnected && !nowActive.matches(":disabled")) return
+          focusQueueFallback(pending.doc, pending.priorIndex)
+        })
+      }
+    }
+    const bulk = pendingBulkFocus
+    if (!bulk) return
+    if (bulk.intent.signal.aborted || occurrence() !== bulk.owner) {
+      clearPendingBulkFocus()
       return
     }
-    if (currentEntries.some((entry) => entry.id === pending.itemID)) return
-    pendingDrainFocus = undefined
+    const unmountedHeader = !isParked || currentTotal === 0
+    if (!unmountedHeader) return
+    const finished = currentTotal === 0
+    if (finished) pendingBulkFocus = undefined
     queueMicrotask(() => {
-      if (pending.intent.signal.aborted || disposed || occurrence() !== pending.owner) return
-      pending.intent.abort()
-      const nowActive = pending.doc.activeElement
-      if (nowActive && nowActive !== pending.doc.body && nowActive.isConnected && !nowActive.matches(":disabled")) return
-      focusQueueFallback(pending.doc, pending.priorIndex)
+      window.requestAnimationFrame(() => {
+        if (bulk.intent.signal.aborted || disposed || occurrence() !== bulk.owner) return
+        if (finished) bulk.intent.abort()
+        const nowActive = bulk.doc.activeElement
+        const lostFocus =
+          !nowActive ||
+          nowActive === bulk.doc.body ||
+          nowActive === bulk.doc.documentElement ||
+          !nowActive.isConnected ||
+          nowActive.matches(":disabled")
+        if (!lostFocus) return
+        focusQueueFallback(bulk.doc, 0)
+      })
     })
   })
 
@@ -334,12 +369,64 @@ export function createQueueState(props: QueueDockProps) {
     }
   }
 
+  function captureBulkActionFocus(kind: "resume" | "clear", opener?: HTMLElement) {
+    const owner = occurrence()
+    const doc = opener?.ownerDocument ?? list?.ownerDocument ?? document
+    clearPendingBulkFocus()
+    const intent = new AbortController()
+    const relinquishOnFocus = (event: FocusEvent) => {
+      const target = event.target
+      if (target instanceof Node) {
+        const dock = list?.closest('[data-ui="queue-dock"]') ?? opener?.closest('[data-ui="queue-dock"]')
+        if (dock?.isConnected && dock.contains(target)) return
+        if (opener?.isConnected && opener.contains(target)) return
+      }
+      if (pendingBulkFocus?.intent === intent) pendingBulkFocus = undefined
+      intent.abort()
+    }
+    const relinquishOnPointer = () => {
+      if (pendingBulkFocus?.intent === intent) pendingBulkFocus = undefined
+      intent.abort()
+    }
+    doc.addEventListener("focusin", relinquishOnFocus, { capture: true, signal: intent.signal })
+    doc.addEventListener("pointerdown", relinquishOnPointer, { capture: true, signal: intent.signal })
+    pendingBulkFocus = { owner, doc, intent, kind }
+    return {
+      cancel: () => {
+        if (pendingBulkFocus?.intent === intent) pendingBulkFocus = undefined
+        intent.abort()
+      },
+      restore: () => {
+        queueMicrotask(() => {
+          window.requestAnimationFrame(() => {
+            if (intent.signal.aborted || disposed || occurrence() !== owner) return
+            const nowActive = doc.activeElement
+            const lostFocus =
+              !nowActive ||
+              nowActive === doc.body ||
+              nowActive === doc.documentElement ||
+              !nowActive.isConnected ||
+              nowActive.matches(":disabled")
+            if (lostFocus) focusQueueFallback(doc, 0)
+            if (totalCount() === 0) {
+              if (pendingBulkFocus?.intent === intent) pendingBulkFocus = undefined
+              intent.abort()
+            }
+          })
+        })
+      },
+    }
+  }
+
   async function handleResumeAll() {
     if (!canMutate() || resumeDisabled()) return
     const sessionID = props.sessionID
     const authority = captureApiAuthority()
     const owner = occurrence()
     const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const bulkFocus = captureBulkActionFocus("resume", activeEl)
+    let succeeded = false
     setBulkBusy("resume")
     setErrorMessage(null)
     try {
@@ -348,12 +435,15 @@ export function createQueueState(props: QueueDockProps) {
         directory: props.directory,
         authority,
       })
+      succeeded = true
     } catch (error) {
       if (owns() && !(error instanceof ApiAuthorityChangedError)) {
         setErrorMessage({ error, key: "queue.error_resume_failed" })
       }
     } finally {
       if (owns()) setBulkBusy((current) => (current === "resume" ? null : current))
+      if (succeeded && owns()) bulkFocus.restore()
+      else bulkFocus.cancel()
     }
   }
 
@@ -377,6 +467,8 @@ export function createQueueState(props: QueueDockProps) {
     })
     if (!confirmed.confirmed || !owns() || props.parkedEditPending) return
     if (expectedRevision !== undefined && view()?.revision !== expectedRevision) return
+    const bulkFocus = captureBulkActionFocus("clear", opener)
+    let succeeded = false
     setBulkBusy("clear")
     setErrorMessage(null)
     try {
@@ -385,12 +477,15 @@ export function createQueueState(props: QueueDockProps) {
         directory: props.directory,
         authority,
       })
+      succeeded = true
     } catch (error) {
       if (owns() && !(error instanceof ApiAuthorityChangedError)) {
         setErrorMessage({ error, key: "queue.error_clear_failed" })
       }
     } finally {
       if (owns()) setBulkBusy((current) => (current === "clear" ? null : current))
+      if (succeeded && owns()) bulkFocus.restore()
+      else bulkFocus.cancel()
     }
   }
 

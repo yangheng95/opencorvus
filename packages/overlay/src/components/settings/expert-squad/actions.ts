@@ -484,7 +484,7 @@ export function createSquadActions(scope: SquadCatalog) {
     return canSaveSquadConfiguration(configuration(), configurationValues(), configurationClears(), configurationBusy())
   }
 
-  async function saveConfiguration(): Promise<void> {
+  async function saveConfiguration(): Promise<boolean> {
     const current = configuration()
     const scope = captureCatalogActionScope()
     const selectedInstallation = currentSquad()
@@ -496,7 +496,7 @@ export function createSquadActions(scope: SquadCatalog) {
       squadSelectionKey(selectedInstallation) !== configurationInstallation ||
       !canSaveConfiguration()
     ) {
-      return
+      return false
     }
     const selection = selectedDetailKey()
     const sequence = ++configurationRequests.save
@@ -516,12 +516,14 @@ export function createSquadActions(scope: SquadCatalog) {
         updates,
         scope.scope.authority,
       )
-      if (!owns()) return
+      if (!owns()) return false
       clearRetainedSquadConfigDraft(scope.identity, selection)
       acceptConfiguration(next)
       setConfigurationFeedback({ kind: "saved" })
+      return true
     } catch (error) {
       if (owns()) setConfigurationFeedback({ kind: "failed", operation: "save", error })
+      return false
     } finally {
       if (owns()) setConfigurationSaving(false)
     }

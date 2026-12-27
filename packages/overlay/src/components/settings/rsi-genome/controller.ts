@@ -9,7 +9,8 @@ import {
   editRsiAsset, fetchRsiAssetContent, fetchRsiConversations, fetchRsiGenerationDiff, fetchRsiLogs, promoteRsiCommit,
   RSI_CONVERSATION_HISTORY_LIMIT, type RsiAssetContentResponse, type RsiEvolveResponse,
 } from "../../../services/rsi-genome"
-import { pending } from "../rsi-control"
+import { formatErrorDetails } from "../../../services/diagnostics"
+import { operationDetail, outcomeTitle, pending } from "../rsi-control"
 import { resolveDockTarget, summarizeRsiReadiness } from "../rsi-presentation"
 import { type RsiInfoEntry } from "../RsiInfoIcon"
 import { matchesSearchTerms } from "../../../services/text-search"
@@ -28,7 +29,7 @@ export function createGenomeController() {
     operationsOpen, setOperationsOpen, logsOpen, setLogsOpen, assetsOpen, setAssetsOpen, maxTier, setMaxTier,
     selectedModules, logActionFilter, setLogActionFilter, filteredLogs, setFilteredLogs, beforeSeq, setBeforeSeq,
     logsBusy, setLogsBusy, logError, setLogError, conflict, setConflict, saving, setSaving, earlierSaved,
-    setEarlierSaved, expandedLogIds, setExpandedLogIds, budgets, setBudget, budgetKey, triggerDrafts,
+    setEarlierSaved, assetFeedback, setAssetFeedback, expandedLogIds, setExpandedLogIds, budgets, setBudget, budgetKey, triggerDrafts,
     setTriggerDrafts, triggerKey, usd, diffState, setDiffState, assetFilter, setAssetFilter, assetState,
     setAssetState, assetDraftContent, setAssetDraftContent, setAssetCommitTitle, assetCommitTitle, drafts, draftKey,
     rememberDraft, switchScope, toggleTargetModule, budgetValue, budgetDirty, triggerText, triggerAmount,
@@ -107,6 +108,33 @@ export function createGenomeController() {
   let diffReturnFocus: HTMLElement | null = null
   let assetReturnFocus: HTMLElement | null = null
   let assetReturnPath: string | null = null
+  let assetSubmitHadFocus = false
+
+  function focusAssetFeedbackOrEditor() {
+    const shouldFocus = assetSubmitHadFocus
+    assetSubmitHadFocus = false
+    window.requestAnimationFrame(() => {
+      if (genome.disposed || !refs.panelRoot?.isConnected) return
+      const editor = refs.panelRoot.querySelector<HTMLElement>('[data-ui="rsi-asset-editor"]')
+      if (!editor?.isConnected || editor.closest("[hidden], [inert]")) return
+      const feedbackEl = editor.querySelector<HTMLElement>('[data-ui="rsi-asset-feedback"]')
+      feedbackEl?.scrollIntoView({ block: "nearest" })
+      if (!shouldFocus) return
+      const active = document.activeElement
+      const lostFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        !active.isConnected ||
+        active.matches(":disabled")
+      if (!lostFocus) return
+      const target =
+        (feedbackEl?.isConnected ? feedbackEl : null) ??
+        editor.querySelector<HTMLTextAreaElement>("textarea.rsi-genome-textarea:not(:disabled)") ??
+        editor
+      target.focus({ preventScroll: true })
+    })
+  }
 
   function restoreTriggerFocus(target: HTMLElement | null, fallbackSelector?: () => HTMLElement | null) {
     queueMicrotask(() => {
@@ -202,6 +230,7 @@ export function createGenomeController() {
     }
     setConflict()
     setSaving()
+    setAssetFeedback(null)
     setAssetState({ status: "loading", path })
     void fetchRsiAssetContent({
       scope: activeScope,
@@ -248,6 +277,7 @@ export function createGenomeController() {
 
   function editDraft(asset: RsiAssetContentResponse, field: "title" | "content", value: string) {
     genome.edits.advance()
+    setAssetFeedback(null)
     if (field === "title") setAssetCommitTitle(value)
     else setAssetDraftContent(value)
     rememberDraft(asset)
@@ -256,6 +286,7 @@ export function createGenomeController() {
   function acceptLatest(latest: RsiAssetContentResponse) {
     genome.assetRead?.abort()
     genome.edits.advance()
+    setAssetFeedback(null)
     genome.editorView = {
       ...view(++genome.assetRequestSeq),
       activationID: latest.deployment.activationID,
@@ -270,8 +301,10 @@ export function createGenomeController() {
     genome.assetRead?.abort()
     genome.assetRequestSeq++
     genome.editorView = undefined
+    assetSubmitHadFocus = false
     setSaving()
     setConflict()
+    setAssetFeedback(null)
     setAssetState({ status: "idle" })
     const target = assetReturnFocus
     const targetPath = assetReturnPath
@@ -330,7 +363,11 @@ export function createGenomeController() {
       title: restore ? t("rsi.assets.default_restore_title", { path: asset.path }) : assetCommitTitle().trim(),
       content: restore ? null : assetDraftContent(),
     })
+    assetSubmitHadFocus = Boolean(
+      refs.panelRoot?.querySelector<HTMLElement>('[data-ui="rsi-asset-editor"]')?.contains(document.activeElement),
+    )
     setEarlierSaved(false)
+    setAssetFeedback(null)
     setSaving(submission)
     rememberDraft(asset, submission)
     const settleDispatch = (receipt?: AssetSubmission) => {
@@ -375,6 +412,12 @@ export function createGenomeController() {
       settleDispatch()
       if (error instanceof ApiError && error.status === 409 && request.requestSequence === genome.assetRequestSeq)
         return reviewLatest(asset)
+      setAssetFeedback({
+        tone: "error",
+        title: t("rsi.action_failed"),
+        detail: formatErrorDetails(error),
+      })
+      focusAssetFeedbackOrEditor()
       throw error
     }
   }
@@ -384,10 +427,12 @@ export function createGenomeController() {
     const submission = saving()
     if (state.status !== "ready" || !submission || submission.operationID !== op.operationID) return
     if (op.state === "conflict") {
+      assetSubmitHadFocus = false
       setSaving()
       rememberDraft(state.asset)
       void reviewLatest(state.asset)
     } else if (["activated", "staged", "promoted"].includes(op.state)) {
+      assetSubmitHadFocus = false
       if (genome.edits.current(submission.revision)) {
         if (genome.editorView) drafts.delete(draftKey(genome.editorView, state.asset.path))
         closeEditor()
@@ -399,6 +444,16 @@ export function createGenomeController() {
     } else if (!pending(op)) {
       setSaving()
       rememberDraft(state.asset)
+      setAssetFeedback({
+        tone: "error",
+        title: outcomeTitle(op.state),
+        message: operationDetail(op) || undefined,
+        detail: op.reasonCode,
+        operationID: op.operationID,
+        reasonCode: op.reasonCode,
+        costMicro: op.costMicro,
+      })
+      focusAssetFeedbackOrEditor()
     }
   })
 
@@ -654,6 +709,7 @@ export function createGenomeController() {
     conflict,
     saving,
     earlierSaved,
+    assetFeedback,
     editDraft,
     acceptLatest,
     expandedLogIds,

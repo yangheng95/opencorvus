@@ -1,4 +1,5 @@
 import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { captureApiAuthority } from "../services/api"
 import { loadCommitReview } from "../services/diff"
 import { ChangeLineStats } from "./DiffView.stats"
@@ -15,7 +16,7 @@ import { Icon } from "./ui/Icon"
 
 export type GitMutation = (
   write: (directory: string) => Promise<unknown>,
-  confirm?: { label: string; message: string },
+  confirm?: { label: string; message: string; opener?: HTMLElement | null },
 ) => Promise<boolean>
 
 export function GitDrawers(props: {
@@ -38,7 +39,7 @@ export function GitDrawers(props: {
   let focusFrame = 0
   let disposed = false
   const [pendingStashFocus, setPendingStashFocus] = createSignal<
-    { rowIndex: number; removedOid: string; beforeRevision: number } | undefined
+    { rowIndex: number; targetOid: string; mode: "apply" | "remove"; beforeRevision: number } | undefined
   >(undefined)
   onCleanup(() => {
     disposed = true
@@ -134,18 +135,28 @@ export function GitDrawers(props: {
     },
   )
   const date = (stamp: string) => formatGitTimestamp(stamp, localeTag())
-  const logItems = () => {
+  type LogItem = Awaited<ReturnType<typeof loadVcsLog>>[number]
+  type StashItem = Awaited<ReturnType<typeof loadVcsStashes>>[number]
+  const [logStore, setLogStore] = createStore<{ items: LogItem[] | undefined }>({ items: undefined })
+  const [stashStore, setStashStore] = createStore<{ items: StashItem[] | undefined }>({ items: undefined })
+  createEffect(() => {
     const data = log.error ? undefined : log.latest
-    return data?.directory === props.directory && data.authorityRevision === captureApiAuthority().revision
-      ? data.items
-      : undefined
-  }
-  const stashItems = () => {
+    const next =
+      data?.directory === props.directory && data.authorityRevision === captureApiAuthority().revision
+        ? data.items
+        : undefined
+    setLogStore("items", reconcile(next, { key: "hash" }))
+  })
+  createEffect(() => {
     const data = stashes.error ? undefined : stashes.latest
-    return data?.directory === props.directory && data.authorityRevision === captureApiAuthority().revision
-      ? data.items
-      : undefined
-  }
+    const next =
+      data?.directory === props.directory && data.authorityRevision === captureApiAuthority().revision
+        ? data.items
+        : undefined
+    setStashStore("items", reconcile(next, { key: "oid" }))
+  })
+  const logItems = () => logStore.items
+  const stashItems = () => stashStore.items
   const failed = () => (drawer() === "stash" ? stashes.error : log.error)
   const drawerBusy = () => (drawer() === "stash" ? stashes.loading : log.loading)
   const loading = () =>
@@ -162,8 +173,12 @@ export function GitDrawers(props: {
     if (props.busy || stashes.loading) return
     const items = stashItems()
     if (items === undefined) return
-    const removed = !items.some((entry) => entry.oid === pending.removedOid)
-    if (!removed && props.revision <= pending.beforeRevision) return
+    if (pending.mode === "remove") {
+      const removed = !items.some((entry) => entry.oid === pending.targetOid)
+      if (!removed && props.revision <= pending.beforeRevision) return
+    } else if (props.revision <= pending.beforeRevision) {
+      return
+    }
     setPendingStashFocus(undefined)
     if (focusFrame) window.cancelAnimationFrame(focusFrame)
     focusFrame = window.requestAnimationFrame(() => {
@@ -171,6 +186,15 @@ export function GitDrawers(props: {
       if (disposed || drawer() !== "stash") return
       const active = document.activeElement
       if (active && active !== document.body && active.isConnected && drawersRef?.contains(active) === false) return
+      if (pending.mode === "apply") {
+        const appliedAction = drawersRef?.querySelector<HTMLButtonElement>(
+          `[data-ui="git-stash-record"][data-stash-oid="${CSS.escape(pending.targetOid)}"] button[data-stash-op="apply"]:not(:disabled)`,
+        )
+        if (appliedAction?.isConnected) {
+          appliedAction.focus({ preventScroll: true })
+          return
+        }
+      }
       const rows = Array.from(drawersRef?.querySelectorAll<HTMLElement>('[data-ui="git-stash-record"]') ?? [])
       if (rows.length > 0) {
         const nextRow = rows[Math.min(Math.max(0, pending.rowIndex), rows.length - 1)]
@@ -311,7 +335,7 @@ export function GitDrawers(props: {
               fallback={
                 <For each={stashItems()} fallback={<p class="empty-hint">{t("git_review.no_stash")}</p>}>
                   {(stash, stashIndex) => (
-                    <div class="git-record" data-ui="git-stash-record">
+                    <div class="git-record" data-ui="git-stash-record" data-stash-oid={stash.oid}>
                       <strong>{stash.ref} · {stash.oid.slice(0, 10)}</strong> {stash.message}
                       <div class="git-form">
                         <time>{date(stash.date)}</time>
@@ -322,11 +346,15 @@ export function GitDrawers(props: {
                               variant="ghost"
                               size="sm"
                               tone={op === "drop" ? "danger" : "neutral"}
-                              disabled={props.busy}
-                              onClick={() => {
+                              data-stash-op={op}
+                              aria-disabled={props.busy || undefined}
+                              aria-busy={props.busy || undefined}
+                              onClick={(event) => {
+                                if (props.busy) return
                                 const rowIndex = stashIndex()
-                                const removedOid = stash.oid
+                                const targetOid = stash.oid
                                 const beforeRevision = props.revision
+                                const opener = event.currentTarget
                                 void props
                                   .run(
                                     (dir) =>
@@ -341,11 +369,17 @@ export function GitDrawers(props: {
                                             ref: `${stash.ref} · ${stash.oid.slice(0, 10)}`,
                                             message: stash.message,
                                           }),
+                                          opener,
                                         },
                                   )
                                   .then((ok) => {
-                                    if (ok && op !== "apply" && !disposed && drawer() === "stash") {
-                                      setPendingStashFocus({ rowIndex, removedOid, beforeRevision })
+                                    if (!disposed && drawer() === "stash" && (ok || op === "apply")) {
+                                      setPendingStashFocus({
+                                        rowIndex,
+                                        targetOid,
+                                        mode: op === "apply" ? "apply" : "remove",
+                                        beforeRevision,
+                                      })
                                     }
                                   })
                               }}

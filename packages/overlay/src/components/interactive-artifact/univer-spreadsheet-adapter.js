@@ -140,20 +140,32 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     if (retired) return
     savedAncestorScroll = captureAncestorScroll()
   }
+  const scheduleAncestorScrollRestore = (snapshot) => {
+    if (retired || !snapshot?.length) return
+    restoreAncestorScroll(snapshot)
+    if (scrollRestoreFrame) window.cancelAnimationFrame(scrollRestoreFrame)
+    scrollRestoreFrame = window.requestAnimationFrame(() => {
+      scrollRestoreFrame = 0
+      if (retired || savedAncestorScroll !== snapshot) return
+      restoreAncestorScroll(snapshot)
+      savedAncestorScroll = null
+    })
+  }
   const preserveAncestorScrollOnInternalFocus = (event) => {
     const target = event.target
     if (retired || !(target instanceof HTMLElement) || target === host) return
     if (!isUniverInternalEditor(target)) return
     const snapshot = savedAncestorScroll
     if (!snapshot?.length) return
-    restoreAncestorScroll(snapshot)
-    if (scrollRestoreFrame) window.cancelAnimationFrame(scrollRestoreFrame)
-    scrollRestoreFrame = window.requestAnimationFrame(() => {
-      scrollRestoreFrame = 0
-      if (retired) return
-      restoreAncestorScroll(snapshot)
-      savedAncestorScroll = null
-    })
+    scheduleAncestorScrollRestore(snapshot)
+  }
+  const preserveAncestorScrollOnEditorInput = (event) => {
+    const target = event.target
+    if (retired || !(target instanceof HTMLElement) || target === host) return
+    if (!isUniverInternalEditor(target)) return
+    const snapshot = savedAncestorScroll
+    if (!snapshot?.length) return
+    scheduleAncestorScrollRestore(snapshot)
   }
   const syncAccessorySurfaces = () => {
     if (retired) return
@@ -212,6 +224,23 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     userActivated = true
     snapshotAncestorScroll()
   }
+  const handleKeydownActivate = (event) => {
+    userActivated = true
+    if (!savedAncestorScroll?.length) snapshotAncestorScroll()
+    const target = event.target
+    if (
+      event.key !== "Escape" &&
+      target instanceof HTMLElement &&
+      target !== host &&
+      isUniverInternalEditor(target) &&
+      savedAncestorScroll?.length
+    ) {
+      const snapshot = savedAncestorScroll
+      queueMicrotask(() => {
+        if (!retired && savedAncestorScroll === snapshot) scheduleAncestorScrollRestore(snapshot)
+      })
+    }
+  }
   const guardPassiveFocus = (event) => {
     const target = event.target
     if (retired || !(target instanceof HTMLElement) || target === host) return
@@ -247,8 +276,10 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     clearSavedScroll()
     accessoryObserver?.disconnect()
     host.removeEventListener("pointerdown", activate, true)
-    host.removeEventListener("keydown", activate, true)
-    host.removeEventListener("wheel", clearSavedScroll, true)
+    host.removeEventListener("keydown", handleKeydownActivate, true)
+    host.removeEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
+    host.removeEventListener("input", preserveAncestorScrollOnEditorInput, true)
+    doc.removeEventListener("wheel", clearSavedScroll, true)
     host.removeEventListener("focusin", guardPassiveFocus, true)
     host.removeEventListener("focusout", releaseFocusScope, true)
     host.removeEventListener("keydown", handleEscape, true)
@@ -256,8 +287,10 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   }
   try {
     host.addEventListener("pointerdown", activate, true)
-    host.addEventListener("keydown", activate, true)
-    host.addEventListener("wheel", clearSavedScroll, true)
+    host.addEventListener("keydown", handleKeydownActivate, true)
+    host.addEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
+    host.addEventListener("input", preserveAncestorScrollOnEditorInput, true)
+    doc.addEventListener("wheel", clearSavedScroll, true)
     host.addEventListener("focusin", guardPassiveFocus, true)
     host.addEventListener("focusout", releaseFocusScope, true)
     host.addEventListener("keydown", handleEscape, true)

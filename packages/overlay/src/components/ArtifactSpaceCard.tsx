@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { attachmentNameFromUrl, type ArtifactSpaceSort } from "@opencorvus-ai/transport-protocol"
 import type { ArtifactSpaceItem } from "../services/artifact-space"
 import {
   artifactSpaceCategoryIcon,
@@ -132,6 +132,7 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
 export interface ArtifactSpaceCardProps {
   item: ArtifactSpaceItem
   layout: "grid" | "list"
+  sort?: ArtifactSpaceSort
   selected: boolean
   pinBusy: boolean
   downloadBusy: boolean
@@ -144,6 +145,12 @@ export interface ArtifactSpaceCardProps {
 export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
   const canDownload = () =>
     Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
+
+  const displayTime = () => (props.sort === "updated" ? props.item.timeUpdated : props.item.timeCreated)
+  const displayTimeTitle = () =>
+    props.sort === "updated"
+      ? t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated) })
+      : t("memory.created", { value: fullStampWithRelative(props.item.timeCreated) })
 
   const ownerTitle = () => formatLocalizedSessionTitle(props.item.ownerTitle)
   const projectLabel = () => artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName)
@@ -226,10 +233,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
                 </Show>
                 <time
                   class="artifact-space-card__time"
-                  datetime={new Date(props.item.timeCreated).toISOString()}
-                  title={fullStampWithRelative(props.item.timeCreated)}
+                  datetime={new Date(displayTime()).toISOString()}
+                  title={displayTimeTitle()}
                 >
-                  {shortStamp(props.item.timeCreated)}
+                  {shortStamp(displayTime())}
                 </time>
               </div>
             </div>
@@ -276,10 +283,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
           </div>
           <time
             class="artifact-space-row__time"
-            datetime={new Date(props.item.timeCreated).toISOString()}
-            title={fullStampWithRelative(props.item.timeCreated)}
+            datetime={new Date(displayTime()).toISOString()}
+            title={displayTimeTitle()}
           >
-            {shortStamp(props.item.timeCreated)}
+            {shortStamp(displayTime())}
           </time>
         </button>
         <div class="artifact-space-row__actions">

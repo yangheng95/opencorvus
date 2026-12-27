@@ -320,15 +320,18 @@ export async function installSkill(
   value: string,
   policy: "allow" | "deny",
   options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
-): Promise<void> {
+): Promise<{ source: string; path?: string; kind: string }> {
   const directory = String(options.directory || "").trim()
   if (!directory && kind === "path") throw new Error("Project directory is required for a path Skill source")
-  await apiJson(directory ? directoryOwnedPath("skill/install", options) : "global/skill/install", {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, value, policy: policy || undefined }),
-  })
+  return await apiJson<{ source: string; path?: string; kind: string }>(
+    directory ? directoryOwnedPath("skill/install", options) : "global/skill/install",
+    {
+      authority: options.authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, value, policy: policy || undefined }),
+    },
+  )
 }
 
 export async function searchSkillMarket(query: string, authority: ApiAuthority, limit = 10): Promise<SkillMarketCandidate[]> {

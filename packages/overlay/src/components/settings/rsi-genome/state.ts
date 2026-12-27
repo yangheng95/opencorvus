@@ -52,6 +52,15 @@ export function createGenomeState() {
   const [conflict, setConflict] = createSignal<RsiAssetContentResponse>()
   const [saving, setSaving] = createSignal<AssetSubmission>()
   const [earlierSaved, setEarlierSaved] = createSignal(false)
+  const [assetFeedback, setAssetFeedback] = createSignal<{
+    tone: "error" | "warning" | "info"
+    title: string
+    message?: string
+    detail?: string
+    operationID?: string
+    reasonCode?: string
+    costMicro?: number
+  } | null>(null)
   let edits = createRevision()
   let editorView: RsiViewIdentity | undefined
   let logsSequence = 0
@@ -121,6 +130,7 @@ export function createGenomeState() {
       setAssetState({ status: "idle" })
       setAssetDraftContent("")
       setAssetCommitTitle(undefined)
+      setAssetFeedback(null)
     })
   }
 
@@ -163,6 +173,7 @@ export function createGenomeState() {
     setDiffState({ status: "idle" })
     setSaving()
     setConflict()
+    setAssetFeedback(null)
     editorView = undefined
     assetRead?.abort()
     assetRequestSeq++
@@ -233,7 +244,7 @@ export function createGenomeState() {
     operationsOpen, setOperationsOpen, logsOpen, setLogsOpen, assetsOpen, setAssetsOpen, maxTier, setMaxTier,
     selectedModules, logActionFilter, setLogActionFilter, filteredLogs, setFilteredLogs, beforeSeq, setBeforeSeq,
     logsBusy, setLogsBusy, logError, setLogError, conflict, setConflict, saving, setSaving, earlierSaved,
-    setEarlierSaved, expandedLogIds, setExpandedLogIds, budgets, setBudget, budgetKey, triggerDrafts,
+    setEarlierSaved, assetFeedback, setAssetFeedback, expandedLogIds, setExpandedLogIds, budgets, setBudget, budgetKey, triggerDrafts,
     setTriggerDrafts, triggerKey, usd, diffState, setDiffState, assetFilter, setAssetFilter, assetState,
     setAssetState, assetDraftContent, setAssetDraftContent, setAssetCommitTitle, assetCommitTitle, drafts, draftKey,
     rememberDraft, switchScope, toggleTargetModule, budgetValue, budgetDirty, triggerText, triggerAmount,

@@ -285,6 +285,7 @@ export function createChangesController(props: ChangesPanelProps) {
       const result = await showAppDialog({
         title: confirm.label, message: confirm.message, kind: "warning", cancel: true,
         okLabel: confirm.label, openingGuard: owns,
+        returnFocusTarget: () => (owns() && confirm.opener?.isConnected ? confirm.opener : null),
       })
       if (!result.confirmed || !owns() || busy()) return false
     }
@@ -320,9 +321,11 @@ export function createChangesController(props: ChangesPanelProps) {
   }
   let pendingIndexFocus:
     | {
+        kind: "index" | "discard"
         host: HTMLElement
         isBulk: boolean
         targetPath?: string
+        rowIndex?: number
         targetScope: "staged" | "unstaged"
         sourceScope: "staged" | "unstaged"
         baselineGroups: ReturnType<typeof resolvedVcsGroups>
@@ -358,7 +361,23 @@ export function createChangesController(props: ChangesPanelProps) {
         }
         return false
       }
-      const { host, isBulk, targetPath, targetScope, sourceScope } = pending
+      const { kind, host, isBulk, targetPath, rowIndex, targetScope, sourceScope } = pending
+      if (kind === "discard") {
+        const discardButtons = Array.from(host.querySelectorAll<HTMLElement>('[data-ui="git-discard-file"]:not(:disabled)'))
+        if (discardButtons.length > 0) {
+          const neighbor = discardButtons[Math.min(Math.max(0, rowIndex ?? 0), discardButtons.length - 1)]
+          if (focusUsable(neighbor)) return
+        }
+        const stageButtons = Array.from(host.querySelectorAll<HTMLElement>('[data-ui="git-stage-file"]:not(:disabled)'))
+        if (stageButtons.length > 0) {
+          const neighbor = stageButtons[Math.min(Math.max(0, rowIndex ?? 0), stageButtons.length - 1)]
+          if (focusUsable(neighbor)) return
+        }
+        if (focusUsable(host.querySelector<HTMLElement>('[data-git-scope-toggle="unstaged"]'))) return
+        if (focusUsable(host.querySelector<HTMLElement>('[data-git-scope-toggle="staged"]'))) return
+        focusUsable(host.querySelector<HTMLElement>("button:not(:disabled)"))
+        return
+      }
       if (!isBulk && targetPath) {
         const destUI = targetScope === "staged" ? "git-unstage-file" : "git-stage-file"
         const movedBtn = host.querySelector<HTMLElement>(
@@ -385,6 +404,7 @@ export function createChangesController(props: ChangesPanelProps) {
       const host = active instanceof HTMLElement ? active.closest<HTMLElement>(".file-changes-view") : null
       if ((isBulk || isRowAction) && host) {
         pendingIndexFocus = {
+          kind: "index",
           host,
           isBulk,
           targetPath: isRowAction && "paths" in input && input.paths.length === 1 ? input.paths[0] : undefined,
@@ -412,12 +432,33 @@ export function createChangesController(props: ChangesPanelProps) {
     discard(entry) {
       const file = entry.path
       if (!resolvedVcsGroups()?.status.includes(entry) || resolvedVcsGroups.loading) return
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const host = active?.closest<HTMLElement>(".file-changes-view") ?? null
+      const discardButtons = host ? Array.from(host.querySelectorAll<HTMLElement>('[data-ui="git-discard-file"]')) : []
+      const rowIndex = active ? discardButtons.indexOf(active) : -1
+      const captured = host
+        ? {
+            kind: "discard" as const,
+            host,
+            isBulk: false,
+            targetPath: file,
+            rowIndex: rowIndex >= 0 ? rowIndex : 0,
+            targetScope: "unstaged" as const,
+            sourceScope: "unstaged" as const,
+            baselineGroups: resolvedVcsGroups(),
+            owner: { directory: projectDirectory(), authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch },
+          }
+        : undefined
+      pendingIndexFocus = captured
       void runGit(dir => discardVcs(dir, {
         entries: [{ path: file, expectedRevision: entry.revision, expectedEntryIdentity: entry.entryIdentity }],
         includeUntracked: entry.untracked,
       }), {
         label: t("git_review.discard"),
         message: t(entry.untracked ? "git_review.confirm_delete" : "git_review.confirm_discard", { file }),
+        opener: active,
+      }).then((ok) => {
+        if (!ok && pendingIndexFocus === captured) pendingIndexFocus = undefined
       })
     },
   }

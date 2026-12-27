@@ -255,7 +255,8 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
               size="sm"
               tone="neutral"
               onClick={() => void handleDiscoverModels()}
-              disabled={saving() || discoveringModels() || !validateProviderFormApi(formApi()).ok}
+              disabled={saving() || !validateProviderFormApi(formApi()).ok}
+              aria-disabled={discoveringModels() || undefined}
               aria-busy={discoveringModels() || undefined}
               data-testid="provider-discover-models"
             >

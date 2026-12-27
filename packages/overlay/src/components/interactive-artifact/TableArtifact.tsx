@@ -172,12 +172,16 @@ export function TableArtifact(props: TableArtifactProps) {
       currentResultsLabel: t("artifact.table.current_results"),
     })
 
+  let searchInputRef: HTMLInputElement | undefined
   const body = (
     <>
       <div class="msg-artifact-table__toolbar">
         <SearchField
           clearable
           disabled={editing()}
+          inputRef={(el) => {
+            searchInputRef = el
+          }}
           value={filter()}
           placeholder={t("artifact.table.search")}
           ariaLabel={t("artifact.table.search_hint")}
@@ -198,9 +202,15 @@ export function TableArtifact(props: TableArtifactProps) {
             tone="neutral"
             disabled={editing() || (!filter() && sorting().length === 0 && pageIndex() === 0)}
             aria-label={t("artifact.table.reset_view_hint")}
-            onClick={() => setDisplay({
-              query: "", tableSorting: [], tablePageIndex: 0,
-            })}
+            onClick={(event) => {
+              const hadFocus = document.activeElement === event.currentTarget
+              setDisplay({
+                query: "", tableSorting: [], tablePageIndex: 0,
+              })
+              if (hadFocus && searchInputRef?.isConnected && !searchInputRef.disabled) {
+                searchInputRef.focus({ preventScroll: true })
+              }
+            }}
           >
             {t("artifact.table.reset_view")}
           </Button>

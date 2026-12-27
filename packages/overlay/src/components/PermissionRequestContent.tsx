@@ -15,6 +15,7 @@ export function PermissionRequestContent(props: {
   interaction: InteractionData
   compact?: boolean
   revealRegion?: () => HTMLElement | undefined
+  onOperationReadyChange?: (ready: boolean) => void
 }) {
   let rootElement: HTMLDivElement | undefined
   let detailsTrigger: HTMLElement | undefined
@@ -59,15 +60,18 @@ export function PermissionRequestContent(props: {
   )
   const scope = createMemo(() => JSON.stringify(payload()?.scope, null, 2))
   const Operation = () => (
-    <PermissionOperation source={{
-      authority: captureApiAuthority(),
-      sessionID: props.interaction.sessionID,
-      directory: props.interaction.directory || currentTraceDirectory(),
-      messageID: payload()?.tool?.messageID,
-      callID: payload()?.tool?.callID,
-      toolName: payload()?.toolName,
-      scope: payload()?.scope,
-    }} />
+    <PermissionOperation
+      source={{
+        authority: captureApiAuthority(),
+        sessionID: props.interaction.sessionID,
+        directory: props.interaction.directory || currentTraceDirectory(),
+        messageID: payload()?.tool?.messageID,
+        callID: payload()?.tool?.callID,
+        toolName: payload()?.toolName,
+        scope: payload()?.scope,
+      }}
+      onReadyChange={props.compact ? undefined : props.onOperationReadyChange}
+    />
   )
   const Heading = () => (
     <>

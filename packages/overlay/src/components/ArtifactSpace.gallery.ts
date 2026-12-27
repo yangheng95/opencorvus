@@ -182,6 +182,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   async function loadMore(): Promise<void> {
     const cursor = nextCursor()
     if (!cursor || activeFetchController || loading() || loadingMore()) return
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const hadLoadMoreFocus = Boolean(activeEl?.closest(".artifact-space__load-more"))
+    const existingIDs = new Set(items().map((item) => item.id))
     activeMoreController?.abort()
     const controller = new AbortController()
     activeMoreController = controller
@@ -191,9 +194,24 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     try {
       const page = await listArtifactSpace({ ...queryParams(), cursor }, { authority, signal: controller.signal })
       if (!owns(owner) || seq !== fetchSequence) return
-      setItems((prev) => mergeArtifactSpaceItems(prev, page.items))
-      setFacets(page.facets)
-      setNextCursor(page.nextCursor)
+      const firstAdded = page.items.find((row) => !existingIDs.has(row.id))
+      batch(() => {
+        setItems((prev) => mergeArtifactSpaceItems(prev, page.items))
+        setFacets(page.facets)
+        setNextCursor(page.nextCursor)
+      })
+      if (hadLoadMoreFocus && !page.nextCursor) {
+        window.requestAnimationFrame(() => {
+          if (!owns(owner) || seq !== fetchSequence) return
+          const active = document.activeElement
+          if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+          const target =
+            (firstAdded && triggerFor(firstAdded.id)) ||
+            (page.items.at(-1) && triggerFor(page.items.at(-1)!.id)) ||
+            document.getElementById("artifactSpaceTitle")
+          target?.focus({ preventScroll: true })
+        })
+      }
     } catch (cause) {
       if (!owns(owner) || seq !== fetchSequence) return
       if (cause instanceof DOMException && cause.name === "AbortError") return
@@ -436,8 +454,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
 
   return {
     searchInput, setSearchInput, setDirectory, category, setCategory, setOwnerKind, pinnedOnly, setPinnedOnly,
-    includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, setSort, layout,
-    setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, inspectorExpanded,
+    includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, sort, setSort, layout,
+    setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, selectedItemID, inspectorExpanded,
     setInspectorExpanded, pinBusy, downloadBusy, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
     readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,

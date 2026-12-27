@@ -26,6 +26,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
     conflict,
     saving,
     earlierSaved,
+    assetFeedback,
     editDraft,
     acceptLatest,
     assetFilter,
@@ -37,6 +38,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
     openAssetEditor,
     closeEditor,
     saveAsset,
+    operationEntries,
     pointer,
     data,
   } = input.model
@@ -263,6 +265,29 @@ export function AssetEditor(input: { model: GenomeModel }) {
                           >
                             {t("rsi.draft.reviewed")}
                           </Button>
+                        </div>
+                      )}
+                    </Show>
+
+                    <Show when={assetFeedback()}>
+                      {(feedback) => (
+                        <div data-ui="rsi-asset-feedback" tabIndex={-1}>
+                          <Feedback
+                            tone={feedback().tone}
+                            title={feedback().message ? feedback().title : undefined}
+                            details={feedback().detail}
+                            actions={
+                              feedback().operationID ? (
+                                <RsiInfoIcon
+                                  label={t("rsi.info.operation_ids")}
+                                  heading={t("rsi.info.operation_ids")}
+                                  entries={operationEntries(feedback())}
+                                />
+                              ) : undefined
+                            }
+                          >
+                            {feedback().message || feedback().title}
+                          </Feedback>
                         </div>
                       )}
                     </Show>

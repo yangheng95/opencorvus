@@ -506,9 +506,9 @@ export function createSkillController(scope: ResourceScope) {
     if (!request || request.directory !== directory) return
     const owns = () => skillInstallRequest() === request && skillScope() === request
     setSkillInstallRequest(request)
-    clearSkillInstallNotice()
+    setNotice(undefined)
     try {
-      await installSkill(skillForm.type, value, skillForm.policy, {
+      const installed = await installSkill(skillForm.type, value, skillForm.policy, {
         ...request,
         isCurrentDirectory: (candidate) => candidate === directory && owns(),
       })
@@ -516,6 +516,12 @@ export function createSkillController(scope: ResourceScope) {
       retainedSkillInstallDrafts.delete(skillDraftKey())
       updateSkillForm({ ...initialSkillForm })
       closeSkillInstallForm(true)
+      const installedLabel = installed?.source?.trim() || value
+      setPanelNotice("skill.market_install_success", {
+        vars: () => ({ name: installedLabel }),
+        tone: "success",
+        directory,
+      })
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {

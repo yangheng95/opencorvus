@@ -101,7 +101,13 @@ export function createPaneState(
   }
 
   function restoreTerminalFocus(owns = captureFocusOwner()) {
-    if (owns() && !renaming() && !search.searchOpen()) pane.terminal?.focus()
+    if (!owns() || renaming()) return
+    if (search.searchOpen()) {
+      const input = pane.searchInputRef
+      if (input?.isConnected && !input.disabled) input.focus({ preventScroll: true })
+      return
+    }
+    pane.terminal?.focus()
   }
 
   let searchJumping = false

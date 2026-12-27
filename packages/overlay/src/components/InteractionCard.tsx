@@ -257,8 +257,16 @@ export function InteractionCard(props: InteractionCardProps) {
     }
   }
 
-  const resolvePermission = (action: PermissionDecision) =>
-    runAction((target, endpoint) => replyInteraction(target, action, false, {}, endpoint))
+  const [operationReady, setOperationReady] = createSignal(false)
+  createEffect(() => {
+    void props.interaction.id
+    setOperationReady(false)
+  })
+
+  const resolvePermission = (action: PermissionDecision) => {
+    if (!operationReady()) return
+    return runAction((target, endpoint) => replyInteraction(target, action, false, {}, endpoint))
+  }
   const reject = () =>
     runAction((target, endpoint) =>
       rejectInteraction(target, false, endpoint, note()?.read()),
@@ -307,6 +315,7 @@ export function InteractionCard(props: InteractionCardProps) {
           <PermissionRequestContent
             interaction={props.interaction}
             revealRegion={isDialogSurface() ? undefined : () => cardElement}
+            onOperationReadyChange={setOperationReady}
           />
           <Show when={props.interaction.payload?.choices?.includes("deny")}>
             <div class="interaction-card__reject-note">
@@ -560,9 +569,11 @@ export function InteractionCard(props: InteractionCardProps) {
                 size="md"
                 tone={index() === 0 ? "accent" : "neutral"}
                 data-action={decision}
-                aria-disabled={busy() || undefined}
-                aria-busy={busy() || undefined}
-                onClick={() => resolvePermission(decision)}
+                aria-disabled={busy() || !operationReady() || undefined}
+                aria-busy={busy() || !operationReady() || undefined}
+                onClick={() => {
+                  if (!busy() && operationReady()) void resolvePermission(decision)
+                }}
               >
                 {decision === "allow_project"
                   ? allowProjectLabel()

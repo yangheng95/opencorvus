@@ -28,6 +28,27 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
     saveConfiguration,
   } = input.model
   const squad = () => currentSquad()
+  let reloadButton: HTMLButtonElement | undefined
+  let saveButton: HTMLButtonElement | undefined
+  const handleSave = async () => {
+    if (!canSaveConfiguration()) return
+    const hadSaveFocus = document.activeElement === saveButton
+    const saved = await saveConfiguration()
+    if (saved && hadSaveFocus) {
+      queueMicrotask(() => {
+        const active = document.activeElement
+        const lostFocus =
+          !active ||
+          active === document.body ||
+          active === document.documentElement ||
+          !active.isConnected ||
+          active.matches(":disabled")
+        if (lostFocus && reloadButton?.isConnected && !reloadButton.disabled) {
+          reloadButton.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
   return (
     <div class="expert-squad-configuration-page" data-ui="expert-squad-configuration-page">
       <Show
@@ -148,6 +169,9 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               </Badge>
             </Show>
             <Button
+              ref={(el) => {
+                reloadButton = el
+              }}
               type="button"
               variant="outline"
               size="md"
@@ -162,14 +186,15 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               {t(configurationLoading() ? "common.loading" : "common.reload")}
             </Button>
             <Button
+              ref={(el) => {
+                saveButton = el
+              }}
               type="button"
               variant="solid"
               size="md"
               tone="accent"
               data-ui="expert-squad-configuration-save"
-              onClick={() => {
-                if (canSaveConfiguration()) void saveConfiguration()
-              }}
+              onClick={() => void handleSave()}
               disabled={!canSaveSquadConfiguration(configuration(), configurationValues(), configurationClears(), false)}
               aria-disabled={configurationBusy() || undefined}
               aria-busy={configurationSaving() || undefined}

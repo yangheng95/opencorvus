@@ -1,4 +1,4 @@
-import { createMemo, createResource, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, onCleanup, Show } from "solid-js"
 import type { Part } from "@opencorvus-ai/sdk"
 import { apiJson, type ApiAuthority } from "../services/api"
 import { directoryScopedPath } from "../services/task-path"
@@ -21,7 +21,10 @@ function isAbortError(error: unknown): boolean {
 }
 
 /** Approval and retained history read the same original Tool input. */
-export function PermissionOperation(props: { source: PermissionOperationSource }) {
+export function PermissionOperation(props: {
+  source: PermissionOperationSource
+  onReadyChange?: (ready: boolean) => void
+}) {
   const escalationReason = () => {
     const { scope, toolName } = props.source
     if (toolName !== "bash" || scope?.provider_kind !== "builtin") return
@@ -78,6 +81,10 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
   const settled = () => operation.state === "ready" || operation.state === "refreshing"
   const accepted = () => (settled() && operation.latest?.key === requestKey() ? operation.latest : undefined)
   const pendingInitial = () => operation.state === "unresolved" || operation.state === "pending"
+  createEffect(() => {
+    props.onReadyChange?.(!pendingInitial() && accepted()?.status === "ready")
+  })
+  onCleanup(() => props.onReadyChange?.(false))
   return (
     <div class="permission-request__operation">
       <Show when={escalationReason()}>

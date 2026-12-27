@@ -17,7 +17,19 @@ export function stamp(ts: number): string {
 
 export function shortStamp(ts: number): string {
   if (!ts) return ""
-  return new Date(ts).toLocaleTimeString(localeTag(), timeLocaleOptions(false))
+  const date = new Date(ts)
+  const now = new Date()
+  if (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  ) {
+    return date.toLocaleTimeString(localeTag(), timeLocaleOptions(false))
+  }
+  if (date.getFullYear() === now.getFullYear()) {
+    return compactDetailStamp(ts)
+  }
+  return detailStamp(ts)
 }
 
 export function detailStamp(ts: number): string {
