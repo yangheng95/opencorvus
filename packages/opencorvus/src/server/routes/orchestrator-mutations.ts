@@ -281,8 +281,8 @@ export function orchestratorMutations() {
         z.object({
           title: z
             .string()
-            .transform((value) => value.trim())
-            .pipe(z.string().min(1).max(200)),
+            .regex(/^\s*\S(?:[\s\S]{0,198}\S)?\s*$/, "Title must be 1 to 200 non-blank trimmed characters")
+            .transform((value) => value.trim()),
         }),
       ),
       async (c) => {

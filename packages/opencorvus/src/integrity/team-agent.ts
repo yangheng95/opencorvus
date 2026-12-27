@@ -311,7 +311,8 @@ export async function createSingleSessionIntegrityToolKit(input: {
       },
     }),
     register_integrity_coverage_audit: () => tool({
-      description: "Register one coverage-audit row tied to registered checkIDs.",
+      description:
+        "Register one coverage-audit row tied to registered checkIDs. Re-register the same promise, checkIDs, and reviewerIDs with the complete corrected row to overwrite it.",
       inputSchema: IntegrityCoverageAuditRowSchema,
       execute: async (raw) => {
         const row = IntegrityCoverageAuditRowSchema.parse(raw)
@@ -320,6 +321,18 @@ export async function createSingleSessionIntegrityToolKit(input: {
         ])
         if (checkIDIssues.length > 0) {
           return `Error: integrity coverageAudit row references unregistered check items: ${checkIDIssues.join("; ")}`
+        }
+        const coverageKey = (item: { promise: string; checkIDs: readonly string[]; reviewerIDs: readonly string[] }) =>
+          JSON.stringify([
+            item.promise.trim(),
+            [...new Set(item.checkIDs)].sort(),
+            [...new Set(item.reviewerIDs)].sort(),
+          ])
+        const targetKey = coverageKey(row)
+        const existingIdx = input.collector.coverageAudit.findIndex((existing) => coverageKey(existing) === targetKey)
+        if (existingIdx >= 0) {
+          input.collector.coverageAudit[existingIdx] = row
+          return `OK: integrity coverageAudit row overwritten (${input.collector.coverageAudit.length} total)`
         }
         input.collector.coverageAudit.push(row)
         return `OK: integrity coverageAudit row registered (${input.collector.coverageAudit.length} total)`

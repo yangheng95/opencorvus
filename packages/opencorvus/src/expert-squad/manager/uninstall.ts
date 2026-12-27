@@ -1,4 +1,5 @@
 import { resolveInstalledIdentity } from "../registry/inventory"
+import { readInstalledPackageRevision } from "../registry/tree"
 import z from "zod"
 import { ExpertSquadPackageLocations } from "../locations"
 import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "../id"
@@ -126,7 +127,12 @@ export async function uninstallPackage<T>(input: {
     if (state.isSymbolicLink() || !state.isDirectory()) {
       throw new Error(`Expert squad uninstall target is not a canonical directory: ${identity.root}`)
     }
-    const loaded = await ExpertSquadRegistry.loadPackage(identity.root)
+    const revision = await readInstalledPackageRevision(identity.root)
+    if (revision.id !== id || revision.namespace !== identity.namespace) {
+      throw new Error(
+        `Expert squad uninstall target manifest "${revision.namespace}/${revision.id}" does not match "${identity.namespace}/${id}"`,
+      )
+    }
     const intent = UninstallIntent.parse({
       version: 1,
       operationID: randomUUID(),
@@ -134,7 +140,7 @@ export async function uninstallPackage<T>(input: {
       id,
       namespace: identity.namespace,
       installationScope: location.kind,
-      packageDigest: loaded.packageDigest,
+      packageDigest: revision.packageDigest,
       phase: "references",
     })
     await mkdir(scratchBaseForLocation(location), { recursive: true })

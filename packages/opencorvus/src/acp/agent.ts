@@ -16,7 +16,7 @@ import { LoadAPIKeyError } from "ai"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { decodeMcpResourceBlob } from "@/mcp/resource-content"
 import { log, sendUsageUpdate } from "./agent-usage"
-import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
+import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, parseAcpAbsoluteCwd, parseAcpSessionID, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
 import { mapAcpInvalidParamsError, mapAcpSessionLookupError } from "./session"
@@ -93,7 +93,7 @@ export namespace ACP {
     }
 
     async newSession(params: NewSessionRequest) {
-      const directory = params.cwd
+      const directory = parseAcpAbsoluteCwd(params.cwd)
       let sessionId: string | undefined
       try {
         const primarySurface = await this.loadPrimarySurface(directory)
@@ -133,8 +133,8 @@ export namespace ACP {
     }
 
     async loadSession(params: LoadSessionRequest) {
-      const directory = params.cwd
-      const sessionId = params.sessionId
+      const directory = parseAcpAbsoluteCwd(params.cwd)
+      const sessionId = parseAcpSessionID(params.sessionId)
 
       try {
         const messages = await this.loadSessionHistory(directory, sessionId)
@@ -167,11 +167,12 @@ export namespace ACP {
 
     async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
       try {
+        const directory = params.cwd === undefined || params.cwd === null ? undefined : parseAcpAbsoluteCwd(params.cwd)
         const cursor =
           params.cursor === undefined || params.cursor === null ? undefined : decodeAcpSessionListCursor(params.cursor)
         const { data: page, response } = await this.sdk.session.listGlobal(
           {
-            directory: params.cwd ?? undefined,
+            directory,
             roots: "true",
             archived: "true",
             limit: 100,
@@ -194,6 +195,8 @@ export namespace ACP {
         }
         return { sessions }
       } catch (e) {
+        const mappedInvalid = mapAcpInvalidParamsError(e, { operation: "session.listGlobal" })
+        if (mappedInvalid) throw mappedInvalid
         const error = Message.fromError(e, {
           providerID: "unknown",
         })
@@ -205,7 +208,8 @@ export namespace ACP {
     }
 
     async unstable_forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse> {
-      const directory = params.cwd
+      const directory = parseAcpAbsoluteCwd(params.cwd)
+      const sourceSessionId = parseAcpSessionID(params.sessionId)
       const mcpServers = params.mcpServers ?? []
       let sessionId: string | undefined
 
@@ -214,7 +218,7 @@ export namespace ACP {
         const forked = await this.sdk.session
           .fork(
             {
-              sessionID: params.sessionId,
+              sessionID: sourceSessionId,
               directory,
             },
             { throwOnError: true },
@@ -255,8 +259,8 @@ export namespace ACP {
     }
 
     async resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
-      const directory = params.cwd
-      const sessionId = params.sessionId
+      const directory = parseAcpAbsoluteCwd(params.cwd)
+      const sessionId = parseAcpSessionID(params.sessionId)
       const mcpServers = params.mcpServers ?? []
 
       try {

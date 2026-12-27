@@ -1,5 +1,6 @@
 import { BlobWriter, Uint8ArrayReader, ZipWriter } from "@zip.js/zip.js"
 import { createHash } from "node:crypto"
+import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import { ExpertSquadRegistry } from "./registry"
 
 export namespace ExpertSquadArchive {
@@ -72,10 +73,40 @@ export namespace ExpertSquadArchive {
     files: readonly Entry[]
   }): Promise<Result> {
     if (input.files.length === 0) throw new Error(`Expert Squad ${input.namespace}/${input.id} has no archive files`)
+    if (input.files.length > EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.entries) {
+      throw new Error(
+        `Expert squad archive entry count exceeds limit: ${input.files.length} > ${EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.entries}`,
+      )
+    }
+    let totalUnpackedBytes = 0
+    for (const file of input.files) {
+      if (file.bytes.byteLength > EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.fileBytes) {
+        throw new Error(
+          `Expert squad archive file ${input.namespace}/${input.id}/${file.path} exceeds ${EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.fileBytes} declared bytes`,
+        )
+      }
+      totalUnpackedBytes += file.bytes.byteLength
+      if (totalUnpackedBytes > EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.totalUnpackedBytes) {
+        throw new Error(
+          `Expert squad archive unpacked payload exceeds limit: ${totalUnpackedBytes} bytes > ${EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.totalUnpackedBytes} bytes`,
+        )
+      }
+    }
     const wrapper = `${normalizeEntryPath(input.namespace)}/${normalizeEntryPath(input.id)}`
     const bytes = await createDeterministicZip(
       input.files.map((file) => ({ path: `${wrapper}/${normalizeEntryPath(file.path)}`, bytes: file.bytes })),
     )
+    if (bytes.byteLength > EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.archiveBytes) {
+      throw new Error(
+        `Expert squad archive exceeds limit: ${bytes.byteLength} bytes > ${EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.archiveBytes} bytes`,
+      )
+    }
+    const base64Characters = Math.ceil(bytes.byteLength / 3) * 4
+    if (base64Characters > EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.base64Characters) {
+      throw new Error(
+        `Expert squad archive base64 payload exceeds limit: ${base64Characters} characters > ${EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.base64Characters} characters`,
+      )
+    }
     return {
       namespace: input.namespace,
       id: input.id,

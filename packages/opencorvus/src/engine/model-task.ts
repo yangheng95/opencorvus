@@ -21,12 +21,9 @@ import { AcceptanceSpecSchema } from "@/acceptance/types"
 
 export const Budget = z
   .object({
-    maxExecutorGroups: z.number().int().positive().optional(),
+    maxExecutorGroups: z.number().int().positive(),
   })
   .strict()
-  .refine((value) => value.maxExecutorGroups !== undefined, {
-    message: "Budget must specify at least one limit (e.g. maxExecutorGroups); pass null to clear.",
-  })
 
 const ChannelBinding = z.object({
   platform: z.string(),

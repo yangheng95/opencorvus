@@ -86,7 +86,251 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
     }
   })
   if (issue) return { ok: false, message: issue }
-  return { ok: true, formula: normalized + formula.slice(copied) }
+  const normalizedFormula = normalized + formula.slice(copied)
+  const syntaxIssue = validateExcelExpressionSyntax(normalizedFormula)
+  if (syntaxIssue) return { ok: false, message: syntaxIssue }
+  return { ok: true, formula: normalizedFormula }
+}
+
+type ExcelToken =
+  | { kind: "operand" | "call" | "lparen" | "rparen" | "lbrace" | "rbrace" | "comma" | "semicolon" | "percent" | "plusminus" | "binop"; value: string }
+
+function tokenizeExcelFormula(formula: string): { ok: true; tokens: ExcelToken[] } | { ok: false; message: string } {
+  const tokens: ExcelToken[] = []
+  let i = 0
+  while (i < formula.length) {
+    const ch = formula[i]!
+    if (/\s/.test(ch)) {
+      i++
+      continue
+    }
+    if (ch === '"') {
+      let j = i + 1
+      while (j < formula.length) {
+        if (formula[j] === '"') {
+          if (formula[j + 1] === '"') {
+            j += 2
+            continue
+          }
+          break
+        }
+        j++
+      }
+      if (j >= formula.length) return { ok: false, message: "formula has an unterminated double-quoted string" }
+      tokens.push({ kind: "operand", value: formula.slice(i, j + 1) })
+      i = j + 1
+      continue
+    }
+    if (ch === "'") {
+      let j = i + 1
+      while (j < formula.length) {
+        if (formula[j] === "'") {
+          if (formula[j + 1] === "'") {
+            j += 2
+            continue
+          }
+          break
+        }
+        j++
+      }
+      if (j >= formula.length || formula[j + 1] !== "!") {
+        return { ok: false, message: "formula has an invalid quoted sheet reference" }
+      }
+      j += 2
+      const ref = /^\$?[A-Za-z0-9_$]+(?::\$?[A-Za-z0-9_$]+)*/.exec(formula.slice(j))?.[0]
+      if (!ref) return { ok: false, message: "formula sheet reference is missing a cell or range" }
+      tokens.push({ kind: "operand", value: formula.slice(i, j + ref.length) })
+      i = j + ref.length
+      continue
+    }
+    if (ch === "(") {
+      tokens.push({ kind: "lparen", value: ch })
+      i++
+      continue
+    }
+    if (ch === ")") {
+      tokens.push({ kind: "rparen", value: ch })
+      i++
+      continue
+    }
+    if (ch === "{") {
+      tokens.push({ kind: "lbrace", value: ch })
+      i++
+      continue
+    }
+    if (ch === "}") {
+      tokens.push({ kind: "rbrace", value: ch })
+      i++
+      continue
+    }
+    if (ch === ",") {
+      tokens.push({ kind: "comma", value: ch })
+      i++
+      continue
+    }
+    if (ch === ";") {
+      tokens.push({ kind: "semicolon", value: ch })
+      i++
+      continue
+    }
+    if (ch === "%") {
+      tokens.push({ kind: "percent", value: ch })
+      i++
+      continue
+    }
+    if (ch === "+" || ch === "-") {
+      tokens.push({ kind: "plusminus", value: ch })
+      i++
+      continue
+    }
+    const two = formula.slice(i, i + 2)
+    if (two === "<>" || two === "<=" || two === ">=") {
+      tokens.push({ kind: "binop", value: two })
+      i += 2
+      continue
+    }
+    if (ch === "*" || ch === "/" || ch === "^" || ch === "&" || ch === "=" || ch === "<" || ch === ">" || ch === ":") {
+      tokens.push({ kind: "binop", value: ch })
+      i++
+      continue
+    }
+    if (ch === "#") {
+      const err = /^#[A-Z0-9/]+[!?]?/.exec(formula.slice(i))?.[0]
+      if (!err) return { ok: false, message: `formula contains unexpected token near "${formula.slice(i, i + 8)}"` }
+      tokens.push({ kind: "operand", value: err })
+      i += err.length
+      continue
+    }
+    const num = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(formula.slice(i))?.[0]
+    if (num && !/^[A-Za-z_$]/.test(formula[i + num.length] ?? "")) {
+      tokens.push({ kind: "operand", value: num })
+      i += num.length
+      continue
+    }
+    const sheetRef = /^[A-Za-z_$][A-Za-z0-9_.$]*(?::[A-Za-z_$][A-Za-z0-9_.$]*)?!(?:\$?[A-Za-z0-9_$]+(?::\$?[A-Za-z0-9_$]+)*)/.exec(
+      formula.slice(i),
+    )?.[0]
+    if (sheetRef) {
+      tokens.push({ kind: "operand", value: sheetRef })
+      i += sheetRef.length
+      continue
+    }
+    const ident = /^[A-Za-z_$][A-Za-z0-9_.$]*/.exec(formula.slice(i))?.[0]
+    if (ident) {
+      let next = i + ident.length
+      while (next < formula.length && /\s/.test(formula[next]!)) next++
+      if (formula[next] === "(") {
+        tokens.push({ kind: "call", value: ident })
+      } else {
+        tokens.push({ kind: "operand", value: ident })
+      }
+      i += ident.length
+      continue
+    }
+    return { ok: false, message: `formula contains unexpected character "${ch}"` }
+  }
+  return { ok: true, tokens }
+}
+
+function validateExcelExpressionSyntax(formula: string): string | undefined {
+  const lexed = tokenizeExcelFormula(formula)
+  if (!lexed.ok) return lexed.message
+  const { tokens } = lexed
+  let pos = 0
+
+  function parseExpression(): string | undefined {
+    const first = parseUnary()
+    if (first) return first
+    while (pos < tokens.length) {
+      const next = tokens[pos]!
+      if (next.kind === "binop" || next.kind === "plusminus") {
+        pos++
+        const rhs = parseUnary()
+        if (rhs) return rhs
+        continue
+      }
+      break
+    }
+    return undefined
+  }
+
+  function parseUnary(): string | undefined {
+    while (pos < tokens.length && tokens[pos]!.kind === "plusminus") {
+      pos++
+    }
+    const primary = parsePrimary()
+    if (primary) return primary
+    while (pos < tokens.length && tokens[pos]!.kind === "percent") {
+      pos++
+    }
+    return undefined
+  }
+
+  function parsePrimary(): string | undefined {
+    const token = tokens[pos]
+    if (!token) return "formula is missing an operand"
+    if (token.kind === "operand") {
+      pos++
+      return undefined
+    }
+    if (token.kind === "call") {
+      pos++
+      if (tokens[pos]?.kind !== "lparen") return `formula function "${token.value}" is missing "("`
+      pos++
+      if (tokens[pos]?.kind === "rparen") {
+        pos++
+        return undefined
+      }
+      while (true) {
+        if (tokens[pos]?.kind === "comma") {
+          pos++
+          continue
+        }
+        if (tokens[pos]?.kind === "rparen") {
+          pos++
+          return undefined
+        }
+        const argErr = parseExpression()
+        if (argErr) return argErr
+        if (tokens[pos]?.kind === "comma") {
+          pos++
+          continue
+        }
+        if (tokens[pos]?.kind === "rparen") {
+          pos++
+          return undefined
+        }
+        return `formula function "${token.value}" has malformed arguments`
+      }
+    }
+    if (token.kind === "lparen") {
+      pos++
+      const inner = parseExpression()
+      if (inner) return inner
+      if (tokens[pos]?.kind !== "rparen") return "formula has unbalanced parentheses"
+      pos++
+      return undefined
+    }
+    if (token.kind === "lbrace") {
+      pos++
+      const first = parseExpression()
+      if (first) return first
+      while (tokens[pos]?.kind === "comma" || tokens[pos]?.kind === "semicolon") {
+        pos++
+        const next = parseExpression()
+        if (next) return next
+      }
+      if (tokens[pos]?.kind !== "rbrace") return "formula has an unterminated array constant"
+      pos++
+      return undefined
+    }
+    return `formula has unexpected operator or token "${token.value}"`
+  }
+
+  const err = parseExpression()
+  if (err) return err
+  if (pos < tokens.length) return `formula has unexpected trailing token "${tokens[pos]!.value}"`
+  return undefined
 }
 
 /** Observe workbook spellings without applying the author allowlist to imported formulas. */

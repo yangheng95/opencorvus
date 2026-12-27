@@ -128,6 +128,7 @@ export async function handleWakeFailure(context: {
       taskID,
       agentName: "orchestrator",
       kind: "orchestrator_wake_failure",
+      finishReason: wasCancelled ? "cancelled" : "error",
       error: wasCancelled ? abortReasonText : structured.message,
     })
   }

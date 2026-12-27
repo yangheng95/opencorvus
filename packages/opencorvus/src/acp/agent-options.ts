@@ -1,4 +1,6 @@
+import path from "node:path"
 import { RequestError, type SessionConfigOption } from "@agentclientprotocol/sdk"
+import { Identifier } from "../id/id"
 import type { ACPSessionState } from "./types"
 import { Provider } from "../provider/provider"
 import { Instance } from "@/project/instance"
@@ -63,6 +65,27 @@ export type AcpSessionListCursor = {
   sessionID: string
 }
 
+export function parseAcpAbsoluteCwd(cwd: string): string {
+  const isWindowsDriveOrUnc = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(cwd)
+  const valid =
+    typeof cwd === "string" &&
+    cwd.trim().length > 0 &&
+    path.isAbsolute(cwd) &&
+    (process.platform !== "win32" || isWindowsDriveOrUnc)
+  if (!valid) {
+    throw RequestError.invalidParams({ cwd }, "ACP working directory must be an absolute path")
+  }
+  return cwd
+}
+
+export function parseAcpSessionID(sessionId: string): string {
+  const parsed = Identifier.schema("session").safeParse(sessionId)
+  if (!parsed.success) {
+    throw RequestError.invalidParams({ sessionId }, "Invalid canonical session identifier")
+  }
+  return parsed.data
+}
+
 function invalidAcpSessionListCursor(cursor: string): RequestError {
   return RequestError.invalidParams(
     { cursor },
@@ -88,8 +111,7 @@ export function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor
     typeof updated !== "number" ||
     !Number.isFinite(updated) ||
     typeof sessionID !== "string" ||
-    sessionID.trim() !== sessionID ||
-    sessionID.length === 0
+    !Identifier.schema("session").safeParse(sessionID).success
   ) {
     throw invalidAcpSessionListCursor(cursor)
   }

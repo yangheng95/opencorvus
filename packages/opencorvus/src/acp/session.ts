@@ -11,20 +11,27 @@ export function mapAcpInvalidParamsError(error: unknown, context?: Record<string
   const data = rec?.data && typeof rec.data === "object" ? (rec.data as Record<string, unknown>) : undefined
   const name = typeof rec?.name === "string" ? rec.name : undefined
   const reason = typeof data?.reason === "string" ? data.reason : undefined
+  const status = typeof rec?.status === "number" ? rec.status : typeof data?.statusCode === "number" ? data.statusCode : undefined
   const message =
     typeof data?.message === "string"
       ? data.message
       : typeof rec?.message === "string"
         ? rec.message
         : undefined
-  if (name === "ProjectDirectoryIntegrityError") {
+  if (
+    name === "ProjectDirectoryIntegrityError" ||
+    name === "BadRequestError" ||
+    name === "ValidationError" ||
+    name === "ZodError" ||
+    status === 400
+  ) {
     return RequestError.invalidParams(
       {
         ...(context ?? {}),
-        name,
+        ...(name ? { name } : {}),
         ...(reason ? { reason } : {}),
       },
-      message ?? "Invalid working directory",
+      message ?? (name === "ProjectDirectoryIntegrityError" ? "Invalid working directory" : "Invalid parameters"),
     )
   }
   return undefined
