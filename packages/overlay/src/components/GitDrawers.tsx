@@ -39,7 +39,7 @@ export function GitDrawers(props: {
   let focusFrame = 0
   let disposed = false
   const [pendingStashFocus, setPendingStashFocus] = createSignal<
-    { rowIndex: number; targetOid: string; mode: "apply" | "remove"; beforeRevision: number } | undefined
+    { rowIndex: number; targetOid?: string; mode: "apply" | "remove" | "save"; beforeRevision: number } | undefined
   >(undefined)
   onCleanup(() => {
     disposed = true
@@ -170,14 +170,17 @@ export function GitDrawers(props: {
       setPendingStashFocus(undefined)
       return
     }
-    if (props.busy || stashes.loading) return
-    const items = stashItems()
-    if (items === undefined) return
-    if (pending.mode === "remove") {
-      const removed = !items.some((entry) => entry.oid === pending.targetOid)
-      if (!removed && props.revision <= pending.beforeRevision) return
-    } else if (props.revision <= pending.beforeRevision) {
-      return
+    if (props.busy) return
+    if (pending.mode !== "save") {
+      if (stashes.loading) return
+      const items = stashItems()
+      if (items === undefined) return
+      if (pending.mode === "remove") {
+        const removed = !items.some((entry) => entry.oid === pending.targetOid)
+        if (!removed && props.revision <= pending.beforeRevision) return
+      } else if (props.revision <= pending.beforeRevision) {
+        return
+      }
     }
     setPendingStashFocus(undefined)
     if (focusFrame) window.cancelAnimationFrame(focusFrame)
@@ -186,7 +189,13 @@ export function GitDrawers(props: {
       if (disposed || drawer() !== "stash") return
       const active = document.activeElement
       if (active && active !== document.body && active.isConnected && drawersRef?.contains(active) === false) return
-      if (pending.mode === "apply") {
+      if (pending.mode === "save") {
+        if (stashInputRef?.isConnected && !stashInputRef.disabled) {
+          stashInputRef.focus({ preventScroll: true })
+          return
+        }
+      }
+      if (pending.mode === "apply" && pending.targetOid) {
         const appliedAction = drawersRef?.querySelector<HTMLButtonElement>(
           `[data-ui="git-stash-record"][data-stash-oid="${CSS.escape(pending.targetOid)}"] button[data-stash-op="apply"]:not(:disabled)`,
         )
@@ -263,13 +272,20 @@ export function GitDrawers(props: {
               onSubmit={async (event) => {
                 event.preventDefault()
                 if (!canSave()) return
+                const beforeRevision = props.revision
+                const active = document.activeElement
+                const ownedFocus = Boolean(active && drawersRef?.contains(active))
                 if (
                   await props.run((dir) =>
                     pushVcsStash(dir, { message: message().trim(), includeUntracked: include() }),
                   ) &&
                   !disposed
-                )
+                ) {
                   setMessage("")
+                  if (ownedFocus && drawer() === "stash") {
+                    setPendingStashFocus({ rowIndex: 0, mode: "save", beforeRevision })
+                  }
+                }
               }}
             >
               <input

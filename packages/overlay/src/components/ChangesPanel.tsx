@@ -227,7 +227,33 @@ export function ChangesPanel(props: ChangesPanelProps) {
               disabled={!git.open() && (!git.info() || busy() || !git.scope())}
               onClick={() => {
                 if (git.open()) {
+                  const trigger = controller.commitToggleButton
+                  const active = document.activeElement
+                  const ownedFocus = Boolean(
+                    trigger && (active === trigger || trigger.contains(active) || active === document.body),
+                  )
                   git.close()
+                  if (ownedFocus) {
+                    scheduleCommitFocus(() => {
+                      const current = document.activeElement
+                      if (
+                        current &&
+                        current !== document.body &&
+                        current !== document.documentElement &&
+                        current.isConnected &&
+                        !current.matches(":disabled")
+                      ) {
+                        return
+                      }
+                      const target =
+                        (controller.commitToggleButton?.isConnected && !controller.commitToggleButton.disabled
+                          ? controller.commitToggleButton
+                          : undefined) ??
+                        document.querySelector<HTMLButtonElement>('[data-ui="changes-vcs-refresh"]:not(:disabled)') ??
+                        controller.branchTriggerRef
+                      if (target?.isConnected && !target.disabled) target.focus({ preventScroll: true })
+                    })
+                  }
                   return
                 }
                 git.show()

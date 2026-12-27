@@ -225,10 +225,15 @@ export function createChangesController(props: ChangesPanelProps) {
     if (!panelActive()) return
     const directory = projectDirectory()
     const scopeKey = vcsScopeKey()
-    if (!directory || !scopeKey || resolvedVcsGroups.error) return
-    const resolved = resolvedVcsGroups.latest
-    if (!resolved || resolved.scopeKey !== scopeKey) return
-    const count = new Set(resolved.groups.flatMap((group) => group.changes.map((change) => change.file))).size
+    if (!directory || !scopeKey) {
+      setActiveReviewTabBadge(undefined)
+      return
+    }
+    const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest
+    const count =
+      resolved && resolved.scopeKey === scopeKey
+        ? new Set(resolved.groups.flatMap((group) => group.changes.map((change) => change.file))).size
+        : 0
     setActiveReviewTabBadge({
       authorityRevision: captureApiAuthority().revision,
       selectEpoch: boardStore.selectEpoch,

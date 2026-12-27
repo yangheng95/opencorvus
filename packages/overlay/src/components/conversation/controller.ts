@@ -447,6 +447,34 @@ export function createConversationController(props: ConversationProps): Conversa
     overflowObserver?.measure()
   }
 
+  const scrollToBottomFromButton = (event: MouseEvent) => {
+    const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
+    const doc = trigger?.ownerDocument ?? document
+    const active = doc.activeElement
+    const shouldTransferFocus = Boolean(
+      trigger && (active === trigger || trigger.contains(active) || active === doc.body || active === doc.documentElement),
+    )
+    scrollToBottom()
+    if (!shouldTransferFocus) return
+    window.requestAnimationFrame(() => {
+      const current = doc.activeElement
+      if (current && current !== doc.body && current !== doc.documentElement && current !== trigger && current.isConnected) {
+        return
+      }
+      const composer = doc.querySelector<HTMLElement>(
+        '#chatTextarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)',
+      )
+      if (composer?.isConnected) {
+        composer.focus({ preventScroll: true })
+        return
+      }
+      if (el.isConnected) {
+        if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1")
+        el.focus({ preventScroll: true })
+      }
+    })
+  }
+
   createEffect(on(() => props.acceptedSubmissionRevision, scrollToBottom, { defer: true }))
 
   return {
@@ -455,6 +483,6 @@ export function createConversationController(props: ConversationProps): Conversa
       scrollController?.contentChanged()
       overflowObserver?.measure()
     }, historyAnchorPinID, beginCardNavigation,
-    scrollButtonMount, scrollToBottom, homePromptMount, homeAfterMount, ...home,
+    scrollButtonMount, scrollToBottom, scrollToBottomFromButton, homePromptMount, homeAfterMount, ...home,
   }
 }

@@ -57,8 +57,19 @@ export function createSideChatSession(props: {
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
   const [creating, setCreating] = createSignal(false)
   const [config, setConfig] = createSignal<SideChatConfig>()
+  const [configRetrying, setConfigRetrying] = createSignal(false)
   const [reload, setReload] = createSignal(0)
-  const retryConfig = () => setReload(value => value + 1)
+  let configRetry: HTMLButtonElement | undefined
+  let configRetryOwnedFocus = false
+  const retryConfig = () => {
+    if (configRetrying()) return
+    const active = document.activeElement
+    configRetryOwnedFocus = Boolean(
+      configRetry && (active === configRetry || configRetry.contains(active) || active === document.body),
+    )
+    setConfigRetrying(true)
+    setReload((value) => value + 1)
+  }
   const [sessionListState, setSessionListState] = createSignal<"idle" | "loading" | "ready" | "error">("idle")
   const [listRefreshError, setListRefreshError] = createSignal<unknown>()
   const [sending, setSending] = createSignal(false)
@@ -340,19 +351,61 @@ export function createSideChatSession(props: {
     on([configOwner, sessionConfigRefreshToken, reload], () => {
       const owner = configOwner()
       if (!owner) {
+        setConfigRetrying(false)
+        configRetryOwnedFocus = false
         setConfig(undefined)
         return
       }
       // patchSessionConfig publishes an invalidation before it returns its own receipt.
       if (variantBusy()) return
-      setConfig(sideChatConfigFor(owner))
+      const current = untrack(config)
+      const keepFailureVisible = Boolean(
+        untrack(configRetrying) &&
+          current?.status === "error" &&
+          current.owner.sessionID === owner.sessionID &&
+          current.owner.directory === owner.directory &&
+          current.owner.authority.revision === owner.authority.revision,
+      )
+      if (!keepFailureVisible) {
+        setConfigRetrying(false)
+        configRetryOwnedFocus = false
+        setConfig(sideChatConfigFor(owner))
+      }
       const controller = new AbortController()
       onCleanup(() => controller.abort())
       const owns = () => !disposed && !controller.signal.aborted && configOwner() === owner &&
         isApiAuthorityCurrent(owner.authority)
       void getSessionConfig(owner, controller.signal).then(
-        saved => { if (owns()) setConfig(sideChatConfigReceipt(owner, saved)) },
-        error => { if (owns()) setConfig({ owner, status: "error", error }) },
+        saved => {
+          if (!owns()) return
+          const restoreFocus = configRetryOwnedFocus
+          configRetryOwnedFocus = false
+          setConfigRetrying(false)
+          setConfig(sideChatConfigReceipt(owner, saved))
+          if (restoreFocus) {
+            window.requestAnimationFrame(() => {
+              if (!owns() || fileEditorReserved()) return
+              const active = document.activeElement
+              if (active && active !== document.body && active !== document.documentElement && active !== configRetry) return
+              if (textarea?.isConnected && !textarea.disabled) textarea.focus({ preventScroll: true })
+            })
+          }
+        },
+        error => {
+          if (!owns()) return
+          const restoreFocus = configRetryOwnedFocus
+          configRetryOwnedFocus = false
+          setConfigRetrying(false)
+          setConfig({ owner, status: "error", error })
+          if (restoreFocus) {
+            window.requestAnimationFrame(() => {
+              if (!owns()) return
+              const active = document.activeElement
+              if (active && active !== document.body && active !== document.documentElement && active !== configRetry) return
+              if (configRetry?.isConnected && !configRetry.disabled) configRetry.focus({ preventScroll: true })
+            })
+          }
+        },
       )
     }),
   )
@@ -514,7 +567,7 @@ export function createSideChatSession(props: {
 
   return {
     sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
-    configFailure, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
+    configFailure, configRetrying, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
     listRefreshError, sending, stopping, error, setError, errorCancelled, transcript, historyKey,
     historyExpanded, session, key, goalCommand,
     sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired,
@@ -527,5 +580,7 @@ export function createSideChatSession(props: {
     set newButton(value: typeof newButton) { newButton = value },
     get listRetry() { return listRetry },
     set listRetry(value: typeof listRetry) { listRetry = value },
+    get configRetry() { return configRetry },
+    set configRetry(value: typeof configRetry) { configRetry = value },
   }
 }

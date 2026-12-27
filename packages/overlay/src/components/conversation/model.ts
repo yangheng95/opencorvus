@@ -38,6 +38,7 @@ export interface ConversationController {
   }
   scrollButtonMount: Accessor<HTMLElement | null>
   scrollToBottom: () => void
+  scrollToBottomFromButton: (event: MouseEvent) => void
 
   emptyMissionItem: Accessor<WorkLedgerMissionRow | null>
   taskContextID: Accessor<string>

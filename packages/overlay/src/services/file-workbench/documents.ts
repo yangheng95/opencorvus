@@ -218,11 +218,12 @@ export function createFileDocuments(
     attachment: StoredAttachmentReference,
     authority: ApiAuthority,
     boundary: FileEditorCommitBoundary,
+    displayName?: string,
   ) {
     return openOrFocusFileTarget(
       {
         path: attachment.url,
-        displayName: attachment.filename,
+        displayName: displayName || attachment.filename,
         directory: activeProjectDirectory(),
         attachment,
       },

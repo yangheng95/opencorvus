@@ -11,7 +11,7 @@ import { conversationExperienceIcon, conversationExperienceLabel } from "../../s
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { t } from "../../utils/i18n"
-import { formatLocalizedSessionTitle } from "../../utils/session-title"
+import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "../../utils/session-title"
 import { projectLedgerDisplayName } from "../../utils/project-directory"
 import { type IconName } from "../ui/Icon"
 
@@ -81,7 +81,13 @@ export function archiveProjectContext(row: WorkLedgerItemRow): string {
     : name
 }
 
-export function archiveDisplayTitle(row: Pick<WorkLedgerItemRow, "id" | "title">): string {
+export function archiveDisplayTitle(row: WorkLedgerItemRow): string {
+  if (row.kind === "chat") {
+    return formatLocalizedSessionTitle(row.title || row.id, {
+      experience: row.experience,
+      pendingDefaultTitle: isPendingDefaultConversationTitle(row),
+    })
+  }
   return formatLocalizedSessionTitle(row.title || row.id)
 }
 

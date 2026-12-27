@@ -130,9 +130,20 @@ export function PresentationArtifact(props: {
       child.inert = helpOpen
     }
     if (helpOverlay) {
-      const viewport = helpOverlay.querySelector<HTMLElement>(".viewport")
+      const scroller =
+        helpOverlay.querySelector<HTMLElement>(".r-overlay-content") ??
+        helpOverlay.querySelector<HTMLElement>(".viewport") ??
+        helpOverlay.querySelector<HTMLElement>(".r-overlay-viewport")
       const closeBtn = helpOverlay.querySelector<HTMLElement>(".r-overlay-close")
-      if (viewport && !viewport.hasAttribute("tabindex")) viewport.setAttribute("tabindex", "0")
+      const heading = helpOverlay.querySelector<HTMLElement>("h1, h2, h3, .r-overlay-header")
+      if (scroller) {
+        scroller.setAttribute("tabindex", "0")
+        if (!scroller.hasAttribute("role")) scroller.setAttribute("role", "region")
+        if (heading) {
+          if (!heading.id) heading.id = `presentation-help-heading-${Math.random().toString(36).slice(2, 8)}`
+          scroller.setAttribute("aria-labelledby", heading.id)
+        }
+      }
       if (helpOverlay.dataset.helpFocusBound !== "true") {
         helpOverlay.dataset.helpFocusBound = "true"
         helpOverlay.addEventListener("keydown", (event) => {
@@ -142,8 +153,28 @@ export function PresentationArtifact(props: {
             closeBtn?.click()
             return
           }
+          if (
+            scroller &&
+            (event.key === "ArrowDown" ||
+              event.key === "ArrowUp" ||
+              event.key === "PageDown" ||
+              event.key === "PageUp" ||
+              event.key === "Home" ||
+              event.key === "End")
+          ) {
+            event.preventDefault()
+            event.stopPropagation()
+            const pageStep = Math.max(80, scroller.clientHeight - 48)
+            if (event.key === "ArrowDown") scroller.scrollTop += 48
+            else if (event.key === "ArrowUp") scroller.scrollTop -= 48
+            else if (event.key === "PageDown") scroller.scrollTop += pageStep
+            else if (event.key === "PageUp") scroller.scrollTop -= pageStep
+            else if (event.key === "Home") scroller.scrollTop = 0
+            else if (event.key === "End") scroller.scrollTop = scroller.scrollHeight
+            return
+          }
           if (event.key !== "Tab") return
-          const focusables = [viewport, closeBtn].filter((node): node is HTMLElement => Boolean(node))
+          const focusables = [scroller, closeBtn].filter((node): node is HTMLElement => Boolean(node))
           if (focusables.length === 0) return
           event.preventDefault()
           event.stopPropagation()
@@ -154,7 +185,7 @@ export function PresentationArtifact(props: {
         })
       }
       if (!helpOverlay.contains(host.ownerDocument.activeElement)) {
-        const focusTarget = viewport ?? closeBtn ?? helpOverlay
+        const focusTarget = scroller ?? closeBtn ?? helpOverlay
         if (!focusTarget.hasAttribute("tabindex") && focusTarget !== closeBtn) focusTarget.setAttribute("tabindex", "-1")
         focusTarget.focus({ preventScroll: true })
       }

@@ -32,7 +32,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
   const sessionState = createSideChatSession(props)
   const {
     sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
-    configFailure, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
+    configFailure, configRetrying, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
     listRefreshError, sending, stopping, error, setError, errorCancelled, transcript, historyKey,
     historyExpanded, session, key, goalCommand,
     sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired,
@@ -130,7 +130,21 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
       </Show>
       <Show when={configFailure()}>{(failure) => (
         <Feedback tone="error" details={formatErrorDetails(failure().error)} actions={
-          <Button type="button" variant="outline" size="sm" tone="neutral" onClick={retryConfig}>
+          <Button
+            ref={(el) => {
+              sessionState.configRetry = el
+            }}
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="neutral"
+            data-ui="side-chat-config-retry"
+            aria-disabled={configRetrying() || undefined}
+            aria-busy={configRetrying() || undefined}
+            onClick={() => {
+              if (!configRetrying()) retryConfig()
+            }}
+          >
             {t("side_chat.retry")}
           </Button>
         }>

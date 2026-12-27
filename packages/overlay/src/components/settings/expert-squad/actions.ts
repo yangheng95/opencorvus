@@ -3,7 +3,7 @@ import {
   squadInstallationKey,
   squadRefreshSelectionAfterUninstall,
 } from "../../../services/expert-squad-selection"
-import { batch } from "solid-js"
+import { batch, createEffect } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { formatErrorSummary } from "../../../utils/error-details"
 import {
@@ -74,6 +74,43 @@ export function createSquadActions(scope: SquadCatalog) {
     isDisposed,
   } = scope
   let uninstallDialogOpen = false
+  let pendingFailedActivation:
+    | { kind: "project" | "session" | "clear-session"; squadID?: string; scopeIdentity: string }
+    | null = null
+
+  createEffect(() => {
+    const scopeIdentity = currentScopeIdentity()
+    const error = scope.actionError()
+    const projectID = projectActiveID()
+    const sessionOverride = sessionOverrideID()
+    if (!error || !pendingFailedActivation) return
+    if (pendingFailedActivation.scopeIdentity !== scopeIdentity) {
+      pendingFailedActivation = null
+      return
+    }
+    const confirmed =
+      (pendingFailedActivation.kind === "project" &&
+        Boolean(pendingFailedActivation.squadID) &&
+        projectID === pendingFailedActivation.squadID) ||
+      (pendingFailedActivation.kind === "session" &&
+        Boolean(pendingFailedActivation.squadID) &&
+        sessionOverride === pendingFailedActivation.squadID) ||
+      (pendingFailedActivation.kind === "clear-session" && !sessionOverride)
+    if (!confirmed) return
+    const kind = pendingFailedActivation.kind
+    pendingFailedActivation = null
+    setActionError("")
+    showNotice(
+      t(
+        kind === "project"
+          ? "expert_squad.activated_project"
+          : kind === "session"
+            ? "expert_squad.activated_session"
+            : "expert_squad.cleared_session_override",
+      ),
+      "active",
+    )
+  })
   async function runBusy(
     key: string,
     fn: () => Promise<void>,
@@ -149,15 +186,26 @@ export function createSquadActions(scope: SquadCatalog) {
     const actionScopeIdentity = captured.identity
     const directory = actionScope.directory
     if (!squad || !directory || projectActiveID() === squad.id) return
+    pendingFailedActivation = null
     await runBusy(
       "activate-project",
       async () => {
-        await setProjectExpertSquadActive(squad.id, directory, {
-          authority: actionScope.authority,
-          isCurrentDirectory: () => currentScopeIdentity() === actionScopeIdentity,
-        })
+        try {
+          await setProjectExpertSquadActive(squad.id, directory, {
+            authority: actionScope.authority,
+            isCurrentDirectory: () => currentScopeIdentity() === actionScopeIdentity,
+          })
+        } catch (error) {
+          pendingFailedActivation = { kind: "project", squadID: squad.id, scopeIdentity: actionScopeIdentity }
+          throw error
+        }
         if (!captured.current()) return
-        await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
+        try {
+          await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
+        } catch {
+          // refreshCatalog owns catalogError and Retry; do not overwrite the committed mutation with an actionError.
+          return
+        }
         if (!captured.current()) return
         showNotice(t("expert_squad.activated_project"), "active")
         restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)
@@ -179,12 +227,22 @@ export function createSquadActions(scope: SquadCatalog) {
     const sessionID = actionScope.kind === "session" ? actionScope.sessionID : ""
     const directory = actionScope.directory
     if (!squad || !sessionID || !directory || sessionOverrideID() === squad.id) return
+    pendingFailedActivation = null
     await runBusy(
       "activate-session",
       async () => {
-        await setSessionExpertSquadActive(sessionID, squad.id, directory, actionScope.authority)
+        try {
+          await setSessionExpertSquadActive(sessionID, squad.id, directory, actionScope.authority)
+        } catch (error) {
+          pendingFailedActivation = { kind: "session", squadID: squad.id, scopeIdentity: actionScopeIdentity }
+          throw error
+        }
         if (!captured.current()) return
-        await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
+        try {
+          await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
+        } catch {
+          return
+        }
         if (!captured.current()) return
         showNotice(t("expert_squad.activated_session"), "active")
         restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)
@@ -205,12 +263,22 @@ export function createSquadActions(scope: SquadCatalog) {
     const sessionID = actionScope.kind === "session" ? actionScope.sessionID : ""
     const directory = actionScope.directory
     if (!sessionID || !directory || !sessionOverrideID()) return
+    pendingFailedActivation = null
     await runBusy(
       "clear-session-override",
       async () => {
-        await clearSessionExpertSquadOverride(sessionID, directory, actionScope.authority)
+        try {
+          await clearSessionExpertSquadOverride(sessionID, directory, actionScope.authority)
+        } catch (error) {
+          pendingFailedActivation = { kind: "clear-session", scopeIdentity: actionScopeIdentity }
+          throw error
+        }
         if (!captured.current()) return
-        await refreshCatalog({ kind: "effective" }, actionScope, actionScopeIdentity)
+        try {
+          await refreshCatalog({ kind: "effective" }, actionScope, actionScopeIdentity)
+        } catch {
+          return
+        }
         if (!captured.current()) return
         showNotice(t("expert_squad.cleared_session_override"), "active")
         restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)

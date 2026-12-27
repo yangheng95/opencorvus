@@ -12,11 +12,16 @@ export function isPendingDefaultConversationTitle(row: {
   experience?: "chat" | "work"
   created?: number
   updated?: number
+  archived?: number
   lastSettledAt?: number
   fork?: unknown
 }): boolean {
   if (!row.experience || row.fork || row.lastSettledAt !== undefined) return false
-  if (typeof row.created !== "number" || typeof row.updated !== "number" || row.updated !== row.created) return false
+  if (typeof row.created !== "number" || typeof row.updated !== "number") return false
+  const untouched =
+    row.updated === row.created ||
+    (typeof row.archived === "number" && Math.abs(row.updated - row.archived) <= 5_000)
+  if (!untouched) return false
   return (row.experience === "work" && row.title === "Work") || (row.experience === "chat" && row.title === "Chat")
 }
 

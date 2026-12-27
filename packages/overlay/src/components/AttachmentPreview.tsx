@@ -85,7 +85,7 @@ export function AttachmentPreviewHost() {
     if (!entry || !file || !open() || !opensInRightDock()) return
     const isCurrent = () => entry === attachmentPreviewState() && current()
     untrack(() => {
-      void openStoredDocument(file, entry.authority, { isCurrent, commit: closeAttachmentPreview })
+      void openStoredDocument(file, entry.authority, { isCurrent, commit: closeAttachmentPreview }, entry.label)
         .then(() => { if (isCurrent()) closeAttachmentPreview() })
         .catch((cause) => { if (isCurrent()) setError(cause) })
     })

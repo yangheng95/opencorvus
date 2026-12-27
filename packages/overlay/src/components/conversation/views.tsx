@@ -17,7 +17,7 @@ import { VirtualizedConversationCards } from "./virtualized-cards"
 export function ConversationView(props: ConversationProps & { controller: ConversationController }) {
   const {
     el, hasItems, tracking, hasOverflowBelow, measuredContentChanged, artifactContentChanged, historyAnchorPinID,
-    beginCardNavigation, scrollButtonMount, scrollToBottom, emptyMissionItem, taskContextID, selectedTaskTitle,
+    beginCardNavigation, scrollButtonMount, scrollToBottom, scrollToBottomFromButton, emptyMissionItem, taskContextID, selectedTaskTitle,
     selectedTaskStatus, selectedTaskPresentationStatus, selectedTaskDirectoryText, selectedTaskLoadError,
     retryTaskLoad, homeContentActive, homeProjectDirectory, homeProjectLabel, homePromptMount, homeAfterMount,
     setSuggestionsBar, setSuggestionsPointerInside, flushDeferredSuggestions, suggestionLoadFailure,
@@ -309,7 +309,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                 data-ui="conversation-scroll-bottom"
                 title={scrollBottomLabel()}
                 aria-label={scrollBottomLabel()}
-                onClick={scrollToBottom}
+                onClick={scrollToBottomFromButton}
               >
                 <Icon name="chevron-down" size="medium" />
               </Button>
