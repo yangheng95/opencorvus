@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 第二十八轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 148–152）](2026-12-28-round28-systemic-coherence-audit-and-consolidation.md)
 - [Harness Slices BK–BL Astra 实机深度审计与源码根因修复记录（14/14 项确证缺陷零冲突全量根治，含通道重放归属与 OpenAPI 查询参数错误横向审计及 10 图可见 Chrome 视觉验收）](2026-12-27-harness-slices-bk-bl-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（Continuous Goal Exhausted Ingress / Expert Squad Upgrade Config / Skill Path UTF-8 & Frontmatter / RSI Retryability / Cold Permission Reply Latency / Question Idempotent Replay / Worktree Fork Provenance / Space Standalone Archive / Squad Market Scope / Unsaved Draft Keep-Editing / Fork Pending Feedback / Narrow Markdown Split / Space Pin Dark Contrast / Provider Expand Scroll-Focus / Mission Request Snippet / Evolution Save Focus，Slices BM–BN + BM-2）源码优化与实机复验方案](2026-12-28-harness-slices-bm-bn-task-permission-question-squad-skill-rsi-space-workbench-audit.md)
 - [OpenCorvus Harness 第十五轮 Astra 实机深度审计（Slices BI–BL，端口 18071–18084，21 项零冲突根因修复与可见 Chromium 实机复验）与源码优化方案](2026-12-27-round15-harness-slices-bi-bl-ports-18071-18084-audit-and-optimization.md)
