@@ -1,6 +1,6 @@
+import { createSkillSources } from "./manager-sources"
 import * as Bundles from "./manager-bundles"
 import { type ParsedSkillRoot, replaceSkillDirectories, replaceSkillDirectory } from "./manager-replacement"
-import { rm } from "fs/promises"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isDeepStrictEqual } from "node:util"
 import path from "path"
@@ -11,7 +11,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { Instance } from "@/project/instance"
 import { registeredDirectories } from "@/project/project-registry"
 import { Filesystem } from "@/util/filesystem"
-import { Discovery, type DiscoveryIssue } from "./discovery"
+import { Discovery } from "./discovery"
 import { SkillNameSchema } from "./name"
 import { Skill } from "./skill"
 import { PackageUpdateClient } from "@/package-update/client"
@@ -131,6 +131,16 @@ export namespace SkillManager {
     source: z.string().min(1),
     kind: z.enum(["path", "url", "git", "market"]).optional(),
   })
+
+  const sources = createSkillSources<Config.Info, z.input<typeof RemoveInput>>({
+    Config, Instance, Skill, Discovery, SkillDirectoryError, SkillOwnershipError, LocalSourceError, RemoveInput,
+    validateGitSource, validateSkillDirectory, registeredDirectories, resolveSource, resolveGlobalConfiguredPath,
+    sameConfiguredSkillPath, assertInstallationTarget, assertMarketTargetOwnership, assertPhysicalSkillPath,
+    normalizeGit, managedGitTarget, managedMarketTarget, managedRoot: managedRootImpl, slug, readManifest, patchGlobal,
+    withSkillSourceMutation, withSkillCatalogMutation, resetInstalledDiscoveryState,
+  })
+  export const { refineInstallSource, remove } = sources
+  const { installedMarketIDs, configuredGlobalSkillDefinition, installDefinitions, configuredUrl } = sources
 
   export const PolicyInput = z.object({
     name: SkillNameSchema,
@@ -287,33 +297,6 @@ export namespace SkillManager {
   export const hasCatalogOwner = hasCatalogOwnerImpl
   export const withCatalogProjection = withCatalogProjectionImpl
 
-  export function refineInstallSource(
-    input: { kind: "url" | "git" | "path"; value: string },
-    ctx: z.RefinementCtx,
-  ): void {
-    if (input.kind === "url") {
-      const checked = Discovery.validateRemoteSourceUrl(input.value)
-      if (!checked.ok) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["value"],
-          message: checked.message,
-        })
-      }
-      return
-    }
-    if (input.kind === "git") {
-      const checked = validateGitSource(input.value)
-      if (!checked.ok) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["value"],
-          message: checked.message,
-        })
-      }
-    }
-  }
-
   export async function install(raw: z.input<typeof InstallInput>) {
     const { kind, value, policy } = InstallInput.parse(raw)
     if (value.includes("\0")) {
@@ -388,32 +371,6 @@ export namespace SkillManager {
         return { source, kind }
       }),
     )
-  }
-
-  async function installDefinitions(kind: "url" | "path", source: string, target: string) {
-    if (kind === "url") {
-      const issues: DiscoveryIssue[] = []
-      const pulled = await Discovery.pull(source, (issue) => issues.push(issue))
-      if (pulled.length === 0) {
-        const primary = issues[0]
-        const message = primary
-          ? primary.detail
-            ? `${primary.message} (${primary.detail})`
-            : primary.message
-          : `No skills discovered from ${source}`
-        throw new Skill.InvalidError({ path: source, message })
-      }
-      return (await Promise.all(pulled.map(validateSkillDirectory))).flat()
-    }
-    return validateSkillDirectory(target).catch((error) => {
-      if (error instanceof SkillDirectoryError) {
-        throw new LocalSourceError(
-          { path: error.path, reason: error.reason, message: error.message },
-          { cause: error },
-        )
-      }
-      throw error
-    })
   }
 
   export async function importFile(raw: z.input<typeof ImportFileInput>) {
@@ -508,236 +465,6 @@ export namespace SkillManager {
     )
   }
 
-  function projectImportSkillDirectory(source: string): string | undefined {
-    const current = Instance.current()
-    if (!current) return undefined
-    const projectSkillRoot = path.join(current.directory, ".opencorvus", "skill")
-    const normalized = path.basename(source).toLowerCase() === "skill.md" ? path.dirname(source) : source
-    if (!Filesystem.contains(projectSkillRoot, normalized)) return undefined
-    if (path.dirname(normalized) !== projectSkillRoot) throw new SkillOwnershipError(source)
-    return normalized
-  }
-
-  async function pruneRemovedSkillMounts(removedNames: ReadonlySet<string>): Promise<void> {
-    if (removedNames.size === 0 || !Instance.current()) return
-    const refsToRemove = new Set([...removedNames].map((name) => `default/skill/${name}`))
-    const current = await Config.get()
-    const mounts = current.skill_mounts
-    let hasMountMatch = false
-    if (mounts) {
-      for (const squadMounts of Object.values(mounts)) {
-        for (const agentMounts of Object.values(squadMounts ?? {})) {
-          for (const ref of Object.keys(agentMounts ?? {})) {
-            if (refsToRemove.has(ref)) {
-              hasMountMatch = true
-              break
-            }
-          }
-        }
-      }
-    }
-    const caps = current.primary_assistant_capabilities
-    const hasCapabilityMatch = Boolean(
-      caps &&
-        (["chat", "work"] as const).some((agent) => {
-          const skills = caps[agent]?.skills
-          if (!skills) return false
-          return (
-            (skills.enabled ?? []).some((name) => removedNames.has(name)) ||
-            (skills.disabled ?? []).some((name) => removedNames.has(name))
-          )
-        }),
-    )
-    const hasPolicyMatch = Boolean(
-      current.skill_policy && [...removedNames].some((name) => Object.hasOwn(current.skill_policy!, name)),
-    )
-    if (!hasMountMatch && !hasCapabilityMatch && !hasPolicyMatch) return
-    await Config.updateProjectPatchAtomic((currentProject) => {
-      const nextPatch: Config.ProjectMergePatch = {}
-      const existingPolicy = currentProject.skill_policy
-      if (existingPolicy) {
-        const policyPatch: Record<string, null> = {}
-        for (const name of removedNames) {
-          if (Object.hasOwn(existingPolicy, name)) policyPatch[name] = null
-        }
-        if (Object.keys(policyPatch).length > 0) nextPatch.skill_policy = policyPatch
-      }
-      const existing = currentProject.skill_mounts
-      if (existing) {
-        const mountPatch: Record<string, Record<string, Record<string, null>>> = {}
-        for (const [squadID, squadMounts] of Object.entries(existing)) {
-          for (const [agentID, agentMounts] of Object.entries(squadMounts ?? {})) {
-            for (const ref of Object.keys(agentMounts ?? {})) {
-              if (!refsToRemove.has(ref)) continue
-              mountPatch[squadID] ??= {}
-              mountPatch[squadID][agentID] ??= {}
-              mountPatch[squadID][agentID][ref] = null
-            }
-          }
-        }
-        if (Object.keys(mountPatch).length > 0) nextPatch.skill_mounts = mountPatch
-      }
-      const existingCaps = currentProject.primary_assistant_capabilities
-      if (existingCaps) {
-        const capPatch: Record<string, { skills: { enabled?: string[]; disabled?: string[] } }> = {}
-        for (const agent of ["chat", "work"] as const) {
-          const skills = existingCaps[agent]?.skills
-          if (!skills) continue
-          const nextEnabled = skills.enabled?.filter((name) => !removedNames.has(name))
-          const nextDisabled = skills.disabled?.filter((name) => !removedNames.has(name))
-          const enabledChanged = skills.enabled !== undefined && nextEnabled?.length !== skills.enabled.length
-          const disabledChanged = skills.disabled !== undefined && nextDisabled?.length !== skills.disabled.length
-          if (!enabledChanged && !disabledChanged) continue
-          capPatch[agent] = {
-            skills: {
-              ...(enabledChanged ? { enabled: nextEnabled } : {}),
-              ...(disabledChanged ? { disabled: nextDisabled } : {}),
-            },
-          }
-        }
-        if (Object.keys(capPatch).length > 0) nextPatch.primary_assistant_capabilities = capPatch
-      }
-      return nextPatch
-    })
-  }
-
-  async function planRemovedSkillReferences(input: {
-    source: string
-    projectOnly: boolean
-    deleteDirectory: boolean
-    remote: boolean
-    matchesPath: (value: string) => boolean
-    matchesUrl: (value: string) => boolean
-  }) {
-    const current = Instance.current()?.directory
-    const directories = new Set([...(current ? [current] : []), ...(input.projectOnly ? [] : registeredDirectories())])
-    const plans = new Map<string, Set<string>>()
-    const inProject = <T>(directory: string, fn: () => Promise<T>) =>
-      directory === current ? fn() : Instance.provide({ directory, fn })
-
-    // Complete the inventory pass before changing grants. A failed read leaves the
-    // installation in place so the same removal can be retried under the catalog lock.
-    for (const directory of directories) {
-      if (!(await Filesystem.isDir(directory))) continue
-      await inProject(directory, async () => {
-        const config = await Config.get()
-        if (!config.skill_mounts && !config.primary_assistant_capabilities && !config.skill_policy) return
-        const affected = new Set<string>()
-        for (const skill of await Skill.all()) {
-          if (skill.builtin || skill.bundle || !path.isAbsolute(skill.location)) continue
-          const admitted = input.remote
-            ? (await Discovery.publishedSnapshotSource(path.dirname(skill.location))) === input.source
-            : Filesystem.contains(input.source, skill.location)
-          if (admitted) affected.add(skill.name)
-        }
-        if (!affected.size) return
-        const candidate = await Skill.snapshotForConfig({
-          ...config,
-          skills: {
-            ...config.skills,
-            paths: config.skills?.paths?.filter((item) => !input.matchesPath(item)),
-            urls: config.skills?.urls?.filter((item) => !input.matchesUrl(item)),
-          },
-        }, input.deleteDirectory ? input.source : undefined)
-        const incomplete = candidate.warnings.find((issue) =>
-          issue.kind === "explicit_skill_scan_failed" || issue.kind === "external_skill_scan_failed" ||
-          issue.kind === "skill_source_failed")
-        if (incomplete) throw new Error(incomplete.message)
-        const removed = new Set([...affected].filter((name) => !candidate.skills[name]))
-        if (removed.size) plans.set(directory, removed)
-      })
-    }
-    return async () => {
-      for (const [directory, names] of plans) await inProject(directory, () => pruneRemovedSkillMounts(names))
-    }
-  }
-
-  export async function remove(raw: z.input<typeof RemoveInput>) {
-    const input = RemoveInput.parse(raw)
-    const marketID = input.kind === "market" ? SkillMarket.identity(input.source).id : undefined
-    const url = input.kind === "url" || !input.kind ? configuredUrl(input.source) : undefined
-    const remote = input.kind === "url" || url !== undefined
-    const rawSource = marketID
-      ? managedMarketTarget(marketID)
-      : input.kind === "git"
-        ? managedGitTarget(normalizeGit(input.source))
-        : remote
-          ? url ?? input.source
-          : resolveSource(input.source)
-    const projectImportDir = !remote && !marketID && input.kind !== "git" ? projectImportSkillDirectory(rawSource) : undefined
-    const source = projectImportDir ?? rawSource
-    if (!remote && !marketID && input.kind !== "git" && Filesystem.contains(managedRoot(), source)) {
-      throw new SkillOwnershipError(source)
-    }
-
-    return withSkillCatalogMutation(() =>
-      withSkillSourceMutation(source, async () => {
-        const ownedDirectory = Boolean(projectImportDir || marketID || input.kind === "git")
-        const exists = ownedDirectory && await assertPhysicalSkillPath(source)
-        const verifyOwner = async () => {
-          if (input.kind === "git") return assertInstallationTarget(source, normalizeGit(input.source), "git_install", true)
-          if (marketID) await assertMarketTargetOwnership(source, marketID)
-          if (!(await assertPhysicalSkillPath(path.join(source, "SKILL.md"), true))) throw new SkillOwnershipError(source)
-          const definitions = await validateSkillDirectory(source)
-          const name = definitions[0]?.name
-          if (!name || definitions.length !== 1 || (projectImportDir && path.basename(source) !== slug(name))) {
-            throw new SkillOwnershipError(source)
-          }
-        }
-        if (exists) await verifyOwner()
-        const resolvePath = input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath : resolveSource
-        const matchesPath = (value: string) =>
-          !remote &&
-          (sameConfiguredSkillPath(resolvePath(value), rawSource) || sameConfiguredSkillPath(resolvePath(value), source))
-        const matchesUrl = (value: string) =>
-          (remote || !input.kind) && (value === input.source || (url !== undefined && configuredUrl(value) === url))
-
-        const globalBefore = await Config.getGlobal()
-        const matchedInGlobal =
-          globalBefore.skills?.paths?.some(matchesPath) || globalBefore.skills?.urls?.some(matchesUrl)
-        if (!matchedInGlobal && !exists) return false
-
-        const pruneGrants = await planRemovedSkillReferences({
-          source, remote, projectOnly: Boolean(projectImportDir), deleteDirectory: exists, matchesPath, matchesUrl,
-        })
-
-        // Prune explicit project skill mounts before removing the skill from
-        // global config so candidate config validation does not fail on the
-        // very references being retired by this removal.
-        await pruneGrants()
-
-        let removedFromGlobal = false
-        await patchGlobal((next) => {
-          next.skills = next.skills || {}
-          const beforePaths = next.skills.paths ?? []
-          const beforeUrls = next.skills.urls ?? []
-          const afterPaths = beforePaths.filter((item) => !matchesPath(item))
-          const afterUrls = beforeUrls.filter((item) => !matchesUrl(item))
-          if (afterPaths.length !== beforePaths.length || afterUrls.length !== beforeUrls.length) {
-            removedFromGlobal = true
-          }
-          next.skills.paths = afterPaths
-          next.skills.urls = afterUrls
-        })
-        const effective = await Config.getGlobal()
-        const stillConfigured =
-          effective.skills?.paths?.some(matchesPath) || effective.skills?.urls?.some(matchesUrl)
-        if (stillConfigured) {
-          throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
-        }
-
-        if (exists) {
-          await verifyOwner()
-          await rm(source, { recursive: true, force: false })
-        }
-        if (!removedFromGlobal && !exists) return false
-        await Config.state.resetAll()
-        await resetInstalledDiscoveryState()
-        return true
-      }),
-    )
-  }
-
   export async function setPolicy(raw: z.input<typeof PolicyInput>) {
     const input = PolicyInput.parse(raw)
     await patchGlobal((next) => {
@@ -811,40 +538,6 @@ export namespace SkillManager {
         location: path.join(itemDir, "SKILL.md"),
       })
     })
-  }
-}
-
-async function installedMarketIDs() {
-  const config = await Config.getGlobal()
-  const result = new Set<string>()
-  for (const configured of config.skills?.paths ?? []) {
-    const dir = resolveGlobalConfiguredPath(configured)
-    if (!dir || !Filesystem.contains(SkillManager.managedRoot(), dir) || !(await Filesystem.isDir(dir))) continue
-    const manifest = await readManifest(dir, SkillManager.managedRoot())
-    if (manifest?.kind === "market" && manifest.market_id) result.add(manifest.market_id)
-  }
-  return result
-}
-
-async function configuredGlobalSkillDefinition(name: string, target: string) {
-  if (Skill.hasBuiltin(name)) return "builtin"
-  const config = await Config.getGlobal()
-  for (const configured of config.skills?.paths ?? []) {
-    const dir = resolveGlobalConfiguredPath(configured)
-    if (!dir || sameConfiguredSkillPath(dir, target) || !(await Filesystem.isDir(dir))) continue
-    const definitions = await validateSkillDirectory(dir)
-    const existing = definitions.find((definition) => definition.name === name)
-    if (existing) return dir
-  }
-  return undefined
-}
-
-function configuredUrl(value: string) {
-  try {
-    return Discovery.normalizeSource(value)
-  } catch {
-    // Discovery reports invalid entries. They can still be removed by their exact text.
-    return undefined
   }
 }
 

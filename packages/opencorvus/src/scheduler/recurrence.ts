@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { DateTime } from "luxon"
 import { rrulestr, RRuleSet, RRule } from "rrule"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -114,39 +115,162 @@ export namespace Recurrence {
       throw new RangeError(`Invalid recurrence cursor timestamp: ${after}`)
     }
     const parsed = parse(rule)
-    if (!(parsed instanceof RRuleSet)) return seek(parsed, after)?.after(new Date(after), false)?.getTime() ?? null
-    const set = new RRuleSet(true)
-    for (const item of parsed.rrules()) {
-      const candidate = seek(item, after)
-      if (candidate) set.rrule(candidate)
+    if (!(parsed instanceof RRuleSet)) return occurrences(parsed, after).next().value ?? null
+
+    // Each rule consumes its own COUNT before exclusions. Explicit dates have
+    // already been resolved in their property timezone by the parser.
+    const excluded = new Set(parsed.exdates().map(date => date.getTime()))
+    const exclusions = parsed.exrules()
+    const streams = parsed.rrules()
+      .filter(item => !exclusions.some(other => covers(other, item)))
+      .map(item => occurrences(item, after))
+    const dates = parsed.rdates().map(date => date.getTime()).filter(date => date > after)
+    const heads = streams.map(stream => stream.next().value ?? Infinity)
+    let index = 0
+    const filters = exclusions.map(item => {
+      let stream: Generator<number> | undefined
+      let head = -Infinity
+      return (time: number) => {
+        if (head < time) {
+          if (!stream || (!item.options.count && time - head > DAY)) stream = occurrences(item, time - 1)
+          while (head < time) head = stream.next().value ?? Infinity
+        }
+        return head === time
+      }
+    })
+    for (;;) {
+      const time = heads.reduce((a, b) => Math.min(a, b), dates[index] ?? Infinity)
+      if (!Number.isFinite(time)) return null
+      if (!excluded.has(time) && !filters.some(matches => matches(time))) return time
+      if (time === dates[index]) index++
+      for (const [i, stream] of streams.entries()) {
+        if (heads[i] === time) heads[i] = stream.next().value ?? Infinity
+      }
     }
-    for (const item of parsed.exrules()) {
-      const candidate = seek(item, after)
-      if (candidate) set.exrule(candidate)
-    }
-    for (const date of parsed.rdates()) set.rdate(date)
-    for (const date of parsed.exdates()) set.exdate(date)
-    return set.after(new Date(after), false)?.getTime() ?? null
   }
 
-  /** Preserve interval phase in the rule's wall clock. The patched iterator owns gaps,
-   * repeated hours, exclusions and selector expansion at the successor. */
-  function seek(rule: RRule, after: number) {
-    const { freq, dtstart, tzid, interval, count } = rule.options
-    const unit = freq === RRule.SECONDLY ? 1000 : freq === RRule.MINUTELY ? 60_000 : freq === RRule.HOURLY ? 3600_000 : 0
-    if (!unit) return rule
-    const origin = dtstart.getTime()
-    const wall = tzid ? DateTime.fromMillis(after, { zone: tzid }).toUTC(0, { keepLocalTime: true }).toMillis() : after
-    const step = interval * unit
-    const skipped = Math.floor((wall - origin) / step)
-    if (skipped <= 0) return rule
-    // A filtered or zoned count measures actual deliveries, not elapsed intervals.
-    if (count && (tzid || Object.keys(rule.origOptions).some(key => key.startsWith("by")))) return rule
-    if (count && skipped >= count) return
-    return new RRule({
-      ...rule.origOptions, dtstart: new Date(origin + skipped * step),
-      count: count ? count - skipped : null,
-    }, true)
+  const DAY = 86_400_000
+
+  // A denser exclusion with the same period selectors covers every
+  // included tick. Prove this before iterating a wholly excluded series.
+  function covers(exclusion: RRule, inclusion: RRule) {
+    const { interval, count, until, ...selectors } = exclusion.options
+    const { interval: step, count: total, until: end, ...candidate } = inclusion.options
+    if (until && (!end || end > until)) return false
+    if (count && (!total || total > count || step !== interval)) return false
+    if (!count && selectors.freq === RRule.SECONDLY && interval === 1 &&
+        !Object.keys(exclusion.origOptions).some(key => key.startsWith("by"))) return true
+    return step % interval === 0 && isDeepStrictEqual(selectors, candidate)
+  }
+
+  function gcd(a: number, b: number): number {
+    while (b) [a, b] = [b, a % b]
+    return a
+  }
+
+  function calendarMatches(day: number, options: RRule["options"]) {
+    const { bymonth, bymonthday, bynmonthday, byyearday, byweekday } = options
+    if (!(bymonth?.length || bymonthday.length || bynmonthday.length || byyearday?.length || byweekday?.length)) return true
+    const date = new Date(day)
+    if (bymonth?.length && !bymonth.includes(date.getUTCMonth() + 1)) return false
+    if (byweekday?.length && !byweekday.includes((date.getUTCDay() + 6) % 7)) return false
+    if (bymonthday.length || bynmonthday.length) {
+      const last = new Date(day)
+      last.setUTCMonth(last.getUTCMonth() + 1, 0)
+      if (!bymonthday.includes(date.getUTCDate()) &&
+          !bynmonthday.includes(date.getUTCDate() - last.getUTCDate() - 1)) return false
+    }
+    if (byyearday?.length) {
+      const first = date.setUTCMonth(0, 1)
+      const next = date.setUTCFullYear(date.getUTCFullYear() + 1)
+      if (!byyearday.includes((day - first) / DAY + 1) && !byyearday.includes((day - next) / DAY)) return false
+    }
+    return true
+  }
+
+  function localInstant(wall: number, zone: string): number | undefined {
+    const local = DateTime.fromMillis(wall, { zone: "UTC" }).setZone(zone, { keepLocalTime: true })
+    if (local.toUTC(0, { keepLocalTime: true }).toMillis() !== wall) return
+    return Math.min(...local.getPossibleOffsets().map(value => value.toMillis()))
+  }
+
+  function* occurrences(rule: RRule, after: number): Generator<number, void> {
+    const o = rule.options
+    if (o.freq < RRule.HOURLY) {
+      for (let date = rule.after(new Date(after)); date; date = rule.after(date)) yield date.getTime()
+      return
+    }
+    const until = o.until?.getTime() ?? Infinity
+    if (after >= until) return
+    const unit = o.freq === RRule.HOURLY ? 3600_000 : o.freq === RRule.MINUTELY ? 60_000 : 1000
+    const origin = o.dtstart.getTime()
+    const firstDay = Math.floor(origin / DAY) * DAY
+    const anchor = Math.floor(origin / unit) * unit
+    const step = o.interval * unit
+    const stride = gcd(step, DAY)
+
+    // A tick t belongs to a day d iff d + t = anchor (mod step).
+    // Only DAY / gcd(step, DAY) clock residues can ever be reached.
+    const phases = new Map<number, number[]>()
+    for (let tick = (anchor - firstDay) % stride; tick < DAY; tick += stride) {
+      if (o.byhour?.length && !o.byhour.includes(Math.floor(tick / 3600_000))) continue
+      if (unit <= 60_000 && o.byminute?.length && !o.byminute.includes(Math.floor(tick / 60_000) % 60)) continue
+      if (unit === 1000 && o.bysecond?.length && !o.bysecond.includes(tick / 1000 % 60)) continue
+      const key = tick % step
+      const ticks = phases.get(key)
+      if (ticks) ticks.push(tick)
+      else phases.set(key, [tick])
+    }
+    if (!phases.size) return
+
+    // Smaller fields expand inside a single period. Select positions after
+    // removing nonexistent local times, then apply DTSTART and COUNT.
+    const minutes = unit === 3600_000 ? o.byminute : [0]
+    const seconds = unit > 1000 ? o.bysecond : [0]
+    const offsets = [...new Set(minutes.flatMap(m => seconds.map(s => (60 * m + s) * 1000)))].sort((a, b) => a - b)
+    const select = (values: number[]) => o.bysetpos?.length
+      ? [...new Set(o.bysetpos.map(pos => values.at(pos > 0 ? pos - 1 : pos))
+          .filter((n): n is number => n !== undefined))].sort((a, b) => a - b)
+      : values
+    const ordinary = select(offsets)
+    if (!ordinary.length) return
+    const zone = o.tzid
+    const wall = (ms: number) => zone ? DateTime.fromMillis(ms, { zone }).toUTC(0, { keepLocalTime: true }).toMillis() : ms
+    const cursor = wall(after)
+    const cursorDay = Math.floor(cursor / DAY) * DAY
+    let remaining = o.count ?? Infinity
+    const limit = Math.min(Date.UTC(10000, 0, 1), until + 2 * DAY)
+    for (let day = o.count ? firstDay : Math.max(firstDay, cursorDay); day < limit; day += DAY) {
+      const ticks = phases.get(((anchor - day) % step + step) % step)
+      if (!ticks || !calendarMatches(day, o)) continue
+      const start = zone ? localInstant(day, zone) : day
+      const end = zone ? localInstant(day + DAY - 1000, zone) : day + DAY - 1000
+      const regular = start !== undefined && end === start + DAY - 1000
+      if (regular && day < cursorDay && day > firstDay) {
+        remaining -= ticks.length * ordinary.length
+        if (remaining <= 0) return
+        continue
+      }
+      for (const tick of ticks) {
+        if (day + tick < anchor) continue
+        if (!o.count && day + tick + unit <= cursor) continue
+        if (regular && day + tick > anchor && start + tick + unit <= after) {
+          remaining -= ordinary.length
+          if (remaining <= 0) return
+          continue
+        }
+        const instants = regular
+          ? ordinary.map(offset => start + tick + offset)
+          : select(offsets.map(offset => localInstant(day + tick + offset, zone!))
+              .filter((n): n is number => n !== undefined))
+        for (const time of instants) {
+          if (day + tick === anchor && wall(time) < origin) continue
+          if (time > until) return
+          if (time > after) yield time
+          if (--remaining === 0) return
+        }
+      }
+    }
   }
 
   /** A prepared successor is valid for every cursor before that successor.

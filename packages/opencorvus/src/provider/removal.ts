@@ -218,8 +218,19 @@ export async function removeProvider(input: {
         // Inspect the stored auth entry so the receipt never reports "absent"
         // while also claiming a credential was intentionally retained.
         const unresolved = dependency === "unresolved"
-        const storedCredential = await Auth.inspect(input.providerID).catch(() => undefined)
-        const hasStoredCredential = Boolean(storedCredential?.info)
+        let hasStoredCredential: boolean
+        try {
+          hasStoredCredential = Boolean((await Auth.inspect(input.providerID))?.info)
+        } catch {
+          return ProviderRemovalReceipt.parse({
+            ...input,
+            status: "committed_with_residue",
+            config: "committed",
+            removedReferences,
+            credential: "residue",
+            residue: [{ owner: "credential", message: "Stored credential inspection failed" }],
+          })
+        }
         const retainedUnownedCredential = !canDisconnect && dependency === "unused" && hasStoredCredential
         const retainedSharedCredential = dependency === "shared" && hasStoredCredential
         const residue: Array<{ owner: "credential"; message: string }> = unresolved

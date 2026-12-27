@@ -10,46 +10,8 @@ import { Filesystem } from "@/util/filesystem"
 import { taskCheckpointExcludes } from "@/snapshot/excludes"
 import type { Stats } from "node:fs"
 
-export type EngineGitRepository = Readonly<{
-  workTree: string
-  gitDir: string
-}>
-
-export type EngineGitIdentity = Readonly<{
-  name: string
-  email: string
-}>
-
-export type EngineGitObjectFormat = "sha1" | "sha256"
-
-export type EngineGitFileFingerprint = Readonly<{
-  device: number
-  inode: number
-  mode: number
-  size: number
-  modifiedMilliseconds: number
-  changedMilliseconds: number
-}>
-
-export type EngineGitRawBlobSource = Readonly<{
-  mark: number
-  content:
-    | Readonly<{
-        kind: "file"
-        absolutePath: string
-        fingerprint: EngineGitFileFingerprint
-      }>
-    | Readonly<{
-        kind: "bytes"
-        bytes: Uint8Array
-      }>
-}>
-
-export type EngineGitIndexEntry = Readonly<{
-  mode: "100644" | "100755" | "120000" | "160000"
-  objectID: string
-  relativePath: string
-}>
+import type { EngineGitRepository, EngineGitIdentity, EngineGitObjectFormat, EngineGitFileFingerprint, EngineGitRawBlobSource, EngineGitIndexEntry } from "./git-checkpoint-types"
+export type { EngineGitRepository, EngineGitIdentity, EngineGitObjectFormat, EngineGitFileFingerprint, EngineGitRawBlobSource, EngineGitIndexEntry } from "./git-checkpoint-types"
 
 type EngineGitTarget = Readonly<{
   cwd: string

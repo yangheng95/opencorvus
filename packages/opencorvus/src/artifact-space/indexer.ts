@@ -1,5 +1,4 @@
 import { Database, eq, sql } from "@/storage/db"
-import { EngineArtifactTable } from "@/engine/engine.sql"
 import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
 import { resourceIdentity } from "@/engine/artifact-resource-identity"
 import { memoryIndexTextV1 } from "@/memory/search-text"
@@ -95,24 +94,7 @@ export function syncEngineArtifactInTransaction(
   for (const { ref } of projection.taskResourceLocators(input.previousPayload, owner.projectID)) {
     const entryID = taskResourceSpaceEntryID(input.taskID, resourceIdentity(ref))
     if (updated.has(entryID)) continue
-    const candidates = projection.spaceKeys(db, sql`
-      SELECT catalog_revision key, id FROM engine_artifact
-      WHERE task_id=${input.taskID} AND catalog_resource_count>0 AND EXISTS (
-        SELECT 1 FROM json_each(payload,'$.resources') r
-        WHERE json_extract(r.value,'$.path')=${ref.path}
-          AND json_extract(r.value,'$.snapshot.snapshot_id')=${ref.snapshot.snapshot_id})`)
-    for (const id of candidates) {
-      const row = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, id)).get()!
-      projection.syncEngineArtifactInTransaction(db, {
-        taskID: row.task_id, kind: row.kind, payload: row.payload, label: row.label,
-        timeCreated: row.time_created, timeUpdated: row.time_updated,
-      }, value => {
-        if (value.id !== entryID) return
-        upsertSpaceEntryInTransaction(db, value)
-        updated.add(entryID)
-      })
-    }
-    if (!updated.has(entryID)) {
+    if (!projection.syncEnvelopeResourceInTransaction(db, input.taskID, ref, liveWriter(db))) {
       const retainedByCatalog = projection.syncCatalogResourceEntryInTransaction(db, input.taskID, entryID, liveWriter(db))
       if (!retainedByCatalog) removeEntry(db, entryID)
     }

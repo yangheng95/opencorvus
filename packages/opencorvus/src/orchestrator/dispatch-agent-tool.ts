@@ -36,7 +36,7 @@ import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
 import { taskHasUnsettledDispatchInTransaction } from "@/engine/task-observation"
 import { Log } from "@/util/log"
 import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
-import { dispatchRecoveryCandidateExistsInTransaction } from "@/engine/dispatch-delivery-disposition"
+import { dispatchRecoveryCandidatesInTransaction } from "@/engine/dispatch-delivery-disposition"
 import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { notifySubagentStop } from "@/hooks/runtime"
@@ -52,13 +52,119 @@ function isAuthorizedTaskStopCancellation(input: {
   if (!isExecutionCancellationError(input.error)) return false
   const matchesTask = !input.error.origin.taskID || input.error.origin.taskID === input.taskID
   if (matchesTask && isTaskWideCancellationReason(input.error)) return true
-  return !Database.use((db) =>
-    dispatchRecoveryCandidateExistsInTransaction(db, {
-      taskID: input.taskID,
-      sessionID: input.sessionID,
-      dispatchID: input.dispatchID,
-    }),
+  return Database.use((db) =>
+    dispatchRecoveryCandidatesInTransaction(db, { descriptors: [input] }).length === 0,
   )
+}
+
+/** Reconcile one detached member. The collection owns delivery readiness
+ * only after this member's failure has been settled durably. */
+export async function reconcileDetachedDispatchFailure(
+  input: { taskID: string; dispatchID: string; target: string },
+  { sessionID: completedSessionID, outcome, executionError, error }: Parameters<Parameters<typeof detachDispatchExecution>[0]["onDeliveryFailure"]>[0],
+) {
+  const { target } = input
+  if (
+    isAuthorizedTaskStopCancellation({
+      taskID: input.taskID,
+      sessionID: completedSessionID,
+      dispatchID: input.dispatchID,
+      error: executionError ?? error,
+    })
+  ) {
+    return
+  }
+  log.error("detached dispatch completion delivery failed", {
+    taskID: input.taskID,
+    target,
+    dispatchID: input.dispatchID,
+    sessionID: completedSessionID,
+    error: error instanceof Error ? error.message : String(error),
+    errorName: error instanceof Error ? error.name : undefined,
+  })
+  let infrastructureOutcome: Extract<DispatchOutcomeResult, { kind: "infrastructure_failure" }> | undefined
+  if (outcome?.kind === "infrastructure_failure") infrastructureOutcome = outcome
+  if (!infrastructureOutcome && executionError instanceof WorkerTurnSettlementError) {
+    infrastructureOutcome = workerTurnSettlementFailureOutcome({
+      taskID: input.taskID,
+      dispatchID: input.dispatchID,
+      error: executionError,
+    })
+  }
+  if (executionError && !infrastructureOutcome) {
+    const { recordTaskInfrastructureError } = await import("@/engine/persist")
+    const infrastructureArtifactID = recordTaskInfrastructureError({
+      taskID: input.taskID,
+      component: "dispatch-agent",
+      operation: "execute-detached-worker",
+      reason:
+        executionError instanceof Error
+          ? `${executionError.name}: ${executionError.message}`
+          : String(executionError),
+      errorName: executionError instanceof Error ? executionError.name : undefined,
+      sessionID: completedSessionID,
+      context: { target, dispatchID: input.dispatchID },
+    })
+    const failedOutcome = DispatchOutcome.infrastructureFailure({
+      operation: "execute-detached-worker",
+      message: executionError instanceof Error ? executionError.message : String(executionError),
+      errorName: executionError instanceof Error ? executionError.name : undefined,
+      sessionID: completedSessionID,
+      recoveryAuthority: resolveDispatchOccurrenceAuthority({
+        taskID: input.taskID,
+        dispatchID: input.dispatchID,
+      }),
+      infrastructureError: exactEngineArtifactLocator({
+        taskID: input.taskID,
+        artifactID: infrastructureArtifactID,
+      }),
+    })
+    if (failedOutcome.kind !== "infrastructure_failure") {
+      throw new Error("Detached worker failure constructor returned a non-infrastructure outcome")
+    }
+    infrastructureOutcome = failedOutcome
+  }
+  if (infrastructureOutcome) {
+    const infrastructureFactID = infrastructureOutcome.infrastructure_error?.artifact_id
+    if (!infrastructureFactID) {
+      throw new Error(
+        `Detached dispatch infrastructure recovery has no durable fact for ${completedSessionID}`,
+      )
+    }
+    settleDispatchOrReturnExisting({
+      taskID: input.taskID,
+      dispatchID: input.dispatchID,
+      outcome: infrastructureOutcome,
+    })
+    const { reconcileSettledDispatchDelivery } = await import("@/engine/task-root-ingress-delivery")
+    const result = await reconcileSettledDispatchDelivery({
+      taskID: input.taskID,
+      sessionID: completedSessionID,
+      dispatchID: input.dispatchID,
+    })
+    if (
+      result === "delivered" ||
+      result === "already_delivered" ||
+      result === "collection_pending" ||
+      result === "suppressed_budget_exhausted"
+    )
+      return result
+    throw new Error(`Detached dispatch infrastructure recovery is ${result} for ${completedSessionID}`)
+  }
+  const { reconcileTerminalAgentLifecycleDelivery } = await import("@/engine/task-root-ingress-delivery")
+  const result = await reconcileTerminalAgentLifecycleDelivery({
+    taskID: input.taskID,
+    sessionID: completedSessionID,
+    dispatchID: input.dispatchID,
+  })
+  if (
+    result === "delivered" ||
+    result === "already_delivered" ||
+    result === "collection_pending" ||
+    result === "suppressed_budget_exhausted"
+  )
+    return result
+  throw new Error(`Detached worker lifecycle recovery is ${result} for Session ${completedSessionID}`)
 }
 
 const writeAdapters = DispatchAdapterContractRegistry.ids.filter(DispatchAdapterContractRegistry.ownsWorktreeUsage)
@@ -598,108 +704,8 @@ export function createDispatchAgentTool(input: {
               )
             }
           },
-          onDeliveryFailure: async ({ sessionID: completedSessionID, outcome, executionError, error }) => {
-            if (
-              isAuthorizedTaskStopCancellation({
-                taskID: input.taskID,
-                sessionID: completedSessionID,
-                dispatchID: dispatch.dispatchID,
-                error: executionError ?? error,
-              })
-            ) {
-              return
-            }
-            log.error("detached dispatch completion delivery failed", {
-              taskID: input.taskID,
-              target,
-              dispatchID: dispatch.dispatchID,
-              sessionID: completedSessionID,
-              error: error instanceof Error ? error.message : String(error),
-              errorName: error instanceof Error ? error.name : undefined,
-            })
-            let infrastructureOutcome: Extract<DispatchOutcomeResult, { kind: "infrastructure_failure" }> | undefined
-            if (outcome?.kind === "infrastructure_failure") infrastructureOutcome = outcome
-            if (!infrastructureOutcome && executionError instanceof WorkerTurnSettlementError) {
-              infrastructureOutcome = workerTurnSettlementFailureOutcome({
-                taskID: input.taskID,
-                dispatchID: dispatch.dispatchID,
-                error: executionError,
-              })
-            }
-            if (executionError && !infrastructureOutcome) {
-              const { recordTaskInfrastructureError } = await import("@/engine/persist")
-              const infrastructureArtifactID = recordTaskInfrastructureError({
-                taskID: input.taskID,
-                component: "dispatch-agent",
-                operation: "execute-detached-worker",
-                reason:
-                  executionError instanceof Error
-                    ? `${executionError.name}: ${executionError.message}`
-                    : String(executionError),
-                errorName: executionError instanceof Error ? executionError.name : undefined,
-                sessionID: completedSessionID,
-                context: { target, dispatchID: dispatch.dispatchID },
-              })
-              const failedOutcome = DispatchOutcome.infrastructureFailure({
-                operation: "execute-detached-worker",
-                message: executionError instanceof Error ? executionError.message : String(executionError),
-                errorName: executionError instanceof Error ? executionError.name : undefined,
-                sessionID: completedSessionID,
-                recoveryAuthority: resolveDispatchOccurrenceAuthority({
-                  taskID: input.taskID,
-                  dispatchID: dispatch.dispatchID,
-                }),
-                infrastructureError: exactEngineArtifactLocator({
-                  taskID: input.taskID,
-                  artifactID: infrastructureArtifactID,
-                }),
-              })
-              if (failedOutcome.kind !== "infrastructure_failure") {
-                throw new Error("Detached worker failure constructor returned a non-infrastructure outcome")
-              }
-              infrastructureOutcome = failedOutcome
-            }
-            if (infrastructureOutcome) {
-              const infrastructureFactID = infrastructureOutcome.infrastructure_error?.artifact_id
-              if (!infrastructureFactID) {
-                throw new Error(
-                  `Detached dispatch infrastructure recovery has no durable fact for ${completedSessionID}`,
-                )
-              }
-              settleDispatchOrReturnExisting({
-                taskID: input.taskID,
-                dispatchID: dispatch.dispatchID,
-                outcome: infrastructureOutcome,
-              })
-              const { reconcileSettledDispatchDelivery } = await import("@/engine/task-root-ingress-delivery")
-              const result = await reconcileSettledDispatchDelivery({
-                taskID: input.taskID,
-                sessionID: completedSessionID,
-                dispatchID: dispatch.dispatchID,
-              })
-              if (
-                result === "delivered" ||
-                result === "already_delivered" ||
-                result === "collection_pending" ||
-                result === "suppressed_budget_exhausted"
-              )
-                return
-              throw new Error(`Detached dispatch infrastructure recovery is ${result} for ${completedSessionID}`)
-            }
-            const { reconcileTerminalAgentLifecycleDelivery } = await import("@/engine/task-root-ingress-delivery")
-            const result = await reconcileTerminalAgentLifecycleDelivery({
-              taskID: input.taskID,
-              sessionID: completedSessionID,
-              dispatchID: dispatch.dispatchID,
-            })
-            if (
-              result === "delivered" ||
-              result === "already_delivered" ||
-              result === "collection_pending" ||
-              result === "suppressed_budget_exhausted"
-            )
-              return
-            throw new Error(`Detached worker lifecycle recovery is ${result} for Session ${completedSessionID}`)
+          onDeliveryFailure: async failure => {
+            await reconcileDetachedDispatchFailure({ taskID: input.taskID, dispatchID: dispatch.dispatchID, target }, failure)
           },
           onPipelineOwnerCleanupFailure: async ({ sessionID: completedSessionID, error }) => {
             const { recordTaskInfrastructureError } = await import("@/engine/persist")

@@ -39,12 +39,11 @@ async function captureHookText(
       if (!remaining) {
         if (chunk.byteLength > 0) {
           truncated = true
-          if (transport === "http") break // Returning the response iterator cancels its reader.
         }
         continue // Drain the command pipe until the child exits.
       }
       if (transport === "http") {
-        if (chunk.byteLength > remaining) {
+        if (chunk.byteLength >= remaining) {
           truncated = true
           const bytes = chunk.subarray(0, remaining)
           text += decoder.decode(bytes, { stream: true })

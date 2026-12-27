@@ -17,7 +17,6 @@ import { operatorInputStop } from "./completed-reply"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
-import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Database, and, desc, eq, ne, sql } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { SessionInboxEventTable, SessionInboxItemTable, SessionPromptOwnerTable, SessionTable } from "./session.sql"
@@ -25,6 +24,7 @@ import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
 
+import { createInboxView, cursorForView as captureCursor, type ViewCursor as InboxCursor } from "./inbox-view"
 export namespace SessionInbox {
   export const Lane = replay.Lane
   export type Lane = replay.Lane
@@ -54,327 +54,51 @@ export namespace SessionInbox {
   export const hasPartsContent = replay.hasPartsContent
   export const literalText = replay.literalText
 
-  const wakeWaiters = new Map<string, Set<() => void>>()
-
-  export function subscribeWake(sessionID: string, wake: () => void): () => void {
-    let waiters = wakeWaiters.get(sessionID)
-    if (!waiters) {
-      waiters = new Set()
-      wakeWaiters.set(sessionID, waiters)
-    }
-    waiters.add(wake)
-    return () => {
-      const current = wakeWaiters.get(sessionID)
-      current?.delete(wake)
-      if (current?.size === 0) wakeWaiters.delete(sessionID)
-    }
-  }
-
-  export function notifyWake(sessionID: string): void {
-    const waiters = wakeWaiters.get(sessionID)
-    if (!waiters) return
-    for (const wake of [...waiters]) wake()
-  }
-
-  export function isMissionOperator(item: Entry) {
-    return item.sourceKind === "mission" && item.author === "user"
-  }
-
-  // A parked notification is valid work but cannot authorize a new Mission occurrence.
-  function resumeEntry(db: Database.TxOrDb, state: ProjectionState, stoppedAt?: string) {
-    const first = state.nextStep[0] ?? state.nextTurn[0]
-    if (!first) return
-    const current = currentMissionExecutionClosureInTransaction(db, state.sessionID)
-    if (!current || current.state === "opened") return first
-    if (current.state !== "closed" || current.source !== "mission.abort" || (stoppedAt && current.eventID !== stoppedAt)) return
-    return state.nextStep.find(isMissionOperator) ?? state.nextTurn.find(isMissionOperator)
-  }
-
-  export function canEnqueueMissionSessionInTransaction(
-    db: Database.TxOrDb,
-    state: Pick<ProjectionState<unknown>, "sessionID" | "nextTurn" | "nextStep" | "activeClaim">,
-  ): boolean {
-    const closure = currentMissionExecutionClosureInTransaction(db, state.sessionID)
-    if (closure?.state === "opened") return true
-    return Boolean(
-      closure?.state === "closed" &&
-        closure.source === "mission.abort" &&
-        (state.activeClaim || state.nextTurn.length || state.nextStep.length),
-    )
-  }
-
-  function sessionArchivedInTransaction(db: Database.TxOrDb, sessionID: string): boolean {
-    const row = db
-      .select({ archived: SessionTable.time_archived })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, sessionID))
-      .get()
-    return row?.archived !== null && row?.archived !== undefined
-  }
-
-  export function isSessionArchived(sessionID: string): boolean {
-    return Database.use((db) => sessionArchivedInTransaction(db, sessionID))
-  }
-
-  function assertSessionNotArchivedInTransaction(db: Database.TxOrDb, sessionID: string, itemID = "new"): void {
-    if (sessionArchivedInTransaction(db, sessionID)) {
-      throw new EditUnsupportedError({
-        sessionID,
-        itemID,
-        message: `Session ${sessionID} is archived and cannot accept or execute inbox turns until restored`,
-      })
-    }
-  }
-
-  function capabilitiesForSessionInTransaction(db: Database.TxOrDb, state: ProjectionState, activeExecution: boolean): Capabilities {
-    const session = db
-      .select({ kind: SessionTable.kind, archived: SessionTable.time_archived })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, state.sessionID))
-      .get()
-    const archived = session?.archived !== null && session?.archived !== undefined
-    const writable = session?.kind === "assistant" || session?.kind === "mission"
-    const executable = writable && !archived
-    const canEnqueue =
-      executable &&
-      (session?.kind === "assistant" ||
-        (session?.kind === "mission" && canEnqueueMissionSessionInTransaction(db, state)))
-    return {
-      enqueue: canEnqueue,
-      edit: writable,
-      remove: writable,
-      reorder: writable,
-      steer: executable && activeExecution,
-      resume: executable && !activeExecution && (session.kind !== "mission" || !!resumeEntry(db, state)),
-      clear: writable,
-    }
-  }
-
-  function buildViewInTransaction(db: Database.TxOrDb, state: ProjectionState, activeExecution: boolean): View {
-    const hasPendingItems = state.nextTurn.length > 0 || state.nextStep.length > 0
-    return {
-      sessionID: state.sessionID,
-      revision: state.revision,
-      nextTurn: [...state.nextTurn],
-      nextStep: [...state.nextStep],
-      parked: !activeExecution && hasPendingItems,
-      capabilities: capabilitiesForSessionInTransaction(db, state, activeExecution),
-    }
-  }
-
-  function localExecution(sessionID: string): boolean | undefined {
-    // The assistant row covers a single model step. A live local turn also
-    // owns the gaps between those rows, including tool and prompt preparation.
-    const phase = SessionPromptState.promptPhase(sessionID)
-    if (phase !== "absent") return phase === "open" && SessionStatus.isActive(sessionID)
-    return undefined
-  }
-
-  export function isSessionActive(sessionID: string): boolean {
-    const local = localExecution(sessionID)
-    if (local !== undefined) return local
-    const active = SessionPromptOwner.activeExecution(sessionID)
-    return !!active && !active.authority.inbox_closing
-  }
-
-  /** A nested queue write releases a savepoint. Only the outer commit may
-   * signal subscribers or start a new, independently owned execution. */
-  export function afterCommit(notify: () => void): void {
-    if (!Database.hasActiveTransaction()) return notify()
-    Database.effect(() => Database.runOutsideContext(notify))
-  }
-
-  const MAX_PUBLISHED_VIEW_CACHE = 256
-  const lastPublishedViews = new Map<string, { signature: string; updatedAt: number }>()
-
-  function viewSignature(currentView: View): string {
-    return JSON.stringify([
-      currentView.revision,
-      currentView.parked,
-      currentView.capabilities.enqueue,
-      currentView.capabilities.steer,
-      currentView.capabilities.resume,
-      currentView.nextStep.map((entry) => entry.id),
-      currentView.nextTurn.map((entry) => entry.id),
-    ])
-  }
-
-  function recordPublishedView(currentView: View, deduplicate: boolean): number | undefined {
-    const prev = lastPublishedViews.get(currentView.sessionID)
-    const signature = viewSignature(currentView)
-    if (deduplicate && prev?.signature === signature) return undefined
-    const updatedAt = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1)
-    lastPublishedViews.delete(currentView.sessionID)
-    lastPublishedViews.set(currentView.sessionID, { signature, updatedAt })
-    if (lastPublishedViews.size > MAX_PUBLISHED_VIEW_CACHE) {
-      const oldest = lastPublishedViews.keys().next().value
-      if (oldest !== undefined) lastPublishedViews.delete(oldest)
-    }
-    return updatedAt
-  }
-
-  function publishView(currentView: View, wake = false, deduplicate = false): void {
-    afterCommit(() => {
-      const updatedAt = recordPublishedView(currentView, deduplicate)
-      if (updatedAt !== undefined) {
-        void Bus.publish(Event.Updated, {
-          sessionID: currentView.sessionID,
-          view: currentView,
-          updatedAt,
-        })
-      }
-      if (wake) notifyWake(currentView.sessionID)
-    })
-  }
-
-  export function state(sessionID: string): ProjectionState {
-    return Database.transaction((db) => materialize(db, readPositions(db, sessionID)))
-  }
-
-  export function view(sessionID: string, options?: { activeExecution?: boolean }): View {
-    const active = options?.activeExecution ?? isSessionActive(sessionID)
-    // Items and events must belong to the same snapshot when a peer enqueues
-    // between the two reads. Otherwise the cursor can skip the new item.
-    return Database.transaction((db) => buildViewInTransaction(db, materialize(db, readPositions(db, sessionID)), active))
-  }
-
-  export type ViewCursor = {
-    revision: number
-    parked?: boolean
-    steer?: boolean
-    resume?: boolean
-  }
-
-  /** External commits include unrelated projects. Inspect only the indexed
-   * tail before loading any queue contents or observing a prompt owner. */
-  export function updateAfter(sessionID: string, cursor: number | ViewCursor) {
-    const revision = typeof cursor === "number" ? cursor : cursor.revision
-    const events = SessionInboxEventTable
-    const latest = Database.use((db) => db.select({ seq: events.seq })
-      .from(events).where(eq(events.session_id, sessionID)).orderBy(desc(events.seq)).limit(1).get())
-    if (!latest) return
-    if (latest.seq > revision) {
-      const nextView = view(sessionID)
-      const updatedAt = recordPublishedView(nextView, false) ?? Date.now()
-      return { sessionID, view: nextView, updatedAt }
-    }
-    if (typeof cursor === "number") return
-    const nextView = view(sessionID)
-    const stateChanged =
-      (cursor.parked !== undefined && nextView.parked !== cursor.parked) ||
-      (cursor.steer !== undefined && nextView.capabilities.steer !== cursor.steer) ||
-      (cursor.resume !== undefined && nextView.capabilities.resume !== cursor.resume)
-    if (!stateChanged) return
-    const updatedAt = recordPublishedView(nextView, false) ?? Date.now()
-    return { sessionID, view: nextView, updatedAt }
-  }
-
-  // Edits affect content and version, never lane or claim membership. Keep the
-  // partial replay private so its revision cannot be used for writes or views.
-  function membershipEvents(db: Database.TxOrDb, sessions: string | readonly string[]) {
-    return readEvents(db, sessions, ne(SessionInboxEventTable.kind, "edited"))
-  }
-
-  function membership(sessionID: string) {
-    return Database.use((db) => {
-      const { nextTurn, nextStep, activeClaim } = readPositions(db, sessionID, membershipEvents(db, sessionID))
-      return { nextTurn, nextStep, activeClaim }
-    })
-  }
-
-  function countPending(
-    { nextTurn, nextStep, activeClaim }: Pick<Queue, "nextTurn" | "nextStep" | "activeClaim">,
-    options?: { includeClaim?: boolean },
-  ) {
-    return nextTurn.length + nextStep.length + (options?.includeClaim && activeClaim ? activeClaim.items.length : 0)
-  }
-
-  export function pendingCount(sessionID: string, options?: { includeClaim?: boolean }): number {
-    return countPending(membership(sessionID), options)
-  }
-
-  export function hasPending(sessionID: string | readonly string[], options?: { includeClaim?: boolean }): boolean {
-    if (typeof sessionID === "string") return pendingCount(sessionID, options) > 0
-    if (!sessionID.length) return false
-    return Database.use((db) => {
-      const events = membershipEvents(db, sessionID)
-      for (const [id, group] of Map.groupBy(events, row => row.sessionID)) {
-        if (countPending(readPositions(db, id, group), options) > 0) return true
-      }
-      return false
-    })
-  }
-
-  export function hasPendingNextStep(sessionID: string): boolean {
-    return membership(sessionID).nextStep.length > 0
-  }
-
-  function requestWake(db: Database.TxOrDb, queue: Queue, observed?: SessionPromptOwner.ObservedAuthority) {
-    RuntimeExecutionSettlement.assertAdmissionOpen("session_wake_loop")
-    SessionPromptOwner.requestInboxWake(db, queue.sessionID, queue.revision, observed)
-  }
-
-  function pendingThrough(queue: Pick<Queue, "nextTurn" | "nextStep">, through: number) {
-    const requested = (item: Position) => item.enqueueSeq <= through
-    return queue.nextTurn.some(requested) || queue.nextStep.some(requested)
-  }
-
-  export function hasPendingThrough(sessionID: string, through: number): boolean {
-    return through > 0 && pendingThrough(membership(sessionID), through)
-  }
-
-  function acknowledgeWake(db: Database.TxOrDb, owner: SessionPromptOwner.Authority) {
-    const table = SessionPromptOwnerTable
-    db.update(table).set({ inbox_wake_seq: 0 }).where(and(
-      eq(table.session_id, owner.session_id), eq(table.generation, owner.generation),
-      eq(table.inbox_closing, false), eq(table.inbox_wake_seq, owner.inbox_wake_seq),
-    )).run()
-  }
-
-  /** Only an explicit wake issued to this physical owner can leave standby.
-   * Later passive inputs must not inherit an already satisfied request. */
-  export function shouldWakeFromStandby(sessionID: string, signal: AbortSignal): boolean {
-    const owner = SessionPromptOwner.current(sessionID)
-    if (!owner?.inbox_wake_seq || owner.inbox_closing || SessionPromptState.promptOwner(sessionID) !== signal ||
-      SessionPromptState.localOwnerGeneration(sessionID, owner.directory) !== owner.generation) return false
-    if (hasPendingThrough(sessionID, owner.inbox_wake_seq)) return true
-    // A concurrent, newer wake must survive this owner's return to standby.
-    Database.immediateTransaction(db => acknowledgeWake(db, owner))
-    return false
-  }
-
-  export function requestResume(sessionID: string) {
-    while (true) {
-      const local = localExecution(sessionID)
-      const observed = local === undefined ? SessionPromptOwner.observeCurrent(sessionID) : undefined
-      const attempt = Database.immediateTransaction((db) => {
-        let active = local
-        if (active === undefined) {
-          const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, sessionID, observed)
-          if (!owner.stable) return undefined
-          active = !!owner.active && !owner.active.authority.inbox_closing
-        }
-        const queue = positionsForUpdate(db, sessionID)
-        assertSessionNotArchivedInTransaction(db, sessionID, "resume")
-        const state = materialize(db, queue)
-        const resumed = !!resumeEntry(db, state)
-        if (resumed) requestWake(db, queue, observed)
-        return { resumed, view: buildViewInTransaction(db, state, resumed || active) }
-      })
-      if (attempt) return attempt
-    }
-  }
-
-  export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
-
   function requestRow(db: Database.TxOrDb, sessionID: string, requestID: string) {
     return db.select().from(SessionInboxItemTable)
       .where(and(eq(SessionInboxItemTable.session_id, sessionID), eq(SessionInboxItemTable.request_id, requestID))).get()
   }
 
-  export function hasRequest(sessionID: string, requestID: string) {
-    return Database.use(db => Boolean(requestRow(db, sessionID, requestID)))
-  }
+  const views = createInboxView<
+    Database.TxOrDb, Entry, ProjectionState, Queue, SessionPromptOwner.Authority,
+    SessionPromptOwner.ObservedAuthority, ReturnType<typeof readEvents>[number]
+  >({
+    Database, SessionPromptOwner, SessionPromptState, SessionStatus, EditUnsupportedError,
+    currentMissionExecutionClosureInTransaction, positionsForUpdate, materialize, readPositions, requestRow,
+    operatorInputStop, findStrandedAdmittedInputInTransaction,
+    stateTransaction: read => Database.transaction(read),
+    clearWake(db, { sessionID, generation, sequence }) {
+      const table = SessionPromptOwnerTable
+      db.update(table).set({ inbox_wake_seq: 0 }).where(and(
+        eq(table.session_id, sessionID), eq(table.generation, generation),
+        eq(table.inbox_closing, false), eq(table.inbox_wake_seq, sequence),
+      )).run()
+    },
+    session: (db, id) => db.select({ kind: SessionTable.kind, archived: SessionTable.time_archived })
+      .from(SessionTable).where(eq(SessionTable.id, id)).get(),
+    membershipEvents: (db, ids) => readEvents(db, ids, ne(SessionInboxEventTable.kind, "edited")),
+    latest: (db, id) => db.select({ seq: SessionInboxEventTable.seq }).from(SessionInboxEventTable)
+      .where(eq(SessionInboxEventTable.session_id, id)).orderBy(desc(SessionInboxEventTable.seq)).limit(1).get()?.seq ?? 0,
+    publish: data => { void Bus.publish(Event.Updated, data) },
+  })
+  export type ViewCursor = InboxCursor
+  export const cursorForView = captureCursor
+  export const {
+    subscribeWake, notifyWake, isMissionOperator,
+    canEnqueueMissionSessionInTransaction, isSessionArchived, isSessionActive,
+    afterCommit, state, view,
+    updateAfter, pendingCount, hasPending,
+    hasPendingNextStep, hasPendingThrough, shouldWakeFromStandby,
+    requestResume, hasRequest, publishCurrentView,
+    findStrandedAdmittedInput,
+  } = views
+  const {
+    resumeEntry, sessionArchivedInTransaction, assertSessionNotArchivedInTransaction,
+    buildViewInTransaction, localExecution, publishView,
+    membership, requestWake, pendingThrough, acknowledgeWake,
+  } = views
+
+  export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
 
   export function enqueue(rawInput: EnqueueInput, options?: { wakeup?: boolean; admitNew?: NewItemAdmission }): {
     item: Entry
@@ -880,21 +604,4 @@ export namespace SessionInbox {
     return Boolean(recoveredView)
   }
 
-  /** Re-publish the current view (e.g., when transitioning into parked state after Stop). */
-  export function publishCurrentView(sessionID: string, options?: { ifChanged?: boolean }): View {
-    const currentView = view(sessionID)
-    publishView(currentView, false, options?.ifChanged === true)
-    return currentView
-  }
-
-  /**
-   * Find an inbox-admitted user input stranded by a crash before its first
-   * assistant row was persisted (excluding operator-stopped inputs).
-   */
-  export function findStrandedAdmittedInput(sessionID: string): { messageID: string; claimID: string } | undefined {
-    const found = Database.readSnapshot((db) => findStrandedAdmittedInputInTransaction(db, sessionID))
-    if (!found) return undefined
-    if (operatorInputStop(sessionID, found.messageID)) return undefined
-    return found
-  }
 }

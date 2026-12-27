@@ -77,9 +77,9 @@ function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): P
 }
 
 async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, prompt: PromptInput, resumeFrom?: string) {
-  const session = await requireMissionSession(sessionID)
   const current = currentMissionExecutionClosure(sessionID)
-  if (current?.state === "opened") return
+  const session = await requireMissionSession(sessionID)
+  if (current?.state === "opened") return { openingID: current.eventID }
   if (current?.state !== "closed" || current.eventID !== resumeFrom || current.missionID !== session.missionID ||
     !SessionInbox.isMissionOperator(entry)) {
     throw new Error(`Mission ${session.missionID} requires a current operator resume to admit its inbox`)
@@ -103,7 +103,7 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
   prompt.parts = text
     ? prompt.parts.map((part) => part === text ? { ...part, id: admission.textPartID } : part)
     : [{ id: admission.textPartID, type: "text", text: "" }, ...prompt.parts]
-  return { admission, controls: consumedWakeControls(reason, admission.controlID) }
+  return { reopen: { admission, controls: consumedWakeControls(reason, admission.controlID) } }
 }
 
 /**
@@ -131,9 +131,10 @@ export async function claimAndAdmitSessionInbox(input: {
   try {
     abort.throwIfAborted()
     const promptInputs = claim.items.map((entry) => entryToPromptInput(session, entry))
-    const reopen = session.kind === "mission"
+    const occurrence = session.kind === "mission"
       ? await prepareInboxReopen(session.id, claim.items[0]!, promptInputs[0]!, input.resumeMissionFrom)
       : undefined
+    const reopen = occurrence?.reopen
     const prepared = [await prepareUserMessage(promptInputs[0]!)]
     using _runtimeClaim = claimPreparedUserMessageRuntime(prepared[0]!)
     for (const promptInput of promptInputs.slice(1)) {
@@ -150,8 +151,11 @@ export async function claimAndAdmitSessionInbox(input: {
     abort.throwIfAborted()
     Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, session.id, claim.ownerGeneration)
-      if (session.kind === "mission" && !reopen && currentMissionExecutionClosureInTransaction(db, session.id)?.state !== "opened") {
-        throw new Error(`Mission ${session.id} closed before inbox admission`)
+      if (occurrence && !reopen) {
+        const current = currentMissionExecutionClosureInTransaction(db, session.id)
+        if (current?.state !== "opened" || current.eventID !== occurrence.openingID) {
+          throw new Error(`Mission execution occurrence ${occurrence.openingID} was superseded before inbox admission`)
+        }
       }
       persistMaterializedUserMessageBatchInTransaction(materialized, index => {
         const entry = claim.items[index]!

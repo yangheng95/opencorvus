@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { parse, modify, applyEdits } from "jsonc-parser"
+import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
 import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 
@@ -32,7 +33,7 @@ for (const scenario of [
       const setup = await run(["setup"])
       expect(setup.exit, setup.stderr).toBe(0)
       await run(["import-cut", setup.result.projectID, scenario.cut])
-      const file = path.join(root, "config/opencorvus.jsonc")
+      const file = ConfigPaths.projectFile(setup.result.directory)
       let edited = await fs.readFile(file, "utf8")
       edited = applyEdits(edited, modify(edited, ["username"], "operator retained edit", {}))
       if (scenario.policy)
@@ -49,9 +50,22 @@ for (const scenario of [
       await fs.writeFile(file, edited)
       const recovered = await run(["inspect", setup.result.projectID])
       expect(recovered.exit, recovered.stderr).toBe(0)
+      const readProjectConfig = async () => {
+        const parsed = parse(await fs.readFile(file, "utf8")) as {
+          username?: string
+          skill_policy?: Record<string, string>
+        }
+        return {
+          username: parsed.username,
+          policies: Object.fromEntries(
+            ["replacement-alpha", "replacement-beta"].map((name) => [name, parsed.skill_policy?.[name]]),
+          ),
+        }
+      }
+      const afterRecover = await readProjectConfig()
       expect({
-        username: parse(await fs.readFile(file, "utf8")).username,
-        policies: recovered.result.policies,
+        username: afterRecover.username,
+        policies: afterRecover.policies,
         terminal: recovered.result.occurrences.at(-1).terminal,
         disposition: recovered.result.occurrences.at(-1).configurationDisposition,
       }).toEqual({
@@ -64,8 +78,9 @@ for (const scenario of [
         disposition: scenario.disposition,
       })
       const repeated = await run(["inspect", setup.result.projectID])
-      expect({ policies: repeated.result.policies, occurrences: repeated.result.occurrences }).toEqual({
-        policies: recovered.result.policies,
+      const afterRepeat = await readProjectConfig()
+      expect({ policies: afterRepeat.policies, occurrences: repeated.result.occurrences }).toEqual({
+        policies: afterRecover.policies,
         occurrences: recovered.result.occurrences,
       })
     } finally {

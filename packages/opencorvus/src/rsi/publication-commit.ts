@@ -12,7 +12,7 @@ import {
   RsiGenomePointerTable as Pointer,
   RsiGenomeGenerationTable as Generation,
 } from "./rsi.sql"
-import { GenomeRepositoryCorruptError, RsiDomainError, type DeploymentRef, type ScopeRef } from "./types"
+import { GenomeRepositoryCorruptError, RsiDomainError, type DeploymentRef, type ScopeRef, GenomeManifestSchema } from "./types"
 
 export function activation(db: Database.TxOrDb, key: string, id: string) {
   const a = db.select().from(Activation).where(eq(Activation.id, id)).get()
@@ -118,7 +118,11 @@ export function activate(
   }
   const breaker = op.kind === "circuit_break"
   const rollback = op.kind === "rollback" || breaker
-  if (changed && op.kind === "rollback" && sha === prior.commit_sha && changed.changed.length === 0) {
+  // Only reselecting the exact active occurrence is a no-op. A factory
+  // restore or a different historical activation establishes a new baseline
+  // even if both occurrences point to identical content.
+  if (changed && op.kind === "rollback" && op.request.targetActivationID === prior.id &&
+      sha === prior.commit_sha && changed.changed.length === 0) {
     Store.finish(db, op, "noop", "no_changes")
     return
   }
@@ -166,19 +170,13 @@ export function activate(
         .from(Generation)
         .where(sql`scope_key=${scopeKey} AND commit_sha=${sha}`)
         .get()
-  const generatedNotes = generation
-    ? buildDefaultVersionNotes({
-        title: generation.title,
-        hypothesis: generation.hypothesis,
-        changedAssets: generation.changed_assets,
-      })
-    : buildDefaultVersionNotes({
-        title,
-        hypothesis: String(op.request.reason ?? title),
-        changedAssets: changed.changed,
-      })
-  const versionNotes = generation?.version_notes?.trim() ? generation.version_notes : generatedNotes
-  const notesSource = versionNotes === generatedNotes ? "generated" : "explicit"
+  const manifest = rollback ? undefined : GenomeManifestSchema.parse(JSON.parse(destination.get("genome.json")!))
+  const versionNotes = generation?.version_notes?.trim() ? generation.version_notes : buildDefaultVersionNotes({
+    title: generation?.title ?? title,
+    hypothesis: generation?.hypothesis ?? String(op.request.reason ?? title),
+    changedAssets: generation?.changed_assets ?? changed.changed,
+  })
+  const notesSource = rollback ? "generated" : manifest?.version_notes_source ?? "generated"
   Store.finish(db, op, "activated", title, {
     event: breaker ? "breaker" : rollback ? "rollback" : "activate",
     commit: sha,

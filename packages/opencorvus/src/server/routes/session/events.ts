@@ -250,15 +250,9 @@ export function SessionEventRoutes() {
           let inboxCursor: SessionInbox.ViewCursor | undefined
           const captureInboxCursor = (candidate: unknown) => {
             if (!candidate || typeof candidate !== "object") return
-            const record = candidate as Partial<SessionInbox.View>
-            if (typeof record.revision !== "number") return
-            if (inboxCursor && record.revision < inboxCursor.revision) return
-            inboxCursor = {
-              revision: record.revision,
-              ...(typeof record.parked === "boolean" ? { parked: record.parked } : {}),
-              ...(typeof record.capabilities?.steer === "boolean" ? { steer: record.capabilities.steer } : {}),
-              ...(typeof record.capabilities?.resume === "boolean" ? { resume: record.capabilities.resume } : {}),
-            }
+            const parsed = SessionInbox.View.safeParse(candidate)
+            if (!parsed.success || (inboxCursor && parsed.data.revision < inboxCursor.revision)) return
+            inboxCursor = SessionInbox.cursorForView(parsed.data)
           }
           const receiveProtocolEvent = bind((event: ProtocolEventView) => {
             if (closed || !event.sessionID || !ownsSession(event.sessionID)) return

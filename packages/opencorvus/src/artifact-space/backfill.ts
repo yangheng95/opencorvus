@@ -1,7 +1,6 @@
 import type { Database as SQLite } from "bun:sqlite"
-import { eq, getTableColumns, sql } from "drizzle-orm"
+import { getTableColumns, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/bun-sqlite"
-import { EngineArtifactTable } from "@/engine/engine.sql"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import { ApplicationSchema } from "@/storage/schema"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
@@ -10,7 +9,7 @@ import {
   projectCommittedCatalogSnapshotsForTask,
   projectMessage,
   spaceKeys,
-  syncEngineArtifactInTransaction,
+  projectEngineEnvelopes,
   type SpaceEntry,
 } from "./projection"
 
@@ -44,15 +43,7 @@ function scanAuthoritativeArtifactSpaceSqlite(
     ORDER BY t.rowid ASC`)) {
     projectCommittedCatalogSnapshotsForTask(taskRow, visit)
   }
-  // The most recently published envelope wins for a shared resource.
-  for (const id of spaceKeys(db, sql`
-      SELECT catalog_revision key, id FROM engine_artifact WHERE catalog_resource_count>0`)) {
-    const row = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, id)).get()!
-    syncEngineArtifactInTransaction(db, {
-      taskID: row.task_id, kind: row.kind, label: row.label, payload: row.payload,
-      timeCreated: row.time_created, timeUpdated: row.time_updated,
-    }, visit)
-  }
+  projectEngineEnvelopes(db, visit)
 }
 
 export function collectExpectedArtifactSpaceEntryIDsSqlite(sqlite: SQLite): Set<string> {
@@ -79,12 +70,18 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
     upsert.run(...keys.map(key => row[key] ?? null))
     keep.run(row.id)
   }
+  // Roll back even intermediate upserts and pin triggers if a scan fails.
+  sqlite.exec("SAVEPOINT space_reconcile")
   try {
     scanAuthoritativeArtifactSpaceSqlite(sqlite, write)
     sqlite.exec(`DELETE FROM artifact_space_entry WHERE id NOT IN (SELECT id FROM space_valid_entry);
       DELETE FROM artifact_space_pin WHERE NOT EXISTS (
         SELECT 1 FROM artifact_space_entry e WHERE e.id=entry_id AND e.project_id=artifact_space_pin.project_id
       )`)
+    sqlite.exec("RELEASE space_reconcile")
+  } catch (error) {
+    sqlite.exec("ROLLBACK TO space_reconcile; RELEASE space_reconcile")
+    throw error
   } finally {
     keep.finalize()
     upsert.finalize()

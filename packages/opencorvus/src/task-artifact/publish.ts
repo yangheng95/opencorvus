@@ -245,7 +245,6 @@ export function publishOperations({ scope, stages, publications, owner, track }:
               const artifacts = Object.freeze(
                 artifactFiles.map((file) => deepFreeze({ snapshot: identity, ...file }) as TaskArtifactRef),
               )
-              publications.set(identity.snapshot_id, identity)
               if (committed.manifest.snapshot_kind === "catalog") {
                 Database.transaction((db) => {
                   ArtifactSpace.syncTaskArtifactSnapshotInTransaction(db, {
@@ -256,6 +255,7 @@ export function publishOperations({ scope, stages, publications, owner, track }:
                   })
                 })
               }
+              publications.set(identity.snapshot_id, identity)
               return Object.freeze({ snapshot: identity, manifest: committed.manifest, artifacts })
             } catch (cause) {
               const residue = published ? finalRoot : record.root

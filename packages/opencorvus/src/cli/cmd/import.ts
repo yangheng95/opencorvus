@@ -1,3 +1,4 @@
+import { local } from "../interactive/i18n"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { commands } from "../command-info"
@@ -33,10 +34,10 @@ export async function readSessionImportFile(file: string) {
     return raw
   } catch (error) {
     if (Filesystem.isEnoent(error)) {
-      throw new ImportFileMissingError({ file, message: `Import file not found: ${file}` })
+      throw new ImportFileMissingError({ file, message: local("Import file not found: ", "未找到导入文件：") + file }, { cause: error })
     }
     if (error instanceof SyntaxError) {
-      throw new ImportFileInvalidJsonError({ file, message: `Import file is not valid JSON: ${file}` }, { cause: error })
+      throw new ImportFileInvalidJsonError({ file, message: local("Import file is not valid JSON: ", "导入文件不是有效的 JSON：") + file }, { cause: error })
     }
     throw error
   }
@@ -46,7 +47,7 @@ export const ImportCommand = cmd({
   ...commands.import,
   builder: (yargs: Argv) => {
     return yargs.positional("file", {
-      describe: "path to JSON file",
+      describe: local("path to JSON file", "JSON 文件路径"),
       type: "string",
       demandOption: true,
     })
@@ -58,7 +59,7 @@ export const ImportCommand = cmd({
       const exportData = await readSessionImportFile(args.file)
       await Session.importSnapshot(exportData)
 
-      process.stdout.write(`Imported session: ${exportData.info.id}`)
+      process.stdout.write(local("Imported session: ", "已导入会话：") + exportData.info.id)
       process.stdout.write(EOL)
     })
   },

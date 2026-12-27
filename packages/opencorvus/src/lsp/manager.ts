@@ -139,7 +139,8 @@ function clientKey(workspaceRoot: string, serverID: string): string {
   return `${canonicalWorkspaceKey(workspaceRoot)}\0${serverID}`
 }
 
-function existingExecutablePath(candidate: string): string | undefined {
+function existingExecutablePath(bin: string, root: string): string | undefined {
+  const candidate = path.resolve(root, bin)
   const probes =
     process.platform === "win32" && !path.extname(candidate)
       ? [candidate, ...((process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean).map((ext) => candidate + ext))]
@@ -154,10 +155,10 @@ function existingExecutablePath(candidate: string): string | undefined {
   return undefined
 }
 
-function resolveExecutable(command: readonly string[], whichFn: (bin: string) => string | null): string | undefined {
+function resolveExecutable(command: readonly string[], root: string, whichFn: (bin: string) => string | null): string | undefined {
   const bin = command[0]
   if (!bin) return undefined
-  if (path.isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) return existingExecutablePath(bin)
+  if (path.isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) return existingExecutablePath(bin, root)
   return whichFn(bin) ?? undefined
 }
 
@@ -184,6 +185,7 @@ function findServerForFile(
   filePath: string,
   config?: LspConfigInput | false,
   whichFn: (bin: string) => string | null = which,
+  workspaceRoot = path.dirname(filePath),
 ): LspServerSpec | undefined {
   const ext = path.extname(filePath).toLowerCase()
   if (!ext) return undefined
@@ -196,7 +198,7 @@ function findServerForFile(
   ]
   for (const spec of ordered) {
     if (!spec.extensions.some((candidate) => candidate.toLowerCase() === ext)) continue
-    const resolvedBin = resolveExecutable(spec.command, whichFn)
+    const resolvedBin = resolveExecutable(spec.command, canonicalWorkspaceKey(workspaceRoot), whichFn)
     if (!resolvedBin) continue
     return { ...spec, command: [resolvedBin, ...spec.command.slice(1)] }
   }
@@ -253,7 +255,7 @@ async function getOrStartClient(input: {
   signal?: AbortSignal
 }): Promise<LspClient | undefined> {
   if (input.config === false || input.config?.enabled === false) return undefined
-  const spec = input.resolvedSpec ?? findServerForFile(input.filePath, input.config, input.whichFn)
+  const spec = input.resolvedSpec ?? findServerForFile(input.filePath, input.config, input.whichFn, input.workspaceRoot)
   if (!spec || spec.disabled) return undefined
   const root = canonicalWorkspaceKey(input.workspaceRoot)
   const key = clientKey(root, spec.id)
@@ -299,7 +301,7 @@ async function workspaceClient(workspaceRoot: string, config?: LspConfigInput | 
   for (const spec of resolveServerCatalog(config)) {
     const entry = activeClients.get(clientKey(workspaceRoot, spec.id))
     if (!entry || entry.retirement) continue
-    const executable = resolveExecutable(spec.command, which)
+    const executable = resolveExecutable(spec.command, canonicalWorkspaceKey(workspaceRoot), which)
     if (!executable) continue
     return getOrStartClient({ workspaceRoot, config, filePath: "", resolvedSpec: {
       ...spec, command: [executable, ...spec.command.slice(1)],
@@ -391,7 +393,7 @@ async function documentDiagnostics(
  * turn an already committed write into a failed tool call. */
 async function postEditDiagnostics(input: DiagnosticDocument): Promise<string> {
   if (input.config === false || input.config?.enabled === false) return ""
-  const { diagnostics, server } = await documentDiagnostics(input, findServerForFile(input.filePath, input.config), "edit")
+  const { diagnostics, server } = await documentDiagnostics(input, findServerForFile(input.filePath, input.config, which, input.workspaceRoot), "edit")
   const primary = formatDiagnosticsFeedback(input.filePath, diagnostics, input.workspaceRoot)
   const crossFile = server?.status === "received" && formatCrossFileDiagnosticsFeedback(
     server.client.getOtherFileErrorDiagnostics(server.uri, 5, 3),
@@ -470,7 +472,7 @@ async function queryCodeIntelligence(input: {
 
   if (input.action === "diagnostics") {
     if (input.config === false || input.config?.enabled === false) throw unavailableServer(absPath)
-    const spec = findServerForFile(absPath, input.config)
+    const spec = findServerForFile(absPath, input.config, which, input.workspaceRoot)
     if (!spec) {
       if (canUseEmbeddedTs(absPath)) {
         registerWorkspaceForInstanceCleanup(input.workspaceRoot)
@@ -629,7 +631,7 @@ async function editorService(input: EditorDocument, file: string, resolved?: Lsp
   input.signal?.throwIfAborted()
   const { config, workspaceRoot } = input
   if (!enabled(config)) return
-  const spec = resolved === undefined ? findServerForFile(file, config) : resolved
+  const spec = resolved === undefined ? findServerForFile(file, config, which, workspaceRoot) : resolved
   if (spec) {
     const client = await getOrStartClient({ ...input, filePath: file, resolvedSpec: spec })
     if (!client) throw unavailableServer(file)
@@ -704,7 +706,7 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
     paths, limit: input.limit, signal: input.signal, idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,
     async inspect(file) {
       const ext = path.extname(file)
-      if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config) ?? null)
+      if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config, which, workspaceRoot) ?? null)
       const result = await inspectDocument({ ...input, path: path.relative(workspaceRoot, file) }, file, servers.get(ext))
       return result.diagnostics
     },

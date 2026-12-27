@@ -466,13 +466,13 @@ export namespace ExtensionHost {
 
     const retireRecord = (record: ActiveExtensionRecord): Promise<void> => {
       record.revoked = true
-      const retirement = (async () => {
+      const retirement = Promise.resolve().then(async () => {
         const errors = await runDisposersLIFO(record.disposers)
         if (errors.length === 1) throw errors[0]
         if (errors.length > 1) {
           throw new AggregateError(errors, `Multiple disposers failed while unregistering extension ${record.id}`)
         }
-      })()
+      })
       retiringByID.set(record.id, retirement)
       retiringAll.add(retirement)
       const cleanup = () => {

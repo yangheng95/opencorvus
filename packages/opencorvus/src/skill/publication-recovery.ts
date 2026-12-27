@@ -378,18 +378,18 @@ async function projectConfigRevision() {
   }
 }
 
-function configurationEffectSatisfied(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
+function configurationEffectSatisfied(effect: SkillCatalogConfigurationEffect, config: Pick<Config.Source, "skills" | "skill_policy">) {
   if (effect.kind === "none") return true
   if (effect.kind === "market_install" || effect.kind === "git_install") {
     const configured = (config.skills?.paths ?? []).some(
-      (candidate) => resolveGlobalConfiguredPath(candidate) === path.normalize(effect.target),
+      (candidate) => sameConfiguredSkillPath(resolveGlobalConfiguredPath(candidate), effect.target),
     )
     if (!configured) return false
   }
   return effect.policy === undefined || effect.names.every((name) => config.skill_policy?.[name] === effect.policy)
 }
 
-function configurationEffectScope(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
+function configurationEffectScope(effect: SkillCatalogConfigurationEffect, config: Pick<Config.Source, "skills" | "skill_policy">) {
   if (effect.kind === "none") return null
   return {
     policies: effect.policy
@@ -398,7 +398,7 @@ function configurationEffectScope(effect: SkillCatalogConfigurationEffect, confi
     ...(effect.kind === "market_install" || effect.kind === "git_install"
       ? {
           targetConfigured: (config.skills?.paths ?? []).some(
-            (candidate) => resolveGlobalConfiguredPath(candidate) === path.normalize(effect.target),
+            (candidate) => sameConfiguredSkillPath(resolveGlobalConfiguredPath(candidate), effect.target),
           ),
         }
       : {}),
@@ -410,7 +410,7 @@ export async function readConfigurationEffect(effect: SkillCatalogConfigurationE
     const directory = effect.projectDirectory
     const run = async () => {
       await Config.state.reset()
-      const config = await Config.get()
+      const config = await Config.getProject()
       return {
         revision: await projectConfigRevision(),
         satisfied: configurationEffectSatisfied(effect, config),

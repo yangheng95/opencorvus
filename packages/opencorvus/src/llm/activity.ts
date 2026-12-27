@@ -403,28 +403,17 @@ export async function withLLMActivity<T>(
   // validated totalMs as the single upper bound.
   if (ctx.protocol || ctx.transport || policy === DefaultLLMActivityPolicy || policy === NonReplayableLLMActivityPolicy) {
     const { headerMs, chunkMs } = transportTimeouts(ctx.provider, ctx.transport, ctx.protocol)
-    const hasCustomTotal =
-      policy !== DefaultLLMActivityPolicy &&
-      policy !== NonReplayableLLMActivityPolicy &&
-      policy.totalMs !== DefaultLLMActivityPolicy.totalMs
     const hasCustomFirstByte = policy.firstByteMs !== DefaultLLMActivityPolicy.firstByteMs
     const hasCustomIdle = policy !== DefaultLLMActivityPolicy && policy !== NonReplayableLLMActivityPolicy
     const hasExplicitTransportChunk =
       chunkMs > 0 && (ctx.transport?.chunkTimeout !== undefined || ctx.transport?.timeout !== undefined)
-    const hasExplicitTransportTimeout =
-      ctx.transport?.timeout !== undefined ||
-      ctx.transport?.headerTimeout !== undefined ||
-      ctx.transport?.chunkTimeout !== undefined
     const resolvedFirstByte = hasCustomFirstByte ? policy.firstByteMs : headerMs || policy.totalMs
     const resolvedIdle = !hasCustomIdle
       ? Math.max(policy.idleMs, resolvedFirstByte, chunkMs || policy.totalMs)
       : hasExplicitTransportChunk
         ? Math.max(policy.idleMs, chunkMs)
         : policy.idleMs
-    const totalMs =
-      hasCustomTotal || !hasExplicitTransportTimeout
-        ? policy.totalMs
-        : Math.max(policy.totalMs, resolvedFirstByte + resolvedIdle)
+    const { totalMs } = policy
     const firstByteMs = Math.min(resolvedFirstByte, totalMs)
     const idleMs = Math.min(resolvedIdle, totalMs)
     policy = { ...policy, firstByteMs, idleMs, totalMs }
@@ -562,7 +551,7 @@ export async function withLLMActivity<T>(
       const startIdleMonitor = () => {
         if (idleMonitor) return
         const monitor = withStreamActivity({
-          idleMs: policy.idleMs,
+          idleMs: Math.min(policy.idleMs, remainingBeforeAttempt),
           maxPauseMs: policy.maxPauseMs,
           label: `act:${id}`,
           describePause: () => Array.from(pauseOwners).join(", "),

@@ -25,7 +25,7 @@ import {
 } from "@opencorvus-ai/plugin/task-artifact"
 import { attachmentStorageDir, metadataPath, parseReferenceMetadata } from "@/storage/attachment-metadata"
 import type { ArtifactSpaceEntryTable } from "./artifact-space.sql"
-import type { EngineArtifactKind } from "@/engine/engine.sql"
+import { EngineArtifactTable, type EngineArtifactKind } from "@/engine/engine.sql"
 import { admitEngineArtifactEnvelope, engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
 import { EngineArtifactEnvelopeSchema, type EngineArtifactEnvelope } from "@opencorvus-ai/plugin/artifact-catalog"
 import { resourceIdentity } from "@/engine/artifact-resource-identity"
@@ -539,6 +539,36 @@ function writeTaskResourceSpaceEntry(
   return entryID
 }
 
+/** The last matching envelope in catalog revision order owns the metadata.
+ * The full repair and targeted live updates share this ordered projection. */
+export function projectEngineEnvelopes(db: Database.TxOrDb, write: Write, resource?: { taskID: string; ref: TaskArtifactRef }) {
+  const filter = resource ? sql`AND task_id=${resource.taskID} AND EXISTS (
+    SELECT 1 FROM json_each(payload,'$.resources') r
+    WHERE json_extract(r.value,'$.path')=${resource.ref.path}
+      AND json_extract(r.value,'$.snapshot.snapshot_id')=${resource.ref.snapshot.snapshot_id})` : sql``
+  for (const id of spaceKeys(db, sql`
+      SELECT catalog_revision key, id FROM engine_artifact WHERE catalog_resource_count>0 ${filter}`)) {
+    const row = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, id)).get()!
+    syncEngineArtifactInTransaction(db, {
+      taskID: row.task_id, kind: row.kind, payload: row.payload, label: row.label,
+      timeCreated: row.time_created, timeUpdated: row.time_updated,
+    }, write)
+  }
+}
+
+export function syncEnvelopeResourceInTransaction(
+  db: Database.TxOrDb, taskID: string, ref: TaskArtifactRef, write: Write,
+) {
+  const entryID = taskResourceSpaceEntryID(taskID, resourceIdentity(ref))
+  let latest: SpaceEntry | undefined
+  projectEngineEnvelopes(db, value => {
+    if (value.id === entryID) latest = value
+  }, { taskID, ref })
+  if (!latest) return false
+  write(latest)
+  return true
+}
+
 export function syncTaskArtifactSnapshotInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -553,6 +583,7 @@ export function syncTaskArtifactSnapshotInTransaction(
   const taskRow = findLiveTaskRow(db, input.taskID)
   if (!taskRow) return
   for (const ref of input.resources) {
+    if (syncEnvelopeResourceInTransaction(db, input.taskID, ref, write)) continue
     writeTaskResourceSpaceEntry(
       taskRow,
       {
@@ -577,55 +608,34 @@ function readCommittedCatalogTaskSnapshotsSync(input: {
   resources: TaskArtifactRef[]
 }> {
   const snapshotsDir = path.join(ProjectRuntimePaths.taskArtifactRoot(input.directory, input.taskID), "snapshots")
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(snapshotsDir, { withFileTypes: true })
-  } catch {
-    return []
-  }
+  const root = fs.lstatSync(snapshotsDir, { throwIfNoEntry: false })
+  if (!root) return []
+  if (!root.isDirectory()) throw new Error(`Invalid snapshot catalog directory: ${snapshotsDir}`)
+  const entries = fs.readdirSync(snapshotsDir, { withFileTypes: true })
   const committed: Array<{
     snapshot: TaskArtifactSnapshotIdentity
     manifest: TaskArtifactSnapshotManifest
     resources: TaskArtifactRef[]
   }> = []
   for (const entry of entries) {
-    if (!entry.isDirectory() || entry.isSymbolicLink()) continue
+    if (!entry.isDirectory() || entry.isSymbolicLink()) {
+      throw new Error(`Invalid committed snapshot directory: ${entry.name}`)
+    }
     const manifestPath = path.join(snapshotsDir, entry.name, "manifest.json")
-    let manifestBytes: Buffer
-    try {
-      const stat = fs.lstatSync(manifestPath)
-      if (!stat.isFile() || stat.isSymbolicLink()) continue
-      manifestBytes = fs.readFileSync(manifestPath)
-    } catch {
-      continue
+    if (!fs.lstatSync(manifestPath).isFile()) throw new Error(`Invalid snapshot manifest: ${manifestPath}`)
+    const manifestBytes = fs.readFileSync(manifestPath)
+    const manifest = TaskArtifactSnapshotManifestSchema.parse(JSON.parse(manifestBytes.toString("utf8")))
+    if (manifest.project_id !== input.projectID || manifest.task_id !== input.taskID || manifest.snapshot_id !== entry.name) {
+      throw new Error(`Snapshot identity mismatch: ${manifestPath}`)
     }
-    let decoded: unknown
-    try {
-      decoded = JSON.parse(manifestBytes.toString("utf8"))
-    } catch {
-      continue
-    }
-    const manifestParsed = TaskArtifactSnapshotManifestSchema.safeParse(decoded)
-    if (!manifestParsed.success) continue
-    const manifest = manifestParsed.data
-    if (
-      manifest.schema_version !== 2 ||
-      manifest.snapshot_kind !== "catalog" ||
-      manifest.project_id !== input.projectID ||
-      manifest.task_id !== input.taskID ||
-      manifest.snapshot_id !== entry.name
-    ) {
-      continue
-    }
-    const identityParsed = TaskArtifactSnapshotIdentitySchema.safeParse({
+    if (manifest.snapshot_kind !== "catalog") continue
+    const snapshot = TaskArtifactSnapshotIdentitySchema.parse({
       schema_version: 2,
       project_id: manifest.project_id,
       task_id: manifest.task_id,
       snapshot_id: manifest.snapshot_id,
       manifest_sha256: createHash("sha256").update(manifestBytes).digest("hex"),
     })
-    if (!identityParsed.success) continue
-    const snapshot = identityParsed.data
     const resources: TaskArtifactRef[] = []
     for (const tree of Object.keys(manifest.trees).sort()) {
       for (const file of manifest.trees[tree]!.files) {

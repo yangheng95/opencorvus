@@ -4,67 +4,8 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { createHash } from "node:crypto"
 
-export type RepositoryNode = {
-  path: string
-  directory: string
-  depth: number
-  authority?: RepositoryAuthority
-}
-
-export type RepositoryCheckpoint = {
-  path: string
-  depth: number
-  ref: string
-  checkpoint_ref?: string
-  mode: "created_commit" | "recorded_head" | "uninitialized"
-  commit?: string
-  tree?: string
-  message?: string
-  head_before?: string
-  dirty: boolean
-  authority?: RepositoryAuthority
-  receipt?: RepositoryCheckpointReceipt
-}
-
-type RepositoryCheckpointReceipt = {
-  snapshot_path_count: number
-  index_entry_count: number
-  regular_file_count: number
-  symlink_count: number
-  gitlink_count: number
-  missing_path_count: number
-  directory_path_count: number
-  raw_blob_count: number
-  raw_byte_count: number
-  blob_import_process_count: 1
-  index_import_process_count: 1
-  phase_ms: {
-    enumeration: number
-    inspection: number
-    blob_import: number
-    index_projection: number
-    tree_and_commit: number
-    apply: number
-  }
-}
-
-export type RepositoryAuthority = {
-  workspace: string
-  git_marker_kind: "directory" | "file"
-  git_marker_realpath: string
-  git_marker_sha256?: string
-  git_dir: string
-  common_dir: string
-  index_path: string
-  object_format: "sha1" | "sha256"
-  ref: string
-}
-
-export type FrozenRepositoryRecord = Readonly<{
-  path: string
-  depth: number
-  authority: RepositoryAuthority
-}>
+import type { RepositoryNode, RepositoryCheckpoint, RepositoryAuthority, FrozenRepositoryRecord } from "./git-checkpoint-types"
+export type { RepositoryNode, RepositoryCheckpoint, RepositoryAuthority, FrozenRepositoryRecord } from "./git-checkpoint-types"
 
 export async function repositoryAuthority(repository: RepositoryNode, ref: string): Promise<RepositoryAuthority> {
   const workspace = await fs.realpath(repository.directory)

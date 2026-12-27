@@ -237,6 +237,46 @@ function sanitizeUpdatedInput(raw: unknown): Record<string, unknown> | undefined
   return safe
 }
 
+// Capture is already bounded by the transport. Keep only complete members
+// of the JSON prefix. A partial string (including a partial escape) cannot
+// complete a decision. JSON.parse checks the retained structure and keys.
+function truncatedDecision(stdout: string) {
+  const stack: { close: string; boundary: number }[] = []
+  let quoted = false
+  for (let i = 0; i < stdout.length; i++) {
+    const c = stdout[i]
+    if (quoted) {
+      if (c === "\\") i++
+      else if (c === '"') quoted = false
+    } else if (c === '"') quoted = true
+    else if (c === "{" || c === "[") stack.push({ close: c === "{" ? "}" : "]", boundary: i + 1 })
+    else if (c === "}" || c === "]") {
+      if (stack.pop()?.close !== c) return
+    } else if (c === "," && stack.length) stack.at(-1)!.boundary = i
+  }
+  if (!stack.length) return
+  const boundary = stack.at(-1)!.boundary
+  const suffix = stack.reverse().map(entry => entry.close).join("")
+  // The final member may be complete even though its container is open.
+  for (const end of quoted ? [boundary] : [stdout.length, boundary]) {
+    try {
+      const record = JSON.parse(stdout.slice(0, end) + suffix)
+      const specific = record.hookSpecificOutput
+      const decision = typeof record.decision === "string" ? record.decision : specific?.decision
+      if (decision !== "block" && decision !== "deny") return
+      const reason = typeof record.reason === "string" ? record.reason : specific?.reason
+      return {
+        decision,
+        reason: typeof reason === "string" && reason
+          ? `${reason.slice(0, 500)}… (hook JSON output truncated at limit)`
+          : `Blocked by declarative hook JSON decision (${decision}; output truncated at limit)`,
+      }
+    } catch {
+      // A partial scalar or key is outside the last complete member.
+    }
+  }
+}
+
 function parseJsonHookDecision(
   stdout: string,
   truncated = false,
@@ -282,19 +322,7 @@ function parseJsonHookDecision(
     }
   } catch {
     if (!truncated) return undefined
-    // Never silently convert an oversized, truncated JSON decision envelope into permissive feedback.
-    const decisionMatch = /"decision"\s*:\s*"(block|deny)"/.exec(stdout)
-    if (decisionMatch) {
-      const reasonMatch = /"reason"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(stdout)
-      const rawReason = reasonMatch?.[1]?.slice(0, 500)
-      return {
-        decision: decisionMatch[1],
-        reason: rawReason
-          ? `${rawReason}… (hook JSON output truncated at limit)`
-          : `Blocked by declarative hook JSON decision (${decisionMatch[1]}; output truncated at limit)`,
-      }
-    }
-    return { truncatedJsonFailure: true }
+    return truncatedDecision(stdout) ?? { truncatedJsonFailure: true }
   }
 }
 
