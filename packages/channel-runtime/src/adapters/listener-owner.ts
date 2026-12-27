@@ -48,7 +48,9 @@ export class ListenerOwner {
       if (!current() || !handler) return unavailable()
       try {
         await handler(message)
-        onAccepted?.()
+        // Durable acceptance survives teardown. Reply destinations belong only
+        // to the generation that admitted the message.
+        if (current()) onAccepted?.()
       } catch (error) {
         return permanentRejection(error) ?? unavailable()
       }

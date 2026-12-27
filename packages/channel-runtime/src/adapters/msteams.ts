@@ -74,8 +74,9 @@ export class MSTeamsAdapter implements ChannelAdapter {
   }
 
   async stop(): Promise<void> {
-    await this.listener.stop()
+    const closing = this.listener.stop()
     this.session.clear()
+    await closing
   }
 
   async sendMessage(channel: string, thread: string, text: string) {

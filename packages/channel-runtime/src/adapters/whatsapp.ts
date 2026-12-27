@@ -2,32 +2,53 @@ import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
-import type { ChannelAdapter, MessageHandler } from "../adapter"
+import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
 import { path, type Serve } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 
-type Body = {
-  entry?: Array<{
-    changes?: Array<{
-      value?: {
-        metadata?: {
-          phone_number_id?: string
-        }
-        messages?: Array<{
-          id?: string
-          from?: string
-          type?: string
-          text?: {
-            body?: string
-          }
-          context?: {
-            id?: string
-          }
-        }>
+function normalizeBatch(body: unknown): IncomingMessage[] | undefined {
+  if (!isRecord(body) || (body.entry !== undefined && !Array.isArray(body.entry))) return
+  const batch: IncomingMessage[] = []
+  for (const entry of body.entry ?? []) {
+    if (!isRecord(entry) || (entry.changes !== undefined && !Array.isArray(entry.changes))) return
+    for (const change of entry.changes ?? []) {
+      if (!isRecord(change)) return
+      if (change.value === undefined) continue
+      if (!isRecord(change.value)) return
+      const messages = change.value.messages
+      if (messages === undefined) continue // Delivery status updates carry no messages.
+      if (!Array.isArray(messages)) return
+      for (const item of messages) {
+        if (!isRecord(item) || typeof item.type !== "string") return
+        if (item.type !== "text") continue
+        const { id, from, context, text } = item
+        if (
+          typeof id !== "string" ||
+          !id.trim() ||
+          typeof from !== "string" ||
+          !from.trim() ||
+          (context !== undefined && !isRecord(context)) ||
+          (context?.id !== undefined && (typeof context.id !== "string" || !context.id.trim())) ||
+          !isRecord(text) ||
+          typeof text.body !== "string"
+        )
+          return
+        const content = text.body.trim()
+        if (!content) continue
+        batch.push({
+          id,
+          platform: "whatsapp",
+          channel: from,
+          thread: context?.id ?? id,
+          replyTo: id,
+          user: from,
+          text: content,
+        })
       }
-    }>
-  }>
+    }
+  }
+  return batch
 }
 
 type SendResult = {
@@ -191,34 +212,9 @@ export class WhatsappAdapter implements ChannelAdapter {
     } catch {
       return Response.json({ error: "invalid body" }, { status: 400 })
     }
-    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
-    const body = parsed as Body
-
-    const list =
-      body.entry
-        ?.flatMap((entry) => entry.changes ?? [])
-        .flatMap((change) => change.value?.messages ?? [])
-        .filter((msg): msg is NonNullable<typeof msg> => Boolean(msg)) ?? []
-
-    const admissions: Promise<Response | undefined>[] = []
-    for (const item of list) {
-      if (!item.id || !item.from) continue
-      if (item.type !== "text") continue
-      const text = item.text?.body?.trim() ?? ""
-      if (!text) continue
-      admissions.push(
-        admit({
-          id: item.id,
-          platform: this.platform,
-          channel: item.from,
-          thread: item.context?.id ?? item.id,
-          replyTo: item.id,
-          user: item.from,
-          text,
-        }),
-      )
-    }
-
+    const batch = normalizeBatch(parsed)
+    if (!batch) return Response.json({ error: "invalid body" }, { status: 400 })
+    const admissions = batch.map((message) => admit(message))
     return (await Promise.all(admissions)).find(Boolean) ?? Response.json({ ok: true })
   }
 

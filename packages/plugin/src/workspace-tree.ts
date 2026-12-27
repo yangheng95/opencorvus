@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import z from "zod"
+import { PortableInventory } from "@opencorvus-ai/util/portable-inventory"
 import { TaskArtifactRelativePathSchema } from "./task-artifact.js"
 
 const WorkspaceTreeFileSchema = z
@@ -17,41 +18,25 @@ export const WorkspaceTreeSnapshotSchema = z
   .strict()
   .superRefine((value, context) => {
     const paths = value.files.map((file) => file.path)
-    if (JSON.stringify(paths) !== JSON.stringify([...paths].sort()) || new Set(paths).size !== paths.length) {
+    if (paths.some((entry, index) => index > 0 && entry < paths[index - 1]!)) {
       context.addIssue({ code: "custom", path: ["files"], message: "workspace files must be sorted and unique" })
     }
-    const lowerToOriginal = new Map<string, string>()
-    const directoryPrefixes = new Set<string>()
-    for (let index = 0; index < value.files.length; index++) {
-      const filePath = value.files[index]!.path
-      const lower = filePath.toLowerCase()
-      const existing = lowerToOriginal.get(lower)
-      if (existing && existing !== filePath) {
-        context.addIssue({
-          code: "custom",
-          path: ["files", index, "path"],
-          message: `workspace file path ${JSON.stringify(filePath)} conflicts case-insensitively with ${JSON.stringify(existing)}`,
-        })
-      } else {
-        lowerToOriginal.set(lower, filePath)
-      }
-      const segments = lower.split("/")
-      for (let depth = 1; depth < segments.length; depth++) {
-        directoryPrefixes.add(segments.slice(0, depth).join("/"))
-      }
-    }
-    for (let index = 0; index < value.files.length; index++) {
-      const filePath = value.files[index]!.path
-      const lower = filePath.toLowerCase()
-      if (directoryPrefixes.has(lower)) {
-        context.addIssue({
-          code: "custom",
-          path: ["files", index, "path"],
-          message: `workspace file path ${JSON.stringify(filePath)} conflicts with a directory prefix of another file`,
-        })
-      }
-    }
+    const inventory = new PortableInventory()
     value.files.forEach((file, index) => {
+      const collision = inventory.add(file.path)
+      if (collision) {
+        const { identity, kind, prior } = collision
+        context.addIssue({
+          code: "custom",
+          path: ["files", index, "path"],
+          message:
+            kind !== prior.kind
+              ? `workspace file path ${JSON.stringify(file.path)} conflicts with a directory prefix (${identity}, ${prior.identity})`
+              : identity === prior.identity
+                ? "workspace files must be sorted and unique"
+                : `workspace path ${JSON.stringify(identity)} conflicts case-insensitively with ${JSON.stringify(prior.identity)}`,
+        })
+      }
       if (Buffer.from(file.bytes_base64, "base64").toString("base64") !== file.bytes_base64) {
         context.addIssue({
           code: "custom",

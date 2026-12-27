@@ -1,6 +1,40 @@
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Runtime};
 
+fn path_space(ch: char) -> bool {
+    // JavaScript String.trim() includes the byte-order mark but excludes NEL.
+    ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace())
+}
+
+fn trimmed_path(value: &std::ffi::OsStr) -> Option<PathBuf> {
+    if let Some(text) = value.to_str() {
+        let trimmed = text.trim_matches(path_space);
+        return (!trimmed.is_empty()).then(|| PathBuf::from(trimmed));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        // Only the valid Unicode edges can be whitespace. Keep all opaque bytes.
+        let bytes = value.as_bytes();
+        let mut chunks = bytes.utf8_chunks();
+        let first = chunks.next()?.valid();
+        let start = first.len() - first.trim_start_matches(path_space).len();
+        let tail = chunks.last().filter(|chunk| chunk.invalid().is_empty());
+        let end = tail.map_or(bytes.len(), |chunk| {
+            bytes.len() - chunk.valid().len() + chunk.valid().trim_end_matches(path_space).len()
+        });
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(
+            &bytes[start..end],
+        )))
+    }
+    #[cfg(not(unix))]
+    Some(value.into())
+}
+
+fn environment_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).as_deref().and_then(trimmed_path)
+}
+
 pub(crate) fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)?;
     #[cfg(unix)]
@@ -38,16 +72,8 @@ impl OverlayRuntimePaths {
     }
 
     fn from_root(root: PathBuf) -> Result<Self, String> {
-        // Match JavaScript String.trim(), including the byte-order mark.
-        let root = match root.to_str() {
-            Some(value) => PathBuf::from(value.trim_matches(|ch: char| {
-                ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace())
-            })),
-            None => root,
-        };
-        if root.as_os_str().is_empty() {
-            return Err("OPENCORVUS_HOME must not be blank".to_string());
-        }
+        let root = trimmed_path(root.as_os_str())
+            .ok_or_else(|| "OPENCORVUS_HOME must not be blank".to_string())?;
         #[cfg(windows)]
         let qualified = {
             use std::path::{Component, Prefix};
@@ -96,23 +122,17 @@ impl OverlayRuntimePaths {
 fn default_overlay_runtime_root() -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
+        let base = environment_path("LOCALAPPDATA")
             .or_else(|| {
-                std::env::var_os("USERPROFILE")
-                    .filter(|value| !value.is_empty())
-                    .map(|home| PathBuf::from(home).join("AppData").join("Local"))
+                environment_path("USERPROFILE").map(|home| home.join("AppData").join("Local"))
             })
             .ok_or_else(|| "OpenCorvus cannot resolve LOCALAPPDATA or USERPROFILE".to_string())?;
         Ok(base.join("opencorvus"))
     }
     #[cfg(target_os = "macos")]
     {
-        let home = std::env::var_os("HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .ok_or_else(|| "OpenCorvus cannot resolve HOME".to_string())?;
+        let home =
+            environment_path("HOME").ok_or_else(|| "OpenCorvus cannot resolve HOME".to_string())?;
         Ok(home
             .join("Library")
             .join("Application Support")
@@ -120,12 +140,10 @@ fn default_overlay_runtime_root() -> Result<PathBuf, String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        if let Some(data) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
-            return Ok(PathBuf::from(data).join("opencorvus"));
+        if let Some(data) = environment_path("XDG_DATA_HOME") {
+            return Ok(data.join("opencorvus"));
         }
-        let home = std::env::var_os("HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
+        let home = environment_path("HOME")
             .ok_or_else(|| "OpenCorvus cannot resolve XDG_DATA_HOME or HOME".to_string())?;
         Ok(home.join(".local").join("share").join("opencorvus"))
     }
@@ -145,6 +163,21 @@ pub(crate) fn overlay_runtime_paths<R: Runtime>(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn environment_bases_are_trimmed_before_joining_application_directories() {
+        let base = trimmed_path("\u{feff}\t My Home \u{3000}".as_ref()).unwrap();
+        assert_eq!(base.join("opencorvus"), Path::new("My Home/opencorvus"));
+        assert_eq!(trimmed_path(" \t\u{feff}\n".as_ref()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn environment_base_preserves_non_unicode_path_bytes() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let base = trimmed_path(OsStr::from_bytes(b" \t/home/\xffuser \n")).unwrap();
+        assert_eq!(base.as_os_str().as_bytes(), b"/home/\xffuser");
+    }
 
     #[test]
     fn overlay_runtime_paths_resolve_one_complete_root_layout() {

@@ -142,17 +142,41 @@ fn pin_database_file(path: &Path) -> std::io::Result<fs::File> {
     }
     let file = options.open(path)?;
     #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        extern "C" {
-            fn lockf(fd: i32, cmd: i32, len: i64) -> i32;
-        }
-        const F_TLOCK: i32 = 2;
-        if unsafe { lockf(file.as_raw_fd(), F_TLOCK, 0) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
+    lock_sqlite_ranges(&file)?;
     Ok(file)
+}
+
+#[cfg(unix)]
+fn lock_sqlite_ranges(file: &fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    extern "C" {
+        fn lockf(fd: i32, cmd: i32, len: i64) -> i32;
+    }
+    const F_TLOCK: i32 = 2;
+    // Both callers pass a freshly opened descriptor at offset zero.
+    if unsafe { lockf(file.as_raw_fd(), F_TLOCK, 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn acquire_maintenance_lock(root: &Path) -> Result<fs::File, String> {
+    let path = root.join("opencorvus.db.maintenance.lock");
+    regular_member(&path)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| format!("database_ownership_conflict: {e}"))?;
+    // Windows locks the entire byte range. On Unix flock serializes archives,
+    // but only a POSIX record lock also excludes db-lifecycle's SQLite guard.
+    lock.try_lock()
+        .map_err(|e| format!("database_ownership_conflict: {e}"))?;
+    #[cfg(unix)]
+    lock_sqlite_ranges(&lock).map_err(|e| format!("database_ownership_conflict: {e}"))?;
+    Ok(lock)
 }
 
 pub(super) fn regular_member(path: &Path) -> Result<bool, String> {
@@ -172,15 +196,7 @@ pub(crate) fn archive_database_files(
     attempt_id: u64,
 ) -> Result<DatabaseArchiveReceipt, String> {
     let root = recovery_root(data_dir)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(root.join("opencorvus.db.maintenance.lock"))
-        .map_err(|e| e.to_string())?;
-    lock.try_lock()
-        .map_err(|e| format!("database_ownership_conflict: {e}"))?;
+    let _maintenance = acquire_maintenance_lock(&root)?;
     let pending = root.join("pending.json");
     let existing = if regular_member(&pending)? {
         let progress: ArchiveProgress =
@@ -297,3 +313,47 @@ pub(crate) fn archive_database_files(
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn archive_contends_on_the_shared_database_maintenance_file() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+    };
+
+    let data = tempfile::tempdir().unwrap();
+    let root = recovery_root(data.path()).unwrap();
+    let db = data.path().join("opencorvus.db");
+    fs::write(&db, b"original").unwrap();
+    let mut client = Command::new("bun")
+        .current_dir(root)
+        .args([
+            "-e",
+            r#"
+            import { Database } from "bun:sqlite"
+            const guard = new Database("opencorvus.db.maintenance.lock")
+            guard.exec("BEGIN EXCLUSIVE")
+            console.log("locked")
+            await Bun.stdin.text()
+            guard.close()
+            "#,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(client.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let conflict = archive_database_files(data.path(), 1);
+    drop(client.stdin.take());
+    assert!(client.wait().unwrap().success());
+    assert_eq!(ready.trim(), "locked");
+    assert!(conflict
+        .unwrap_err()
+        .starts_with("database_ownership_conflict:"));
+    assert_eq!(fs::read(&db).unwrap(), b"original");
+    let archived = archive_database_files(data.path(), 2).unwrap();
+    assert_eq!(archived.moved_files, ["opencorvus.db"]);
+}

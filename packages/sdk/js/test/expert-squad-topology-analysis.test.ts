@@ -3,7 +3,7 @@ import {
   analyzeExpertSquadWorkflowTopology,
   validateExpertSquadManifestDispatchTopology,
   type ExpertSquadManifestV2,
-} from "../src/expert-squad-authoring"
+} from "../src/expert-squad-authoring.js"
 
 const resources: { capability_refs: string[] } = { capability_refs: [] }
 

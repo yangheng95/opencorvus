@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import { RUNTIME_TEMPLATE_IDS } from "../../../opencorvus/src/agent/runtime-template-id"
-import { patchTransportTemplate } from "../script/build"
-import { validateExpertSquadPackageDefinition, type ExpertSquadPackageDefinition } from "../src/expert-squad-authoring"
-import type { ServerSentEventsOptions, ServerSentEventsResult } from "../src/gen/core/serverSentEvents.gen"
+import { RUNTIME_TEMPLATE_IDS } from "../../../opencorvus/src/agent/runtime-template-id.js"
+import { patchTransportTemplate } from "../script/build.js"
+import { validateExpertSquadPackageDefinition, type ExpertSquadPackageDefinition } from "../src/expert-squad-authoring.js"
+import type { ServerSentEventsOptions, ServerSentEventsResult } from "../src/gen/core/serverSentEvents.gen.js"
 
 function definition(role = "build"): ExpertSquadPackageDefinition {
   return {

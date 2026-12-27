@@ -12,6 +12,8 @@ on:
       - "packages/opencorvus/script/generate-website-boundary.ts"
       - "packages/opencorvus/script/website-boundary/**"
       - "packages/opencorvus/src/expert-squad/**"
+      - "packages/opencorvus/src/provider/models-bootstrap.json"
+      - "packages/channel-config/src/**"
       - "packages/web/**"
       - "bun.lock"
       - "package.json"

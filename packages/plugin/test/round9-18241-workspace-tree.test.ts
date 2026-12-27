@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { WorkspaceTreeSnapshotSchema, workspaceTreeDigest } from "../src/workspace-tree"
+import { WorkspaceTreeSnapshotSchema, workspaceTreeDigest } from "../src/workspace-tree.js"
 
 const B64 = Buffer.from("ok", "utf8").toString("base64")
 
@@ -24,10 +24,13 @@ describe("Round 9 WorkspaceTreeSnapshot cross-platform path collision contract (
         { path: "readme.md", bytes_base64: B64 },
       ],
     })
-    expect(parsed.success).toBe(false)
-    if (!parsed.success) {
-      expect(parsed.error.issues.some((issue) => issue.message.includes("conflicts case-insensitively"))).toBe(true)
-    }
+    expect(parsed.error?.issues).toMatchObject([
+      {
+        code: "custom",
+        path: ["files", 1, "path"],
+        message: 'workspace path "readme.md" conflicts case-insensitively with "README.md"',
+      },
+    ])
   })
 
   test("rejects file-versus-directory prefix collisions including case-folded prefixes", () => {
@@ -38,9 +41,12 @@ describe("Round 9 WorkspaceTreeSnapshot cross-platform path collision contract (
         { path: "src/index.ts", bytes_base64: B64 },
       ],
     })
-    expect(parsed.success).toBe(false)
-    if (!parsed.success) {
-      expect(parsed.error.issues.some((issue) => issue.message.includes("conflicts with a directory prefix"))).toBe(true)
-    }
+    expect(parsed.error?.issues).toMatchObject([
+      {
+        code: "custom",
+        path: ["files", 1, "path"],
+        message: 'workspace file path "src/index.ts" conflicts with a directory prefix (src, Src)',
+      },
+    ])
   })
 })

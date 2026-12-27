@@ -150,6 +150,9 @@ type DurablePublicationCut =
   | "phase-published"
   | "terminal-temp-synced"
   | "terminal-published"
+  | "occurrence-directory-synced"
+  | "phase-directory-synced"
+  | "terminal-directory-synced"
 
 let testCutHook: ((cut: DurablePublicationCut, kind: string) => void | Promise<void>) | undefined
 
@@ -185,7 +188,6 @@ async function writeExclusive(
 ): Promise<void> {
   const body = `${JSON.stringify(value, null, 2)}\n`
   const temporary = path.join(path.dirname(file), `.tmp-${path.basename(file)}-${randomUUID()}`)
-  let published = false
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
     handle = await open(temporary, "wx", 0o600)
@@ -194,12 +196,11 @@ async function writeExclusive(
     await handle.close()
     handle = undefined
     await cut(`${fact}-temp-synced`, kind)
+    owner.assertCurrent()
+    let published = false
     try {
-      owner.assertCurrent()
       await link(temporary, file)
       published = true
-      await cut(`${fact}-published`, kind)
-      await syncDirectory(path.dirname(file))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
       const existing = JSON.parse(await readFile(file, "utf8")) as unknown
@@ -207,11 +208,14 @@ async function writeExclusive(
         throw new Error(`Durable publication fact already exists with different content: ${file}`, { cause: error })
       }
     }
+    if (published) await cut(`${fact}-published`, kind)
   } finally {
     await handle?.close().catch(() => undefined)
     await rm(temporary, { force: true }).catch(() => undefined)
-    if (published) await syncDirectory(path.dirname(file))
   }
+  // The link may already be visible from a previous failed directory sync.
+  await syncDirectory(path.dirname(file))
+  if (fact !== "intent") await cut(`${fact}-directory-synced`, kind)
 }
 
 async function readOptional(file: string): Promise<unknown | undefined> {
@@ -401,13 +405,9 @@ export class DurablePublicationStore {
             throw new Error(`Durable publication occurrence already exists with different intent: ${directory}`)
           }
         }
-        // The durability of the publication is not part of the replay branch:
-        // a failed directory fsync must surface, not be read as "someone else
-        // already published this".
-        if (published) {
-          await cut("occurrence-published", intent.kind)
-          await syncDirectory(kindDirectory)
-        }
+        if (published) await cut("occurrence-published", intent.kind)
+        await syncDirectory(kindDirectory)
+        await cut("occurrence-directory-synced", intent.kind)
       } finally {
         await rm(staging, { recursive: true, force: true }).catch(() => undefined)
       }
@@ -426,15 +426,19 @@ export class DurablePublicationStore {
         throw new Error(`Durable publication ${input.occurrenceID} is already ${occurrence.terminal.outcome}`)
       }
       const phase = DurablePublicationPhase.parse({ schemaVersion: 1, ...input })
+      const phases = path.join(occurrence.directory, "phases")
       const previous = occurrence.phases.at(-1)
       if (previous && phase.sequence <= previous.sequence) {
         const replay = occurrence.phases.find((item) => item.sequence === phase.sequence)
-        if (replay && stablePublicationValue(replay) === stablePublicationValue(phase)) return occurrence
+        if (replay && stablePublicationValue(replay) === stablePublicationValue(phase)) {
+          await syncDirectory(phases)
+          await cut("phase-directory-synced", kind)
+          return occurrence
+        }
         throw new Error(
           `Durable publication ${phase.occurrenceID} phase sequence ${phase.sequence} does not advance ${previous.sequence}`,
         )
       }
-      const phases = path.join(occurrence.directory, "phases")
       await mkdir(phases, { recursive: true })
       await syncDirectory(occurrence.directory)
       const filename = phaseFilename(phase)

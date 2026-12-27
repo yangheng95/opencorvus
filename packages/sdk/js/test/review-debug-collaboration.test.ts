@@ -9,7 +9,7 @@ import {
   writeExpertSquadPackage,
   type ExpertSquadManifestV2,
   type ExpertSquadPackageDefinition,
-} from "../src/expert-squad-authoring"
+} from "../src/expert-squad-authoring.js"
 
 const repositoryRoot = path.resolve(import.meta.dir, "../../../..")
 

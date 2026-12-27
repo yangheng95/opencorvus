@@ -9,6 +9,7 @@ const artifacts = [
   { path: "packages/sdk/js/src/gen", format: "prettier" },
   { path: "packages/sdk/js/src/defaults.ts", format: "prettier" },
   { path: "packages/sdk/js/src/route-policy.ts", format: "prettier" },
+  { path: "packages/sdk/js/src/expert-squad/files.ts", format: "prettier" },
   { path: "packages/sdk/js/src/platform-artifact-tool-ids.ts", format: "producer" },
   { path: "packages/opencorvus/generated/expert-squad-payload.ts", format: "producer" },
   { path: "packages/opencorvus/generated/expert-squad-revisions.ts", format: "producer" },

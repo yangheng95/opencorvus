@@ -1,6 +1,6 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "../../script/generation-transaction"
+import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "../../script/generation-transaction.js"
 
 const [packageRoot, barrier, label] = process.argv.slice(2)
 if (!packageRoot || !barrier || (label !== "first" && label !== "second")) {

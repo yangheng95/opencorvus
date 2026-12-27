@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { PROJECT_RELATIVE_PATH_CONTRACT, ProjectRelativePathSchema } from "../src/project-path"
+import { PROJECT_RELATIVE_PATH_CONTRACT, ProjectRelativePathSchema } from "../src/project-path.js"
 
 test.each(["COM¹.txt", "lpt².xlsx", "COM³", "LPT9.csv"])("reports the project path error for %s", (name) => {
   const result = ProjectRelativePathSchema.safeParse(`reports/${name}`)

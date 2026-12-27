@@ -223,7 +223,8 @@ mod tests {
 
         assert_eq!(STARTUP_PROGRESS_EVENT, "overlay:startup-progress");
         assert_eq!(progress.phase, "extracting");
-        assert_eq!(payload["message"], "正在准备内置后端");
+        assert_eq!(payload["phase"], "extracting");
+        assert_eq!(payload["completedBytes"], 0);
         assert_eq!(progress.completed_bytes, 0);
         assert_eq!(progress.total_bytes, 4_096);
         assert_eq!(payload["totalBytes"], 4_096);

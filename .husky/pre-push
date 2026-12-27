@@ -11,6 +11,30 @@ run_tree_check() (
   printf '%s\n' "$check_source" | bun run - --treeish "$check_treeish"
 )
 
+# Both generators read files from disk. Reuse the topology check's isolated
+# package tree and SDK build, adding the root release inputs from the same ref.
+run_snapshot_checks() (
+  PUSH_COMMIT=$1 bun -e '
+    import { execFileSync } from "node:child_process"
+    import path from "node:path"
+    import { extractSnapshotArchive, withSourceSnapshot } from "./packages/opencorvus/script/check/module-topology.ts"
+
+    const commit = process.env.PUSH_COMMIT
+    await withSourceSnapshot(["--treeish", commit], async ({ root }) => {
+      const archive = "release-inputs.tar"
+      execFileSync("git", [
+        "archive", "--format=tar", "--output=" + path.join(root, archive),
+        commit, "--", "package.json", "bun.lock", "script",
+      ])
+      extractSnapshotArchive(root, archive)
+      const check = (args) => execFileSync(process.execPath, args, { cwd: root, stdio: "inherit" })
+      check(["./script/sync-version.ts", "--check"])
+      check(["./packages/opencorvus/script/generate-website-boundary.ts", "--check"])
+      check(["./packages/opencorvus/script/check/module-topology.ts", "--working-tree"])
+    })
+  '
+)
+
 # Check if bun version matches package.json
 # keep in sync with packages/script/src/index.ts semver qualifier
 bun -e '
@@ -32,12 +56,17 @@ bun typecheck
 bun run check:control-lease-owners
 bun run check:architecture-index
 bun run check:package-topology
+checked_commits=" "
 printf '%s\n' "$pre_push_refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$local_sha" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    case "$checked_commits" in
+      *" $local_sha "*) continue ;;
+    esac
+    checked_commits="$checked_commits$local_sha "
     bun run api:routes-check --treeish "$local_sha"
     bun run docs:check --treeish "$local_sha"
     run_tree_check script/check-release-mutation-topology.ts "$local_sha"
-    run_tree_check packages/opencorvus/script/check/module-topology.ts "$local_sha"
+    run_snapshot_checks "$local_sha"
   fi
 done
 # Block in-tree secrets before they reach a remote branch. The script exits 1 on any hit and prints

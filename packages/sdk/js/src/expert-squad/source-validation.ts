@@ -16,6 +16,17 @@ import {
 } from "./topology.js"
 import { CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 
+// Slash-separated segments support * and ? within a name and ** across directories.
+function assertRelativeGlob(pattern: string): void {
+  if (
+    typeof pattern !== "string" ||
+    /[\\:<>"|\p{Cc}]/u.test(pattern) ||
+    pattern.split("/").some((part) => !part || part === "." || part === ".." || part.trim() !== part)
+  ) {
+    throw new Error(`Invalid relative excluded_globs pattern: ${JSON.stringify(pattern)}`)
+  }
+}
+
 function assertNonEmptyStrings(values: readonly string[], field: string): void {
   if (values.length === 0) throw new Error(`${field} must not be empty`)
   const seen = new Set<string>()
@@ -182,7 +193,10 @@ export function validateExpertSquadSourceCapabilities(
         throw new Error(`Pipeline asset ${asset.id} references unknown platform surface: ${owner.surface_id}`)
       }
     }
-    for (const glob of asset.excluded_globs ?? []) assertCanonicalRelativePath(glob)
+    if (asset.excluded_globs !== undefined && !Array.isArray(asset.excluded_globs)) {
+      throw new Error(`Pipeline asset ${asset.id} excluded_globs must be an array`)
+    }
+    for (const glob of asset.excluded_globs ?? []) assertRelativeGlob(glob)
   }
 
   assertNonEmptyStrings(definition.excluded_sources, "Excluded sources")

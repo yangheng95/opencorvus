@@ -7,8 +7,8 @@ import { $ } from "bun"
 import fs from "node:fs/promises"
 import { readFileSync } from "node:fs"
 import path from "path"
-import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction"
-import { RUNTIME_TEMPLATE_IDS } from "../../../opencorvus/src/agent/runtime-template-id"
+import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction.js"
+import { RUNTIME_TEMPLATE_IDS } from "../../../opencorvus/src/agent/runtime-template-id.js"
 
 const sdkRoot = path.resolve(dir, "..")
 const repositoryRoot = path.resolve(sdkRoot, "../..")
@@ -542,7 +542,7 @@ if (import.meta.main) {
         const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)
         for (let attempt = 1; attempt <= 5; attempt++) {
           try {
-            await $`bun ${prettierBin} --write ${transactionSrc}`
+            await $`bun ${prettierBin} --config ${path.join(repositoryRoot, "package.json")} --write ${transactionSrc}`
             break
           } catch (error) {
             if (attempt === 5) throw error
@@ -557,13 +557,10 @@ if (import.meta.main) {
         await $`bun tsc --project ${transactionTsconfig}`
         await fs.cp(transactionDist, path.join(stagingRoot, "dist"), { recursive: true, force: true })
         await fs.cp(transactionGen, path.join(stagingRoot, "gen"), { recursive: true, force: true })
-        await writeFileWithRetry(path.join(stagingRoot, "defaults.ts"), generatedDefaults)
-        await writeFileWithRetry(path.join(stagingRoot, "route-policy.ts"), generatedRoutePolicy)
-        await writeFileWithRetry(path.join(stagingRoot, "authoring-files.ts"), authoringFiles)
-        await writeFileWithRetry(
-          path.join(stagingRoot, "platform-artifact-tool-ids.ts"),
-          generatedPlatformArtifactToolIDs,
-        )
+        await fs.copyFile(transactionDefaults, path.join(stagingRoot, "defaults.ts"))
+        await fs.copyFile(transactionRoutePolicy, path.join(stagingRoot, "route-policy.ts"))
+        await fs.copyFile(transactionAuthoringFiles, path.join(stagingRoot, "authoring-files.ts"))
+        await fs.copyFile(transactionPlatformArtifactToolIDs, path.join(stagingRoot, "platform-artifact-tool-ids.ts"))
         await writeFileWithRetry(path.join(stagingRoot, "openapi.json"), generatedOpenapi)
       } catch (error) {
         await rmWithinPackage(transactionRelative, { recursive: true }).catch(() => undefined)

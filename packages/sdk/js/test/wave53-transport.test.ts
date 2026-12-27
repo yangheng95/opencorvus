@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { createSseClient } from "../src/gen/core/serverSentEvents.gen"
-import { createOpenCorvusClient } from "../src/client"
+import { createSseClient } from "../src/gen/core/serverSentEvents.gen.js"
+import { createOpenCorvusClient } from "../src/client.js"
 
 const url = "http://localhost/event"
 const encode = (s: string) => new TextEncoder().encode(s)
@@ -63,6 +63,11 @@ for (const mode of ["return", "abort", "validation"]) {
           ),
       ),
     })
+    if (mode === "validation") {
+      await expect(stream.next()).rejects.toThrow("invalid event")
+      expect(cleanup).toEqual(["settled"])
+      return
+    }
     const first = await stream.next()
     if (mode === "return") await stream.return()
     if (mode === "abort") {
@@ -70,7 +75,7 @@ for (const mode of ["return", "abort", "validation"]) {
       abort.abort()
       await reading
     }
-    expect({ first: first.done, cleanup }).toEqual({ first: mode === "validation", cleanup: ["settled"] })
+    expect({ first: first.value, cleanup }).toEqual({ first: 1, cleanup: ["settled"] })
   })
 }
 
@@ -133,11 +138,11 @@ for (const mime of ["text/plain", "application/json", "image/png", "application/
 }
 
 test("the installed fetch generator preserves SSE field whitespace and dispatches only data blocks", async () => {
-  const { patchTransportTemplate } = await import("../script/build")
+  const { patchTransportTemplate } = await import("../script/build.js")
   const base = new URL("../node_modules/@hey-api/openapi-ts/dist/clients/", import.meta.url)
   const template = await Bun.file(new URL("core/serverSentEvents.ts", base)).text()
   const code = new Bun.Transpiler({ loader: "ts" }).transformSync(patchTransportTemplate("events", template))
-  const generated: typeof import("../src/gen/core/serverSentEvents.gen") = await import(
+  const generated: typeof import("../src/gen/core/serverSentEvents.gen.js") = await import(
     "data:text/javascript;base64," + Buffer.from(code).toString("base64")
   )
   const events: unknown[] = []
@@ -156,19 +161,16 @@ test("the installed fetch generator preserves SSE field whitespace and dispatche
 })
 
 for (const failure of ["validate", "transform", "deliver"]) {
-  test("retries from the accepted cursor after failure to " + failure, async () => {
-    const cursors: Array<string | null> = []
+  test("propagates the original consumer failure to " + failure + " after an accepted event", async () => {
+    const error = new Error(failure)
     function check(stage: string, value: unknown) {
-      if (stage === failure && value === 7 && cursors.length === 1) throw new Error(stage)
+      if (stage === failure && value === 7) throw error
     }
     const { stream } = createSseClient({
       url,
       sseMaxRetryAttempts: 2,
       sseSleepFn: async () => {},
-      fetch: transport((request) => {
-        cursors.push(new Request(request).headers.get("Last-Event-ID"))
-        return new Response((cursors.length === 1 ? "id: 6\ndata: 6\n\n" : "") + "id: 7\ndata: 7\n\n")
-      }),
+      fetch: transport(() => new Response("id: 6\ndata: 6\n\nid: 7\ndata: 7\n\n")),
       responseValidator: async (data) => {
         check("validate", data)
       },
@@ -180,10 +182,35 @@ for (const failure of ["validate", "transform", "deliver"]) {
         check("deliver", event.data)
       },
     })
-    expect(await Array.fromAsync(stream)).toEqual([6, 7])
-    expect(cursors).toEqual([null, "6"])
+    expect(await stream.next()).toEqual({ done: false, value: 6 })
+    await expect(stream.next()).rejects.toBe(error)
   })
 }
+
+test("a transport read failure reconnects from the last accepted cursor", async () => {
+  const cursors: Array<string | null> = []
+  const { stream } = createSseClient({
+    url,
+    sseMaxRetryAttempts: 2,
+    sseSleepFn: async () => {},
+    fetch: transport((request) => {
+      cursors.push(new Request(request).headers.get("Last-Event-ID"))
+      if (cursors.length === 2) return new Response("id: 7\ndata: 7\n\n")
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(encode("id: 6\ndata: 6\n\nid: 7\ndata: "))
+          },
+          pull(controller) {
+            controller.error(new Error("connection interrupted"))
+          },
+        }),
+      )
+    }),
+  })
+  expect(await Array.fromAsync(stream)).toEqual([6, 7])
+  expect(cursors).toEqual([null, "6"])
+})
 
 test("failed response cancellation settles before each reconnect", async () => {
   const order: string[] = []

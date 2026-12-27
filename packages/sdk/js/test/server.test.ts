@@ -1,10 +1,10 @@
-import { createOpenCorvus } from "../src/index"
+import { createOpenCorvus } from "../src/index.js"
 import { describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { combineServerStartupFailures, createOpenCorvusServer } from "../src/server"
-import { BoundedDiagnosticTail, SERVER_STARTUP_DIAGNOSTIC_LIMIT_BYTES } from "../src/server-diagnostic-tail"
+import { combineServerStartupFailures, createOpenCorvusServer } from "../src/server.js"
+import { BoundedDiagnosticTail, SERVER_STARTUP_DIAGNOSTIC_LIMIT_BYTES } from "../src/server-diagnostic-tail.js"
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))

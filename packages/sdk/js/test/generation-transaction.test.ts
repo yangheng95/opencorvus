@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "../script/generation-transaction"
+import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "../script/generation-transaction.js"
 
 const roots: string[] = []
 

@@ -409,8 +409,13 @@ function assertArchiveComplete(file: string) {
 // file locks are shared by live connections, exclusive for maintenance, and
 // released by the OS on process death. Never unlink the coordination file.
 export function acquireDatabaseGuard(file: string, exclusive: boolean) {
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  const guard = new SQLite(file + ".lock", { create: true })
+  const root = path.join(path.dirname(file), "recovery-backups")
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  if (!lstatSync(root).isDirectory()) throw new Error(`Invalid database recovery directory: ${root}`)
+  const lock = path.join(root, `${path.basename(file)}.maintenance.lock`)
+  const existing = lstatSync(lock, { throwIfNoEntry: false })
+  if (existing && !existing.isFile()) throw new Error(`Invalid database maintenance lock: ${lock}`)
+  const guard = new SQLite(lock, { create: true })
   try {
     guard.exec(exclusive ? "BEGIN EXCLUSIVE" : "BEGIN; SELECT count(*) FROM sqlite_schema")
     assertArchiveComplete(file)

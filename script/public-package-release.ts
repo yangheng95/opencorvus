@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import fs from "node:fs/promises"
+import { createHash } from "node:crypto"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -22,7 +23,16 @@ type PreparedPackage = Readonly<{
   manifest: Record<string, unknown>
 }>
 
-async function run(executable: string, args: string[], cwd = workspaceRoot): Promise<void> {
+class CommandFailure extends Error {
+  constructor(
+    message: string,
+    readonly stdout: string,
+  ) {
+    super(message)
+  }
+}
+
+async function run(executable: string, args: string[], cwd = workspaceRoot) {
   const result = await NodeProcess.run({
     command: { executable, args },
     cwd,
@@ -30,15 +40,17 @@ async function run(executable: string, args: string[], cwd = workspaceRoot): Pro
     timeoutMs: 180_000,
     maxOutputBytes: 8 * 1024 * 1024,
   })
-  if (result.receipt.exitCode === 0) return
   const decoder = new TextDecoder()
-  throw new Error(
-    `${executable} ${args.join(" ")} failed with code ${result.receipt.exitCode}\n${decoder.decode(result.stderr)}\n${decoder.decode(result.stdout)}`,
+  const stdout = decoder.decode(result.stdout)
+  if (result.receipt.exitCode === 0) return stdout
+  throw new CommandFailure(
+    `${executable} ${args.join(" ")} failed with code ${result.receipt.exitCode}\n${decoder.decode(result.stderr)}\n${stdout}`,
+    stdout,
   )
 }
 
 let npmRuntime: { executable: string; prefix: string[] } | undefined
-async function runNpm(args: string[], cwd = workspaceRoot): Promise<void> {
+async function runNpm(args: string[], cwd = workspaceRoot) {
   if (!npmRuntime) {
     if (process.platform !== "win32") npmRuntime = { executable: "npm", prefix: [] }
     else {
@@ -59,7 +71,7 @@ async function runNpm(args: string[], cwd = workspaceRoot): Promise<void> {
       npmRuntime = { executable: node, prefix: [cli] }
     }
   }
-  await run(npmRuntime.executable, [...npmRuntime.prefix, ...args], cwd)
+  return run(npmRuntime.executable, [...npmRuntime.prefix, ...args], cwd)
 }
 
 async function dependencyVersions() {
@@ -261,8 +273,39 @@ if (!(failure instanceof ProcessDeadlineExceededError)) {
   await run("node", ["runtime.mjs"], consumer)
 }
 
+async function alreadyPublished(entry: PreparedPackage): Promise<boolean> {
+  const identity = `${entry.name}@${entry.version}`
+  let metadata: string
+  try {
+    metadata = await runNpm(["view", identity, "--json", "--prefer-online"])
+  } catch (error) {
+    // Only a structured registry miss permits a new publication.
+    if (!(error instanceof CommandFailure)) throw error
+    let report: { error?: { code?: unknown } }
+    try {
+      report = JSON.parse(error.stdout)
+    } catch {
+      throw error
+    }
+    if (report?.error?.code === "E404") return false
+    throw error
+  }
+  const published = JSON.parse(metadata) as { name?: string; version?: string; dist?: { integrity?: string } }
+  const integrity =
+    "sha512-" +
+    createHash("sha512")
+      .update(await fs.readFile(entry.archive))
+      .digest("base64")
+  if (published.name !== entry.name || published.version !== entry.version || published.dist?.integrity !== integrity) {
+    throw new Error(`Published package identity or integrity mismatch for ${identity}`)
+  }
+  console.log(`Verified previously published ${identity}`)
+  return true
+}
+
 export async function publishPublicPackageRelease(prepared: readonly PreparedPackage[]) {
   for (const entry of prepared) {
+    if (await alreadyPublished(entry)) continue
     await runNpm(["publish", entry.archive, "--access", "public"])
   }
 }
@@ -276,17 +319,25 @@ async function main() {
     throw new Error("Public package publication must run on Windows so the universal util archive includes owned_tree")
   }
   const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-public-package-release-"))
+  let failed = false
   try {
     const prepared = await preparePublicPackageRelease(temporaryRoot)
+    await checkPublicPackageRelease(prepared, temporaryRoot)
     if (mode === "--check") {
-      await checkPublicPackageRelease(prepared, temporaryRoot)
       console.log(`Public package release order passed: ${prepared.map((entry) => entry.name).join(" -> ")}`)
     } else {
-      await checkPublicPackageRelease(prepared, temporaryRoot)
       await publishPublicPackageRelease(prepared)
     }
+  } catch (error) {
+    failed = true
+    throw error
   } finally {
-    await fs.rm(temporaryRoot, { recursive: true, force: true })
+    try {
+      await fs.rm(temporaryRoot, { recursive: true, force: true })
+    } catch (cleanupError) {
+      if (!failed) throw cleanupError
+      console.error("Public package release cleanup also failed", cleanupError)
+    }
   }
 }
 

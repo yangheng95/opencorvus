@@ -1,11 +1,13 @@
 // SDK means Software Development Kit; JSON means JavaScript Object Notation.
 
 import { describe, expect, test } from "bun:test"
-import { readFile, readdir } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
+import os from "node:os"
+import { acquireDatabaseGuard } from "../../src/storage/db-lifecycle.js"
 import path from "node:path"
-import { mintArtifactReadReference } from "../../../plugin/src/artifact-catalog"
-import { ArtifactPublishTool } from "../../../opencorvus/src/tool/artifact-catalog"
-import { materializeExpertSquadCapabilities } from "../../../opencorvus/src/expert-squad/capability-grants"
+import { mintArtifactReadReference } from "../../../plugin/src/artifact-catalog.js"
+import { ArtifactPublishTool } from "../../src/tool/artifact-catalog.js"
+import { materializeExpertSquadCapabilities } from "../../src/expert-squad/capability-grants.js"
 import {
   EXPERT_SQUAD_MANIFEST_PATH,
   EXPERT_SQUAD_PLATFORM_ARTIFACT_TOOL_IDS,
@@ -13,9 +15,23 @@ import {
   type ExpertSquadManifestV2,
   type ExpertSquadPackageDefinition,
   type ExpertSquadPackageFile,
-} from "../src/expert-squad-authoring"
+} from "../../../sdk/js/src/expert-squad-authoring.js"
 
-const repositoryRoot = path.resolve(import.meta.dir, "../../../..")
+const backendRoot = path.resolve(import.meta.dir, "../..")
+const repositoryRoot = path.resolve(backendRoot, "../..")
+
+test("live and reset guards open the desktop archive's SQLite maintenance file", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-maintenance-"))
+  try {
+    for (const exclusive of [false, true]) {
+      using guard = acquireDatabaseGuard(path.join(root, "opencorvus.db"), exclusive)
+      const main = guard.query<{ file: string }, []>("SELECT file FROM pragma_database_list WHERE name = 'main'").get()
+      expect(main?.file).toBe(path.join(root, "recovery-backups", "opencorvus.db.maintenance.lock"))
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 /** Authoring root shipped as the generated payload; `<namespace>/<id>/...`. */
 const AUTHORING_ROOT = "expert-squads"

@@ -19,9 +19,9 @@ import {
   type ExpertSquadManifestV2,
   type ExpertSquadPackageDefinition,
   type ExpertSquadPackageFile,
-} from "../src/expert-squad-authoring"
-import { createOpenCorvusClient } from "../src/client"
-import { ExpertSquadManifestV2Schema } from "../src/expert-squad-manifest-v2"
+} from "../src/expert-squad-authoring.js"
+import { createOpenCorvusClient } from "../src/client.js"
+import { ExpertSquadManifestV2Schema } from "../src/expert-squad-manifest-v2.js"
 
 function emptyResources() {
   return { capability_refs: [] }

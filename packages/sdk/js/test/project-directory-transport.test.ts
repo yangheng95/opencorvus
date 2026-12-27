@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { createOpenCorvusClient } from "../src/client"
-import { DEFAULT_SERVER_URL } from "../src/defaults"
+import { createOpenCorvusClient } from "../src/client.js"
+import { DEFAULT_SERVER_URL } from "../src/defaults.js"
 
 const health = { healthy: true, version: "owned", paths: { database: "/data/test.db", data: "/data", home: "/home" } }
 const directory = "C:\\owned project\\中文"

@@ -1,6 +1,6 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { shippedDistributionSources } from "../../opencorvus/script/website-boundary/script/expert-squad-shipped-inventory.js"
 import { ExpertSquadArchive } from "../../opencorvus/script/website-boundary/src/expert-squad/archive.js"
 import type { ExpertSquadRegistry } from "../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
@@ -49,6 +49,51 @@ async function writeBytes(root: string, relativePath: string, bytes: Uint8Array)
   await writeFile(target, bytes)
 }
 
+export async function publishGeneratedText(file: string, contents: string, check: boolean) {
+  if (check) {
+    if ((await readFile(file, "utf8")).replaceAll("\r\n", "\n") !== contents) {
+      throw new Error(`Stale public Market output: ${file}. Run bun run market:data in packages/web.`)
+    }
+    return
+  }
+  await mkdir(path.dirname(file), { recursive: true })
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, contents, { flag: "wx" })
+    await rename(temporary, file)
+  } finally {
+    await rm(temporary, { force: true })
+  }
+}
+
+async function publishDistribution(stage: string, outputRoot: string, metadataPath: string, metadata: string) {
+  // A non-empty directory cannot be replaced directly on Windows. Retain the
+  // previous tree until both the complete new tree and its metadata are live.
+  const previous = stage + ".previous"
+  let backedUp = false
+  try {
+    await rename(outputRoot, previous)
+    backedUp = true
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
+  }
+  let published = false
+  try {
+    await rename(stage, outputRoot)
+    published = true
+    await publishGeneratedText(metadataPath, metadata, false)
+  } catch (error) {
+    try {
+      if (published) await rename(outputRoot, stage)
+      if (backedUp) await rename(previous, outputRoot)
+    } catch (rollback) {
+      throw new AggregateError([error, rollback], `Distribution rollback failed. Inspect ${previous}`)
+    }
+    throw error
+  }
+  if (backedUp) await rm(previous, { recursive: true, force: true })
+}
+
 export async function generateExpertSquadDistribution(
   outputRoot = distributionOutputRoot,
   metadataPath = distributionMetadataPath,
@@ -56,17 +101,36 @@ export async function generateExpertSquadDistribution(
   options: DistributionOptions = shippedDistributionSources(path.resolve(webRoot, "../..")),
   mode: "full" | "metadata" | "check" = "full",
 ) {
+  if (mode !== "full") {
+    const { metadata, ...result } = await buildDistribution(options, trustedKeys)
+    await publishGeneratedText(metadataPath, metadata, mode === "check")
+    return { ...result, outputRoot }
+  }
+
+  await mkdir(path.dirname(outputRoot), { recursive: true })
+  const stage = await mkdtemp(outputRoot + ".staging-")
+  try {
+    const { metadata, ...result } = await buildDistribution(options, trustedKeys, stage)
+    for (const item of result.checksums) {
+      const bytes = await readFile(path.join(stage, item.path.slice("expert-squads/".length)))
+      if (bytes.length !== item.bytes || ExpertSquadArchive.sha256(bytes) !== item.sha256) {
+        throw new Error(`Staged distribution file disagrees with its catalog: ${item.path}`)
+      }
+    }
+    await publishDistribution(stage, outputRoot, metadataPath, metadata)
+    return { ...result, outputRoot }
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
+}
+
+async function buildDistribution(options: DistributionOptions, trustedKeys: TrustedKey[], outputRoot?: string) {
   const { embeddedIdentities } = options
   const sources = [...options.sources].sort((left, right) =>
     ExpertSquadArchive.compareUTF8(`${left.namespace}/${left.id}`, `${right.namespace}/${right.id}`),
   )
   const identities = sources.map((source) => `${source.namespace}/${source.id}`)
   if (new Set(identities).size !== identities.length) throw new Error("Shipped Expert Squad identities must be unique")
-
-  if (mode === "full") {
-    await rm(outputRoot, { recursive: true, force: true })
-    await mkdir(outputRoot, { recursive: true })
-  }
 
   const catalogEntries = []
   const checksums: Array<{ path: string; sha256: string; bytes: number }> = []
@@ -80,7 +144,7 @@ export async function generateExpertSquadDistribution(
       archive.packageDigest,
       `${archive.archiveSha256}.zip`,
     )
-    if (mode === "full") await writeBytes(outputRoot, archiveRelativePath.slice("expert-squads/".length), archive.bytes)
+    if (outputRoot) await writeBytes(outputRoot, archiveRelativePath.slice("expert-squads/".length), archive.bytes)
     checksums.push({ path: archiveRelativePath, sha256: archive.archiveSha256, bytes: archive.bytes.byteLength })
     catalogEntries.push({
       namespace: archive.namespace,
@@ -111,7 +175,7 @@ export async function generateExpertSquadDistribution(
   const catalogBytes = Buffer.from(canonicalJSON(catalog), "utf8")
   const catalogSha256 = ExpertSquadArchive.sha256(catalogBytes)
   const catalogRelativePath = publicPath("catalogs", `${catalogSha256}.json`)
-  if (mode === "full") await writeBytes(outputRoot, catalogRelativePath.slice("expert-squads/".length), catalogBytes)
+  if (outputRoot) await writeBytes(outputRoot, catalogRelativePath.slice("expert-squads/".length), catalogBytes)
   checksums.push({ path: catalogRelativePath, sha256: catalogSha256, bytes: catalogBytes.byteLength })
 
   const publicationInput = {
@@ -121,7 +185,7 @@ export async function generateExpertSquadDistribution(
   }
   const publicationInputBytes = Buffer.from(canonicalJSON(publicationInput), "utf8")
   const publicationInputPath = "publication-input.json"
-  if (mode === "full") await writeBytes(outputRoot, publicationInputPath, publicationInputBytes)
+  if (outputRoot) await writeBytes(outputRoot, publicationInputPath, publicationInputBytes)
   checksums.push({
     path: publicPath(publicationInputPath),
     sha256: ExpertSquadArchive.sha256(publicationInputBytes),
@@ -130,7 +194,7 @@ export async function generateExpertSquadDistribution(
 
   checksums.sort((left, right) => ExpertSquadArchive.compareUTF8(left.path, right.path))
   const checksumText = `${checksums.map((item) => `${item.sha256}  ${item.path}`).join("\n")}\n`
-  if (mode === "full") await writeFile(path.join(outputRoot, "SHA256SUMS"), checksumText)
+  if (outputRoot) await writeFile(path.join(outputRoot, "SHA256SUMS"), checksumText)
 
   const metadata = [
     "// Auto-generated by script/generate-expert-squad-distribution.ts.",
@@ -148,17 +212,18 @@ export async function generateExpertSquadDistribution(
     )} as const`,
     "",
   ].join("\n")
-  if (mode !== "check") {
-    await mkdir(path.dirname(metadataPath), { recursive: true })
-    await writeFile(metadataPath, metadata)
-  }
 
-  return { catalog, catalogSha256, catalogPath: `/${catalogRelativePath}`, checksums, outputRoot }
+  return { catalog, catalogSha256, catalogPath: `/${catalogRelativePath}`, checksums, metadata }
 }
 
 if (import.meta.main) {
-  const result = await generateExpertSquadDistribution(undefined, undefined, undefined, undefined,
-    process.argv.includes("--metadata-only") ? "metadata" : "full")
+  const result = await generateExpertSquadDistribution(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    process.argv.includes("--check") ? "check" : process.argv.includes("--metadata-only") ? "metadata" : "full",
+  )
   console.log(
     JSON.stringify({
       catalogSha256: result.catalogSha256,

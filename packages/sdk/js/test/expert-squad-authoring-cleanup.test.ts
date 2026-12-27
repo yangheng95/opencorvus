@@ -2,7 +2,7 @@ import { afterAll, expect, mock, test } from "bun:test"
 import * as filesystemModule from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import type { ExpertSquadPackageDefinition } from "../src/expert-squad-authoring"
+import type { ExpertSquadPackageDefinition } from "../src/expert-squad-authoring.js"
 
 const runCleanupFailureCase = process.env.OPENCORVUS_SDK_AUTHORING_CLEANUP_FAILURE === "1"
 const originalWriteFile = filesystemModule.writeFile.bind(filesystemModule)
@@ -62,7 +62,7 @@ if (!runCleanupFailureCase) {
     expect(`${stdout}\n${stderr}`).toContain("1 pass")
   }, 15000)
 } else {
-  const { writeExpertSquadPackage } = await import("../src/expert-squad-authoring")
+  const { writeExpertSquadPackage } = await import("../src/expert-squad-authoring.js")
 
   test("preserves both package write and destination cleanup failures", async () => {
     const parent = await filesystemModule.mkdtemp(path.join(os.tmpdir(), "opencorvus-sdk-cleanup-failure-"))

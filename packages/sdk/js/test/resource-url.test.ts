@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { createOpenCorvusClient } from "../src/client"
-import { DEFAULT_SERVER_URL } from "../src/defaults"
+import { createOpenCorvusClient } from "../src/client.js"
+import { DEFAULT_SERVER_URL } from "../src/defaults.js"
 
 test("parameterless client resolves attachment URLs against the default server", () => {
   const resource = "/attachment/owned-project/report.pdf"

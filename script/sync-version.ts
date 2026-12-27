@@ -49,7 +49,7 @@ export function windowsMsiVersion(version: string) {
   if (!match) throw new Error(`Cannot project invalid release version to MSI: ${version}`)
 
   const [, majorText, minorText, patchText, prerelease] = match
-  const fields = [Number(majorText), Number(minorText), Number(patchText)]
+  const fields = [Number(majorText), Number(minorText), Number(patchText)] as const
   if (fields[0] > 255 || fields[1] > 255 || fields[2] > 65_535) {
     throw new Error(`Release version exceeds MSI numeric limits: ${version}`)
   }
@@ -71,7 +71,7 @@ function githubRepositorySlug(pkg: Record<string, unknown>) {
         ? (repository as Record<string, unknown>).url
         : undefined
   const match = typeof url === "string" ? url.match(/github\.com[/:]([^/]+\/[^/.]+)(?:\.git)?$/) : null
-  if (!match) throw new Error("package.json repository must be a GitHub owner/repository URL")
+  if (!match?.[1]) throw new Error("package.json repository must be a GitHub owner/repository URL")
   return match[1]
 }
 
@@ -192,25 +192,23 @@ export async function synchronizeVersions(input: { version?: string; check: bool
     return version
   }
 
-  for (const target of packages) {
-    target.pkg.version = version
-    await Bun.write(absolute(target.relative), JSON.stringify(target.pkg, null, 2) + "\n")
-  }
-  await Bun.write(absolute(tauriConfigTarget), synchronizeTauriConfig(tauriText, version, repository))
-
+  // Finish every projection (including the last lock entry) before the first write.
+  const replacements = new Map<string, string>()
   let updatedBunLock = bunLock
   for (const target of packages) {
+    if (!target.version) throw new Error(`${target.relative} is missing its version`)
+    replacements.set(target.relative, JSON.stringify({ ...target.pkg, version }, null, 2) + "\n")
     updatedBunLock = updateBunWorkspaceVersion(updatedBunLock, path.posix.dirname(target.relative), version)
   }
-  await Bun.write(absolute(bunLockTarget), updatedBunLock)
+  replacements.set(tauriConfigTarget, synchronizeTauriConfig(tauriText, version, repository))
+  replacements.set(bunLockTarget, updatedBunLock)
 
   for (const target of cargos) {
-    await Bun.write(
-      absolute(target.manifest),
-      target.manifestText.replace(/^version = "[^"]+"/m, `version = "${version}"`),
-    )
-    await Bun.write(absolute(target.lock), updateCargoLock(target.lockText, target.packageName, version))
+    if (!cargoManifestVersion(target.manifestText)) throw new Error(`${target.manifest} is missing its version`)
+    replacements.set(target.manifest, target.manifestText.replace(/^version = "[^"]+"/m, `version = "${version}"`))
+    replacements.set(target.lock, updateCargoLock(target.lockText, target.packageName, version))
   }
+  for (const [file, contents] of replacements) await Bun.write(absolute(file), contents)
 
   console.log(`Synchronized OpenCorvus release-family versions to ${version}`)
   return version

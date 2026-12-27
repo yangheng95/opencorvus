@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { buildClientParams } from "../src/gen/core/params.gen"
+import { buildClientParams } from "../src/gen/core/params.gen.js"
 
 const bodyFields = [{ args: [{ key: "body", map: "body" as const }] }]
 

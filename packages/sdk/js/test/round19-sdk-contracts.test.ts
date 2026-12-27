@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import { createOpenCorvusClient } from "../src/client"
-import { DEFAULT_SERVER_URL } from "../src/defaults"
-import { ServerStartupError } from "../src/server"
-import { parseStartupReceipt, StartupReceiptError } from "../src/startup-receipt"
+import { createOpenCorvusClient } from "../src/client.js"
+import { DEFAULT_SERVER_URL } from "../src/defaults.js"
+import { ServerStartupError } from "../src/server.js"
+import { parseStartupReceipt, StartupReceiptError } from "../src/startup-receipt.js"
 
 test("SDK clients use the generated origin by default and retain explicit service prefixes", async () => {
   const urls: string[] = []
