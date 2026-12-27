@@ -1,40 +1,30 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import { boardStore, currentProjectMetadata, currentProjectVcs, loadBoard } from "../../store/board"
-import {
-  captureApiAuthority,
-  isApiAuthorityCurrent,
-  type ApiAuthority,
-} from "../../services/api"
+import { boardStore, currentProjectMetadata, currentProjectVcs } from "../../store/board"
+import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { appStore } from "../../store/app"
 import { activeDirectory, browseDirectory, openDirectory, pathRevealLabelKey } from "../../services/workspace"
-import { formatNumber, localeTag, t } from "../../utils/i18n"
+import { formatNumber, t } from "../../utils/i18n"
 import { AppLog } from "../../utils/log"
 import { canInitGit, initGitCurrent } from "../../utils/git"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import {
-  confirmedWorktreeTargets,
-  managedWorktreeInventory,
-  worktreeFailureSummary,
-  createWorktreeCleanupHistory,
-  loadProjectWorktrees,
-  type ProjectWorktreeInfo,
+  managedWorktreeInventory, createWorktreeCleanupHistory, loadProjectWorktrees, type ProjectWorktreeInfo,
 } from "../../services/worktree"
-import { showAppDialog } from "../../services/app-dialog"
 import { focusGoalSummary } from "../../services/goal-summary-focus"
 import { requestReviewPanel } from "../../services/review-focus"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
-import { loadMeta } from "../../services/meta"
 import { createVcsCommitController } from "../../services/vcs-commit-controller"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../../services/command-menu-surface"
 import { settingsStore } from "../../store/settings"
 import { layoutTokenPx } from "../../utils/layout-tokens"
 import {
-  WORKTREE_PROJECTION_RETRY_MS, errorMessage, type ProjectRuntimeToolShortcut, type ProjectRuntimeStatusPanelProps,
-  vcsToneFor, vcsArrowsFor,
+  WORKTREE_PROJECTION_RETRY_MS, errorMessage, type ProjectRuntimeToolShortcut,
+  type ProjectRuntimeStatusPanelProps, vcsToneFor, vcsArrowsFor,
 } from "./model"
 import { createLocalEnvironment } from "./environment"
 import { createRuntimeProjections } from "./projections"
 import { createRuntimeBranches } from "./branches"
+import { createWorktreeRemoval } from "./worktree-removal"
 
 export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
   const dir = createMemo(activeDirectory)
@@ -502,199 +492,13 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     }
   }
 
-  async function verifyConfirmedRemoval(
-    targets: readonly ProjectWorktreeInfo[], directory: string, authority: ApiAuthority, selectionEpoch: number,
-  ): Promise<boolean> {
-    const owns = () => ownsWorktreeOperation(directory, authority, selectionEpoch)
-    if (!owns()) return false
-    try {
-      // Join the scoped metadata read, including a successor that superseded it while waiting.
-      const awaitMetadata = async () => {
-        while (owns() && !gitMetadataFresh()) {
-          await loadMeta(directory, authority, { joinPending: true })
-          if (!boardStore.vcsLoading) break
-        }
-      }
-      await awaitMetadata()
-      if (!owns()) return false
-      await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
-      while (owns() && (worktreeRefresh || boardStore.vcsLoading)) {
-        if (worktreeRefresh) await worktreeRefresh
-        else await awaitMetadata()
-      }
-      if (!owns()) return false
-      if (!gitMetadataFresh() || worktreeRead().failure) {
-        throw worktreeRead().failure?.cause ?? gitReadFailure()?.cause ?? new Error("Git metadata unavailable")
-      }
-      const state = confirmedWorktreeTargets(targets, visibleWorktrees())
-      if (state === "ready") return true
-      setOperationError({ message: t(state === "locked" ? "worktree.in_use" : "worktree.refresh") })
-    } catch (cause) {
-      if (!owns()) return false
-      setOperationError({ message: t("worktree.read_failed"), details: formatErrorDetails(cause) })
-    }
-    openRuntimePanel()
-    return false
-  }
-
-  async function removeWorktree(item: ProjectWorktreeInfo, event: MouseEvent): Promise<void> {
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    event.stopPropagation()
-    const projectDirectory = worktreeDirectory() || dir().trim()
-    if (
-      !gitMetadataFresh() ||
-      !item.removable ||
-      deletingWorktrees().has(item.directory) ||
-      bulkDeleteBusyFor(projectDirectory)
-    )
-      return
-    if (!projectDirectory) return
-    const confirmed = await showAppDialog({
-      title: t("worktree.delete"),
-      message: t("worktree.delete_confirm", { path: item.directory }),
-      cancel: true,
-      okLabel: t("common.delete"),
-      okTone: "danger",
-    })
-    if (!confirmed.confirmed) return
-    if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-    if (deletingWorktrees().has(item.directory) || bulkDeleteBusyFor(projectDirectory)) return
-    setDeleting([item.directory], true)
-    setOperationError(null)
-    try {
-      try {
-        if (!await verifyConfirmedRemoval([item], projectDirectory, authority, selectionEpoch) ||
-          !ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const warning = await cleanup.remove(projectDirectory, item, authority)
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        if (warning) openRuntimePanel()
-        setWorktrees((current) => current.filter((candidate) => candidate.occurrenceID !== item.occurrenceID))
-      } catch (err) {
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const message = worktreeFailureSummary(err, item.directory)
-        setOperationError({
-          message: t("worktree.delete_failed", { error: message }),
-          details: [item.directory, formatErrorDetails(err)].join("\n"),
-        })
-        openRuntimePanel()
-        AppLog.error("ui", "Failed to delete project worktree", { directory: item.directory, error: errorMessage(err) })
-        return
-      }
-      try {
-        await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        await loadBoard({ requireFresh: true, authority })
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-      } catch (err) {
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        setOperationError({
-          message: t("worktree.delete_reload_failed", { error: t("worktree.read_failed") }),
-          details: formatErrorDetails(err),
-        })
-        openRuntimePanel()
-        AppLog.error("ui", "Failed to reload project worktree state after delete", {
-          directory: item.directory,
-          error: errorMessage(err),
-        })
-      }
-    } finally {
-      if (ownsProject(authority, projectDirectory, selectionEpoch)) setDeleting([item.directory], false)
-    }
-  }
-
-  async function deleteAllWorktrees(event: MouseEvent): Promise<void> {
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    event.stopPropagation()
-    const targets = removableWorktrees()
-    const projectDirectory = worktreeDirectory() || dir().trim()
-    if (!gitMetadataFresh() || !targets.length || !projectDirectory || !canDeleteAll()) return
-    const lockedCount = inventory().lockedCount
-    const isSingle = targets.length === 1
-    const title = isSingle ? t("worktree.delete") : t("worktree.delete_all")
-    const message = isSingle
-      ? lockedCount > 0
-        ? t("worktree.delete_confirm_with_locked", {
-            path: targets[0]!.directory,
-            lockedCount: lockedCount.toLocaleString(localeTag()),
-          })
-        : t("worktree.delete_confirm", { path: targets[0]!.directory })
-      : lockedCount > 0
-        ? t("worktree.delete_all_confirm_with_locked", {
-            count: targets.length.toLocaleString(localeTag()),
-            lockedCount: lockedCount.toLocaleString(localeTag()),
-          })
-        : t("worktree.delete_all_confirm", { count: targets.length.toLocaleString(localeTag()) })
-    const confirmed = await showAppDialog({
-      title,
-      message,
-      cancel: true,
-      okLabel: t("common.delete"),
-      okTone: "danger",
-    })
-    if (!confirmed.confirmed) return
-    if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-    const directories = targets.map((item) => item.directory)
-    if (bulkDeleteBusyFor(projectDirectory) || directories.some((directory) => deletingWorktrees().has(directory))) return
-    setBulkDeleteOperationDirectory(projectDirectory)
-    setDeleting(directories, true)
-    setOperationError(null)
-    try {
-      try {
-        const owns = () => ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)
-        if (!await verifyConfirmedRemoval(targets, projectDirectory, authority, selectionEpoch) || !owns()) return
-        const warning = await cleanup.remove(projectDirectory, targets, authority, owns)
-        if (warning && owns()) openRuntimePanel()
-      } catch (err) {
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const message = worktreeFailureSummary(err)
-        let details = formatErrorDetails(err)
-        try {
-          await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
-        } catch (syncErr) {
-          if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-          details += "\n\n" + formatErrorDetails(syncErr)
-          AppLog.error("ui", "Failed to reload project worktrees after cleanup failure", {
-            directories,
-            error: errorMessage(syncErr),
-          })
-        }
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        setOperationError({ message: t("worktree.delete_all_failed", { error: message }), details })
-        openRuntimePanel()
-        AppLog.error("ui", "Failed to delete all removable project worktrees", { directories, error: errorMessage(err) })
-        return
-      }
-      try {
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        setWorktrees((current) =>
-          current.filter((candidate) => !targets.some((target) => target.occurrenceID === candidate.occurrenceID)),
-        )
-        await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        await loadBoard({ requireFresh: true, authority })
-      } catch (err) {
-        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        setOperationError({
-          message: t("worktree.delete_all_reload_failed", { error: t("worktree.read_failed") }),
-          details: formatErrorDetails(err),
-        })
-        openRuntimePanel()
-        AppLog.error("ui", "Failed to reload project worktree state after cleanup", {
-          directories,
-          error: errorMessage(err),
-        })
-      }
-    } finally {
-      if (ownsProject(authority, projectDirectory, selectionEpoch)) setDeleting(directories, false)
-      if (
-        ownsProject(authority, projectDirectory, selectionEpoch) &&
-        bulkDeleteOperationDirectory() === projectDirectory
-      )
-        setBulkDeleteOperationDirectory("")
-    }
-  }
+  const { removeWorktree, deleteAllWorktrees } = createWorktreeRemoval({
+    dir, ownsProject, openRuntimePanel, worktreeDirectory, gitMetadataFresh, gitReadFailure, worktreeRead,
+    ownsWorktreeOperation, bulkDeleteBusyFor, setDeleting, deletingWorktrees, setOperationError, setWorktrees,
+    cleanup, inventory, canDeleteAll, syncWorktrees,
+    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory,
+    worktreeRefresh: () => worktreeRefresh,
+  })
 
   createEffect(() => {
     void appStore.connected

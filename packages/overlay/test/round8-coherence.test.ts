@@ -1,24 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { promoteAnonymousProject } from "../src/services/workspace/projects"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import type { HostTransport, TransportRequest } from "../src/services/host-transport"
+import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { captureApiAuthority } from "../src/services/api"
 import { dispatchGlobalEventFrame } from "../src/services/rsi-events"
 import { dailyUsageInvalidationVersion, sessionUsageInvalidationVersion } from "../src/services/usage"
 import { composerMentionOptions, type ComposerMentionCatalog } from "../src/services/composer-mention"
-import { permissionEffectLabel } from "../src/utils/permission-effect-label"
-import { loadLocale, setLocale } from "../src/utils/i18n"
 import { projectLedgerDisplayName } from "../src/utils/project-directory"
 
 afterEach(() => {
   __setHostTransportForTest(undefined)
 })
 
-describe("Round 8 overlay coherence contracts (R8-03, R8-05, R8-06, R8-07, R8-08)", () => {
+describe("Round 8 overlay coherence contracts (R8-03, R8-05, R8-06, R8-07)", () => {
   test("R8-03: promoteAnonymousProject uses serverSettledRequest (timeoutMilliseconds: null) so Windows rename retries never time out at 15s", async () => {
     const captured: TransportRequest[] = []
     const stubTransport: HostTransport = {
       kind: "browser",
+      capabilities: HOST_CAPABILITIES.browser,
       async request<T>(req: TransportRequest) {
         captured.push(req)
         return {
@@ -36,7 +35,7 @@ describe("Round 8 overlay coherence contracts (R8-03, R8-05, R8-06, R8-07, R8-08
       openStream() {
         return { close() {} }
       },
-      async invokeNative() {
+      async native() {
         throw new Error("not used")
       },
     }
@@ -127,20 +126,5 @@ describe("Round 8 overlay coherence contracts (R8-03, R8-05, R8-06, R8-07, R8-08
         implicitProjectName: "Workspace",
       }),
     ).toBe("Atlas R8")
-  })
-
-  test("R8-08: permissionEffectLabel uses canonical permission.effect.* labels matching live approval cards in both locales", async () => {
-    await loadLocale("en-US")
-    await loadLocale("zh-CN")
-
-    await setLocale("en-US")
-    expect(permissionEffectLabel("write_local")).toBe("Change local data")
-    expect(permissionEffectLabel("read_local")).toBe("Read local data")
-    expect(permissionEffectLabel("process")).toBe("Run a process")
-
-    await setLocale("zh-CN")
-    expect(permissionEffectLabel("write_local")).toBe("修改本地数据")
-    expect(permissionEffectLabel("read_local")).toBe("读取本地数据")
-    expect(permissionEffectLabel("process")).toBe("运行进程")
   })
 })

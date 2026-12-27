@@ -4,15 +4,18 @@ import { dismissProviderAuth } from "../../../store/app"
 import { committedConfigFromError } from "../../../services/config"
 import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import { onAuthChange } from "../../../services/api-state"
-import { type ProviderFormValues } from "../../../services/provider-form"
 import { settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSaveIssue } from "../../../services/provider-save"
 import { publishProviderMutation } from "../../../services/provider-mutation"
-import { applyProviderForm, mergeDiscoveredProviderModelLimits, mergeDiscoveredProviderModels, modelTestTarget, ProviderModelLimitError, ProviderFormApiError, providerFormID, providerFormValues, validateProviderFormApi } from "../../../services/provider-form"
+import {
+  applyProviderForm, isProviderFormDirty, mergeDiscoveredProviderModelLimits, mergeDiscoveredProviderModels,
+  modelTestTarget, ProviderModelLimitError, ProviderFormApiError, providerFormID, providerFormValues,
+  validateProviderFormApi, type ProviderFormValues,
+} from "../../../services/provider-form"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { activeDirectory } from "../../../services/workspace"
 import { authenticateSelectedProvider, discoverProviderModels, disconnectProviderAuth, GOOGLE_AI_PLAN, providerAuthMethods, providerApiKeyConfigured, testProviderConnection, type AuthDialogCallbacks } from "../../../services/llm"
 import { nativeConfirm, nativeOpen, nativePrompt, nativeSelect } from "../../../utils/native"
-import { nativeMessage } from "../../../services/app-dialog"
+import { nativeMessage, showAppDialog } from "../../../services/app-dialog"
 import { getHostTransport } from "../../../services/host-transport-runtime"
 import { formatErrorDetails } from "../../../utils/error-details"
 import { feedback, describeProviderIssue, type AuthMutationResult, configProviders, providerDefaultProtocol } from "./model"
@@ -44,6 +47,37 @@ function cloneProviderFormValues(values: ProviderFormValues): ProviderFormValues
     modelLimits: new Map(values.modelLimits),
     transport: { ...values.transport },
   }
+}
+
+/** Only the latest intent can replace the same, still-owned draft. */
+export function createProviderDraftGuard(
+  current: () => { scope: object; occurrence: number } | undefined,
+  dirty: () => boolean,
+  confirm: (signal: AbortSignal) => Promise<boolean>,
+) {
+  let pending: AbortController | undefined
+  function retire() {
+    pending?.abort()
+    pending = undefined
+  }
+  async function request(replace: () => void) {
+    retire()
+    const draft = current()
+    if (draft == null) return
+    if (dirty()) {
+      const owner = new AbortController()
+      pending = owner
+      try {
+        if (!await confirm(owner.signal) || pending !== owner) return
+        const latest = current()
+        if (latest?.scope !== draft.scope || latest.occurrence !== draft.occurrence) return
+      } finally {
+        if (pending === owner) pending = undefined
+      }
+    }
+    replace()
+  }
+  return { request, retire }
 }
 
 export function createProviderConnections() {
@@ -218,6 +252,32 @@ export function createProviderConnections() {
   let discoveryRevision = 0
   let discoveryRequest: AbortController | undefined
 
+  const blankForm = providerFormValues({})
+  const draftGuard = createProviderDraftGuard(
+    () => saving() || isDisposed() ? undefined : { scope: providerScope(), occurrence: formOccurrence },
+    () => showAdd() && (editing() ? formDirty() : Boolean(formId().trim()) || isProviderFormDirty({
+      id: "", initial: blankForm, values: currentFormValues(), apiKey: formApiKey(),
+    })),
+    async (signal) => {
+      const active = document.activeElement
+      const result = await showAppDialog({
+        signal,
+        cancel: true,
+        okTone: "danger",
+        title: t("mission_board.unsaved.title"),
+        message: t("mission_board.unsaved.message"),
+        cancelLabel: t("mission_board.unsaved.keep"),
+        okLabel: t("mission_board.unsaved.discard"),
+        returnFocusTarget: () => active instanceof HTMLElement && active.isConnected && !active.matches(":disabled")
+          ? active : refs.providerFormApiInput ?? null,
+      }).catch((cause) => {
+        if (!signal.aborted) setFormError(feedback("common.error", formatErrorDetails(cause)))
+        return { confirmed: false }
+      })
+      return result.confirmed
+    },
+  )
+
   // Restore any in-memory unsaved provider draft when returning to Providers Settings.
   const restoredProviderDraft = ephemeralProviderFormDrafts.get(providerDraftScopeKey())
   if (restoredProviderDraft && restoredProviderDraft.showAdd) {
@@ -252,6 +312,7 @@ export function createProviderConnections() {
   })
 
   function invalidateDiscovery() {
+    draftGuard.retire()
     const id = editing()
     if (id && (testing().get(id) || testResults().get(id)?.targetModelID)) retireProviderTest(id)
     discoveryRequest?.abort()
@@ -261,6 +322,7 @@ export function createProviderConnections() {
   }
 
   onCleanup(() => {
+    draftGuard.retire()
     formOccurrence += 1
     providerFormTrigger = undefined
     discoveryRequest?.abort()
@@ -304,23 +366,25 @@ export function createProviderConnections() {
   }
 
   function startAdd(trigger: HTMLButtonElement) {
-    if (saving()) return
-    resetForm()
-    setFormDirectory(activeDirectory().trim())
-    setEditing(null)
-    openProviderForm(trigger)
+    void draftGuard.request(() => {
+      resetForm()
+      setFormDirectory(activeDirectory().trim())
+      setEditing(null)
+      openProviderForm(trigger)
+    })
   }
 
   function startEdit(id: string, trigger: HTMLButtonElement) {
-    if (saving()) return
-    const p = configProviders()[id]
-    if (!p) return
-    resetForm()
-    const values = providerFormValues(p, providerDefaultProtocol(id, p))
-    setFormDirectory(activeDirectory().trim())
-    loadFields(id, values)
-    setEditing(id)
-    openProviderForm(trigger)
+    void draftGuard.request(() => {
+      const provider = configProviders()[id]
+      if (!provider) return
+      const values = providerFormValues(provider, providerDefaultProtocol(id, provider))
+      resetForm()
+      setFormDirectory(activeDirectory().trim())
+      loadFields(id, values)
+      setEditing(id)
+      openProviderForm(trigger)
+    })
   }
 
   function formProviderId(): string {
@@ -376,6 +440,7 @@ export function createProviderConnections() {
         setFormError(feedback("provider.form.discover.failed", result.error))
         return
       }
+      draftGuard.retire()
       setFormModels((existing) => mergeDiscoveredProviderModels(existing, result.models))
       setModelLimits((existing) => mergeDiscoveredProviderModelLimits(existing, result.modelMetadata))
       setDiscoveredModelCount(result.count)
@@ -550,7 +615,7 @@ export function createProviderConnections() {
       providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog,
       retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, startAdd, startEdit,
       formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, apiKeyInput, setApiKeyInput,
-      closeProviderForm,
+      closeProviderForm: (restoreFocus = false) => void draftGuard.request(() => closeProviderForm(restoreFocus)),
     },
     setSavingKey, setDeletingProviders, providerEdits, setFormError, providerLoadOptions, updateActiveProviderConfig,
     refreshProviderDetails, providerMutationBusy, fields, providerMatchesSearch, clearApiKeyInput,

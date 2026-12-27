@@ -26,7 +26,10 @@ const {locale,record,copy} = Astro.props as DetailModel
                   <li>
                     <span>{String(index + 1).padStart(2, "0")}</span>
                     <strong lang="en">{node.agentID}</strong>
-                    <small lang="en">{node.dependsOn.length === 0 ? "depends_on: []" : `depends_on: ${node.dependsOn.join(", ")}`}</small>
+                    <small>
+                      {locale === "zh-cn" ? "可能的依赖" : "Possible dependencies"}
+                      {" "}<bdi lang="en">{node.dependsOn.join(", ") || "—"}</bdi>
+                    </small>
                   </li>
                 ))}
               </ol>

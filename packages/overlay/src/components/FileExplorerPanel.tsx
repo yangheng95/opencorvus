@@ -12,7 +12,7 @@ import { Virtualizer } from "virtua/solid"
 import {
   fileGitStatusLabelKey, fileGitStatusLetter, lookupExplorerGitStatus, type ResolvedExplorerGitStatus,
 } from "../services/file-git-status"
-import { dirtyOpenFilePathsForDirectory, requestFileExplorerFolder } from "../services/file-workbench"
+import { createDirtyPathLookup, dirtyOpenFilePathsForDirectory, requestFileExplorerFolder } from "../services/file-workbench"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { Icon } from "./ui/Icon"
@@ -57,17 +57,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     refs,
   } = model
   const [newMenuOpen, setNewMenuOpen] = createSignal(false)
-  const dirtyFilePathSet = createMemo(() => new Set(dirtyOpenFilePathsForDirectory(directory())))
-  const isPathDirty = (targetPath: string, isDir: boolean) => {
-    const dirtyPaths = dirtyFilePathSet()
-    if (dirtyPaths.size === 0) return false
-    if (!isDir) return dirtyPaths.has(targetPath)
-    const prefix = `${targetPath}/`
-    for (const candidate of dirtyPaths) {
-      if (candidate.startsWith(prefix)) return true
-    }
-    return false
-  }
+  const dirtyLookup = createMemo(() => createDirtyPathLookup(dirtyOpenFilePathsForDirectory(directory()), directory()))
   const renderDirtyIndicator = (dirty: () => boolean) => (
     <Show when={dirty()}>
       <span
@@ -159,7 +149,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       const isSearchRowDragging = () => draggedItems().some((entry) => entry.path === item().path)
       const isSearchRowDropTarget = () => dropTargetRowPath() === item().path
       const rowDropDirectory = () => contextTargetDirectory(item())
-      const isRowDirty = () => isPathDirty(item().path, isDirectory())
+      const isRowDirty = () => dirtyLookup()(item().path, isDirectory())
       const label = () => isDirectory()
         ? t("explorer.folder_search_result", { path: filePathLabel(item().path) })
         : filePathLabel(item().path)
@@ -242,7 +232,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     const isDirectory = () => node().directoryTarget
     const item = () => selectionFromNode(node())
     const gitStatus = () => lookupExplorerGitStatus(gitStatusIndex(), item().path, isDirectory(), directory())
-    const isRowDirty = () => isPathDirty(item().path, isDirectory())
+    const isRowDirty = () => dirtyLookup()(item().path, isDirectory())
     const isNodeSelected = () => isSelected(item())
     const readStatus = () => {
       const current = row()

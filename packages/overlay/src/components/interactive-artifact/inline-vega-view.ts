@@ -8,7 +8,7 @@ import { artifactVisualTheme, type ArtifactVisualTheme } from "./theme-color"
 import { INLINE_VEGA_EMBED_OPTIONS } from "./vega-embed-policy"
 import { LocalizedVegaView } from "./localized-vega-view"
 import { localeTag, sanitizeLocale, t } from "../../utils/i18n"
-import { topLayerPortalMount } from "../../utils/top-layer"
+import { hasBlockingModalLayer, isReadingViewportVisible, topLayerPortalMount } from "../../utils/top-layer"
 import { captureApiAuthority } from "../../services/api-state"
 import { artifactVegaInteractionChanges, artifactVegaInteractionState, artifactVegaReadingState } from "../../services/artifact-vega-state"
 import {
@@ -85,6 +85,10 @@ function artifactVegaConfig(
     view: { stroke: "transparent" },
   }
   return vega.mergeConfig<Record<string, unknown>>(defaults, source)
+}
+
+export function vegaEscapeOwner(input: { menuTarget: boolean; visible: boolean; blocked: boolean }) {
+  return input.menuTarget && input.visible && !input.blocked ? "menu" : "foreground"
 }
 
 /** One native View owns interaction; layout only updates its existing dataflow. */
@@ -289,14 +293,18 @@ export function createInlineVegaView(input: {
       const onEscape = (event: KeyboardEvent) => {
         if (event.key !== "Escape" || event.defaultPrevented) return
         const openDetails = host.querySelector<HTMLDetailsElement>("details[open]")
-        if (!openDetails) return
+        if (!openDetails || vegaEscapeOwner({
+          menuTarget: event.composedPath().includes(openDetails),
+          visible: isReadingViewportVisible(host),
+          blocked: hasBlockingModalLayer(doc),
+        }) !== "menu") return
         event.preventDefault()
-        event.stopImmediatePropagation()
+        event.stopPropagation()
         openDetails.open = false
         openDetails.querySelector<HTMLElement>("summary")?.focus()
       }
-      doc.addEventListener("keydown", onEscape, true)
-      stopActionsEscape = () => doc.removeEventListener("keydown", onEscape, true)
+      host.addEventListener("keydown", onEscape)
+      stopActionsEscape = () => host.removeEventListener("keydown", onEscape)
     }
   })
   onCleanup(() => {

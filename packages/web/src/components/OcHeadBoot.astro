@@ -1,7 +1,7 @@
 ---
 import LocaleBoot from "./LocaleBoot.astro"
 import type { PublicLocale } from "../content/public-market"
-import { publicTheme } from "../lib/public-theme"
+import { publicTheme, publicThemeBoot, createPublicThemeController } from "../lib/public-theme"
 
 interface Props {
   locale: PublicLocale
@@ -12,51 +12,6 @@ interface Props {
 const { locale, surface, languageHref } = Astro.props
 ---
 
-<script is:inline define:vars={{ publicTheme }}>
-  // Resolve the theme before either layout paints. Only an explicit choice goes into storage.
-  ;(() => {
-    const root = document.documentElement
-    const system = window.matchMedia("(prefers-color-scheme: dark)")
-    const color = document.createElement("meta")
-    color.name = "theme-color"
-
-    const apply = (theme) => {
-      root.dataset.theme = theme
-      root.style.colorScheme = theme
-      color.content = publicTheme[theme].color
-    }
-
-    const sync = () => {
-      let preference
-      try {
-        preference = localStorage.getItem(publicTheme.storageKey)
-      } catch {
-        // Storage may be disabled by the browser.
-      }
-      apply(preference === "light" || preference === "dark" ? preference : system.matches ? "dark" : "light")
-    }
-
-    sync()
-    document.head.append(color)
-    system.addEventListener("change", sync)
-    window.addEventListener("storage", (event) => {
-      if (event.key === publicTheme.storageKey || event.key === null) sync()
-    })
-    window.addEventListener("pageshow", (event) => {
-      if (event.persisted) sync()
-    })
-
-    document.addEventListener("click", (event) => {
-      if (!(event.target instanceof Element && event.target.closest("[data-oc-theme-toggle]"))) return
-      const next = publicTheme[root.dataset.theme].opposite
-      apply(next)
-      try {
-        localStorage.setItem(publicTheme.storageKey, next)
-      } catch {
-        // The choice still applies to this page when persistence is disabled.
-      }
-    })
-  })()
-</script>
+<script is:inline set:html={`(${publicThemeBoot})(${JSON.stringify(publicTheme)}, ${createPublicThemeController})`} />
 
 <LocaleBoot {locale} {surface} {languageHref} />

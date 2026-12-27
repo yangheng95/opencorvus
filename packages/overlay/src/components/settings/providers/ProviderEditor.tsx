@@ -1,7 +1,7 @@
 import { modelLimitMessageKey } from "./fields"
 import { modelLimitFields } from "../../../services/provider-form"
 import { Feedback } from "../../ui/Feedback"
-import { createSignal, For, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { t, tc } from "../../../utils/i18n"
 import { isFormSubmitShortcut } from "../../../utils/keyboard"
 import { PROVIDER_ENCODINGS, validateProviderFormApi } from "../../../services/provider-form"
@@ -10,7 +10,6 @@ import { Icon } from "../../ui/Icon"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Button } from "../../ui/Button"
 import { Checkbox } from "../../ui/Checkbox"
-import { Dialog } from "../../ui/Dialog"
 import { Disclosure } from "../../ui/Disclosure"
 import { SelectField } from "../../ui/SelectField"
 import { TextField } from "../../ui/TextField"
@@ -117,53 +116,7 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
     !transportError() &&
     !modelLimitError() &&
     (!editing() || formDirty())
-  const [discardConfirmOpen, setDiscardConfirmOpen] = createSignal(false)
-  let discardReturnFocus: HTMLElement | null = null
-  const hasUnsavedProviderInput = () => {
-    if (editing()) return formDirty()
-    return Boolean(
-      formDirty() ||
-        formApi().trim() ||
-        formModels().trim() ||
-        formName().trim() ||
-        formApiKey().trim() ||
-        formEnvKey().trim() ||
-        formId().trim(),
-    )
-  }
-  const requestCloseProviderForm = () => {
-    if (saving()) return
-    if (hasUnsavedProviderInput()) {
-      const active = document.activeElement
-      discardReturnFocus =
-        active instanceof HTMLElement && refs.providerForm?.contains(active) ? active : null
-      setDiscardConfirmOpen(true)
-      return
-    }
-    closeProviderForm(true)
-  }
-  const keepEditingProviderForm = () => {
-    const returnTarget = discardReturnFocus
-    discardReturnFocus = null
-    setDiscardConfirmOpen(false)
-    queueMicrotask(() => {
-      const target =
-        returnTarget?.isConnected && !returnTarget.matches(":disabled")
-          ? returnTarget
-          : refs.providerFormApiInput?.isConnected
-            ? refs.providerFormApiInput
-            : undefined
-      if (!target) return
-      target.scrollIntoView({ block: "nearest", inline: "nearest" })
-      target.focus({ preventScroll: true })
-    })
-  }
-  const confirmDiscardProviderForm = () => {
-    discardReturnFocus = null
-    setDiscardConfirmOpen(false)
-    closeProviderForm(true)
-  }
-
+  const requestCloseProviderForm = () => closeProviderForm(true)
 
   return (
     <Show when={showAdd()}>
@@ -172,7 +125,6 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
         ref={(element) => { refs.providerForm = element }}
         aria-busy={saving() || undefined}
         onKeyDown={(event) => {
-          if (discardConfirmOpen()) return
           if (handleInlineFormEscape(event, requestCloseProviderForm, saving())) return
           const target = event.target
           if (target instanceof HTMLTextAreaElement) {
@@ -425,44 +377,6 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
             {saving() ? t("common.saving") : editing() ? t("provider.form.update") : t("provider.form.add")}
           </Button>
         </div>
-        <Dialog
-          open={discardConfirmOpen()}
-          title={t("mission_board.unsaved.title")}
-          returnFocusTarget={() =>
-            discardReturnFocus?.isConnected && !discardReturnFocus.matches(":disabled")
-              ? discardReturnFocus
-              : refs.providerFormApiInput?.isConnected
-                ? refs.providerFormApiInput
-                : null
-          }
-          onClose={keepEditingProviderForm}
-          footer={(
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                tone="neutral"
-                data-ui="provider-discard-keep"
-                onClick={keepEditingProviderForm}
-              >
-                {t("mission_board.unsaved.keep")}
-              </Button>
-              <Button
-                type="button"
-                variant="solid"
-                size="sm"
-                tone="danger"
-                data-ui="provider-discard-confirm"
-                onClick={confirmDiscardProviderForm}
-              >
-                {t("mission_board.unsaved.discard")}
-              </Button>
-            </>
-          )}
-        >
-          <p>{t("mission_board.unsaved.message")}</p>
-        </Dialog>
       </div>
     </Show>
   )

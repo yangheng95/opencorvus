@@ -21,7 +21,7 @@ test("the stream accepts complete server frames and preserves server metadata", 
   ])
 })
 
-test("live stream publishes only the owning session events through close and connection rotation", () => {
+function captureStreams() {
   const sources: StreamHandlers[] = []
   const requests: StreamOpenRequest[] = []
   __setHostTransportForTest({
@@ -34,6 +34,38 @@ test("live stream publishes only the owning session events through close and con
       return { close: () => handlers.onClose?.("consumer-dispose") }
     },
   })
+  return { requests, sources }
+}
+
+function send(stream: StreamHandlers, event: "ready" | "frame", payload: object) {
+  const data = JSON.stringify(payload)
+  stream.onEvent(data, { event, data })
+}
+
+const ownership = { sessionId: payload.sessionId, ownerSessionID: "ses", ownership: "agent" }
+
+test("each stream validates ownership and frame identity", () => {
+  const { sources } = captureStreams()
+  const owner = { sessionID: "ses", browserSessionID: "browser-a", authority: captureApiAuthority(), directory: "D:/a" }
+  const dispose = readBrowserLiveStream(owner, () => owner, {
+    frame() {}, close() {}, error(error) { throw error },
+  })
+  try {
+    const stream = sources[0]!
+    expect(() => send(stream, "frame", payload)).toThrow(TypeError)
+    for (const invalid of [{ ownerSessionID: "other" }, { sessionId: "browser-b" }, { ownership: "unknown" }]) {
+      expect(() => send(stream, "ready", { ...ownership, ...invalid })).toThrow(TypeError)
+    }
+    send(stream, "ready", ownership)
+    expect(() => send(stream, "frame", { ...payload, sessionId: "other" })).toThrow(TypeError)
+    expect(() => send(stream, "ready", ownership)).toThrow(TypeError)
+  } finally {
+    dispose()
+  }
+})
+
+test("live stream publishes only the owning session events through close and connection rotation", () => {
+  const { requests, sources } = captureStreams()
   const events: string[] = []
   let owner = { sessionID: "ses", browserSessionID: "browser-a", authority: captureApiAuthority(), directory: "D:/a" }
   const read = () => readBrowserLiveStream(owner, () => owner, {
@@ -45,23 +77,28 @@ test("live stream publishes only the owning session events through close and con
   expect(requests[0]).toMatchObject({ authority: owner.authority,
     path: "browser/browser-a/stream?sessionID=ses&directory=D%3A%2Fa", method: "GET" })
   const first = sources[0]!
-  first.onEvent(JSON.stringify({ ...payload, sessionId: "other" }))
-  first.onEvent(JSON.stringify(payload))
+  send(first, "ready", ownership)
+  send(first, "frame", payload)
   owner = { ...owner, directory: "D:/b" }
+  send(first, "frame", payload)
   first.onError?.(new Error("old directory"))
   first.onClose?.("late")
   dispose()
   const close = read()
+  send(sources[1]!, "ready", ownership)
   renewApiAuthority()
-  sources[1]!.onEvent(JSON.stringify(payload))
+  send(sources[1]!, "frame", payload)
   sources[1]!.onError?.(new Error("retired"))
   sources[1]!.onClose?.("retired")
   close()
   owner = { ...owner, authority: captureApiAuthority(), browserSessionID: "browser-b" }
   const finish = read()
-  sources[2]!.onEvent(JSON.stringify({ ...payload, sessionId: "browser-b" }))
+  const next = { ...payload, sessionId: "browser-b" }
+  send(sources[2]!, "ready", { ...ownership, sessionId: next.sessionId, ownership: "human" })
+  send(sources[2]!, "frame", next)
   sources[2]!.onError?.(new Error("network"))
   sources[2]!.onClose?.("ended")
+  send(sources[2]!, "frame", next)
   finish()
   expect(events).toEqual(["browser-a", "browser-b", "network", "failed"])
 })

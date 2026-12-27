@@ -32,21 +32,34 @@ export function isProjectFileForDirectory(target: FileEditorTarget, directory: s
     projectDirectoryKey(target.directory) === projectDirectoryKey(directory))
 }
 
-/** Compare normalized segments, but always return the original case of the remaining path. */
-export function descendantSuffix(path: string, base: string, directory: string): string | null {
+function projectPathIdentity(path: string, directory: string) {
   const root = directory.trim()
-  const windows = isWindowsPath(root)
-  const segments = normalizeProjectFilePath(path, root).split("/")
-  const prefix = normalizeProjectFilePath(base, root)
+  const normalized = normalizeProjectFilePath(path, root)
+  return { normalized, key: isWindowsPath(root) ? normalized.toLowerCase() : normalized }
+}
+
+/** Compare normalized keys, but slice the original segments to preserve case and Unicode length. */
+export function descendantSuffix(path: string, base: string, directory: string): string | null {
+  const prefix = projectPathIdentity(base, directory).key
   if (!prefix) return null
-  const parents = prefix.split("/")
-  for (const [index, parent] of parents.entries()) {
-    const segment = segments[index]
-    if (segment === undefined || (windows ? segment.toLowerCase() !== parent.toLowerCase() : segment !== parent)) {
-      return null
+  const { key, normalized } = projectPathIdentity(path, directory)
+  if (key === prefix) return ""
+  if (!key.startsWith(prefix + "/")) return null
+  return normalized.split("/").slice(prefix.split("/").length).join("/")
+}
+
+export function createDirtyPathLookup(paths: readonly string[], directory: string) {
+  const files = new Set<string>()
+  const folders = new Set<string>()
+  for (const path of paths) {
+    const { key } = projectPathIdentity(path, directory)
+    files.add(key)
+    for (let end = key.lastIndexOf("/"); end > 0; end = key.lastIndexOf("/", end - 1)) {
+      folders.add(key.slice(0, end))
     }
   }
-  return segments.slice(parents.length).join("/")
+  return (path: string, isDirectory: boolean) =>
+    files.size > 0 && (isDirectory ? folders : files).has(projectPathIdentity(path, directory).key)
 }
 
 async function droppedFilePayload(file: File): Promise<FileUploadPayload> {

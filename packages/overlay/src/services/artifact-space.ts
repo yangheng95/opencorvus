@@ -34,13 +34,10 @@ import type { IconName } from "../components/ui/Icon"
 export type {
   ArtifactSpaceRemovalHint,
   ArtifactSpaceCategory,
-  ArtifactSpaceCursor,
   ArtifactSpaceItem,
   ArtifactSpaceOwnerKind,
   ArtifactSpacePage,
   ArtifactSpacePinResult,
-  ArtifactSpaceSort,
-  ArtifactSpaceSourceKind,
 }
 
 export interface ArtifactSpaceQueryParams {
@@ -106,6 +103,17 @@ export const EMPTY_ARTIFACT_SPACE_FACETS: ArtifactSpaceFacets = {
     screenshot: 0,
   },
   projects: [],
+}
+
+export function hasRestrictiveSpaceFilters(query: ArtifactSpaceQueryParams): boolean {
+  return Boolean(query.search?.trim() || query.directory?.trim() || query.projectID || query.category ||
+    query.ownerKind || query.sourceKind || query.pinnedOnly)
+}
+
+export function artifactSpaceReadState(itemCount: number, loading: boolean, error: unknown) {
+  if (itemCount > 0) return "items"
+  if (error != null) return "unavailable"
+  return loading ? "loading" : "empty"
 }
 
 export interface ArtifactSpaceEmptyState {

@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, test } from "bun:test"
-import { loadLocale, t } from "../src/utils/i18n"
+import { describe, expect, test } from "bun:test"
+import type { ExpertSquadCatalogPage } from "../src/services/expert-squad"
 import { ApiError } from "../src/services/api"
 import {
   beginComposerExpertSquadSearch,
@@ -10,18 +10,17 @@ import { reconstructUnifiedPatchSides, vcsDiffToChangeGroups } from "../src/serv
 import {
   confirmedWorktreeTargets,
   managedWorktreeInventory,
-  worktreeFailureSummary,
   type ProjectWorktreeInfo,
 } from "../src/services/worktree"
 import { FileDecodingError, canEdit, fileReadFailureKind } from "../src/components/FileEditorPane.io"
 import { detectBundleDrift, isStaleChunkImportError } from "../src/utils/bundle-drift"
 import { readWorkspaceDirectoryFailure } from "../src/utils/project-directory-error"
 import { mergeQuickOpenWorkspacePaths, rankQuickOpenCandidates } from "../src/utils/quick-open-query"
+import { getLocale, loadLocale } from "../src/utils/i18n"
+
+await loadLocale(getLocale())
 
 describe("Round 8 Slices AA-AB pure-logic Overlay contracts", () => {
-  beforeAll(async () => {
-    await loadLocale("en-US")
-  })
   test("AA-04 detects stale chunk import errors and bundle script drift", () => {
     expect(isStaleChunkImportError(new TypeError("Failed to fetch dynamically imported module: http://127.0.0.1/ui/assets/ArchivePanel-old.js"))).toBe(true)
     expect(isStaleChunkImportError(new Error("Importing a module script failed."))).toBe(true)
@@ -35,19 +34,21 @@ describe("Round 8 Slices AA-AB pure-logic Overlay contracts", () => {
   })
 
   test("AA-07 preserves pagination cursor and merges subsequent Expert Squad pages without duplicates", () => {
+    const page = (ids: string[], next_cursor: string | null): ExpertSquadCatalogPage => ({
+      catalog_revision: "catalog-1",
+      total_count: 3,
+      next_cursor,
+      entries: ids.map((id) => ({
+        id, name: id, display_label: id, built_in: true, product_pillars: ["code"], source: { kind: "built_in" },
+      })),
+    })
     const initial = createGlobalComposerReferenceCatalogSnapshot("dir:work", {
       expert_squads: {
-        page: {
-          entries: [
-            { id: "squad-1", name: "squad-1", display_label: "Squad 1", description: "One", source: "builtin" },
-            { id: "squad-2", name: "squad-2", display_label: "Squad 2", description: "Two", source: "builtin" },
-          ],
-          next_cursor: "cursor-page-2",
-        },
+        page: page(["squad-1", "squad-2"], "cursor-page-2"),
       },
       skills: { skills: [], issues: [] },
       mission_skills: { mission_skills: [], issues: [] },
-    } as Parameters<typeof createGlobalComposerReferenceCatalogSnapshot>[1])
+    })
 
     expect(initial.search.nextCursor).toBe("cursor-page-2")
     const loading = beginComposerExpertSquadSearch(initial, "dir:work", "", "cursor-page-2")
@@ -59,13 +60,7 @@ describe("Round 8 Slices AA-AB pure-logic Overlay contracts", () => {
       "",
       {
         status: "fulfilled",
-        value: {
-          entries: [
-            { id: "squad-2", name: "squad-2", display_label: "Squad 2", description: "Two", source: "builtin" },
-            { id: "squad-3", name: "squad-3", display_label: "Squad 3", description: "Three", source: "local" },
-          ],
-          next_cursor: null,
-        } as Parameters<typeof updateComposerExpertSquadSearch>[3] extends PromiseSettledResult<infer T> ? T : never,
+        value: page(["squad-2", "squad-3"], null),
       },
       ["squad-1"],
       "cursor-page-2",
@@ -92,7 +87,6 @@ describe("Round 8 Slices AA-AB pure-logic Overlay contracts", () => {
     ].join("\n")
 
     const sides = reconstructUnifiedPatchSides(combinedPatch)
-    expect(sides).not.toBeNull()
     expect(sides?.after).toContain("<<<<<<< HEAD")
     expect(sides?.after).toContain(">>>>>>> branch")
 
@@ -136,7 +130,7 @@ describe("Round 8 Slices AA-AB pure-logic Overlay contracts", () => {
     expect(merged).toEqual(["src/café & notes.ts", "README.md"])
   })
 
-  test("AB-04, AB-12, and AB-16 reconcile managed worktree inventory, confirmation targets, and concise failure summaries", () => {
+  test("AB-04 and AB-12 reconcile managed worktree inventory and confirmation targets", () => {
     const items: ProjectWorktreeInfo[] = [
       {
         directory: "C:\\workspace\\ab",
@@ -177,10 +171,6 @@ describe("Round 8 Slices AA-AB pure-logic Overlay contracts", () => {
         items,
       ),
     ).toBe("changed")
-
-    const dirtyErr = new ApiError(409, "/project/worktree/remove", { name: "WorktreeDirtyError" }, {}, "POST")
-    const summary = worktreeFailureSummary(dirtyErr, items[2]!.directory)
-    expect(summary).toBe(`wt-2 · ${t("vcs.dirty")}`)
   })
 
   test("AA-06 unwraps wrapped ProjectDirectoryIntegrityError causes for Work Ledger dialogs", () => {

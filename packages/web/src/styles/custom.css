@@ -89,7 +89,6 @@ body > .page > header button[data-open-modal] > kbd {
   gap: 4px;
 }
 body > .page > header button[data-open-modal] > kbd > kbd {
-  color: var(--color-icon) !important;
   font-size: 15px;
 }
 /* Make the Cmd (⌘) keystroke bigger */
@@ -123,13 +122,18 @@ a {
   border-inline-start: none !important;
 }
 
+.sidebar-pane,
+.right-sidebar {
+  background: var(--color-background) !important;
+}
+
 .sidebar-pane {
   border-inline-end: 1px solid var(--color-border-weak) !important;
 }
 
 .right-sidebar-panel {
   padding: 24px 0 !important;
-  color: var(--color-text-weaker);
+  color: var(--color-text);
 }
 
 .sidebar-content {
@@ -140,10 +144,6 @@ a[aria-current="page"] {
   border-left: 2px solid var(--color-background-strong);
   background: var(--color-background-weak) !important;
   font-weight: 600 !important;
-}
-
-ul.top-level a[aria-current="page"] > span {
-  color: var(--color-text-strong) !important;
 }
 
 #starlight__sidebar > div > sl-sidebar-state-persist > ul > li > details > summary {
@@ -212,6 +212,12 @@ site-search > button span {
     flex-direction: column;
     gap: 6px;
   }
+}
+
+site-search > button[data-open-modal] kbd {
+  color: var(--color-text) !important;
+  background: var(--color-background-weak) !important;
+  opacity: 1;
 }
 
 site-search > button > kbd {
@@ -305,8 +311,12 @@ nav.sidebar .sl-container ul li a,
 div.right-sidebar .sl-container ul li a {
   padding: 4px 24px !important;
   width: 100% !important;
-  color: var(--color-text-weaker);
-  opacity: 50%;
+}
+
+:is(nav.sidebar, .right-sidebar) a,
+nav.sidebar .top-level a > span {
+  color: var(--color-text) !important;
+  opacity: 1;
 }
 
 nav.sidebar .sl-container ul li a:hover,
@@ -319,10 +329,11 @@ div.right-sidebar .sl-container ul li ul li {
   padding: 4px 12px 0 12px !important;
 }
 
-nav.sidebar .sl-container ul li a[aria-current="true"],
-div.right-sidebar .sl-container ul li a[aria-current="true"] {
+:is(nav.sidebar, .right-sidebar) a:is([aria-current="true"], [aria-current="page"]),
+nav.sidebar .top-level a[aria-current="page"] > span {
   color: var(--color-text-strong) !important;
-  opacity: 100%;
+  font-weight: 600 !important;
+  background: var(--color-background-weak) !important;
 }
 
 h2#starlight__on-this-page {

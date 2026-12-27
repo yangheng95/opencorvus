@@ -1,4 +1,5 @@
 import { publicPath, type PublicLocale, type PublicSquadRecord } from "../../content/public-market"
+import { referenceWorkflowCounts } from "../../lib/expert-squad-facts"
 import { publicNumbers } from "../../lib/numbers"
 
 export interface DetailProps {
@@ -43,6 +44,10 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
 
 export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
   const { count, englishCount } = publicNumbers(locale)
+  const { workflowCount } = referenceWorkflowCounts(record.workflows)
+  const workflowBody = locale === "zh-cn"
+    ? "这些工作流展示可能的职责划分和依赖关系。编排器根据用户请求、已有证据和当前约束决定实际执行顺序。"
+    : "These workflows illustrate possible responsibilities and dependencies. The Orchestrator chooses the actual execution order using the request, available evidence and current constraints."
   const displayedPillars = record.pillars
     .map((pillar) => (locale === "zh-cn" ? { code: "代码与产品", work: "知识与业务" }[pillar] : pillar))
     .join(" + ")
@@ -91,7 +96,7 @@ export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           facts: [
             ["产品支柱", displayedPillars],
             ["Agent 阵容", `${count(record.agents.length)} 个声明角色`],
-            ["声明工作流", `${count(record.workflows.length)} 条完整职责与依赖图`],
+            ["参考工作流", `${count(workflowCount)} 条`],
             [
               "完整能力投影",
               `${count(record.projectedCapabilities.skills)} 项 Skill · ${count(record.projectedCapabilities.tools)} 项工具 · ${count(record.projectedCapabilities.mcp)} 项 MCP 引用`,
@@ -101,8 +106,7 @@ export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           agentsBody:
             "以下阵容来自这一精确能力包。每个 Agent 的身份与基础角色都会进入实际运行；头像、评分或人设不参与选择。",
           workflowTitle: "工作流与交接",
-          workflowBody:
-            "下图展示每一步由谁负责、依赖哪一步完成。它解释团队的协作契约，不是正在执行的任务进度，也不会在网页上排程 Agent。",
+          workflowBody,
           capabilitiesTitle: "能力范围",
           capabilitiesBody:
             "完整投影包含内置、默认与能力包自带引用。下方单独列出能力包自带子集，方便你区分自带能力与全部权限。",
@@ -122,7 +126,7 @@ export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           demoBody:
             "本演示根据当前能力包的内容摘要锁定工作流，仅展示角色和依赖关系。实际的 Agent 运行、计时和语言模型输出都发生在 OpenCorvus 客户端中。",
           demoPinned: "演示固定修订版",
-          demoEvidence: "每个节点只有在 depends_on 前序证据完成后才具备调度条件；本页面只解释合同，不推进运行状态。",
+          demoEvidence: workflowBody,
           proposedTitle: "当前发布状态",
           proposedBody:
             "该条目属于数据库当前发布的版本。导入器已对照 OpenCorvus 签名目录、对应的 ZIP 文件和内容摘要逐项核验。签名私钥不会进入生产服务器。第三方发布者身份与独立审核服务尚未开放。",
@@ -184,7 +188,7 @@ export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           facts: [
             ["Product pillars", displayedPillars],
             ["Agent roster", englishCount(record.agents.length, "declared role")],
-            ["Declared workflows", englishCount(record.workflows.length, "complete responsibility and dependency graph")],
+            ["Reference workflows", englishCount(workflowCount, "workflow")],
             [
               "Full capability projection",
               `${englishCount(record.projectedCapabilities.skills, "Skill")} · ${englishCount(record.projectedCapabilities.tools, "tool")} · ${englishCount(record.projectedCapabilities.mcp, "MCP ref")}`,
@@ -194,8 +198,7 @@ export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           agentsBody:
             "This roster comes from the exact package. Agent identity and base role participate in the real runtime; avatars, ratings, and personas do not influence selection.",
           workflowTitle: "Workflow and handoffs",
-          workflowBody:
-            "The graph shows who owns each step and which earlier result it depends on. It explains the team's collaboration contract; it is not live task progress and does not schedule Agents from the page.",
+          workflowBody,
           capabilitiesTitle: "Capability scope",
           capabilitiesBody:
             "The full projection includes built-in, default, and package-owned references. The package-owned subset is disclosed separately and never presented as the complete permission surface.",
@@ -215,8 +218,7 @@ export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           demoBody:
             "This workflow explanation is pinned to the current package digest. It is not a running Agent session, timer, or generated language-model output. Real execution occurs in the OpenCorvus client.",
           demoPinned: "Walkthrough pinned revision",
-          demoEvidence:
-            "A node becomes schedulable only after its depends_on evidence is terminal. This page explains that contract and does not advance runtime state.",
+          demoEvidence: workflowBody,
           proposedTitle: "Current publication status",
           proposedBody:
             "This record belongs to the active database publication. The importer checked it field by field against the OpenCorvus-signed catalog, exact ZIP, and content digest. The signing private key never reaches the production server; third-party publisher identity and independent review services are not open yet.",

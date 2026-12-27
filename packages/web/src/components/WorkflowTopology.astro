@@ -1,5 +1,6 @@
 ---
 import { segmentPublicMarketText, type PublicLocale, type PublicSquadRecord } from "../content/public-market"
+import { referenceWorkflowCounts } from "../lib/expert-squad-facts"
 import { publicNumbers } from "../lib/numbers"
 
 type Props = {
@@ -10,21 +11,21 @@ type Props = {
 
 const { record, locale, expanded = false } = Astro.props
 const { count, englishCount } = publicNumbers(locale)
-const nodeCount = record.workflows.reduce((total, workflow) => total + workflow.nodes.length, 0)
+const { workflowCount, nodeCount } = referenceWorkflowCounts(record.workflows)
 const nodes = (n: number) => locale === "zh-cn" ? `${count(n)} 个节点` : englishCount(n, "node")
 const copy =
   locale === "zh-cn"
     ? {
-        caption: `${count(record.workflows.length)} 条工作流 · ${nodes(nodeCount)} · ${count(record.agents.length)} 个 Agent`,
+        caption: `${count(workflowCount)} 条参考工作流 · ${nodes(nodeCount)} · ${count(record.agents.length)} 个 Agent`,
         revision: "固定修订版",
-        output: "证据输出",
-        root: "起点",
+        workflows: "参考工作流",
+        root: "无声明依赖",
       }
     : {
-        caption: `${englishCount(record.workflows.length, "workflow")} · ${nodes(nodeCount)} · ${englishCount(record.agents.length, "Agent")}`,
+        caption: `${englishCount(workflowCount, "reference workflow")} · ${nodes(nodeCount)} · ${englishCount(record.agents.length, "Agent")}`,
         revision: "Bound revision",
-        output: "Evidence output",
-        root: "root",
+        workflows: "Reference workflows",
+        root: "No declared dependencies",
       }
 ---
 
@@ -62,8 +63,8 @@ const copy =
       ))}
     </div>
     <div class="topology-output">
-      <span>{copy.output}</span>
-      <b>{count(record.workflows.length)}</b>
+      <span>{copy.workflows}</span>
+      <b>{count(workflowCount)}</b>
     </div>
   </div>
 </figure>

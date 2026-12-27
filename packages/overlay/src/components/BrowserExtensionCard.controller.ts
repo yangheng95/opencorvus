@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
 import { appStore } from "../store/app"
 import {
   openBrowserExtensionTarget, requestBrowserExtensionPairingToken, revealBrowserExtensionFolder,
@@ -29,30 +29,69 @@ export interface CardProps {
   onOpenSettings?: () => void
 }
 
+/** A disclosure owns reveals only until it closes, changes method or is disposed. */
+export function createPairingDisclosure() {
+  const [token, setToken] = createSignal("")
+  const [advancedOpen, setOpen] = createSignal(false)
+  let generation = 0
+  let disposed = false
+  function hideToken() {
+    generation += 1
+    setToken("")
+  }
+  function setAdvancedOpen(open: boolean) {
+    if (disposed || (open && untrack(advancedOpen))) return
+    hideToken()
+    setOpen(open)
+  }
+  function changeMethod() {
+    setAdvancedOpen(false)
+  }
+  function dispose() {
+    setAdvancedOpen(false)
+    disposed = true
+  }
+  async function reveal(fetch: (current: () => boolean) => Promise<string | undefined>) {
+    const occurrence = ++generation
+    const current = () => occurrence === generation && advancedOpen() && !disposed
+    if (!current()) return
+    const value = await fetch(current)
+    if (current() && value !== undefined) setToken(value)
+  }
+  return { token, hideToken, advancedOpen, setAdvancedOpen, changeMethod, dispose, reveal }
+}
+
 export function createBrowserExtensionCard(props: CardProps & { feed: BrowserExtensionFeed }) {
   const feed = props.feed
   const { status, state, authority } = feed
   const busy = () => feed.busy()
   const staticDisabled = () => Boolean(props.disabled) || !status()
   const disabled = () => staticDisabled() || busy()
-  const [token, setToken] = createSignal("")
+  const disclosure = createPairingDisclosure()
+  const { token, hideToken, advancedOpen, setAdvancedOpen } = disclosure
   const [notice, setNotice] = createSignal("")
   const [error, setError] = createSignal("")
   const [selectedBrowserId, setSelectedBrowserId] = createSignal<BrowserExtensionBrowserId>()
-  const [setupMethod, setSetupMethod] = createSignal<"native" | "extension" | undefined>(props.initialMethod)
-  createEffect(() => {
-    if (props.initialMethod) setSetupMethod(props.initialMethod)
-  })
+  const [setupMethod, selectMethod] = createSignal<"native" | "extension" | undefined>(props.initialMethod)
+  function setSetupMethod(method: "native" | "extension") {
+    if (method !== setupMethod()) disclosure.changeMethod()
+    selectMethod(method)
+  }
+  createEffect(on(() => props.initialMethod, (method) => {
+    if (method) setSetupMethod(method)
+  }))
   const [nativeInspectCopiedUrl, setNativeInspectCopiedUrl] = createSignal("")
   const [launch, setLaunch] = createSignal<"opened" | "open_failed">()
   const [step1CopiedUrl, setStep1CopiedUrl] = createSignal("")
   const [step3PathCopied, setStep3PathCopied] = createSignal(false)
   const [step3OpenedFolder, setStep3OpenedFolder] = createSignal(false)
-  const [advancedOpen, setAdvancedOpen] = createSignal(false)
   const visibleNotice = () => notice() || (activeMethod() === "extension" ? feed.installNotice() : "")
   const visibleError = () => error() || (activeMethod() === "extension" ? feed.installError() : "")
   let mounted = true
-  onCleanup(() => { mounted = false })
+  onCleanup(() => {
+    mounted = false
+    disclosure.dispose()
+  })
   const active = () => mounted && feed.current()
   const path = () => browserExtensionPath(status()?.installDir ?? "")
   const shortcutPlatform = detectBrowserExtensionShortcutPlatform()
@@ -70,6 +109,7 @@ export function createBrowserExtensionCard(props: CardProps & { feed: BrowserExt
     if (status() && state() !== "not_installed" && (!nativeReady() || state() !== "synced")) return "extension"
     return "native"
   })
+  createEffect(on(activeMethod, disclosure.changeMethod, { defer: true }))
   const launchTarget = createMemo(() => `${activeMethod()}:${selectedBrowser().id}`)
   createEffect(() => {
     launchTarget()
@@ -81,14 +121,13 @@ export function createBrowserExtensionCard(props: CardProps & { feed: BrowserExt
   })
   createEffect(() => {
     const currentState = state()
-    if (currentState === "not_installed" || currentState === "connected" || nativeActive()) {
+    if (!currentState || currentState === "not_installed" || currentState === "connected" || nativeActive()) {
       setStep1CopiedUrl("")
       setStep3PathCopied(false)
       setStep3OpenedFolder(false)
       setAdvancedOpen(false)
     }
     if (nativeActive()) setNativeInspectCopiedUrl("")
-    if (currentState === "not_installed") setToken("")
   })
 
   async function run(action: () => Promise<unknown>) {
@@ -211,13 +250,15 @@ export function createBrowserExtensionCard(props: CardProps & { feed: BrowserExt
   }
 
   async function pairing(rotate: boolean) {
-    if (rotate && !await nativeConfirm(t("browser_extension.rotate_confirm"), {
-      title: t("browser_extension.rotate"), okLabel: t("browser_extension.rotate"), okTone: "danger",
-    })) return
-    if (!active()) return
-    const result = await requestBrowserExtensionPairingToken({ rotate }, authority)
-    if (active()) setToken(result.token)
-    if (rotate) await feed.refreshAfterChange()
+    await disclosure.reveal(async (current) => {
+      if (rotate && !await nativeConfirm(t("browser_extension.rotate_confirm"), {
+        title: t("browser_extension.rotate"), okLabel: t("browser_extension.rotate"), okTone: "danger",
+      })) return
+      if (!current() || !active() || activeMethod() !== "extension") return
+      const result = await requestBrowserExtensionPairingToken({ rotate }, authority)
+      if (rotate && active()) await feed.refreshAfterChange()
+      if (active() && activeMethod() === "extension") return result.token
+    })
   }
 
   const step3DescKey = () => {
@@ -229,7 +270,7 @@ export function createBrowserExtensionCard(props: CardProps & { feed: BrowserExt
   }
 
   return {
-    feed, status, state, authority, busy, staticDisabled, disabled, token, setToken,
+    feed, status, state, authority, busy, staticDisabled, disabled, token, hideToken,
     setNotice, setError, setSelectedBrowserId, setSetupMethod, nativeInspectCopiedUrl,
     setNativeInspectCopiedUrl, launch, step1CopiedUrl, setStep1CopiedUrl, step3PathCopied,
     step3OpenedFolder, advancedOpen, setAdvancedOpen, visibleNotice, visibleError, path,

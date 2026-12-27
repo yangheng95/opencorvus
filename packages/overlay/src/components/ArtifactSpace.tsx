@@ -1,5 +1,5 @@
 import { Key } from "@solid-primitives/keyed"
-import { For, Show } from "solid-js"
+import { For, Match, Show, Switch } from "solid-js"
 import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory } from "@opencorvus-ai/transport-protocol"
 import {
   artifactSpaceCategoryIcon,
@@ -43,8 +43,11 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, inspectorExpanded,
     setInspectorExpanded, pinBusyID, downloadBusyID, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
-    hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
+    readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
   } = state
+  const empty = () => resolveArtifactSpaceEmptyState({
+    hasActiveFilters: hasActiveFilters(), includeArchived: includeArchived(),
+  })
   type OwnerFilterOption = ReturnType<typeof ownerOptions>[number]
   type SortFilterOption = ReturnType<typeof sortOptions>[number]
 
@@ -279,51 +282,40 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             )}
           </Show>
 
-          <Show
-            when={!loading() || items().length > 0}
-            fallback={
+          <Switch>
+            <Match when={readState() === "loading"}>
               <div class="artifact-space__empty" role="status">
                 <Icon name="loading" size="large" />
                 <strong>{t("space.loading")}</strong>
               </div>
-            }
-          >
-            <Show
-              when={items().length > 0}
-              fallback={(() => {
-                const empty = () =>
-                  resolveArtifactSpaceEmptyState({
-                    hasActiveFilters: hasActiveFilters(),
-                    includeArchived: includeArchived(),
-                  })
-                return (
-                  <div class="artifact-space__empty" data-ui="artifact-space-empty">
-                    <span class="artifact-space__empty-icon" aria-hidden="true">
-                      <Icon name="expert-squad-catalog" size="large" />
-                    </span>
-                    <strong>{t(empty().titleKey)}</strong>
-                    <p>{t(empty().descKey)}</p>
-                    <Show when={empty().action === "clear_filters"}>
-                      <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearAllFilters}>
-                        {t("files.clear_filters")}
-                      </Button>
-                    </Show>
-                    <Show when={empty().action === "include_archived"}>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        tone="neutral"
-                        data-ui="space-empty-include-archived"
-                        onClick={() => setIncludeArchived(true)}
-                      >
-                        {t("space.empty.include_archived_action")}
-                      </Button>
-                    </Show>
-                  </div>
-                )
-              })()}
-            >
+            </Match>
+            <Match when={readState() === "empty"}>
+              <div class="artifact-space__empty" data-ui="artifact-space-empty">
+                <span class="artifact-space__empty-icon" aria-hidden="true">
+                  <Icon name="expert-squad-catalog" size="large" />
+                </span>
+                <strong>{t(empty().titleKey)}</strong>
+                <p>{t(empty().descKey)}</p>
+                <Show when={empty().action === "clear_filters"}>
+                  <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearAllFilters}>
+                    {t("files.clear_filters")}
+                  </Button>
+                </Show>
+                <Show when={empty().action === "include_archived"}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    data-ui="space-empty-include-archived"
+                    onClick={() => setIncludeArchived(true)}
+                  >
+                    {t("space.empty.include_archived_action")}
+                  </Button>
+                </Show>
+              </div>
+            </Match>
+            <Match when={readState() === "items"}>
               <div
                 class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}
                 data-layout={layout()}
@@ -359,8 +351,8 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                   </Button>
                 </div>
               </Show>
-            </Show>
-          </Show>
+            </Match>
+          </Switch>
         </div>
 
         <Show when={selectedItem()}>

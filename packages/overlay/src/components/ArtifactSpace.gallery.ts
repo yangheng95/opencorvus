@@ -4,7 +4,7 @@ import {
   type ArtifactSpaceOwnerKind, type ArtifactSpaceSort,
 } from "@opencorvus-ai/transport-protocol"
 import {
-  artifactSpaceOwnerKindLabelKey, artifactSpaceRefresh,
+  artifactSpaceOwnerKindLabelKey, artifactSpaceRefresh, artifactSpaceReadState, hasRestrictiveSpaceFilters,
   buildArtifactSpaceProjectOptions, createArtifactSpaceRefresh, downloadArtifactSpaceItem,
   EMPTY_ARTIFACT_SPACE_FACETS, getArtifactSpaceEntry, listArtifactSpace, matchesArtifactSpaceRemoval,
   readArtifactSpaceWindow, mergeArtifactSpaceItems, pendingArtifactSpaceIntent, sameSpaceDirectory,
@@ -47,7 +47,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   const [items, setItems] = createSignal<ArtifactSpaceItem[]>([])
   const [facets, setFacets] = createSignal<ArtifactSpaceFacets>(EMPTY_ARTIFACT_SPACE_FACETS)
   const [nextCursor, setNextCursor] = createSignal<ArtifactSpaceCursor | null>(null)
-  const [loading, setLoading] = createSignal(false)
+  const [loading, setLoading] = createSignal(true)
   const [loadingMore, setLoadingMore] = createSignal(false)
   const [error, setError] = createSignal<unknown>(null)
 
@@ -148,7 +148,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const seq = ++fetchSequence
     const current = () => owns(owner) && seq === fetchSequence && !controller.signal.aborted
     setLoadingMore(false)
-    if (!preserveItems) setLoading(true)
+    if (!preserveItems || !items().length) setLoading(true)
     setError(null)
     const baseParams = queryParams()
     const goal = preserveItems ? Math.max(baseParams.limit, items().length) : baseParams.limit
@@ -163,7 +163,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       })
       if (preserveItems && canvas && top !== undefined) canvas.scrollTop = top
     } catch (cause) {
-      if (current()) setError(cause)
+      if (current()) setError(cause || new Error(String(cause)))
     } finally {
       if (activeFetchController === controller) {
         activeFetchController = undefined
@@ -221,7 +221,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setPinBusyID(null)
     setDownloadBusyID(null)
     setLoadingMore(false)
-    setLoading(false)
+    setLoading(true)
     setError(null)
     setItems([])
     setNextCursor(null)
@@ -321,14 +321,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     () => sortOptions().find((option) => option.value === sort()) ?? sortOptions()[0]!,
   )
 
-  const hasActiveFilters = () =>
-    Boolean(debouncedSearch()) ||
-    Boolean(directory().trim()) ||
-    category() !== "all" ||
-    ownerKind() !== "all" ||
-    pinnedOnly() ||
-    includeArchived() ||
-    includeForkCopies()
+  const hasActiveFilters = () => hasRestrictiveSpaceFilters(filters())
+  const readState = () => artifactSpaceReadState(items().length, loading(), error())
 
   const clearAllFilters = () => {
     setSearchInput("")
@@ -337,8 +331,6 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setCategory("all")
     setOwnerKind("all")
     setPinnedOnly(false)
-    setIncludeArchived(false)
-    setIncludeForkCopies(false)
   }
 
   async function handleTogglePin(item: ArtifactSpaceItem): Promise<void> {
@@ -435,7 +427,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, inspectorExpanded,
     setInspectorExpanded, pinBusyID, downloadBusyID, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
-    hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
+    readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
     get canvas() { return canvas },
     set canvas(value: typeof canvas) { canvas = value },
     get categoriesNav() { return categoriesNav },

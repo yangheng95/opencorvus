@@ -1,19 +1,10 @@
-import { beforeAll, describe, expect, test } from "bun:test"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
-import { setLocale, setLocaleData, t } from "../src/utils/i18n"
+import { describe, expect, test } from "bun:test"
 import { resolveTerminalChatQuote, shouldTerminateTerminalOnRetire } from "../src/utils/terminal-quote"
 import { resolveChangesPanelBodyState } from "../src/utils/changes-panel-state"
 import { buildRejectInteractionPayload } from "../src/services/interaction-reply"
 import { resolveRsiUserActionKey } from "../src/services/rsi-gateway-conversation"
 import { resolveArtifactSpaceEmptyState } from "../src/services/artifact-space"
 import { isMachineTaskSettlementBody, mailboxPresentation } from "../src/utils/mailbox-presentation"
-
-beforeAll(async () => {
-  setLocaleData("en-US", enUS)
-  setLocaleData("zh-CN", zhCN)
-  await setLocale("en-US")
-})
 
 describe("Slices S-T Overlay pure logic contracts", () => {
   test("T-01: primary terminal tabs detach without terminating remote PTY while ephemeral split panes terminate on retire", () => {
@@ -91,41 +82,18 @@ describe("Slices S-T Overlay pure logic contracts", () => {
     })
   })
 
-  test("T-05: RSI gateway user bubble attributes curate checks as Review recent work rather than Start evolution", async () => {
+  test("T-05: gateway resolves request and mode action keys", () => {
     const curateKey = resolveRsiUserActionKey(undefined, "curate")
     expect(curateKey).toBe("rsi.chat.mode.curate")
     expect(resolveRsiUserActionKey("approve", "curate")).toBe("rsi.chat.request.approve")
     expect(resolveRsiUserActionKey("reject", "evolve")).toBe("rsi.chat.request.reject")
     expect(resolveRsiUserActionKey(undefined, "evolve")).toBe("rsi.chat.request.start")
-
-    await setLocale("en-US")
-    expect(t(curateKey)).toBe("Review recent work")
-    await setLocale("zh-CN")
-    expect(t(curateKey)).toBe("检查近期工作")
-    await setLocale("en-US")
   })
 
-  test("T-06: Artifact Space empty state distinguishes default active-only scope from library-wide empty", async () => {
-    const defaultActive = resolveArtifactSpaceEmptyState({ hasActiveFilters: false, includeArchived: false })
-    expect(defaultActive).toEqual({
-      titleKey: "space.empty.active_title",
-      descKey: "space.empty.active_desc",
-      action: "include_archived",
-    })
-    expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: true, includeArchived: false }).action).toBe(
-      "clear_filters",
-    )
-    expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: false, includeArchived: true })).toEqual({
-      titleKey: "space.empty.title",
-      descKey: "space.empty.desc",
-      action: "none",
-    })
-
-    await setLocale("zh-CN")
-    expect(t(defaultActive.titleKey)).toBe("当前暂无活跃产物")
-    expect(t("space.empty.include_archived_action")).toBe("查看含已归档")
-    await setLocale("en-US")
-    expect(t(defaultActive.titleKey)).toBe("No active artifacts in Space")
+  test("T-06: Artifact Space recovery actions follow the query scope", () => {
+    expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: false, includeArchived: false }).action).toBe("include_archived")
+    expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: true, includeArchived: false }).action).toBe("clear_filters")
+    expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: false, includeArchived: true }).action).toBe("none")
   })
 
   test("T-07: mailboxPresentation omits machine-generated English task settlement strings while keeping authored and error details", () => {

@@ -1,37 +1,26 @@
 import { Feedback } from "../ui/Feedback"
 import type { MissionSkillSettingsResponse } from "@opencorvus-ai/sdk"
-import { For, Show, batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
+import { Show, batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { expertSquadSettingsScope, type ExpertSquadCatalogScopeState } from "../../services/expert-squad-scope"
 import { ensureMissionSkillDirectory, loadMissionSkillSettings } from "../../services/mission-skill"
 import { activeProjectDirectory } from "../../services/project-directory"
-import { matchesSearchTerms } from "../../services/text-search"
-import { pathRevealFailureKey, pathRevealLabelKey, pathRevealNoticeKey, revealPath } from "../../services/workspace"
-import { appStore } from "../../store/app"
+import {
+  pathRevealFailureKey, pathRevealLabelKey, pathRevealNoticeKey, revealPath,
+} from "../../services/workspace"
 import { formatErrorDetails } from "../../utils/error-details"
-import { formatNumber, t, tc } from "../../utils/i18n"
+import { t, tc } from "../../utils/i18n"
 import { missionSkillDescription } from "../../utils/mission-skill-description"
 import { Badge } from "../ui/Badge"
 import { Disclosure } from "../ui/Disclosure"
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
-import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { copyText } from "../../services/clipboard"
 import { handleInlineFormEscape } from "./inline-form-escape"
-import {
-  SettingsEmpty,
-  SettingsGroup,
-  SettingsPanel,
-  SettingsRow,
-  SettingsSurface,
-  SettingsToolbar,
-  SettingsReferenceList,
-} from "./layout"
-import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
+import { SettingsPanel, SettingsRow, SettingsSurface, SettingsToolbar, SettingsReferenceList } from "./layout"
+import { createSettingsProjectFolderPicker } from "./SettingsProjectFolderButton"
+import { MissionSkillCatalog, sourceLabel, type MissionSkillFilter, type MissionSkillSettingsItem } from "./MissionSkillCatalog"
 
-type MissionSkillSettingsItem = MissionSkillSettingsResponse["mission_skills"][number]
-type MissionSkillSource = MissionSkillSettingsItem["source"]
-type MissionSkillFilter = "all" | MissionSkillSource
 type MissionSkillAction = "invocation" | "source" | "project-root" | "global-root"
 type MissionSkillActionResult = { action: MissionSkillAction } & (
   | { status: "invocation-copied"; name: string }
@@ -67,28 +56,11 @@ function MissionSkillActionFeedback(props: { result: MissionSkillActionResult | 
   )
 }
 
-const catalogIssueLabels = {
-  invalid_mission_skill: "mission_skill.issue.invalid",
-  duplicate_mission_skill: "mission_skill.issue.duplicate",
-  mission_skill_shadowed: "mission_skill.issue.shadowed",
-  mission_skill_scan_failed: "mission_skill.issue.scan_failed",
-} satisfies Record<MissionSkillSettingsResponse["issues"][number]["kind"], string>
-
 function scopeIdentity(scope: ExpertSquadCatalogScopeState): string {
   if (scope.kind === "session") return `session:${scope.directory}:${scope.sessionID}`
   if (scope.kind === "project") return `project:${scope.directory}`
   if (scope.kind === "pending") return `pending:${scope.directory}:${scope.taskID}`
   return "unavailable"
-}
-
-function sourceLabel(source: MissionSkillSource): string {
-  if (source === "built_in") return t("mission_skill.source.built_in")
-  if (source === "project") return t("mission_skill.source.project")
-  return t("mission_skill.source.global")
-}
-
-function filterLabel(filter: MissionSkillFilter): string {
-  return filter === "all" ? t("mission_skill.filter.all") : sourceLabel(filter)
 }
 
 function invocation(name: string): string {
@@ -140,17 +112,6 @@ export default function MissionSkillPanel() {
 
   const scopedCatalog = createMemo(() => (catalogIdentity() === currentScopeIdentity() ? catalog() : null))
   const skills = createMemo(() => scopedCatalog()?.mission_skills ?? [])
-  const catalogIssues = createMemo(() => scopedCatalog()?.issues ?? [])
-  const filteredSkills = createMemo(() => {
-    const term = query().trim()
-    const source = filter()
-    return skills().filter((skill) => {
-      if (source !== "all" && skill.source !== source) return false
-      return !term || matchesSearchTerms(term, [
-        skill.name, missionSkillDescription(skill), skill.description, sourceLabel(skill.source), ...skill.required_tools,
-      ])
-    })
-  })
   const catalogRow = (name: string) =>
     panel?.querySelector<HTMLButtonElement>(`[data-skill-name="${CSS.escape(name)}"]`) ?? undefined
   const selectedSkill = createMemo(() => {
@@ -341,20 +302,7 @@ export default function MissionSkillPanel() {
   }
 
   const scopeUnavailable = () => currentScope().kind === "unavailable"
-  const hasNavigableSkills = () => !scopeUnavailable() && filteredSkills().length > 0
-  const skillNavigation = createSearchResultNavigation(() => {
-    if (!hasNavigableSkills() || !panel) return []
-    return Array.from(panel.querySelectorAll<HTMLButtonElement>('button[data-ui="mission-skill-item"]:enabled'))
-  }, {
-    returnToSearch: () => searchInput,
-    pageViewport: (action) => action.closest<HTMLElement>(".config-content"),
-  })
-  const searchKeyboardHintID = `mission-skill-search-keyboard-hint-${createUniqueId()}`
   const refreshBusy = () => !scopeUnavailable() && loading()
-  const scopeStatus = createMemo(() => {
-    if (!scopeUnavailable()) return ""
-    return t(appStore.connected ? "mission_skill.scope_unavailable" : "mission_skill.scope_disconnected")
-  })
 
   return (
     <SettingsPanel
@@ -422,143 +370,23 @@ export default function MissionSkillPanel() {
           </Feedback>
         )}
       </Show>
-      <Show when={!detailOpen() && catalogIssues().length > 0}>
-        <Feedback
-          tone="warning"
-          title={t("mission_skill.issues_title")}
-          data-ui="mission-skill-catalog-issues"
-          details={catalogIssues().map((issue) => issue.message).join("\n\n")}
-        >
-          <ul class="mission-skill-catalog-issues">
-            <For each={catalogIssues()}>
-              {(issue) => (
-                <li data-ui="mission-skill-catalog-issue">
-                  {t(catalogIssueLabels[issue.kind])}
-                  <span>{sourceLabel(issue.source)} · <code>{issue.path}</code></span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Feedback>
-      </Show>
-
       <Show when={!detailOpen()}>
-        <SettingsGroup
-          title={t("mission_skill.catalog_title")}
-          contentInset
-          actions={
-            scopedCatalog() ? (
-              <Badge tone={filteredSkills().length > 0 ? "accent" : "neutral"}>
-                {t("mission_skill.count", { count: formatNumber(filteredSkills().length) })}
-              </Badge>
-            ) : undefined
-          }
-        >
-          <SettingsSurface class="mission-skill-catalog-surface">
-            <SettingsToolbar>
-              <SearchField
-                clearable
-                class="mission-skill-search"
-                dataUI="mission-skill-search"
-                inputDataUI="mission-skill-search-input"
-                clearDataUI="mission-skill-search-clear"
-                inputRef={(element) => (searchInput = element)}
-                value={query()}
-                disabled={scopeUnavailable()}
-                placeholder={t("mission_skill.search_placeholder")}
-                ariaDescribedBy={hasNavigableSkills() ? searchKeyboardHintID : undefined}
-                ariaKeyShortcuts={hasNavigableSkills() ? "ArrowUp ArrowDown" : undefined}
-                onValueChange={setQuery}
-                resultFocusTarget={skillNavigation.resultFocusTarget}
-              />
-              <div class="mission-skill-filters" role="toolbar" aria-label={t("mission_skill.filter_label")}>
-                <For each={["all", "built_in", "project", "global"] as MissionSkillFilter[]}>
-                  {(value) => (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      tone="neutral"
-                      class="mission-skill-filter"
-                      data-ui="mission-skill-filter"
-                      data-filter={value}
-                      data-selected={filter() === value ? "true" : undefined}
-                      disabled={scopeUnavailable()}
-                      aria-pressed={filter() === value}
-                      onClick={() => setFilter(value)}
-                    >
-                      {filterLabel(value)}
-                    </Button>
-                  )}
-                </For>
-              </div>
-              <Show when={hasNavigableSkills()}>
-                <p id={searchKeyboardHintID} class="mission-skill-search-hint">{t("settings.search_paged_keyboard_hint")}</p>
-              </Show>
-            </SettingsToolbar>
-
-            <Show
-              when={!scopeStatus()}
-              fallback={
-                <Feedback
-                  tone={appStore.connected ? "info" : "warning"}
-                  title={t("mission_skill.scope_unavailable_title")}
-                  actions={appStore.connected ? <SettingsProjectFolderButton picker={projectPicker} primary /> : undefined}
-                >
-                  {scopeStatus()}
-                </Feedback>
-              }
-            >
-              <Show when={!loading() || scopedCatalog()} fallback={
-                <Show when={!readFailure()}><SettingsEmpty>{t("common.loading")}</SettingsEmpty></Show>
-              }>
-                <Show
-                  when={skills().length > 0}
-                  fallback={
-                    <Show when={scopedCatalog()}>
-                      <SettingsEmpty>{t("mission_skill.empty")}</SettingsEmpty>
-                    </Show>
-                  }
-                >
-                  <Show
-                    when={filteredSkills().length > 0}
-                    fallback={<SettingsEmpty>{t("mission_skill.no_results")}</SettingsEmpty>}
-                  >
-                    <div class="mission-skill-browser">
-                      <SettingsSurface class="mission-skill-list">
-                        <For each={filteredSkills()}>
-                          {(skill) => (
-                            <SettingsRow
-                              as="button"
-                              class="mission-skill-item"
-                              data-ui="mission-skill-item"
-                              data-skill-name={skill.name}
-                              aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
-                              interactive
-                              leading={<Icon name="workflow" />}
-                              title={skill.name}
-                              desc={missionSkillDescription(skill)}
-                              meta={
-                                <>
-                                  <Badge tone="neutral" size="sm">
-                                    {sourceLabel(skill.source)}
-                                  </Badge>
-                                </>
-                              }
-                              actions={<Icon name="chevron" />}
-                              onKeyDown={skillNavigation.handleResultKeyDown}
-                              onClick={() => openDetail(skill.name)}
-                            />
-                          )}
-                        </For>
-                      </SettingsSurface>
-                    </div>
-                  </Show>
-                </Show>
-              </Show>
-            </Show>
-          </SettingsSurface>
-        </SettingsGroup>
+        <MissionSkillCatalog
+          scopedCatalog={scopedCatalog}
+          skills={skills}
+          scopeUnavailable={scopeUnavailable}
+          loading={loading}
+          readFailure={readFailure}
+          projectPicker={projectPicker}
+          query={query}
+          setQuery={setQuery}
+          filter={filter}
+          setFilter={setFilter}
+          openDetail={openDetail}
+          panel={() => panel}
+          searchInput={() => searchInput}
+          inputRef={(element) => { searchInput = element }}
+        />
       </Show>
 
       <Show when={selectedName()}>

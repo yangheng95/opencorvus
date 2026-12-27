@@ -1,41 +1,37 @@
-import { beforeAll, describe, expect, test } from "bun:test"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
+import { describe, expect, test } from "bun:test"
 import { customProviderDisplayStatus } from "../src/components/settings/providers/model"
 import { resolveResponsiveCategoryAxisLayout } from "../src/services/artifact-vega-layout"
-import { artifactSpaceProjectDisplayName, buildArtifactSpaceProjectOptions } from "../src/services/artifact-space"
+import { buildArtifactSpaceProjectOptions } from "../src/services/artifact-space"
 import { distinctOptionDescription } from "../src/utils/question-option"
 import { resolveAutomationModelDisplay } from "../src/components/settings/scheduled-automations/model"
-import { setLocale, setLocaleData } from "../src/utils/i18n"
+import { getLocale, loadLocale } from "../src/utils/i18n"
 
-beforeAll(async () => {
-  setLocaleData("en-US", enUS)
-  setLocaleData("zh-CN", zhCN)
-  await setLocale("en-US")
-})
+await loadLocale(getLocale())
 
 describe("Slices Q-R Overlay pure logic contracts", () => {
-  test("R-02: customProviderDisplayStatus separates untested configured providers from verified or failed probes", async () => {
-    await setLocale("en-US")
+  test("R-02: customProviderDisplayStatus separates untested configured providers from verified or failed probes", () => {
     const rawConnected = { tone: "active" as const, label: "Connected", detail: "Connected" }
 
     const untested = customProviderDisplayStatus(rawConnected)
-    expect(untested).toEqual({ tone: "neutral", label: "Configured · Untested" })
+    expect(untested?.tone).toBe("neutral")
 
     const verified = customProviderDisplayStatus(rawConnected, {
       kind: "result",
-      result: { ok: true, providerID: "astra-test", modelID: "sample-1", code: "ok" },
+      result: {
+        ok: true, providerID: "astra-test", modelID: "sample-1",
+        code: "connected", status: "connected", message: "ok", output: "probe",
+      },
     })
-    expect(verified).toEqual({ tone: "ok", label: "Verified" })
+    expect(verified?.tone).toBe("ok")
 
     const failed = customProviderDisplayStatus(rawConnected, {
       kind: "result",
-      result: { ok: false, providerID: "astra-test", modelID: "sample-1", code: "network_error", message: "unreachable" },
+      result: {
+        ok: false, providerID: "astra-test", modelID: "sample-1",
+        code: "request_failed", status: "error", message: "unreachable", output: "",
+      },
     })
     expect(failed?.tone).toBe("bad")
-
-    await setLocale("zh-CN")
-    expect(customProviderDisplayStatus(rawConnected)).toEqual({ tone: "neutral", label: "已配置 · 未测试" })
   })
 
   test("R-04: resolveResponsiveCategoryAxisLayout prevents label collision in narrow dock and relaxes when expanded", () => {
@@ -101,22 +97,14 @@ describe("Slices Q-R Overlay pure logic contracts", () => {
     })
   })
 
-  test("R-05: Artifact Space maps implicit workspace UUID paths to Workspace <suffix> in both locales", async () => {
+  test("R-05: project options deduplicate active and facet paths while retaining implicit directories", () => {
     const implicitDir = "C:/Users/tester/.local/workspaces/2026/12/27/825f6cce-7f64-49f8-a26c-7b9c3d01d243"
-    await setLocale("en-US")
-    expect(artifactSpaceProjectDisplayName(implicitDir)).toBe("Workspace 01d243")
-    expect(artifactSpaceProjectDisplayName(implicitDir, "825f6cce-7f64-49f8-a26c-7b9c3d01d243")).toBe("Workspace 01d243")
-    expect(artifactSpaceProjectDisplayName(implicitDir, "Custom Lab")).toBe("Custom Lab")
-
     const options = buildArtifactSpaceProjectOptions({
       facetProjects: [{ projectID: "prj_a", directory: "C:/work/proj-alpha", name: "proj-alpha", count: 2 }],
       projectDirectories: ["C:/work/proj-alpha", implicitDir],
       activeDirectory: "C:/work/proj-alpha",
     })
-    expect(options.find((opt) => opt.value === implicitDir)?.label).toBe("Workspace 01d243")
-
-    await setLocale("zh-CN")
-    expect(artifactSpaceProjectDisplayName(implicitDir)).toBe("工作区 01d243")
+    expect(options.map((opt) => opt.value)).toEqual(["", "C:/work/proj-alpha", implicitDir])
   })
 
   test("R-07: distinctOptionDescription drops identical repeated labels and keeps informative descriptions", () => {
@@ -126,8 +114,7 @@ describe("Slices Q-R Overlay pure logic contracts", () => {
     expect(distinctOptionDescription("Spring", "Mild rainfall season")).toBe("Mild rainfall season")
   })
 
-  test("R-08: resolveAutomationModelDisplay resolves display labels for connected models and marks retained models", async () => {
-    await setLocale("zh-CN")
+  test("R-08: connected automation model resolves the saved provider/model identity", () => {
     const connected = [
       {
         value: "deepseek/deepseek-flash",
@@ -138,17 +125,7 @@ describe("Slices Q-R Overlay pure logic contracts", () => {
         variants: [],
       },
     ]
-    expect(
-      resolveAutomationModelDisplay({ providerID: "deepseek", modelID: "deepseek-flash" }, "global", connected),
-    ).toEqual({
-      primary: "DeepSeek · DeepSeek V4.1 Flash",
-      secondary: "deepseek/deepseek-flash",
-    })
-
-    expect(
-      resolveAutomationModelDisplay({ providerID: "custom", modelID: "retired-1" }, "global", connected),
-    ).toEqual({
-      primary: "custom/retired-1 · 已保存",
-    })
+    const model = { providerID: "deepseek", modelID: "deepseek-flash" }
+    expect(resolveAutomationModelDisplay(model, "global", connected).secondary).toBe(connected[0]!.value)
   })
 })

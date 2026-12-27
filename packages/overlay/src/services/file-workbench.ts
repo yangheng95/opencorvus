@@ -26,10 +26,8 @@ export {
   type FileEditorClosePreparation, FileEditorAdmissionError,
 } from "./file-workbench/tab-admission"
 
-export { type OpenFileEditorOptions } from "./file-workbench/documents"
-
 export {
-  type FileNode, type FileUploadResult, type FileCreateRequest, type FileMoveResult, type FileCopyResult,
+  createDirtyPathLookup, type FileNode, type FileUploadResult, type FileMoveResult, type FileCopyResult,
   type FileDeleteResult,
 } from "./file-workbench/mutations"
 
@@ -162,7 +160,7 @@ export const {
   uploadDroppedFiles, createFileItem, moveFileItem, copyFileItem, deleteFileItem,
 } = createFileMutations(registry, admission)
 
-export function fileTabByID(tabID: string): OpenFileTab | undefined {
+function fileTabByID(tabID: string): OpenFileTab | undefined {
   return openFileTabs().find((tab) => tab.id === tabID)
 }
 
@@ -486,7 +484,7 @@ export function reconcileFileTabsForProject(
 }
 
 /** Keep open project file owners across a same-project transition without stealing focus. */
-export function retainFileEditor(boundary?: FileEditorCommitBoundary): Promise<boolean> {
+function retainFileEditor(boundary?: FileEditorCommitBoundary): Promise<boolean> {
   const tabIDs = openFileTabs().map((tab) => tab.id)
   return runTabAdmission({
     affectedTabIDs: tabIDs,

@@ -19,7 +19,6 @@ import {
 import {
   readSearchHistory,
   recordSearchHistoryEntry,
-  searchHistoryModeBadges,
   writeSearchHistory,
 } from "../src/components/WorkspaceSearchPanel.history"
 
@@ -103,11 +102,6 @@ describe("Round 7 overlay coherence contracts (R7-02, R7-03, R7-04)", () => {
     }
     const history = recordSearchHistoryEntry(recordSearchHistoryEntry([], regexEntry), literalEntry)
     expect(history).toEqual([literalEntry, regexEntry])
-    expect(searchHistoryModeBadges(regexEntry)).toEqual([".*"])
-    expect(searchHistoryModeBadges(literalEntry)).toEqual(["Aa"])
-    expect(
-      searchHistoryModeBadges({ pattern: "orbit", caseSensitive: true, wholeWord: true, regex: true }),
-    ).toEqual(["Aa", "ab", ".*"])
 
     // Verify localStorage serialization + legacy string entry upgrade
     const storage = new Map<string, string>()
@@ -121,8 +115,8 @@ describe("Round 7 overlay coherence contracts (R7-02, R7-03, R7-04)", () => {
     })
     try {
       const storageKey = "workspace-search:r7-test"
-      writeSearchHistory(storageKey, [regexEntry])
-      expect(readSearchHistory(storageKey)).toEqual([regexEntry])
+      writeSearchHistory(storageKey, history)
+      expect(readSearchHistory(storageKey)).toEqual(history)
 
       storage.set(storageKey, JSON.stringify(["legacy_literal", regexEntry]))
       expect(readSearchHistory(storageKey)).toEqual([

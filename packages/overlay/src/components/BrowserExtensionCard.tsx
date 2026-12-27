@@ -2,7 +2,9 @@ import { Key } from "@solid-primitives/keyed"
 import { Show } from "solid-js"
 import { browserExtensionDownloadUrl, revealBrowserExtensionFolder } from "../services/browser-extension"
 import { downloadZipArchive } from "../services/project-archive"
-import { browserExtensionPortIssue, type BrowserExtensionBrowserId, type BrowserExtensionTabItem } from "../utils/browser-extension"
+import {
+  browserExtensionPortIssue, type BrowserExtensionBrowserId, type BrowserExtensionTabItem,
+} from "../utils/browser-extension"
 import { localeTag, t, tc } from "../utils/i18n"
 import { nativeOpen } from "../utils/native"
 import { Badge } from "./ui/Badge"
@@ -13,6 +15,7 @@ import { SegmentedControl } from "./ui/SegmentedControl"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { createBrowserExtensionMonitor, type BrowserExtensionFeed } from "./BrowserExtensionFeed"
 import { createBrowserExtensionCard, type CardProps } from "./BrowserExtensionCard.controller"
+import { ExtensionInstallWizard } from "./BrowserExtensionCard.install"
 
 export function BrowserExtensionTabContent(props: { tab: BrowserExtensionTabItem }) {
   return (
@@ -40,16 +43,14 @@ export function BrowserExtensionCard(props: CardProps) {
 }
 
 function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
+  const controller = createBrowserExtensionCard(props)
   const {
-    feed, status, state, authority, busy, staticDisabled, disabled, token, setToken,
-    setNotice, setError, setSelectedBrowserId, setSetupMethod, nativeInspectCopiedUrl,
-    setNativeInspectCopiedUrl, launch, step1CopiedUrl, setStep1CopiedUrl, step3PathCopied,
-    step3OpenedFolder, advancedOpen, setAdvancedOpen, visibleNotice, visibleError, path,
-    shortcutPlatform, browserTargets, selectedBrowser, nativeReady, nativeActive, nativeBrowserLabel,
-    activeMethod, tabs, run, copy, openOrCopy, enableNativeRemoteDebugging, connectNativeInOneClick,
-    handleStep3CopyPath, handleStep3RevealFolder, install, switchMode, uninstall, pairing,
-    step3DescKey,
-  } = createBrowserExtensionCard(props)
+    feed, status, state, authority, busy, staticDisabled, disabled, token, hideToken, setNotice, setError,
+    setSelectedBrowserId, setSetupMethod, nativeInspectCopiedUrl, setNativeInspectCopiedUrl, launch,
+    advancedOpen, setAdvancedOpen, visibleNotice, visibleError, shortcutPlatform, browserTargets,
+    selectedBrowser, nativeReady, nativeActive, nativeBrowserLabel, activeMethod, tabs, run, copy, openOrCopy,
+    enableNativeRemoteDebugging, connectNativeInOneClick, install, switchMode, uninstall, pairing,
+  } = controller
 
   return (
     <>
@@ -366,165 +367,7 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
             <span class="browser-extension__warning">{t("browser_extension.resume")}</span>
           </Show>
 
-          <Show when={activeMethod() === "extension" && state() === "synced"}>
-            <div class="browser-extension__wizard" data-ui="browser-extension-wizard">
-              <div class="browser-extension__picker" data-ui="browser-extension-browser-picker">
-                <span class="browser-extension__picker-label">{t("browser_extension.picker_label")}</span>
-                <SegmentedControl<BrowserExtensionBrowserId>
-                  size="sm"
-                  value={selectedBrowser().id}
-                  readOnly={busy()}
-                  ariaBusy={busy()}
-                  ariaLabel={t("browser_extension.picker_label")}
-                  options={browserTargets().map((item) => ({
-                    value: item.id,
-                    label: item.name,
-                    disabled: staticDisabled(),
-                  }))}
-                  onChange={(next) => {
-                    if (disabled()) return
-                    setSelectedBrowserId(next)
-                    setStep1CopiedUrl("")
-                  }}
-                />
-              </div>
-
-              <ol class="browser-extension__steps">
-                <li
-                  class="browser-extension__step"
-                  data-ui="browser-extension-step-1"
-                  data-done={step1CopiedUrl() === selectedBrowser().extensionsUrl ? "true" : undefined}
-                >
-                  <span class="browser-extension__step-num" aria-hidden="true">
-                    <Show when={step1CopiedUrl() === selectedBrowser().extensionsUrl} fallback="1">
-                      <Icon name="check" size="compact" />
-                    </Show>
-                  </span>
-                  <div class="browser-extension__step-body">
-                    <strong class="browser-extension__step-title">
-                      {t("browser_extension.step1_title", { browser: selectedBrowser().name })}
-                    </strong>
-                    <span class="browser-extension__step-desc">
-                      {t(shortcutPlatform === "mac" ? "browser_extension.step1_desc_mac" : "browser_extension.step1_desc", {
-                        browser: selectedBrowser().name,
-                      })}
-                    </span>
-                    <div class="browser-extension__step-actions">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        tone="neutral"
-                        disabled={staticDisabled()}
-                        aria-disabled={busy() || undefined}
-                        aria-busy={busy() || undefined}
-                        data-ui="browser-extension-step-open-btn"
-                        aria-label={t("browser_extension.copy_page", { url: selectedBrowser().extensionsUrl })}
-                        onClick={() => void openOrCopy("extensionsUrl")}
-                      >
-                        <Icon name={selectedBrowser().detected ? "open-external" : "copy"} size="compact" />
-                        {selectedBrowser().detected
-                          ? t("browser_extension.open_and_copy", { browser: selectedBrowser().name })
-                          : t("browser_extension.copy_page", { url: selectedBrowser().extensionsUrl })}
-                      </Button>
-                      <Show when={step1CopiedUrl() === selectedBrowser().extensionsUrl}>
-                        <span class="browser-extension__step-feedback" role="status">
-                          <Icon name="check" size="compact" />
-                          {t("browser_extension.page_copied", { url: selectedBrowser().extensionsUrl })}
-                        </span>
-                      </Show>
-                    </div>
-                  </div>
-                </li>
-
-                <li class="browser-extension__step" data-ui="browser-extension-step-2">
-                  <span class="browser-extension__step-num" aria-hidden="true">2</span>
-                  <div class="browser-extension__step-body">
-                    <strong class="browser-extension__step-title">{t("browser_extension.step2_title")}</strong>
-                    <span class="browser-extension__step-desc">
-                      {t(
-                        selectedBrowser().toggleLocation === "sidebar"
-                          ? "browser_extension.step2_desc_sidebar"
-                          : "browser_extension.step2_desc_top_right",
-                      )}
-                    </span>
-                    <span class="browser-extension__toggle-cue" aria-hidden="true">
-                      <span>
-                        {t(
-                          selectedBrowser().id === "edge"
-                            ? "browser_extension.step2_toggle_label_edge"
-                            : "browser_extension.step2_toggle_label",
-                        )}
-                      </span>
-                      <span class="browser-extension__toggle-track">
-                        <span class="browser-extension__toggle-thumb" />
-                      </span>
-                    </span>
-                  </div>
-                </li>
-
-                <li
-                  class="browser-extension__step"
-                  data-ui="browser-extension-step-3"
-                  data-done={step3PathCopied() || step3OpenedFolder() ? "true" : undefined}
-                >
-                  <span class="browser-extension__step-num" aria-hidden="true">
-                    <Show when={step3PathCopied() || step3OpenedFolder()} fallback="3">
-                      <Icon name="check" size="compact" />
-                    </Show>
-                  </span>
-                  <div class="browser-extension__step-body">
-                    <strong class="browser-extension__step-title">{t("browser_extension.step3_title")}</strong>
-                    <span class="browser-extension__step-desc">{t(step3DescKey())}</span>
-                    <div class="browser-extension__step-actions">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="solid"
-                        tone="accent"
-                        disabled={staticDisabled()}
-                        aria-disabled={busy() || undefined}
-                        data-ui="browser-extension-copy-path-btn"
-                        onClick={() => void handleStep3CopyPath()}
-                      >
-                        <Icon name={step3PathCopied() ? "check" : "copy"} size="compact" />
-                        {t("browser_extension.copy_path")}
-                      </Button>
-                      <Show when={info().installed}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          tone="neutral"
-                          disabled={staticDisabled()}
-                          aria-disabled={busy() || undefined}
-                          aria-busy={busy() || undefined}
-                          data-ui="browser-extension-reveal-btn"
-                          onClick={() => void handleStep3RevealFolder()}
-                        >
-                          <Icon name="folder-open" size="compact" />{t("browser_extension.reveal")}
-                        </Button>
-                      </Show>
-                      <Show when={step3PathCopied()}>
-                        <span class="browser-extension__step-feedback" role="status">
-                          <Icon name="check" size="compact" />
-                          {t("browser_extension.path_copied")}
-                        </span>
-                      </Show>
-                    </div>
-                    <div class="browser-extension__value" data-ui="browser-extension-path">
-                      <code dir="ltr">{path()}</code>
-                    </div>
-                  </div>
-                </li>
-              </ol>
-
-              <div class="browser-extension__waiting-bar" role="status">
-                <StatusIndicator status="running" appearance="dot" label={t("browser_extension.waiting")} aria-hidden="true" />
-                <span>{t("browser_extension.waiting")}</span>
-              </div>
-            </div>
-          </Show>
+          <ExtensionInstallWizard controller={controller} info={info} />
 
           <Show when={activeMethod() === "extension" && state() === "connected"}>
             <Show
@@ -590,10 +433,7 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
               variant="plain"
               size="sm"
               open={advancedOpen()}
-              onOpenChange={(open) => {
-                setAdvancedOpen(open)
-                if (!open) setToken("")
-              }}
+              onOpenChange={setAdvancedOpen}
             >
               <Disclosure.Trigger data-ui="browser-extension-advanced-toggle">
                 {t("browser_extension.advanced")}
@@ -629,7 +469,12 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                 <div class="browser-extension__row browser-extension__manage">
                   <Button type="button" size="sm" variant="ghost" tone="neutral" disabled={staticDisabled()}
                     aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
-                    aria-expanded={!!token()} onClick={() => { if (!disabled()) { if (token()) setToken(""); else void run(() => pairing(false)) } }}>
+                    aria-expanded={!!token()}
+                    onClick={() => {
+                      if (disabled()) return
+                      if (token()) hideToken()
+                      else void run(() => pairing(false))
+                    }}>
                     {t("browser_extension.pairing")}<Icon name={token() ? "chevron-up" : "chevron-down"} size="compact" />
                   </Button>
                   <Button type="button" size="sm" variant="ghost" tone="danger" disabled={staticDisabled()}
