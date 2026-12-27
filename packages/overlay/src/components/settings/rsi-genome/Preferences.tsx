@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { Show, createUniqueId } from "solid-js"
 import { rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabled } from "../../../store/rsi-dock"
 import { rollbackRsiGenome, updateRsiPolicy } from "../../../services/rsi-genome"
 import { RsiInfoIcon } from "../RsiInfoIcon"
@@ -12,6 +12,7 @@ import { SettingsRow, SettingsSurface } from "../layout"
 import { type GenomeModel } from "./controller"
 
 export function Preferences(input: { model: GenomeModel }) {
+  const budgetErrorID = `${createUniqueId()}-budget-error`
   const {
     effectiveScope,
     busyAction,
@@ -173,6 +174,8 @@ export function Preferences(input: { model: GenomeModel }) {
                     aria-busy={busyAction() === "save-budget" || undefined}
                     value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
                     aria-label={t("rsi.settings.budget_label")}
+                    aria-describedby={budgetValue() === undefined ? budgetErrorID : undefined}
+                    aria-errormessage={budgetValue() === undefined ? budgetErrorID : undefined}
                     onInput={(e) => {
                       if (busyAction() === "save-budget") return
                       setBudget(budgetKey(), e.currentTarget.value)
@@ -206,7 +209,7 @@ export function Preferences(input: { model: GenomeModel }) {
                 </Button>
               </div>
               <Show when={budgetValue() === undefined}>
-                <span class="rsi-qualify-error" role="alert">
+                <span id={budgetErrorID} class="rsi-qualify-error" role="alert">
                   {t("rsi.policy.invalid_budget")}
                 </span>
               </Show>

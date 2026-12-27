@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { For, Show, createUniqueId } from "solid-js"
 import { triggerRsiEvolution, updateRsiPolicy } from "../../../services/rsi-genome"
 import RsiLineageView from "../RsiLineageView"
 import RsiQualification from "../RsiQualification"
@@ -16,6 +16,8 @@ import { ALL_MODULES, triggerFields } from "./model"
 import { moduleLabel, tierLabel } from "./presentation"
 
 export function DeveloperOptions(input: { model: GenomeModel }) {
+  const triggerErrorPrefix = createUniqueId()
+  const triggerErrorID = (key: string) => `${triggerErrorPrefix}-${key}`
   const {
     activePointer,
     effectiveScope,
@@ -201,6 +203,8 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
                       aria-busy={busyAction() === "save-trigger-policy" || undefined}
                       value={triggerText(field.key)}
                       aria-label={t(field.label)}
+                      aria-describedby={triggerAmount(field.key) === undefined ? triggerErrorID(field.key) : undefined}
+                      aria-errormessage={triggerAmount(field.key) === undefined ? triggerErrorID(field.key) : undefined}
                       data-ui={field.control}
                       onInput={(e) => {
                         if (busyAction() === "save-trigger-policy") return
@@ -243,7 +247,7 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
           <For each={triggerFields}>
             {(field) => (
               <Show when={triggerAmount(field.key) === undefined}>
-                <span class="rsi-qualify-error" role="alert">
+                <span id={triggerErrorID(field.key)} class="rsi-qualify-error" role="alert">
                   {t("rsi.policy.trigger_invalid", {
                     field: t(field.label),
                     minimum: pointer().triggerLimits.minimum[field.key].toLocaleString(localeTag()),

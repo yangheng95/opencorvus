@@ -1,6 +1,6 @@
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { Feedback } from "../../ui/Feedback"
-import { createEffect, createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js"
 import { formatNumber, localeTag, t } from "../../../utils/i18n"
 import { expertSquadAgentCopy, expertSquadDescription } from "../../../utils/expert-squad-description"
 import { squadAgentVisual } from "../../../utils/squad-visual"
@@ -31,6 +31,9 @@ import {
 } from "./AgentCapabilities"
 
 export function InstalledDetail(input: { model: ExpertSquadModel }) {
+  const tabLabelPrefix = createUniqueId()
+  const tabLabelID = (section: "overview" | "agents" | "configuration" | "package") =>
+    `${tabLabelPrefix}-tab-${section}`
   const {
     refs,
     detailOpen,
@@ -358,20 +361,20 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                 aria-label={t("expert_squad.detail_sections")}
               >
                 <Tab value="overview" size="md" tone="neutral">
-                  {t("expert_squad.detail_overview")}
+                  <span id={tabLabelID("overview")}>{t("expert_squad.detail_overview")}</span>
                 </Tab>
                 <Tab value="agents" size="md" tone="neutral">
-                  {t("expert_squad.detail_agents")}
+                  <span id={tabLabelID("agents")}>{t("expert_squad.detail_agents")}</span>
                 </Tab>
                 <Tab value="configuration" size="md" tone="neutral">
-                  {t("expert_squad.detail_configuration")}
+                  <span id={tabLabelID("configuration")}>{t("expert_squad.detail_configuration")}</span>
                 </Tab>
                 <Tab value="package" size="md" tone="neutral">
-                  {t("expert_squad.detail_package")}
+                  <span id={tabLabelID("package")}>{t("expert_squad.detail_package")}</span>
                 </Tab>
               </TabList>
 
-              <TabPanel value="overview" class="expert-squad-detail-panel">
+              <TabPanel value="overview" aria-labelledby={tabLabelID("overview")} class="expert-squad-detail-panel">
                 <dl class="expert-squad-overview-list">
                   <div>
                     <dt>{t("expert_squad.detail_project_selection")}</dt>
@@ -394,7 +397,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                 </Disclosure.Root>
               </TabPanel>
 
-              <TabPanel value="agents" class="expert-squad-detail-panel">
+              <TabPanel value="agents" aria-labelledby={tabLabelID("agents")} class="expert-squad-detail-panel">
                 <section class="expert-squad-agent-access-section" data-ui="expert-squad-agent-access-section">
                   <Show
                     when={Object.keys(squad.capability_projection.agents).length > 0}
@@ -491,11 +494,11 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                 </section>
               </TabPanel>
 
-              <TabPanel value="configuration" class="expert-squad-detail-panel">
+              <TabPanel value="configuration" aria-labelledby={tabLabelID("configuration")} class="expert-squad-detail-panel">
                 <ConfigurationEditor model={input.model} />
               </TabPanel>
 
-              <TabPanel value="package" class="expert-squad-detail-panel">
+              <TabPanel value="package" aria-labelledby={tabLabelID("package")} class="expert-squad-detail-panel">
                 <div class="expert-squad-technical-body" data-ui="expert-squad-package-details">
                   <div class="expert-squad-source-grid">
                     <div>

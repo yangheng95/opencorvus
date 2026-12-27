@@ -1,6 +1,6 @@
 import { Feedback } from "../ui/Feedback"
 import type { MissionSkillSettingsResponse } from "@opencorvus-ai/sdk"
-import { Show, batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { Show, batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { expertSquadSettingsScope, type ExpertSquadCatalogScopeState } from "../../services/expert-squad-scope"
 import { ensureMissionSkillDirectory, loadMissionSkillSettings } from "../../services/mission-skill"
@@ -68,6 +68,11 @@ function invocation(name: string): string {
 }
 
 export default function MissionSkillPanel() {
+  const directoryIDPrefix = createUniqueId()
+  const projectRootTitleID = `${directoryIDPrefix}-project-title`
+  const projectRootActionID = `${directoryIDPrefix}-project-action`
+  const globalRootTitleID = `${directoryIDPrefix}-global-title`
+  const globalRootActionID = `${directoryIDPrefix}-global-action`
   const directory = createMemo(() => activeProjectDirectory().trim())
   const currentScope = createMemo(expertSquadSettingsScope)
   const currentScopeIdentity = createMemo(() => `${captureApiAuthority().revision}:${scopeIdentity(currentScope())}`)
@@ -486,7 +491,7 @@ export default function MissionSkillPanel() {
               <p class="mission-skill-boundary-copy">{t("mission_skill.directories_intro")}</p>
               <SettingsSurface>
                 <SettingsRow
-                  title={t("mission_skill.source.project")}
+                  title={<span id={projectRootTitleID}>{t("mission_skill.source.project")}</span>}
                   desc={current().roots.project}
                   actions={
                     <Button
@@ -495,18 +500,19 @@ export default function MissionSkillPanel() {
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-project-root"
+                      aria-labelledby={`${projectRootActionID} ${projectRootTitleID}`}
                       aria-disabled={busyAction() !== null || undefined}
                       aria-busy={busyAction() === "project-root" || undefined}
                       onClick={() => void openRoot("project")}
                     >
                       <Icon name="folder-open" />
-                      {t(pathRevealLabelKey())}
+                      <span id={projectRootActionID}>{t(pathRevealLabelKey())}</span>
                     </Button>
                   }
                 />
                 <MissionSkillActionFeedback result={resultFor("project-root")} />
                 <SettingsRow
-                  title={t("mission_skill.source.global")}
+                  title={<span id={globalRootTitleID}>{t("mission_skill.source.global")}</span>}
                   desc={current().roots.global}
                   actions={
                     <Button
@@ -515,12 +521,13 @@ export default function MissionSkillPanel() {
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-global-root"
+                      aria-labelledby={`${globalRootActionID} ${globalRootTitleID}`}
                       aria-disabled={busyAction() !== null || undefined}
                       aria-busy={busyAction() === "global-root" || undefined}
                       onClick={() => void openRoot("global")}
                     >
                       <Icon name="folder-open" />
-                      {t(pathRevealLabelKey())}
+                      <span id={globalRootActionID}>{t(pathRevealLabelKey())}</span>
                     </Button>
                   }
                 />

@@ -317,20 +317,41 @@ export function isNetworkProxyDraftDirty(
   )
 }
 
+export type NetworkProxyUrlIssueKey = "channel.field_invalid_url" | "network.proxy.url_invalid"
+
+export function networkProxyUrlError(raw: string): NetworkProxyUrlIssueKey | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)
+      ? "network.proxy.url_invalid"
+      : "channel.field_invalid_url"
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "network.proxy.url_invalid"
+  }
+  if (!parsed.hostname) {
+    return "channel.field_invalid_url"
+  }
+  if (parsed.username || parsed.password) {
+    return "network.proxy.url_invalid"
+  }
+  return null
+}
+
 export function isValidNetworkProxyUrl(raw: string): boolean {
   const trimmed = raw.trim()
-  if (!/^https?:\/\//i.test(trimmed) || !isHttpUrl(trimmed)) return false
-  try {
-    const parsed = new URL(trimmed)
-    return !parsed.username && !parsed.password
-  } catch {
-    return false
-  }
+  if (!trimmed) return false
+  return networkProxyUrlError(trimmed) === null
 }
 
 export type NetworkProxyValidationError = {
   field: "url" | "username"
   key:
+    | "channel.field_invalid_url"
     | "network.proxy.test_url_required"
     | "network.proxy.url_required"
     | "network.proxy.url_invalid"
@@ -355,8 +376,9 @@ export function validateNetworkProxyInput(
   if (proxyEnabled && !proxyUrl) {
     return { field: "url", key: "network.proxy.url_required" }
   }
-  if (proxyUrl && !isValidNetworkProxyUrl(proxyUrl)) {
-    return { field: "url", key: "network.proxy.url_invalid" }
+  if (proxyUrl) {
+    const urlIssue = networkProxyUrlError(proxyUrl)
+    if (urlIssue) return { field: "url", key: urlIssue }
   }
   if (input.password && !input.username.trim()) {
     return { field: "username", key: "network.proxy.username_required" }

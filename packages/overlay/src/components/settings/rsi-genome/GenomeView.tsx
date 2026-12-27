@@ -15,6 +15,7 @@ import { DeveloperOptions } from "./DeveloperOptions"
 import { revealSection } from "./presentation"
 
 export function GenomeView(input: { model: GenomeModel }) {
+  let settingsToggleButton: HTMLButtonElement | undefined
   const {
     refs,
     projectDirectory,
@@ -98,6 +99,9 @@ export function GenomeView(input: { model: GenomeModel }) {
             <Icon name="refresh" size="compact" />
           </Button>
           <Button
+            ref={(node) => {
+              settingsToggleButton = node
+            }}
             type="button"
             size="icon"
             variant="ghost"
@@ -165,7 +169,12 @@ export function GenomeView(input: { model: GenomeModel }) {
               tone="accent"
               size="sm"
               data-ui="rsi-settings-back"
-              onClick={() => setSettingsOpen(false)}
+              onClick={() => {
+                setSettingsOpen(false)
+                queueMicrotask(() => {
+                  if (settingsToggleButton?.isConnected) settingsToggleButton.focus()
+                })
+              }}
             >
               {t("rsi.settings.done")}
             </Button>

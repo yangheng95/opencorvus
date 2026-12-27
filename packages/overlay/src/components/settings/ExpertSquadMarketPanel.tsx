@@ -1,5 +1,5 @@
 import { Feedback } from "../ui/Feedback"
-import { For, Show } from "solid-js"
+import { For, Show, createUniqueId } from "solid-js"
 import { formatNumber, localeTag, t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import {
@@ -25,6 +25,7 @@ import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurfa
 import { createMarketModel, isMarketEntryInstalledInScope } from "./market-model"
 
 export default function ExpertSquadMarketPanel() {
+  const cardIDPrefix = createUniqueId()
   const {
     refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
     galleryQuery, setGalleryQuery,
@@ -177,12 +178,19 @@ export default function ExpertSquadMarketPanel() {
           >
             <div class="expert-squad-market-gallery" ref={galleryElement} data-ui="expert-squad-market-gallery">
               <For each={marketEntries()}>
-              {(entry) => {
+              {(entry, index) => {
                 const installed = () => entry.installation_scopes.length > 0
                 const installedInTargetScope = () => isMarketEntryInstalledInScope(entry, installationScope())
                 const busy = () => busyAction() === `market:${entry.id}`
+                const titleID = () => `${cardIDPrefix}-title-${index()}`
+                const detailsID = () => `${cardIDPrefix}-details-${index()}`
+                const installID = () => `${cardIDPrefix}-install-${index()}`
                 return (
-                  <article class="expert-squad-market-card" data-installed={installed() ? "true" : "false"}>
+                  <article
+                    class="expert-squad-market-card"
+                    data-installed={installed() ? "true" : "false"}
+                    aria-labelledby={titleID()}
+                  >
                     <div class="expert-squad-market-card__head">
                       <span
                         class="expert-squad-market-card__mark"
@@ -192,7 +200,7 @@ export default function ExpertSquadMarketPanel() {
                         {squadMonogram(entry.name || entry.label || entry.id)}
                       </span>
                       <div class="expert-squad-market-card__identity">
-                        <strong>{entry.name || entry.label}</strong>
+                        <strong id={titleID()}>{entry.name || entry.label}</strong>
                         <span>
                           {entry.namespace}/{entry.id} · v{entry.version}
                         </span>
@@ -222,11 +230,12 @@ export default function ExpertSquadMarketPanel() {
                           tone="neutral"
                           data-ui="expert-squad-market-preview"
                           data-squad-id={entry.id}
+                          aria-labelledby={`${detailsID()} ${titleID()}`}
                           aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
                           onKeyDown={galleryNavigation.handleResultKeyDown}
                           onClick={(event) => openMarketPreview(entry, event.currentTarget)}
                         >
-                          {t("expert_squad.market_details")}
+                          <span id={detailsID()}>{t("expert_squad.market_details")}</span>
                         </Button>
                         <Button
                           type="button"
@@ -235,6 +244,7 @@ export default function ExpertSquadMarketPanel() {
                           tone={installedInTargetScope() ? "neutral" : "accent"}
                           data-ui="expert-squad-market-install"
                           data-squad-id={entry.id}
+                          aria-labelledby={`${installID()} ${titleID()}`}
                           disabled={!scopeAvailable() || installedInTargetScope()}
                           aria-disabled={busyAction() !== null || undefined}
                           aria-busy={busy() || undefined}
@@ -242,11 +252,13 @@ export default function ExpertSquadMarketPanel() {
                             if (busyAction() === null) void installMarketEntry(entry)
                           }}
                         >
-                          {busy()
-                            ? t("expert_squad.installing")
-                            : installedInTargetScope()
-                              ? t("expert_squad.market_installed")
-                              : t("expert_squad.market_install")}
+                          <span id={installID()}>
+                            {busy()
+                              ? t("expert_squad.installing")
+                              : installedInTargetScope()
+                                ? t("expert_squad.market_installed")
+                                : t("expert_squad.market_install")}
+                          </span>
                         </Button>
                       </div>
                     </div>
