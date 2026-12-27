@@ -51,23 +51,26 @@ export const DuplicateWorktreeIdentityError = NamedError.create(
   }),
 )
 
+export const Icon = z
+  .object({
+    url: z.string().optional(),
+    color: z.string().optional(),
+  })
+  .strict()
+
+export const Commands = z
+  .object({
+    start: z.string().optional().describe("Startup script to run when creating a new workspace (worktree)"),
+  })
+  .strict()
+
 export const Info = z
   .object({
     id: z.string(),
     worktree: z.string(),
     name: z.string().optional(),
-    icon: z
-      .object({
-        url: z.string().optional(),
-        override: z.string().optional(),
-        color: z.string().optional(),
-      })
-      .optional(),
-    commands: z
-      .object({
-        start: z.string().optional().describe("Startup script to run when creating a new workspace (worktree)"),
-      })
-      .optional(),
+    icon: Icon.optional(),
+    commands: Commands.optional(),
     time: z.object({
       created: z.number(),
       updated: z.number(),

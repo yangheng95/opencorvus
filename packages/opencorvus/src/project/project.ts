@@ -422,7 +422,6 @@ export namespace Project {
 
   async function discoverIcon(input: Info, generation: string) {
     if (!isGitRepo(input.worktree)) return
-    if (input.icon?.override) return
     if (input.icon?.url) return
     const matches = await Glob.scan("**/favicon.{ico,png,svg,jpg,jpeg,webp}", {
       cwd: input.worktree,
@@ -676,13 +675,54 @@ export namespace Project {
 
   export const NameSchema = z.string().trim().min(1)
 
+  const UpdatePatchShape = {
+    name: NameSchema.optional(),
+    icon: ProjectContracts.Icon.optional(),
+    commands: ProjectContracts.Commands.optional(),
+  }
+
+  function validateUpdatePatch(
+    input: { name?: string; icon?: z.infer<typeof ProjectContracts.Icon>; commands?: z.infer<typeof ProjectContracts.Commands> },
+    ctx: z.RefinementCtx,
+  ) {
+    if (input.icon !== undefined && input.icon.url === undefined && input.icon.color === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["icon"],
+        message: "Project icon update must specify url or color",
+      })
+    }
+    if (input.commands !== undefined && input.commands.start === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["commands"],
+        message: "Project commands update must specify start",
+      })
+    }
+    const hasMutableField =
+      input.name !== undefined ||
+      input.icon?.url !== undefined ||
+      input.icon?.color !== undefined ||
+      input.commands?.start !== undefined
+    if (!hasMutableField) {
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: "At least one updatable project field (name, icon, or commands) is required",
+      })
+    }
+  }
+
+  export const UpdateBody = z.object(UpdatePatchShape).strict().superRefine(validateUpdatePatch)
+
   export const update = fn(
-    z.object({
-      projectID: z.string(),
-      name: NameSchema.optional(),
-      icon: Info.shape.icon.optional(),
-      commands: Info.shape.commands.optional(),
-    }),
+    z
+      .object({
+        projectID: z.string(),
+        ...UpdatePatchShape,
+      })
+      .strict()
+      .superRefine(validateUpdatePatch),
     async (input) => writeAttributes(input.projectID, {
       name: input.name, icon_url: input.icon?.url, icon_color: input.icon?.color,
       commands: input.commands, time_updated: Date.now(),

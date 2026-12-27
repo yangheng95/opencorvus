@@ -403,7 +403,7 @@ export const ProjectRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ projectID: z.string() })),
-      validator("json", Project.update.schema.omit({ projectID: true })),
+      validator("json", Project.UpdateBody),
       async (c) => {
         const projectID = c.req.valid("param").projectID
         const body = c.req.valid("json")
