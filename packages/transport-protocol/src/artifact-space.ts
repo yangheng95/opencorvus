@@ -1,4 +1,5 @@
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
+import { isCanonicalProjectRelativePath, PROJECT_RELATIVE_PATH_CONTRACT } from "@opencorvus-ai/util/project-path"
 import { z } from "zod"
 
 // ── Artifact Space (cross-session aggregated deliverables & interactive artifacts) ──
@@ -76,12 +77,7 @@ const ArtifactSpaceTaskTreeName = z
 const ArtifactSpaceTaskRelativePath = z
   .string()
   .min(1)
-  .refine((value) => {
-    if (value.includes("\0") || value.includes("\\") || value.startsWith("/") || value.endsWith("/")) return false
-    if (/^[A-Za-z]:/.test(value)) return false
-    const segments = value.split("/")
-    return segments.every((segment) => segment.length > 0 && segment !== "." && segment !== ".." && classifyEntryBasename(segment, true) === "valid")
-  }, "must be one canonical project-relative POSIX path")
+  .refine(isCanonicalProjectRelativePath, PROJECT_RELATIVE_PATH_CONTRACT)
 
 const ArtifactSpaceTaskMediaType = z
   .string()
