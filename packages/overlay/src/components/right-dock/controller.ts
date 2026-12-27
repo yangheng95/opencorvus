@@ -32,7 +32,11 @@ export function createRightDockController(props: RightDockProps) {
   let altSplitSuppressTabID: string | null = null
   let altSplitSuppressTimer: ReturnType<typeof setTimeout> | undefined
   const [hidden, setHidden] = createSignal<Set<string>>(new Set())
-  const split = createSplitInteractions(props, () => bodyEl)
+  const split = createSplitInteractions(props, () => bodyEl, (tabID) => {
+    if (disposed || !props.open() || props.active() !== tabID) return
+    focusReturn = { origin: document.body, tabID }
+    scheduleReflow()
+  })
   const [contextMenuTarget, setContextMenuTarget] = createSignal<{ tabID: string; x: number; y: number } | null>(null)
   const [tabSwitcherQuery, setTabSwitcherQuery] = createSignal("")
   let tabSwitcherInputEl: HTMLInputElement | undefined

@@ -1,8 +1,13 @@
 import { createMemo, createSignal, onCleanup } from "solid-js"
 import type { RightDockProps } from "./model"
 
-export function createSplitInteractions(props: RightDockProps, bodyAccessor: () => HTMLDivElement | undefined) {
+export function createSplitInteractions(
+  props: RightDockProps,
+  bodyAccessor: () => HTMLDivElement | undefined,
+  onReorderedFocusedTab?: (tabID: string) => void,
+) {
   const [draggingTabID, setDraggingTabID] = createSignal<string | null>(null)
+  let dragFocusedTabID: string | null = null
   const [dropIndicator, setDropIndicator] = createSignal<{ tabID: string; position: "before" | "after" } | null>(null)
   const [splitDropHover, setSplitDropHover] = createSignal(false)
   const [splitDragging, setSplitDragging] = createSignal(false)
@@ -69,6 +74,11 @@ export function createSplitInteractions(props: RightDockProps, bodyAccessor: () 
 
   function handleTabDragStart(event: DragEvent, tabID: string): void {
     setDraggingTabID(tabID)
+    const activeEl = document.activeElement
+    const activeTabID = activeEl instanceof Element
+      ? activeEl.closest<HTMLElement>(".right-dock-tab-shell")?.dataset.tab
+      : undefined
+    dragFocusedTabID = activeTabID === tabID ? tabID : null
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move"
       event.dataTransfer.setData("text/plain", tabID)
@@ -91,15 +101,19 @@ export function createSplitInteractions(props: RightDockProps, bodyAccessor: () 
   function handleTabDrop(event: DragEvent, targetID: string): void {
     event.preventDefault()
     const sourceID = draggingTabID()
+    const focusedSource = dragFocusedTabID
     const indicator = dropIndicator()
     setDraggingTabID(null)
+    dragFocusedTabID = null
     setDropIndicator(null)
     if (!sourceID || sourceID === targetID) return
     props.onReorderTab(sourceID, targetID, indicator?.tabID === targetID ? indicator.position : "before")
+    if (focusedSource === sourceID) onReorderedFocusedTab?.(sourceID)
   }
 
   function clearTabDrag(): void {
     setDraggingTabID(null)
+    dragFocusedTabID = null
     setDropIndicator(null)
     setSplitDropHover(false)
   }

@@ -426,7 +426,14 @@ export function InteractionCard(props: InteractionCardProps) {
                       <Show
                         when={multi}
                         fallback={
-                          <RadioGroup class="interaction-card__options" aria-labelledby={questionID()}>
+                          <RadioGroup
+                            class="interaction-card__options"
+                            aria-labelledby={questionID()}
+                            onFocusIn={(event) => {
+                              const option = (event.target as Element | null)?.closest<HTMLElement>(".interaction-card__option")
+                              option?.scrollIntoView({ block: "nearest", inline: "nearest" })
+                            }}
+                          >
                             <For each={opts}>
                               {(opt, optIdx) => {
                                 const optionLabelID = () => `${questionID()}-option-${optIdx()}-label`
@@ -456,7 +463,13 @@ export function InteractionCard(props: InteractionCardProps) {
                           </RadioGroup>
                         }
                       >
-                        <div class="interaction-card__options">
+                        <div
+                          class="interaction-card__options"
+                          onFocusIn={(event) => {
+                            const option = (event.target as Element | null)?.closest<HTMLElement>(".interaction-card__option")
+                            option?.scrollIntoView({ block: "nearest", inline: "nearest" })
+                          }}
+                        >
                           <For each={opts}>
                             {(opt) => {
                               return (

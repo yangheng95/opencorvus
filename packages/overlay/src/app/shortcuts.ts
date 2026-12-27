@@ -1,5 +1,6 @@
 import { isImeKeyboardEvent } from "../utils/keyboard"
 import { hasBlockingModalLayer } from "../utils/top-layer"
+import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { handleZoomHotkey, toggleDevtools } from "../services/theme"
 import { listenerOpts } from "./lifetime"
 import { sideChatSource } from "./composer-runtime"
@@ -121,7 +122,17 @@ export function installShortcuts() {
         const activeID = focusedTabID ?? rightDockActiveTabID()
         if (activeID) {
           e.preventDefault()
-          void closeRightDockTab(activeID)
+          const origin = activeEl ?? document.body
+          void closeRightDockTab(activeID).then((closed) => {
+            if (!closed || !rightDockOpen() || rightDockTabs().some((tab) => tab.id === activeID)) return
+            requestAnimationFrame(() => {
+              if (!rightDockOpen()) return
+              const current = document.activeElement
+              if (current && current !== document.body && current !== origin && current.isConnected) return
+              const dock = document.getElementById("rightDock")
+              if (dock) restoreRightDockFocus(dock, origin)
+            })
+          })
           return
         }
       }

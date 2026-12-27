@@ -37,6 +37,33 @@ interface TemporalSegmentControls {
 // The formatter renders only clock segments. This adapter date is never submitted.
 const clockAnchor = new CalendarDateTime(2000, 1, 1, 0, 0)
 
+const localizedDateInputMachine: typeof dateInput.machine = {
+  ...dateInput.machine,
+  implementations: {
+    ...dateInput.machine.implementations,
+    actions: {
+      ...dateInput.machine.implementations?.actions,
+      announceSegmentValue(params) {
+        const announcer = params.refs.get("announcer")
+        if (!announcer) return
+        const index = params.context.get("activeIndex")
+        const activeSegmentIndex = params.context.get("activeSegmentIndex")
+        const segmentIndexToUse = params.refs.get("segmentToAnnounceIndex") ?? activeSegmentIndex
+        params.refs.set("segmentToAnnounceIndex", null)
+        const allSegments = params.computed("segments")
+        const offset = allSegments.slice(0, index).reduce((acc, segs) => acc + segs.length, 0)
+        const segment = allSegments[index]?.[segmentIndexToUse - offset]
+        if (!segment || segment.type === "literal") return
+        const label = t(`automations.calendar.segment.${segment.type}`)
+        const emptyLabel = t("document.empty").replace(/^[（(]|[）)]$/g, "")
+        const valueText = segment.isPlaceholder ? emptyLabel : segment.text
+        const separator = localeTag().toLowerCase().startsWith("zh") ? "，" : ", "
+        announcer.announce(`${label}${separator}${valueText}`)
+      },
+    },
+  },
+}
+
 function formatClockValue(hour: number, minute: number): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
 }
@@ -139,7 +166,7 @@ function ScheduledTemporalSegments(props: {
   const id = createUniqueId()
   const isDate = () => props.kind === "date"
   const formatter = createMemo(() => new DateFormatter(localeTag(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" }))
-  const machine = useMachine(dateInput.machine, (): dateInput.Props => ({
+  const machine = useMachine(localizedDateInputMachine, (): dateInput.Props => ({
     id,
     ids: { label: () => props.labelId },
     locale: localeTag(),

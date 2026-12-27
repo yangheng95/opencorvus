@@ -133,6 +133,9 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     leaveFeedback?: HTMLDivElement
   } = {}
   let leaveAction: (() => void) | undefined
+  let initialProjectDirectory = ""
+  let defaultSquadIDs: string[] = []
+  let pendingSquadArrowEdge: "first" | "last" | null = null
   let dialogGeneration = 0
   let submissionOwner: { generation: number; authority: ApiAuthority } | undefined
   let creationAttempt: { input: string; requestID: string } | undefined
@@ -146,7 +149,70 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     ++installLifecycleSequence
     submissionOwner = undefined
     leaveAction = undefined
+    pendingSquadArrowEdge = null
   })
+
+  function sameSelection(a: readonly string[], b: readonly string[]): boolean {
+    if (a.length !== b.length) return false
+    const setB = new Set(b)
+    return a.every((id) => setB.has(id))
+  }
+
+  function hasUnsavedChanges(): boolean {
+    return Boolean(
+      title() ||
+        request() ||
+        mode() !== "ai" ||
+        projectDirectory() !== initialProjectDirectory ||
+        productPillar() !== "" ||
+        !sameSelection(expertSquadIDs(), defaultSquadIDs),
+    )
+  }
+
+  function clearPendingSquadArrow(): void {
+    pendingSquadArrowEdge = null
+  }
+
+  function handleSquadSearchKeyDown(event: KeyboardEvent): void {
+    if (
+      submitting() ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+    ) {
+      return
+    }
+    if (!expertSquadLoading()) return
+    pendingSquadArrowEdge = event.key === "ArrowDown" ? "first" : "last"
+    event.preventDefault()
+  }
+
+  function consumePendingSquadArrow(generation: number, sequence: number): void {
+    const edge = pendingSquadArrowEdge
+    if (!edge) return
+    pendingSquadArrowEdge = null
+    queueMicrotask(() => {
+      if (
+        disposed ||
+        !props.open ||
+        generation !== dialogGeneration ||
+        sequence !== expertSquadRequestSequence ||
+        !refs.expertSquadSearchRef?.isConnected ||
+        document.activeElement !== refs.expertSquadSearchRef
+      ) {
+        return
+      }
+      const target = squadSearchNavigation.resultFocusTarget(edge)
+      if (!target) return
+      const action = target instanceof HTMLElement ? target : target.action
+      if (!action.isConnected) return
+      const reveal = target instanceof HTMLElement ? target : (target.row ?? action)
+      reveal.scrollIntoView({ block: "nearest" })
+      action.focus({ preventScroll: true })
+    })
+  }
 
   function cancelLeave(): void {
     setLeaving(false)
@@ -163,7 +229,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
 
   function requestLeave(action: () => void): void {
     if (submitting()) return
-    if (!title() && !request()) return action()
+    if (!hasUnsavedChanges()) return action()
     const generation = dialogGeneration
     leaveAction = action
     setLeaving(true)
@@ -350,11 +416,16 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         preferred && squads.some((squad) => squad.id === preferred)
           ? preferred
           : (squads[0]?.id ?? "")
+      const nextDefaults = activeID ? [activeID] : []
+      defaultSquadIDs = nextDefaults
       setExpertSquadResult(mergeExpertSquadPage(page, [], []))
-      setExpertSquadIDs(activeID ? [activeID] : [])
+      setExpertSquadIDs(nextDefaults)
       acceptExpertSquadRead(retryTrigger)
+      setSquadRead(undefined)
+      consumePendingSquadArrow(generation, sequence)
     } catch (nextError) {
       if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
+      clearPendingSquadArrow()
       setExpertSquadError({ operation: "context", cause: nextError })
     } finally {
       if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setSquadRead(undefined)
@@ -377,8 +448,11 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         page, expertSquads(), expertSquadIDs(), cursor ? expertSquadResult().matchingIDs : [],
       ))
       acceptExpertSquadRead(retryTrigger)
+      setSquadRead(undefined)
+      consumePendingSquadArrow(generation, sequence)
     } catch (nextError) {
       if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
+      clearPendingSquadArrow()
       setExpertSquadError({ operation: cursor ? "more" : "search", cause: nextError })
     } finally {
       if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setSquadRead(undefined)
@@ -424,6 +498,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   function changeProject(directory: string): void {
     if (submitting()) return
     expertSquadRequestSequence += 1
+    clearPendingSquadArrow()
+    defaultSquadIDs = []
     creationAttempt = undefined
     setDraftAuthority(captureApiAuthority())
     setProjectDirectory(directory)
@@ -439,6 +515,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
 
   function changeMissionType(pillar: ProductPillar): void {
     if (submitting()) return
+    clearPendingSquadArrow()
+    defaultSquadIDs = []
     setProductPillar(pillar)
     setExpertSquadQuery("")
     setError(undefined)
@@ -464,6 +542,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
       () => props.open,
       (open) => {
         cancelLeave()
+        clearPendingSquadArrow()
         submissionOwner = undefined
         if (!open) {
           expertSquadRequestSequence += 1
@@ -476,6 +555,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         const preferredDirectory = directories.includes(props.defaultProjectDirectory)
           ? props.defaultProjectDirectory
           : (directories[0] ?? "")
+        initialProjectDirectory = preferredDirectory
+        defaultSquadIDs = []
         setMode("ai")
         setTitle("")
         setRequest("")
@@ -659,7 +740,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
     visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
     projectUnavailableMessage, prerequisiteMessage,
-    titleInvalid, requestInvalid, updateExpertSquadSelection, searchSquads, changeProject, changeMissionType,
+    titleInvalid, requestInvalid, updateExpertSquadSelection, clearPendingSquadArrow, handleSquadSearchKeyDown,
+    searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
   }
 }

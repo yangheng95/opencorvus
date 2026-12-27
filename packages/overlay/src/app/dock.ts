@@ -29,6 +29,7 @@ import { runUserNavigation } from "./diagnostics"
 import { type EditorLocation } from "../services/lsp"
 import { ComposerCommandError } from "../services/composer-command"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
+import { restoreRightDockFocus } from "../utils/right-dock-focus"
 
 export { resetCenterWorkbenchToPrimaryPanel, closeRightDockTab, closeRightDockTabBatch } from "./dock-close"
 
@@ -430,7 +431,20 @@ export function openBlankBrowserTab(tabID = `browser:${randomUUID()}`): void {
   scheduleBrowserAddressFocus(tabID)
 }
 
+const SELF_FOCUSING_REOPEN_PANELS = new Set<RightDockPanel>(["explorer", "search", "terminal", "browser", "file"])
+
+function scheduleReopenedTabFocus(origin: Element | null, expectedTabID: string | null): void {
+  if (!expectedTabID) return
+  const focusOrigin = origin ?? document.body
+  requestAnimationFrame(() => {
+    if (!rightDockOpen() || rightDockActiveTabID() !== expectedTabID) return
+    const dock = document.getElementById("rightDock")
+    if (dock && focusOrigin) restoreRightDockFocus(dock, focusOrigin)
+  })
+}
+
 export function reopenLastClosedRightDockTab(): void {
+  const origin = document.activeElement
   const record = popClosedRightDockTab(activeDirectory())
   if (!record) return
   const payload = record.payload
@@ -489,9 +503,13 @@ export function reopenLastClosedRightDockTab(): void {
         iconName: entry.iconName,
       })
     }
+    scheduleReopenedTabFocus(origin, rightDockActiveTabID())
     return
   }
   openRightDockPanel(payload.panel)
+  if (!SELF_FOCUSING_REOPEN_PANELS.has(payload.panel)) {
+    scheduleReopenedTabFocus(origin, rightDockActiveTabID())
+  }
 }
 
 export function openProblemLocation(location: EditorLocation) {

@@ -37,7 +37,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
     visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
     projectUnavailableMessage, prerequisiteMessage,
-    titleInvalid, requestInvalid, updateExpertSquadSelection, searchSquads, changeProject, changeMissionType,
+    titleInvalid, requestInvalid, updateExpertSquadSelection, clearPendingSquadArrow, handleSquadSearchKeyDown,
+    searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
   } = createMissionDialogModel(props)
 
@@ -324,9 +325,11 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               ariaKeyShortcuts={canFocusSquadMatch() ? "ArrowUp ArrowDown" : undefined}
               onValueChange={(value) => {
                 if (submitting()) return
+                clearPendingSquadArrow()
                 setExpertSquadQuery(value)
                 void searchSquads(value)
               }}
+              onKeyDown={handleSquadSearchKeyDown}
               resultFocusTarget={squadSearchNavigation.resultFocusTarget}
               placeholder={t("mission_board.create.squad_search_placeholder")}
               size="sm"
