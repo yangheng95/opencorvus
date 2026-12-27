@@ -93,7 +93,81 @@ function version(file: string) {
   return stat ? String(stat.mtimeMs) + ":" + stat.size : ""
 }
 
-function createWorkspace(root: string, configFile: string | undefined, configVersion: string) {
+function resolveExtendsConfigTargets(fromConfig: string, specifier: string): string[] {
+  const trimmed = specifier.trim()
+  if (!trimmed) return []
+  const dir = path.dirname(fromConfig)
+  const isPathLike =
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../") ||
+    trimmed.startsWith(".\\") ||
+    trimmed.startsWith("..\\") ||
+    path.isAbsolute(trimmed)
+  if (isPathLike) {
+    const base = path.resolve(dir, trimmed)
+    const candidates = [base]
+    if (!base.toLowerCase().endsWith(".json")) candidates.push(`${base}.json`)
+    candidates.push(path.join(base, "tsconfig.json"))
+    const existing = candidates.find((candidate) => ts.sys.fileExists(candidate))
+    return existing ? [existing] : candidates
+  }
+  try {
+    const req = createRequire(fromConfig)
+    for (const candidateSpec of [trimmed, `${trimmed}.json`, `${trimmed}/tsconfig.json`]) {
+      try {
+        return [req.resolve(candidateSpec)]
+      } catch {
+        // Try next package specifier form.
+      }
+    }
+  } catch {
+    // Ignore unresolvable external package specifiers.
+  }
+  return []
+}
+
+function collectConfigDependencyPaths(configFile: string | undefined): string[] {
+  if (!configFile) return []
+  const deps: string[] = []
+  const visited = new Set<string>()
+  const queue = [path.resolve(configFile)]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    const key = Filesystem.normalizeForCompare(current)
+    if (visited.has(key)) continue
+    visited.add(key)
+    deps.push(current)
+    if (!ts.sys.fileExists(current)) continue
+    const parsed = ts.readConfigFile(current, ts.sys.readFile).config as { extends?: unknown } | undefined
+    const rawExtends = parsed?.extends
+    const specifiers =
+      typeof rawExtends === "string"
+        ? [rawExtends]
+        : Array.isArray(rawExtends)
+          ? rawExtends.filter((item): item is string => typeof item === "string")
+          : []
+    for (const specifier of specifiers) {
+      for (const target of resolveExtendsConfigTargets(current, specifier)) {
+        const targetKey = Filesystem.normalizeForCompare(target)
+        if (!visited.has(targetKey)) queue.push(target)
+      }
+    }
+  }
+  return deps
+}
+
+function configStamp(root: string, configDeps: readonly string[]): string {
+  const parts = configDeps.map((dep) => `${Filesystem.normalizeForCompare(dep)}=${version(dep)}`)
+  parts.push(`gitignore=${version(path.join(root, ".gitignore"))}`)
+  return parts.join("|")
+}
+
+function createWorkspace(
+  root: string,
+  configFile: string | undefined,
+  configDeps: readonly string[],
+  configVersion: string,
+) {
   const defaults: ts.CompilerOptions = {
     allowJs: true,
     checkJs: true,
@@ -120,13 +194,39 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
   )
   const settings = parsedProject.options
   let declarations: string[] = []
+  const fileKey = (name: string) => {
+    const normalized = path.normalize(name)
+    return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase()
+  }
+  const diskSnapshots = new Map<string, { text: string; version: string }>()
+  const syncDeclarations = (projectFileNames?: readonly string[]) => {
+    if (!configFile) {
+      declarations = []
+      return
+    }
+    const rawNames =
+      projectFileNames ??
+      ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile).fileNames
+    const nextByKey = new Map<string, string>()
+    for (const name of rawNames) {
+      if (!declaration.test(name)) continue
+      const resolved = path.resolve(name)
+      const key = fileKey(resolved)
+      if (!nextByKey.has(key)) nextByKey.set(key, resolved)
+    }
+    for (const prev of declarations) {
+      const key = fileKey(prev)
+      if (!nextByKey.has(key)) diskSnapshots.delete(key)
+    }
+    declarations = [...nextByKey.values()]
+  }
   const discoverProjectFiles = () => {
     const project = configFile
       ? ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile)
       : ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings)
     // Compiler roots include ambient declarations even when the reportable
     // sources have filled the workspace scan budget.
-    declarations = configFile ? project.fileNames.filter(name => declaration.test(name)) : []
+    syncDeclarations(project.fileNames)
     const selected = new Map<string, string>()
     for (const name of project.fileNames) {
       if (selected.size >= maxFiles) break
@@ -142,14 +242,9 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
   }
   let files: string[] = configFile ? discoverProjectFiles() : []
   let buffer: { key: string; file: string; text: string; version: string } | undefined
-  const diskSnapshots = new Map<string, { text: string; version: string }>()
   let revision = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   const libDir = resolveDefaultLibDir()
-  const fileKey = (name: string) => {
-    const normalized = path.normalize(name)
-    return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase()
-  }
   const readDiskText = (name: string): string | undefined => {
     try {
       const bytes = readFileSync(name)
@@ -179,7 +274,14 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     getCurrentDirectory: () => root,
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
-    getScriptFileNames: () => [...new Set([...files, ...declarations])],
+    getScriptFileNames: () => {
+      const seen = new Map<string, string>()
+      for (const candidate of [...files, ...declarations]) {
+        const key = fileKey(candidate)
+        if (!seen.has(key)) seen.set(key, candidate)
+      }
+      return [...seen.values()]
+    },
     getScriptVersion: (name) => (buffer?.key === fileKey(name) ? buffer.version : readDiskVersion(name)),
     getScriptSnapshot(name) {
       const key = fileKey(name)
@@ -191,6 +293,7 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
   })
 
   function prepare(file: string, content?: string) {
+    syncDeclarations()
     const key = fileKey(file)
     const existingIndex = files.findIndex((candidate) => fileKey(candidate) === key)
     if (existingIndex === -1) {
@@ -237,6 +340,7 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
 
   return {
     configFile,
+    configDeps,
     configVersion,
     service,
     prepare,
@@ -290,14 +394,19 @@ export function disposeAll() {
 function workspace(root: string, idle?: number) {
   const key = Filesystem.normalizeForCompare(root)
   const config = ["tsconfig.json", "jsconfig.json"].map((file) => path.join(root, file)).find(ts.sys.fileExists)
-  const stamp = `${config ? version(config) : ""}|${version(path.join(root, ".gitignore"))}`
   let current = services.get(key)
-  if (current && (current.configFile !== config || current.configVersion !== stamp)) {
-    disposeWorkspace(root)
-    current = undefined
+  if (current) {
+    const currentStamp = configStamp(root, current.configDeps)
+    if (current.configFile !== config || current.configVersion !== currentStamp) {
+      disposeWorkspace(root)
+      current = undefined
+    }
   }
   if (!current && services.size >= maxWorkspaces) disposeWorkspace(services.keys().next().value!)
-  current ??= createWorkspace(root, config, stamp)
+  if (!current) {
+    const deps = collectConfigDependencyPaths(config)
+    current = createWorkspace(root, config, deps, configStamp(root, deps))
+  }
   services.delete(key)
   services.set(key, current)
   current.touch(idle ?? 300_000)

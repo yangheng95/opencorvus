@@ -218,6 +218,7 @@ export namespace SessionInboxRunner {
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) {
       return false
     }
+    if (hasUndecidedStandalonePermissionWait({ sessionID })) return false
     const stranded = SessionInbox.findStrandedAdmittedInput(sessionID)
     if (!stranded) return false
     if (input.messageID && stranded.messageID !== input.messageID) return false

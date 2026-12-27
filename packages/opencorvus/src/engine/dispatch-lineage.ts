@@ -519,6 +519,33 @@ export function findDispatchLineageByToolExecution(input: {
   })
 }
 
+/** Check whether at least one immutable dispatch lineage row exists for one exact tool execution. */
+export function hasDispatchLineageForToolExecution(input: {
+  taskID: string
+  toolPartID: string
+  toolCallID: string
+  toolName: "dispatch_agent" | "dispatch_agents"
+}): boolean {
+  return Boolean(
+    Database.use((db) =>
+      db
+        .select({ id: EngineArtifactTable.id })
+        .from(EngineArtifactTable)
+        .where(
+          and(
+            eq(EngineArtifactTable.task_id, input.taskID),
+            eq(EngineArtifactTable.kind, "dispatch_lineage"),
+            sql`json_extract(${EngineArtifactTable.payload}, '$.tool_name') = ${input.toolName}`,
+            sql`json_extract(${EngineArtifactTable.payload}, '$.tool_part_id') = ${input.toolPartID}`,
+            sql`json_extract(${EngineArtifactTable.payload}, '$.tool_call_id') = ${input.toolCallID}`,
+          ),
+        )
+        .limit(1)
+        .get(),
+    ),
+  )
+}
+
 /** Resolve one exact member of a real persisted dispatch_agents Tool occurrence. */
 export function findDispatchLineageByCollectionMember(input: {
   taskID: string

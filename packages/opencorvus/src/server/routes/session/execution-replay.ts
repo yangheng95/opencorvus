@@ -2,6 +2,7 @@ import z from "zod"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
+import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
 import { Bus } from "@/bus"
 import { resolveAgentModel } from "@/agent/model"
 import { resolveModelVariant } from "@/config/model-reference-validation"
@@ -252,6 +253,21 @@ export async function convergePromptTurn(sessionID: string, messageID: string): 
   if (prior && (isCompletedReplyToUserMessage(prior, messageID) || operatorStopForReply(prior))) return prior
   assertReplayableInput(sessionID, messageID)
   const session = await Session.get(sessionID)
+  if (
+    session.kind === "assistant" &&
+    hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
+  ) {
+    const waited = await awaitStandalonePermissionWaitSettlement(sessionID, session.projectID, messageID)
+    if (waited.kind === "reply") return waited.reply
+    const settledAfterWait = await completedReplyToUserMessage(sessionID, messageID, true)
+    if (
+      settledAfterWait &&
+      (isCompletedReplyToUserMessage(settledAfterWait, messageID) || operatorStopForReply(settledAfterWait))
+    ) {
+      return settledAfterWait
+    }
+    assertReplayableInput(sessionID, messageID)
+  }
   let promptGenerationOwner: AbortSignal | undefined
   try {
     return await SessionContext.provide(session, () =>
@@ -438,6 +454,80 @@ export async function awaitQueuedPublicPromptReply(
   })
 }
 
+async function awaitStandalonePermissionWaitSettlement(
+  sessionID: string,
+  projectID: string,
+  messageID: string,
+): Promise<{ kind: "reply"; reply: Message.WithParts } | { kind: "proceed" }> {
+  return await new Promise((resolve, reject) => {
+    let settled = false
+    const unsubs: Array<() => void> = []
+    let timer: ReturnType<typeof setInterval> | undefined
+
+    const finish = (
+      outcome:
+        | { ok: true; value: { kind: "reply"; reply: Message.WithParts } | { kind: "proceed" } }
+        | { ok: false; error: unknown },
+    ) => {
+      if (settled) return
+      settled = true
+      if (timer) clearInterval(timer)
+      for (const unsub of unsubs) unsub()
+      if (outcome.ok) resolve(outcome.value)
+      else reject(outcome.error)
+    }
+
+    const inspect = () => {
+      if (settled) return
+      try {
+        const { reply } = readReplyForAdmission(sessionID, messageID, "settled")
+        if (reply) {
+          if (
+            reply.info.role === "assistant" &&
+            !operatorStopForReply(reply) &&
+            (reply.info.finish === "error" || reply.info.error !== undefined)
+          ) {
+            throw new SessionPromptReplyError(sessionID, reply.info.id, reply.info.error)
+          }
+          return finish({ ok: true, value: { kind: "reply", reply } })
+        }
+        assertReplayableInput(sessionID, messageID)
+        if (!hasUndecidedStandalonePermissionWait({ projectID, sessionID })) {
+          return finish({ ok: true, value: { kind: "proceed" } })
+        }
+      } catch (error) {
+        finish({ ok: false, error })
+      }
+    }
+
+    let checkingSession = false
+    const poll = async () => {
+      inspect()
+      if (settled || checkingSession) return
+      checkingSession = true
+      try {
+        if (!(await lookupExecutionSession(sessionID))) {
+          throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+        }
+      } catch (error) {
+        finish({ ok: false, error })
+      } finally {
+        checkingSession = false
+      }
+    }
+
+    unsubs.push(
+      Bus.subscribe(Message.Event.Updated, (event) => {
+        if (event.properties.info.sessionID === sessionID) inspect()
+      }),
+    )
+    unsubs.push(Bus.subscribe(Session.Event.Deleted, () => void poll()))
+    timer = setInterval(() => void poll(), 150)
+    timer.unref?.()
+    void poll()
+  })
+}
+
 export async function executePublicSessionPrompt(
   sessionID: string,
   prompt: SessionPrompt.PromptInput,
@@ -457,7 +547,10 @@ export async function executePublicSessionPrompt(
         const session = await Session.get(sessionID)
         const prior = queuedOccurrence(sessionID, messageID, expectedIdentity.fingerprint)
         if (prior) return awaitQueuedPublicPromptReply(sessionID, messageID, prior.itemID)
-        if (session.kind === "assistant" && SessionInbox.hasPending(sessionID)) {
+        const pendingStandalonePermission =
+          session.kind === "assistant" &&
+          hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
+        if (session.kind === "assistant" && (SessionInbox.hasPending(sessionID) || pendingStandalonePermission)) {
           const enqueued = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,

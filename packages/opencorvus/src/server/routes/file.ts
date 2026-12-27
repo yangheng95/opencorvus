@@ -35,13 +35,36 @@ const searchQueryErrors = {
   500: fileMutationErrors[500],
 }
 
-function splitGlobQuery(raw: string | undefined): string[] | undefined {
+export function splitGlobQuery(raw: string | undefined): string[] | undefined {
   if (!raw) return undefined
   const parts: string[] = []
   let current = ""
   let braceDepth = 0
-  for (const ch of raw) {
-    if (ch === "{") {
+  let inBracket = false
+  let bracketStart = -1
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!
+    if (ch === "\\" && i + 1 < raw.length) {
+      const next = raw[i + 1]!
+      if (next === "," || next === "{" || next === "}" || next === "[" || next === "]" || next === "\\") {
+        current += ch + next
+        i += 1
+        continue
+      }
+    }
+    if (inBracket) {
+      current += ch
+      const rel = i - bracketStart
+      const negated = raw[bracketStart + 1] === "!" || raw[bracketStart + 1] === "^"
+      const canClose = rel > (negated ? 2 : 1)
+      if (ch === "]" && canClose) inBracket = false
+      continue
+    }
+    if (ch === "[") {
+      inBracket = true
+      bracketStart = i
+      current += ch
+    } else if (ch === "{") {
       braceDepth += 1
       current += ch
     } else if (ch === "}") {

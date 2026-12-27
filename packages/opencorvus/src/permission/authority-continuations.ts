@@ -99,6 +99,48 @@ export function undecidedToolRequests(input: { projectID: string; sessionID: str
   })
 }
 
+const ALLOWING_PERMISSION_EVENTS = new Set(["allowed_once", "grant_created", "grant_used"])
+
+/**
+ * Determine whether an interrupted tool invocation has recorded permission
+ * authority permitting frontier replay.
+ *
+ * - `"blocked"`: at least one matching permission request exists that is still
+ *   undecided, denied, cancelled, stale, or retired — recovery must never
+ *   execute the tool or launch delegated workers.
+ * - `"authorized"`: matching permission request(s) exist and every one holds
+ *   an active allowing decision (`allowed_once` / `grant_created` / `grant_used`).
+ * - `"untracked"`: no permission ledger `requested` row exists for this exact
+ *   tool call (callers must still require committed lineage before replay).
+ */
+export function permissionRecoveryDisposition(input: {
+  projectID: string
+  sessionID: string
+  messageID: string
+  callID: string
+  tool: string
+}): "authorized" | "blocked" | "untracked" {
+  const matching = requestedRows({
+    projectID: input.projectID,
+    sessionID: input.sessionID,
+    messageID: input.messageID,
+  }).filter((row) => row.tool_call_id === input.callID && row.tool_name === input.tool)
+  if (matching.length === 0) return "untracked"
+  let authorized = false
+  for (const row of matching) {
+    const facts = requestFacts(row)
+    if (
+      !facts.authority ||
+      facts.retirement ||
+      !ALLOWING_PERMISSION_EVENTS.has(facts.authority.event_type)
+    ) {
+      return "blocked"
+    }
+    authorized = true
+  }
+  return authorized ? "authorized" : "untracked"
+}
+
 /**
  * Single source of truth for whether a standalone (non-Task, non-Mission)
  * session currently has an undecided permission request attached to an

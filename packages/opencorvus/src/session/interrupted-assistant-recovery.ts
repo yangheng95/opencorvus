@@ -1,7 +1,7 @@
 import type { ToolExecutionOptions } from "ai"
 import { findAgentCoordinationRequest } from "@/engine/agent-coordination"
 import { AgentCoordinationActionSupersededError } from "@/engine/agent-coordination-errors"
-import { findDispatchLineageByToolExecution } from "@/engine/dispatch-lineage"
+import { findDispatchLineageByToolExecution, hasDispatchLineageForToolExecution } from "@/engine/dispatch-lineage"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
   recoverInterruptedDispatchAgentsPart,
@@ -10,7 +10,7 @@ import {
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { recoverScheduledToolPart } from "@/scheduler/tool-recovery"
-import { undecidedToolRequests } from "@/permission/authority-continuations"
+import { permissionRecoveryDisposition, undecidedToolRequests } from "@/permission/authority-continuations"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
 import { Message } from "@/session/message"
@@ -141,8 +141,25 @@ export async function terminalizeRecoveredIncompleteAssistant(
     let waiting = false
     const interruptedFrontiers = candidate.parts.filter((part): part is Message.ToolPart => {
       if (part.type !== "tool" || part.state.status !== "running" || awaitingDecision(part)) return false
-      if (part.tool === "dispatch_agents") return true
-      if (part.tool !== "dispatch_agent" || !taskID) return false
+      if (part.tool !== "dispatch_agents" && part.tool !== "dispatch_agent") return false
+      if (!taskID) return false
+      const disposition = permissionRecoveryDisposition({
+        projectID: Instance.project.id,
+        sessionID,
+        messageID: candidate.info.id,
+        callID: part.callID,
+        tool: part.tool,
+      })
+      if (disposition === "blocked") return false
+      if (part.tool === "dispatch_agents") {
+        if (disposition === "authorized") return true
+        return hasDispatchLineageForToolExecution({
+          taskID,
+          toolPartID: part.id,
+          toolCallID: part.callID,
+          toolName: "dispatch_agents",
+        })
+      }
       return Boolean(findDispatchLineageByToolExecution({ taskID, toolPartID: part.id, toolCallID: part.callID }))
     })
     for (const frontier of interruptedFrontiers) {
