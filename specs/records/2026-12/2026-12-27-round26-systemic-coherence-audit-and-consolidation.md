@@ -114,13 +114,13 @@
 
 ---
 
-## Delivery Ledger *(to be backfilled in Wave 142)*
+## Delivery Ledger
 
 | Wave | Scope | Commit | Independent Verification |
 |---|---|---|---|
-| Plan | Round 26 Audit & Plan (`CS`/`CT`/`CU`/`CV`) | *(pending)* | 4 read-only Astra audits + 6 verbatim spot-checks + live dirty-fence check |
-| Wave 138 | Backend `CS` (P0 recurrence + 16 fixes + 8 zero-cycle splits) | *(pending)* | *(pending)* |
-| Wave 139 | Shared/Channel/Rust/Web/Docs `CV` (deadlock P1, Rust v2/IPv6, Web v32, v32 docs) | *(pending)* | *(pending)* |
-| Wave 140 | Overlay `CT` (26 fixes + 8 strict `0/0/0` splits + 2 Knip) | *(pending)* | *(pending)* |
-| Wave 141 | Test tree `CU` (24→0 diags, Rule III/IV, 24 Knip de-exports) | *(pending)* | *(pending)* |
-| Wave 142 | Full hard gates, dual builds, visible Chromium visual audit, ledger & push | *(pending)* | *(pending)* |
+| Plan | Round 26 Audit & Plan (`CS`/`CT`/`CU`/`CV`) | `d50ba38fc` | 4 read-only Astra audits pinned at `4983fe4d3` + 6 verbatim spot-checks + live dirty-fence check |
+| Wave 138 | Backend `CS` (P0 recurrence + 5 P1 + 10 P2 + 8 zero-cycle splits, 30 files) | `adba90f54` | `opencorvus typecheck` exit 0; `module-topology` 0/0 cycles; `control-lease-owners` 21/21; 65/65 focused backend tests (`round26-cs-coherence` 19/19, `scheduler-recurrence-contract`, `round25-co-coherence`, `wave43-splits-and-topology`); 0 `any`/suppressions |
+| Wave 139 | Shared/Channel/Rust/Web/Docs `CV` (P1 promotion deadlock, Rust IPv6/v2 P1, channel/shared contracts, Website v32/security/a11y, v32 docs/tooling, 42 files) | `809e47f7e` | 5-package `tsc` exit 0; `architecture-index` exit 0 (21 docs/100 links); 3 Rust crates Clippy 0 warnings + 0 `#[allow(` + 201/201 tests (`src-tauri` 172, `process-supervisor` 24, `project-index` 5); `channel-config` 14/14, `channel-runtime` 9/9, `transport-protocol`+`plugin` 39/39, `opencorvus`+`script` 72/72, `web` 28/28; `sh -n .husky/pre-push` exit 0 |
+| Wave 140 | Overlay `CT` (`CT-U1`/`CT-U2` + 7 P1 + 15 P2 + 8 strict `0/0/0` splits <=516 LOC + 2 Knip de-exports, 47 files; `CT-21`/`CT-22` deferred due to peer-dirty `right-dock-artifact.ts`/`TimelineArtifact.tsx`/`store/conversation-ui.ts`) | `e86e539c1` | `overlay typecheck` exit 0; `check:css-tokens` exit 0; AST graph 971 modules `0/0/0` cycles & 0 child-to-parent edges; 116/116 pure non-UI service tests across 6 files; 0 `any`/suppressions |
+| Wave 141 | 10-package test tree `CU` (24→0 allowlist semantic diagnostics, Rule III `AN-04` positive TS control, 7 Rule IV static trims, 24 Knip Wave 7 de-exports, 22 files) | `d53d7f837` | Static TS `createProgram` 0/0 diagnostics on all 22 allowlist files (0 Overlay UI tests executed); 37/37 backend tests across 5 files; `check:dead-code` (Knip 6.57.0) exit 0; 0 `any`/suppressions |
+| Wave 142 | Isolated `HEAD` hard gates, website-boundary sync (`parse.d.ts`, `bus-event.d.ts`), dual production builds, 17-shot visible Chromium manual visual audit, ledger & push | *(this commit)* | Isolated `HEAD` snapshot: `sync-version`, `package-topology`, `architecture-index`, `control-lease-owners`, `module-topology` (0/0), `api:routes-check --treeish HEAD` (70 files/14 streams), `docs:check --treeish HEAD` (483 ops/29 groups), `website-boundary --check` (0 changed), `check:css-tokens`, `check:dead-code`, full `typecheck` (9/9 Turbo packages + migrations v32) all exit 0; `overlay build:vite` & `web astro build` (398 pages) exit 0; 17 visible headed Chromium (`headless: false`, `1440×900`) EN Dark / ZH Light Overlay + EN/ZH Website v32 screenshots manually inspected via `read_file` (`CT-05` draft retention across settings filter & `CV-W01` v32 verified live) |

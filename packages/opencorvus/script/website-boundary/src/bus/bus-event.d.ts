@@ -8,6 +8,11 @@ export declare namespace BusEvent {
     }, z.core.$strip>;
     type NotifyDescriptor = z.infer<typeof NotifyDescriptorSchema>;
     type NotifyResolver<Properties extends ZodType> = (payload: z.infer<Properties>) => NotifyDescriptor | undefined;
+    interface ScopedNotifyResolver {
+        readonly resolve: (payload: Record<string, unknown>) => NotifyDescriptor | undefined;
+    }
+    type NotifyRule<Properties extends ZodType> = NotifyDescriptor | NotifyResolver<Properties> | ScopedNotifyResolver;
+    function notifyResolver<S extends ZodType>(schema: S, resolve: (payload: z.output<S>) => NotifyDescriptor | undefined): ScopedNotifyResolver;
     type Projection = {
         rebuildable: boolean;
         peer?: {
@@ -19,16 +24,13 @@ export declare namespace BusEvent {
     interface Definition<Type extends string = string, Properties extends ZodType = ZodType> {
         type: Type;
         properties: Properties;
-        notify?: NotifyDescriptor | NotifyResolver<Properties>;
+        notify?: NotifyRule<Properties>;
         projection?(properties: z.output<Properties>): Projection;
     }
-    function define<Type extends string, Properties extends ZodType>(type: Type, properties: Properties, notify?: NotifyDescriptor | NotifyResolver<Properties>, projection?: (properties: z.output<Properties>) => Projection): {
+    function define<Type extends string, Properties extends ZodType>(type: Type, properties: Properties, notify?: NotifyRule<Properties>, projection?: (properties: z.output<Properties>) => Projection): {
         type: Type;
         properties: Properties;
-        notify: {
-            tier: 2 | 1 | 3;
-            badge?: boolean | undefined;
-        } | NotifyResolver<Properties> | undefined;
+        notify: NotifyRule<Properties> | undefined;
         projection: ((properties: z.output<Properties>) => Projection) | undefined;
     };
     function resolveNotify(type: string, payload: Record<string, unknown>): NotifyDescriptor | undefined;

@@ -1290,10 +1290,7 @@ export declare const Event: {
                 app_denylist: z.ZodDefault<z.ZodArray<z.ZodString>>;
             }, z.core.$strict>>;
         }, z.core.$strict>;
-        notify: {
-            tier: 2 | 1 | 3;
-            badge?: boolean | undefined;
-        } | BusEvent.NotifyResolver<z.ZodObject<{
+        notify: BusEvent.NotifyRule<z.ZodObject<{
             $schema: z.ZodOptional<z.ZodString>;
             logLevel: z.ZodOptional<z.ZodEnum<{
                 DEBUG: "DEBUG";

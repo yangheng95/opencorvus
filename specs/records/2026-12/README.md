@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 第二十六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 138–142）](2026-12-27-round26-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 深度实机审计（Build Cancellation / Windows File Path Wire Identity / Task Preflight Errors / Operator Stop Attention & Diagnostics / CLI Tree Limit / QuickNote Duplicate Errors / Artifact Modal Backdrop / Schedule Delete Focus / Browser Bookmark Start URL / Candlestick Fit Layout / Terminal Snippet Focus，Slices AS–AT 11 项确认缺陷 + 横向根治）源码优化与实机复验方案](2026-12-27-harness-slices-as-at-cancellation-files-modal-focus-audit.md)
 - [OpenCorvus Harness 第十三轮 Astra 实机深度审计（Slices AW–AZ，端口 18031–18044，20 项确证缺陷 / 18 项零冲突根治）与源码优化方案](2026-12-27-round13-harness-slices-aw-az-ports-18031-18044-audit-and-optimization.md)
 - [Round 13 — OpenCorvus Harness 实机审计与系统性架构优化（Slices AS–AV，端口 `18291`–`18295`，46/46 项 `[CLEAN]` 缺陷全量根治含 OCV2 v32 迁移与 11 图可见 Chromium 视觉复核）](2026-12-27-round13-18291-astra-real-machine-audit-and-optimization.md)
