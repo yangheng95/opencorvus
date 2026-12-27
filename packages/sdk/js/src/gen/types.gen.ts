@@ -1376,6 +1376,14 @@ export type ConfigCandidateValidationError = {
   name: "ConfigCandidateValidationError"
 }
 
+export type ConfigReadError = {
+  data: {
+    message?: string
+    path: string
+  }
+  name: "ConfigReadError"
+}
+
 export type ContextOverflowError = {
   data: {
     message: string
@@ -13460,18 +13468,25 @@ export type ConfigGetErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical configuration file
+   * Non-canonical or syntactically invalid configuration file
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NonCanonicalConfigFileError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
   /**
-   * Saved Provider credentials could not be observed safely
+   * Configuration file or saved Provider credentials could not be read safely
    */
-  503: AuthReadError
+  503: AuthReadError | ConfigReadError
 }
 
 export type ConfigGetError = ConfigGetErrors[keyof ConfigGetErrors]
@@ -13528,7 +13543,7 @@ export type ConfigUpdateErrors = {
    */
   401: UnauthorizedError
   /**
-   * Configuration location, environment baseline or post-write reconciliation conflict
+   * Configuration location, syntax, environment baseline or post-write reconciliation conflict
    */
   409:
     | ProjectEnvironmentConflictError
@@ -13540,6 +13555,13 @@ export type ConfigUpdateErrors = {
       }
     | {
         data: {
+          message?: string
+          path: string
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
           committed: true
           config: Config
           failures: Array<string>
@@ -13548,9 +13570,9 @@ export type ConfigUpdateErrors = {
         name: "ProjectConfigCommittedReconcileError"
       }
   /**
-   * Saved Provider credentials could not be observed safely
+   * Configuration file or saved Provider credentials could not be read safely
    */
-  503: AuthReadError
+  503: AuthReadError | ConfigReadError
 }
 
 export type ConfigUpdateError = ConfigUpdateErrors[keyof ConfigUpdateErrors]
@@ -23642,14 +23664,25 @@ export type GlobalConfigGetErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical configuration file
+   * Non-canonical or syntactically invalid configuration file
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NonCanonicalConfigFileError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+  /**
+   * Configuration file could not be read from disk
+   */
+  503: ConfigReadError
 }
 
 export type GlobalConfigGetError = GlobalConfigGetErrors[keyof GlobalConfigGetErrors]
@@ -23689,7 +23722,7 @@ export type GlobalConfigUpdateErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical configuration file or committed configuration with pending reconciliation
+   * Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation
    */
   409:
     | {
@@ -23702,12 +23735,18 @@ export type GlobalConfigUpdateErrors = {
         data: {
           [key: string]: unknown
         }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
         name: "GlobalConfigCommittedReconcileError"
       }
   /**
-   * Saved Provider credentials could not be observed safely
+   * Configuration file or saved Provider credentials could not be read safely
    */
-  503: AuthReadError
+  503: AuthReadError | ConfigReadError
 }
 
 export type GlobalConfigUpdateError = GlobalConfigUpdateErrors[keyof GlobalConfigUpdateErrors]
@@ -30034,6 +30073,7 @@ export type MissionListResponses = {
       text: string
     }
     productPillar: "code" | "work"
+    requestText?: string
     sessionID: string
     taskStats: {
       inactive: number
@@ -30368,6 +30408,7 @@ export type MissionCreateDraftResponses = {
       text: string
     }
     productPillar: "code" | "work"
+    requestText?: string
     sessionID: string
     taskStats: {
       inactive: number
@@ -30875,6 +30916,7 @@ export type MissionSetArchivedResponses = {
       text: string
     }
     productPillar: "code" | "work"
+    requestText?: string
     sessionID: string
     taskStats: {
       inactive: number
@@ -31102,6 +31144,7 @@ export type MissionEditDraftResponses = {
       text: string
     }
     productPillar: "code" | "work"
+    requestText?: string
     sessionID: string
     taskStats: {
       inactive: number
@@ -31509,6 +31552,7 @@ export type MissionRenameResponses = {
       text: string
     }
     productPillar: "code" | "work"
+    requestText?: string
     sessionID: string
     taskStats: {
       inactive: number
@@ -38030,10 +38074,28 @@ export type SessionInboxEnqueueData = {
 
 export type SessionInboxEnqueueErrors = {
   /**
-   * Invalid session inbox request or unsupported archived/lane operation
+   * Invalid session request, model, configuration, or archived session state
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
     | {
         data: {
           [key: string]: unknown

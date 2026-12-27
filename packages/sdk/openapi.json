@@ -4690,6 +4690,33 @@
         ],
         "type": "object"
       },
+      "ConfigReadError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ConfigReadError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ContextOverflowError": {
         "properties": {
           "data": {
@@ -44544,38 +44571,69 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "NonCanonicalConfigFileError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Non-canonical configuration file"
+            "description": "Non-canonical or syntactically invalid configuration file"
           },
           "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigReadError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Saved Provider credentials could not be observed safely"
+            "description": "Configuration file or saved Provider credentials could not be read safely"
           }
         },
         "summary": "Get configuration",
@@ -44719,6 +44777,33 @@
                       "properties": {
                         "data": {
                           "properties": {
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
                             "committed": {
                               "const": true,
                               "type": "boolean"
@@ -44759,17 +44844,24 @@
                 }
               }
             },
-            "description": "Configuration location, environment baseline or post-write reconciliation conflict"
+            "description": "Configuration location, syntax, environment baseline or post-write reconciliation conflict"
           },
           "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigReadError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Saved Provider credentials could not be observed safely"
+            "description": "Configuration file or saved Provider credentials could not be read safely"
           }
         },
         "summary": "Update configuration (JSON Merge Patch)",
@@ -75117,28 +75209,62 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "NonCanonicalConfigFileError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Non-canonical configuration file"
+            "description": "Non-canonical or syntactically invalid configuration file"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigReadError"
+                }
+              }
+            },
+            "description": "Configuration file could not be read from disk"
           }
         },
         "summary": "Get global configuration",
@@ -75255,6 +75381,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "GlobalConfigCommittedReconcileError",
                           "type": "string"
                         }
@@ -75269,17 +75415,24 @@
                 }
               }
             },
-            "description": "Non-canonical configuration file or committed configuration with pending reconciliation"
+            "description": "Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation"
           },
           "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigReadError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Saved Provider credentials could not be observed safely"
+            "description": "Configuration file or saved Provider credentials could not be read safely"
           }
         },
         "summary": "Update global configuration",
@@ -93377,6 +93530,9 @@
                         ],
                         "type": "string"
                       },
+                      "requestText": {
+                        "type": "string"
+                      },
                       "sessionID": {
                         "type": "string"
                       },
@@ -94348,6 +94504,9 @@
                         "code",
                         "work"
                       ],
+                      "type": "string"
+                    },
+                    "requestText": {
                       "type": "string"
                     },
                     "sessionID": {
@@ -95865,6 +96024,9 @@
                       ],
                       "type": "string"
                     },
+                    "requestText": {
+                      "type": "string"
+                    },
                     "sessionID": {
                       "type": "string"
                     },
@@ -96678,6 +96840,9 @@
                         "code",
                         "work"
                       ],
+                      "type": "string"
+                    },
+                    "requestText": {
                       "type": "string"
                     },
                     "sessionID": {
@@ -98155,6 +98320,9 @@
                         "code",
                         "work"
                       ],
+                      "type": "string"
+                    },
+                    "requestText": {
                       "type": "string"
                     },
                     "sessionID": {
@@ -117734,6 +117902,66 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "SessionInboxEditUnsupportedError",
                           "type": "string"
                         }
@@ -117757,7 +117985,7 @@
                 }
               }
             },
-            "description": "Invalid session inbox request or unsupported archived/lane operation"
+            "description": "Invalid session request, model, configuration, or archived session state"
           },
           "401": {
             "content": {
