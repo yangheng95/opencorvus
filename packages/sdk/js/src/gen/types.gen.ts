@@ -6297,6 +6297,8 @@ export type QuestionExpiry = {
   timeoutMs: number
 }
 
+export type QuestionIdentity = string
+
 export type QuestionInfo = {
   /**
    * Allow typing a custom answer
@@ -6358,7 +6360,7 @@ export type QuestionRequest = {
     timeoutMs: number
   }
   expiry?: QuestionExpiry
-  id: string
+  id: QuestionIdentity
   /**
    * Questions to ask
    */
@@ -7415,7 +7417,7 @@ export type SessionConversationConnectionSnapshot = {
       timeoutMs: number
     }
     expiry?: QuestionExpiry
-    id: string
+    id: QuestionIdentity
     orderKey: string
     /**
      * Questions to ask
@@ -7717,6 +7719,15 @@ export type SessionInboxCapabilities = {
   steer: boolean
 }
 
+export type SessionInboxEditUnsupportedError = {
+  data: {
+    itemID: string
+    message: string
+    sessionID: string
+  }
+  name: "SessionInboxEditUnsupportedError"
+}
+
 export type SessionInboxEntry = {
   agent: string
   attachmentCount: number
@@ -7741,8 +7752,15 @@ export type SessionInboxEntry = {
   variant?: string
 }
 
+export type SessionInboxParkedFailure = {
+  message?: string
+  name?: string
+  reason: string
+}
+
 export type SessionInboxView = {
   capabilities: SessionInboxCapabilities
+  lastFailure?: SessionInboxParkedFailure
   nextStep: Array<SessionInboxEntry>
   nextTurn: Array<SessionInboxEntry>
   parked: boolean
@@ -7816,7 +7834,7 @@ export type SessionResolvedQuestion = {
         timeoutMs: number
       }
       expiry?: QuestionExpiry
-      id: string
+      id: QuestionIdentity
       orderKey: string
       /**
        * Questions to ask
@@ -7948,6 +7966,23 @@ export type SkillMarketUpstreamError = {
     [key: string]: unknown
   }
   name: "SkillMarketUpstreamError"
+}
+
+export type SkillMountReferenceError = {
+  data: {
+    agentID?: string
+    defaultSkillRef?: string
+    expertSquadID: string
+    message: string
+    reason:
+      | "unknown_squad"
+      | "undeclared_agent"
+      | "not_skill_mountable"
+      | "missing_default_skill"
+      | "builtin_collision"
+      | "manifest_mismatch"
+  }
+  name: "SkillMountReferenceError"
 }
 
 export type SkillOwnershipError = {
@@ -11491,6 +11526,17 @@ export type ChannelListResponses = {
     id: string
     name: string
     runtime_detail: string
+    runtime_reason:
+      | "planned"
+      | "config_error"
+      | "disabled_by_profile"
+      | "not_configured"
+      | "disabled"
+      | "unavailable_install"
+      | "starting"
+      | "running"
+      | "stopped"
+      | "error"
     runtime_status: "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
     status: "disabled" | "configured" | "partial" | "missing"
   }>
@@ -15851,14 +15897,21 @@ export type ExpertSquadImportExactFileErrors = {
    */
   401: UnauthorizedError
   /**
-   * Expert squad package changed
+   * Expert squad package changed or existing skill mounts are incompatible with replacement
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageMutationConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageMutationConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadReplacementSkillMountConflictError"
+      }
 }
 
 export type ExpertSquadImportExactFileError = ExpertSquadImportExactFileErrors[keyof ExpertSquadImportExactFileErrors]
@@ -16034,14 +16087,21 @@ export type ExpertSquadImportFileErrors = {
    */
   401: UnauthorizedError
   /**
-   * Expert squad package changed
+   * Expert squad package changed or existing skill mounts are incompatible with replacement
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageMutationConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageMutationConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadReplacementSkillMountConflictError"
+      }
 }
 
 export type ExpertSquadImportFileError = ExpertSquadImportFileErrors[keyof ExpertSquadImportFileErrors]
@@ -16215,14 +16275,21 @@ export type ExpertSquadImportFolderErrors = {
    */
   401: UnauthorizedError
   /**
-   * Expert squad package changed
+   * Expert squad package changed or existing skill mounts are incompatible with replacement
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageMutationConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageMutationConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadReplacementSkillMountConflictError"
+      }
 }
 
 export type ExpertSquadImportFolderError = ExpertSquadImportFolderErrors[keyof ExpertSquadImportFolderErrors]
@@ -18986,6 +19053,9 @@ export type FindFilesData = {
      * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
      */
     directory?: string
+    /**
+     * Fuzzy filename or path query (e.g. `.txt` or `note`), or exact path. Does not interpret wildcard globs such as `*.txt`.
+     */
     query: string
     dirs?: "true" | "false"
     type?: "file" | "directory"
@@ -34894,7 +34964,7 @@ export type QuestionRejectData = {
     "x-opencorvus-directory"?: string
   }
   path: {
-    requestID: string
+    requestID: QuestionIdentity
   }
   query?: {
     /**
@@ -34963,7 +35033,7 @@ export type QuestionReplyData = {
     "x-opencorvus-directory"?: string
   }
   path: {
-    requestID: string
+    requestID: QuestionIdentity
   }
   query?: {
     /**
@@ -36068,6 +36138,7 @@ export type SessionConfigGetErrors = {
     | ChildSessionConfigError
     | ProviderModelNotFoundError
     | ConfigCandidateValidationError
+    | SkillMountReferenceError
     | ConversationCapabilityInvalidAssignmentError
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
@@ -36253,6 +36324,7 @@ export type SessionConfigUpdateErrors = {
     | ChildSessionConfigError
     | ProviderModelNotFoundError
     | ConfigCandidateValidationError
+    | SkillMountReferenceError
     | ConversationCapabilityInvalidAssignmentError
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
@@ -36887,7 +36959,7 @@ export type SessionConversationResponses = {
         timeoutMs: number
       }
       expiry?: QuestionExpiry
-      id: string
+      id: QuestionIdentity
       orderKey: string
       /**
        * Questions to ask
@@ -39966,6 +40038,7 @@ export type SessionSummarizeErrors = {
    */
   400:
     | BadRequestError
+    | SessionInboxEditUnsupportedError
     | {
         data: {
           message: string
@@ -41067,6 +41140,12 @@ export type SkillSetMountOverrideErrors = {
         }
         name: "PromptProfileNotFoundError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SkillMountReferenceError"
+      }
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -41446,6 +41525,12 @@ export type SkillMountsErrors = {
           [key: string]: unknown
         }
         name: "PromptProfileNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SkillMountReferenceError"
       }
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError

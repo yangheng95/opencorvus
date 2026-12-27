@@ -707,6 +707,7 @@ import type {
   PtyUpdateErrors,
   PtyUpdateResponses,
   QuestionAnswer,
+  QuestionIdentity,
   QuestionListErrors,
   QuestionListResponses,
   QuestionRejectErrors,
@@ -6524,7 +6525,7 @@ export class Find extends HeyApiClient {
   /**
    * Find files
    *
-   * Search for files or directories by name or pattern in the project directory.
+   * Fuzzy-search files or directories by filename or relative path (for example `query=.txt` or `query=note`), or look up an exact label/absolute path. Wildcard glob patterns like `*.txt` are not supported here; use `GET /find` with `glob` for glob-constrained content search.
    */
   public files<ThrowOnError extends boolean = false>(
     parameters: {
@@ -15468,7 +15469,7 @@ export class Current extends HeyApiClient {
   /**
    * Update current project
    *
-   * Rename the currently active project record. The source directory on disk is not renamed.
+   * Rename the currently active project record only (strict `{ name }` body; use `PATCH /project/:projectID` for icon or startup command edits). The source directory on disk is not renamed.
    */
   public update<ThrowOnError extends boolean = false>(
     parameters: {
@@ -16870,7 +16871,7 @@ export class Question extends HeyApiClient {
   public reject<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
-      requestID: string
+      requestID: QuestionIdentity
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -16902,7 +16903,7 @@ export class Question extends HeyApiClient {
   public reply<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
-      requestID: string
+      requestID: QuestionIdentity
       directory?: string
       answers: Array<QuestionAnswer>
     },
