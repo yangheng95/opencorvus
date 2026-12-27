@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus Harness 第十六轮 Astra 实机深度审计（Slices BM–BP，端口 18091–18104，11 项零冲突根因修复与可见 Chromium 实机复验）与源码优化方案](records/2026-12/2026-12-27-round16-harness-slices-bm-bp-ports-18091-18104-audit-and-optimization.md)
 - [Round 16 — OpenCorvus Harness 实机审计与系统性架构优化（Slices BM–BP，端口 `18341`–`18345`，35/35 项 `[CLEAN]` 缺陷全量根治含 3 P1 与 16 图双语明暗可见 Chromium 视觉复核）](records/2026-12/2026-12-27-round16-18341-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus 第二十八轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 148–152）](records/2026-12/2026-12-28-round28-systemic-coherence-audit-and-consolidation.md)
 - [Harness Slices BK–BL Astra 实机深度审计与源码根因修复记录（14/14 项确证缺陷零冲突全量根治，含通道重放归属与 OpenAPI 查询参数错误横向审计及 10 图可见 Chrome 视觉验收）](records/2026-12/2026-12-27-harness-slices-bk-bl-astra-audit-and-optimization.md)
