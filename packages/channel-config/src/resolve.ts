@@ -84,19 +84,29 @@ const HTTP_ENDPOINT_FIELDS: Partial<Record<ChannelName, readonly string[]>> = {
   dingtalk: ["defaultWebhook"],
 }
 
+function httpEndpoint(raw: string): URL | undefined {
+  try {
+    const url = new URL(raw)
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.hostname) return url
+  } catch {
+    return undefined
+  }
+}
+
+/** A service base must support appending API paths, including behind a reverse proxy. */
+export function channelServiceBase(raw: string): string | undefined {
+  const url = httpEndpoint(raw)
+  if (!url || url.username || url.password || /[?#]/.test(raw)) return undefined
+  return url.href.replace(/\/+$/, "")
+}
+
 function httpEndpointDiagnostic(id: ChannelName, values: Record<string, string | undefined>): string | undefined {
   const fields = HTTP_ENDPOINT_FIELDS[id]
   if (!fields) return undefined
   for (const key of fields) {
     const raw = values[key]?.trim()
     if (!raw) continue
-    let parsed: URL
-    try {
-      parsed = new URL(raw)
-    } catch {
-      return `Channel ${id} ${key} must be a valid http:// or https:// URL.`
-    }
-    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+    if (id === "dingtalk" ? !httpEndpoint(raw) : !channelServiceBase(raw)) {
       return `Channel ${id} ${key} must be a valid http:// or https:// URL.`
     }
   }
