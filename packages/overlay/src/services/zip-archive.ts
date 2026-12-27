@@ -23,7 +23,10 @@ export interface ZipMember {
 export interface ZipDirectory {
   entries: ZipMember[]
   files: number
+  /** Declared directory records in the archive central directory (`files + directories === entries.length`). */
   directories: number
+  /** Unique logical folder prefixes inferred across all member paths. */
+  logicalDirectories: number
   bytes: number
 }
 
@@ -81,7 +84,7 @@ async function withZipReader<T>(blob: Blob, signal: AbortSignal, read: (reader: 
 }
 
 async function readDirectory(reader: ArchiveReader<Blob>, signal: AbortSignal) {
-  const result: ZipDirectory = { entries: [], files: 0, directories: 0, bytes: 0 }
+  const result: ZipDirectory = { entries: [], files: 0, directories: 0, logicalDirectories: 0, bytes: 0 }
   const original: Entry[] = []
   const logicalDirectories = new Set<string>()
   for await (const entry of reader.getEntriesGenerator()) {
@@ -96,10 +99,11 @@ async function readDirectory(reader: ArchiveReader<Blob>, signal: AbortSignal) {
     for (let depth = 1; depth <= dirDepth; depth++) {
       logicalDirectories.add(segments.slice(0, depth).join("/"))
     }
-    if (!entry.directory) result.files++
+    if (entry.directory) result.directories++
+    else result.files++
     result.bytes += entry.uncompressedSize
   }
-  result.directories = logicalDirectories.size
+  result.logicalDirectories = logicalDirectories.size
   return { directory: result, original }
 }
 

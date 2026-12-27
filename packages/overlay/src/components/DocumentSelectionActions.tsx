@@ -1,6 +1,10 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { documentChatTarget, formatDocumentContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
-import type { DocumentSelection } from "../utils/document-selection"
+import {
+  computeSelectionToolbarBottomOffset,
+  type DocumentSelection,
+  type VerticalBounds,
+} from "../utils/document-selection"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { Button } from "./ui/Button"
@@ -16,6 +20,7 @@ export function createDocumentSelection(owner: () => unknown) {
     region: HTMLElement
     origin: HTMLElement
     bottomInset: number
+    getSelectionRect?: () => VerticalBounds | undefined
   }
   const [snapshot, setSnapshot] = createSignal<Snapshot>()
   const [commenting, setCommenting] = createSignal(false)
@@ -49,7 +54,11 @@ export function createDocumentSelection(owner: () => unknown) {
     }
   })
   onCleanup(() => { disposed = true })
-  function capture(selection: DocumentSelection | undefined, region: HTMLElement, options?: { bottomInset?: number }) {
+  function capture(
+    selection: DocumentSelection | undefined,
+    region: HTMLElement,
+    options?: { bottomInset?: number; getSelectionRect?: () => VerticalBounds | undefined },
+  ) {
     if (disposed) return
     if (!selection) {
       if (!locked && untrack(snapshot)?.region === region) clear()
@@ -67,6 +76,7 @@ export function createDocumentSelection(owner: () => unknown) {
       region,
       origin: focus instanceof HTMLElement && region.contains(focus) ? focus : region,
       bottomInset,
+      getSelectionRect: options?.getSelectionRect,
     })
   }
   const lock = () => { locked = true }
@@ -135,15 +145,87 @@ export type DocumentSelectionController = ReturnType<typeof createDocumentSelect
 
 export function DocumentSelectionActions(props: { controller: DocumentSelectionController }) {
   const state = props.controller
+  const [bottomOffset, setBottomOffset] = createSignal(0)
+  let anchorEl: HTMLDivElement | undefined
+  let toolbarEl: HTMLDivElement | undefined
+
+  const recalcPlacement = () => {
+    const snap = state.snapshot()
+    if (!snap) {
+      setBottomOffset(0)
+      return
+    }
+    const baseBottomOffset = snap.bottomInset
+    if (!snap.getSelectionRect || !anchorEl?.isConnected || !toolbarEl?.isConnected) {
+      setBottomOffset(baseBottomOffset)
+      return
+    }
+    const containerEl = anchorEl.parentElement ?? snap.region
+    const containerRect = containerEl.getBoundingClientRect()
+    const toolbarRect = toolbarEl.getBoundingClientRect()
+    const selectionRect = snap.getSelectionRect()
+    const computedBottom = Number.parseFloat(getComputedStyle(toolbarEl).bottom || "")
+    const currentOffset = Number.parseFloat(getComputedStyle(anchorEl).getPropertyValue("--document-selection-bottom-offset") || "0")
+    const gap = Number.isFinite(computedBottom) ? Math.max(0, computedBottom - (Number.isFinite(currentOffset) ? currentOffset : 0)) : 12
+    setBottomOffset(
+      computeSelectionToolbarBottomOffset({
+        container: { top: containerRect.top, bottom: containerRect.bottom },
+        selection: selectionRect,
+        toolbarHeight: toolbarRect.height,
+        baseBottomOffset,
+        gap,
+      }),
+    )
+  }
+
+  createEffect(() => {
+    const snap = state.snapshot()
+    state.commenting()
+    if (!snap) {
+      setBottomOffset(0)
+      return
+    }
+    setBottomOffset(snap.bottomInset)
+    let raf = requestAnimationFrame(recalcPlacement)
+    const schedule = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(recalcPlacement)
+    }
+    const doc = snap.region.ownerDocument
+    const win = doc.defaultView
+    const ac = new AbortController()
+    const scrollTargets = new Set<EventTarget>([snap.region])
+    for (let node: HTMLElement | null = snap.region.parentElement; node; node = node.parentElement) {
+      scrollTargets.add(node)
+    }
+    for (const target of scrollTargets) {
+      target.addEventListener("scroll", schedule, { passive: true, signal: ac.signal })
+    }
+    win?.addEventListener("resize", schedule, { passive: true, signal: ac.signal })
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : undefined
+    if (ro) {
+      ro.observe(snap.region)
+      if (toolbarEl) ro.observe(toolbarEl)
+    }
+    onCleanup(() => {
+      cancelAnimationFrame(raf)
+      ac.abort()
+      ro?.disconnect()
+    })
+  })
+
   const anchorStyle = () => {
-    const inset = state.snapshot()?.bottomInset ?? 0
+    const inset = bottomOffset()
     return inset > 0 ? ({ "--document-selection-bottom-offset": `${inset}px` } as const) : undefined
   }
   return <Show when={state.snapshot() || state.error()}>
-    <div class="document-selection-anchor" style={anchorStyle()}>
+    <div class="document-selection-anchor" ref={anchorEl} style={anchorStyle()}>
       <div
         class="document-tools document-selection-actions"
-        ref={state.bind}
+        ref={(el) => {
+          toolbarEl = el
+          state.bind(el)
+        }}
         onFocusIn={state.lock}
         onPointerDown={state.lock}
         onKeyDown={(event) => {
@@ -197,6 +279,17 @@ export function DocumentSelectionActions(props: { controller: DocumentSelectionC
   </Show>
 }
 
+function rangeVerticalBounds(range: Range): VerticalBounds | undefined {
+  const rect = range.getBoundingClientRect()
+  if (rect.width > 0 || rect.height > 0) return { top: rect.top, bottom: rect.bottom }
+  const rects = Array.from(range.getClientRects()).filter((item) => item.width > 0 || item.height > 0)
+  if (!rects.length) return undefined
+  return {
+    top: Math.min(...rects.map((item) => item.top)),
+    bottom: Math.max(...rects.map((item) => item.bottom)),
+  }
+}
+
 export function observeSelection(region: HTMLElement, root: HTMLElement, controller: DocumentSelectionController,
   read: (range: Range, text: string) => DocumentSelection | undefined) {
   const doc = root.ownerDocument
@@ -208,7 +301,27 @@ export function observeSelection(region: HTMLElement, root: HTMLElement, control
       return
     }
     const text = selection.toString()
-    controller.capture(text.trim() ? read(range, text) : undefined, region)
+    const parsed = text.trim() ? read(range, text) : undefined
+    if (!parsed) {
+      controller.capture(undefined, region)
+      return
+    }
+    const savedRange = range.cloneRange()
+    const getSelectionRect = (): VerticalBounds | undefined => {
+      const live = doc.defaultView?.getSelection()
+      if (live && live.rangeCount === 1 && !live.isCollapsed) {
+        const liveRange = live.getRangeAt(0)
+        if (root.contains(liveRange.startContainer) && root.contains(liveRange.endContainer)) {
+          const liveBounds = rangeVerticalBounds(liveRange)
+          if (liveBounds) return liveBounds
+        }
+      }
+      if (savedRange.startContainer.isConnected && savedRange.endContainer.isConnected) {
+        return rangeVerticalBounds(savedRange)
+      }
+      return undefined
+    }
+    controller.capture(parsed, region, { getSelectionRect })
   }
   doc.addEventListener("selectionchange", change)
   onCleanup(() => {

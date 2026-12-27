@@ -142,20 +142,23 @@ export function formatDocumentContextForChat(
       if (selection.heading) header.push(escape(selection.heading))
       if (selection.lines) {
         const [start, end] = selection.lines
-        header.push(label("document.lines") + " " + number.format(start) + (end === start ? "" : "–" + number.format(end)))
+        header.push(label(end === start ? "document.line" : "document.lines") + " " + number.format(start) + (end === start ? "" : "–" + number.format(end)))
       }
       body = selection.text
       break
     case "pdf":
-      header.push(label("document.pages") + " " + pages(selection.pages.map(item => item.page)))
+      header.push(label(selection.pages.length === 1 ? "document.page" : "document.pages") + " " + pages(selection.pages.map(item => item.page)))
       body = selection.pages.map(({ page, text }) => selection.pages.length === 1 ? text :
-        label("document.pages") + " " + number.format(page) + "\n" + text).join("\n\n")
+        label("document.page") + " " + number.format(page) + "\n" + text).join("\n\n")
       break
     case "docx":
-    case "pptx":
-      header.push(label(selection.kind === "docx" ? "document.pages" : "document.slides") + " " + pages(selection.pages))
+    case "pptx": {
+      const singleKey = selection.kind === "docx" ? "document.page" : "document.slide"
+      const pluralKey = selection.kind === "docx" ? "document.pages" : "document.slides"
+      header.push(label(selection.pages.length === 1 ? singleKey : pluralKey) + " " + pages(selection.pages))
       body = selection.text
       break
+    }
     case "xlsx":
       header.push("'" + escape(selection.sheetName.replaceAll("'", "''")) + "'!" + selection.range)
       body = selection.cells.map(cell => [

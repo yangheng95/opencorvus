@@ -108,7 +108,18 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
             }>{failureLabel()}</Feedback>}
           </Show>
           <Show when={directory()}>{(value) => <>
-            <p>{t("zip_preview.summary", { files: count(value().files), folders: count(value().directories), size: bytes(value().bytes) })}</p>
+            <p>{value().logicalDirectories > value().directories
+              ? t("zip_preview.summary_with_paths", {
+                  files: count(value().files),
+                  folders: count(value().directories),
+                  paths: count(value().logicalDirectories),
+                  size: bytes(value().bytes),
+                })
+              : t("zip_preview.summary", {
+                  files: count(value().files),
+                  folders: count(value().directories),
+                  size: bytes(value().bytes),
+                })}</p>
             <Show when={value().entries.length} fallback={<p>{t("zip_preview.empty")}</p>}>
               <SearchField class="zip-preview__search" size="sm" clearable value={query()}
                 placeholder={t("zip_preview.search_placeholder")}

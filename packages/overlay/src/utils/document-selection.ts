@@ -82,3 +82,41 @@ export function computeDocumentSelectionBottomInset(input: {
   }
   return inset
 }
+
+export interface VerticalBounds {
+  top: number
+  bottom: number
+}
+
+/**
+ * Compute the floating selection toolbar's bottom offset so it preserves any
+ * bottom chrome inset (e.g. Excel sheet tabs) while lifting cleanly above a
+ * visible selection near the bottom edge (e.g. PDF/Markdown footers).
+ */
+export function computeSelectionToolbarBottomOffset(input: {
+  container: VerticalBounds
+  selection?: VerticalBounds
+  toolbarHeight: number
+  baseBottomOffset: number
+  gap?: number
+  clearance?: number
+}): number {
+  const gap = Math.max(0, input.gap ?? 12)
+  const clearance = Math.max(0, input.clearance ?? 8)
+  const base = Math.max(0, Math.ceil(input.baseBottomOffset))
+  const toolbarHeight = Math.max(0, Math.ceil(input.toolbarHeight))
+  const containerHeight = input.container.bottom - input.container.top
+  if (!input.selection || toolbarHeight === 0 || containerHeight <= 0) return base
+  if (!Number.isFinite(input.selection.top) || !Number.isFinite(input.selection.bottom)) return base
+  if (input.selection.bottom <= input.container.top || input.selection.top >= input.container.bottom) return base
+
+  const barBottom = input.container.bottom - gap - base
+  const barTop = barBottom - toolbarHeight
+  const overlapsDefault = input.selection.bottom > barTop - clearance && input.selection.top < barBottom + clearance
+  if (!overlapsDefault) return base
+
+  const liftedBottom = input.selection.top - clearance
+  const aboveOffset = Math.ceil(input.container.bottom - gap - liftedBottom)
+  const maxOffset = Math.max(base, Math.floor(containerHeight - 2 * gap - toolbarHeight))
+  return Math.min(Math.max(base, aboveOffset), maxOffset)
+}

@@ -28,7 +28,7 @@ describe("right dock chat bridge", () => {
     const quote = formatDocumentContextForChat({
       kind: "pdf", name: "/private/a·b.pdf", pages: [{ page: 3, text: "````" }, { page: 4, text: "next" }],
     }, "Why?", label, "en-US")
-    expect(appendToDraftText("Ask", quote)).toBe("Ask\n\na\\·b.pdf · pages 3, 4\n`````text\npages 3\n````\n\npages 4\nnext\n`````\n\nnote Why?\n")
+    expect(appendToDraftText("Ask", quote)).toBe("Ask\n\na\\·b.pdf · pages 3, 4\n`````text\npage 3\n````\n\npage 4\nnext\n`````\n\nnote Why?\n")
   })
 
   test("clips at a complete grapheme and localizes sheet data without exposing storage identity", () => {

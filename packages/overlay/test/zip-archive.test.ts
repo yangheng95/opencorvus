@@ -59,13 +59,13 @@ describe("ZIP central-directory reader", () => {
     const before = new Uint8Array(await blob.arrayBuffer())
     expect(await readZipDirectory(blob, signal())).toEqual({
       entries: entries.map((entry, index) => ({ index, path: entry.path, directory: Boolean(entry.directory), encrypted: false, bytes: entry.bytes.length })),
-      files: 6, directories: 7, bytes: entries.reduce((total, entry) => total + entry.bytes.length, 0),
+      files: 6, directories: 1, logicalDirectories: 7, bytes: entries.reduce((total, entry) => total + entry.bytes.length, 0),
     })
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(before)
   })
 
   test("reads a genuine empty ZIP as an exact zero directory", async () => {
-    expect(await readZipDirectory(await archive([]), signal())).toEqual({ entries: [], files: 0, directories: 0, bytes: 0 })
+    expect(await readZipDirectory(await archive([]), signal())).toEqual({ entries: [], files: 0, directories: 0, logicalDirectories: 0, bytes: 0 })
   })
 
   test("reads the declared encrypted member metadata from a genuine password-protected ZIP", async () => {
@@ -73,7 +73,7 @@ describe("ZIP central-directory reader", () => {
     await writer.add("加密 #1/原件.txt", new BlobReader(new Blob([new Uint8Array([65, 0, 255])])), { useWebWorkers: false })
     expect(await readZipDirectory(await writer.close(), signal())).toEqual({
       entries: [{ index: 0, path: "加密 #1/原件.txt", directory: false, encrypted: true, bytes: 3 }],
-      files: 1, directories: 1, bytes: 3,
+      files: 1, directories: 0, logicalDirectories: 1, bytes: 3,
     })
   })
 
@@ -107,7 +107,7 @@ describe("ZIP central-directory reader", () => {
   test("reads the full member boundary then returns the typed member-limit response for the next real entry", async () => {
     const entries = Array.from({ length: ZIP_PREVIEW_LIMITS.entries + 1 }, (_, index) => ({ path: `items/${index}.txt`, bytes: new Uint8Array() }))
     const boundary = await readZipDirectory(await archive(entries.slice(0, ZIP_PREVIEW_LIMITS.entries)), signal())
-    expect([boundary.entries.length, boundary.files, boundary.directories, boundary.bytes]).toEqual([2000, 2000, 1, 0])
+    expect([boundary.entries.length, boundary.files, boundary.directories, boundary.logicalDirectories, boundary.bytes]).toEqual([2000, 2000, 0, 1, 0])
     expect(boundary.entries[1999]).toEqual({ index: 1999, path: "items/1999.txt", directory: false, encrypted: false, bytes: 0 })
     expect(await errorCode(readZipDirectory(await archive(entries), signal()))).toBe("ENTRY_COUNT_LIMIT")
   })

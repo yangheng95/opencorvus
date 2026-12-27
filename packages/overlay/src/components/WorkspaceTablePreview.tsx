@@ -8,6 +8,7 @@ import {
   type DelimitedDocument, type TableCell, type TableEdit, type TableOwner,
 } from "../utils/delimited-text-edit"
 import { graphemePrefix } from "../utils/document-selection"
+import { computeScrollRevealTop, resolveTablePostCommitTarget, type TableCommitAction } from "../utils/table-navigation"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
@@ -175,19 +176,57 @@ export function WorkspaceTablePreview(props: {
             }
             const td = el.closest("td")
             const region = td?.closest<HTMLElement>('[role="region"]')
+            const committed = td
+              ? { sourceRecord: td.dataset.sourceRecord ?? "", column: td.dataset.column ?? "" }
+              : undefined
+            const action: TableCommitAction = isEscape
+              ? "escape"
+              : isTab
+                ? event.shiftKey
+                  ? "shift_tab"
+                  : "tab"
+                : "enter"
             if (isEscape) cancel()
             else if (!commit()) return
-            if (td && region?.isConnected) {
-              const escapeAttr = (value: string | undefined) =>
-                typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(value ?? "") : (value ?? "")
-              const selector =
-                'td[data-source-record="' +
-                escapeAttr(td.dataset.sourceRecord) +
-                '"][data-column="' +
-                escapeAttr(td.dataset.column) +
-                '"]'
-              const next = region.querySelector<HTMLElement>(selector) ?? region
-              if (next.isConnected) next.focus({ preventScroll: true })
+            if (committed && region?.isConnected) {
+              const visibleCells = Array.from(
+                region.querySelectorAll<HTMLElement>("td[data-source-record][data-column][tabindex]"),
+              )
+              const targetKey = resolveTablePostCommitTarget(
+                visibleCells.map((cell) => ({
+                  sourceRecord: cell.dataset.sourceRecord ?? "",
+                  column: cell.dataset.column ?? "",
+                })),
+                committed,
+                action,
+              )
+              const targetCell = targetKey
+                ? visibleCells.find(
+                    (cell) =>
+                      cell.dataset.sourceRecord === targetKey.sourceRecord &&
+                      cell.dataset.column === targetKey.column,
+                  )
+                : undefined
+              if (targetCell && targetCell.isConnected) {
+                if (region.clientHeight > 0) {
+                  const regionRect = region.getBoundingClientRect()
+                  const cellRect = targetCell.getBoundingClientRect()
+                  const headerRect = region.querySelector("thead")?.getBoundingClientRect()
+                  const nextScrollTop = computeScrollRevealTop({
+                    scrollTop: region.scrollTop,
+                    clientHeight: region.clientHeight,
+                    stickyHeaderHeight: headerRect?.height ?? 0,
+                    itemTop: region.scrollTop + (cellRect.top - regionRect.top),
+                    itemBottom: region.scrollTop + (cellRect.bottom - regionRect.top),
+                  })
+                  if (nextScrollTop !== region.scrollTop) {
+                    region.scrollTop = nextScrollTop
+                  }
+                }
+                targetCell.focus({ preventScroll: true })
+              } else if (region.isConnected) {
+                region.focus({ preventScroll: true })
+              }
             }
           }} />
         <Button type="button" size="sm" variant="outline" tone="accent" onClick={commit}>{t("table_edit.apply")}</Button>

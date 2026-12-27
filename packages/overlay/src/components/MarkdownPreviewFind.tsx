@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, Show } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, Show } from "solid-js"
 import { handleDocumentFindKey, DocumentMatchButtons } from "./DocumentFind"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -74,9 +74,11 @@ export function MarkdownPreviewFind(props: {
     })
   }
   const close = () => {
-    setOpened(false)
-    setQuery("")
-    setIndex(0)
+    batch(() => {
+      setOpened(false)
+      setQuery("")
+      setIndex(0)
+    })
     if (origin?.isConnected) origin.focus({ preventScroll: true })
   }
   const step = (previous: boolean) => {
@@ -130,8 +132,8 @@ export function MarkdownPreviewFind(props: {
         value={query()}
         ariaLabel={t("artifact.file.find")}
         placeholder={t("artifact.file.find")}
-        onValueChange={value => { setIndex(0); setQuery(value) }}
-        onClear={() => { setIndex(0); setQuery("") }}
+        onValueChange={value => batch(() => { setIndex(0); setQuery(value) })}
+        onClear={() => batch(() => { setIndex(0); setQuery("") })}
         onKeyDown={keydown}
       />
       <span class="document-tools__count" role="status">{!query().trim() ? "" : results().length
