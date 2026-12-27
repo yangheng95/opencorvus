@@ -1828,6 +1828,8 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
             app_denylist?: string[] | undefined;
         } | undefined;
     };
+    hookSourceFailures: string[];
+    projectHookSourceFailures: string[];
     discovery: {
         project: boolean;
         extra: string | undefined;
@@ -3688,6 +3690,8 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
             app_denylist?: string[] | undefined;
         } | undefined;
     };
+    hookSourceFailures: string[];
+    projectHookSourceFailures: string[];
     discovery: {
         project: boolean;
         extra: string | undefined;

@@ -5,6 +5,7 @@ export declare function assertGlobalConfigFile(): Promise<string>;
 export declare function currentGlobalState(): Promise<{
     config: Info;
     revision: SourceRevision;
+    hookSourceFailures: string[];
 }>;
 export declare const global: (() => Promise<{
     prompt_profile: {

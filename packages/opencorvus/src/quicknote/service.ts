@@ -76,9 +76,10 @@ export function createNote(input: { content: string; projectID?: string }): Crea
   return { note_id: noteId, summary }
 }
 
-export function listNotes(input?: { projectID?: string }): QuickNoteItem[] {
+export function listNotes(input?: { projectID?: string; query?: string }): QuickNoteItem[] {
   const projectID = resolveProjectScope(input?.projectID)
-  return Database.use((db) =>
+  const query = input?.query?.trim().toLowerCase()
+  const items = Database.use((db) =>
     db
       .select()
       .from(QuickNoteTable)
@@ -86,6 +87,10 @@ export function listNotes(input?: { projectID?: string }): QuickNoteItem[] {
       .orderBy(asc(QuickNoteTable.time_created), asc(QuickNoteTable.id))
       .all()
       .map(toQuickNoteItem),
+  )
+  if (!query) return items
+  return items.filter(
+    (item) => item.content.toLowerCase().includes(query) || item.summary.toLowerCase().includes(query),
   )
 }
 

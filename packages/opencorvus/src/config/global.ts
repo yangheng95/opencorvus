@@ -15,17 +15,24 @@ export function assertGlobalConfigFile() {
   return ConfigPaths.assertCanonicalDirectory(Global.Path.config, ["config.json"])
 }
 
-let globalState: Promise<{ config: Info; revision: SourceRevision }> | undefined
+let globalState: Promise<{ config: Info; revision: SourceRevision; hookSourceFailures: string[] }> | undefined
 
-async function loadStableGlobalState(): Promise<{ config: Info; revision: SourceRevision }> {
+async function loadStableGlobalState(): Promise<{ config: Info; revision: SourceRevision; hookSourceFailures: string[] }> {
   const filepath = await assertGlobalConfigFile()
   while (true) {
     const snapshot = await readSourceSnapshot(filepath)
+    const hookFailures = new Set<string>()
     // File layers stay sparse; published global configuration is effective Info,
     // including schema defaults when the canonical file is absent or blank.
-    const { config: layer, revision } = await loadSourceSnapshot(snapshot)
+    const { config: layer, revision } = await loadSourceSnapshot(snapshot, {
+      onInvalidHookEntry: () => {
+        hookFailures.add("config.hooks")
+      },
+    })
     const config = parseEffectiveConfig(layer, filepath)
-    if (await sourceRevisionsAreCurrent([revision])) return { config, revision }
+    if (await sourceRevisionsAreCurrent([revision])) {
+      return { config, revision, hookSourceFailures: [...hookFailures] }
+    }
   }
 }
 

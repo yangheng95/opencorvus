@@ -51,6 +51,7 @@ const WorktreeGCCandidate = z
 const WorktreeGCPreservation = z
   .object({
     projectID: z.string(),
+    directory: z.string().optional(),
     reason: WorktreeGC.PreservationReason,
     operation: z.literal("inspect-worktree-gc"),
     code: z.string(),
@@ -350,6 +351,7 @@ export const ProjectRoutes = lazy(() =>
             .filter((preservation) => path.resolve(preservation.primaryDir) === current)
             .map((preservation) => ({
               projectID: preservation.projectID,
+              ...(preservation.directory ? { directory: preservation.directory } : {}),
               reason: preservation.reason,
               operation: "inspect-worktree-gc" as const,
               code: preservation.reason.replaceAll("-", "_").toUpperCase(),

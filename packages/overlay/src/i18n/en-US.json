@@ -2145,6 +2145,9 @@
   "diff.loading": "Loading diff…",
   "diff.no_preview": "No preview available for this file.",
   "diff.load_failed": "This change could not be loaded.",
+  "diff.partial_load_failed_staged": "Could not load staged diffs. Verified file entries remain listed with staged actions paused until retry succeeds.",
+  "diff.partial_load_failed_unstaged": "Could not load unstaged diffs. Staged diffs and verified file entries remain visible with unstaged actions paused until retry succeeds.",
+  "diff.partial_load_failed_both": "Could not load staged or unstaged diffs. Verified file entries remain listed with index actions paused until retry succeeds.",
   "diff.preview_load_failed": "Could not load this file's change preview.",
   "diff.original_path": "Original path",
   "diff.destination_path": "Destination path",
@@ -2320,6 +2323,7 @@
   },
   "chat.artifacts.provider_error": "{{source}} catalog unavailable: {{error}}",
   "chat.artifacts.task_stopped": "Task stopped",
+  "chat.artifacts.task_deleted": "Task deleted (historical receipt)",
   "chat.artifacts.review": "Review changes",
   "chat.artifacts.show_more": {
     "one": "Show {{count}} more item",

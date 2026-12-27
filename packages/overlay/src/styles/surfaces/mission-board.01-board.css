@@ -16,8 +16,8 @@ body {
   color: var(--text);
 }
 
-[data-workbench-view="mission-board"]:has(+ .oc-global-dock-layer) .mission-board {
-  padding-bottom: calc(var(--oc-density-control-height) + var(--ui-gap-2xl));
+[data-workbench-view="mission-board"]:has(~ .oc-global-dock-layer) .mission-board {
+  padding-bottom: calc(var(--oc-density-control-height) + var(--ui-gap-2xl) + var(--ui-gap-lg));
 }
 
 .mission-board__header {

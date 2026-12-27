@@ -102,6 +102,7 @@ type LoadHooksOptions = {
   trustedProjects?: readonly string[]
   trustProjectHooks?: boolean
   sourceFailures?: readonly string[]
+  projectSourceFailures?: readonly string[]
 }
 
 type LoadedHooksResult = {
@@ -207,9 +208,21 @@ async function loadHooksForDirectory(
     }
   }
 
+  for (const failure of options?.projectSourceFailures ?? []) {
+    if (projectTrusted) {
+      if (!sourceFailures.includes(failure)) sourceFailures.push(failure)
+    } else if (!skippedUntrustedSources.includes(failure)) {
+      skippedUntrustedSources.push(failure)
+    }
+  }
+
   entries.push(...collectEnabledEntries("genome:project:hooks/hooks.json", genome.project, events))
 
-  return { entries, skippedUntrustedSources, sourceFailures }
+  return {
+    entries,
+    skippedUntrustedSources: [...new Set(skippedUntrustedSources)],
+    sourceFailures: [...new Set(sourceFailures)],
+  }
 }
 
 interface ParsedJsonHookDecision {
@@ -366,6 +379,7 @@ export interface DeclarativeHookDispatchInput {
   trustedProjects?: readonly string[]
   trustProjectHooks?: boolean
   sourceFailures?: readonly string[]
+  projectSourceFailures?: readonly string[]
   input: unknown
   output: unknown
 }
@@ -394,6 +408,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
     trustedProjects: input.trustedProjects,
     trustProjectHooks: input.trustProjectHooks,
     sourceFailures: input.sourceFailures,
+    projectSourceFailures: input.projectSourceFailures,
   })
   const sourceFeedback = loaded.sourceFailures.map(source => "Invalid or unreadable hook configuration at " + source)
   if (sourceFeedback.length && BLOCKABLE_HOOK_EVENTS.has(event)) {

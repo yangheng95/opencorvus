@@ -1,4 +1,4 @@
-import { ArtifactIntegrityError, TaskArtifactSnapshotNotFoundError } from "./contracts"
+import { ArtifactIntegrityError, TaskArtifactLocatorMismatchError, TaskArtifactSnapshotNotFoundError } from "./contracts"
 import { sameFileIdentity } from "./file-digest"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -197,7 +197,7 @@ export function assertArtifactRef(manifest: TaskArtifactSnapshotManifest, ref: T
     declared.bytes !== ref.bytes ||
     declared.sha256 !== ref.sha256
   ) {
-    throw new ArtifactIntegrityError("TaskArtifactStore: artifact ref does not match its manifest")
+    throw new TaskArtifactLocatorMismatchError("TaskArtifactStore: artifact ref does not match its manifest")
   }
 }
 
@@ -209,7 +209,7 @@ export async function verifySnapshotManifestAtRoot(
 ): Promise<{ root: string; manifest: TaskArtifactSnapshotManifest; manifestBytes: Uint8Array }> {
   const identity = TaskArtifactSnapshotIdentitySchema.parse(identityInput)
   if (identity.project_id !== scope.projectID || identity.task_id !== scope.taskID) {
-    throw new ArtifactIntegrityError("TaskArtifactStore: snapshot identity is outside the current Task")
+    throw new TaskArtifactLocatorMismatchError("TaskArtifactStore: snapshot identity is outside the current Task")
   }
   validateScope()
   try {
@@ -229,7 +229,6 @@ export async function verifySnapshotManifestAtRoot(
     throw cause
   }
   const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest", undefined, undefined, TASK_ARTIFACT_MAX_READ_BYTES)
-  if (sha256(manifestBytes) !== identity.manifest_sha256) throw new ArtifactIntegrityError("TaskArtifactStore: manifest digest mismatch")
   let decoded: unknown
   try {
     decoded = JSON.parse(manifestBytes.toString("utf8"))
@@ -242,14 +241,17 @@ export async function verifySnapshotManifestAtRoot(
     throw new ArtifactIntegrityError("TaskArtifactStore: manifest bytes are not canonical")
   }
   if (
-    manifest.project_id !== identity.project_id ||
-    manifest.task_id !== identity.task_id ||
+    manifest.project_id !== scope.projectID ||
+    manifest.task_id !== scope.taskID ||
     manifest.snapshot_id !== identity.snapshot_id
   ) {
     throw new ArtifactIntegrityError("TaskArtifactStore: manifest identity mismatch")
   }
   const trees = Object.keys(manifest.trees)
   await assertSnapshotRootEntries(root, trees)
+  if (sha256(manifestBytes) !== identity.manifest_sha256) {
+    throw new TaskArtifactLocatorMismatchError("TaskArtifactStore: manifest digest mismatch")
+  }
   validateScope()
   return { root, manifest: deepFreeze(manifest) as TaskArtifactSnapshotManifest, manifestBytes }
 }

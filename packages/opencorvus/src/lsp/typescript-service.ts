@@ -369,6 +369,7 @@ export type FileDiagnosticInspection = {
   truncated?: boolean
   incomplete?: boolean
   status: "ok" | "unavailable" | "disabled"
+  diagnosticStatus?: "received" | "unversioned" | "timeout" | "superseded" | "closed"
 }
 
 export async function workspaceProblems(
@@ -399,6 +400,7 @@ export async function workspaceProblems(
     warnings: number
     diagnostics: Diagnostic[]
     truncated?: boolean
+    diagnosticStatus?: "received" | "unversioned" | "timeout" | "superseded" | "closed"
   }> = []
   const skippedFiles: Array<{ path: string; reason: "unavailable" | "disabled" }> = []
   let remaining = Math.min(options.limit ?? maxDiagnostics, maxDiagnostics)
@@ -440,7 +442,19 @@ export async function workspaceProblems(
     const fileWarnings = summary.totalWarnings
     totalErrors += fileErrors
     totalWarnings += fileWarnings
-    if (!summary.diagnostics.length && fileErrors === 0 && fileWarnings === 0) continue
+    const uncertainStatus = summary.diagnosticStatus !== undefined && summary.diagnosticStatus !== "received"
+    if (!summary.diagnostics.length && fileErrors === 0 && fileWarnings === 0) {
+      if (uncertainStatus) {
+        files.push({
+          path: relative,
+          diagnostics: [],
+          errors: 0,
+          warnings: 0,
+          diagnosticStatus: summary.diagnosticStatus,
+        })
+      }
+      continue
+    }
     if (remaining <= 0) {
       truncated = true
       continue
@@ -455,6 +469,7 @@ export async function workspaceProblems(
       errors: fileErrors,
       warnings: fileWarnings,
       ...(fileTruncated ? { truncated: true } : {}),
+      ...(summary.diagnosticStatus ? { diagnosticStatus: summary.diagnosticStatus } : {}),
     })
   }
   return { files, totalErrors, totalWarnings, truncated, incomplete, skippedFiles }

@@ -162,17 +162,19 @@ export function ChangeRow(props: {
       </button>
       <ChangeRowContent row={props.row} showScope={props.showScope} />
       <Show when={props.row.group.gitScope}>
-        {scope => (
+        {scope => {
+          const scopeDisabled = () => Boolean(props.git?.isScopeDisabled?.(scope()))
+          return (
           <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
             onMouseDown={event => event.stopPropagation()}
             onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
             <Show when={props.row.item.status !== "conflicted"} fallback={
-              <button type="button" disabled={props.git?.busy || !reviewed()?.conflicted}
+              <button type="button" disabled={props.git?.busy || scopeDisabled() || !reviewed()?.conflicted}
                 data-ui="git-resolve-conflict" aria-haspopup="dialog"
                 title={resolveLabel()} aria-label={resolveLabel()}
                 onClick={() => {
                   const entry = reviewed()
-                  if (entry?.conflicted && !props.git?.busy) props.git?.resolveConflict(entry)
+                  if (entry?.conflicted && !props.git?.busy && !scopeDisabled()) props.git?.resolveConflict(entry)
                 }}>
                 <Icon name="check" size="compact" />
               </button>
@@ -180,24 +182,26 @@ export function ChangeRow(props: {
             <Show when={scope() === "unstaged" && reviewed()}>
               {entry => (
               <button type="button"
-                aria-disabled={props.git?.busy || undefined}
+                disabled={scopeDisabled()}
+                aria-disabled={props.git?.busy || scopeDisabled() || undefined}
                 aria-busy={props.git?.busy || undefined}
                 data-ui="git-discard-file"
                 aria-label={t("git_review.discard_file", { file: props.row.pathLabel })} title={t("git_review.discard")}
-                onClick={() => { if (!props.git?.busy) props.git?.discard(entry()) }}>
+                onClick={() => { if (!props.git?.busy && !scopeDisabled()) props.git?.discard(entry()) }}>
                 <Icon name="rewind" size="compact" />
               </button>
               )}
             </Show>
             <button type="button"
-              aria-disabled={props.git?.busy || undefined}
+              disabled={scopeDisabled()}
+              aria-disabled={props.git?.busy || scopeDisabled() || undefined}
               aria-busy={props.git?.busy || undefined}
               data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
               data-git-file-path={props.row.item.file}
               title={t(scope() === "staged" ? "git_review.unstage" : "git_review.stage")}
               aria-label={t(scope() === "staged" ? "git_review.unstage_file" : "git_review.stage_file", { file: props.row.pathLabel })}
               onClick={(event) => {
-                if (!props.git?.busy) {
+                if (!props.git?.busy && !scopeDisabled()) {
                   event.currentTarget.focus({ preventScroll: true })
                   props.git?.index(scope(), { paths: [props.row.item.file] })
                 }
@@ -206,7 +210,8 @@ export function ChangeRow(props: {
             </button>
             </Show>
           </span>
-        )}
+          )
+        }}
       </Show>
     </ListboxItem>
   )

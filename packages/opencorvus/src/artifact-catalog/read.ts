@@ -5,6 +5,7 @@ import {
   type TaskArtifactReadAuthority,
   readTaskArtifactContent,
   readTaskArtifactSnapshotManifest,
+  TaskArtifactLocatorMismatchError,
   TaskArtifactSnapshotNotFoundError,
 } from "@/task-artifact/store"
 import {
@@ -28,7 +29,7 @@ import {
 import { textReadResult } from "./text-window"
 
 function translateSnapshotNotFound(error: unknown): never {
-  if (error instanceof TaskArtifactSnapshotNotFoundError) {
+  if (error instanceof TaskArtifactSnapshotNotFoundError || error instanceof TaskArtifactLocatorMismatchError) {
     throw new ArtifactReadNotFoundError(`artifact_read: ${error.message}`)
   }
   throw error

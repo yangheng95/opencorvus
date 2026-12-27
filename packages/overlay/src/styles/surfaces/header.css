@@ -35,6 +35,8 @@
   --oc-header-height: calc(44px * var(--ui-scale));
   --oc-header-padding-x: var(--ui-chat-header-padding-x);
   --oc-header-gap: calc(10px * var(--ui-scale));
+  container-type: inline-size;
+  container-name: chat-header;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   background: var(--chat-canvas);
@@ -46,11 +48,13 @@
   display: flex;
   align-items: center;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: calc(24px * var(--ui-scale));
+  overflow: hidden;
   gap: var(--ui-gap-xs);
 }
 
 .chat-title-group .chat-title {
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -61,6 +65,7 @@
   --oc-button-border: 0 solid transparent;
   --oc-button-shadow: none;
 
+  flex: 0 0 auto;
   width: calc(24px * var(--ui-scale));
   min-width: calc(24px * var(--ui-scale));
   color: var(--text-muted);
@@ -244,20 +249,33 @@
   white-space: nowrap;
 }
 
-@media (max-width: 520px) {
-  .session-fork-lineage {
+@container chat-header (max-width: 520px) {
+  .session-fork-lineage,
+  .session-fork-lineage:has([data-ui="session-fork-worktree-badge"]) {
     min-width: calc(28px * var(--ui-scale));
-    flex: 0 0 auto;
+    flex: 0 1 auto;
   }
 
   .session-fork-lineage__pill[data-ui="session-fork-parent-link"],
   .session-fork-lineage__pill[data-ui="session-fork-parent-link"].oc-button {
     --oc-button-padding-x: var(--ui-gap-xs);
+    flex: 0 0 auto;
     padding: 0 var(--ui-gap-xs);
     gap: 0;
   }
 
   .session-fork-lineage__pill[data-ui="session-fork-parent-link"] .session-fork-lineage__label {
+    display: none;
+  }
+}
+
+@container chat-header (max-width: 380px) {
+  .chat-header-main,
+  .chat-header-actions {
+    gap: var(--ui-gap-xs);
+  }
+
+  .chat-title-icon {
     display: none;
   }
 }

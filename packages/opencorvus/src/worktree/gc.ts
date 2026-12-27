@@ -76,6 +76,7 @@ export namespace WorktreeGC {
   export type Preservation = {
     projectID: string
     primaryDir: string
+    directory?: string
     reason: z.infer<typeof PreservationReason>
     detail: string
   }
@@ -394,18 +395,21 @@ export namespace WorktreeGC {
         opts?.signal?.throwIfAborted()
         try {
           if (sandboxKeys.has(key)) {
-            if (
-              !(await fs.stat(directory).catch((error: NodeJS.ErrnoException) => {
+            const present = Boolean(
+              await fs.stat(directory).catch((error: NodeJS.ErrnoException) => {
                 if (error.code !== "ENOENT") throw error
                 return undefined
-              }))
+              }),
             )
-              preservations.push({
-                projectID: project.id,
-                primaryDir,
-                reason: "durable-sandbox-owner",
-                detail: `Durable sandbox ownership is preserved for ${directory}`,
-              })
+            preservations.push({
+              projectID: project.id,
+              primaryDir,
+              directory,
+              reason: "durable-sandbox-owner",
+              detail: present
+                ? `Durable sandbox ownership is preserved for present worktree ${directory}; release explicitly via project worktree removal.`
+                : `Durable sandbox ownership is preserved for missing worktree ${directory}; release explicitly via project worktree removal.`,
+            })
             continue
           }
           const candidate = await observe(
@@ -517,14 +521,15 @@ export namespace WorktreeGC {
         })
         options?.signal?.throwIfAborted()
         if (!result.removed || result.proof !== "ownerless") {
+          const stale = result.reason === "stale_snapshot"
           settlements.push({
             status: "preserved",
             scope: "candidate",
             projectID: c.projectID,
             directory: c.directory,
-            reason: "active-owner",
-            operation: "prove-worktree-ownerless",
-            code: "ACTIVE_OWNER",
+            reason: stale ? "candidate-changed" : "active-owner",
+            operation: stale ? "revalidate-worktree" : "prove-worktree-ownerless",
+            code: stale ? "GC_CANDIDATE_CHANGED" : "ACTIVE_OWNER",
           })
           continue
         }

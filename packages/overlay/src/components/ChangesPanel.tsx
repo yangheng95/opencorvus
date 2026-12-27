@@ -3,7 +3,7 @@
 // Clicking a row resolves the same shared diff data that the workspace preview uses;
 // FileChangesView renders the result inline below the row.
 
-import { For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import { GitCommitReview, GitDrawers } from "./GitDrawers"
 import { createVcsBranch } from "../services/meta"
 import { VcsCommitForm } from "./VcsCommitForm"
@@ -24,17 +24,57 @@ export type { ChangesPanelProps, ReviewScopeMode } from "./changes-controller"
 
 export function ChangesPanel(props: ChangesPanelProps) {
   const controller = createChangesController(props)
+  let toolbarEl: HTMLDivElement | undefined
+  let sawRetryLoading = false
+  const [pendingRetryFocus, setPendingRetryFocus] = createSignal(false)
   const {
     panelActive, scopeMode, selectedCommit, setSelectedCommit, historyRevision, vcsRefreshToken,
     setVcsRefreshToken, branchName, setBranchName, branches, branchMenuOpen, setBranchMenuOpen, branchesLoading,
     branchesError, switchingBranch, branchFeedback, setBranchFeedback, scheduleCommitFocus, selectScope,
-    projectDirectory, sessionScopeKey, refetchSession, refetchVcs, resolvedVcsGroups, groups, currentVcsStatus, git, busy,
+    projectDirectory, sessionScopeKey, refetchSession, refetchVcs, resolvedVcsGroups, groups, vcsScopeErrors,
+    currentVcsStatus, git, busy,
     runGit, gitActions, isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, vcsBranchLabel,
     fetchBranches, handleSwitchBranch, canCommitGitChanges,
   } = controller
+  createEffect(() => {
+    scopeMode()
+    projectDirectory()
+    sawRetryLoading = false
+    setPendingRetryFocus(false)
+  })
+  createEffect(() => {
+    if (!pendingRetryFocus()) return
+    if (isLoading()) {
+      sawRetryLoading = true
+      return
+    }
+    if (currentError()) {
+      if (sawRetryLoading) {
+        sawRetryLoading = false
+        setPendingRetryFocus(false)
+      }
+      return
+    }
+    sawRetryLoading = false
+    setPendingRetryFocus(false)
+    const host = toolbarEl?.parentElement
+    if (!host) return
+    window.requestAnimationFrame(() => {
+      if (currentError() || !host.isConnected) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+      const nextTarget =
+        host.querySelector<HTMLElement>(
+          '.file-changes-view button:not(:disabled), [data-ui="changes-vcs-refresh"]:not(:disabled), [data-ui="changes-panel-toolbar"] button:not(:disabled)',
+        ) ?? null
+      if (nextTarget?.isConnected && nextTarget.getClientRects().length > 0) {
+        nextTarget.focus({ preventScroll: true })
+      }
+    })
+  })
   return (
     <>
-      <div class="changes-panel-toolbar" data-ui="changes-panel-toolbar">
+      <div ref={(el) => { toolbarEl = el }} class="changes-panel-toolbar" data-ui="changes-panel-toolbar">
         <SegmentedControl<ReviewScopeMode>
           size="sm"
           value={scopeMode()}
@@ -376,8 +416,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
               data-ui="changes-load-retry"
               aria-disabled={isLoading() || undefined}
               aria-busy={isLoading() || undefined}
-              onClick={() => {
+              onClick={(event) => {
                 if (isLoading()) return
+                const trigger = event.currentTarget
+                const hadFocus = document.activeElement === trigger || trigger.contains(document.activeElement)
+                if (hadFocus) {
+                  sawRetryLoading = false
+                  setPendingRetryFocus(true)
+                }
                 if (scopeMode() === "session") void refetchSession()
                 else void refetchVcs()
               }}
@@ -387,6 +433,43 @@ export function ChangesPanel(props: ChangesPanelProps) {
           }
         >
           {t("diff.load_failed")}
+        </Feedback>
+      </Show>
+      <Show when={vcsScopeErrors().length > 0 && !currentError() && !prerequisiteNotice()}>
+        <Feedback
+          tone="error"
+          data-ui="changes-partial-load-error"
+          details={
+            vcsScopeErrors()
+              .map((item) => formatErrorDetails(item.error))
+              .filter(Boolean)
+              .join("\n") || undefined
+          }
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="changes-partial-load-retry"
+              aria-disabled={isLoading() || undefined}
+              aria-busy={isLoading() || undefined}
+              onClick={() => {
+                if (!isLoading()) void refetchVcs()
+              }}
+            >
+              {t(isLoading() ? "common.retrying" : "common.retry")}
+            </Button>
+          }
+        >
+          {t(
+            vcsScopeErrors().some((item) => item.scope === "staged") &&
+              vcsScopeErrors().some((item) => item.scope === "unstaged")
+              ? "diff.partial_load_failed_both"
+              : vcsScopeErrors().some((item) => item.scope === "staged")
+                ? "diff.partial_load_failed_staged"
+                : "diff.partial_load_failed_unstaged",
+          )}
         </Feedback>
       </Show>
       <Show when={bodyState() === "ready"} fallback={

@@ -2145,6 +2145,9 @@
   "diff.loading": "正在加载差异…",
   "diff.no_preview": "此文件暂无可用预览。",
   "diff.load_failed": "无法加载此项修改。",
+  "diff.partial_load_failed_staged": "无法加载已暂存差异。已核验的文件清单仍保持可见，暂存区操作已暂停，请重试。",
+  "diff.partial_load_failed_unstaged": "无法加载未暂存差异。已暂存差异和已核验的文件清单仍保持可见，未暂存操作已暂停，请重试。",
+  "diff.partial_load_failed_both": "无法加载已暂存和未暂存差异。已核验的文件清单仍保持可见，暂存区操作已暂停，请重试。",
   "diff.preview_load_failed": "无法加载此文件的修改预览。",
   "diff.original_path": "原路径",
   "diff.destination_path": "目标路径",
@@ -2320,6 +2323,7 @@
   },
   "chat.artifacts.provider_error": "{{source}} 目录不可用：{{error}}",
   "chat.artifacts.task_stopped": "任务已停止",
+  "chat.artifacts.task_deleted": "任务已删除（历史回执）",
   "chat.artifacts.review": "查看修改",
   "chat.artifacts.show_more": {
     "one": "再显示 {{count}} 项",

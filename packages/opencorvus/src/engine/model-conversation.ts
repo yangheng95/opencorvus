@@ -159,6 +159,7 @@ export const ConversationTurnArtifactSummary = z
         title: z.string(),
         status: z.enum(["settled", "stopped"]),
         reason: z.string().optional(),
+        catalogAvailable: z.boolean(),
       })
       .strict(),
     scope: z.enum(["task", "mission"]),

@@ -261,9 +261,19 @@ export function projectMissionTurnArtifacts(
       taskID: string
       title: string | null
       reason: string | null
+      catalogAvailable: number
     }>(sql`
     SELECT d.id, d.payload, d.causation_id AS causation, s.id AS settlement, s.type,
-      s.aggregate_id AS taskID, t.title, json_extract(s.payload, '$.reason') AS reason
+      s.aggregate_id AS taskID, t.title, json_extract(s.payload, '$.reason') AS reason,
+      CASE
+        WHEN t.id IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM protocol_event del
+          WHERE del.aggregate_type = 'task'
+            AND del.aggregate_id = s.aggregate_id
+            AND del.type = 'task.deleted'
+        ) THEN 1
+        ELSE 0
+      END AS catalogAvailable
     FROM protocol_event d
     LEFT JOIN protocol_event s ON s.id = d.causation_id AND s.aggregate_type = 'task'
     LEFT JOIN ${EngineTaskTable} t ON t.id = s.aggregate_id AND t.project_id = ${Instance.project.id}
@@ -290,6 +300,7 @@ export function projectMissionTurnArtifacts(
           title: row.title ?? `Task ${row.taskID}`,
           status: stopped ? "stopped" : "settled",
           ...(stopped && typeof row.reason === "string" && row.reason ? { reason: row.reason } : {}),
+          catalogAvailable: Boolean(row.catalogAvailable),
         },
       }),
     ]
@@ -343,7 +354,7 @@ export function projectTaskTurnArtifacts(input: { taskID: string; view?: Convers
             userMessageID,
             settlementEventID,
             scope: "task",
-            task: { id: task.id, title: task.title, status: "settled" },
+            task: { id: task.id, title: task.title, status: "settled", catalogAvailable: true },
           }),
         ]
       : []

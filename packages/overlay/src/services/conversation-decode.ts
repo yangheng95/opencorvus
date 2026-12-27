@@ -63,6 +63,7 @@ export function parseConversationTurnArtifacts(
         title: String(task.title || ""),
         status,
         ...(typeof task.reason === "string" && task.reason ? { reason: task.reason } : {}),
+        catalogAvailable: typeof task.catalogAvailable === "boolean" ? task.catalogAvailable : true,
       },
       scope,
       settlementEventID,

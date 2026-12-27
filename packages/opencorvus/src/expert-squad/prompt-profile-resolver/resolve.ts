@@ -206,10 +206,13 @@ export async function resolveExternalPackageRevisionSnapshot(input: {
   }
   const loaded = await ExpertSquadRegistry.loadPackageRevisionSnapshot(input.expectedPackageDigest)
   if (loaded.id !== input.activeRevision.id || loaded.namespace !== input.activeRevision.namespace) {
-    throw new Error(
-      `Expert squad revision ${input.expectedPackageDigest} has identity ${loaded.namespace}/${loaded.id}, ` +
+    throw new ExpertSquadRegistry.ExternalExpertSquadPackageRevisionUnavailableError({
+      reason: "identity_mismatch",
+      expectedPackageDigest: input.expectedPackageDigest,
+      message:
+        `Expert squad revision ${input.expectedPackageDigest} has identity ${loaded.namespace}/${loaded.id}, ` +
         `expected ${input.activeRevision.namespace}/${input.activeRevision.id}`,
-    )
+    })
   }
   return {
     scope: input.activeRevision.scope,

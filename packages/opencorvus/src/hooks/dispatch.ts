@@ -9,7 +9,7 @@ type DeclarativeHookEventName = (typeof DeclarativeHooks.ALL_DECLARATIVE_HOOK_EV
 
 export type RuntimeDeclarativeHookInput = Omit<
   DeclarativeHookDispatchInput,
-  "inlineHooks" | "projectInlineHooks" | "trustedProjects" | "trustProjectHooks"
+  "inlineHooks" | "projectInlineHooks" | "trustedProjects" | "trustProjectHooks" | "sourceFailures" | "projectSourceFailures"
 >
 
 type ExtensionHostLifecycleDispatcher = (input: RuntimeDeclarativeHookInput) => Promise<void>
@@ -52,21 +52,26 @@ export function activeHookDirectory() {
 function hookSources(projectDir?: string) {
   return Config.withConfigGenerationRead(async () => {
     const sourceFailures: string[] = []
+    const projectSourceFailures: string[] = []
     const failed = (source: string) => (error: unknown) => {
       sourceFailures.push(source)
       Log.Default.warn("hook source unavailable", { source, reason: error instanceof Error ? error.name : "invalid" })
       return undefined
     }
-    const globalConfig = await Config.getGlobal().catch(failed("global config"))
+    const globalState = await Config.getGlobalState().catch(failed("global config"))
+    if (globalState?.hookSourceFailures.length) sourceFailures.push(...globalState.hookSourceFailures)
     const active = !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG && activeHookDirectory()
     const project = projectDir && active && normalizeProjectKey(active) === normalizeProjectKey(projectDir)
       ? await Config.state().catch(failed("project config"))
       : undefined
+    if (project?.hookSourceFailures.length) sourceFailures.push(...project.hookSourceFailures)
+    if (project?.projectHookSourceFailures.length) projectSourceFailures.push(...project.projectHookSourceFailures)
     return {
-      sourceFailures,
-      inlineHooks: globalConfig?.hooks,
+      sourceFailures: [...new Set(sourceFailures)],
+      projectSourceFailures: [...new Set(projectSourceFailures)],
+      inlineHooks: globalState?.config.hooks,
       projectInlineHooks: project?.projectSource.hooks,
-      trustedProjects: globalConfig?.trusted_hook_projects ?? [],
+      trustedProjects: globalState?.config.trusted_hook_projects ?? [],
     }
   })
 }

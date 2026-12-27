@@ -270,10 +270,22 @@ async function resolveTaskCreationResolution(input: {
       return resolved
     }
     if (resolved.scope !== "built_in") {
-      return PromptProfileResolver.resolveExternalPackageRevisionSnapshot({
-        activeRevision: resolved,
-        expectedPackageDigest: input.task.expectedPackageDigest,
-      })
+      try {
+        return await PromptProfileResolver.resolveExternalPackageRevisionSnapshot({
+          activeRevision: resolved,
+          expectedPackageDigest: input.task.expectedPackageDigest,
+        })
+      } catch (error) {
+        if (error instanceof Error && error.name === "ExternalExpertSquadPackageRevisionUnavailableError") {
+          throw new TaskExpectedPackageDigestConflictError({
+            message: `Expert squad ${selectedProfileID} resolved package digest ${resolved.packageDigest}, expected ${input.task.expectedPackageDigest}`,
+            profileID: selectedProfileID,
+            expectedPackageDigest: input.task.expectedPackageDigest,
+            actualPackageDigest: resolved.packageDigest,
+          })
+        }
+        throw error
+      }
     }
     throw new TaskExpectedPackageDigestConflictError({
       message: `Expert squad ${selectedProfileID} resolved package digest ${resolved.packageDigest}, expected ${input.task.expectedPackageDigest}`,

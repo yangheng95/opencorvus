@@ -8,6 +8,7 @@ export type ConfigLoadOptions = {
     persistMigrations?: boolean;
     projectOwnedSource?: "project" | "non-project";
     base?: Info;
+    onInvalidHookEntry?: (source: string, event: string, index?: number) => void;
 };
 export declare const CONFIG_SCHEMA_URL = "https://opencorvus.ai/config.json";
 export declare function assertProjectOwnedConfigSource(data: unknown, source: string, loadOptions?: ConfigLoadOptions): void;

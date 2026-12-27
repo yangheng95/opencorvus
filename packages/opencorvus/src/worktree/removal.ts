@@ -64,6 +64,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   directory: string
   removed: boolean
   proof?: "owned" | "ownerless"
+  reason?: "active_owner" | "stale_snapshot" | "admission_closed"
   receipt?: import("@opencorvus-ai/transport-protocol").ProjectWorktreeDeleteReceipt
 }> {
   const projectID = input.projectID ?? Instance.project.id
@@ -79,7 +80,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
     ? await ProjectDirectoryAdmission.activeOverlappingOperation(input.directory)
     : undefined
   if (activeMutation && activeMutation.kind !== "reclamation" && activeMutation.ownerObservation !== "dead_or_reused") {
-    return { directory: input.directory, removed: false, proof: "owned" }
+    return { directory: input.directory, removed: false, proof: "owned", reason: "active_owner" }
   }
   // Recursive cleanup can time out after removing only some children.
   // Resume the durable plan even if the original directory still exists.
@@ -109,14 +110,14 @@ export async function removeManagedProjectWorktreeDirectory(input: {
         removalIdentity.inode !== occurrence.inode ||
         removalIdentity.birthtimeNs !== occurrence.birthtimeNs))
   ) {
-    return { directory: input.directory, removed: false, proof: "owned" }
+    return { directory: input.directory, removed: false, proof: "owned", reason: "stale_snapshot" }
   }
   if (
     (removalIdentity.authority.kind === "public" &&
       removalIdentity.authority.releaseSandboxOwnership !== (input.releaseSandboxOwnership === true)) ||
     (removalIdentity.authority.kind === "project_delete" && !input.projectDeletionAdmission)
   ) {
-    return { directory: input.directory, removed: false, proof: "owned" }
+    return { directory: input.directory, removed: false, proof: "owned", reason: "stale_snapshot" }
   }
   if (removalIdentity.authority.kind === "project_delete") {
     const deletion = input.projectDeletionAdmission
@@ -136,7 +137,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
     ProjectDirectoryAdmission.domainOperationID(projectID, retained.operationID) !==
       removeOperationID(removalIdentity)
   ) {
-    return { directory: input.directory, removed: false, proof: "owned" }
+    return { directory: input.directory, removed: false, proof: "owned", reason: "stale_snapshot" }
   }
   const immutableRemoval = removalIdentity
   const operationID =
@@ -152,7 +153,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
     if (ProjectDirectoryAdmission.ClosedError.isInstance(error)) return undefined
     throw error
   })
-  if (!acquired) return { directory: input.directory, removed: false, proof: "owned" }
+  if (!acquired) return { directory: input.directory, removed: false, proof: "owned", reason: "admission_closed" }
   if (acquired.outcome !== "acquired") throw new Error(`Managed worktree reclamation admission was not acquired`)
   const admission = acquired.token
   // A resumed operation may have partial effects even while its directory remains.
@@ -203,6 +204,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
       const projectDelete = immutableRemoval.authority.kind === "project_delete"
       const releaseSandboxOwnership =
         immutableRemoval.authority.kind === "public" && immutableRemoval.authority.releaseSandboxOwnership
+      let staleSnapshot = false
       const result = await WorktreeOwnershipCriticalSection.remove({
         directory: directoryIdentity.key,
         acquisition: input.ownershipAcquisition,
@@ -227,6 +229,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
           if (JSON.stringify(currentSandboxAuthority ?? null) !== JSON.stringify(immutableRemoval.sandboxAuthority)) {
             if (activePartial)
               throw new RetainedReclamationConflict(`Sandbox authority changed during retained removal`)
+            staleSnapshot = true
             return WorktreeOwnershipCriticalSection.owned()
           }
           return WorktreeOwnershipCriticalSection.ownerless(ownerProof.markerProof)
@@ -333,7 +336,12 @@ export async function removeManagedProjectWorktreeDirectory(input: {
       })
       if (result.status === "owned") {
         if (!effectStarted) ProjectDirectoryAdmission.settle(admission, () => undefined)
-        return { directory: input.directory, removed: false, proof: "owned" as const }
+        return {
+          directory: input.directory,
+          removed: false,
+          proof: "owned" as const,
+          reason: staleSnapshot ? ("stale_snapshot" as const) : ("active_owner" as const),
+        }
       }
       return {
         directory: input.directory,
@@ -357,7 +365,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   } catch (error) {
     if (!effectStarted && !settled) ProjectDirectoryAdmission.settle(admission, () => undefined)
     if (error instanceof RetainedReclamationConflict) {
-      return { directory: input.directory, removed: false, proof: "owned" }
+      return { directory: input.directory, removed: false, proof: "owned", reason: "stale_snapshot" }
     }
     throw error
   }
@@ -533,7 +541,13 @@ export async function removeWithAcquisition(
     forceDirtyDigest: input.forceDirtyDigest,
     ownershipAcquisition,
   })
-  if (!result.removed) throw new RemoveFailedError({ message: `Worktree is actively owned: ${input.directory}` })
+  if (!result.removed) {
+    if (result.reason === "stale_snapshot") throw occurrenceChanged(input.directory)
+    if (result.reason === "admission_closed") {
+      throw new RemoveFailedError({ message: `Worktree removal admission is closed: ${input.directory}` })
+    }
+    throw new RemoveFailedError({ message: `Worktree is actively owned: ${input.directory}` })
+  }
   return true
 }
 

@@ -36,6 +36,9 @@ import { Question } from "@/question"
 import { failedToolQuestions } from "@/question/publication"
 import { terminalizeRecoveredIncompleteAssistant } from "@/session/interrupted-assistant-recovery"
 import { taskIDForSession } from "./task-session-lineage"
+import { Log } from "@/util/log"
+
+const log = Log.create({ service: "engine.host-recovery" })
 
 const MISSION_RECOVERY_CONCURRENCY = 4
 const MISSION_RECOVERY_PAGE_SIZE = MISSION_RECOVERY_CONCURRENCY
@@ -53,6 +56,8 @@ export type StartedTaskProjectRecoveryResult = {
   missionAttempted: number
   missionWoken: number
   missionCompleted: number
+  missionCoalesced: number
+  missionDeferred: number
   failures: StartedTaskProjectRecoveryFailure[]
 }
 
@@ -149,15 +154,26 @@ async function scanMissionExecution(sessionID: string): Promise<TaskControlScanR
   }))
   if (!recovered) return { activated: 0 }
   if (recovered.status === "woken") {
+    log.info("mission process recovery woken", {
+      sessionID,
+      occurrenceID: recovered.occurrenceID,
+      wakeMessageID: recovered.wakeMessageID,
+      attempt: recovered.attempt,
+    })
     return { activated: 1 }
   }
-  if (recovered.status === "owned") {
-    return { activated: 0 }
-  }
-  if (recovered.status === "live") {
+  if (recovered.status === "owned" || recovered.status === "live") {
+    log.debug("mission process recovery deferred to live owner", {
+      sessionID,
+      status: recovered.status,
+    })
     return { activated: 0 }
   }
   if (recovered.status === "closure_settled") {
+    log.info("mission process recovery closure settled", {
+      sessionID,
+      closureEventID: recovered.closureEventID,
+    })
     return { activated: 0 }
   }
   return { activated: 0 }
@@ -220,11 +236,13 @@ async function requestMissionProjectReconciliation(input: {
   projectID: string
   directory: string
   failures: StartedTaskProjectRecoveryFailure[]
-}): Promise<{ attempted: number; woken: number; completed: number }> {
+}): Promise<{ attempted: number; woken: number; completed: number; coalesced: number; deferred: number }> {
   const driver = missionProjectReconciliationState()
   let attempted = 0
   let woken = 0
   let completed = 0
+  let coalesced = 0
+  let deferred = 0
   let afterSessionID: string | undefined
   function* candidates() {
     while (true) {
@@ -245,7 +263,9 @@ async function requestMissionProjectReconciliation(input: {
     run: async (candidate) => {
       attempted += 1
       try {
-        const activated = await driver.request(candidate.sessionID, { propagateFailure: true })
+        const admission = await driver.requestWithAdmission(candidate.sessionID, { propagateFailure: true })
+        if (admission.status === "coalesced") coalesced += 1
+        const activated = admission.status === "admitted" ? admission.activated : 0
         woken += activated
         // Completion is derived from the exact candidate, not from its
         // position in a page after independently completing siblings vanish.
@@ -256,6 +276,7 @@ async function requestMissionProjectReconciliation(input: {
           limit: 1,
         })
         if (current.length === 0) completed += 1
+        else deferred += 1
       } catch (error) {
         input.failures.push({
           directory: input.directory,
@@ -264,7 +285,7 @@ async function requestMissionProjectReconciliation(input: {
       }
     },
   })
-  return { attempted, woken, completed }
+  return { attempted, woken, completed, coalesced, deferred }
 }
 
 export async function recoverStartedTaskProjects(input: {
@@ -291,6 +312,8 @@ export async function recoverStartedTaskProjects(input: {
     missionAttempted: 0,
     missionWoken: 0,
     missionCompleted: 0,
+    missionCoalesced: 0,
+    missionDeferred: 0,
     failures: outcomes.flatMap((outcome) =>
       outcome.initialized ? [] : [{ directory: outcome.directory, error: outcome.error }],
     ),
@@ -388,6 +411,8 @@ export async function recoverStartedTaskExecutions(input?: {
   let missionWoken = 0
   let missionCompleted = stopRecovery.missionCompleted
   let missionAttempted = stopRecovery.missionAttempted
+  let missionCoalesced = 0
+  let missionDeferred = 0
   const missionFailures: StartedTaskProjectRecoveryFailure[] = []
   const result = await recoverStartedTaskProjects({
     directories,
@@ -402,6 +427,8 @@ export async function recoverStartedTaskExecutions(input?: {
               missionAttempted += mission.attempted
               missionWoken += mission.woken
               missionCompleted += mission.completed
+              missionCoalesced += mission.coalesced
+              missionDeferred += mission.deferred
             }),
             reconcileInterruptedStandaloneSessions(standalone.filter(session =>
               session.projectID === projectID && Project.samePath(session.directory, directory),
@@ -417,6 +444,8 @@ export async function recoverStartedTaskExecutions(input?: {
     missionAttempted,
     missionWoken,
     missionCompleted,
+    missionCoalesced,
+    missionDeferred,
     failures: [
       ...stopRecovery.failures,
       ...discovery.failures.map(({ directory, error }) => ({ directory, error })),

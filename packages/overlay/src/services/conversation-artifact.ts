@@ -178,7 +178,9 @@ export async function loadConversationArtifactContent(input: {
   }
 }
 
-export type TurnReceipt = TaskTurnArtifactsResponse[number]
+export type TurnReceipt = Omit<TaskTurnArtifactsResponse[number], "task"> & {
+  task: TaskTurnArtifactsResponse[number]["task"] & { catalogAvailable?: boolean }
+}
 export type TurnDetail = TaskTurnArtifactDetailsResponse[number]
 
 type Catalog = Map<string | null, TurnDetail>

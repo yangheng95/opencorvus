@@ -182,7 +182,11 @@ export interface CardNode {
   /** Terminal artifacts authored for the exact user/assistant turn represented
    * by this card. The backend resolves immutable completion locators; the
    * renderer never infers ownership from the currently selected Task. */
-  turnArtifacts?: TaskTurnArtifactsResponse
+  turnArtifacts?: Array<
+    Omit<TaskTurnArtifactsResponse[number], "task"> & {
+      task: TaskTurnArtifactsResponse[number]["task"] & { catalogAvailable?: boolean }
+    }
+  >
   /** Disclosure identity only. The original message content stays in parts. */
   collapsedContexts?: Array<{ messageID: string; kind: ContextKind }>
   /** Projected display role or exact dynamic agent stage. */

@@ -404,7 +404,7 @@ export async function info(options?: { abort?: AbortSignal }): Promise<Info> {
   const [, textResult, sourceResult, configuredRemoteResult] = await Promise.allSettled([
     ensureMonitoring(),
     gitText(
-      gitSourceEntryGit(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"], {
+      gitSourceEntryGit(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--no-renames", "--untracked-files=no"], {
         cwd: directory,
         abort,
         timeoutProfile: "fast",

@@ -376,7 +376,7 @@ export namespace Ripgrep {
         if (code === 2 && stderrText) {
           const kind = /error parsing glob/i.test(stderrText)
             ? "glob"
-            : /regex parse error|the literal .* is not allowed|null byte/i.test(stderrText)
+            : /regex parse error|compiled regex(?:es)? exceeds? size limit|regex(?:es)? exceeds? size limit|the literal .* is not allowed|null byte/i.test(stderrText)
               ? "regex"
               : undefined
           if (kind) {
@@ -603,7 +603,18 @@ export namespace Ripgrep {
           hasCandidate = true
           break
         }
-        if (!hasCandidate) return []
+        if (!hasCandidate) {
+          if (input.fixedStrings !== true) {
+            const probeArgs = ["--no-config", "--crlf"]
+            if (input.caseSensitive === false) probeArgs.push("--ignore-case")
+            if (input.wholeWord === true) probeArgs.push("--word-regexp")
+            probeArgs.push("--", input.pattern, "-")
+            for await (const _record of search({ ...input, owner: "host" }, probeArgs, "")) {
+              // Empty stdin has zero matches; this validates regex syntax and size limits via ripgrep itself.
+            }
+          }
+          return []
+        }
       }
       throw error
     }

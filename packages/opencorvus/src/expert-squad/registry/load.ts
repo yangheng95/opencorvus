@@ -210,6 +210,22 @@ async function loadValidatedPackageSnapshot(
   return loaded
 }
 
+export class ExternalExpertSquadPackageRevisionUnavailableError extends Error {
+  readonly reason: "missing" | "identity_mismatch"
+  readonly expectedPackageDigest: string
+
+  constructor(input: {
+    reason: "missing" | "identity_mismatch"
+    expectedPackageDigest: string
+    message: string
+  }) {
+    super(input.message)
+    this.name = "ExternalExpertSquadPackageRevisionUnavailableError"
+    this.reason = input.reason
+    this.expectedPackageDigest = input.expectedPackageDigest
+  }
+}
+
 async function verifiedPackageRevisionSnapshot(packageRevisionDigest: string) {
   const digest = z
     .string()
@@ -218,7 +234,11 @@ async function verifiedPackageRevisionSnapshot(packageRevisionDigest: string) {
   const root = path.join(Global.Path.data, "expert-squad-package-revisions", PACKAGE_SNAPSHOT_ABI, digest)
   const state = await lstatIfExists(root)
   if (!state?.isDirectory()) {
-    throw new Error(`expert squad immutable package snapshot is missing: ${digest}`)
+    throw new ExternalExpertSquadPackageRevisionUnavailableError({
+      reason: "missing",
+      expectedPackageDigest: digest,
+      message: `expert squad immutable package snapshot is missing: ${digest}`,
+    })
   }
   if ((await packageDigest(root)) !== digest) {
     throw new Error(`expert squad immutable package snapshot digest mismatch: ${digest}`)

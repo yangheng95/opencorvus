@@ -49,6 +49,12 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   const { generation: authGeneration, credentials: auth } = await Auth.snapshot()
   const sourceRevisions = new Map<string, SourceRevision>()
   const resourceRevisions = new Map<string, ResourceDirectoryRevision>()
+  const hookSourceFailures = new Set<string>()
+  const projectHookSourceFailures = new Set<string>()
+  const recordHookFailure = (projectOwned: boolean, sourceLabel?: string) => (source: string) => {
+    if (projectOwned) projectHookSourceFailures.add("project:config.hooks")
+    else hookSourceFailures.add(sourceLabel ?? source)
+  }
   const trackResourceDirectory = async (dir: string, pattern: string) => {
     const revision = await readResourceDirectoryRevision(dir, pattern)
     resourceRevisions.set(`${revision.dir}\0${revision.pattern}`, revision)
@@ -103,7 +109,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
             source: url,
             bindings: Env.configurationBinding(value.key, value.token),
           },
-          { ...loadOptions, base: result },
+          { ...loadOptions, base: result, onInvalidHookEntry: recordHookFailure(false, url) },
         ),
       )
       log.debug("loaded remote config from well-known", { url: key })
@@ -116,13 +122,16 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
 
   // Global user config overrides remote config.
   const globalFile = await assertGlobalConfigFile()
-  result = mergeConfigConcatArrays(result, await loadStateFile(globalFile, { ...loadOptions, base: result }))
+  result = mergeConfigConcatArrays(
+    result,
+    await loadStateFile(globalFile, { ...loadOptions, base: result, onInvalidHookEntry: recordHookFailure(false, "config.hooks") }),
+  )
 
   // Custom config path overrides global config.
   if (Flag.OPENCORVUS_CONFIG) {
     result = mergeConfigConcatArrays(
       result,
-      await loadStateFile(Flag.OPENCORVUS_CONFIG, { ...loadOptions, base: result }),
+      await loadStateFile(Flag.OPENCORVUS_CONFIG, { ...loadOptions, base: result, onInvalidHookEntry: recordHookFailure(false) }),
     )
     log.debug("loaded custom config", { path: Flag.OPENCORVUS_CONFIG })
   }
@@ -159,7 +168,12 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
       const filepath = await ConfigPaths.assertCanonicalDirectory(dir)
       const projectOwnedSource = isExactProjectConfigDir ? "project" : "non-project"
       log.debug(`loading config from ${filepath}`)
-      const layer = await loadStateFile(filepath, { ...loadOptions, projectOwnedSource, base: result })
+      const layer = await loadStateFile(filepath, {
+        ...loadOptions,
+        projectOwnedSource,
+        base: result,
+        onInvalidHookEntry: recordHookFailure(isExactProjectConfigDir),
+      })
       if (isExactProjectConfigDir) projectSource = layer
       result = mergeConfigConcatArrays(result, layer)
       // to satisfy the type checker
@@ -199,7 +213,11 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
 
   // Track absence too, so a running host can add or remove the inline layer.
   const inline = await readSourceSnapshot({ source: "OPENCORVUS_CONFIG_CONTENT", dir: directory })
-  const layer = await loadSourceSnapshot(inline, { ...loadOptions, base: result })
+  const layer = await loadSourceSnapshot(inline, {
+    ...loadOptions,
+    base: result,
+    onInvalidHookEntry: recordHookFailure(false, "OPENCORVUS_CONFIG_CONTENT:hooks"),
+  })
   sourceRevisions.set(ConfigPaths.source(layer.revision.origin), layer.revision)
   if (inline.text) result = mergeConfigConcatArrays(result, layer.config)
 
@@ -207,7 +225,12 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   // Kept separate from directories array to avoid write operations when installing plugins
   // which would fail on system directories requiring elevated permissions
   // This way it only loads config file and not skills/plugins/commands
-  const managedLoadOptions = { ...loadOptions, persistMigrations: false, base: result }
+  const managedLoadOptions = {
+    ...loadOptions,
+    persistMigrations: false,
+    base: result,
+    onInvalidHookEntry: recordHookFailure(false),
+  }
   const currentManagedDir = managedConfigDir()
   const managedFile = await ConfigPaths.assertCanonicalDirectory(currentManagedDir)
   const managed = await loadStateFile(managedFile, managedLoadOptions)
@@ -249,6 +272,8 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   return {
     config: result,
     projectSource,
+    hookSourceFailures: [...hookSourceFailures],
+    projectHookSourceFailures: [...projectHookSourceFailures],
     discovery,
     managedDir: currentManagedDir,
     deps,

@@ -459,6 +459,7 @@ export type VcsDiffMode = NonNullable<NonNullable<VcsDiffData["query"]>["mode"]>
 export type GitScope = Extract<VcsDiffMode, "staged" | "unstaged">
 export interface GitReviewActions {
   busy: boolean
+  isScopeDisabled?: (scope: GitScope) => boolean
   index: (scope: GitScope, input: VcsStageData["body"]) => void
   discard: (file: ReviewedFile) => void
   resolveConflict: (file: ReviewedFile) => void

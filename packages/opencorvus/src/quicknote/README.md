@@ -24,7 +24,7 @@ const title = extractTitle("这是一个很长的测试笔记内容") // "这是
 | 方法与路径 | 操作标识 | 服务函数 | 成功结果 |
 | --- | --- | --- | --- |
 | `POST /api/v1/notes` | `quicknote.create` | `createNote` | 新笔记的 `note_id` 和 `summary` |
-| `GET /api/v1/notes` | `quicknote.list` | `listNotes` | 按创建时间、标识升序排列的笔记列表 |
+| `GET /api/v1/notes` | `quicknote.list` | `listNotes` | 按创建时间、标识升序排列的笔记列表（支持可选 `?query=` 大小写无关过滤） |
 | `GET /api/v1/notes/:noteID` | `quicknote.get` | `getNote` | 单条笔记详情 |
 | `PATCH /api/v1/notes/:noteID` | `quicknote.update` | `updateNote` | 更新正文并重新提取摘要后的笔记详情 |
 | `DELETE /api/v1/notes/:noteID` | `quicknote.delete` | `deleteNote` | `note_id` 和 `deleted: true` |

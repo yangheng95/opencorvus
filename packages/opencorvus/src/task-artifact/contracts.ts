@@ -17,6 +17,11 @@ export class TaskArtifactSnapshotNotFoundError extends Error {
   override readonly name = "TaskArtifactSnapshotNotFoundError"
 }
 
+/** A caller supplied a snapshot digest or resource reference that does not match an intact committed snapshot manifest. */
+export class TaskArtifactLocatorMismatchError extends ArtifactIntegrityError {
+  override readonly name = "TaskArtifactLocatorMismatchError"
+}
+
 export type SnapshotFile = Readonly<{
   path: string
   bytes: number

@@ -3368,7 +3368,7 @@ export declare const Event: {
 };
 export declare function parseEffectiveConfig(value: unknown, source: string): Info;
 export declare function parseSourceLayer(value: unknown, source: string, base?: Info): Source;
-export declare function parseStoredLayer(value: unknown, source: string, base?: Info): {
+export declare function parseStoredLayer(value: unknown, source: string, base?: Info, onInvalidHookEntry?: (source: string, event: string, index?: number) => void): {
     $schema?: string | undefined;
     logLevel?: "DEBUG" | "INFO" | "WARN" | "ERROR" | undefined;
     server?: {

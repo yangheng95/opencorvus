@@ -8,9 +8,10 @@ import { boardStore, selectedTaskDirectory } from "../store/board"
 import { loadVcsBranches, switchVcsBranch, type VcsBranch } from "../services/meta"
 import { createVcsCommitController, ownsCommitScope } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
-import { reviewedGitChanges, conflictStageRequest } from "../utils/git-review"
+import { conflictStageRequest } from "../utils/git-review"
+import { settleGitDiffScopes, type GitScopeDiffFailure } from "../utils/git-review-partial"
 import {
-  loadVcsDiffChangeGroups, summarizeFileChanges, vcsDiffToChangeGroups, type ChangeGroup, type VcsDiffMode,
+  loadVcsDiffChangeGroups, vcsDiffToChangeGroups, type ChangeGroup, type GitScope, type VcsDiffMode,
 } from "../services/diff"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { hasOlderConversationHistory } from "../services/conversation"
@@ -182,22 +183,42 @@ export function createChangesController(props: ChangesPanelProps) {
     vcsAbortController = controller
     try {
       if (mode !== "git") {
-        return { key, scopeKey, groups: await loadVcsDiffChangeGroups({ directory, mode, authority, signal: controller.signal }), status: [] }
+        return {
+          key,
+          scopeKey,
+          groups: await loadVcsDiffChangeGroups({ directory, mode, authority, signal: controller.signal }),
+          status: [],
+          scopeErrors: [] as GitScopeDiffFailure[],
+          failedScopes: new Set<GitScope>() as ReadonlySet<GitScope>,
+        }
       }
       const status = await loadVcsStatus(directory, controller.signal, authority)
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) {
-        return { key, scopeKey, groups: [], status: [] }
+        return {
+          key,
+          scopeKey,
+          groups: [],
+          status: [],
+          scopeErrors: [] as GitScopeDiffFailure[],
+          failedScopes: new Set<GitScope>() as ReadonlySet<GitScope>,
+        }
       }
-      const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
-        const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
-        if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
-        const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority, signal: controller.signal })
-        return result.map(group => {
-          const changes = reviewedGitChanges(group.changes, selected)
-          return { ...group, ...summarizeFileChanges(changes), reviewedFiles: selected, changes }
-        })
+      const scopes = (["staged", "unstaged"] as const).map((scope) => ({
+        scope,
+        selected: new Map(status.filter((entry) => entry[scope]).map((entry) => [entry.path, entry])),
       }))
-      return { key, scopeKey, groups: grouped.flat(), status }
+      const outcomes = await Promise.allSettled(
+        scopes.map(async ({ scope, selected }) => {
+          if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
+          return loadVcsDiffChangeGroups({ directory, mode: scope, authority, signal: controller.signal })
+        }),
+      )
+      const settled = settleGitDiffScopes({
+        directory,
+        status,
+        results: scopes.map((item, index) => ({ ...item, outcome: outcomes[index]! })),
+      })
+      return { key, scopeKey, ...settled, status }
     } finally {
       if (vcsAbortController === controller) vcsAbortController = undefined
     }
@@ -208,6 +229,18 @@ export function createChangesController(props: ChangesPanelProps) {
     if (scopeMode() === "session") return visible()
     const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest
     return resolved?.scopeKey === vcsScopeKey() ? resolved.groups : []
+  })
+
+  const vcsScopeErrors = createMemo<GitScopeDiffFailure[]>(() => {
+    if (!panelActive() || scopeMode() !== "git" || historyRevision() || resolvedVcsGroups.error) return []
+    const resolved = resolvedVcsGroups.latest
+    return resolved?.scopeKey === vcsScopeKey() ? resolved.scopeErrors : []
+  })
+
+  const failedGitScopes = createMemo<ReadonlySet<GitScope>>(() => {
+    if (!panelActive() || scopeMode() !== "git" || historyRevision() || resolvedVcsGroups.error) return new Set()
+    const resolved = resolvedVcsGroups.latest
+    return resolved?.scopeKey === vcsScopeKey() ? resolved.failedScopes : new Set()
   })
 
   const currentVcsStatus = createMemo(() => {
@@ -249,7 +282,8 @@ export function createChangesController(props: ChangesPanelProps) {
     reviewScope: () => {
       const data = resolvedVcsGroups.error || resolvedVcsGroups.loading ? undefined : resolvedVcsGroups()
       if (!data || data.key !== vcsRequestKey() || !data.status.length || data.status.some(item => item.conflicted)) return
-      return data.status.some(item => item.staged) ? "staged" : "all"
+      if (data.status.some(item => item.staged)) return data.failedScopes.has("staged") ? undefined : "staged"
+      return data.failedScopes.has("unstaged") ? undefined : "all"
     },
     onActionStart: () => {
       commitDrawerOwnedFocus = Boolean(
@@ -340,8 +374,9 @@ export function createChangesController(props: ChangesPanelProps) {
 
   createEffect(() => {
     const loadingVcs = resolvedVcsGroups.loading
-    const nextGroups = resolvedVcsGroups()
-    if (!pendingIndexFocus || loadingVcs || busy() || nextGroups === pendingIndexFocus.baselineGroups) return
+    if (!pendingIndexFocus || loadingVcs || resolvedVcsGroups.error || busy()) return
+    const nextGroups = resolvedVcsGroups.latest
+    if (nextGroups === pendingIndexFocus.baselineGroups) return
     const pending = pendingIndexFocus
     pendingIndexFocus = undefined
     requestAnimationFrame(() => {
@@ -401,7 +436,11 @@ export function createChangesController(props: ChangesPanelProps) {
 
   const gitActions: GitReviewActions = {
     get busy() { return busy() || resolvedVcsGroups.loading },
+    isScopeDisabled(scope) {
+      return failedGitScopes().has(scope)
+    },
     index(scope, input) {
+      if (failedGitScopes().has(scope)) return
       const active = document.activeElement
       const activeUI = active instanceof HTMLElement ? active.getAttribute("data-ui") : null
       const isBulk = activeUI === "git-stage-all" || activeUI === "git-unstage-all"
@@ -415,7 +454,7 @@ export function createChangesController(props: ChangesPanelProps) {
           targetPath: isRowAction && "paths" in input && input.paths.length === 1 ? input.paths[0] : undefined,
           targetScope: scope === "staged" ? "unstaged" : "staged",
           sourceScope: scope,
-          baselineGroups: resolvedVcsGroups(),
+          baselineGroups: resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest,
           owner: { directory: projectDirectory(), authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch },
         }
       } else {
@@ -427,6 +466,7 @@ export function createChangesController(props: ChangesPanelProps) {
       })
     },
     resolveConflict(entry) {
+      if (failedGitScopes().has("unstaged")) return
       if (!entry.conflicted || !currentVcsStatus()?.includes(entry)) return
       const request = conflictStageRequest(entry)
       void runGit(dir => stageVcs(dir, request), {
@@ -435,8 +475,10 @@ export function createChangesController(props: ChangesPanelProps) {
       })
     },
     discard(entry) {
+      if (failedGitScopes().has("unstaged")) return
       const file = entry.path
-      if (!resolvedVcsGroups()?.status.includes(entry) || resolvedVcsGroups.loading) return
+      const currentVcs = resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest
+      if (!currentVcs?.status.includes(entry) || resolvedVcsGroups.loading) return
       const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
       const host = active?.closest<HTMLElement>(".file-changes-view") ?? null
       const discardButtons = host ? Array.from(host.querySelectorAll<HTMLElement>('[data-ui="git-discard-file"]')) : []
@@ -450,7 +492,7 @@ export function createChangesController(props: ChangesPanelProps) {
             rowIndex: rowIndex >= 0 ? rowIndex : 0,
             targetScope: "unstaged" as const,
             sourceScope: "unstaged" as const,
-            baselineGroups: resolvedVcsGroups(),
+            baselineGroups: resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest,
             owner: { directory: projectDirectory(), authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch },
           }
         : undefined
@@ -596,7 +638,9 @@ export function createChangesController(props: ChangesPanelProps) {
 
   const canCommitGitChanges = createMemo(() => {
     if (scopeMode() !== "git" || !projectDirectory()) return false
-    return groups().some((group) => group.changes.length > 0)
+    return groups().some(
+      (group) => group.changes.length > 0 && (!group.gitScope || !failedGitScopes().has(group.gitScope)),
+    )
   })
 
   // Explicit requests to review conversation changes (from the chat artifact summary or
@@ -643,7 +687,8 @@ export function createChangesController(props: ChangesPanelProps) {
     panelActive, scopeMode, selectedCommit, setSelectedCommit, historyRevision, vcsRefreshToken,
     setVcsRefreshToken, branchName, setBranchName, branches, branchMenuOpen, setBranchMenuOpen, branchesLoading,
     branchesError, switchingBranch, branchFeedback, setBranchFeedback, scheduleCommitFocus, selectScope,
-    projectDirectory, sessionScopeKey, refetchSession, refetchVcs, resolvedVcsGroups, groups, currentVcsStatus, git, busy,
+    projectDirectory, sessionScopeKey, refetchSession, refetchVcs, resolvedVcsGroups, groups, vcsScopeErrors,
+    failedGitScopes, currentVcsStatus, git, busy,
     runGit, gitActions, isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, vcsBranchLabel,
     fetchBranches, handleSwitchBranch, canCommitGitChanges,
     get commitToggleButton() { return commitToggleButton },

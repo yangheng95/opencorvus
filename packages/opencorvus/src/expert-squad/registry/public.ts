@@ -69,6 +69,7 @@ export { type AgentProjectionEntry, projectionBaseRole, agentProjectionEntries, 
 export { parseMcpDefinitionText } from "./resources"
 export { loadEmbeddedPackageDeclaration, loadEmbeddedCatalogDeclaration, loadEmbeddedPackage } from "./embedded"
 export {
+  ExternalExpertSquadPackageRevisionUnavailableError,
   readPackageRevisionManifest,
   loadPackageRevisionSnapshot,
   loadPackage,

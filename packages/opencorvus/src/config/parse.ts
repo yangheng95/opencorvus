@@ -82,11 +82,17 @@ export function parseSourceLayer(value: unknown, source: string, base: Info = In
 }
 
 // A candidate must validate its own references. Only existing documents can refer to retired defaults.
-export function parseStoredLayer(value: unknown, source: string, base?: Info) {
+export function parseStoredLayer(
+  value: unknown,
+  source: string,
+  base?: Info,
+  onInvalidHookEntry?: (source: string, event: string, index?: number) => void,
+) {
   if (isRecord(value) && isRecord(value.hooks)) {
     let invalid = false
     const hooks = readHookEntries(value.hooks, (event, index) => {
       invalid = true
+      onInvalidHookEntry?.(source, event, index)
       log.warn("invalid declarative hook entry", { source, event, index })
     })
     // Preserve independent valid declarations. A wholly invalid hook source
@@ -107,7 +113,7 @@ export function loadParsed(data: unknown, origin: ConfigPaths.ParseSource, loadO
   const source = ConfigPaths.source(origin)
 
   assertProjectOwnedConfigSource(data, source, loadOptions)
-  return parseStoredLayer(data, source, loadOptions?.base)
+  return parseStoredLayer(data, source, loadOptions?.base, loadOptions?.onInvalidHookEntry)
 }
 
 export function patchJsonc(input: string, patch: unknown, path: string[] = [], literalField?: "mcp"): string {

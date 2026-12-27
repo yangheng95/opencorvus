@@ -863,6 +863,7 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
           inspected.status !== "ok" ||
           (inspected.diagnosticStatus !== undefined && inspected.diagnosticStatus !== "received"),
         status: inspected.status,
+        ...(inspected.diagnosticStatus ? { diagnosticStatus: inspected.diagnosticStatus } : {}),
       }
     },
   })

@@ -3419,6 +3419,8 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
             app_denylist?: string[] | undefined;
         } | undefined;
     };
+    hookSourceFailures: string[];
+    projectHookSourceFailures: string[];
     discovery: {
         project: boolean;
         extra: string | undefined;

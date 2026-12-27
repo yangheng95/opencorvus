@@ -5,4 +5,4 @@ export { validatePackageSkillClosurePaths, parseManifestText, packageDigest, ins
 export { type AgentProjectionEntry, projectionBaseRole, agentProjectionEntries, agentProjectionForID } from "./manifest";
 export { parseMcpDefinitionText } from "./resources";
 export { loadEmbeddedPackageDeclaration, loadEmbeddedCatalogDeclaration, loadEmbeddedPackage } from "./embedded";
-export { readPackageRevisionManifest, loadPackageRevisionSnapshot, loadPackage, loadSourcePackage, loadCatalogPackage, loadCatalogDeclaration, installedPackageRoot, } from "./load";
+export { ExternalExpertSquadPackageRevisionUnavailableError, readPackageRevisionManifest, loadPackageRevisionSnapshot, loadPackage, loadSourcePackage, loadCatalogPackage, loadCatalogDeclaration, installedPackageRoot, } from "./load";

@@ -52,6 +52,7 @@ export type ConfigLoadOptions = {
   persistMigrations?: boolean
   projectOwnedSource?: "project" | "non-project"
   base?: Info
+  onInvalidHookEntry?: (source: string, event: string, index?: number) => void
 }
 
 export const CONFIG_SCHEMA_URL = "https://opencorvus.ai/config.json"

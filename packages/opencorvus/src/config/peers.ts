@@ -451,11 +451,18 @@ function ensurePeerConvergenceMonitor(): void {
 }
 
 export async function getGlobal() {
+  return (await getGlobalState()).config
+}
+
+export async function getGlobalState() {
   return withConfigGenerationRead(async () => {
     const current = await currentGlobalState()
     globalObservedRevision ??= current.revision
     ensurePeerConvergenceMonitor()
-    return current.config
+    return {
+      config: current.config,
+      hookSourceFailures: current.hookSourceFailures,
+    }
   })
 }
 

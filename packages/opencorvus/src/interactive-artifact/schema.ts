@@ -478,12 +478,25 @@ export const PublishableInteractiveArtifactToolPayload = z
       ...payload.content,
     })
     if (parsed.success) return
+    const existing = new Set(
+      context.issues.map((issue) => `${(issue.path ?? []).map(String).join("\0")}\0${issue.message}`),
+    )
     for (const issue of parsed.error.issues) {
+      // Outer field schemas already validate every structural/leaf constraint;
+      // only forward novel cross-field custom refinements to avoid duplicate issues.
+      if (issue.code !== "custom") continue
       const [head, ...tail] = issue.path
+      const mappedPath =
+        head === "schemaVersion" || head === "title" || head === "presentation"
+          ? issue.path
+          : ["content", ...(head !== undefined ? [head] : []), ...tail]
+      const key = `${mappedPath.map(String).join("\0")}\0${issue.message}`
+      if (existing.has(key)) continue
+      existing.add(key)
       context.addIssue({
         code: "custom",
         message: issue.message,
-        path: head === "schemaVersion" || head === "title" || head === "presentation" ? issue.path : ["content", head, ...tail],
+        path: mappedPath,
       })
     }
   })

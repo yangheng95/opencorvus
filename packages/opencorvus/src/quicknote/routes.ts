@@ -6,6 +6,7 @@ import { QuickNoteContent } from "./text-processor"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import z from "zod"
 import { errors } from "@/server/error"
+import { HttpOptionalDirectoryQuery } from "@/server/query-schema"
 
 const CreateQuickNoteRequest = z
   .object({
@@ -71,13 +72,35 @@ const NoteParam = z.object({
   noteID: z.string().trim().min(1),
 })
 
+const ListQuickNotesQuery = z
+  .object({
+    query: z
+      .string()
+      .superRefine((value, ctx) => {
+        if (value.trim().length === 0) {
+          ctx.addIssue({
+            code: "custom",
+            message: "QuickNote query must not be empty or whitespace-only",
+          })
+        }
+      })
+      .transform((value) => value.trim())
+      .optional()
+      .meta({
+        description: "Optional case-insensitive substring filter matched against QuickNote content and summary.",
+      }),
+    directory: HttpOptionalDirectoryQuery,
+  })
+  .strict()
+
 export const QuickNoteRoutes = lazy(() =>
   new Hono()
     .get(
       "/notes",
       describeRoute({
         summary: "List QuickNotes",
-        description: "List QuickNote drafts owned by the active project in creation order.",
+        description:
+          "List QuickNote drafts owned by the active project in creation order, optionally filtered by a case-insensitive substring query.",
         operationId: "quicknote.list",
         responses: {
           200: {
@@ -91,7 +114,8 @@ export const QuickNoteRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      (c) => c.json({ code: 200, data: listNotes() }),
+      validator("query", ListQuickNotesQuery),
+      (c) => c.json({ code: 200, data: listNotes({ query: c.req.valid("query").query }) }),
     )
     .post(
       "/notes",

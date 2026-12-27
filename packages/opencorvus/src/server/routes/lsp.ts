@@ -62,6 +62,7 @@ const Problems = z
         warnings: Count,
         diagnostics: Diagnostic.array(),
         truncated: z.boolean().optional(),
+        diagnosticStatus: DiagnosticStatus.optional(),
       })
       .array(),
   })

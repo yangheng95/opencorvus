@@ -78,16 +78,18 @@ function outputSecondaryLabel(output: DeclaredOutputRow): string {
 export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; onContentChanged?: () => void }) {
   const [opened, setOpened] = createSignal<string>()
   const stopped = () => props.summary.task.status === "stopped"
-  const expanded = () => opened() === props.summary.settlementEventID && !stopped()
+  const deleted = () => props.summary.task.catalogAvailable === false
+  const nonExpandable = () => stopped() || deleted()
+  const expanded = () => opened() === props.summary.settlementEventID && !nonExpandable()
   const [catalog, { refetch }] = createResource(() => expanded() && props.summary, receipt => loadTurnCatalog(receipt))
   return (
     <section class="conversation-artifact-summary conversation-turn-artifact-summary" data-ui="conversation-turn-artifact-summary"
       data-task-id={props.summary.task.id} aria-label={t("chat.artifacts.label")}>
-      <Show when={!stopped()} fallback={
-        <div class="conversation-artifact-summary__outcome" data-status="stopped" role="status">
-          <strong>{t("chat.artifacts.task_stopped")}</strong>
+      <Show when={!nonExpandable()} fallback={
+        <div class="conversation-artifact-summary__outcome" data-status={stopped() ? "stopped" : "deleted"} role="status">
+          <strong>{t(stopped() ? "chat.artifacts.task_stopped" : "chat.artifacts.task_deleted")}</strong>
           <span>{props.summary.task.title}</span>
-          <Show when={props.summary.task.reason}>{(reason) => <span>{reason()}</span>}</Show>
+          <Show when={stopped() && props.summary.task.reason}>{(reason) => <span>{reason()}</span>}</Show>
         </div>
       }>
         <Button type="button" variant="ghost" size="sm" tone="neutral"

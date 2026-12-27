@@ -59,6 +59,7 @@ export {
   publishGlobalConfigSettlement,
   getForProjectRuntime,
   getGlobal,
+  getGlobalState,
 } from "./peers"
 export { installDependencies, needsInstall, getPluginName, deduplicatePlugins } from "./plugins"
 export { Event } from "./parse"

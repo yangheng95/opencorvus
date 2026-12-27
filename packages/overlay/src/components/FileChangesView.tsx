@@ -334,7 +334,12 @@ export function FileChangesView(props: FileChangesViewProps) {
               >
                 <DiffPreviewPanel
                   git={props.git}
-                  gitScope={selectedRow()?.item.status === "conflicted" ? undefined : selectedRow()?.group.gitScope}
+                  gitScope={
+                    selectedRow()?.item.status === "conflicted" ||
+                    (selectedRow()?.group.gitScope && props.git?.isScopeDisabled?.(selectedRow()!.group.gitScope!))
+                      ? undefined
+                      : selectedRow()?.group.gitScope
+                  }
                   target={selectedDiffTarget()}
                   currentFilePath={selectedRow()?.item.openPath}
                   scopeKey={props.scopeKey || ""}
@@ -421,6 +426,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                                         {scope => {
                                           const visiblePaths = createMemo(() => bulkIndexPaths(entry().rows))
                                           const isFilteredScope = () => visiblePaths().length < entry().group.changes.length
+                                          const scopeDisabled = () => Boolean(props.git?.isScopeDisabled?.(scope()))
                                           return (
                                             <div class="git-section-header">
                                               <button type="button" aria-expanded={!collapsed().has(key)}
@@ -430,14 +436,14 @@ export function FileChangesView(props: FileChangesViewProps) {
                                                 {t(scope() === "staged" ? "git_review.staged" : "git_review.changes",
                                                   { count: entry().group.changes.length.toLocaleString(localeTag()) })}
                                               </button>
-                                              <button type="button" disabled={!visiblePaths().length}
-                                                aria-disabled={props.git?.busy || undefined}
+                                              <button type="button" disabled={!visiblePaths().length || scopeDisabled()}
+                                                aria-disabled={props.git?.busy || scopeDisabled() || undefined}
                                                 aria-busy={props.git?.busy || undefined}
                                                 data-ui={scope() === "staged" ? "git-unstage-all" : "git-stage-all"}
                                                 data-scope={isFilteredScope() ? "visible" : "all"}
                                                 onKeyDown={event => event.stopPropagation()}
                                                 onClick={(event) => {
-                                                  if (!props.git?.busy) {
+                                                  if (!props.git?.busy && !scopeDisabled()) {
                                                     event.currentTarget.focus({ preventScroll: true })
                                                     props.git?.index(scope(), { paths: visiblePaths() })
                                                   }
