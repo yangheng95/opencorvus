@@ -4,7 +4,7 @@ import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { local, number, stateLabel, language, t } from "../interactive/i18n"
-import { withAttachOptions } from "./attach-options"
+import { parseCliPageLimit, withAttachOptions } from "./attach-options"
 import { TaskActivityStatus } from "@/engine/model"
 
 /**
@@ -41,7 +41,12 @@ const TaskListCommand = cmd({
         choices: TaskActivityStatus.options,
         describe: local("filter by activity status (running or inactive)", "按活动状态过滤（running 或 inactive）"),
       })
-      .option("limit", { type: "number", describe: local("maximum Tasks to return", "最大返回任务数") }),
+      .option("limit", {
+        type: "string",
+        requiresArg: true,
+        coerce: (raw: unknown) => parseCliPageLimit(raw, "--limit"),
+        describe: local("maximum Tasks to return (1-200)", "最大返回任务数（1 至 200）"),
+      }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)

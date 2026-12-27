@@ -139,7 +139,15 @@ test("rollout summary distinguishes a missing session from zero events and a sav
   await configureUnavailableModel(project.path)
   const saved = await summary(session.id)
   expect([missing.exit, empty.exit, saved.exit], missing.stdout + empty.stderr + saved.stderr).toEqual([1, 0, 0])
-  expect(missing.stderr).toContain(`Session not found: ${missingID}`)
+  expect(JSON.parse(missing.stdout)).toMatchObject({
+    type: "error",
+    error: {
+      name: "NotFoundError",
+      data: {
+        message: `Session not found: ${missingID}`,
+      },
+    },
+  })
   expect(JSON.parse(empty.stdout)).toMatchObject({ sessionID: session.id, totalEvents: 0, latestSeq: 0 })
   expect(JSON.parse(saved.stdout)).toMatchObject({ sessionID: session.id, totalEvents: 1, latestSeq: 1, counts: { user_input: 1 } })
 }, 120_000)

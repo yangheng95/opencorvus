@@ -27,9 +27,35 @@ const readline = require("node:readline")
 
 const payload = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"))
 const Pty = require(payload.nodePtyRequirePath)
+let readySent = false
+let exiting = false
 function send(message, flushed) {
   process.stdout.write(JSON.stringify(message) + "\n", flushed)
 }
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+function emitStartupError(error) {
+  if (exiting) return
+  exiting = true
+  send({ type: "startup_error", error: errorMessage(error) }, () => process.exit(1))
+}
+function emitReady() {
+  if (readySent || exiting) return
+  readySent = true
+  // Windows owns the bridge process tree while waiting for ConPTY's inner
+  // process creation to succeed before announcing readiness.
+  send({ type: "ready", pid: process.platform === "win32" ? process.pid : proc.pid })
+}
+process.on("uncaughtException", (error) => {
+  if (!readySent) {
+    emitStartupError(error)
+    return
+  }
+  if (exiting) return
+  exiting = true
+  send({ type: "error", error: errorMessage(error) }, () => process.exit(1))
+})
 let proc
 try {
   proc = Pty.spawn(payload.command, payload.args, {
@@ -43,31 +69,56 @@ try {
   proc.on("error", (error) => {
     // POSIX terminal masters report EIO when the last slave closes.
     if (process.platform !== "win32" && error.code === "EIO") return
-    send({ type: "error", error: error instanceof Error ? error.message : String(error) })
+    if (!readySent) {
+      emitStartupError(error)
+      return
+    }
+    send({ type: "error", error: errorMessage(error) })
   })
-  // Windows owns the bridge process tree. ConPTY attaches the terminal
-  // asynchronously, so no inner process identity exists at spawn time.
-  send({ type: "ready", pid: process.platform === "win32" ? process.pid : proc.pid })
-} catch (error) {
-  send({ type: "startup_error", error: error instanceof Error ? error.message : String(error) })
-  process.exit(1)
-}
-proc.onData((data) => send({ type: "data", data }))
-proc.onExit((event) => {
-  send({ type: "exit", exitCode: event.exitCode }, () => process.exit(0))
-})
-const reader = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
-reader.on("line", (line) => {
-  try {
-    const message = JSON.parse(line)
-    if (message.type === "input") proc.write(message.data)
-    if (message.type === "resize") proc.resize(message.cols, message.rows)
-    if (message.type === "kill") proc.kill()
-  } catch (error) {
-    send({ type: "error", error: error instanceof Error ? error.message : String(error) })
+  const agent = proc._agent
+  if (
+    process.platform === "win32" &&
+    agent &&
+    typeof agent._completePtyConnection === "function" &&
+    agent._pendingPtyInfo
+  ) {
+    const complete = agent._completePtyConnection.bind(agent)
+    agent._completePtyConnection = function () {
+      try {
+        complete()
+        emitReady()
+      } catch (error) {
+        emitStartupError(error)
+      }
+    }
+  } else {
+    emitReady()
   }
-})
-process.on("SIGTERM", () => proc.kill())
+} catch (error) {
+  emitStartupError(error)
+}
+if (proc) {
+  proc.onData((data) => send({ type: "data", data }))
+  proc.onExit((event) => {
+    if (!readySent) {
+      emitStartupError(new Error("PTY process exited before startup completed (code " + event.exitCode + ")"))
+      return
+    }
+    send({ type: "exit", exitCode: event.exitCode }, () => process.exit(0))
+  })
+  const reader = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+  reader.on("line", (line) => {
+    try {
+      const message = JSON.parse(line)
+      if (message.type === "input") proc.write(message.data)
+      if (message.type === "resize") proc.resize(message.cols, message.rows)
+      if (message.type === "kill") proc.kill()
+    } catch (error) {
+      send({ type: "error", error: errorMessage(error) })
+    }
+  })
+  process.on("SIGTERM", () => proc.kill())
+}
 `
 
 type HostStatus = "idle" | "running" | "exited"
@@ -454,9 +505,16 @@ async function nodeBridgePtyProcess(input: {
     for (const handler of exitHandlers) handler(event)
   }
 
+  let bridgeStderr = ""
   child.stderr?.setEncoding("utf8")
   child.stderr?.on("data", (chunk) => {
-    emitData(String(chunk))
+    const text = String(chunk)
+    if (bridgeStderr.length < 4096) {
+      bridgeStderr += text.slice(0, 4096 - bridgeStderr.length)
+    }
+    if (bridgeReadySettled) {
+      log.warn("PTY bridge emitted stderr after startup", { text: text.slice(0, 400) })
+    }
   })
 
   const reader = createInterface({ input: child.stdout!, crlfDelay: Infinity })
@@ -502,14 +560,19 @@ async function nodeBridgePtyProcess(input: {
     }
   })
   child.on("close", (exitCode) => {
-    rejectBridgeReady?.(new Error(`PTY bridge ${runtime.nodeExecutable} exited before PTY startup with ${exitCode}`))
+    const firstStderrLine = bridgeStderr
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0 && !line.startsWith("at "))
+    const detail = firstStderrLine ? `: ${firstStderrLine.slice(0, 240)}` : ""
+    rejectBridgeReady?.(new Error(`PTY bridge ${runtime.nodeExecutable} exited before PTY startup with ${exitCode}${detail}`))
     if (exited) return
     exited = true
     emitExit({ exitCode })
   })
   child.on("error", (error) => {
     rejectBridgeReady?.(error)
-    emitData(error.message)
+    if (bridgeReadySettled) emitError(error)
   })
 
   try {

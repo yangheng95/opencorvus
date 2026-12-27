@@ -7,7 +7,9 @@ import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { PtyHost, type PtyPreparedCommand } from "@/pty/host"
 import { Database } from "@/storage/db"
 import { TerminalProfile } from "@/system-terminal/profile"
+import { ProviderError } from "@/provider/error"
 import { Filesystem } from "@/util/filesystem"
+import { redactCommandArgs } from "@/util/inline-credential"
 import { NamedError } from "@opencorvus-ai/util/error"
 
 export namespace Pty {
@@ -80,13 +82,27 @@ export namespace Pty {
     Deleted: BusEvent.define("pty.deleted", z.object({ id: Identifier.schema("pty") })),
   }
 
+  function redactArgValue(value: string): string {
+    return /^[a-z][\w+.-]*:\/\//i.test(value)
+      ? ProviderError.redactSensitiveProviderURL(value)
+      : ProviderError.redactSensitiveProviderText(value)
+  }
+
+  function redactPublicArgs(command: string, args: readonly string[]): string[] {
+    if (args.length === 0) return []
+    return redactCommandArgs([command || "pty", ...args], {
+      redactFallbackValue: redactArgValue,
+    }).slice(1)
+  }
+
   function fromHost(info: PtyHost.Info): Info | undefined {
     if (!info.id) return
+    const command = info.command ?? ""
     return {
       id: info.id,
       title: info.title ?? "Pseudo Terminal",
-      command: info.command ?? "",
-      args: info.args ?? [],
+      command,
+      args: redactPublicArgs(command, info.args ?? []),
       cwd: info.directory ?? Instance.directory,
       status: info.status === "running" ? "running" : "exited",
       pid: info.pid ?? 0,
@@ -170,7 +186,7 @@ export namespace Pty {
         message: `${error instanceof Error ? error.message : String(error)}${cleanupMessage}`,
         cwd,
         command: command?.command,
-        args: command?.args,
+        args: command ? redactPublicArgs(command.command, command.args) : undefined,
       })
     }
   }

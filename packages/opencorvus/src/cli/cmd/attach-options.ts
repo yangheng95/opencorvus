@@ -1,6 +1,36 @@
 import { parseServerBaseUrl } from "@opencorvus-ai/transport-protocol"
+import { HttpQueryLimit } from "@/server/query-schema"
 import { local } from "../interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
+
+/** Parse a required strict decimal page limit (1-200) for CLI list commands. */
+export function parseCliPageLimit(raw: unknown, flag = "--limit"): number {
+  const limit = HttpQueryLimit.safeParse(raw)
+  if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || !limit.success) {
+    throw new TypeError(local(`${flag} must be an integer from 1 to 200`, `${flag} 必须是 1 到 200 之间的整数`))
+  }
+  return limit.data
+}
+
+/** Parse a required strict literal boolean ("true" or "false") without implicit coercion. */
+export function parseCliBooleanLiteral(raw: unknown, flag: string): "true" | "false" {
+  if (raw !== "true" && raw !== "false") {
+    throw new TypeError(local(`${flag} must be true or false`, `${flag} 必须为 true 或 false`))
+  }
+  return raw
+}
+
+/** Parse a required strict non-negative decimal integer cursor timestamp. */
+export function parseCliCursorTimestamp(raw: unknown, flag = "--cursor-updated"): number {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
+    throw new TypeError(local(`${flag} must be a non-negative integer`, `${flag} 必须是非负整数`))
+  }
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value)) {
+    throw new TypeError(local(`${flag} must be a safe integer`, `${flag} 必须是安全整数`))
+  }
+  return value
+}
 
 /** Accept an HTTP(S) base URL or the operator shorthand host:port. */
 export function serverAddress(value: string): string {

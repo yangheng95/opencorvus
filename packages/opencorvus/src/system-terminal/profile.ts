@@ -40,6 +40,8 @@ export namespace TerminalProfile {
       id: z.string().min(1),
       label: z.string().min(1),
       icon: Icon,
+      available: z.boolean().optional(),
+      unavailableReason: z.string().min(1).optional(),
     })
     .meta({ ref: "TerminalProfile" })
 
@@ -101,7 +103,7 @@ export namespace TerminalProfile {
     return profile.icon ?? "terminal"
   }
 
-  async function registry(): Promise<{ defaultProfileID: string; profiles: Record<string, Resolved> }> {
+  async function declaredRegistry(): Promise<{ defaultProfileID: string; profiles: Record<string, Config.TerminalProfile> }> {
     const config = await Config.get()
     const configured = config.terminal
     const terminal =
@@ -113,7 +115,7 @@ export namespace TerminalProfile {
     if (!terminal?.profiles || Object.keys(terminal.profiles).length === 0) {
       throw new ConfigError({ message: "Terminal profiles are not configured" })
     }
-    if (!terminal.default_profile_id) {
+    if (!terminal.default_profile_id || !terminal.default_profile_id.trim()) {
       throw new ConfigError({ message: "Terminal default_profile_id is not configured" })
     }
     if (!Object.hasOwn(terminal.profiles, terminal.default_profile_id)) {
@@ -122,16 +124,12 @@ export namespace TerminalProfile {
       })
     }
 
-    const profiles: Record<string, Resolved> = Object.create(null)
+    const profiles: Record<string, Config.TerminalProfile> = Object.create(null)
     for (const [id, profile] of Object.entries(terminal.profiles)) {
-      profiles[id] = {
-        id,
-        label: profile.label,
-        command: resolveCommand(profile.command),
-        args: [...profile.args],
-        env: { ...profile.env },
-        icon: configuredProfileIcon(profile),
+      if (!id.trim()) {
+        throw new ConfigError({ message: "Terminal profile id must not be empty or whitespace" })
       }
+      profiles[id] = profile
     }
     return { defaultProfileID: terminal.default_profile_id, profiles }
   }
@@ -141,23 +139,43 @@ export namespace TerminalProfile {
   }
 
   export async function resolve(profileID: string): Promise<Resolved> {
-    const { profiles } = await registry()
+    const { profiles } = await declaredRegistry()
     const profile = Object.hasOwn(profiles, profileID) ? profiles[profileID] : undefined
     if (!profile) {
       throw new ConfigError({ message: `Unknown terminal profile: ${profileID}` })
     }
-    return profile
+    return {
+      id: profileID,
+      label: profile.label,
+      command: resolveCommand(profile.command),
+      args: [...profile.args],
+      env: { ...profile.env },
+      icon: configuredProfileIcon(profile),
+    }
   }
 
   export async function list(): Promise<ListResponse> {
-    const result = await registry()
+    const result = await declaredRegistry()
     return {
       defaultProfileID: result.defaultProfileID,
-      profiles: Object.values(result.profiles).map((profile) => ({
-        id: profile.id,
-        label: profile.label,
-        icon: profile.icon,
-      })),
+      profiles: Object.entries(result.profiles).map(([id, profile]) => {
+        try {
+          resolveCommand(profile.command)
+          return {
+            id,
+            label: profile.label,
+            icon: configuredProfileIcon(profile),
+          }
+        } catch (error) {
+          return {
+            id,
+            label: profile.label,
+            icon: configuredProfileIcon(profile),
+            available: false,
+            unavailableReason: error instanceof ConfigError ? error.data.message : String(error),
+          }
+        }
+      }),
     }
   }
 

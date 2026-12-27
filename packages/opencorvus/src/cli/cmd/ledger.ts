@@ -4,7 +4,12 @@ import { EOL } from "os"
 import type { WorkLedgerRow } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
 import { local, stateLabel, number } from "../interactive/i18n"
-import { withAttachOptions } from "./attach-options"
+import {
+  parseCliBooleanLiteral,
+  parseCliCursorTimestamp,
+  parseCliPageLimit,
+  withAttachOptions,
+} from "./attach-options"
 
 /**
  * The Work Ledger is the single unified projection of Missions, Tasks, and
@@ -27,17 +32,27 @@ const listOptions = <T>(yargs: Argv<T>) =>
         "搜索标题、项目、标识、类型和使命草稿",
       ),
     })
-    .option("limit", { type: "number", describe: local("maximum rows to return (1-200)", "返回行数上限（1 至 200）") })
+    .option("limit", {
+      type: "string",
+      requiresArg: true,
+      coerce: (raw: unknown) => parseCliPageLimit(raw, "--limit"),
+      describe: local("maximum rows to return (1-200)", "返回行数上限（1 至 200）"),
+    })
     .option("cursor-updated", {
-      type: "number",
+      type: "string",
+      requiresArg: true,
+      coerce: (raw: unknown) => parseCliCursorTimestamp(raw, "--cursor-updated"),
       describe: local("nextCursor.updated from the preceding page", "上一页 nextCursor.updated"),
     })
     .option("cursor-pinned", {
-      type: "boolean",
-      describe: local("nextCursor.pinned from the preceding page", "上一页 nextCursor.pinned"),
+      type: "string",
+      requiresArg: true,
+      coerce: (raw: unknown) => parseCliBooleanLiteral(raw, "--cursor-pinned"),
+      describe: local("nextCursor.pinned from the preceding page (true or false)", "上一页 nextCursor.pinned（true 或 false）"),
     })
     .option("cursor-row-key", {
       type: "string",
+      requiresArg: true,
       describe: local("nextCursor.rowKey from the preceding page", "上一页 nextCursor.rowKey"),
     })
 
@@ -55,7 +70,7 @@ const LedgerListCommand = cmd({
         search: args.search,
         limit: args.limit,
         cursorUpdated: args.cursorUpdated,
-        cursorPinned: args.cursorPinned === undefined ? undefined : args.cursorPinned ? "true" : "false",
+        cursorPinned: args.cursorPinned,
         cursorRowKey: args.cursorRowKey,
       }),
     )
@@ -89,7 +104,7 @@ const LedgerArchiveCommand = cmd({
         search: args.search,
         limit: args.limit,
         cursorUpdated: args.cursorUpdated,
-        cursorPinned: args.cursorPinned === undefined ? undefined : args.cursorPinned ? "true" : "false",
+        cursorPinned: args.cursorPinned,
         cursorRowKey: args.cursorRowKey,
       }),
     )

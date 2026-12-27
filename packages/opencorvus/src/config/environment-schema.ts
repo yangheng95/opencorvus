@@ -22,10 +22,12 @@ export const TerminalProfile = z
 
 export type TerminalProfile = z.infer<typeof TerminalProfile>
 
+const TerminalProfileID = z.string().min(1).regex(/\S/, "Terminal profile id must not be empty or whitespace")
+
 export const Terminal = z
   .object({
-    default_profile_id: z.string().min(1).optional().describe("Default terminal profile id used by Overlay"),
-    profiles: z.record(z.string(), TerminalProfile).optional().describe("Server-owned terminal profiles"),
+    default_profile_id: TerminalProfileID.optional().describe("Default terminal profile id used by Overlay"),
+    profiles: z.record(TerminalProfileID, TerminalProfile).optional().describe("Server-owned terminal profiles"),
   })
   .strict()
   .meta({

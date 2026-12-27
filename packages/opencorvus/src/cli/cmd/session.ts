@@ -119,7 +119,12 @@ const SessionRolloutCommand = cmd({
     await bootstrap(
       targetDirectory(args.dir),
       async () => {
-        if (!(await sessionForExport(args.sessionID))) return
+        if (args.json) {
+          const { getActiveProjectSession } = await import("../../server/active-project-session")
+          await getActiveProjectSession(args.sessionID)
+        } else if (!(await sessionForExport(args.sessionID))) {
+          return
+        }
         let rendered: string
         if (args.benchmark) {
           const scorecard = SessionEventLog.evaluateHarnessScorecard(args.sessionID)

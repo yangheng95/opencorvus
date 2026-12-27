@@ -28,11 +28,28 @@ export const DEFAULT_BROWSER_USE_CONFIG = Object.freeze({
   allow_private_network: false,
 })
 
+const ALLOWED_CDP_ENDPOINT_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"])
+
+const CdpEndpointUrlSchema = z
+  .string()
+  .url()
+  .refine(
+    (value) => {
+      try {
+        const parsed = new URL(value)
+        return ALLOWED_CDP_ENDPOINT_PROTOCOLS.has(parsed.protocol) && parsed.hostname.length > 0
+      } catch {
+        return false
+      }
+    },
+    { message: "browser.cdp_endpoint must use an http, https, ws, or wss URL with a non-empty host" },
+  )
+
 // Describe defaults for the published schema without applying them while parsing a config layer.
 const resolvedBrowserConfig = z.strictObject({
   enabled: z.boolean().meta({ default: DEFAULT_BROWSER_USE_CONFIG.enabled }),
   mode: BrowserModeSchema.meta({ default: DEFAULT_BROWSER_USE_CONFIG.mode }),
-  cdp_endpoint: z.string().url().nullable().optional(),
+  cdp_endpoint: CdpEndpointUrlSchema.nullable().optional(),
   allowed_origins: z.array(z.string().min(1)).meta({ default: DEFAULT_BROWSER_USE_CONFIG.allowed_origins }),
   blocked_origins: z.array(z.string().min(1)).meta({ default: DEFAULT_BROWSER_USE_CONFIG.blocked_origins }),
   allow_private_network: z.boolean().meta({ default: DEFAULT_BROWSER_USE_CONFIG.allow_private_network }),

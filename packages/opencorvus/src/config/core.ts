@@ -189,9 +189,24 @@ function redactConfigValue(value: unknown, container?: string, secretKeys?: Read
     return redactConfigString(value)
   }
   if (!isRecord(value)) return value
+  const commandText = typeof value.command === "string" ? value.command : undefined
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
     // Map keys identify entries, even when a provider or profile is called "token".
     if (container === "channel") return [key, redactConfigValue(entry, undefined, SECRET_CHANNEL_FIELDS.get(key))]
+    if (
+      key === "args" &&
+      commandText !== undefined &&
+      Array.isArray(entry) &&
+      entry.every((item): item is string => typeof item === "string")
+    ) {
+      return [
+        key,
+        redactCommandArgs([commandText, ...entry], {
+          sentinel: REDACTED_CONFIG_SENTINEL,
+          redactFallbackValue: redactConfigString,
+        }).slice(1),
+      ]
+    }
     if (container === "environment") {
       if (typeof entry === "string" && entry && !isEnvReferenceTemplate(entry)) {
         return [key, REDACTED_CONFIG_SENTINEL]
@@ -234,10 +249,24 @@ function collectRedactedSecretPatchPaths(
     return
   }
   if (!isRecord(value)) return
+  const commandText = typeof value.command === "string" ? value.command : undefined
   for (const [key, entry] of Object.entries(value)) {
     const fieldPath = prefix ? `${prefix}.${key}` : key
     if (container === "channel") {
       collectRedactedSecretPatchPaths(entry, fieldPath, found, undefined, SECRET_CHANNEL_FIELDS.get(key))
+      continue
+    }
+    if (
+      key === "args" &&
+      Array.isArray(entry) &&
+      entry.every((item): item is string => typeof item === "string")
+    ) {
+      const flagged = new Set(findRedactedCommandArgIndices([commandText ?? "command", ...entry], REDACTED_CONFIG_SENTINEL))
+      entry.forEach((item, index) => {
+        if (flagged.has(index + 1) || ProviderError.urlContainsRedactedSecret(item, REDACTED_CONFIG_SENTINEL)) {
+          found.push(`${fieldPath}[${index}]`)
+        }
+      })
       continue
     }
     if (

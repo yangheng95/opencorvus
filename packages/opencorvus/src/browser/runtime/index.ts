@@ -82,7 +82,7 @@ export namespace BrowserRuntime {
   export const RECOVERY_COMMAND =
     "Install Chrome/Edge or set OPENCORVUS_BROWSER_EXECUTABLE to the browser executable path."
   export const CDP_ENDPOINT_RECOVERY_COMMAND =
-    "Start Chrome with a remote debugging endpoint and a non-default --user-data-dir, then set OPENCORVUS_BROWSER_CDP_ENDPOINT."
+    "Start Chrome with a remote debugging endpoint and a non-default --user-data-dir, then set browser.cdp_endpoint in your OpenCorvus config (for example via `opencorvus config set browser.cdp_endpoint <url>`)."
   export const CHROME_CHANNEL_RECOVERY_COMMAND =
     "Install Chrome/Edge so OpenCorvus can start its own remote-debugging Chrome in a dedicated profile, or set OPENCORVUS_BROWSER_MODE=isolated for a separate signed-out browser."
   export const REMOTE_DEBUGGING_RECOVERY_COMMAND =
@@ -260,20 +260,29 @@ export namespace BrowserRuntime {
       .map((line) => line.trim())
       .filter((line) => line.length > 0)
     if (lines.length === 0 || lines.length > 2) return undefined
-    const port = Number(lines[0])
+    const rawPort = lines[0]!
+    if (!/^[1-9]\d{0,4}$/.test(rawPort)) return undefined
+    const port = Number(rawPort)
     const browserPath = lines[1] ?? "/devtools/browser"
-    if (
-      !Number.isInteger(port) ||
-      port <= 0 ||
-      port > 65_535 ||
-      !/^\/devtools\/browser(?:\/[^\s/]+)?$/.test(browserPath)
-    ) {
+    if (port <= 0 || port > 65_535 || !/^\/devtools\/browser(?:\/[A-Za-z0-9._-]+)?$/.test(browserPath)) {
+      return undefined
+    }
+    const suffix = browserPath.slice("/devtools/browser".length)
+    if (suffix === "/." || suffix === "/..") return undefined
+    const endpointURL = `ws://${host}:${port}${browserPath}`
+    let parsed: URL
+    try {
+      parsed = new URL(endpointURL)
+    } catch {
+      return undefined
+    }
+    if (parsed.search || parsed.hash || parsed.pathname !== browserPath) {
       return undefined
     }
     return {
       port,
       browserPath,
-      endpointURL: `ws://${host}:${port}${browserPath}`,
+      endpointURL,
     }
   }
 
