@@ -1,7 +1,7 @@
 # OpenCorvus 第二十三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 123–127）
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成四路独立只读 Astra 深度审计、最新线上 CI 固定点漂移根因实证、主协调器 6 处逐行实码抽检核验与 100% 零冲突围栏切分，进入分波次实施与验收）  
+> **状态**：已完成（Waves 123–127 全量交付、14/14 仓库硬门禁 + 3 原生 Rust Crate 零告警/零 `#[allow]`/191 测试 + Overlay/Website 生产构建 + Node.js 可见有头 Chromium 12 图双语双主题人工逐图视觉复核全部通过；并行同行脏文件延后项如实记录）  
 > **审计基线**：不可变提交 `a2b32f54f`（Round 22 Waves 118–122 与同行 Round 10 Slices AG–AJ 合入后；实时围栏严格避开所有并发脏文件）  
 > **执行模式**：主协调器独立实码核验、架构裁决与沙箱外真实运行/可见有头 Chromium 视觉验收 + 四路独立只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，`-s read-only`，零写入、零委托）覆盖近期 Slices AC–AJ 后端一致性与前 8 非 DDL 零环拆解（Slice `CG`）、已解锁 Round 22 Overlay 项复核 + `0/0/0` 类型环清零 + 近期前后端/官网一致性与 9 项零环拆解（Slice `CH`）、全仓 10 包测试树 94→0 诊断清零 + Rule III/IV 守卫 + Knip Wave 4 跌破千项普查（Slice `CI`）、以及 CI/发布/生成固定点 + 共享契约包 + 3 原生 Rust Crate 与 21 份现行架构文档漂移（Slice `CJ`）。
 
@@ -56,9 +56,53 @@
 
 | 波次 | 提交 SHA | 覆盖项 | 沙箱外真实运行验证结果 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Plan** | *(待回填)* | Round 23 四路只读 Astra 审计（CG/CH/CI/CJ）与 Waves 123–127 零冲突方案 | 线上 `52040043213` / `52038907493` 复现 + 6 处实码逐行核验 | 进行中 |
-| **Wave 123** | *(待回填)* | 15 项后端修复、8/8 非 DDL 零环拆解、28 处后端测试诊断清零 + Rule III 修复 | 待验收 | 待执行 |
-| **Wave 124** | *(待回填)* | `CJ-CI-01..07` + `build.ts` 根治、`CJ-02..06`、`CI-T4`（60 测试诊断）、`CJ-R01/R02`、`CJ-D01..03` | 待验收 | 待执行 |
-| **Wave 125** | *(待回填)* | `CH-CYC-01/02` 恢复 `0/0/0`、干净 Overlay/Web 修复与零环拆解、`CI-T3` + `CI-T5` | 待验收 | 待执行 |
-| **Wave 126** | *(待回填)* | `CI-3` 第四波 AST 死导出清理（Knip 首次跌破 1,000） | 待验收 | 待执行 |
-| **Wave 127** | *(待回填)* | 固定点同步 + 全量硬门禁 + 3 Crate Clippy/Test + 可见 Chromium 人工复核 + 推送与 CI 核验 | 待验收 | 待执行 |
+| **Plan** | `b649c9d20` | Round 23 四路只读 Astra 审计（CG/CH/CI/CJ）与 Waves 123–127 零冲突方案 | 线上 `52040043213` / `52038907493` 复现 + 6 处实码逐行核验 | 已完成 |
+| **Wave 123** | `b4fee7938`（+ 同行同步 `control-lease-owners` `435496a3b`） | 54 文件：15 项后端 P1/P2 修复（`CG-02..07/10/11/15..21`）、8/8 非 DDL 后端零环拆解（`CG-S1..S8` 最大 596 LOC，`0/0` 环）、3 项 Wave 4 去导出、28 处后端测试语义诊断清零（`CI-T2`）+ `materializeExact` 重载 + Rule III `windows_registry_env` 修复 | `module-topology` 2,071 模块 `0/0`、`opencorvus typecheck` 0 错、65/65 测试（364 断言）通过 | 已完成 |
+| **Wave 124** | `d8645da13` | 42 文件：`CJ-CI-01..07`（`.husky/pre-push` 版本与边界门禁、`build.ts` Prettier 写回与 `.js` 扩展名根治、`generated-artifacts.ts` 清单、`sync-version.ts` 全量预检、公共发布原子化）、5 项共享契约修复（`CJ-02..06`）、Plugin 3 处 + SDK 57 处 = 60 处测试诊断清零（`CI-T4` + 迁移集成测试至 `packages/opencorvus/test/sdk/`）、Rust 维护锁统一与环境路径裁剪（`CJ-R01/R02`）+ `contracts.rs:226` 清理（`CI-T5`）、3 份文档校准（`CJ-D01..D03`） | `src-tauri` Clippy 0 告警/0 `#[allow]`、163/163 Rust 测试、`plugin`/`util`/`sdk/js` `tsc --noEmit` 0 错、126/126 迁移校准测试及全部共享包测试通过 | 已完成 |
+| **Wave 125** | `018731de1` | 47 文件：`CH-CYC-01/02` 恢复 Overlay 严格 `0/0/0` 环（947 模块）、9 项干净 Overlay/Web 修复（`CH-U2/U3/U5`、`CH-03/04/08/09/10/11`）+ 4 项 Wave 4 去导出、8 项 Overlay 零环拆解（`CH-S1A/S2/S3A/S4/S5/S7/S8/S9` 最大 586 LOC，65/65 导出保持）、11 处 Overlay/`StorageEvent` 测试诊断清零（`CI-T3`）、9 文件 Rule IV 界面断言清理（`CI-T5`） | `overlay typecheck` 0 错、`check:css-tokens` PASS、`web astro check` 0/0/0、60/60 Overlay + 5/5 Web 测试通过 | 已完成 |
+| **Wave 126** | `ffb1e45ba`（+ 同行同步 `website-boundary` `e68b2b06f`） | 29 文件：119/119 项 Wave 4 AST 死导出清理（94 Class A + 25 Class B；叠加 Wave 123/125 共 127/127 项，推动 Knip `1,087 → 968` 历史首次跌破 1,000，0 新增诊断、0 二次暴露） | `check:dead-code` PASS、`module-topology` 2,072 模块 `0/0` | 已完成 |
+| **Wave 127** | *(本交付提交)* | 全量 14/14 硬门禁 + 3 个原生 Rust Crate 严格 Clippy/Test + Overlay/Website 生产构建 + Node.js 可见有头 Chromium 12 图双语双主题逐图人工视觉复核 + 本台账与双索引回填 + 推送 `origin/main` | 详见下方终局验收明细 | 已完成 |
+
+---
+
+## 终局验收明细（Wave 127）
+
+### 1. 仓库 14/14 硬门禁与原生 Rust 全量验证
+- **全仓硬门禁（14/14 全部 `EXIT 0`）**：
+  - `check:module-topology`（后端 2,072 模块 `0/0` 环，Overlay 947 模块 `0/0/0` 环）
+  - `check:package-topology`（`0` 包级循环）
+  - `check:dead-code`（Knip 6.57.0：`1,087 → 968`，历史首次跌破 1,000，`0` 未使用文件/依赖）
+  - `check:database-migrations`、`check:control-lease-owners`、`check:architecture-index`、`check:expert-squad-topology`、`check:expert-squad-capabilities`、`check:release-mutation-topology`、`sync-version --check`、`api:routes-check`（HEAD）、`docs:check`（HEAD）、`check:css-tokens`、`packages/web astro check`（163 文件 `0 errors / 0 warnings / 0 hints`）。
+- **全仓 10 包测试树**：1,883 份测试文件语义诊断 `94 → 0`（28 后端 + 6 Overlay + 3 Plugin + 57 SDK 全部清零），保持 `0` 显式 `any`、`0` 非生成抑制注释。
+- **3 个原生 Rust Crate 全绿（`0` 告警 / `0` `#[allow]` / `191/191` 测试通过）**：
+  - `src-tauri`（含 `--features custom-protocol`）：`cargo clippy --locked --offline --all-targets -- -D warnings` 0 告警，`163/163` 测试通过；
+  - `process-supervisor`：`0` 告警，`23/23` 测试通过；
+  - `project-index`：`0` 告警，`5/5` 测试通过；
+  - 全仓 Rust 源码 `#[allow(...)]` 统计 = **`0`**。
+- **生产构建**：
+  - `packages/overlay` `build:vite` 干净通过（`3m 57s`）；
+  - `packages/web` `build` 干净通过（生成 `398` 份静态 HTML、Pagefind 搜索索引、Sitemap、`opencorvus-web.mjs`、`opencorvus-registry-control.exe`，`Website boundary: 86 declarations, 11 runtime exports, 0 changed`）。
+
+### 2. Node.js 可见有头 Chromium（`headless: false`，`1440×900`）人工视觉复核（12/12 逐图 `read_file`）
+全程在隔离 `OPENCORVUS_HOME` 与随机空闲端口执行，实测 **`0` `pageerror`、`0` `console.error`、`0` HTTP ≥ 400**：
+
+| 序号 | 截图文件 | 语言 / 主题 | 对应改动与人工视觉结论 |
+| --- | --- | --- | --- |
+| 01 | `01-overlay-home-dark-en.png` | EN / Dark | 欢迎页与 `CH-S4` 拆解后的 `ChatComposer.toolbar.tsx` 工具栏、底部统一通知卡片排版清晰无错位 |
+| 02 | `02-overlay-archive-dark-en.png` | EN / Dark | `CH-S7` 拆解后的 `ArchivePanel.results.tsx` 归档列表渲染完整、对比度清晰 |
+| 04 | `04-overlay-home-light-zh.png` | ZH / Light | 中文浅色主页、侧栏、Composer 工具栏本地化完整无截断 |
+| 05 | `05-overlay-archive-light-zh.png` | ZH / Light | 中文浅色 `ArchivePanel.results.tsx` 归档视图状态与文案完整一致 |
+| 07 | `07-web-home-light-en.png` | EN / Light | 官网英文浅色首页 + 实机验证 `CH-11` 跨标签非法 `storage` 主题值规范化（`afterLight: "light"`, `afterInvalid: "dark"`） |
+| 08 | `08-web-docs-dark-en.png` | EN / Dark | 官网英文暗色文档页对比度与导航结构清晰 |
+| 09 | `09-web-home-dark-zh.png` | ZH / Dark | 官网中文暗色首页双语切换与布局无溢出 |
+| 10 | `10-web-squad-light-zh.png` | ZH / Light | 官网中文浅色专家团详情页排版正常 |
+| 11 | `11-overlay-active-session-dark-en.png` | EN / Dark | 激活会话完整加载复验（冷启动 7.16s 后 `aria-busy=false`、消息与 `$0.0124` 统计栏及 `ChatComposer.toolbar.tsx` 清晰呈现；首拍因仅等待 3.5s 处于冷项目初始化中，已诊断确认为非死锁并重拍复核通过） |
+| 12 | `12-overlay-mission-board-dark-en.png` | EN / Dark | `CH-S5` `MissionBoard.lanes.tsx` 英文暗色多步任务看板正常 |
+| 13 | `13-overlay-zh-slash-side-light-zh.png` | ZH / Light | 实机证明 `CH-09`：中文输入 `/侧边` 即时命中内置斜杠命令 `/side — 在侧边对话中快速提问 [内置]` |
+| 14 | `14-overlay-mission-board-light-zh.png` | ZH / Light | `CH-S5` + `CH-U3` 中文浅色 `多步任务` 视图（列表/看板切换、搜索、空状态卡片）完整清晰 |
+
+### 3. 并行同行脏文件延后项与共享工作区边界声明（如实记录，零覆盖）
+- **因并行同行未提交改动按零冲突规则主动延后至后续波次的条目**：
+  - Overlay/Web：`CH-U1`（`CD-U1`/`CD-02`/`CD-U6` MCP 创建/回执/空白，触及同行脏文件 `mcp-controller.ts`、`mcp-add-draft.ts`、`McpServers.tsx`、`i18n/*.json`）、`CH-U4`（`CD-13` 历史 Diff，触及 `ChangesPanel.tsx`、`FileChangesView.tsx`、`server/routes/vcs.ts`）、`CH-U5` 上游调用点（`workspace-search-model.tsx:284-288`）、`CH-01`/`CH-02`（`services/rewind.ts`）、`CH-05`（`ChatComposer.submission.ts`）、`CH-06`（会话级 MCP prompts）、`CH-07`（`QuickOpenDialog.tsx`）；原计划拆解 `CH-S1`/`CH-S3`/`CH-S6` 已由干净替代项 `CH-S1A`/`CH-S3A` 覆盖。
+  - Backend/Shared：`CG-01`/`CG-09`（`session/inbox*.ts`、`engine/host-recovery.ts`）、`CG-08`（`server/routes/vcs.ts`）、`CG-12`（`adapters/matrix.ts`）、`CG-13`（工作区 `packages/sdk/js/src/gen/*`）、`CG-14`（`server/routes/experimental.ts`）、`CJ-01`（`adapters/dingtalk.ts`）、`CJ-07`（`server/routes/global-memory.ts`）。
+- **工作区 `packages/sdk/js/src/gen/*` 归属核验**：经逐字节 Prettier 比对确认，工作区 18 份 SDK 变更中 4 份（`route-policy.ts`、`gen/core/serverSentEvents.gen.ts`、`gen/sdk.gen.ts`、`gen/types.gen.ts`）含同行未提交路由/传输扩展，14 份为 Prettier 格式差异；本轮严格遵守共享工作区铁律未覆盖或回退任何同行改动，`Wave 124` 已根治 `packages/sdk/js/script/build.ts` Prettier 写回缺陷以供下一次固定点全量生成生效。

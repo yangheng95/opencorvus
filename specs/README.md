@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 第二十三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 123–127）](records/2026-12/2026-12-27-round23-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AG–AH，14 项确证缺陷 / 13 项零冲突根治）源码优化与复验方案](records/2026-12/2026-12-27-harness-slices-ag-ah-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 第十轮 Astra 实机深度审计（Slices AG–AJ，端口 17971–17984，37 项活跃独立缺陷 / 30 项零冲突根治）与源码优化方案](records/2026-12/2026-12-27-round10-harness-slices-ag-aj-ports-17971-17984-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（Sidebar Search / Proxy 400 / Mailbox / Global Automations / Heavy Viewers & Table UX，Slices W–X 10 项确认缺陷 + 横向根治）源码优化与实机复验方案](records/2026-12/2026-12-27-harness-slices-w-x-search-mailbox-automation-viewers-audit.md)
