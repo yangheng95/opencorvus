@@ -14,6 +14,7 @@
 
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { questionDraft } from "../store/question-draft"
+import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
@@ -49,7 +50,6 @@ export interface InteractionCardProps {
 export function InteractionCard(props: InteractionCardProps) {
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal("")
-  const [rejectReason, setRejectReason] = createSignal("")
   const [countdownNow, setCountdownNow] = createSignal(Date.now())
   const instanceID = createUniqueId()
   let cardElement: HTMLDivElement | undefined
@@ -59,13 +59,6 @@ export function InteractionCard(props: InteractionCardProps) {
   onCleanup(() => {
     mounted = false
     actionGeneration++
-  })
-  createEffect(() => {
-    void props.interaction.id
-    actionGeneration++
-    setBusy(false)
-    setError("")
-    setRejectReason("")
   })
 
   const isPermission = () => props.interaction.type === "permission"
@@ -117,7 +110,15 @@ export function InteractionCard(props: InteractionCardProps) {
     directory: String(props.interaction.directory || "").trim() || currentTraceDirectory(),
   })
 
-  const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(replyTarget(), replyEndpoint()))
+  const requestKey = createMemo(() => interactionReplyKey(replyTarget(), replyEndpoint()))
+  createEffect(() => {
+    requestKey()
+    actionGeneration++
+    setBusy(false)
+    setError("")
+  })
+  const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint()) : undefined)
+  const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(props.interaction, replyTarget().directory))
   const customText = () => draftOwner()?.read().customText ?? []
 
   function getSelected(qIdx: number): string[] {
@@ -223,7 +224,7 @@ export function InteractionCard(props: InteractionCardProps) {
     runAction((target, endpoint) => replyInteraction(target, action, false, {}, endpoint))
   const reject = () =>
     runAction((target, endpoint) =>
-      rejectInteraction(target, false, endpoint, isPermission() ? rejectReason() : undefined),
+      rejectInteraction(target, false, endpoint, note()?.read()),
     )
   const submitAnswers = () =>
     runAction((target, endpoint) => {
@@ -287,13 +288,13 @@ export function InteractionCard(props: InteractionCardProps) {
                 maxLines={4}
                 readOnly={busy()}
                 aria-busy={busy() || undefined}
-                value={rejectReason()}
+                value={note()?.read() ?? ""}
                 onKeyDown={(event) => {
                   if (!isFormSubmitShortcut(event, true)) return
                   event.preventDefault()
                   if (!busy()) void reject()
                 }}
-                onInput={(event) => setRejectReason(event.currentTarget.value)}
+                onInput={(event) => note()?.write(event.currentTarget.value)}
               />
             </div>
           </Show>

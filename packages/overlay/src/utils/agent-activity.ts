@@ -1,10 +1,32 @@
-import type { ConversationAgentActivityItem, ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
+import type { ConversationAgentActivityItem, ConversationAgentActivityStatus, WorkLedgerChatRow } from "@opencorvus-ai/transport-protocol"
 import type { TodoItem } from "./todos"
 
 export type AgentActivityStatus = ConversationAgentActivityStatus
 
 export function isAgentActivityTerminalStatus(status: AgentActivityStatus): boolean {
   return status === "completed" || status === "error" || status === "skipped"
+}
+
+/** The agent store orders occurrences chronologically. Delivery records have
+ * no execution lifecycle and cannot start or displace a running input. */
+export function runningConversationInputs(
+  records: readonly Pick<AgentActivityRecord, "sessionID" | "inputMessageID" | "status" | "completedAt">[],
+  ledger?: Pick<WorkLedgerChatRow, "sessionID" | "status" | "inputMessageID">,
+) {
+  const running = new Map<string, string>()
+  for (const record of records) {
+    if (!record.inputMessageID || record.status === "pending" || record.status === "unobserved") continue
+    if (record.status === "running" && record.completedAt === undefined) {
+      running.set(record.sessionID, record.inputMessageID)
+    } else {
+      running.delete(record.sessionID)
+    }
+  }
+  if (ledger && (ledger.status !== "active" ||
+    (ledger.inputMessageID && ledger.inputMessageID !== running.get(ledger.sessionID)))) {
+    running.delete(ledger.sessionID)
+  }
+  return running
 }
 
 export interface AgentActivityRecord {

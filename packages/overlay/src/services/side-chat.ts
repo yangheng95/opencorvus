@@ -10,10 +10,16 @@ import { getHostTransport } from "./host-transport-runtime"
 import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { AppLog } from "../utils/log"
 import { formatErrorDetails } from "../utils/error-details"
+import { sessionCommandBody } from "./chat"
+import { ComposerCommandError, requireServerSlashCommand, type ServerSlashCommand } from "./composer-command"
+import { formatQuotation, quotedPrompt, type Quotation } from "./quotation"
+import type { ComposerCommand } from "../utils/composer-command"
+import { t } from "../utils/i18n"
 import { observeContinuousGoalRefresh } from "./continuous-goal"
 import type { InteractionData } from "../components/InteractionCard"
 import { retireResolvedQuestionDrafts } from "../store/question-draft"
-import { permissionInteraction, preparePermissionInteractions } from "../utils/permission-interaction"
+import { permissionInteraction, preparePermissionInteractions, reusePermissionInteraction } from "../utils/permission-interaction"
+import { permissionDraft, retireMissingPermissions } from "../store/permission-draft"
 import {
   prepareQuestionSnapshot,
   questionInteraction,
@@ -67,6 +73,36 @@ export interface SideChatSession {
 export function sideChatPath(target: SideChatSource, suffix: string): string {
   return `session/${encodeURIComponent(target.sessionID)}${suffix}?${new URLSearchParams({ directory: target.directory })}`
 }
+
+/** Side Chat has its own transport lifetime. Only the command payload is shared
+ * with the foreground composer, never its Stop controller or transcript. */
+export function sideChatDispatch(
+  target: SideChatSource,
+  command: ComposerCommand,
+  catalog: readonly ServerSlashCommand[],
+  model: string,
+  variant?: string,
+  quotation?: Quotation,
+) {
+  if (command.kind === "message") {
+    return {
+      path: sideChatPath(target, "/message"),
+      body: { agent: "chat", variant, parts: [{ type: "text", text: quotedPrompt(command.text, quotation) }] },
+    }
+  }
+  if (command.kind !== "slash") {
+    throw new ComposerCommandError({ code: "unavailable", command: command.kind, message: command.kind })
+  }
+  requireServerSlashCommand(catalog, command.name)
+  if (!model) throw new Error(t("chat.disabled_model_required"))
+  const body = sessionCommandBody({
+    command: command.name,
+    arguments: command.arguments,
+    quotationText: quotation && formatQuotation(quotation),
+  }, model, variant)
+  return { path: sideChatPath(target, "/command"), body }
+}
+
 export function listSideChats(source: SideChatSource, signal: AbortSignal): Promise<SideChatSession[]> {
   return apiJson(sideChatPath(source, "/side-chat"), { authority: source.authority, signal })
 }
@@ -165,10 +201,11 @@ export function connectSideChat(
               for (const permission of preparedPermissions) {
                 if (next.has(permission.id))
                   throw new Error(`permission ${permission.id} conflicts with a Question interaction`)
-                next.set(permission.id, permission)
+                next.set(permission.id, reusePermissionInteraction(interactionFacts.get(permission.id), permission))
               }
               base = preparedConversation
               live = createSubagentConversationLiveProjection(target.sessionID)
+              retireMissingPermissions(interactionFacts.values(), next)
               interactionFacts.clear()
               for (const [id, interaction] of next) interactionFacts.set(id, interaction)
               publishPending()
@@ -231,7 +268,7 @@ export function connectSideChat(
                 if (interaction.sessionID !== target.sessionID) {
                   throw new Error(`permission ${interaction.id} session identity conflict`)
                 }
-                interactionFacts.set(interaction.id, interaction)
+                interactionFacts.set(interaction.id, reusePermissionInteraction(interactionFacts.get(interaction.id), interaction))
                 publishPending()
               } else if (
                 ["question.replied", "question.rejected", "question.expired", "question.abandoned"].includes(event.type)
@@ -251,6 +288,7 @@ export function connectSideChat(
                 publishPending()
               } else if (event.type === "permission.replied" || event.type === "permission.terminated") {
                 if (interactionFacts.get(id)?.type === "permission") {
+                  permissionDraft({ id, directory: target.directory }, "permission").clear()
                   interactionFacts.delete(id)
                   publishPending()
                 }

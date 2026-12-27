@@ -6,7 +6,8 @@ import {
   resolveQuestionInteraction,
 } from "../../utils/question-interaction"
 import { standaloneInteractions, projection, flushCardStats, markCardTreeVisibleChanged } from "./indexes"
-import { type PermissionInteraction, permissionInteraction } from "../../utils/permission-interaction"
+import { type PermissionInteraction, permissionInteraction, reusePermissionInteraction } from "../../utils/permission-interaction"
+import { permissionDraft, retireMissingPermissions } from "../../store/permission-draft"
 import { boardStore, type Board } from "../../store/board"
 import { regroupTimelineSegments } from "./timeline"
 import { rebuildCardHierarchy } from "./hierarchy"
@@ -55,9 +56,10 @@ export function replaceStandaloneInteractions(
   }
   for (const permission of permissions) {
     if (next.has(permission.id)) throw new Error(`permission ${permission.id} conflicts with a Question interaction`)
-    next.set(permission.id, permission)
+    next.set(permission.id, reusePermissionInteraction(standaloneInteractions.get(permission.id), permission))
   }
   validateConversationBoardInteractions(boardStore.board, [...next.values()])
+  retireMissingPermissions(standaloneInteractions.values(), next)
   standaloneInteractions.clear()
   for (const [id, interaction] of next) standaloneInteractions.set(id, interaction)
   regroupTimelineSegments({ deferHierarchy: true })
@@ -71,10 +73,7 @@ export function handleStandalonePermission(event: ConversationEvent): void {
   if (event.type === "permission.asked") {
     const interaction = permissionInteraction({ ...props, orderKey: event.orderKey }, source.directory || "")
     const existing = standaloneInteractions.get(interaction.id)
-    if (existing && existing.type !== "permission") {
-      throw new Error(`permission ${interaction.id} conflicts with an existing ${existing.type} interaction`)
-    }
-    standaloneInteractions.set(interaction.id, interaction)
+    standaloneInteractions.set(interaction.id, reusePermissionInteraction(existing, interaction))
   } else {
     const requestID = String(props.requestID || "")
     const sessionID = String(props.sessionID || "")
@@ -82,6 +81,7 @@ export function handleStandalonePermission(event: ConversationEvent): void {
     const existing = standaloneInteractions.get(requestID)
     if (!existing || existing.type !== "permission") return
     if (existing.sessionID !== sessionID) throw new Error(`${event.type} ${requestID} session identity conflict`)
+    permissionDraft(existing, "permission").clear()
     standaloneInteractions.delete(requestID)
   }
   regroupTimelineSegments({ deferHierarchy: true })
@@ -128,6 +128,12 @@ export function rebuildBoardDerivedCards(): void {
   // Agent and user messages remain owned by their real sessions. Board
   // snapshots only trigger hierarchy reconciliation for durable projections.
   batch(() => {
+    const board = boardStore.board
+    for (const item of board?.interactions ?? []) {
+      if (item.type === "permission" && item.status !== "pending" && board?.task?.directory) {
+        permissionDraft({ id: item.id, directory: board.task.directory }, "interaction").clear()
+      }
+    }
     regroupTimelineSegments({ deferHierarchy: true, refreshAllMetadata: true })
     rebuildCardHierarchy()
     // Drain the stats dirty queue inside the same batch as the structural

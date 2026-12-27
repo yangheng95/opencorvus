@@ -1,6 +1,8 @@
 import type { ChatAttachment } from "../services/attachment-reference"
 import { createStore } from "solid-js/store"
 import type { ApiAuthority } from "../services/api"
+import { projectDirectoryKey } from "../utils/project-directory"
+import type { WorkLedgerChatRow } from "../services/work-ledger"
 
 export type ChatAbortTarget =
   | { kind: "session"; sessionID: string; directory: string }
@@ -47,7 +49,11 @@ export function setSseStatus(status: SseConnectionStatus): void {
 }
 
 export function setChatRequest(req: ChatRequestState | null): void {
-  setStore("chatRequest", req)
+  setStore({ chatRequest: req })
+  registerReceipt(req)
+}
+
+function registerReceipt(req: ChatRequestState | null) {
   if (req?.target.kind === "session" && req.messageID && req.onAccepted) {
     dispatchedSessionReceipts.set(sessionReceiptKey(req.target.sessionID, req.messageID), {
       requestID: req.requestID,
@@ -56,6 +62,52 @@ export function setChatRequest(req: ChatRequestState | null): void {
       onAccepted: req.onAccepted,
     })
   }
+}
+
+/** Preparation can claim an idle composer. Dispatch can only update its own
+ * projection, even if the preceding turn finishes while the command prepares. */
+export function beginCommandRequest(request: ChatRequestState, executing: boolean) {
+  if (!executing && !store.chatRequest) setChatRequest(request)
+  return (receipt: Pick<ChatRequestState, "composerDraftKey" | "onAccepted"> & { messageID: string }) => {
+    const dispatched = { ...request, ...receipt }
+    if (store.chatRequest?.requestID === request.requestID) setChatRequest(dispatched)
+    else registerReceipt(dispatched)
+  }
+}
+
+export interface ForegroundStopTarget {
+  stopKind: "foreground"
+  sessionID: string
+  directory: string
+  expectedInputMessageID: string
+}
+
+export function foregroundStop(
+  sessionID: string,
+  directory: string,
+  execution: WorkLedgerChatRow | undefined,
+  request: ChatRequestState | null,
+  activeInputMessageID?: string,
+): ForegroundStopTarget | { stopKind: "preparing"; requestID: string } | undefined {
+  const owns = (target: { sessionID: string; directory: string }) =>
+    target.sessionID === sessionID && projectDirectoryKey(target.directory) === projectDirectoryKey(directory)
+  if (execution && (!owns(execution) || execution.archived !== undefined)) return
+  const expectedInputMessageID = execution?.status === "active" && execution.inputMessageID
+    ? execution.inputMessageID
+    : execution?.status !== "terminal" ? activeInputMessageID : undefined
+  if (expectedInputMessageID) {
+    return { stopKind: "foreground", sessionID, directory, expectedInputMessageID }
+  }
+  if (execution?.status === "active") return
+  if (request?.target.kind === "session" && owns(request.target) && !request.messageID) {
+    return { stopKind: "preparing" as const, requestID: request.requestID }
+  }
+}
+
+export function ownsForegroundInput(request: ChatRequestState | null, target: ForegroundStopTarget) {
+  return request?.target.kind === "session" && request.target.sessionID === target.sessionID &&
+    projectDirectoryKey(request.target.directory) === projectDirectoryKey(target.directory) &&
+    request.messageID === target.expectedInputMessageID
 }
 
 export function clearDispatchedSessionReceipt(requestID: string): void {

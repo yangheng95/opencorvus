@@ -30,7 +30,7 @@ import {
   resolveComposerMentionDirectives,
   setComposerMentionDirectiveSelected,
 } from "../services/composer-mention"
-import { quotedPrompt } from "../services/quotation"
+import { formatQuotation, quotedPrompt } from "../services/quotation"
 import {
   isComposerSubmissionActiveForScope, planAcceptedComposerCleanup, sameAttachmentReferences,
   shouldClearComposerSubmissionErrorOnTextEdit,
@@ -291,7 +291,11 @@ export function createComposerSubmission(
       const parsedCommand = parseComposerCommand(trimmed)
       const slashCommand =
         parsedCommand.kind === "slash"
-          ? { name: parsedCommand.name, arguments: parsedCommand.arguments }
+          ? {
+              name: parsedCommand.name,
+              arguments: parsedCommand.arguments,
+              quotationText: quotation && formatQuotation(quotation),
+            }
           : undefined
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
 
@@ -366,7 +370,7 @@ export function createComposerSubmission(
         },
       }
       await props.onSubmit(
-        quotedPrompt(trimmed, quotation),
+        slashCommand ? trimmed : quotedPrompt(trimmed, quotation),
         sentAttachments,
         false,
         {

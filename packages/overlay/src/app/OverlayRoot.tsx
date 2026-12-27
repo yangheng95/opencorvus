@@ -132,7 +132,7 @@ import {
 import { Conversation } from "../components/Conversation"
 import { ChatComposer } from "../components/ChatComposer"
 import { canComposeChat, panelMessage, panelSlashCommand } from "../services/chat"
-import { ComposerCommandError, loadServerSlashCommands } from "../services/composer-command"
+import { ComposerCommandError, loadServerSlashCommands, requireServerSlashCommand } from "../services/composer-command"
 import { composerReferenceCatalogError } from "../services/composer-expert-squad-catalog"
 import {
   retryComposerReferenceCatalog,
@@ -574,6 +574,18 @@ export function OverlayRoot() {
             const intentRoute = resolveComposerIntentRoute(composerIntent(), submitRoute.kind === "mission")
             const metadata = webSearch ? { web_search: true } : {}
             const slashCommand = directives.slashCommand
+            const sendCommand = (command: NonNullable<typeof slashCommand>) => panelSlashCommand({
+              command: command.name,
+              arguments: command.arguments,
+              quotationText: command.quotationText,
+              foregroundBusy: composerStopAction()?.scope === "conversation",
+              attachments,
+              metadata,
+              onDispatch: submission.onDispatch,
+              authority,
+              composerDraftKey: panelComposerDraftKey(),
+              onAccepted: submission.onAccepted,
+            })
             if (intentRoute.kind === "mission" && (submitRoute.kind === "mission" || missionSubmitActive())) {
               if (slashCommand) {
                 throw new ComposerCommandError({
@@ -644,13 +656,7 @@ export function OverlayRoot() {
               if (slashCommand && directory) {
                 const catalog = await loadServerSlashCommands(directory, authority)
                 assertApiAuthorityCurrent(authority)
-                if (!catalog.some((entry) => entry.name === slashCommand.name)) {
-                  throw new ComposerCommandError({
-                    code: "not_found",
-                    command: slashCommand.name,
-                    message: `Command not found: ${slashCommand.name}`,
-                  })
-                }
+                requireServerSlashCommand(catalog, slashCommand.name)
               }
               if (directory) {
                 await createConversationSession({
@@ -683,16 +689,7 @@ export function OverlayRoot() {
                 )
               }
               const result = slashCommand
-                ? await panelSlashCommand({
-                    command: slashCommand.name,
-                    arguments: slashCommand.arguments,
-                    attachments,
-                    metadata,
-                    onDispatch: submission.onDispatch,
-                    authority,
-                    composerDraftKey: panelComposerDraftKey(),
-                    onAccepted: submission.onAccepted,
-                  })
+                ? await sendCommand(slashCommand)
                 : await panelMessage(text, attachments, metadata, submission.onDispatch, {
                     authority,
                     composerDraftKey: panelComposerDraftKey(),
@@ -712,16 +709,7 @@ export function OverlayRoot() {
             }
             const refreshMissionLedger = isMissionSessionSource()
             const result = slashCommand
-              ? await panelSlashCommand({
-                  command: slashCommand.name,
-                  arguments: slashCommand.arguments,
-                  attachments,
-                  metadata,
-                  onDispatch: submission.onDispatch,
-                  authority,
-                  composerDraftKey: panelComposerDraftKey(),
-                  onAccepted: submission.onAccepted,
-                })
+              ? await sendCommand(slashCommand)
               : await panelMessage(text, attachments, metadata, submission.onDispatch, {
                   authority,
                   composerDraftKey: panelComposerDraftKey(),

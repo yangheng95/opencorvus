@@ -76,6 +76,20 @@ export function permissionInteraction(request: unknown, directory: string): Perm
   }
 }
 
+export function reusePermissionInteraction(existing: InteractionData | undefined, next: PermissionInteraction) {
+  if (!existing) return next
+  if (existing.type !== "permission") {
+    throw new Error(`permission ${next.id} conflicts with an existing ${existing.type} interaction`)
+  }
+  const previous = existing as PermissionInteraction
+  if (previous.id !== next.id || previous.sessionID !== next.sessionID || previous.projectID !== next.projectID ||
+    previous.directory !== next.directory || previous.orderKey !== next.orderKey ||
+    previous.body !== next.body || JSON.stringify(previous.payload) !== JSON.stringify(next.payload)) {
+    throw new Error(`permission ${next.id} immutable Request changed`)
+  }
+  return previous
+}
+
 export function preparePermissionInteractions(requests: unknown, directory: string): PermissionInteraction[] {
   if (!Array.isArray(requests)) throw new Error("pendingPermissions must be an array")
   const ids = new Set<string>()

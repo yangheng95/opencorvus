@@ -6,7 +6,7 @@ import { MarkdownAttachmentFilename } from "./MarkdownDocumentImages"
 import { isImageFilePart, messageAttachmentDisplayLabel, type MessageFilePart } from "./FilePart"
 import { describeToolPart, toolInputProgress, type ToolDisplayModel } from "../utils/tool"
 import { selectedConversationDirectory } from "../store/board"
-import { localeTag, t, tc } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import {
   cardAttachmentFilename, executionDisclosureKey, executionToolDisclosureKey, partitionMessagePartRenderRuns, structuredResponseDisplayKey,
   type MessagePartRenderRun,
@@ -20,7 +20,7 @@ import {
   setConversationDisclosureExpanded,
 } from "../store/conversation-ui"
 import { messageIDsForCardRuns } from "../utils/card-message-run"
-import { resolveTurnProcessFold, type CardDisplayGroup } from "../utils/turn-process-fold"
+import { resolveTurnProcessFold, turnProcessSummary, type CardDisplayGroup } from "../utils/turn-process-fold"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import type { ContextKind } from "../utils/message-origin"
@@ -513,13 +513,15 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "s
     const fold = turnFold()
     return fold.foldable ? cardExpanded(fold.foldKey, false) : true
   }
-  const turnProcessLabel = () => {
-    const duration = props.turnProcess?.durationText?.trim()
-    if (duration) return t("chat.turn_process.worked_duration", { duration })
-    const count = turnFold().stepCount
-    if (count > 0) return tc("chat.turn_process.worked_steps", count, { count })
-    return t("chat.turn_process.worked")
-  }
+  const turnProcessLabel = createMemo(() => {
+    const fold = turnFold()
+    if (!fold.foldable) return ""
+    return turnProcessSummary(
+      props.turnProcess?.durationText,
+      fold.stepCount,
+      fold.processGroups.flatMap((group) => group.runs.flatMap((run) => run.parts)),
+    )
+  })
   return (
     <MarkdownAttachmentFilename.Provider value={(url, label) => cardAttachmentFilename(displayParts(), url, label)}>
       <Show when={turnFold().foldable}>
@@ -538,7 +540,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "s
             class="turn-process__toggle"
             data-ui="turn-process-toggle"
             aria-expanded={processOpen()}
-            aria-label={`${turnProcessLabel()} · ${t(processOpen() ? "chat.turn_process.toggle_collapse" : "chat.turn_process.toggle_expand")}`}
+            aria-label={[turnProcessLabel(), t(processOpen() ? "chat.turn_process.toggle_collapse" : "chat.turn_process.toggle_expand")].join(t("card.meta_separator"))}
             onClick={() => setCardExpanded(turnFold().foldKey, !processOpen())}
           >
             <span class="turn-process__label">{turnProcessLabel()}</span>

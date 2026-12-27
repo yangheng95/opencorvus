@@ -12,6 +12,7 @@ export interface ServerSlashCommandArgument {
 export interface ServerSlashCommand {
   name: string
   description?: string
+  builtin?: boolean
   hints: string[]
   arguments?: ServerSlashCommandArgument[]
 }
@@ -22,6 +23,7 @@ export interface ComposerSlashOption {
   key: string
   name: string
   source: ComposerSlashOptionSource
+  builtin?: boolean
   description?: string
   hints: string[]
   argumentHint?: string
@@ -107,6 +109,17 @@ export function composerSlashQueryKey(query: ComposerSlashQuery): string {
   return `${query.start}:${query.end}:${query.query}`
 }
 
+export function localizedSlashCommandDescription(
+  option: Pick<ComposerSlashOption, "name" | "source" | "builtin" | "description">,
+  translate: typeof t = t,
+): string | undefined {
+  if (option.source === "command" && option.builtin === true) {
+    if (option.name === "init") return translate("chat.command.builtin_init")
+    if (option.name === "review") return translate("chat.command.builtin_review")
+  }
+  return option.description
+}
+
 export function buildComposerSlashOptions(input: {
   local: ReadonlyArray<{ name: ComposerLocalCommandKind; description: string; argumentHint?: string }>
   server: readonly ServerSlashCommand[]
@@ -121,10 +134,12 @@ export function buildComposerSlashOptions(input: {
     const source: ComposerSlashOptionSource = command.arguments !== undefined ? "mcp" : "command"
     const argMeta = formatServerArgumentHint(command)
     const description = command.description?.trim() || undefined
+    const builtin = source === "command" && command.builtin === true ? true : undefined
     options.push({
       key: `${source}:${name}`,
       name,
       source,
+      ...(builtin ? { builtin } : {}),
       description,
       hints: [...command.hints],
       argumentHint: argMeta.hint,
@@ -216,6 +231,7 @@ function normalizeServerSlashCommand(raw: unknown): ServerSlashCommand | null {
   return {
     name,
     ...(description ? { description } : {}),
+    ...(obj.builtin === true ? { builtin: true } : {}),
     hints,
     ...(args !== undefined ? { arguments: args } : {}),
   }
@@ -235,6 +251,11 @@ export async function loadServerSlashCommands(
   return response
     .map(normalizeServerSlashCommand)
     .filter((item): item is ServerSlashCommand => item !== null)
+}
+
+export function requireServerSlashCommand(catalog: readonly ServerSlashCommand[], name: string) {
+  if (catalog.some((entry) => entry.name === name)) return
+  throw new ComposerCommandError({ code: "not_found", command: name, message: `Command not found: ${name}` })
 }
 
 export function classifyComposerCommandError(command: string, error: unknown): ComposerCommandError {

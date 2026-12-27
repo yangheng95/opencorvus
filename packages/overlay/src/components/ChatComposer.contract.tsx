@@ -116,7 +116,7 @@ export interface ComposerSubmitDirectives {
   expertSquadIDs: string[]
   missionSkillNames: string[]
   queueLane?: SessionInboxLane
-  slashCommand?: { name: string; arguments: string }
+  slashCommand?: { name: string; arguments: string; quotationText?: string }
 }
 
 export interface ComposerSubmissionCallbacks {

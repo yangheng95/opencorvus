@@ -3,6 +3,8 @@ import { appStore } from "../store/app"
 import { boardStore, currentProjectVcs } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
+import { runningConversationInputs } from "../utils/agent-activity"
+import { workLedgerSessionExecution } from "../services/work-ledger"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { loadProviderInfo } from "../services/config-load"
 import { currentPermissionMode } from "../services/permission-mode"
@@ -69,17 +71,15 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     const source = selectedSource()
     if (!source) return { active: 0, total: 0, signature: "" }
     const records = conversationAgentRecordsForSource(source)
-    const sessions = new Map<string, string>()
+    const execution = source.kind === "session" ? workLedgerSessionExecution(source.id) : null
+    const running = runningConversationInputs(records, execution?.kind === "chat" ? execution : undefined)
+    const sessions = new Set<string>()
     const sigParts: string[] = []
     for (const record of records) {
-      sessions.set(record.sessionID, record.status)
-      sigParts.push(`${record.sessionID}:${record.status}:${record.activity.length}`)
+      sessions.add(record.sessionID)
+      sigParts.push(`${record.sessionID}:${record.inputMessageID}:${record.status}:${record.activity.length}`)
     }
-    let active = 0
-    for (const status of sessions.values()) {
-      if (status === "running" || status === "pending") active += 1
-    }
-    return { active, total: sessions.size, signature: sigParts.join("|") }
+    return { active: running.size, total: sessions.size, signature: `${running.size}|${sigParts.join("|")}` }
   })
 
   const targetThroughputState = createMemo(() => {

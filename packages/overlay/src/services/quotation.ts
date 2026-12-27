@@ -19,11 +19,14 @@ export function parseQuotation(value: unknown): Quotation | undefined {
   return { text: item.text, sessionID: item.sessionID, messageID: item.messageID }
 }
 
-/** The exact submitted text is also the visible persisted user Message. */
-export function quotedPrompt(text: string, quotation?: Quotation): string {
-  if (!quotation) return text
-  return `${quotation.text
+export function formatQuotation(quotation: Quotation): string {
+  return quotation.text
     .split(/\r?\n/)
     .map((line) => `> ${line}`)
-    .join("\n")}\n\n${text}`
+    .join("\n")
+}
+
+/** The exact submitted text is also the visible persisted user Message. */
+export function quotedPrompt(text: string, quotation?: Quotation): string {
+  return quotation ? `${formatQuotation(quotation)}\n\n${text}` : text
 }

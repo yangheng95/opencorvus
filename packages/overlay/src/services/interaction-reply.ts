@@ -17,7 +17,7 @@
 // conflict ourselves.
 
 import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
-import { projectDirectoryKey } from "../utils/project-directory"
+import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { directoryScopedPath } from "./task-path"
 
 const REPLY_TIMEOUT_MS = 30_000
@@ -48,6 +48,7 @@ export interface InteractionData {
     tool?: { messageID: string; callID: string }
     choices?: Array<PermissionDecision | "deny">
     questions?: InteractionQuestion[]
+    expiry?: { timeExpires: number }
     automatic?: {
       answers?: string[][]
       timeoutMs?: number
@@ -74,10 +75,11 @@ function lockedRequest(
   fn: (authority: ApiAuthority) => Promise<void>,
 ): Promise<void> {
   const authority = captureApiAuthority()
-  const id = JSON.stringify([authority.revision, projectDirectoryKey(target.directory), endpoint, target.id.trim()])
+  const id = interactionReplyKey(target, endpoint)
   const prev = inflight.get(id)
   if (prev) return prev
-  const p = fn(authority).finally(() => {
+  const note = endpoint !== "question" ? permissionDraft(target, endpoint) : undefined
+  const p = fn(authority).then(() => note?.clear()).finally(() => {
     if (inflight.get(id) === p) inflight.delete(id)
   })
   inflight.set(id, p)

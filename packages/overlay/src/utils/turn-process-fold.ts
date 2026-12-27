@@ -2,6 +2,8 @@ import type { CardNode, CardStatus } from "../store/card-tree"
 import { messageIDsForCardRuns, partitionCardMessageRuns, type CardMessageRun } from "./card-message-run"
 import { conversationSourceIdentity, isConversationSourcePart } from "./conversation-source"
 import { type CardPart, isCollapsedExecutionMessagePart } from "./message-part"
+import { localeTag, t, tc } from "./i18n"
+import { describeToolPart } from "./tool"
 
 export interface CardDisplayGroup {
   runs: CardMessageRun[]
@@ -34,6 +36,18 @@ export interface TurnProcessFoldResult {
   stepCount: number
   processMessageIDs: string[]
   processSourceIdentities: string[]
+}
+
+export function turnProcessSummary(durationText: string | undefined, steps: number, parts: readonly unknown[]) {
+  const duration = durationText?.trim()
+  const worked = duration
+    ? t("chat.turn_process.worked_duration", { duration })
+    : steps > 0
+      ? tc("chat.turn_process.worked_steps", steps, { count: steps })
+      : t("chat.turn_process.worked")
+  const failed = parts.filter((part) => describeToolPart(part)?.status === "error").length
+  if (!failed) return worked
+  return [worked, t("tool.group_errors", { count: failed.toLocaleString(localeTag()) })].join(t("card.meta_separator"))
 }
 
 /** Partition a card's visible parts into chronological display groups while preserving

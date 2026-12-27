@@ -8,7 +8,7 @@ import {
 import { fileEditorReserved } from "../services/file-workbench"
 import {
   sideChatConfigFor, sideChatConfigReceipt, type SideChatConfig,
-  createSideChat, deleteSideChat, listSideChats, connectSideChat, sideChatPath, type SideChatSession, type SideChatSource,
+  createSideChat, deleteSideChat, listSideChats, connectSideChat, sideChatPath, sideChatDispatch, type SideChatSession, type SideChatSource,
 } from "../services/side-chat"
 import { getSessionConfig, patchSessionConfig, sessionConfigRefreshToken } from "../services/config"
 import { resolveProjectModel } from "../services/composer-model"
@@ -36,6 +36,7 @@ import { t, type LocalizedFeedback } from "../utils/i18n"
 import { ConversationCard } from "./ConversationCard"
 import { type InteractionData } from "./InteractionCard"
 import { parseComposerCommand } from "../utils/composer-command"
+import { classifyComposerCommandError, loadServerSlashCommands } from "../services/composer-command"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 const LIST_RETRY_DELAYS = [1500, 3000, 6000] as const
@@ -615,25 +616,24 @@ export function createSideChatSession(props: {
     const owns = () => !disposed && current === occurrence() && selected() === target.sessionID && isApiAuthorityCurrent(authority)
     const draftKey = key()
     const quoted = composerQuotation(draftKey)
-    const explicitVariant = variantState().explicit ? variantState().effectiveVariant : undefined
+    const effort = variantState()
+    const variant = command.kind === "slash" || effort.explicit ? effort.effectiveVariant || undefined : undefined
     setSending(true)
     setError("")
     try {
+      const catalog = command.kind === "slash" ? await loadServerSlashCommands(target.directory, authority) : []
+      if (!owns() || readyConfig() !== submissionConfig) return
+      const dispatch = sideChatDispatch(target, command, catalog, submissionConfig.model, variant, quoted)
       const submission = await composerSubmission(draftKey, quotedPrompt(text, quoted))
       if (!owns() || readyConfig() !== submissionConfig) return
       const revision = captureComposerDraftRevision(draftKey)
       scrollToLatest()
-      await apiJson(sideChatPath(target, "/message"), {
+      await apiJson(dispatch.path, {
         authority,
         method: "POST",
         timeoutMilliseconds: null,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messageID: submission.messageID,
-          agent: "chat",
-          ...(explicitVariant ? { variant: explicitVariant } : {}),
-          parts: [{ type: "text", text: submission.text }],
-        }),
+        body: JSON.stringify({ messageID: submission.messageID, ...dispatch.body }),
       })
       if (
         isApiAuthorityCurrent(authority) &&
@@ -642,7 +642,7 @@ export function createSideChatSession(props: {
       )
         await clearComposerDraftRevision(revision)
     } catch (error) {
-      if (owns()) report(error)
+      if (owns()) report(command.kind === "slash" ? classifyComposerCommandError(command.name, error) : error)
     } finally {
       if (owns()) setSending(false)
     }

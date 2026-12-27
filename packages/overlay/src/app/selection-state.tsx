@@ -1,5 +1,4 @@
 import {
-  conversationStopTarget,
   type WorkLedgerSelectionRead,
   readWorkLedgerSelection,
   workLedgerPresentationStatus,
@@ -43,7 +42,6 @@ import { productPillarFromConversationExperience } from "@opencorvus-ai/transpor
 import {
   conversationSourceExperience,
   readStandaloneConversationSelection,
-  stopConversationSession,
 } from "../services/conversation-session"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { setTurnForkEnabled } from "../services/session-fork"
@@ -53,7 +51,9 @@ import type { WorkspaceSettingsDismissal } from "./navigation"
 import { closeConfigDialog } from "../services/config-dialog-control"
 import { runUserNavigation, runMainAsync } from "./diagnostics"
 import { selectWorkLedgerTask, openWorkLedgerMission, openWorkLedgerChat } from "./work-ledger-actions"
-import { messageStore } from "../store/messages"
+import { foregroundStop, messageStore } from "../store/messages"
+import { conversationAgentRecordsForSource } from "../store/conversation-agents"
+import { runningConversationInputs } from "../utils/agent-activity"
 import { composerStopScope, createComposerStopOwner } from "../services/composer-stop"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { stopChatRequest, canComposeChat } from "../services/chat"
@@ -422,8 +422,8 @@ export function createSelectionState() {
   }
   const composerStopAction = createMemo((): ComposerStopAction | undefined => {
     const request = messageStore.chatRequest
-    if (request) {
-      return composerStop(request.target.kind === "session" ? "conversation" : request.target.kind, () =>
+    if (request && request.target.kind !== "session") {
+      return composerStop(request.target.kind, () =>
         messageStore.chatRequest?.requestID === request.requestID ? stopChatRequest() : Promise.resolve(false))
     }
     const taskID = activeTaskID()
@@ -444,9 +444,8 @@ export function createSelectionState() {
       currentItem && currentItem.kind !== "task" && currentItem.sessionID === sessionID
         ? currentItem
         : workLedgerSessionExecution(sessionID)
-    const interruptible = execution?.kind === "mission" ? execution.interruptible : execution?.status === "active"
-    if (!interruptible || !execution) return undefined
-    if (execution.kind === "mission") {
+    if (execution?.kind === "mission") {
+      if (!execution.interruptible) return
       return composerStop("mission", async (owns) => {
         const ok = await abortMission(
           { missionID: execution.missionID, directory: execution.directory },
@@ -460,14 +459,23 @@ export function createSelectionState() {
         refreshWorkLedgerViews()
       })
     }
-    if (execution.kind === "chat") {
-      const target = conversationStopTarget(execution)
-      if (!target) return undefined
-      return composerStop("conversation", async (owns) => {
-        if (!await stopConversationSession(target)) throw new Error(t("chat.stop_unconfirmed"))
-        if (owns()) refreshWorkLedgerViews({ sessionID: execution.sessionID })
-      })
-    }
+    if (!sessionID) return
+    const source = boardStore.selectedSource
+    const activeInput = runningConversationInputs(conversationAgentRecordsForSource(source)).get(sessionID)
+    const target = foregroundStop(sessionID, source?.directory || activeDirectory(), execution ?? undefined, request, activeInput)
+    if (!target) return
+    return composerStop("conversation", async (owns) => {
+      try {
+        if (target.stopKind === "preparing") {
+          const current = messageStore.chatRequest
+          if (current?.requestID !== target.requestID || current.messageID) return false
+          return await stopChatRequest()
+        }
+        return await stopChatRequest(target)
+      } finally {
+        if (owns()) refreshWorkLedgerViews({ sessionID })
+      }
+    })
   })
   const selectionUnavailable = () => !!boardStore.selectedSource && !selectedItem()
   const selectedArchived = () => selectedItem()?.archived !== undefined

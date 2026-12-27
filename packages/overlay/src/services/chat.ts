@@ -12,6 +12,10 @@ import { apiJson, ApiError, serverSettledRequest, ApiAuthorityChangedError, capt
 import { classifyComposerCommandError, ComposerCommandError } from "./composer-command"
 import {
   messageStore,
+  beginCommandRequest,
+  foregroundStop,
+  ownsForegroundInput,
+  type ForegroundStopTarget,
   setChatRequest,
   abortChatRequest,
   type ChatAbortTarget,
@@ -163,18 +167,36 @@ async function abortChatTargetRemote(target: ChatAbortTarget, authority: ApiAuth
  * Abort the active chat request and cancel its exact remote session or task.
  * Returns true if the abort was dispatched, false if no active request.
  */
-export async function stopChatRequest(): Promise<boolean> {
+export async function stopChatRequest(foreground?: ForegroundStopTarget): Promise<boolean> {
   const request = messageStore.chatRequest
-  if (!request) return false
-  assertApiAuthorityCurrent(request.authority)
-
-  // Client-side preparation before a remote message ID exists has no remote occurrence yet.
-  if (request.target.kind === "session" && !request.messageID) {
-    abortChatRequest()
-    return true
+  if (!foreground && request?.target.kind === "session") {
+    assertApiAuthorityCurrent(request.authority)
+    const { sessionID, directory } = request.target
+    const execution = workLedgerSessionExecution(sessionID)
+    if (execution?.kind === "chat") {
+      const owner = foregroundStop(sessionID, directory, execution, request)
+      if (!owner) return false
+      if (owner.stopKind === "foreground") foreground = owner
+    }
   }
-
-  await abortChatTargetRemote(request.target, request.authority, request.messageID)
+  if (foreground) {
+    await abortChatTargetRemote(
+      { kind: "session", sessionID: foreground.sessionID, directory: foreground.directory },
+      captureApiAuthority(),
+      foreground.expectedInputMessageID,
+    )
+    // The executing input can outlive navigation or have a different transport
+    // from a waiting command. Only its own transport may be retired.
+    if (!request || !ownsForegroundInput(request, foreground)) return true
+  } else {
+    if (!request) return false
+    assertApiAuthorityCurrent(request.authority)
+    if (request.target.kind === "session" && !request.messageID) {
+      abortChatRequest()
+      return true
+    }
+    await abortChatTargetRemote(request.target, request.authority, request.messageID)
+  }
   if (messageStore.chatRequest?.requestID === request.requestID) {
     abortChatRequest()
   } else {
@@ -329,14 +351,30 @@ export async function promptSessionMessage(input: {
   }
 }
 
-export async function commandSessionMessage(input: {
+interface SessionCommandContent {
+  command: string
+  arguments: string
+  quotationText?: string
+  attachments?: PromptAttachment[]
+}
+
+export function sessionCommandBody(input: SessionCommandContent, model: string, variant?: string) {
+  const parts = sessionPromptParts("", input.attachments ?? [])
+  if (input.quotationText) parts.push({ type: "text", text: input.quotationText })
+  return {
+    command: input.command,
+    arguments: input.arguments,
+    model,
+    ...(variant ? { variant } : {}),
+    ...(parts.length ? { parts } : {}),
+  }
+}
+
+export async function commandSessionMessage(input: SessionCommandContent & {
   authority?: ApiAuthority
   sessionID: string
   directory: string
-  command: string
-  arguments: string
-  attachments?: PromptAttachment[]
-  metadata?: Record<string, unknown>
+  foregroundBusy?: boolean
   promptProfile?: string
   model?: { providerID: string; modelID: string }
   variant?: string
@@ -367,7 +405,9 @@ export async function commandSessionMessage(input: {
   let messageID: string | undefined
   try {
     setConnectionStatus("online")
-    setChatRequest(request)
+    const execution = workLedgerSessionExecution(input.sessionID)
+    const dispatch = beginCommandRequest(request,
+      input.foregroundBusy || (execution?.kind === "chat" && execution.status === "active"))
     if (input.promptProfile) {
       await setSessionExpertSquadActive(input.sessionID, input.promptProfile, input.directory, authority)
     }
@@ -376,17 +416,7 @@ export async function commandSessionMessage(input: {
     assertApiAuthorityCurrent(authority)
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
     if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
-    const attachmentParts =
-      (input.attachments?.length ?? 0) > 0
-        ? sessionPromptParts("", input.attachments ?? [], input.metadata ?? {}).filter((part) => part.type !== "text")
-        : []
-    const body = {
-      command: input.command,
-      arguments: input.arguments,
-      model: `${model.providerID}/${model.modelID}`,
-      ...(input.variant ? { variant: input.variant } : {}),
-      ...(attachmentParts.length > 0 ? { parts: attachmentParts } : {}),
-    }
+    const body = sessionCommandBody(input, `${model.providerID}/${model.modelID}`, input.variant)
     messageID = input.composerDraftKey
       ? (await composerSubmission(input.composerDraftKey, JSON.stringify(body))).messageID
       : `msg_${requestID}`
@@ -394,7 +424,7 @@ export async function commandSessionMessage(input: {
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
     if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
     input.onDispatch?.()
-    setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
+    dispatch({ messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
     const accepted = projectedConversationMessageFacts([input.sessionID]).find(
       (message) => message.id === messageID && message.role === "user",
     )
@@ -437,11 +467,9 @@ export async function commandSessionMessage(input: {
   }
 }
 
-export async function panelSlashCommand(input: {
-  command: string
-  arguments: string
-  attachments?: PromptAttachment[]
+export async function panelSlashCommand(input: SessionCommandContent & {
   metadata?: PanelMetadata
+  foregroundBusy: boolean
   onDispatch?: () => void
   authority?: ApiAuthority
   onAccepted?: (input?: AcceptedSessionInput) => void
@@ -457,20 +485,16 @@ export async function panelSlashCommand(input: {
       message: `Slash command /${input.command} requires an active conversation session.`,
     })
   }
-  const meta = input.metadata ?? {}
-  const promptProfile = typeof meta.promptProfile === "string" ? meta.promptProfile : undefined
-  const requestMetadata = { ...meta }
-  delete requestMetadata.promptProfile
-  delete requestMetadata.target
   return commandSessionMessage({
     authority,
     sessionID,
     directory: conversationSourceDirectory({ kind: "session", id: sessionID }),
     command: input.command,
     arguments: input.arguments,
+    quotationText: input.quotationText,
     attachments: input.attachments,
-    metadata: requestMetadata,
-    promptProfile,
+    foregroundBusy: input.foregroundBusy,
+    promptProfile: input.metadata?.promptProfile,
     model: currentOpenCorvusPromptModel(),
     variant: currentOpenCorvusVariant(),
     onDispatch: input.onDispatch,

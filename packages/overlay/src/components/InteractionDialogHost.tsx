@@ -22,6 +22,8 @@
 
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { cardTreeStore } from "../store/card-tree"
+import { interactionReplyKey } from "../store/permission-draft"
+import { currentTraceDirectory } from "../services/trace-directory"
 import {
   collectDialogInteractions,
   pickDialogInteraction,
@@ -60,6 +62,13 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
 
   // Keep the focus scope alive while the controlled open state changes.
   const visible = () => props.deferred ? null : current()
+  const visibleKey = createMemo(() => {
+    const it = visible()
+    return it && interactionReplyKey(
+      { id: it.id, directory: it.directory?.trim() || currentTraceDirectory() },
+      it.replyEndpoint ?? "interaction",
+    )
+  })
   createEffect(() => {
     setActiveDialogID(visible()?.id ?? null)
   })
@@ -80,8 +89,8 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
         if (it) setDismissed(prev => new Set(prev).add(it.id))
       }}
     >
-      <Show when={visible()} keyed>
-        {it => <InteractionCard interaction={it} surface="dialog" />}
+      <Show when={visibleKey()} keyed>
+        {(_key) => <InteractionCard interaction={visible()!} surface="dialog" />}
       </Show>
     </Dialog>
   )
