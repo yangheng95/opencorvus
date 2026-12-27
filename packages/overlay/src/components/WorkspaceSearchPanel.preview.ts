@@ -126,6 +126,9 @@ export function createReplacementPreview(options: {
     }
   })
   const [prepared, setPrepared] = createSignal<{ input: ReturnType<typeof previewInput>; plan: WorkspaceReplacePlan }>()
+  const [previewPending, setPreviewPending] = createSignal(false)
+  const [previewAttempt, setPreviewAttempt] = createSignal(0)
+  const retryPreview = () => setPreviewAttempt((n) => n + 1)
   const preview = createMemo(() => {
     const value = prepared()
     return value && value.input === previewInput() ? value.plan : undefined
@@ -148,19 +151,28 @@ export function createReplacementPreview(options: {
   })
   createEffect(() => {
     const input = previewInput()
+    previewAttempt()
     setPrepared(undefined)
     setFailure(undefined)
-    if (!input) return
+    if (!input) {
+      setPreviewPending(false)
+      return
+    }
+    setPreviewPending(true)
     const controller = new AbortController()
     const owns = () => !options.disposed() && !controller.signal.aborted && input === previewInput()
     const timer = setTimeout(async () => {
-      const outcome = await prepareReplacePreviewWithEditableFilter(input, owns, controller.signal)
-      if (!owns()) return
-      if (outcome.plan) setPrepared({ input, plan: outcome.plan })
-      if (outcome.issue) setFailure(outcome.issue)
+      try {
+        const outcome = await prepareReplacePreviewWithEditableFilter(input, owns, controller.signal)
+        if (!owns()) return
+        if (outcome.plan) setPrepared({ input, plan: outcome.plan })
+        if (outcome.issue) setFailure(outcome.issue)
+      } finally {
+        if (owns()) setPreviewPending(false)
+      }
     }, SEARCH_DEBOUNCE_MS)
     onCleanup(() => { clearTimeout(timer); controller.abort() })
   })
 
-  return { preview, previewLines, previewError }
+  return { preview, previewLines, previewError, previewPending, retryPreview }
 }

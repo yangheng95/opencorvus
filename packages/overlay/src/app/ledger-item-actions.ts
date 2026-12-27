@@ -1,5 +1,6 @@
 import { type WorkLedgerTaskRow, type WorkLedgerChatRow, type ConversationStopTarget } from "../services/work-ledger"
 import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "../services/api"
+import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 import { showAppDialog } from "../services/app-dialog"
 import { workspaceAdmissionSequence } from "../services/workspace/selection"
@@ -94,13 +95,17 @@ export async function renameWorkLedgerChat(
   presentation?: WorkLedgerRenamePresentation,
 ): Promise<void> {
   const authority = captureApiAuthority()
+  const displayTitle = formatLocalizedSessionTitle(row.title || row.sessionID, {
+    experience: row.experience,
+    pendingDefaultTitle: isPendingDefaultConversationTitle(row),
+  })
   await showAppDialog({
     ...presentation,
     title: t("work_ledger.action.rename_chat"),
     input: true,
     inputLabel: t("work_ledger.action.rename_placeholder"),
     inputPlaceholder: t("work_ledger.action.rename_placeholder"),
-    inputValue: row.title || row.sessionID,
+    inputValue: displayTitle,
     inputMaxLength: 200,
     inputRequired: true,
     inputRequiredMessage: t("dialog.input_required"),
@@ -108,7 +113,7 @@ export async function renameWorkLedgerChat(
     okLabel: t("common.ok"),
     onConfirm: async (value) => {
       const title = String(value || "").trim()
-      if (title === (row.title || "").trim()) return
+      if (title === displayTitle.trim() || title === (row.title || "").trim()) return
       assertApiAuthorityCurrent(authority)
       await renameConversationSession(
         { sessionID: row.sessionID, directory: row.directory, experience: row.experience, authority },

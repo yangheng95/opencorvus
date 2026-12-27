@@ -489,7 +489,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     },
   )
 
-  const { preview, previewLines, previewError } = createReplacementPreview({
+  const { preview, previewLines, previewError, previewPending, retryPreview } = createReplacementPreview({
     current, visibleGroups, replaceOpen, dismissedMatchKeys, replaceText, preserveCase,
     disposed: () => disposed,
   })
@@ -610,7 +610,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
-    stepSearchHistory, applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
-    replaceAllVisible, summaryText, focusSearchInput,
+    stepSearchHistory, applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending,
+    retryPreview, executeReplaceForPaths, replaceAllVisible, summaryText, focusSearchInput,
   }
 }

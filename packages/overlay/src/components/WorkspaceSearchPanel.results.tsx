@@ -14,8 +14,8 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
     refs, replaceOpen, searchHistory, loading, replacing, errorSummary,
     errorDetails, regexError, replaceFeedback, collapsedFiles, currentDirectory, hasQuery, visibleGroups,
     resultsCopy, runSearch, toggleFileGroup, dismissFileGroup, dismissSingleMatch, openMatch, quoteMatch,
-    applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
-    focusSearchInput,
+    applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending, retryPreview,
+    executeReplaceForPaths, focusSearchInput,
   } = props.model
 
   return (
@@ -29,7 +29,43 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
           </div>
         )}
       </Show>
-      <Show when={previewError()}>{feedback => <Feedback tone="error" details={feedback().details}>{feedback().message}</Feedback>}</Show>
+      <Show when={previewPending() && !previewError()}>
+        <p class="empty-hint" role="status" data-ui="workspace-search-preview-pending">
+          {t("common.loading")}
+        </p>
+      </Show>
+      <Show when={previewError()}>
+        {(feedback) => (
+          <div class="workspace-search-panel__feedback" data-ui="workspace-search-preview-error">
+            <Feedback
+              tone="error"
+              details={feedback().details}
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="workspace-search-preview-retry"
+                  aria-disabled={previewPending() || undefined}
+                  aria-busy={previewPending() || undefined}
+                  onClick={(event) => {
+                    if (previewPending()) return
+                    const trigger = event.currentTarget
+                    const hadFocus = document.activeElement === trigger || trigger.contains(document.activeElement)
+                    retryPreview()
+                    if (hadFocus) focusSearchInput()
+                  }}
+                >
+                  {t(previewPending() ? "common.retrying" : "common.retry")}
+                </Button>
+              }
+            >
+              {feedback().message}
+            </Feedback>
+          </div>
+        )}
+      </Show>
       <Show when={replaceFeedback()}>
         {(feedback) => (
           <div class="workspace-search-panel__feedback" data-ui="workspace-search-replace-feedback">
@@ -64,8 +100,12 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
                 data-ui="workspace-search-retry"
                 aria-disabled={loading() || undefined}
                 aria-busy={loading() || undefined}
-                onClick={() => {
-                  if (!loading()) void runSearch(true)
+                onClick={(event) => {
+                  if (loading()) return
+                  const trigger = event.currentTarget
+                  const hadFocus = document.activeElement === trigger || trigger.contains(document.activeElement)
+                  if (hadFocus) focusSearchInput()
+                  void runSearch(true)
                 }}
               >
                 {t(loading() ? "common.retrying" : "common.retry")}

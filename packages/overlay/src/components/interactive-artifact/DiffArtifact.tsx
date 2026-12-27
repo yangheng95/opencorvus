@@ -1,7 +1,7 @@
 import { MergeView, uncollapseUnchanged } from "@codemirror/merge"
 import { openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { Compartment, type ChangeDesc } from "@codemirror/state"
-import { EditorView } from "@codemirror/view"
+import { EditorView, showPanel } from "@codemirror/view"
 import { basicSetup } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
@@ -107,8 +107,40 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     })
   }
 
+  const originalLabelSpan = document.createElement("span")
+  const modifiedLabelSpan = document.createElement("span")
+  const originalFindBtn = document.createElement("button")
+  const modifiedFindBtn = document.createElement("button")
+  const createSideHeaderPanel = (side: "original" | "modified") => {
+    const labelSpan = side === "original" ? originalLabelSpan : modifiedLabelSpan
+    const findBtn = side === "original" ? originalFindBtn : modifiedFindBtn
+    findBtn.type = "button"
+    findBtn.className = "oc-button"
+    findBtn.dataset.variant = "ghost"
+    findBtn.dataset.tone = "neutral"
+    findBtn.dataset.size = "sm"
+    findBtn.onclick = () => find(side)
+    return showPanel.of(() => {
+      const dom = document.createElement("div")
+      dom.className = "msg-artifact-diff__side"
+      dom.dataset.diffSide = side
+      dom.append(labelSpan, findBtn)
+      return { top: true, dom }
+    })
+  }
+  const syncSideHeaderLabels = () => {
+    originalLabelSpan.textContent = props.payload.originalLabel ?? t("artifact.diff.original")
+    modifiedLabelSpan.textContent = props.payload.modifiedLabel ?? t("artifact.diff.modified")
+    const findText = t("code_editor.find")
+    originalFindBtn.textContent = findText
+    originalFindBtn.setAttribute("aria-label", `${findText}: ${editorLabel("original")}`)
+    modifiedFindBtn.textContent = findText
+    modifiedFindBtn.setAttribute("aria-label", `${findText}: ${editorLabel("modified")}`)
+  }
+
   onMount(() => {
     if (!host) return
+    syncSideHeaderLabels()
     const retained = conversationArtifactDisplayState(props.stateKey)?.diffSearch
     const extensions = [
       basicSetup,
@@ -122,12 +154,12 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       a: {
         doc: props.payload.original,
         selection: initialPosition?.original.selection,
-        extensions: [...extensions, originalSearch.extensions, retainSearch("original"), retainExpansion("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
+        extensions: [...extensions, createSideHeaderPanel("original"), originalSearch.extensions, retainSearch("original"), retainExpansion("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
       },
       b: {
         doc: props.payload.modified,
         selection: initialPosition?.modified.selection,
-        extensions: [...extensions, modifiedSearch.extensions, retainSearch("modified"), retainExpansion("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
+        extensions: [...extensions, createSideHeaderPanel("modified"), modifiedSearch.extensions, retainSearch("modified"), retainExpansion("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
       },
       highlightChanges: true,
       gutter: true,
@@ -186,6 +218,7 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   createEffect(() => {
     const original = editorLabel("original")
     const modified = editorLabel("modified")
+    syncSideHeaderLabels()
     if (!merge) return
     merge.a.dispatch({ effects: originalContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: original })) })
     merge.b.dispatch({ effects: modifiedContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: modified })) })
@@ -201,24 +234,6 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
         }}
       >
         <div class="msg-artifact-diff__surface">
-          <div class="msg-artifact-diff__labels">
-            <div class="msg-artifact-diff__side">
-              <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>
-              <Button type="button" variant="ghost" tone="neutral" size="sm"
-                aria-label={`${t("code_editor.find")}: ${editorLabel("original")}`}
-                onClick={() => find("original")}>
-                {t("code_editor.find")}
-              </Button>
-            </div>
-            <div class="msg-artifact-diff__side">
-              <span>{props.payload.modifiedLabel ?? t("artifact.diff.modified")}</span>
-              <Button type="button" variant="ghost" tone="neutral" size="sm"
-                aria-label={`${t("code_editor.find")}: ${editorLabel("modified")}`}
-                onClick={() => find("modified")}>
-                {t("code_editor.find")}
-              </Button>
-            </div>
-          </div>
           <div
             class="msg-artifact-diff"
             ref={(element) => {

@@ -27,6 +27,7 @@ import {
 } from "../services/work-ledger"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { t } from "../utils/i18n"
+import { setAppStore } from "../store/app"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 
 export const COMMAND_PALETTE_SHORTCUT = {
@@ -273,6 +274,61 @@ export function CommandPalette(props: CommandPaletteProps) {
     palette.close()
   }
 
+  function surfaceCommandFailure(
+    cmd: Command,
+    authority: ApiAuthority,
+    err: unknown,
+    returnFocusTarget?: HTMLElement | null,
+  ) {
+    if (disposed || !isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
+    if (err instanceof DOMException && err.name === "AbortError") return
+    reportError({
+      title: t("common.error"),
+      message: `${t("command_palette.label")}: ${cmd.label}`,
+      details: formatErrorDetails(err),
+    })
+    if (cmd.id.startsWith("ledger:")) {
+      const retry = async () => {
+        const retryAuthority = captureApiAuthority()
+        setAppStore("workspaceLocationError", (prev) =>
+          prev?.kind === "restore" ? { ...prev, retrying: true } : prev,
+        )
+        try {
+          await Promise.resolve(cmd.run({ returnFocusTarget }))
+          if (!disposed && isApiAuthorityCurrent(retryAuthority)) {
+            setAppStore("workspaceLocationError", null)
+          }
+        } catch (retryError) {
+          surfaceCommandFailure(cmd, retryAuthority, retryError, returnFocusTarget)
+        }
+      }
+      setAppStore("workspaceLocationError", {
+        kind: "restore",
+        error: new Error(`${cmd.label}: ${formatErrorDetails(err) || String(err)}`),
+        retry,
+        retrying: false,
+      })
+      window.requestAnimationFrame(() => {
+        if (disposed) return
+        const active = document.activeElement
+        if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+        const retryButton = document.querySelector<HTMLButtonElement>(".conversation-read-retry:not(:disabled)")
+        if (retryButton?.isConnected && retryButton.getClientRects().length > 0) {
+          retryButton.focus({ preventScroll: true })
+          return
+        }
+        if (returnFocusTarget?.isConnected && returnFocusTarget.getClientRects().length > 0) {
+          returnFocusTarget.focus({ preventScroll: true })
+          return
+        }
+        const composer = document.querySelector<HTMLTextAreaElement>("#chatTextarea:not(:disabled)")
+        if (composer?.isConnected && composer.getClientRects().length > 0) {
+          composer.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
+
   function executeCommand(
     cmd: Command,
     authority: ApiAuthority,
@@ -281,22 +337,10 @@ export function CommandPalette(props: CommandPaletteProps) {
     if (disposed || !isApiAuthorityCurrent(authority)) return
     try {
       void Promise.resolve(cmd.run({ returnFocusTarget })).catch((err) => {
-        if (disposed || !isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
-        if (err instanceof DOMException && err.name === "AbortError") return
-        reportError({
-          title: t("common.error"),
-          message: `${t("command_palette.label")}: ${cmd.label}`,
-          details: formatErrorDetails(err),
-        })
+        surfaceCommandFailure(cmd, authority, err, returnFocusTarget)
       })
     } catch (err) {
-      if (disposed || !isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
-      if (err instanceof DOMException && err.name === "AbortError") return
-      reportError({
-        title: t("common.error"),
-        message: `${t("command_palette.label")}: ${cmd.label}`,
-        details: formatErrorDetails(err),
-      })
+      surfaceCommandFailure(cmd, authority, err, returnFocusTarget)
     }
   }
 

@@ -89,6 +89,24 @@ export function createGenomeController() {
     if (key) untrack(() => void loadLogs())
   })
 
+  let lastRefreshedTerminalOp: string | undefined
+  createEffect(() => {
+    const key = logWindow()
+    const banner = actionBanner()
+    const feedback = assetFeedback()
+    const bannerTerminal =
+      banner?.operation && !pending(banner.operation)
+        ? `banner:${banner.operation.operationID}:${banner.operation.state}`
+        : undefined
+    const assetTerminal = feedback?.operationID ? `asset:${feedback.operationID}:${feedback.reasonCode ?? feedback.tone}` : undefined
+    const marker = assetTerminal ?? bannerTerminal
+    if (!key || !marker) return
+    const scopedMarker = `${key}|${marker}`
+    if (scopedMarker === lastRefreshedTerminalOp) return
+    lastRefreshedTerminalOp = scopedMarker
+    untrack(() => void loadLogs())
+  })
+
   const activeInventory = createMemo(() => {
     const data = readyData()
     if (!data) return null

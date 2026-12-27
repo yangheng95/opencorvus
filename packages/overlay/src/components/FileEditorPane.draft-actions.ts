@@ -462,7 +462,11 @@ export function createFileDraftActions(
         if (!currentBase) return
         reverted = true
         updateDraft(currentBase.content)
-        setError(null)
+        setError((current) =>
+          current?.messageKey === "file_editor.save_conflict" || current?.messageKey === "file_editor.reload_edited"
+            ? current
+            : null,
+        )
       },
     })
   }

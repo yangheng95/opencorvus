@@ -166,7 +166,27 @@ export function ChatComposer(props: ChatComposerProps) {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
-                onClick={() => setSubmissionError(undefined)}
+                onClick={(event) => {
+                  const trigger = event.currentTarget
+                  const hadFocus = document.activeElement === trigger || trigger.contains(document.activeElement)
+                  setSubmissionError(undefined)
+                  if (!hadFocus) return
+                  window.requestAnimationFrame(() => {
+                    const active = document.activeElement
+                    if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+                    const textarea = document.querySelector<HTMLTextAreaElement>("#chatTextarea:not(:disabled)")
+                    if (textarea?.isConnected && textarea.getClientRects().length > 0) {
+                      textarea.focus({ preventScroll: true })
+                      return
+                    }
+                    const fallback = document.querySelector<HTMLElement>(
+                      "#solidChatComposer button:not(:disabled), #chatMessagePane .conversation-read-retry:not(:disabled)",
+                    )
+                    if (fallback?.isConnected && fallback.getClientRects().length > 0) {
+                      fallback.focus({ preventScroll: true })
+                    }
+                  })
+                }}
               >
                 {t("common.dismiss")}
               </Button>
@@ -186,7 +206,7 @@ export function ChatComposer(props: ChatComposerProps) {
         )}
       </Show>
       {/* Attachments strip */}
-      <Show when={canAcceptComposerAttachment() && attachments().length > 0}>
+      <Show when={attachments().length > 0}>
         <div class="chat-attachments" id="chatAttachments">
           <For each={attachments()}>
             {(att, index) => (
@@ -228,8 +248,12 @@ export function ChatComposer(props: ChatComposerProps) {
                   type="button"
                   data-ui="chat-attachment-remove"
                   data-chrome="icon-action"
+                  disabled={!canAcceptComposerAttachment()}
                   aria-label={t("chat.attachment.remove", { name: attachmentDisplayLabel(att, index()) })}
-                  onClick={(event) => removeAttachment(index(), event.currentTarget)}
+                  onClick={(event) => {
+                    if (!canAcceptComposerAttachment()) return
+                    removeAttachment(index(), event.currentTarget)
+                  }}
                 >
                   <Icon name="close" size="compact" />
                 </Button>

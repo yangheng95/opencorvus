@@ -60,7 +60,19 @@ export async function openRsiDock(options?: OpenRsiDockOptions): Promise<void> {
   })
 }
 
+let pendingCloseFocusReturn = false
+
+export function consumeRsiDockCloseFocusReturn(): boolean {
+  const pending = pendingCloseFocusReturn
+  pendingCloseFocusReturn = false
+  return pending
+}
+
 export function closeRsiDock(): void {
+  const dock = document.getElementById("rsiDock")
+  const resizer = document.getElementById("rsiDockResizer")
+  const focused = document.activeElement
+  pendingCloseFocusReturn = Boolean(focused && (dock?.contains(focused) || focused === resizer))
   setRsiDockOpenState(false)
 }
 

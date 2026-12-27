@@ -86,6 +86,29 @@ export function createMcpOperations(
     })
   }
 
+  function restoreAfterBlockedDelete(owner: McpReadScope, trigger: HTMLButtonElement) {
+    requestAnimationFrame(() => {
+      if (!ownsMcpScope(owner) || loading() || mcpActionRequest) return
+      const active = document.activeElement
+      if (active?.isConnected && active !== document.body && active !== document.documentElement && active !== trigger && active !== refs.mcpStatusHeading) {
+        return
+      }
+      const panel = trigger.closest<HTMLElement>(".settings-panel, main") ?? document
+      const noticeAction = panel.querySelector<HTMLButtonElement>(".oc-feedback button:not(:disabled)")
+      if (noticeAction?.isConnected && noticeAction.getClientRects().length > 0) {
+        noticeAction.focus({ preventScroll: true })
+        return
+      }
+      if (trigger.isConnected && !trigger.disabled && trigger.getClientRects().length > 0) {
+        trigger.focus({ preventScroll: true })
+        return
+      }
+      const fallback = refs.mcpList?.querySelector<HTMLButtonElement>('[data-ui="mcp-connection-edit"]:enabled')
+        ?? refs.mcpAddTrigger
+      fallback?.focus({ preventScroll: true })
+    })
+  }
+
   async function handleDeleteAllMcp(trigger: HTMLButtonElement) {
     if (loading() || mcpActionRequest) return
     const directory = currentDirectory()
@@ -233,9 +256,13 @@ export function createMcpOperations(
         }
       }
       if (status && !Object.hasOwn(status, name)) restoreAfterRemoval(owner, trigger)
+      else restoreAfterBlockedDelete(owner, trigger)
       if (!receiptFailure || status) notifyResourceChange()
     } catch (e) {
-      if (current()) reportMcpDeleteError(e)
+      if (current()) {
+        reportMcpDeleteError(e)
+        restoreAfterBlockedDelete(owner, trigger)
+      }
     } finally {
       if (current()) finishAction()
     }

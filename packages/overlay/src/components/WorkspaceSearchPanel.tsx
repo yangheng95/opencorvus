@@ -18,7 +18,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     folderPath, setFolderPath, includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen,
     setFiltersOpen, loading, replacing, errorSummary, regexError, result, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleAllGroups,
-    sendVisibleResultsToChat, stepSearchHistory, matchNavigation, preview, replaceAllVisible, summaryText,
+    sendVisibleResultsToChat, stepSearchHistory, matchNavigation, preview, previewPending, replaceAllVisible, summaryText,
     focusSearchInput,
   } = model
 
@@ -202,16 +202,17 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                 disabled={
                   replacing() ||
                   loading() ||
+                  previewPending() ||
                   !preview() ||
                   !visibleGroups().some((group) =>
                     preview()!.files.some((file) => file.path === group.path && file.replacementCount > 0),
                   )
                 }
-                aria-busy={replacing() || undefined}
+                aria-busy={replacing() || previewPending() || undefined}
                 title={t("workspace_search.replace_all")}
                 onClick={() => void replaceAllVisible()}
               >
-                {replacing() ? t("common.loading") : t("workspace_search.replace_all")}
+                {replacing() || previewPending() ? t("common.loading") : t("workspace_search.replace_all")}
               </Button>
             </div>
           </Show>

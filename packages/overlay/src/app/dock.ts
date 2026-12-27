@@ -88,6 +88,49 @@ function focusExplorerSearchField(view: HTMLElement, selectQuery = false): boole
   return true
 }
 
+let browserFocusGeneration = 0
+
+function focusBrowserAddressField(view: HTMLElement): boolean {
+  const input = view.querySelector<HTMLInputElement>("input.browser-preview-address-input")
+  if (!input?.isConnected || input.disabled || input.getClientRects().length === 0) return false
+  input.focus({ preventScroll: true })
+  return input.ownerDocument.activeElement === input
+}
+
+function scheduleBrowserAddressFocus(tabID: string): void {
+  const generation = ++browserFocusGeneration
+  const origin = document.activeElement
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
+  const directory = activeDirectory()
+  const canFocus = () => {
+    const active = document.activeElement
+    return (
+      generation === browserFocusGeneration &&
+      isApiAuthorityCurrent(authority) &&
+      ownsWorkspaceSelection(epoch) &&
+      activeDirectory() === directory &&
+      rightDockOpen() &&
+      (rightDockActiveTabID() === tabID || rightDockSplitTabID() === tabID) &&
+      (active === origin ||
+        active === document.body ||
+        active === document.documentElement ||
+        active === null ||
+        Boolean(rightDockViewElement(tabID)?.contains(active)))
+    )
+  }
+
+  const attempt = (remaining: number) => {
+    if (!canFocus()) return
+    const view = rightDockViewElement(tabID)
+    if (view && focusBrowserAddressField(view)) return
+    if (remaining <= 0) return
+    window.requestAnimationFrame(() => attempt(remaining - 1))
+  }
+
+  scheduleRightDockReveal(tabID, () => attempt(20))
+}
+
 function focusWorkspaceSearchField(view: HTMLElement, selectQuery = false): boolean {
   const input = view.querySelector<HTMLInputElement>('[data-ui="workspace-search-input"]')
   if (!input?.isConnected || input.disabled || input.getClientRects().length === 0) return false
@@ -384,7 +427,7 @@ export function openBlankBrowserTab(tabID = `browser:${randomUUID()}`): void {
     id: tabID,
     panel: "browser",
   })
-  scheduleRightDockReveal(tabID)
+  scheduleBrowserAddressFocus(tabID)
 }
 
 export function reopenLastClosedRightDockTab(): void {

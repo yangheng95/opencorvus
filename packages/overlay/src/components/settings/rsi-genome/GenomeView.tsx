@@ -145,8 +145,17 @@ export function GenomeView(input: { model: GenomeModel }) {
                   tone="neutral"
                   aria-disabled={overviewState().status === "refreshing" || undefined}
                   aria-busy={overviewState().status === "refreshing" || undefined}
-                  onClick={() => {
-                    if (overviewState().status !== "refreshing") refresh()
+                  onClick={(event) => {
+                    if (overviewState().status === "refreshing") return
+                    const trigger = event.currentTarget
+                    const hadFocus = document.activeElement === trigger || trigger.contains(document.activeElement)
+                    refresh()
+                    if (hadFocus) {
+                      const refreshBtn = refs.panelRoot?.querySelector<HTMLButtonElement>('[data-ui="rsi-refresh"]')
+                      if (refreshBtn?.isConnected && !refreshBtn.disabled) {
+                        refreshBtn.focus({ preventScroll: true })
+                      }
+                    }
                   }}
                 >
                   {t(overviewState().status === "refreshing" ? "common.retrying" : "common.retry")}

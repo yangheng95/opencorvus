@@ -13,6 +13,7 @@ import {
   setExpertSquadLauncherSubmitting, setSelectedSubagentSessionID, primaryCenterPanel,
 } from "./composer-runtime"
 import { showRightDockForExplicitAction, scheduleRightDockReveal, openRightDockPanel } from "./dock"
+import { consumeRsiDockCloseFocusReturn } from "../services/rsi-dock-control"
 import {
   activeFileTabID, openFileTabs, fileEditorSplitOpenRequest,
   fileExplorerFolderRequest, completeFileExplorerFolderRequest,
@@ -272,14 +273,31 @@ export function createOverlayState() {
     const dock = document.getElementById("rsiDock")
     const resizer = document.getElementById("rsiDockResizer")
     const focused = document.activeElement
-    if (!open && (dock?.contains(focused) || focused === resizer) && !untrack(() => dialogStore.config.open)) {
-      for (const selector of ['[data-ui="chat-header-rsi-dock-toggle"]', '[data-ui="work-ledger-rsi"]']) {
-        const toggle = document.querySelector<HTMLButtonElement>(selector)
-        if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
-          toggle.focus({ preventScroll: true })
-          break
+    const shouldReturnFocus = !open && (consumeRsiDockCloseFocusReturn() || dock?.contains(focused) || focused === resizer)
+    if (shouldReturnFocus && !untrack(() => dialogStore.config.open)) {
+      const focusToggle = () => {
+        if (rsiDockOpen() || untrack(() => dialogStore.config.open)) return
+        const active = document.activeElement
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          active.isConnected &&
+          !dock?.contains(active) &&
+          active !== resizer
+        ) {
+          return
+        }
+        for (const selector of ['[data-ui="chat-header-rsi-dock-toggle"]', '[data-ui="work-ledger-rsi"]']) {
+          const toggle = document.querySelector<HTMLButtonElement>(selector)
+          if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
+            toggle.focus({ preventScroll: true })
+            break
+          }
         }
       }
+      focusToggle()
+      window.requestAnimationFrame(focusToggle)
     }
     if (dock) {
       dock.dataset.open = open ? "true" : "false"
