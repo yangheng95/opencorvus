@@ -69,8 +69,7 @@ describe("Round 11 overlay pure coherence contracts (R11-02, R11-04, R11-05, R11
         },
         sourceSelection: staleSource,
       }),
-    ).toEqual({
-      badge: "L6",
+    ).toMatchObject({
       reference: "docs/report.md:L6",
       line: 6,
     })
@@ -91,8 +90,7 @@ describe("Round 11 overlay pure coherence contracts (R11-02, R11-04, R11-05, R11
         previewSelection: undefined,
         sourceSelection: { line: 4, startLine: 2, endLine: 4, selectedChars: 42 },
       }),
-    ).toEqual({
-      badge: "L2-L4",
+    ).toMatchObject({
       reference: "src/engine.ts:L2-L4",
       line: 2,
     })

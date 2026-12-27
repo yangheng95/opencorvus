@@ -32,7 +32,7 @@ export function shouldStopDropdownFormKeyDown(
   return event.key !== "Escape" || isImeKeyboardEvent(event)
 }
 
-export interface FormSubmitKeyEventLike {
+interface FormSubmitKeyEventLike {
   key: string
   keyCode?: number
   defaultPrevented?: boolean
@@ -64,7 +64,7 @@ export function isFormSubmitShortcut(
   return multiline ? Boolean(event.ctrlKey || event.metaKey) : true
 }
 
-export interface NativeFormEnterEventLike {
+interface NativeFormEnterEventLike {
   key: string
   keyCode?: number
   isComposing?: boolean
@@ -123,7 +123,7 @@ export function isPlainEscapeKey(
   )
 }
 
-export interface NativeSearchEscapeEventLike {
+interface NativeSearchEscapeEventLike {
   key: string
   keyCode?: number
   isComposing?: boolean
@@ -145,7 +145,7 @@ export function guardModifiedSearchEscape(event: NativeSearchEscapeEventLike): b
   return true
 }
 
-export type DocumentFindKeyAction = "open" | "close" | "step-next" | "step-previous" | null
+type DocumentFindKeyAction = "open" | "close" | "step-next" | "step-previous" | null
 
 /**
  * Resolves document-scoped find shortcuts (`Ctrl/Cmd+F`, `Ctrl/Cmd+G`, `F3`,
@@ -175,7 +175,7 @@ export function resolveDocumentFindKeyAction(
 const DROPDOWN_MENU_TRIGGER_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp"])
 const MENUBAR_TRIGGER_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"])
 
-export interface MenuTriggerKeyEventLike {
+interface MenuTriggerKeyEventLike {
   key: string
   keyCode?: number
   isComposing?: boolean
@@ -211,7 +211,7 @@ export function guardModifiedMenuTriggerKey(
   return true
 }
 
-export interface DismissableLayerEscapeEventLike {
+interface DismissableLayerEscapeEventLike {
   key: string
   keyCode?: number
   defaultPrevented?: boolean

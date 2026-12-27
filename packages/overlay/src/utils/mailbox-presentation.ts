@@ -45,7 +45,7 @@ function systemSummary(item: MailboxContent): LocalizedFeedback | undefined {
   // Coordination and other notifications can carry free-form decisions and messages.
 }
 
-export function formatMailboxDetailPreview(raw: string): string {
+function formatMailboxDetailPreview(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ""
   const plain = markdownPreviewText(trimmed).replace(/\s+/gu, " ").trim()

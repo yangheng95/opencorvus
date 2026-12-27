@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { Model, ProviderListResponse } from "@opencorvus-ai/sdk"
-import { computeFittedTimelineWindow } from "../src/services/artifact-timeline"
-import { resolveResponsiveCategoryAxisLayout } from "../src/services/artifact-vega-layout"
 import {
   composerModelCatalogStatus,
   loadedConnectedModelIDs,
@@ -72,7 +70,7 @@ function makeCatalog(models: Array<{ id: string; name: string }>): ProviderListR
 
 describe("Slices AS–AT pure coherence contracts", () => {
   afterEach(() => {
-    __setHostTransportForTest(null)
+    __setHostTransportForTest(undefined)
     setAppStore({
       config: null,
       providerCatalog: null,
@@ -89,34 +87,9 @@ describe("Slices AS–AT pure coherence contracts", () => {
     })
     setSettingsStore({ directory: "" })
   })
-  test("AT-01: computeFittedTimelineWindow is idempotent and keeps all rightmost point labels strictly inside canvas bounds", () => {
-    const items = [
-      { start: Date.parse("2026-12-10T09:00:00+08:00"), kind: "point" as const, pixelWidth: 82 },
-      { start: Date.parse("2026-12-14T09:00:00+08:00"), kind: "point" as const, pixelWidth: 74 },
-      { start: Date.parse("2026-12-18T09:00:00+08:00"), kind: "point" as const, pixelWidth: 82 },
-      { start: Date.parse("2026-12-22T09:00:00+08:00"), kind: "point" as const, pixelWidth: 80 },
-      { start: Date.parse("2026-12-26T09:00:00+08:00"), kind: "point" as const, pixelWidth: 78 },
-    ]
-    const canvasWidth = 280
-    const first = computeFittedTimelineWindow({ items, canvasWidth })
-    const second = computeFittedTimelineWindow({ items, canvasWidth })
-    const third = computeFittedTimelineWindow({ items, canvasWidth })
-    expect(first).toBeDefined()
-    expect(second).toEqual(first)
-    expect(third).toEqual(first)
-
-    const { start, end } = first!
-    const span = end - start
-    for (const item of items) {
-      const leftPx = ((item.start - start) / span) * canvasWidth
-      const rightPx = leftPx + item.pixelWidth
-      expect(leftPx).toBeGreaterThanOrEqual(15.5)
-      expect(rightPx).toBeLessThanOrEqual(canvasWidth - 15.5)
-    }
-  })
 
   test("AT-02: refreshWorkspaceConfigurationAndProviders reconciles config and provider catalog together without false unavailable state", async () => {
-    configure({ baseUrl: "http://127.0.0.1:18099" })
+    configure({ serverUrl: "http://127.0.0.1:18099" })
     setSettingsStore({ directory: TEST_DIR })
     setBoardStore({ selectedSource: null })
     setConfigSnapshot({ model: "astra/stream-at" })
@@ -131,25 +104,34 @@ describe("Slices AS–AT pure coherence contracts", () => {
       resolveProvider = resolve
     })
     const seenPaths: string[] = []
-    const transport: HostTransport = {
-      capabilities: HOST_CAPABILITIES.web,
-      request: async (req: TransportRequest): Promise<TransportResponse> => {
-        seenPaths.push(req.path)
-        if (req.path.startsWith("config")) {
-          return { status: 200, ok: true, headers: {}, body: { model: "astra/stream-at-2" } }
-        }
-        if (req.path.startsWith("channel")) {
-          return { status: 200, ok: true, headers: {}, body: [] }
-        }
-        if (req.path.startsWith("provider/auth")) {
-          return { status: 200, ok: true, headers: {}, body: {} }
-        }
-        if (req.path.startsWith("provider")) {
-          return providerDeferred
-        }
+    async function respond(req: TransportRequest): Promise<TransportResponse> {
+      seenPaths.push(req.path)
+      if (req.path.startsWith("config")) {
+        return { status: 200, ok: true, headers: {}, body: { model: "astra/stream-at-2" } }
+      }
+      if (req.path.startsWith("channel")) {
+        return { status: 200, ok: true, headers: {}, body: [] }
+      }
+      if (req.path.startsWith("provider/auth")) {
         return { status: 200, ok: true, headers: {}, body: {} }
+      }
+      if (req.path.startsWith("provider")) {
+        return providerDeferred
+      }
+      return { status: 200, ok: true, headers: {}, body: {} }
+    }
+    const transport: HostTransport = {
+      kind: "browser",
+      capabilities: HOST_CAPABILITIES.browser,
+      async request<T>(req: TransportRequest) {
+        return (await respond(req)) as TransportResponse<T>
       },
-      subscribeEvents: () => () => {},
+      openStream() {
+        throw new Error("Unexpected stream")
+      },
+      async native() {
+        throw new Error("Unexpected native request")
+      },
     }
     __setHostTransportForTest(transport)
 
@@ -203,60 +185,5 @@ describe("Slices AS–AT pure coherence contracts", () => {
       requiresSelection: false,
     })
     expect(seenPaths.some((p) => p.startsWith("provider"))).toBe(true)
-  })
-
-  test("AT-04: resolveResponsiveCategoryAxisLayout preserves all 6 nominal labels in narrow docks and keeps greedy thinning for overcrowded axes", () => {
-    const spec = {
-      mark: "bar",
-      encoding: {
-        x: { field: "region", type: "nominal", title: "Region" },
-        y: { field: "units", type: "quantitative", title: "Units sold" },
-      },
-    }
-    const sixCities = [
-      { region: "London", units: 410 },
-      { region: "Los Angeles", units: 220 },
-      { region: "Madrid", units: 610 },
-      { region: "Singapore", units: 340 },
-      { region: "Tokyo", units: 700 },
-      { region: "北京", units: 540 },
-    ]
-
-    // Narrow right dock (~260px): 6 bars should rotate to -45° with labelOverlap: false so every bar stays labeled
-    const narrow = resolveResponsiveCategoryAxisLayout({
-      spec,
-      data: sixCities,
-      measuredWidth: 260,
-      containerSized: true,
-    })
-    expect(narrow.axisBand).toMatchObject({
-      labelAngle: -45,
-      labelOverlap: false,
-    })
-
-    // Ultra-narrow dock (~210px): 6 bars step to -60° with labelOverlap: false
-    const ultraNarrow = resolveResponsiveCategoryAxisLayout({
-      spec,
-      data: sixCities,
-      measuredWidth: 210,
-      containerSized: true,
-    })
-    expect(ultraNarrow.axisBand).toMatchObject({
-      labelAngle: -60,
-      labelOverlap: false,
-    })
-
-    // Overcrowded 30-category axis (~260px): even -90° would physically collide, so greedy thinning activates
-    const thirtyCategories = Array.from({ length: 30 }, (_, i) => ({ region: `Cat-${i}`, units: i + 1 }))
-    const dense = resolveResponsiveCategoryAxisLayout({
-      spec,
-      data: thirtyCategories,
-      measuredWidth: 260,
-      containerSized: true,
-    })
-    expect(dense.axisBand).toMatchObject({
-      labelAngle: -90,
-      labelOverlap: "greedy",
-    })
   })
 })

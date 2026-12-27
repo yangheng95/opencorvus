@@ -94,10 +94,8 @@ describe("Round 12 Astra Slices AO–AR positive contract suite", () => {
               session_id: rootSession.id,
               title: "AO-02 task",
               request: "AO-02 original brief",
-              status: "inactive",
               product_pillar: "code",
               time_created: now,
-              time_updated: now,
             })
             .run()
         })
@@ -211,10 +209,8 @@ describe("Round 12 Astra Slices AO–AR positive contract suite", () => {
               session_id: session.id,
               title: "AO-03 runtime exhaustion",
               request: "AO-03 probe",
-              status: "inactive",
               product_pillar: "code",
               time_created: now,
-              time_updated: now,
             })
             .run()
           db.insert(EngineTaskRootIngressPolicyTable)
@@ -265,6 +261,7 @@ describe("Round 12 Astra Slices AO–AR positive contract suite", () => {
         )
         expect(facts.exhaustedDisposition?.reason).toBe("runtime_error")
         const projection = reduceTaskRootIngressFacts(facts, now)
+        if (projection.state !== "exhausted") throw new Error(`Expected exhausted ingress, got ${projection.state}`)
         expect(projection).toEqual({ state: "exhausted", reason: "runtime_error" })
         const debugParsed = TaskRootIngressDebugProjection.safeParse({
           status: "available",

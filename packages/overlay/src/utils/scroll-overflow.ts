@@ -1,6 +1,6 @@
-export const SCROLL_OVERFLOW_BOTTOM_THRESHOLD_PX = 8
+const SCROLL_OVERFLOW_BOTTOM_THRESHOLD_PX = 8
 
-export interface ScrollOverflowMetrics {
+interface ScrollOverflowMetrics {
   scrollHeight: number
   scrollTop: number
   clientHeight: number
@@ -11,7 +11,7 @@ export interface ScrollOverflowMetrics {
  * its visible bottom edge, so jump-to-latest controls never render for a
  * zero-distance scroll range.
  */
-export function hasScrollableContentBelow(
+function hasScrollableContentBelow(
   metrics: ScrollOverflowMetrics,
   threshold = SCROLL_OVERFLOW_BOTTOM_THRESHOLD_PX,
 ): boolean {

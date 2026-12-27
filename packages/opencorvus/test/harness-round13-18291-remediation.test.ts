@@ -20,6 +20,7 @@ import {
 import { BrowserUseError, resolveBrowserConnection } from "@/browser-use/protocol"
 import { diagnostics as browserWorkerDiagnostics } from "@/browser-use/worker-entry.telemetry"
 import { ComputerUseError, MAX_COMPUTER_ACTIONS_PER_BATCH, nativeComputerParams } from "@/computer-use/protocol"
+import { COMPUTER_PROTOCOL, COMPUTER_PROVIDER_ID } from "@/provider/computer-tool"
 import { compileArchivedWebpageHtml, writeCompiledWebpageEvidence } from "@/browser/webpage/compiled-html"
 import { mergeExtractedLayoutIntoCompiledWebpage } from "@/browser/webpage/compiled-layout"
 import { materializeInlineExtractedPageAssets } from "@/browser/webpage/extract-assets"
@@ -47,7 +48,7 @@ import { integrityCheckGraphIssues } from "@/integrity/review-validation"
 import type { IntegrityReview } from "@/integrity/team-schema"
 import { WorkloadBriefSchema } from "@/engine/goal-workload-types"
 import { acknowledgeMailboxItem, listMailbox, recordMailboxMessage } from "@/engine/mailbox"
-import { EngineProtocol } from "@/engine/protocol"
+import { ProtocolStore } from "@/protocol/store"
 import { Event } from "@/engine/model"
 import { detectOwnedPathOverlaps } from "@/engine/dispatch-collection-contract"
 import { Memory } from "@/memory"
@@ -60,6 +61,7 @@ import { SCHEMA_DDL } from "@/storage/ddl"
 import { DATABASE_APPLICATION_ID, migrateSchema, schemaVersion } from "@/storage/schema-migration"
 import { EngineArtifactTable, EngineArtifactVersionTable } from "@/engine/engine.sql"
 import { MessageTable } from "@/session/session.sql"
+import type { Message } from "@/session/message"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -189,7 +191,7 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
         diagnostics: ["HTTP 404"],
         manifestPath: manifest.manifestPath,
         capture: failedCapture,
-        timeCompleted: Date.now(),
+        now: Date.now(),
       })
 
       // AS-01: label-only edit preserves matching desktop evidence.
@@ -328,6 +330,7 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
     const target = {
       scope: "desktop" as const,
       desktopSessionId: "dsk_1",
+      controlId: "ctrl_1",
       observationId: "obs_1",
     }
     const actions = Array.from({ length: 16 }, () => ({
@@ -339,7 +342,16 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
     }))
     let computerErr: unknown
     try {
-      nativeComputerParams({ target, actions })
+      nativeComputerParams({
+        protocol: COMPUTER_PROTOCOL,
+        providerToolId: COMPUTER_PROVIDER_ID,
+        callId: "call_1",
+        itemId: "item_1",
+        target,
+        actions,
+        status: "completed",
+        pendingSafetyChecks: [],
+      })
     } catch (error) {
       computerErr = error
     }
@@ -414,7 +426,7 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
       consoleEntries: [{ id: "c1", timestamp: 1, level: "error", text: `${"a".repeat(499)}🌎汉` }],
       pageErrors: [{ id: "p1", timestamp: 1, message: `${"b".repeat(499)}🌎汉`, stack: `${"s".repeat(799)}🌎汉` }],
       networkEntries: [],
-    } as Parameters<typeof browserWorkerDiagnostics>[0])
+    })
     expect(isWellFormedUnicode(diag.consoleErrors[0]!.text)).toBe(true)
     expect(isWellFormedUnicode(diag.pageErrors[0]!.message)).toBe(true)
     expect(isWellFormedUnicode(diag.pageErrors[0]!.stack!)).toBe(true)
@@ -826,10 +838,16 @@ describe("Round 13 Slice AT artifact plane, integrity, workload, and OCV2 v32 re
       checkItems: [
         {
           id: "c1",
-          kind: "formula",
-          description: "Check formulas",
+          category: "formula",
+          target: "cell B2",
+          question: "Does B2 evaluate to a number?",
           status: "failed",
+          expected: "Numeric result",
+          observed: "#DIV/0!",
           requirementIDs: [],
+          specIDs: [],
+          targetIDs: [],
+          userRequestQuotes: [],
           evidence: ["cell B2"],
         },
       ],
@@ -839,13 +857,28 @@ describe("Round 13 Slice AT artifact plane, integrity, workload, and OCV2 v32 re
         {
           id: "f1",
           severity: "blocking",
-          summary: "Broken formula",
-          detail: "B2 divides by zero",
+          verdictImpact: "needs_correction",
+          canonicalSymptom: "B2 returns #DIV/0!",
+          title: "Broken formula",
+          description: "B2 divides by zero",
           checkIDs: ["c1"],
           requirementIDs: [],
+          specIDs: [],
+          targetIDs: [],
+          userRequestQuotes: [],
           evidence: ["cell B2"],
+          filePaths: [],
+          affectedSymbols: [],
+          repair: "Guard the denominator in B2.",
+          verify: ["Recalculate B2 and confirm a numeric result."],
+          sourceFindingIDs: [],
+          priorReviewRefs: [],
+          reviewers: [],
+          consensus: "agreed",
         },
       ],
+      rounds: [],
+      fact_check_items: [],
       requiredRepairs: [],
       uninspectedRisks: [],
       unresolvedDisagreements: [],
@@ -856,9 +889,11 @@ describe("Round 13 Slice AT artifact plane, integrity, workload, and OCV2 v32 re
     const passWithBlockRisk: IntegrityReview = {
       ...baseReview,
       verdict: "pass",
-      checkItems: [{ ...baseReview.checkItems[0]!, status: "passed" }],
+      checkItems: [{ ...baseReview.checkItems[0]!, status: "passed", observed: "42" }],
       findings: [],
-      uninspectedRisks: [{ risk: "Unverified formula sheet", action: "block", checkIDs: ["c1"] }],
+      uninspectedRisks: [
+        { risk: "Unverified formula sheet", reason: "Sheet unavailable", action: "block", checkIDs: ["c1"] },
+      ],
     }
     const at12Issues = integrityCheckGraphIssues(passWithBlockRisk)
     expect(at12Issues.some((issue) => issue.includes("pass judgment was recorded with blocking uninspectedRisks"))).toBe(
@@ -905,6 +940,18 @@ describe("Round 13 Slice AT artifact plane, integrity, workload, and OCV2 v32 re
       const { sessionID, projectID } = await seedEstablishedTask("AT-08 attachment mime")
       const messageID = Identifier.ascending("message")
       const now = Date.now()
+      const data: Omit<Message.Assistant, "id" | "sessionID"> = {
+        role: "assistant",
+        time: { created: now },
+        parentID: Identifier.ascending("message"),
+        modelID: "test-model",
+        providerID: "test-provider",
+        author: "build",
+        agent: "build",
+        path: { cwd: Instance.directory, root: Instance.directory },
+        cost: 0,
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      }
       Database.immediateTransaction((db) => {
         db.insert(MessageTable)
           .values({
@@ -912,20 +959,7 @@ describe("Round 13 Slice AT artifact plane, integrity, workload, and OCV2 v32 re
             session_id: sessionID,
             time_created: now,
             time_updated: now,
-            data: {
-              id: messageID,
-              sessionID,
-              role: "assistant",
-              time: { created: now },
-              parentID: Identifier.ascending("message"),
-              modelID: "test-model",
-              providerID: "test-provider",
-              mode: "build",
-              agent: "build",
-              path: { cwd: Instance.directory, root: Instance.directory },
-              cost: 0,
-              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-            },
+            data,
           })
           .run()
       })
@@ -972,19 +1006,20 @@ describe("Round 13 Slice AU engine mailbox, shell workers, dispatch overlaps, an
       const futureTime = Date.now() + 180_000
       const archiveEventID = Identifier.create("protocol_event", false, futureTime)
       Database.immediateTransaction(() => {
-        EngineProtocol.emitInTransaction(
-          Event.MailboxAcknowledged,
-          { taskID, messageID: msg.id, action: "archive", summary: "Mailbox item archive" },
-          {
-            id: archiveEventID,
-            emittedAt: futureTime,
-            sessionID,
-            source: "operator",
-            target: "worker-1",
-            causationID: msg.id,
-            correlationID: msg.id,
-          },
-        )
+        ProtocolStore.appendEventInTransaction({
+          id: archiveEventID,
+          kind: "event",
+          type: Event.MailboxAcknowledged.type,
+          aggregate: "task",
+          aggregate_id: taskID,
+          session_id: sessionID,
+          emitted_at: futureTime,
+          source: "operator",
+          target: "worker-1",
+          causation_id: msg.id,
+          correlation_id: msg.id,
+          payload: { messageID: msg.id, action: "archive", summary: "Mailbox item archive" },
+        })
       })
       expect(listMailbox({ view: "archived" }).items.map((item) => item.id)).toEqual([msg.id])
 
@@ -1032,7 +1067,7 @@ describe("Round 13 Slice AU engine mailbox, shell workers, dispatch overlaps, an
           key,
           title: key,
           content: source,
-          kind: "topic",
+          kind: "note",
           source: "user",
         })
         const readBack = Memory.readFileInProject({ fileId: written.id, projectId })

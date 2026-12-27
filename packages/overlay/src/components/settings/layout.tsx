@@ -13,7 +13,7 @@ import { For, Show, children, mergeProps, splitProps } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import type { JSX } from "solid-js"
 
-export interface SettingsPanelProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
+interface SettingsPanelProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
   children: JSX.Element
   class?: string
 }
@@ -27,7 +27,7 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
   )
 }
 
-export interface SettingsGroupProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "children" | "title"> {
+interface SettingsGroupProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "children" | "title"> {
   title?: JSX.Element
   description?: JSX.Element
   actions?: JSX.Element
@@ -58,7 +58,7 @@ export function SettingsGroup(props: SettingsGroupProps): JSX.Element {
   )
 }
 
-export interface SettingsSurfaceProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
+interface SettingsSurfaceProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
   children: JSX.Element
   class?: string
 }
@@ -72,7 +72,7 @@ export function SettingsSurface(props: SettingsSurfaceProps): JSX.Element {
   )
 }
 
-export interface SettingsDetailSectionProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "children" | "title"> {
+interface SettingsDetailSectionProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "children" | "title"> {
   title: JSX.Element
   description?: JSX.Element
   actions?: JSX.Element
@@ -121,7 +121,7 @@ export function SettingsDetailSection(props: SettingsDetailSectionProps): JSX.El
   )
 }
 
-export interface SettingsRowProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children" | "title"> {
+interface SettingsRowProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children" | "title"> {
   /** Root element. Use button for selectable settings rows. */
   as?: "div" | "button"
   /** Optional leading slot (icon, avatar, drag handle). */
@@ -223,7 +223,7 @@ export function SettingsRow(props: SettingsRowProps): JSX.Element {
   )
 }
 
-export interface SettingsToolbarProps {
+interface SettingsToolbarProps {
   children: JSX.Element
 }
 
@@ -231,7 +231,7 @@ export function SettingsToolbar(props: SettingsToolbarProps): JSX.Element {
   return <div class="s-toolbar">{props.children}</div>
 }
 
-export interface SettingsEmptyProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
+interface SettingsEmptyProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
   children: JSX.Element
   class?: string
 }

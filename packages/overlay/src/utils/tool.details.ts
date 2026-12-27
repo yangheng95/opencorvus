@@ -641,7 +641,7 @@ const STRUCTURED_TOOL_TITLE_KEYS: Record<string, string> = {
   "Interaction rejected": "tool.panel_task.interaction_rejected",
 }
 
-export function localizeStructuredToolTitle(rawTitle: string): string | undefined {
+function localizeStructuredToolTitle(rawTitle: string): string | undefined {
   const trimmed = rawTitle.trim()
   if (!trimmed) return undefined
   const directKey = STRUCTURED_TOOL_TITLE_KEYS[trimmed]

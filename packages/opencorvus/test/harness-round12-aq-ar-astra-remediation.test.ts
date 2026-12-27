@@ -119,7 +119,7 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
 
     const writer = new ZipWriter(new BlobWriter("application/zip"))
     await writer.add("audit/sym-squad/README.md", new TextReader("../../../../README.md"), {
-      externalFileAttribute: 0xa1ff0000,
+      externalFileAttributes: 0xa1ff0000,
     })
     const zipBlob = await writer.close()
     const zipBase64 = Buffer.from(await zipBlob.arrayBuffer()).toString("base64")
@@ -290,9 +290,11 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
     ).toBe(false)
     expect(GlobalUserMemory.globalNoteContent.safeParse("Prefer concise summaries").success).toBe(true)
 
-    await expect(resolveNetworkOptions({ port: -1, cors: [] })).rejects.toThrow("Invalid --port value")
-    await expect(resolveNetworkOptions({ port: 99999, cors: [] })).rejects.toThrow("Invalid --port value")
-    await expect(resolveNetworkOptions({ port: 18432.5, cors: [] })).rejects.toThrow("Invalid --port value")
+    for (const port of [-1, 99999, 18432.5]) {
+      await expect(
+        resolveNetworkOptions({ port, hostname: undefined, mdns: undefined, "mdns-domain": undefined, cors: [] }),
+      ).rejects.toThrow("Invalid --port value")
+    }
     expect(SessionArchiveTimestamp.safeParse(-1).success).toBe(false)
     expect(SessionArchiveTimestamp.safeParse(1_700_000_000_000).success).toBe(true)
     expect(Pty.Input.safeParse({ data: "hi", extra: 1 }).success).toBe(false)
@@ -306,7 +308,7 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
       init: async () => {},
       fn: async () => {
         // Park a concurrent external dispose on this project entry while holding the outer serving lease.
-        disposePromise = runOutsideInstanceContext(() =>
+        disposePromise = runOutsideInstanceContext(async () =>
           Instance.provide({ directory: project.path, fn: () => Instance.dispose() }),
         )
         await Bun.sleep(25)

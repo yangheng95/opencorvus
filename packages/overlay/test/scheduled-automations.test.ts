@@ -346,7 +346,7 @@ test("automation service sends the full lifecycle through global target-aware HT
     name: "Morning review",
     target: { scope: "global" as const },
     recurrence: "DTSTART:20260727T010000Z\nRRULE:FREQ=DAILY",
-    executionMode: "worktree" as const,
+    executionMode: "local" as const,
     prompt: "Review alerts",
   }
   await listAutomations()

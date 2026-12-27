@@ -11,7 +11,7 @@ function escapeAttr(str: string): string {
 
 /** Render a TeX math expression using KaTeX with safe, non-throwing defaults
  *  and preserve the original TeX in `data-math-source` for clean document export. */
-export function renderMathHtml(latex: string, displayMode: boolean): string {
+function renderMathHtml(latex: string, displayMode: boolean): string {
   const rendered = katex.renderToString(latex, {
     displayMode,
     throwOnError: false,

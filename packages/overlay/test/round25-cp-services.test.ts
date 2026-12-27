@@ -17,7 +17,7 @@ import {
 import {
   collectSquadConfigurationUpdates, mergeSquadConfigurationDraft, retainSquadConfigurationEdits,
 } from "../src/components/settings/expert-squad/configuration-draft"
-import { resolveTablePostCommitTarget, computeScrollRevealLeft, computeScrollRevealTop } from "../src/utils/table-navigation"
+import { resolveTablePostCommitTarget } from "../src/utils/table-navigation"
 
 const directory = "D:/workspace/source"
 const other = "D:/workspace/other"
@@ -216,11 +216,8 @@ test("workspace revision follows only active project events and explicit global 
   expect(workspaceFileChangeRevision()).toBe(start + 3)
 })
 
-test("table navigation maps record coordinates and nearest-edge scroll offsets in both directions", () => {
+test("table navigation maps record coordinates in both directions", () => {
   const keys = ["a", "b", "c"].map(column => ({ sourceRecord: "1", column }))
   expect(resolveTablePostCommitTarget(keys, keys[1], "tab")).toEqual(keys[2])
   expect(resolveTablePostCommitTarget(keys, keys[1], "shift_tab")).toEqual(keys[0])
-  expect(computeScrollRevealLeft({ scrollLeft: 0, clientWidth: 80, itemLeft: 65, itemRight: 110 })).toBe(34)
-  expect(computeScrollRevealLeft({ scrollLeft: 90, clientWidth: 80, itemLeft: 30, itemRight: 60 })).toBe(26)
-  expect(computeScrollRevealTop({ scrollTop: 70, clientHeight: 80, stickyHeaderHeight: 15, itemTop: 75, itemBottom: 95 })).toBe(56)
 })

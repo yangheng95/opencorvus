@@ -2,7 +2,7 @@ import { parsePositiveInt } from "./quick-open-query"
 import { isAbsoluteServerPath, normalizeProjectFilePath } from "./server-path"
 import { relativePathFrom } from "./tool"
 
-export type TerminalDetectedLink =
+type TerminalDetectedLink =
   | {
       kind: "url"
       startIndex: number
@@ -132,14 +132,14 @@ export interface TerminalBufferLineLike {
   translateToString(trimRight?: boolean): string
 }
 
-export interface WrappedTerminalLogicalLine {
+interface WrappedTerminalLogicalLine {
   readonly startRowIndex: number
   readonly endRowIndex: number
   readonly text: string
   readonly rowLengths: readonly number[]
 }
 
-export interface TerminalBufferRange {
+interface TerminalBufferRange {
   start: { x: number; y: number }
   end: { x: number; y: number }
 }

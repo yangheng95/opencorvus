@@ -312,7 +312,7 @@ describe("Round 11 Astra Slices AM-AN backend remediation contracts", () => {
     expect(afterReport.status).toBe("healthy")
   })
 
-  test("AN-04: missing absolute LSP binary resolves identically to missing bare command without throwing 500", async () => {
+  test("AN-04: missing bare and absolute language servers leave TypeScript diagnostics available", async () => {
     await using project = await memoryProject("r11-an04")
     fs.writeFileSync(path.join(project.path, "sample.astra"), "hello\n", "utf8")
     const missingAbsolute = path.join(project.path, "definitely-missing-lsp-server.exe")
@@ -337,6 +337,12 @@ describe("Round 11 Astra Slices AM-AN backend remediation contracts", () => {
     expect(bareDiag).toEqual({ file: "sample.astra", diagnostics: [] })
     expect(absDiag).toEqual({ file: "sample.astra", diagnostics: [] })
     expect(absHover).toEqual({ found: false })
+
+    fs.writeFileSync(path.join(project.path, "issue.ts"), "const value: number = 'text'\n", "utf8")
+    expect(await LspManager.diagnosticsForEditor({ workspaceRoot: project.path, path: "issue.ts" })).toMatchObject({
+      file: "issue.ts",
+      diagnostics: [{ line: 1, code: 2322, source: "ts" }],
+    })
   })
 
   test("AN-05 / AN-10: QuickNote schema exposes non-whitespace pattern and supports project-scoped CRUD", async () => {

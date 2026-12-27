@@ -2,7 +2,7 @@ import type { ManagedTab } from "./worker-entry.model"
 import type { BrowserConsoleEntry } from "./protocol"
 import { sliceUtf16 } from "@/util/utf8"
 
-function diagnostics(tab: ManagedTab) {
+function diagnostics(tab: Pick<ManagedTab, "consoleEntries" | "pageErrors" | "networkEntries">) {
   return {
     consoleErrors: tab.consoleEntries
       .filter(({ level }) => level === "error" || level === "warning")

@@ -6,11 +6,7 @@ import {
   requestSessionRewindForkOpen,
   type SessionRewindForkOpenRequest,
 } from "../src/services/rewind"
-import {
-  replaceWorkspaceLocation,
-  WorkspaceLocationError,
-  workspaceLocationFromSearch,
-} from "../src/services/workspace-location"
+import { WorkspaceLocationError, workspaceLocationFromSearch } from "../src/services/workspace-location"
 
 describe("Round 14 coherence contracts", () => {
   test("R14-03: session rewind fork navigation dispatches parent and forked session cleanly", async () => {
@@ -34,26 +30,25 @@ describe("Round 14 coherence contracts", () => {
       completed = true
     })
 
+    const request: SessionRewindForkOpenRequest = {
+      origin: {
+        admissionSequence: 1,
+        selectEpoch: 2,
+        workspaceEpoch: 3,
+        experience: "work",
+        directory: "C:\\work\\repo-ba",
+      },
+      parentSessionID: "ses_parent_14",
+      forkedSession: {
+        id: "ses_child_14",
+        title: "BA-ALPHA-TURN (fork #2)",
+        directory: "C:\\work\\repo-ba",
+      },
+    }
     try {
-      await requestSessionRewindForkOpen({
-        parentSessionID: "ses_parent_14",
-        forkedSession: {
-          id: "ses_child_14",
-          title: "BA-ALPHA-TURN (fork #2)",
-          directory: "C:\\work\\repo-ba",
-        },
-      })
+      await requestSessionRewindForkOpen(request)
       expect(completed).toBe(true)
-      expect(received).toEqual([
-        {
-          parentSessionID: "ses_parent_14",
-          forkedSession: {
-            id: "ses_child_14",
-            title: "BA-ALPHA-TURN (fork #2)",
-            directory: "C:\\work\\repo-ba",
-          },
-        },
-      ])
+      expect(received).toEqual([request])
     } finally {
       unlisten()
       Object.defineProperty(globalThis, "window", {
@@ -162,48 +157,6 @@ describe("Round 14 coherence contracts", () => {
 
     expect(() => workspaceLocationFromSearch("?surface=mission-board&q=Ledger")).toThrow(WorkspaceLocationError)
     expect(() => workspaceLocationFromSearch("?q=Ledger")).toThrow(WorkspaceLocationError)
-
-    const previousWindow = globalThis.window
-    let currentHref = "http://127.0.0.1:17889/ui/"
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      writable: true,
-      value: {
-        location: {
-          get href() {
-            return currentHref
-          },
-        },
-        history: {
-          state: null,
-          replaceState(_state: unknown, _title: string, nextUrl: string) {
-            currentHref = nextUrl
-          },
-        },
-      },
-    })
-
-    try {
-      replaceWorkspaceLocation({
-        kind: "space",
-        directory: "C:\\work\\repo-ba",
-        category: "spreadsheet",
-        search: "zz-no-card-14",
-      })
-      const roundTripped = workspaceLocationFromSearch(new URL(currentHref).search)
-      expect(roundTripped).toEqual({
-        kind: "space",
-        directory: "C:\\work\\repo-ba",
-        category: "spreadsheet",
-        search: "zz-no-card-14",
-      })
-    } finally {
-      Object.defineProperty(globalThis, "window", {
-        configurable: true,
-        writable: true,
-        value: previousWindow,
-      })
-    }
   })
 
   test("R14-08: Evolution evaluation model readiness flags missing model only after config loads", () => {

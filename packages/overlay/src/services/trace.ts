@@ -19,7 +19,7 @@ export interface TraceEvent {
   [key: string]: unknown
 }
 
-export type TraceFetchResult =
+type TraceFetchResult =
   | {
       ok: true
       events: TraceEvent[]
@@ -75,7 +75,7 @@ function tracePath(kind: "session" | "task", id: string, directory: string): str
 
 type TraceKind = "session" | "task"
 
-export interface TraceFetchOptions {
+interface TraceFetchOptions {
   force?: boolean
   signal?: AbortSignal
   authority?: ApiAuthority

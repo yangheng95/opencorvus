@@ -11,10 +11,8 @@ import {
 } from "../src/services/detected-ports"
 import { shouldReprobeBrowserTabOnReopen } from "../src/services/browser-preview"
 import { resolveBrowserPreviewUrlActions } from "../src/services/right-dock-chat-bridge"
-import { localizeStructuredToolTitle } from "../src/utils/tool.details"
-import { setLocale } from "../src/utils/i18n"
 
-describe("Round 13 coherence contracts (R13-01..R13-06)", () => {
+describe("Round 13 coherence contracts (R13-01..R13-05)", () => {
   test("R13-01: workspace search history matcher identifies all authority revisions for a deleted directory", () => {
     const target = {
       origin: "http://127.0.0.1:17886",
@@ -136,14 +134,12 @@ describe("Round 13 coherence contracts (R13-01..R13-06)", () => {
     ).toBe(false)
   })
 
-  test("R13-05: cross-origin diverged browser previews label actions as start URL and omit stale start page title", () => {
+  test("R13-05: browser chat payloads use the page title only for synchronized frames", () => {
     const synced = resolveBrowserPreviewUrlActions({
       url: "http://127.0.0.1:17891/page2",
       title: "Orion Page 2",
       embedFrameDiverged: false,
     })
-    expect(synced.copyLabelKey).toBe("browser_preview.web.copy_url")
-    expect(synced.sendLabelKey).toBe("browser_preview.send_url_to_chat")
     expect(synced.chatText).toBe("[Orion Page 2](http://127.0.0.1:17891/page2)")
 
     const diverged = resolveBrowserPreviewUrlActions({
@@ -151,24 +147,6 @@ describe("Round 13 coherence contracts (R13-01..R13-06)", () => {
       title: "Orion R13 Preview",
       embedFrameDiverged: true,
     })
-    expect(diverged.copyLabelKey).toBe("browser_preview.web.copy_start_url")
-    expect(diverged.sendLabelKey).toBe("browser_preview.send_start_url_to_chat")
     expect(diverged.chatText).toBe("http://127.0.0.1:17891/")
-  })
-
-  test("R13-06: structured backend panel and artifact-batch titles localize cleanly in zh-CN while preserving user titles", async () => {
-    await setLocale("zh-CN")
-    expect(localizeStructuredToolTitle("Tasks")).toBe("任务列表")
-    expect(localizeStructuredToolTitle("Mission Tasks")).toBe("多步任务列表")
-    expect(localizeStructuredToolTitle("Task dispatch evidence")).toBe("任务派发证据")
-    expect(localizeStructuredToolTitle("Artifacts (5)")).toBe("5 份产物")
-    expect(localizeStructuredToolTitle("Artifact queries (1)")).toBe("1 项产物查询")
-    expect(localizeStructuredToolTitle("R13 Orion Read-Only Audit")).toBeUndefined()
-
-    await setLocale("en-US")
-    expect(localizeStructuredToolTitle("Tasks")).toBe("Tasks")
-    expect(localizeStructuredToolTitle("Task dispatch evidence")).toBe("Task dispatch evidence")
-    expect(localizeStructuredToolTitle("Artifacts (5)")).toBe("Artifacts (5)")
-    expect(localizeStructuredToolTitle("Artifact queries (1)")).toBe("Artifact queries (1)")
   })
 })

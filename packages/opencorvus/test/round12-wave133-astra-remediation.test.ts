@@ -27,7 +27,7 @@ function paidModel(): Provider.Model {
     api: {
       id: "paid",
       npm: "@ai-sdk/openai-compatible",
-      protocol: "openai-compatible",
+      protocol: "openai-chat",
       url: "http://127.0.0.1:18021/v1",
     },
     status: "active",
