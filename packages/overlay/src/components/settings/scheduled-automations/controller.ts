@@ -357,6 +357,10 @@ export function createScheduledAutomationsController(
 
   async function performRun(id: string): Promise<void> {
     if (busyAction() || reads.disposed || !props.active) return
+    const runOrigin =
+      document.activeElement instanceof HTMLElement && document.activeElement.dataset.ui === "automation-run-now"
+        ? document.activeElement
+        : undefined
     const wait = waits.start(id)
     const { controller, authority, owner } = wait
     const owns = () => !reads.disposed && waits.current() === wait && isApiAuthorityCurrent(authority)
@@ -371,7 +375,7 @@ export function createScheduledAutomationsController(
         return result.confirmed && owns()
       })
       if (!owns()) return
-      await load(id, { authority })
+      await load(id, { background: true, authority })
       if (owns()) await loadRuns(id)
     } catch (cause) {
       if (!owns()) return
@@ -387,6 +391,20 @@ export function createScheduledAutomationsController(
       }
     } finally {
       waits.finish(wait)
+      if (runOrigin && !reads.disposed && props.active && selectedID() === id && !showForm()) {
+        focusAfterRender(() => {
+          if (reads.disposed || !props.active || selectedID() !== id || showForm()) return
+          const active = document.activeElement
+          const lostOrStillOrigin =
+            !active || active === document.body || active === document.documentElement || active === runOrigin
+          if (!lostOrStillOrigin) return
+          if (runOrigin.isConnected && !("disabled" in runOrigin && (runOrigin as HTMLButtonElement).disabled)) {
+            return runOrigin
+          }
+          const back = refs.detailBackButton
+          if (back?.isConnected && !back.disabled) return back
+        })
+      }
     }
   }
 

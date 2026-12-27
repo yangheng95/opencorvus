@@ -321,7 +321,11 @@ export default function BrowserComputerPanel() {
 
   let saveFeedbackRef: HTMLDivElement | undefined
 
-  function restoreFooterActionFocus(origin?: HTMLButtonElement, ownedAtStart = false) {
+  function restoreFooterActionFocus(
+    origin?: HTMLButtonElement,
+    ownedAtStart = false,
+    options?: { allowScroll?: boolean },
+  ) {
     const active = document.activeElement
     const shouldMove =
       (origin && active === origin) ||
@@ -336,7 +340,17 @@ export default function BrowserComputerPanel() {
       const fallback = panelRef.querySelector<HTMLElement>(
         'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
       )
-      ;(fallback ?? panelRef).focus({ preventScroll: true })
+      const target = fallback ?? panelRef
+      if (options?.allowScroll) {
+        target.focus()
+        const visibleContainer =
+          target instanceof HTMLInputElement && target.type === "checkbox"
+            ? (target.closest<HTMLElement>(".oc-settings-row, .oc-switch") ?? target)
+            : target
+        visibleContainer.scrollIntoView({ block: "nearest" })
+      } else {
+        target.focus({ preventScroll: true })
+      }
     })
   }
 
@@ -350,7 +364,7 @@ export default function BrowserComputerPanel() {
     setSaveError(null)
     setCdpEndpointError(null)
     setSaveNotice("")
-    if (origin) restoreFooterActionFocus(origin, ownedAtStart)
+    if (origin) restoreFooterActionFocus(origin, ownedAtStart, { allowScroll: true })
   }
 
   return (

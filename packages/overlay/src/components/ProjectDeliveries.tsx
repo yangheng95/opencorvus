@@ -290,7 +290,10 @@ export function ProjectDeliveriesPanel() {
     return list.some((item) => item.kind === "resource") && list.some((item) => item.kind === "interactive")
   })
   const hasActiveFilter = () => Boolean(query().trim()) || kindFilter() !== "all"
-  const clearFilters = () => {
+  const clearFilters = (origin?: HTMLButtonElement) => {
+    if (origin && document.activeElement === origin && searchInputRef?.isConnected && !searchInputRef.disabled) {
+      searchInputRef.focus({ preventScroll: true })
+    }
     setQuery("")
     setKindFilter("all")
   }
@@ -404,7 +407,13 @@ export function ProjectDeliveriesPanel() {
           <div class="project-deliveries-filter-empty">
             <p class="empty-hint">{t("deliveries.no_matches")}</p>
             <Show when={hasActiveFilter()}>
-              <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearFilters}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                onClick={(event) => clearFilters(event.currentTarget)}
+              >
                 {t("files.clear_filters")}
               </Button>
             </Show>
@@ -461,6 +470,7 @@ export function ProjectDeliveriesPanel() {
                           title: title(),
                           part: delivery.part,
                           iconName: fileIconName(title()),
+                          focus: true,
                         })
                       }}
                     >

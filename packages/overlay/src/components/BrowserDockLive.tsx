@@ -533,25 +533,44 @@ export function BrowserLiveChrome(props: {
   const live = props.live
   const tools = live.devtools
   const status = () => live.error() ? "error" : live.frame() ? "connected" : "connecting"
+  let tabsRowRef: HTMLDivElement | undefined
+  const handleCloseTab = (tabId: string, origin: HTMLButtonElement) => {
+    const ownedFocus =
+      document.activeElement === origin ||
+      Boolean(tabsRowRef?.contains(document.activeElement) && origin.closest('[data-ui="browser-live-tab"]')?.contains(document.activeElement))
+    void live.closeTab(tabId).then(() => {
+      if (!ownedFocus) return
+      queueMicrotask(() => {
+        if (!tabsRowRef?.isConnected) return
+        const active = document.activeElement
+        if (active && active !== document.body && active !== document.documentElement) return
+        const target =
+          tabsRowRef.querySelector<HTMLButtonElement>('[data-ui="browser-live-tab"][data-active="true"] > button:first-child:not(:disabled)') ??
+          tabsRowRef.querySelector<HTMLButtonElement>('[data-ui="browser-live-tab"] > button:first-child:not(:disabled)') ??
+          tabsRowRef.querySelector<HTMLButtonElement>('[data-ui="browser-live-new-tab"]:not(:disabled)')
+        target?.focus({ preventScroll: true })
+      })
+    })
+  }
   return (
     <>
       <Show when={live.state()}>
         {(state) => (
           <>
-            <div class="browser-live-row browser-live-tabs" data-ui="browser-live-tabs">
-              <For each={state().tabs}>
+            <div ref={tabsRowRef} class="browser-live-row browser-live-tabs" data-ui="browser-live-tabs">
+              <Key each={state().tabs} by="tabId">
                 {(tab) => (
-                  <div class="browser-live-tab" data-ui="browser-live-tab" data-active={tab.active}>
-                    <button type="button" title={tab.url} aria-pressed={tab.active} onClick={() => void live.select(tab.tabId)}>
-                      {tab.title || (tab.url === "about:blank" ? t("right_dock.tab.new") : tab.url.replace(/^https?:\/\//, "").split("/")[0])}
+                  <div class="browser-live-tab" data-ui="browser-live-tab" data-active={tab().active}>
+                    <button type="button" title={tab().url} aria-pressed={tab().active} onClick={() => void live.select(tab().tabId)}>
+                      {tab().title || (tab().url === "about:blank" ? t("right_dock.tab.new") : tab().url.replace(/^https?:\/\//, "").split("/")[0])}
                     </button>
                     <button type="button" data-ui="browser-live-tab-close"
-                      title={t("browser_preview.live.close_tab", { title: tab.title || tab.url })}
-                      aria-label={t("browser_preview.live.close_tab", { title: tab.title || tab.url })}
-                      onClick={() => void live.closeTab(tab.tabId)}><Icon name="close" size="compact" /></button>
+                      title={t("browser_preview.live.close_tab", { title: tab().title || tab().url })}
+                      aria-label={t("browser_preview.live.close_tab", { title: tab().title || tab().url })}
+                      onClick={(event) => handleCloseTab(tab().tabId, event.currentTarget)}><Icon name="close" size="compact" /></button>
                   </div>
                 )}
-              </For>
+              </Key>
               <Button type="button" tone="neutral" variant="ghost" size="icon" data-ui="browser-live-new-tab"
                 title={t("right_dock.tab.new")} aria-label={t("right_dock.tab.new")} onClick={() => void live.newTab()}>
                 <Icon name="plus" size="compact" />

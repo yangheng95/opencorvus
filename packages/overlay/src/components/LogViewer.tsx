@@ -220,6 +220,7 @@ export function LogViewer(props: LogViewerProps) {
   const timestampLabel = (value: string) => timestampFormatter()(value) ?? t("log.time_unknown")
   const deltaLabel = (value: string) => formatLogDelta(value, localeTag())
   let logList: VListHandle | undefined
+  let refreshButtonRef: HTMLButtonElement | undefined
   let copyButtonRef: HTMLButtonElement | undefined
   let disposed = false
   let followTail = true
@@ -368,8 +369,11 @@ export function LogViewer(props: LogViewerProps) {
     }
   }
 
-  const handleClear = () => {
+  const handleClear = (origin?: HTMLButtonElement) => {
     if (refreshPending() || copyPending() || openFileAction.pending() || !hasClearableLogs()) return
+    if (origin && document.activeElement === origin && refreshButtonRef?.isConnected && !refreshButtonRef.disabled) {
+      refreshButtonRef.focus({ preventScroll: true })
+    }
     invalidateRefresh()
     invalidateReveal()
     invalidateCopy()
@@ -462,6 +466,7 @@ export function LogViewer(props: LogViewerProps) {
             renderOptionLabel={(option) => option.label}
           />
           <Button
+            ref={refreshButtonRef}
             type="button"
             id="btnLogRefresh"
             variant="ghost"
@@ -516,7 +521,7 @@ export function LogViewer(props: LogViewerProps) {
             disabled={!hasClearableLogs()}
             aria-disabled={(refreshPending() || copyPending() || openFileAction.pending()) || undefined}
             aria-busy={(refreshPending() || copyPending() || openFileAction.pending()) || undefined}
-            onClick={handleClear}
+            onClick={(event) => handleClear(event.currentTarget)}
           >
             <Icon name="delete" size="compact" />
             {t("common.clear")}
