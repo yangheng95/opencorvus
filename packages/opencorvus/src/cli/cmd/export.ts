@@ -21,6 +21,24 @@ export async function sessionForExport(sessionID: string) {
   }
 }
 
+const EXPORT_FORMATS = ["json", "text", "md"] as const
+type ExportFormat = (typeof EXPORT_FORMATS)[number]
+
+function coerceExportFormat(raw: unknown): ExportFormat {
+  if (Array.isArray(raw)) {
+    throw new TypeError(local("--format may only be specified once", "--format 只能指定一次"))
+  }
+  if (typeof raw !== "string" || !EXPORT_FORMATS.includes(raw as ExportFormat)) {
+    throw new TypeError(
+      local(
+        `Invalid --format value: must be one of ${EXPORT_FORMATS.join(", ")}`,
+        `无效的 --format 值：必须为 ${EXPORT_FORMATS.join("、")} 之一`,
+      ),
+    )
+  }
+  return raw as ExportFormat
+}
+
 export const ExportCommand = cmd({
   ...commands.export,
   builder: (yargs: Argv) =>
@@ -28,8 +46,9 @@ export const ExportCommand = cmd({
       ...targetOptions,
       format: {
         type: "string",
-        choices: ["json", "text", "md"] as const,
+        choices: EXPORT_FORMATS,
         default: "json" as const,
+        coerce: coerceExportFormat,
         describe: local("export format", "导出格式"),
       },
       output: { type: "string", requiresArg: true, alias: "o", describe: local("destination file", "目标文件") },

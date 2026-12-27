@@ -305,6 +305,16 @@ export async function authorizeAndExecute<T>(
         throw new StaleContinuationError(request.id, "Execution lost its canonical authorization")
       // A concurrent first start owns settlement, including protocol task recovery.
       if (facts.start) return
+      // Enforce live explicit deny rules before starting any pre-approved or restarted continuation.
+      if (ruleOutcome.decision === "deny") {
+        if (!facts.retirement) {
+          appendEvent(request, "stale", {
+            source_event_id: authority.id,
+            reason: ruleOutcome.reason,
+          })
+        }
+        throw new RejectedError(request.id, ruleOutcome.reason, "automatic")
+      }
       if (facts.retirement) throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
       if (currentControlLeaseInTransaction(db, "effect", attempt))
         throw new ProcessLivenessOwnerUnavailableError(`Permission execution ${attempt} has an effect lease without its canonical start`)
@@ -380,24 +390,65 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
       message: `Permission decision ${input.decision} is not eligible for request ${input.requestID}`,
     })
   }
-  const eventType =
-    input.decision === "deny" ? "denied" : input.decision === "allow_once" ? "allowed_once" : "grant_created"
   const pending = pendingComputerChecks(request)
   if (pending.length && input.decision !== "deny" && (!input.userInput || input.autoReply || input.decision !== "allow_once")) {
     throw new RejectedError(request.id, "Computer safety checks require a direct user reply", "automatic")
   }
+  let liveDenyReason: string | undefined
+  if (input.decision !== "deny") {
+    const currentConfig = await EffectiveConfig.effective({
+      sessionID: request.sessionID,
+      expectedProjectID: request.projectID,
+    })
+    if (currentConfig.permission_rules?.deny?.length) {
+      const denyOutcome = await PermissionPolicyRules.evaluatePermissionRules(
+        { deny: currentConfig.permission_rules.deny },
+        {
+          toolName: request.toolName,
+          args: undefined,
+          scope: request.scope,
+          workspaceRoot: Instance.directory,
+        },
+      )
+      if (denyOutcome.decision === "deny") {
+        liveDenyReason = denyOutcome.reason
+      }
+    }
+  }
+  const eventType =
+    liveDenyReason || input.decision === "deny"
+      ? "denied"
+      : input.decision === "allow_once"
+        ? "allowed_once"
+        : "grant_created"
+  const effectiveActorID = liveDenyReason ? "permission-rule-policy" : input.actorID
+  const effectiveReason = liveDenyReason ?? input.message
+  const effectiveAutoReply = liveDenyReason ? true : input.userInput ? false : input.autoReply
+  const effectiveDecisionScope = liveDenyReason
+    ? "invocation"
+    : input.decision === "allow_task"
+      ? "task"
+      : input.decision === "allow_project"
+        ? "project"
+        : "invocation"
   let publication: Bus.Publication | undefined
   const { settled, won, decision } = Database.immediateTransaction(db => {
     const result = settleDecisionInTransaction(db, request, eventType, {
-      decision_scope: input.decision === "allow_task" ? "task" : input.decision === "allow_project" ? "project" : "invocation",
-      actor_id: input.actorID, reason: input.message,
-      ...(pending.length && eventType === "allowed_once" ? { metadata: { acknowledgedSafetyChecks: pending } } : {}),
+      decision_scope: effectiveDecisionScope,
+      actor_id: effectiveActorID,
+      reason: effectiveReason,
+      ...(!liveDenyReason && pending.length && eventType === "allowed_once"
+        ? { metadata: { acknowledgedSafetyChecks: pending } }
+        : {}),
     })
     if (result.won) {
       publication = Bus.publishOwnedInTransaction(Event.Replied, {
-        sessionID: request.sessionID, requestID: request.id, decision: result.decision,
-        actorID: input.actorID, autoReply: input.userInput ? false : input.autoReply,
-        ...(input.userInput ? { userInput: input.userInput } : {}),
+        sessionID: request.sessionID,
+        requestID: request.id,
+        decision: result.decision,
+        actorID: effectiveActorID,
+        autoReply: effectiveAutoReply,
+        ...(!liveDenyReason && input.userInput ? { userInput: input.userInput } : {}),
       })
     }
     return result

@@ -174,9 +174,13 @@ export namespace Vcs {
   async function checkStage(directory: string, rows: Map<string, StatusRow>, paths: string[], input: z.infer<typeof StagePaths>) {
     const conflicts = paths.filter(file => rows.get(file)?.conflicted)
     if (conflicts.length && !input.resolveConflicts) requireConflictResolution(conflicts)
-    if (!input.resolveConflicts || !input.expectedEntries) return
+    if (!input.expectedEntries) return
+    const pathSet = new Set(paths)
     const expected = new Map(input.expectedEntries.map(entry => [entry.path, entry]))
     if (expected.size !== input.expectedEntries.length) invalidPath()
+    for (const file of expected.keys()) {
+      if (!pathSet.has(file)) invalidPath()
+    }
     for (const file of paths) {
       const row = rows.get(file)
       const review = expected.get(file)
@@ -405,8 +409,11 @@ export namespace Vcs {
       const current = await info()
       requireConfirmedBranch(expectedBranch, current.branch)
       if (current.conflicts) requireConflictResolution((await statusRows()).filter(row => row.conflicted).map(row => row.path))
-      if (!current.dirty || (!current.staged && options?.stageAll === false)) {
+      if (!current.dirty) {
         throw new PrerequisiteError({ reason: "nothing_to_commit", message: "vcs commit requires working-tree changes" })
+      }
+      if (!current.staged && options?.stageAll === false) {
+        throw new PrerequisiteError({ reason: "nothing_to_commit", message: "vcs commit with stageAll=false requires staged changes" })
       }
       if (options?.stageAll ?? !current.staged) await stageGitSourceEntries({ cwd: directory, timeoutProfile: "default" })
       await gitText(

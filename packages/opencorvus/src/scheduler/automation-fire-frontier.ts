@@ -143,7 +143,7 @@ export function restoreScheduledAutomationFireFrontierInTransaction(
   if (definition.kind !== "recurring") {
     throw new Error(`Automation revision ${definition.id} cannot restore a scheduled Fire frontier`)
   }
-  if (definition.status === "paused" || !eligibleRecurringRevisions(db, [definition]).has(definition.id)) {
+  if (definition.status === "paused") {
     clearAutomationFireFrontierInTransaction(db, definition.definition_id)
     return undefined
   }
@@ -172,6 +172,10 @@ export function restoreScheduledAutomationFireFrontierInTransaction(
     .limit(1)
     .get()
   if (!fire) {
+    if (!eligibleRecurringRevisions(db, [definition]).has(definition.id)) {
+      clearAutomationFireFrontierInTransaction(db, definition.definition_id)
+      return undefined
+    }
     const lastScheduled = db
       .select()
       .from(AutomationFireTable)

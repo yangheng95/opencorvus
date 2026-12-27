@@ -737,8 +737,17 @@ const SessionListCommand = cmd({
       .option("format", {
         describe: local("output format", "输出格式"),
         type: "string",
-        choices: ["table", "json"],
-        default: "table",
+        choices: ["table", "json"] as const,
+        default: "table" as const,
+        coerce(raw: unknown) {
+          if (Array.isArray(raw)) {
+            throw new TypeError(local("--format may only be specified once", "--format 只能指定一次"))
+          }
+          if (raw !== "table" && raw !== "json") {
+            throw new TypeError(local("Invalid --format value: must be table or json", "无效的 --format 值：必须为 table 或 json"))
+          }
+          return raw
+        },
       })
       .option("dir", targetOptions.dir)
   },

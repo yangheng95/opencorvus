@@ -247,8 +247,26 @@ async function resolveSourceFilePath(file: string): Promise<string> {
   })
 }
 
+async function canonicalGitPath(full: string): Promise<string> {
+  const resolveNative = async (target: string) => {
+    if (process.platform === "win32" && typeof fs.realpathSync.native === "function") {
+      try {
+        return fs.realpathSync.native(target)
+      } catch {
+        return await Filesystem.realpath(target)
+      }
+    }
+    return await Filesystem.realpath(target)
+  }
+  const [canonicalWorktree, canonicalTarget] = await Promise.all([
+    resolveNative(Instance.worktree).catch(() => Instance.worktree),
+    resolveNative(full).catch(() => full),
+  ])
+  return path.relative(canonicalWorktree, canonicalTarget).split(path.sep).join("/")
+}
+
 async function readGitFileBaseline(file: string, full: string): Promise<string | undefined> {
-  const gitPath = path.relative(Instance.worktree, full).split(path.sep).join("/")
+  const gitPath = await canonicalGitPath(full)
   const git = async (args: string[], operation: string) => {
     const result = await hostGit(["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args], {
       cwd: Instance.worktree,
@@ -349,11 +367,10 @@ export async function read(file: string, options: { includeDiff?: boolean } = {}
   const content = result.content
 
   if (Project.isGitRepo(Instance.directory)) {
-    const original = await readGitFileBaseline(file, full)
+    const original = await readGitFileBaseline(file, physical)
     if (original !== undefined) {
       const patch = structuredPatch(file, file, original, content, "old", "new", {
         context: Infinity,
-        ignoreWhitespace: true,
       })
       const diff = formatPatch(patch)
       return { ...result, patch, diff }

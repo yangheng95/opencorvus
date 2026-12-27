@@ -54,7 +54,12 @@ export namespace Recurrence {
             invalid(rule, "Invalid recurrence frequency " + raw)
           if (name === "WKST" && !/^(MO|TU|WE|TH|FR|SA|SU)$/.test(raw))
             invalid(rule, "Invalid WKST weekday " + raw)
-          if (name === "UNTIL") assertCalendarDate(rule, raw)
+          if (name === "UNTIL") {
+            if (!/^\d{8}T\d{6}Z$/i.test(raw)) {
+              invalid(rule, "UNTIL must be an explicit UTC date-time (YYYYMMDDTHHMMSSZ): " + raw)
+            }
+            assertCalendarDate(rule, raw)
+          }
           if (name === "FREQ") frequency = raw
           if (name === "BYDAY") {
             for (const day of raw.split(",")) {
@@ -186,7 +191,16 @@ export namespace Recurrence {
 
   export function normalize(rule: string): string {
     // RRuleSet serializes its shared anchor once per included rule.
-    const lines = parse(rule).toString().split("\n")
+    // rrule's serializer omits the trailing 'Z' on UNTIL when TZID is present;
+    // restore the RFC 5545 UTC suffix so normalized rules remain strictly valid.
+    const lines = parse(rule)
+      .toString()
+      .split("\n")
+      .map((line) =>
+        /^(?:RRULE|EXRULE):/i.test(line)
+          ? line.replace(/\bUNTIL=(\d{8}T\d{6})(?!Z)\b/gi, "UNTIL=$1Z")
+          : line,
+      )
     const first = lines.findIndex(line => DTSTART_PATTERN.test(line))
     return lines.filter((line, index) => index === first || !DTSTART_PATTERN.test(line)).join("\n")
   }

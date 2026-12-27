@@ -49,7 +49,7 @@ export async function assertPhysicalSkillPath(target: string, file = false): Pro
 
 export function resolveSource(value: string) {
   const expanded = Filesystem.expandHomePrefix(value, Global.Path.home)
-  return path.isAbsolute(expanded) ? expanded : path.resolve(Instance.directory, expanded)
+  return path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(Instance.directory, expanded)
 }
 
 function installationSource(

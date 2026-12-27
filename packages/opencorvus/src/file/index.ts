@@ -176,8 +176,9 @@ export namespace File {
         throw error
       }
     } else {
+      const bytes = assertLosslessEditableText(file, input.content ?? "")
       try {
-        await fs.promises.writeFile(full, input.content ?? "", { flag: "wx" })
+        await fs.promises.writeFile(full, bytes, { flag: "wx" })
       } catch (error) {
         if (error && typeof error === "object" && (error as { code?: string }).code === "EEXIST") {
           throw fileConflict({ path: file })

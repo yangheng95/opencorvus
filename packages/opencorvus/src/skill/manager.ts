@@ -43,6 +43,7 @@ import {
   setReplacementCutHook,
   SkillDirectoryError,
   resolveGlobalConfiguredPath,
+  sameConfiguredSkillPath,
   dedupe,
   normalizeGit,
   slug,
@@ -468,7 +469,7 @@ export namespace SkillManager {
           for (const { targetDir, root } of targets) {
             const existing = discovered.find((definition) => definition.name === root.info.name)
             const targetSkillFile = path.join(path.resolve(targetDir), "SKILL.md")
-            if (existing && path.resolve(existing.location) !== targetSkillFile) {
+            if (existing && !sameConfiguredSkillPath(existing.location, targetSkillFile)) {
               throw new Skill.InvalidError({
                 path: targetSkillFile,
                 message: `Skill name ${JSON.stringify(root.info.name)} is already defined by ${existing.location}.`,
@@ -672,7 +673,8 @@ export namespace SkillManager {
         if (exists) await verifyOwner()
         const resolvePath = input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath : resolveSource
         const matchesPath = (value: string) =>
-          !remote && (resolvePath(value) === rawSource || resolvePath(value) === source)
+          !remote &&
+          (sameConfiguredSkillPath(resolvePath(value), rawSource) || sameConfiguredSkillPath(resolvePath(value), source))
         const matchesUrl = (value: string) =>
           (remote || !input.kind) && (value === input.source || (url !== undefined && configuredUrl(value) === url))
 
@@ -815,7 +817,7 @@ async function configuredGlobalSkillDefinition(name: string, target: string) {
   const config = await Config.getGlobal()
   for (const configured of config.skills?.paths ?? []) {
     const dir = resolveGlobalConfiguredPath(configured)
-    if (!dir || path.resolve(dir) === path.resolve(target) || !(await Filesystem.isDir(dir))) continue
+    if (!dir || sameConfiguredSkillPath(dir, target) || !(await Filesystem.isDir(dir))) continue
     const definitions = await validateSkillDirectory(dir)
     const existing = definitions.find((definition) => definition.name === name)
     if (existing) return dir

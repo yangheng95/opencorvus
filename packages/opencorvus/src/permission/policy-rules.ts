@@ -314,6 +314,13 @@ function extractCommand(input: PermissionRuleEvaluationInput): string | undefine
   if (args && typeof args.command === "string" && args.command.trim()) {
     return args.command
   }
+  const resource =
+    input.scope && typeof input.scope.resource === "object" && input.scope.resource !== null
+      ? (input.scope.resource as Record<string, unknown>)
+      : undefined
+  if (resource && typeof resource.command === "string" && resource.command.trim()) {
+    return resource.command
+  }
   return undefined
 }
 

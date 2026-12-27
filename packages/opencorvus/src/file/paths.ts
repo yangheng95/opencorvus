@@ -436,7 +436,7 @@ export async function assertReadableFile(file: string, full: string): Promise<vo
 }
 
 function relativePathFor(fullPath: string): string {
-  return path.relative(Instance.directory, fullPath)
+  return path.relative(Instance.directory, fullPath).split(path.sep).join("/")
 }
 
 function assertValidRelativePathComponents(file: string): void {

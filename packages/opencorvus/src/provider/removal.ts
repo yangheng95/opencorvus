@@ -146,7 +146,7 @@ function clearRemovedProviderSessionOverlays(projectID: string, directory: strin
     const rows = db
       .select({ id: SessionTable.id, directory: SessionTable.directory, metadata: SessionTable.metadata })
       .from(SessionTable)
-      .where(eq(SessionTable.project_id, projectID))
+      .where(and(eq(SessionTable.project_id, projectID), sessionNotDeletedSql(SessionTable.id)))
       .all()
     const now = Date.now()
     for (const row of rows) {

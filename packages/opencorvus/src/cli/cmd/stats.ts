@@ -8,6 +8,9 @@ import type { readSessionStats } from "../../usage/session-stats"
 
 function parseNonNegativeIntOption(raw: unknown, flag: string): number | undefined {
   if (raw === undefined) return undefined
+  if (Array.isArray(raw)) {
+    throw new RangeError(`${flag} may only be specified once.`)
+  }
   if (typeof raw === "number") {
     if (Number.isInteger(raw) && raw >= 0) return raw
     throw new RangeError(`${flag} must be a non-negative integer.`)
@@ -25,6 +28,9 @@ function parseNonNegativeIntOption(raw: unknown, flag: string): number | undefin
 
 function parseModelsOption(raw: unknown): number | undefined {
   if (raw === undefined || raw === false) return undefined
+  if (Array.isArray(raw)) {
+    throw new RangeError("--models may only be specified once.")
+  }
   if (raw === true || raw === "") return Infinity
   return parseNonNegativeIntOption(raw, "--models")
 }
@@ -39,16 +45,19 @@ export const StatsCommand = cmd({
           "最近 N 天滚动统计（0 表示本地当日；默认全部）",
         ),
         type: "string",
+        coerce: (raw: unknown) => parseNonNegativeIntOption(raw, "--days"),
       })
       .option("tools", {
         describe: local("number of tools to show (default: all)", "展示的工具数量（默认全部）"),
         type: "string",
+        coerce: (raw: unknown) => parseNonNegativeIntOption(raw, "--tools"),
       })
       .option("models", {
         describe: local(
           "show model statistics (default: hidden). Pass a non-negative integer to show top N, otherwise shows all",
           "显示模型统计，可指定非负整数数量（默认隐藏）",
         ),
+        coerce: parseModelsOption,
       })
       .option("project", {
         describe: local(
@@ -59,9 +68,9 @@ export const StatsCommand = cmd({
       })
   },
   handler: async (args) => {
-    const days = parseNonNegativeIntOption(args.days, "--days")
-    const toolLimit = parseNonNegativeIntOption(args.tools, "--tools")
-    const modelLimit = parseModelsOption(args.models)
+    const days = args.days
+    const toolLimit = args.tools
+    const modelLimit = args.models
     const { bootstrap } = await import("../bootstrap")
     const { Instance } = await import("../../project/instance")
     const { readSessionStats } = await import("../../usage/session-stats")

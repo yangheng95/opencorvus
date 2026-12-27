@@ -60,6 +60,9 @@ export async function exportSession(
   path?: string,
   signal?: AbortSignal,
 ) {
+  if (format !== "json" && format !== "md" && format !== "text") {
+    throw new TypeError(local("Invalid export format: must be json, text, or md", "导出格式无效：必须为 json、text 或 md"))
+  }
   if (!Identifier.schema("session").safeParse(sessionID).success)
     throw new Error(local("Invalid canonical session identifier", "会话标识格式无效"))
   const { session } = target.sdk

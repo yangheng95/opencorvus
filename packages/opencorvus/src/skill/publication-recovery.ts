@@ -51,11 +51,26 @@ export class SkillDirectoryError extends Error {
 
 export function resolveGlobalConfiguredPath(configured: string) {
   const expanded = Filesystem.expandHomePrefix(configured, Global.Path.home)
-  return path.isAbsolute(expanded) ? path.normalize(expanded) : undefined
+  return path.isAbsolute(expanded) ? path.resolve(expanded) : undefined
+}
+
+export function sameConfiguredSkillPath(left: string | undefined, right: string | undefined): boolean {
+  if (!left || !right) return false
+  return Filesystem.normalizeForCompare(path.resolve(left)) === Filesystem.normalizeForCompare(path.resolve(right))
 }
 
 export function dedupe(list: string[]) {
-  return [...new Set(list.filter(Boolean))]
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of list) {
+    if (!item) continue
+    const expanded = Filesystem.expandHomePrefix(item, Global.Path.home)
+    const key = path.isAbsolute(expanded) ? Filesystem.normalizeForCompare(path.resolve(expanded)) : item
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(item)
+  }
+  return result
 }
 
 export function normalizeGit(value: string) {

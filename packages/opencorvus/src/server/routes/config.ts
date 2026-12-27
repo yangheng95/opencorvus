@@ -17,6 +17,7 @@ import { PromptCatalog } from "../../config/prompt-catalog"
 import { mapValues } from "remeda"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { Log } from "../../util/log"
+import { Flag } from "../../flag/flag"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { testNetworkProxy } from "../../util/network-proxy-test"
 import { assertActiveProjectSession } from "../active-project-session"
@@ -142,6 +143,14 @@ export const ConfigRoutes = lazy(() =>
           ? ExpectedLocalEnvironmentSchema.parse(rawBody.expectedLocalEnvironment)
           : undefined
         const { expectedLocalEnvironment: _expected, ...partial } = rawBody
+        if (Object.hasOwn(partial, "permission_mode") && Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
+          return c.json(
+            badRequestBody(
+              "Project configuration is disabled (OPENCORVUS_DISABLE_PROJECT_CONFIG); update global configuration to change permission_mode.",
+            ),
+            400,
+          )
+        }
         try {
           return c.json(configResponse(await Config.updateProjectPatch(partial, undefined, expectedLocalEnvironment)))
         } catch (error) {
