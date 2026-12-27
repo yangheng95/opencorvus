@@ -25,10 +25,34 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "live",
   "idle-exit",
   "archived",
+  "verbose",
 ])
+
+const NON_BOOLEAN_FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
+  stats: new Set(["project"]),
+}
+
+const ROOT_VALUE_FLAGS = new Set(["--log-level", "--profile"])
+
+function resolveLeadingSubcommand(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === "--") break
+    if (ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg)) {
+      if (args[i + 1] !== undefined && !args[i + 1]!.startsWith("-")) i++
+      continue
+    }
+    if (arg.startsWith("-")) continue
+    return arg
+  }
+  return undefined
+}
 
 /** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */
 export function assertValidCliBooleanFlags(args: string[]): void {
+  const command = resolveLeadingSubcommand(args)
+  const nonBoolean = command ? NON_BOOLEAN_FLAGS_BY_COMMAND[command] : undefined
+  const isStrictBoolean = (name: string) => STRICT_BOOLEAN_FLAGS.has(name) && !nonBoolean?.has(name)
   const seen = new Map<string, boolean>()
   const record = (name: string, value: boolean) => {
     const previous = seen.get(name)
@@ -37,7 +61,8 @@ export function assertValidCliBooleanFlags(args: string[]): void {
     }
     seen.set(name, value)
   }
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
     if (arg === "--") break
     if (!arg.startsWith("--")) continue
     const eqIdx = arg.indexOf("=")
@@ -46,7 +71,7 @@ export function assertValidCliBooleanFlags(args: string[]): void {
       const value = arg.slice(eqIdx + 1)
       const negated = rawName.startsWith("no-")
       const canonical = negated ? rawName.slice(3) : rawName
-      if (!STRICT_BOOLEAN_FLAGS.has(canonical)) continue
+      if (!isStrictBoolean(canonical)) continue
       if (value !== "true" && value !== "false") {
         throw new TypeError(`Invalid --${rawName} value "${value}": must be true or false`)
       }
@@ -55,10 +80,16 @@ export function assertValidCliBooleanFlags(args: string[]): void {
       continue
     }
     const rawName = arg.slice(2)
-    if (STRICT_BOOLEAN_FLAGS.has(rawName)) {
-      record(rawName, true)
-    } else if (rawName.startsWith("no-") && STRICT_BOOLEAN_FLAGS.has(rawName.slice(3))) {
-      record(rawName.slice(3), false)
+    const negated = rawName.startsWith("no-")
+    const canonical = negated ? rawName.slice(3) : rawName
+    if (!isStrictBoolean(canonical)) continue
+    const next = args[i + 1]
+    if (next === "true" || next === "false") {
+      i++
+      const effective = negated ? next !== "true" : next === "true"
+      record(canonical, effective)
+    } else {
+      record(canonical, !negated)
     }
   }
 }

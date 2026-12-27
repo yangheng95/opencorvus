@@ -4,7 +4,7 @@ import { decodeRawBase64Payload } from "@/session/text-mime"
 import { decodeMcpResourceBlob } from "./resource-content"
 import { materializeToolResultData, type ToolResultFile } from "@/tool/result-attachment-materialization"
 import { safeStringify } from "@/util/log-safety"
-import { MCP_TOOL_RESULT_METADATA_FIELD } from "@opencorvus-ai/transport-protocol"
+import { MCP_TOOL_RESULT_METADATA_FIELD, sanitizeAttachmentDownloadFilename } from "@opencorvus-ai/transport-protocol"
 
 export interface MaterializedMcpToolResult {
   text: string
@@ -21,6 +21,7 @@ export async function materializeMcpToolResult(input: {
     bytes: Buffer
     mime: string
     filename?: string
+    source?: string
   }
   const rawTextParts: string[] = []
   const pendingWrites: PendingBlobWrite[] = []
@@ -56,7 +57,12 @@ export async function materializeMcpToolResult(input: {
       if ("blob" in resource && typeof resource.blob === "string") {
         const mime = resource.mimeType ?? "application/octet-stream"
         const bytes = decodeMcpResourceBlob(resource.blob, `MCP tool resource blob ${resource.uri}`)
-        pendingWrites.push({ bytes, mime, filename: resource.uri })
+        pendingWrites.push({
+          bytes,
+          mime,
+          filename: sanitizeAttachmentDownloadFilename(resource.uri),
+          source: resource.uri,
+        })
         materialized = true
       }
       if (!materialized) throw new Error(`MCP tool resource ${resource.uri} did not return usable text or blob content`)
@@ -74,7 +80,8 @@ export async function materializeMcpToolResult(input: {
   const attachments: AttachmentStore.Reference[] = []
   for (const item of pendingWrites) {
     input.signal?.throwIfAborted()
-    attachments.push(await AttachmentStore.write(input.projectID, item.bytes, item.mime, item.filename, input.signal))
+    const written = await AttachmentStore.write(input.projectID, item.bytes, item.mime, item.filename, input.signal)
+    attachments.push(item.source ? { ...written, source: item.source } : written)
   }
   input.signal?.throwIfAborted()
 

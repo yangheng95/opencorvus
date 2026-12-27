@@ -5,6 +5,8 @@ import { SessionTable } from "./session.sql"
 import { sessionNotDeletedSql } from "./retention-read"
 
 const MAX_FORK_ANCESTRY_DEPTH = 64
+export const SESSION_TITLE_MAX_LENGTH = 200
+export const SIDE_CHAT_TITLE_PREFIX = "Side chat · "
 
 export const ForkBoundaryMode = z.enum(["full", "settled", "through_message", "before_message"])
 export type ForkBoundaryMode = z.output<typeof ForkBoundaryMode>
@@ -135,14 +137,34 @@ function escapeLikePrefix(raw: string): string {
   return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`)
 }
 
+function truncateTitleSegment(raw: string, maxLength: number): string {
+  const trimmed = raw.trim()
+  if (trimmed.length <= maxLength) return trimmed
+  let end = maxLength
+  if (end > 0) {
+    const code = trimmed.charCodeAt(end - 1)
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  }
+  const sliced = trimmed.slice(0, end).trimEnd()
+  if (sliced.length > 0) return sliced
+  const first = Array.from(trimmed)[0] ?? ""
+  return first.length <= maxLength ? first : ""
+}
+
+export function formatSideChatTitle(sourceTitle: string): string {
+  const maxBase = Math.max(1, SESSION_TITLE_MAX_LENGTH - SIDE_CHAT_TITLE_PREFIX.length)
+  const base = truncateTitleSegment(sourceTitle, maxBase)
+  return base ? `${SIDE_CHAT_TITLE_PREFIX}${base}` : SIDE_CHAT_TITLE_PREFIX.trimEnd()
+}
+
 export function nextForkedTitleInProject(
   db: Database.TxOrDb,
   projectID: string,
   sourceTitle: string,
 ): string {
   const match = sourceTitle.match(/^(.+) \(fork #(\d+)\)$/)
-  const base = match ? match[1]! : sourceTitle
-  const prefix = `${base} (fork #`
+  const rawBase = (match ? match[1]! : sourceTitle).trim()
+  const queryBase = truncateTitleSegment(rawBase, Math.max(1, SESSION_TITLE_MAX_LENGTH - 24))
   const rows = db
     .select({ title: SessionTable.title })
     .from(SessionTable)
@@ -150,19 +172,26 @@ export function nextForkedTitleInProject(
       and(
         eq(SessionTable.project_id, projectID),
         sessionNotDeletedSql(SessionTable.id),
-        sql`${SessionTable.title} LIKE ${`${escapeLikePrefix(prefix)}%`} ESCAPE '\\'`,
+        sql`${SessionTable.title} LIKE ${`${escapeLikePrefix(queryBase)}%`} ESCAPE '\\'`,
       ),
     )
     .all()
   let maxNum = BigInt(match?.[2] ?? "0")
   for (const row of rows) {
-    if (!row.title.startsWith(prefix) || !row.title.endsWith(")")) continue
-    const inner = row.title.slice(prefix.length, -1)
-    if (!/^\d+$/.test(inner)) continue
-    const parsed = BigInt(inner)
+    const rowMatch = row.title.match(/^(.+) \(fork #(\d+)\)$/)
+    if (!rowMatch) continue
+    const rowBase = rowMatch[1]!
+    const digits = rowMatch[2]!
+    const suffix = ` (fork #${digits})`
+    const expectedBase = truncateTitleSegment(rawBase, Math.max(1, SESSION_TITLE_MAX_LENGTH - suffix.length))
+    if (rowBase !== expectedBase && rowBase !== rawBase) continue
+    const parsed = BigInt(digits)
     if (parsed > maxNum) maxNum = parsed
   }
-  return `${base} (fork #${maxNum + 1n})`
+  const nextNum = maxNum + 1n
+  const suffix = ` (fork #${nextNum})`
+  const base = truncateTitleSegment(rawBase, Math.max(1, SESSION_TITLE_MAX_LENGTH - suffix.length))
+  return `${base}${suffix}`
 }
 
 export function listDirectSessionForkRows(

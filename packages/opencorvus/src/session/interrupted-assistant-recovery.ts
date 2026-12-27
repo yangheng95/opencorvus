@@ -22,7 +22,7 @@ import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
 import { ProtocolStore } from "@/protocol/store"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
-import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
+import { recoverCompletedToolResult, recoverDeniedToolPermission } from "@/session/tool-result-recovery"
 import { requireControlPlaneToolLoaders } from "@/tool/control-plane-tool-provider"
 import { Question } from "@/question"
 import { failedToolQuestions } from "@/question/publication"
@@ -231,6 +231,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
         continue
       }
       if (await recoverCompletedToolResult(part)) continue
+      if (await recoverDeniedToolPermission(part, writeOutcome)) continue
       const recoveredPanelCreation = await requireControlPlaneToolLoaders().recoverPanelCreation({
         sessionID,
         messageID: candidate.info.id,

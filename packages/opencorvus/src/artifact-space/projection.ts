@@ -5,6 +5,7 @@ import {
   attachmentNameFromUrl,
   ATTACHMENT_WRITE_URL_PATTERN,
   ArtifactSpaceTaskResourceLocatorPayload,
+  sanitizeAttachmentDownloadFilename,
   type ArtifactSpaceDownloadTarget,
   type ArtifactSpaceLocator,
   type ArtifactSpaceOwnerKind,
@@ -246,7 +247,10 @@ export function syncInteractiveArtifactInTransaction(
     if (source) {
       const identity = fileIdentity(db, ctx, source.url, source.byteSize ?? source.size)
       officeSourceMime = source.mime
-      officeSourceFilename = source.filename?.trim() || basenameOfPath(source.url)
+      officeSourceFilename =
+        sanitizeAttachmentDownloadFilename(source.filename) ??
+        sanitizeAttachmentDownloadFilename(basenameOfPath(source.url)) ??
+        basenameOfPath(source.url)
       officeByteSize = identity?.bytes ?? null
       officeSourceDownload = {
         kind: "attachment", url: source.url, mime: source.mime, filename: officeSourceFilename, ...identity,
@@ -378,7 +382,10 @@ function projectFile(
   if (typeof attachment?.url !== "string" || typeof attachment.mime !== "string") return
   const url = attachment.url.trim()
   const mime = attachment.mime.trim()
-  const filename = (typeof attachment.filename === "string" && attachment.filename.trim()) || basenameOfPath(url)
+  const filename =
+    sanitizeAttachmentDownloadFilename(attachment.filename) ??
+    sanitizeAttachmentDownloadFilename(basenameOfPath(url)) ??
+    basenameOfPath(url)
   if (!mime || isInternalReceiptOrNoiseAttachment({ url, mime, filename })) return
   const identity = fileIdentity(db, ctx, url, attachment.size)
   if (!identity) return

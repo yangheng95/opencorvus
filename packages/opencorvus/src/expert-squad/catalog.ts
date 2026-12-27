@@ -221,7 +221,10 @@ export const ExpertSquadCatalogSearchQuerySchema = z.object({
   query: z.string().max(500).default(""),
   productPillar: z.enum(["code", "work"]).optional(),
   cursor: z.string().min(1).optional(),
-  limit: z.coerce.number().int().min(1).max(20).default(20),
+  limit: z.preprocess(
+    (value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value),
+    z.number().int().min(1).max(20).default(20),
+  ),
 })
 
 const EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION =

@@ -1,6 +1,10 @@
 import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
 import { Identifier } from "@/id/id"
-import { permissionAttemptIdentity } from "@/permission/ledger-facts"
+import {
+  hasAutomaticReplyPublication,
+  permissionAttemptIdentity,
+  readPermissionRequestFacts,
+} from "@/permission/ledger-facts"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { resultFromDurable } from "@/permission/execution-result"
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "@/permission/permission.sql"
@@ -154,4 +158,40 @@ export function completedToolExecutionResult(db: Database.TxOrDb, part: Message.
   })
   if (completed.length > 1) throw new HostProcessingFaultError(`Tool ${part.id} has multiple successful Permission results`)
   return completed[0]
+}
+
+/** A committed denial belongs to this exact accepted invocation when no execution started. */
+export function deniedToolPermissionDecision(db: Database.TxOrDb, part: Message.ToolPart): {
+  requestID: string
+  projectID: string
+  decidedAt: number
+  reason?: string
+  automatic: boolean
+} | undefined {
+  const owner = db.select({ projectID: SessionTable.project_id, request: ToolPartRequestTable.data }).from(ToolPartRequestTable)
+    .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
+    .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+    .where(and(eq(ToolPartRequestTable.id, part.id), eq(MessageTable.id, part.messageID),
+      eq(SessionTable.id, part.sessionID))).get()
+  if (!owner || owner.request.callID !== part.callID || owner.request.tool !== part.tool) {
+    throw new HostProcessingFaultError(`Tool ${part.id} has no accepted invocation owner`)
+  }
+  const requests = db.selectDistinct({ id: PermissionLedgerTable.request_id }).from(PermissionLedgerTable).where(and(
+    eq(PermissionLedgerTable.event_type, "requested"), eq(PermissionLedgerTable.project_id, owner.projectID),
+    eq(PermissionLedgerTable.session_id, part.sessionID), eq(PermissionLedgerTable.message_id, part.messageID),
+    eq(PermissionLedgerTable.tool_call_id, part.callID), eq(PermissionLedgerTable.tool_name, part.tool),
+  )).all()
+  const denied = requests.flatMap((request) => {
+    const facts = readPermissionRequestFacts(db, request.id)
+    if (!facts?.authority || facts.authority.event_type !== "denied" || facts.start) return []
+    return [{
+      requestID: request.id,
+      projectID: owner.projectID,
+      decidedAt: facts.authority.time_created,
+      reason: facts.authority.reason ?? undefined,
+      automatic: hasAutomaticReplyPublication(db, facts.request, facts.authority, "deny"),
+    }]
+  })
+  if (denied.length > 1) throw new HostProcessingFaultError(`Tool ${part.id} has multiple denied Permission decisions`)
+  return denied[0]
 }

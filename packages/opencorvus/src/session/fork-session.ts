@@ -54,6 +54,7 @@ import {
   SessionForkLineage,
   SessionForkPurpose,
   buildSessionForkLineage,
+  formatSideChatTitle,
   nextForkedTitleInProject,
   resolveSessionCacheAffinityKey,
 } from "./fork-lineage"
@@ -403,7 +404,7 @@ export function createSessionFork({
           directory: side ? original.directory : targetDirectory,
           parentID: subagent ? input.sessionID : undefined,
           kind: side ? "assistant" : original.kind,
-          title: side ? `Side chat · ${original.title}` : input.title,
+          title: side ? formatSideChatTitle(original.title) : input.title,
           metadata: side
             ? { configOverlay: overlay ?? {} }
             : subagent

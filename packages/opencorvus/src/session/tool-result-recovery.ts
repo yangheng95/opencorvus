@@ -1,11 +1,13 @@
 import { Identifier } from "@/id/id"
 import { HostProcessingFaultError } from "@/llm/host-fault"
+import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Database } from "@/storage/db"
 import { materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
 import { Session } from "."
 import { Message } from "./message"
-import { completedToolExecutionResult } from "./tool-outcome-facts"
+import { toolFailureCauseFromUnknown } from "./tool-failure-cause"
+import { completedToolExecutionResult, deniedToolPermissionDecision } from "./tool-outcome-facts"
 import { toolResultControl } from "./tool-result-control"
 import { normalizeToolResult } from "./tool-result-normalization"
 
@@ -37,4 +39,46 @@ export async function recoverCompletedToolResult(part: Message.ToolPart): Promis
     expectedResultAttemptID: receipt.attemptID,
   })
   return completed.tool
+}
+
+/** Settle a durably denied invocation directly as canonical PermissionRejectedError; never execute it. */
+export async function recoverDeniedToolPermission(
+  part: Message.ToolPart,
+  writeOutcome?: (part: Message.ToolPart) => void | Promise<void>,
+): Promise<Message.ToolPart | undefined> {
+  if (part.state.status !== "running") return undefined
+  const decision = Database.use((db) => deniedToolPermissionDecision(db, part))
+  if (!decision) return undefined
+  if (decision.projectID !== Instance.project.id) {
+    throw new HostProcessingFaultError(`Tool ${part.id} Permission denial belongs to a different Project`)
+  }
+  const rejected = new PermissionAuthority.RejectedError(
+    decision.requestID,
+    decision.reason,
+    decision.automatic ? "automatic" : "operator",
+  )
+  const failure = toolFailureCauseFromUnknown({
+    error: rejected,
+    originSite: "session.processor.tool-error",
+    classification: "tool-execution",
+    kind: "tool-execution",
+    data: {
+      toolCallId: part.callID,
+      toolName: part.tool,
+    },
+  })
+  const failedPart: Message.ToolPart = {
+    ...part,
+    state: {
+      status: "error",
+      input: part.state.input,
+      failure,
+      time: Message.completedToolTime(part.state.time.start, decision.decidedAt),
+    },
+  }
+  if (writeOutcome) {
+    await writeOutcome(failedPart)
+    return failedPart
+  }
+  return (await Session.updatePart(failedPart)) as Message.ToolPart
 }

@@ -42,6 +42,31 @@ function requestedRows(
   const pending = sql`NOT EXISTS (
     SELECT 1 FROM permission_ledger d WHERE d.decision_slot = ${PermissionLedgerTable.request_id}
   )`
+  const unsettledDenied = sql`(
+    EXISTS (
+      SELECT 1 FROM permission_ledger d
+      WHERE d.decision_slot = ${PermissionLedgerTable.request_id}
+        AND d.event_type = 'denied'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM permission_ledger s
+      WHERE s.request_id = ${PermissionLedgerTable.request_id}
+        AND s.event_type IN ('stale', 'execution_started')
+    )
+    AND EXISTS (
+      SELECT 1 FROM tool_part_request r
+      INNER JOIN message m
+        ON m.id = r.message_id
+        AND m.session_id = ${PermissionLedgerTable.session_id}
+      WHERE r.message_id = ${PermissionLedgerTable.message_id}
+        AND json_extract(r.data, '$.callID') = ${PermissionLedgerTable.tool_call_id}
+        AND json_extract(r.data, '$.tool') = ${PermissionLedgerTable.tool_name}
+        AND (
+          NOT EXISTS (SELECT 1 FROM tool_part_outcome o WHERE o.request_part_id = r.id)
+          OR json_extract(m.data, '$.time.completed') IS NULL
+        )
+    )
+  )`
   const rows = Database.use((db) => db.select().from(PermissionLedgerTable).where(and(
     eq(PermissionLedgerTable.event_type, "requested"),
     eq(PermissionLedgerTable.project_id, input.projectID),
@@ -50,7 +75,7 @@ function requestedRows(
     input.messageID === undefined ? undefined : eq(PermissionLedgerTable.message_id, input.messageID),
     input.taskID === undefined ? undefined : eq(PermissionLedgerTable.task_id, input.taskID),
     candidates === "pending" ? pending : undefined,
-    candidates === "recoverable" ? or(pending, sql`NOT EXISTS (
+    candidates === "recoverable" ? or(pending, unsettledDenied, sql`NOT EXISTS (
       SELECT 1 FROM permission_ledger t
       WHERE t.request_id = ${PermissionLedgerTable.request_id}
         AND t.event_type IN ('stale', 'denied', 'cancelled', 'execution_failed', 'outcome_unknown')
@@ -101,7 +126,10 @@ export async function resumeExactContinuation(
     throw error
   }
   if (outcome === "unresumable") {
-    retireContinuation(request, "The persisted ToolPart is already terminal; no continuation can advance it")
+    const denied = Database.use((db) => readPermissionRequestFacts(db, request.id)?.authority?.event_type === "denied")
+    if (!denied) {
+      retireContinuation(request, "The persisted ToolPart is already terminal; no continuation can advance it")
+    }
     return outcome
   }
   // `live` is not a conclusion: the owning Prompt is still writing.
@@ -137,7 +165,9 @@ export function retireMessageContinuations(input: { sessionID: string; messageID
       if (!outcome) continue
       const { request } = facts
       if (facts.authority) {
-        retireContinuation(request, "The continuation reached its persisted conclusion")
+        if (facts.authority.event_type !== "denied") {
+          retireContinuation(request, "The continuation reached its persisted conclusion")
+        }
       } else {
         settlePendingTerminationInTransaction(db, request, cancellation.success ? "cancelled" : "stale", {
           decision_scope: "invocation",
@@ -161,8 +191,37 @@ function retireContinuation(request: Request, reason: string): void {
   })
 }
 
+function hasUnsettledDeniedInvocation(request: Request): boolean {
+  return Boolean(
+    Database.use((db) =>
+      db
+        .select({ id: ToolPartRequestTable.id })
+        .from(ToolPartRequestTable)
+        .innerJoin(
+          MessageTable,
+          and(eq(MessageTable.id, ToolPartRequestTable.message_id), eq(MessageTable.session_id, request.sessionID)),
+        )
+        .where(
+          and(
+            eq(ToolPartRequestTable.message_id, request.messageID),
+            eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, request.toolCallID),
+            eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, request.toolName),
+            sql`(
+              NOT EXISTS (SELECT 1 FROM tool_part_outcome o WHERE o.request_part_id = ${ToolPartRequestTable.id})
+              OR json_extract(${MessageTable.data}, '$.time.completed') IS NULL
+            )`,
+          ),
+        )
+        .get(),
+    ),
+  )
+}
+
 function continuationReady(facts: PermissionRequestFacts): boolean {
-  if (facts.retirement || !facts.authority || facts.decision === "deny") return false
+  if (facts.retirement || !facts.authority) return false
+  if (facts.decision === "deny") {
+    return facts.authority.event_type === "denied" && !facts.start && hasUnsettledDeniedInvocation(facts.request)
+  }
   if (!facts.start) return true
   if (facts.outcome) return facts.outcome.event_type === "execution_succeeded"
   return Boolean(currentTaskForAttempt(attemptID(facts.request.id)))

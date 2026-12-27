@@ -454,7 +454,7 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
     return result
   })
   const waiterCount = await deliverDecision(publication, request)
-  if (won && decision !== "deny" && waiterCount === 0) {
+  if (won && waiterCount === 0) {
     await resumeRequest(request)
   }
   const outcomeStatus =

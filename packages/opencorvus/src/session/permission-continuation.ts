@@ -5,9 +5,11 @@ import type { HarnessGrantSet } from "@/capability/harness-projection"
 import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PermissionAuthority } from "@/permission/authority"
+import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { Database } from "@/storage/db"
 import { partitionPendingDelivery } from "@/runtime/agent-loop"
 import { executeCollectedToolCalls, localComputer, localExecutor } from "@/runtime/tool-pipeline"
 import { computerBinding } from "@/provider/computer-tool"
@@ -20,7 +22,7 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
-import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
+import { recoverCompletedToolResult, recoverDeniedToolPermission } from "@/session/tool-result-recovery"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { Log } from "@/util/log"
 
@@ -103,10 +105,23 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     abort: AbortSignal,
   ): Promise<PermissionContinuationOutcome> {
     const { assistant, position, toolPart } = permissionInvocation(request)
-    if (toolPart.state.status === "error") return "unresumable"
     if (!assistant.parentID) {
       throw new Error(`Permission continuation ${request.id} assistant has no parent user message`)
     }
+    const denied = Database.use((db) => readPermissionRequestFacts(db, request.id)?.authority?.event_type === "denied")
+    if (denied) {
+      if (toolPart.state.status === "error") return "resumed"
+      if (toolPart.state.status === "completed") return "unresumable"
+      const settled = await recoverDeniedToolPermission(toolPart)
+      if (!settled) {
+        throw new PermissionAuthority.StaleContinuationError(
+          request.id,
+          `Denied Permission continuation ${request.id} could not settle its ToolPart`,
+        )
+      }
+      return "resumed"
+    }
+    if (toolPart.state.status === "error") return "unresumable"
     if (toolPart.state.status === "completed") return "resumed"
     if (await recoverCompletedToolResult(toolPart)) return "resumed"
     const persistedUser = MessageStore.info({ sessionID: request.sessionID, messageID: assistant.parentID })
