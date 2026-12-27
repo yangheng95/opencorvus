@@ -36,6 +36,7 @@ export namespace Command {
     description: z.string().optional(),
     agent: z.string().optional(),
     model: z.string().optional(),
+    builtin: z.boolean().optional(),
     hints: z.array(z.string()),
   })
   const LocalInfo = Metadata.extend({ source: z.literal("command").optional(), template: z.string() })
@@ -49,7 +50,7 @@ export namespace Command {
     arguments: z.array(PromptArgument),
     template: z.string().optional().describe("Template text for a remote prompt that takes no arguments"),
   })
-  export const CatalogEntry = Metadata.pick({ name: true, description: true, hints: true }).extend({
+  export const CatalogEntry = Metadata.pick({ name: true, description: true, builtin: true, hints: true }).extend({
     arguments: McpInfo.shape.arguments.optional(),
   })
   export const Info = z.union([LocalInfo, McpInfo]).meta({ ref: "Command" })
@@ -200,6 +201,7 @@ export namespace Command {
     result[Default.INIT] = {
       name: Default.INIT,
       description: "create/update AGENTS.md",
+      builtin: true,
       source: "command",
       template: PROMPT_INITIALIZE,
       worktree: Instance.worktree,
@@ -208,6 +210,7 @@ export namespace Command {
     result[Default.REVIEW] = {
       name: Default.REVIEW,
       description: "review changes [commit|branch|pr], defaults to uncommitted",
+      builtin: true,
       source: "command",
       template: PROMPT_REVIEW,
       hints: hints(PROMPT_REVIEW),
@@ -268,6 +271,7 @@ export namespace Command {
     return objectValues(await definitions(undefined, sessionID)).map((definition) => ({
       name: definition.name,
       description: definition.description,
+      ...(definition.builtin ? { builtin: true } : {}),
       hints: definition.hints,
       arguments: definition.source === "mcp" ? definition.arguments : undefined,
     }))

@@ -609,15 +609,27 @@ export namespace SkillMount {
   function assertOverrideTarget(candidate: Matrix, input: z.infer<typeof SetOverrideInput>): void {
     const agent = candidate.agents.find((entry) => entry.agent_id === input.agentID)
     if (!agent) {
-      throw new Error(`Skill mount agent ${input.agentID} is not projected by expert squad ${input.expertSquadID}.`)
+      throw new SkillManager.SelectionError({
+        name: input.defaultSkillRef,
+        reason: "not_writable",
+        message: `Skill mount agent ${input.agentID} is not projected by expert squad ${input.expertSquadID}.`,
+      })
     }
     if (!agent.skill_mountable) {
-      throw new Error(`Agent ${input.agentID} does not allow operator Skill mounts.`)
+      throw new SkillManager.SelectionError({
+        name: input.defaultSkillRef,
+        reason: "not_writable",
+        message: `Agent ${input.agentID} does not allow operator Skill mounts.`,
+      })
     }
     if (
       !candidate.skills.some((skill) => skill.ref === input.defaultSkillRef && skill.projection_source === "default")
     ) {
-      throw new Error(`Default Skill ${input.defaultSkillRef} is not installed in this project.`)
+      throw new SkillManager.SelectionError({
+        name: input.defaultSkillRef,
+        reason: "not_installed",
+        message: `Default Skill ${input.defaultSkillRef} is not installed in this project.`,
+      })
     }
   }
 
@@ -636,9 +648,11 @@ export namespace SkillMount {
     const validate = async (projectConfig: Config.Info, effectiveConfig = projectConfig, sessionOverlay?: Config.Overlay) => {
       const active = PromptProfile.activeID(effectiveConfig)
       if (input.scope === "session" && input.expertSquadID !== active) {
-        throw new Error(
-          `Skill mount mutation targets expert squad ${input.expertSquadID}, but scope session is active on ${active}.`,
-        )
+        throw new SkillManager.SelectionError({
+          name: input.defaultSkillRef,
+          reason: "not_writable",
+          message: `Skill mount mutation targets expert squad ${input.expertSquadID}, but scope session is active on ${active}.`,
+        })
       }
       validated = await projectMatrix(
         { projectConfig, effectiveConfig, sessionOverlay, projectDirectory: Instance.project.worktree },

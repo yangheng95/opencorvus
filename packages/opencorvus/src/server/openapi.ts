@@ -153,6 +153,30 @@ const PROJECT_DIRECTORY_INTEGRITY_ERROR_SCHEMA = {
   additionalProperties: false,
 } as const
 
+const PROJECT_GIT_DISCOVERY_ERROR_NAME = "ProjectGitDiscoveryError" as const
+const PROJECT_GIT_DISCOVERY_ERROR_REF = `#/components/schemas/${PROJECT_GIT_DISCOVERY_ERROR_NAME}` as const
+const PROJECT_GIT_DISCOVERY_ERROR_SCHEMA = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      const: PROJECT_GIT_DISCOVERY_ERROR_NAME,
+    },
+    data: {
+      type: "object",
+      properties: {
+        directory: { type: "string" },
+        reason: { type: "string", enum: ["command-unavailable", "command-failed", "invalid-output"] },
+        message: { type: "string" },
+      },
+      required: ["directory", "reason", "message"],
+      additionalProperties: false,
+    },
+  },
+  required: ["name", "data"],
+  additionalProperties: false,
+} as const
+
 const BAD_REQUEST_ERROR_NAME = "BadRequestError" as const
 const BAD_REQUEST_ERROR_REF = `#/components/schemas/${BAD_REQUEST_ERROR_NAME}` as const
 const BAD_REQUEST_ERROR_SCHEMA = {
@@ -352,6 +376,13 @@ function ensureDirectoryRequiredBadRequest(operation: OpenAPIOperation, spec: Op
     ref: PROJECT_DIRECTORY_INTEGRITY_ERROR_REF,
     schema: PROJECT_DIRECTORY_INTEGRITY_ERROR_SCHEMA,
     description: "Invalid or missing project directory",
+    matchNamed: true,
+  })
+  mergeBadRequestSchemaBranch(operation, spec, {
+    name: PROJECT_GIT_DISCOVERY_ERROR_NAME,
+    ref: PROJECT_GIT_DISCOVERY_ERROR_REF,
+    schema: PROJECT_GIT_DISCOVERY_ERROR_SCHEMA,
+    description: "Project Git discovery failed",
     matchNamed: true,
   })
 }

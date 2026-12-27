@@ -164,7 +164,21 @@ export async function hasHead(cwd: string) {
   throw new Error(`vcs resolve HEAD failed${stderr ? `: ${stderr}` : ` with exit code ${result.exitCode}`}`)
 }
 
+const WINDOWS_RESERVED_DEVICE_SEGMENT = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+
+function isWindowsReservedDevicePath(file: string): boolean {
+  if (process.platform !== "win32") return false
+  return file.split("/").some((segment) => WINDOWS_RESERVED_DEVICE_SEGMENT.test(segment))
+}
+
 async function untrackedEntryDiff(cwd: string, file: string) {
+  if (isWindowsReservedDevicePath(file)) {
+    throw new VcsPrerequisiteError({
+      reason: "invalid_path",
+      blockingPaths: [file],
+      message: `Untracked file uses a Windows-reserved device name that Git cannot diff: ${file}`,
+    })
+  }
   const absolute = path.join(cwd, file)
   let entry
   try {
@@ -172,6 +186,13 @@ async function untrackedEntryDiff(cwd: string, file: string) {
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | null | undefined)?.code
     if (code === "ENOENT" || code === "ENOTDIR") return { vanished: true as const }
+    if (code === "EINVAL" || code === "EACCES" || code === "EPERM") {
+      throw new VcsPrerequisiteError({
+        reason: "invalid_path",
+        blockingPaths: [file],
+        message: `Untracked file cannot be inspected for Git diff (${code}): ${file}`,
+      })
+    }
     throw error
   }
   if (entry.isDirectory() && !entry.isSymbolicLink()) {
@@ -381,9 +402,15 @@ async function diffFiles(
               : await patchUntracked(cwd, item.file, options)
             return { item, stat, rawPatch }
           } catch (error) {
+            if (VcsPrerequisiteError.isInstance(error)) throw error
             // Either Git read can race a rename after the initial lstat.
             if ((await untrackedEntryDiff(cwd, item.file))?.vanished) return undefined
-            throw error
+            const detail = error instanceof Error ? error.message : String(error)
+            throw new VcsPrerequisiteError({
+              reason: "git_operation_failed",
+              blockingPaths: [item.file],
+              message: `Git could not diff untracked file ${item.file}: ${detail}`,
+            })
           }
         }
         const stat = linkEntry?.stat ?? stats.get(item.file)

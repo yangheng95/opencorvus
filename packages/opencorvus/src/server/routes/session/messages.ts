@@ -45,6 +45,21 @@ function mutationError(c: Context, error: unknown) {
   return c.json(badRequestBody(message, [{ code: error.code, path, message }]), 400)
 }
 
+function findCompactionSummaryInvalidError(error: unknown): InstanceType<typeof Message.CompactionSummaryInvalidError> | undefined {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (Message.CompactionSummaryInvalidError.isInstance(current)) return current
+    if (typeof current === "object" && "cause" in current) {
+      current = (current as { cause?: unknown }).cause
+      continue
+    }
+    break
+  }
+  return undefined
+}
+
 export function SessionMessageRoutes() {
   return new Hono()
     .get(
@@ -123,6 +138,14 @@ export function SessionMessageRoutes() {
             "MissionSessionAuthorityError",
             "RootSessionExecutionAuthorityError",
           ),
+          502: {
+            description: "Model returned an incomplete or unusable compaction summary",
+            content: {
+              "application/json": {
+                schema: resolver(Message.CompactionSummaryInvalidError.Schema),
+              },
+            },
+          },
         },
       }),
       validator(
@@ -182,6 +205,12 @@ export function SessionMessageRoutes() {
             }),
           )
           return c.json(success)
+        } catch (error) {
+          const invalidSummary = findCompactionSummaryInvalidError(error)
+          if (invalidSummary) {
+            return c.json(invalidSummary.toObject(), 502)
+          }
+          throw error
         } finally {
           if (requestID) compactionRequests.delete(requestID)
         }
