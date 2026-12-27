@@ -5,7 +5,7 @@ import {
   weComAgentIdError,
   webhookDefaults,
 } from "@opencorvus-ai/channel-config"
-import { providerFailure, providerError } from "../adapter"
+import { nonBlankExternalID, optionalProviderReceipt, providerFailure, providerError } from "../adapter"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
@@ -168,7 +168,7 @@ export class WeComAdapter implements ChannelAdapter {
       const data = (await res.json()) as { errcode?: number; errmsg?: string; msgid?: string }
       if (data.errcode && data.errcode !== 0) throw providerError("WeCom send", res.status, data.errcode)
       if (data.errcode !== 0) throw new Error("Missing WeCom send acknowledgement")
-      return { receipt: data.msgid ?? "errcode=0", providerID: data.msgid }
+      return optionalProviderReceipt(data.msgid, "errcode=0")
     }
   }
 
@@ -220,8 +220,15 @@ export class WeComAdapter implements ChannelAdapter {
         throw providerError("WeCom send image", sent.status, sentData.errcode)
       }
       if (sentData.errcode !== 0) throw new Error("Missing WeCom image acknowledgement")
-      if (title && title !== filename) await this.sendMessage(channel, thread, title)
-      return { receipt: sentData.msgid ?? "errcode=0", providerID: sentData.msgid }
+      const receipt = optionalProviderReceipt(sentData.msgid, "errcode=0")
+      if (title && title !== filename) {
+        try {
+          await this.sendMessage(channel, thread, title)
+        } catch (error) {
+          console.warn("[WeCom] image delivered but optional title follow-up failed:", error)
+        }
+      }
+      return receipt
     }
   }
 
@@ -246,11 +253,15 @@ export class WeComAdapter implements ChannelAdapter {
     if (!xml) return new Response("forbidden", { status: 401 })
     const type = pick(xml, "MsgType")
     if (type !== "text") return new Response("success")
-    const channel = pick(xml, "FromUserName")
-    const user = pick(xml, "FromUserName")
-    const thread = pick(xml, "MsgId")
+    const rawChannel = pick(xml, "FromUserName")
+    const rawThread = pick(xml, "MsgId")
     const text = (pick(xml, "Content") ?? "").trim()
-    if (!channel || !user || !thread || !text) return new Response("success")
+    if (!text) return new Response("success")
+    if (rawChannel === undefined || rawThread === undefined) return new Response("success")
+    const channel = nonBlankExternalID(rawChannel)
+    const thread = nonBlankExternalID(rawThread)
+    if (!channel || !thread) return new Response("invalid body", { status: 400 })
+    const user = channel
 
     const failure = await admit({
       id: thread,

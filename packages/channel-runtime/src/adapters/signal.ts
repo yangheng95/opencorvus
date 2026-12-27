@@ -1,39 +1,86 @@
 import { PollFailure, PollRetry } from "./poll-retry"
-import { DeliveryRejectedError, providerReceipt, providerFailure } from "../adapter"
+import { DeliveryRejectedError, nonBlankExternalID, providerReceipt, providerFailure, requiredProviderID } from "../adapter"
 import { byConversation } from "../adapter-lifecycle"
 import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { base, deadline } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 
-type Envelope = {
-  envelope?: {
-    source?: string
-    sourceNumber?: string
-    sourceUuid?: string
-    timestamp?: number
-    dataMessage?: {
-      message?: string
-      timestamp?: number
-      quote?: {
-        id?: number
+type SendResponse = {
+  timestamp?: unknown
+}
+
+function parseSignalSource(envelope: Record<string, unknown>): string | undefined | "invalid" {
+  for (const field of ["source", "sourceNumber", "sourceUuid"] as const) {
+    const raw = envelope[field]
+    if (raw === undefined || raw === null) continue
+    if (typeof raw !== "string") return "invalid"
+    const valid = nonBlankExternalID(raw)
+    if (valid !== undefined) return valid
+  }
+  return undefined
+}
+
+function parseSignalEnvelope(item: Record<string, unknown>, platform: string): IncomingMessage | undefined {
+  const envelope = "envelope" in item ? item.envelope : item
+  if (!isRecord(envelope)) return undefined
+  const rawDataMessage = envelope.dataMessage
+  if (rawDataMessage === undefined || rawDataMessage === null) return undefined
+  if (!isRecord(rawDataMessage)) {
+    console.warn("[Signal] skipping malformed envelope: dataMessage must be an object")
+    return undefined
+  }
+  const rawMessage = rawDataMessage.message
+  if (rawMessage === undefined || rawMessage === null) return undefined
+  if (typeof rawMessage !== "string") {
+    console.warn("[Signal] skipping malformed envelope: dataMessage.message must be a string")
+    return undefined
+  }
+  const text = rawMessage.trim()
+  if (!text) return undefined
+
+  const source = parseSignalSource(envelope)
+  if (source === "invalid" || !source) {
+    console.warn("[Signal] skipping malformed envelope: missing or non-string source")
+    return undefined
+  }
+
+  const rawOccurrence = rawDataMessage.timestamp ?? envelope.timestamp
+  if (typeof rawOccurrence !== "number" || !Number.isFinite(rawOccurrence) || rawOccurrence <= 0) {
+    console.warn("[Signal] skipping malformed envelope: missing or invalid numeric timestamp")
+    return undefined
+  }
+
+  let quoted: string | undefined
+  if (rawDataMessage.quote !== undefined && rawDataMessage.quote !== null) {
+    if (!isRecord(rawDataMessage.quote)) {
+      console.warn("[Signal] skipping malformed envelope: dataMessage.quote must be an object")
+      return undefined
+    }
+    const rawQuoteId = rawDataMessage.quote.id
+    if (rawQuoteId !== undefined && rawQuoteId !== null) {
+      if (typeof rawQuoteId === "number" && Number.isFinite(rawQuoteId) && rawQuoteId > 0) {
+        quoted = String(rawQuoteId)
+      } else {
+        const validQuoteId = nonBlankExternalID(rawQuoteId)
+        if (!validQuoteId) {
+          console.warn("[Signal] skipping malformed envelope: dataMessage.quote.id is invalid")
+          return undefined
+        }
+        quoted = validQuoteId
       }
     }
   }
-  source?: string
-  sourceNumber?: string
-  sourceUuid?: string
-  timestamp?: number
-  dataMessage?: {
-    message?: string
-    timestamp?: number
-    quote?: {
-      id?: number
-    }
-  }
-}
 
-type SendResponse = {
-  timestamp?: number
+  const occurrence = String(rawOccurrence)
+  return {
+    id: `${source}:${occurrence}`,
+    platform,
+    channel: source,
+    thread: quoted ?? occurrence,
+    ...(quoted !== undefined ? { replyTo: quoted } : {}),
+    user: source,
+    text,
+  }
 }
 
 export class SignalAdapter implements ChannelAdapter {
@@ -85,7 +132,10 @@ export class SignalAdapter implements ChannelAdapter {
         })
         console.log("[Signal] Receive loop started")
       } catch (err) {
-        if (this.abortController === controller) this.abortController = undefined
+        if (this.abortController === controller) {
+          this.running = false
+          this.abortController = undefined
+        }
         throw err
       }
     })().finally(() => {
@@ -113,7 +163,11 @@ export class SignalAdapter implements ChannelAdapter {
       message: text,
       quote_timestamp: thread ? Number(thread) || undefined : undefined,
     })
-    return providerReceipt(receipt.timestamp)
+    const timestamp =
+      typeof receipt.timestamp === "number" && Number.isFinite(receipt.timestamp) && receipt.timestamp > 0
+        ? receipt.timestamp
+        : undefined
+    return providerReceipt(timestamp)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -121,9 +175,10 @@ export class SignalAdapter implements ChannelAdapter {
       recipients: [channel],
       message: text,
     })
-    const id = data.timestamp
-    if (!id) throw new Error("signal missing thread identity")
-    return String(id)
+    if (typeof data.timestamp !== "number" || !Number.isFinite(data.timestamp) || data.timestamp <= 0) {
+      throw new Error("signal missing thread identity")
+    }
+    return requiredProviderID(data.timestamp, "signal missing thread identity")
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
@@ -133,7 +188,11 @@ export class SignalAdapter implements ChannelAdapter {
       quote_timestamp: thread ? Number(thread) || undefined : undefined,
       base64_attachments: [imageBuffer.toString("base64")],
     })
-    return providerReceipt(receipt.timestamp)
+    const timestamp =
+      typeof receipt.timestamp === "number" && Number.isFinite(receipt.timestamp) && receipt.timestamp > 0
+        ? receipt.timestamp
+        : undefined
+    return providerReceipt(timestamp)
   }
 
   private async send(payload: Record<string, unknown>) {
@@ -167,20 +226,20 @@ export class SignalAdapter implements ChannelAdapter {
   private async pull(stopSignal: AbortSignal) {
     const retry = new PollRetry(stopSignal)
     while (this.running && !stopSignal.aborted) {
-      let data: Envelope[]
+      let messages: IncomingMessage[]
       try {
-        data = await this.receive(stopSignal)
+        messages = await this.receive(stopSignal)
       } catch (error) {
         await retry.wait(error)
         continue
       }
       if (!this.running || stopSignal.aborted) break
       retry.reset()
-      await this.dispatch(data, stopSignal)
+      await this.dispatch(messages, stopSignal)
     }
   }
 
-  private async receive(stopSignal?: AbortSignal): Promise<Envelope[]> {
+  private async receive(stopSignal?: AbortSignal): Promise<IncomingMessage[]> {
     const timeout = AbortSignal.timeout(20_000)
     const signal = stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout
     const res = await fetch(`${this.service}/v1/receive/${encodeURIComponent(this.account)}?timeout=5`, {
@@ -201,33 +260,17 @@ export class SignalAdapter implements ChannelAdapter {
     ) {
       throw new Error("Signal receive failed: expected an array of envelopes")
     }
-    return parsed
+    const messages: IncomingMessage[] = []
+    for (const item of parsed) {
+      const message = parseSignalEnvelope(item as Record<string, unknown>, this.platform)
+      if (message) messages.push(message)
+    }
+    return messages
   }
 
-  private async dispatch(data: Envelope[], stopSignal?: AbortSignal) {
-    if (!this.handler || data.length === 0) return
+  private async dispatch(messages: IncomingMessage[], stopSignal?: AbortSignal) {
+    if (!this.handler || messages.length === 0) return
     const handle = this.handler
-    const messages: IncomingMessage[] = []
-    for (const item of data) {
-      if (!this.running || stopSignal?.aborted) break
-      if (!item || typeof item !== "object") continue
-      const envelope = item.envelope ?? item
-      const source = envelope.source ?? envelope.sourceNumber ?? envelope.sourceUuid
-      const text = (envelope.dataMessage?.message ?? "").trim()
-      if (!source || !text) continue
-      const occurrence = envelope.dataMessage?.timestamp ?? envelope.timestamp
-      if (occurrence === undefined || occurrence === null) continue
-      const quoted = envelope.dataMessage?.quote?.id
-      messages.push({
-        id: `${source}:${occurrence}`,
-        platform: this.platform,
-        channel: source,
-        thread: String(quoted ?? occurrence),
-        ...(quoted != null ? { replyTo: String(quoted) } : {}),
-        user: source,
-        text,
-      })
-    }
     await Promise.all(
       [...byConversation(messages).values()].map(async (group) => {
         for (const message of group) {

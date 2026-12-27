@@ -1,4 +1,4 @@
-import { providerFailure, DeliveryRejectedError } from "../adapter"
+import { providerFailure, providerError, DeliveryRejectedError } from "../adapter"
 import {
   callbackEncodingAesKeyError,
   isValidCallbackEncodingAesKey,
@@ -149,29 +149,32 @@ export class DingTalkAdapter implements ChannelAdapter {
     }
     if (!res.ok) throw await providerFailure(res, "DingTalk send")
     const body = await res.text()
+    // An empty, non-JSON, non-object, or errcode-less HTTP 200 body cannot prove
+    // that DingTalk refused the message; keep the attempt ambiguous rather than
+    // marking DeliveryRejectedError (which would resend and duplicate delivery).
     if (!body.trim()) {
-      throw new DeliveryRejectedError("DingTalk response body was empty; delivery is not confirmed")
+      throw new Error("DingTalk response body was empty; delivery outcome is unknown")
     }
     let result: unknown
     try {
       result = JSON.parse(body)
     } catch {
-      throw new DeliveryRejectedError("DingTalk returned a non-JSON acknowledgement body")
+      throw new Error("DingTalk returned a non-JSON acknowledgement body; delivery outcome is unknown")
     }
     if (!isRecord(result)) {
-      throw new DeliveryRejectedError("DingTalk returned a non-object acknowledgement body")
+      throw new Error("DingTalk returned a non-object acknowledgement body; delivery outcome is unknown")
     }
     if (result.ok === false) {
       const detail = typeof result.error === "string" && result.error.trim() ? `: ${result.error.trim()}` : ""
       throw new DeliveryRejectedError(`DingTalk rejected delivery${detail}`)
     }
-    if (typeof result.errcode !== "number" || result.errcode !== 0) {
-      if (typeof result.errcode === "number") {
-        throw new DeliveryRejectedError("DingTalk error " + result.errcode)
+    if (typeof result.errcode === "number" && Number.isFinite(result.errcode)) {
+      if (result.errcode !== 0) {
+        throw providerError("DingTalk send", res.status, result.errcode, true)
       }
-      throw new DeliveryRejectedError("DingTalk acknowledgement missing errcode: 0")
+      return { receipt: res.headers.get("x-request-id") ?? String(res.status) }
     }
-    return { receipt: res.headers.get("x-request-id") ?? String(res.status) }
+    throw new Error("DingTalk acknowledgement missing numeric errcode; delivery outcome is unknown")
   }
 
   private async route(req: Request, admit: Admit) {

@@ -1,8 +1,30 @@
 import { startClient, type RetiredClient } from "../adapter-lifecycle"
-import { providerReceipt } from "../adapter"
+import { providerError, providerReceipt, requiredProviderID } from "../adapter"
 import { App } from "@slack/bolt"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { createHttpAudioSource } from "./audio-download"
 import type { AudioAttachment, ChannelAdapter, MessageHandler } from "../adapter"
+
+function classifySlackSendError(action: string, error: unknown): never {
+  if (isRecord(error)) {
+    if (error.code === "slack_webapi_platform_error" && isRecord(error.data) && error.data.ok === false) {
+      throw providerError(action, 400, undefined, true)
+    }
+    if (error.code === "slack_webapi_rate_limited_error") {
+      throw providerError(action, 429, undefined, true)
+    }
+    if (
+      error.code === "slack_webapi_http_error" &&
+      typeof error.statusCode === "number" &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500 &&
+      error.statusCode !== 408
+    ) {
+      throw providerError(action, error.statusCode, undefined, true)
+    }
+  }
+  throw error
+}
 
 export class SlackAdapter implements ChannelAdapter {
   readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
@@ -137,32 +159,46 @@ export class SlackAdapter implements ChannelAdapter {
   }
 
   async sendMessage(channel: string, thread: string, text: string) {
-    const result = await this.app.client.chat.postMessage({
-      channel,
-      thread_ts: thread,
-      text,
-    })
-    return providerReceipt(result.ts)
+    try {
+      const result = await this.app.client.chat.postMessage({
+        channel,
+        thread_ts: thread,
+        text,
+      })
+      if (result.ok === false) throw providerError("Slack send", 400, undefined, true)
+      return providerReceipt(result.ts)
+    } catch (error) {
+      classifySlackSendError("Slack send", error)
+    }
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    const result = await this.app.client.chat.postMessage({ channel, text })
-    if (!result.ts) throw new Error("Slack postMessage failed: missing message ts")
-    return result.ts
+    try {
+      const result = await this.app.client.chat.postMessage({ channel, text })
+      if (result.ok === false) throw providerError("Slack start thread", 400, undefined, true)
+      return requiredProviderID(result.ts, "Slack postMessage failed: missing message ts")
+    } catch (error) {
+      classifySlackSendError("Slack start thread", error)
+    }
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
-    const result = await this.app.client.filesUploadV2({
-      channel_id: channel,
-      thread_ts: thread,
-      file: imageBuffer,
-      filename,
-      title: title ?? filename,
-    })
-    if (!result.ok) throw new Error("Missing Slack upload acknowledgement")
-    const fileIDs = result.files?.flatMap((group) => group.files?.flatMap((file) => (file.id ? [file.id] : [])) ?? [])
-    if (!fileIDs?.length) throw new Error("Missing Slack file acknowledgement")
-    return { receipt: JSON.stringify(fileIDs) }
+    try {
+      const result = await this.app.client.filesUploadV2({
+        channel_id: channel,
+        thread_ts: thread,
+        file: imageBuffer,
+        filename,
+        title: title ?? filename,
+      })
+      if (result.ok === false) throw providerError("Slack upload image", 400, undefined, true)
+      if (!result.ok) throw new Error("Missing Slack upload acknowledgement")
+      const fileIDs = result.files?.flatMap((group) => group.files?.flatMap((file) => (file.id ? [file.id] : [])) ?? [])
+      if (!fileIDs?.length) throw new Error("Missing Slack file acknowledgement")
+      return { receipt: JSON.stringify(fileIDs) }
+    } catch (error) {
+      classifySlackSendError("Slack upload image", error)
+    }
   }
 
   onMessage(handler: MessageHandler): void {

@@ -1,4 +1,4 @@
-import { providerReceipt, providerFailure } from "../adapter"
+import { providerReceipt, providerFailure, requiredProviderID } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
@@ -89,9 +89,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    const id = await (await this.preparePost(channel, { text }))()
-    if (!id) throw new Error("msteams missing thread identity")
-    return id
+    return requiredProviderID(await (await this.preparePost(channel, { text }))(), "msteams missing thread identity")
   }
 
   async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string) {

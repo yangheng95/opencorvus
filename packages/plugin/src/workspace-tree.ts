@@ -10,6 +10,15 @@ const WorkspaceTreeFileSchema = z
   })
   .strict()
 
+/**
+ * Canonical path comparator for `opencorvus/workspace-tree@1` (strict UTF-16
+ * code-unit order). Frozen for `@1` to preserve persisted `initial_tree_sha256`
+ * digests; distinct from `task-artifact` manifest UTF-8 byte order.
+ */
+export function compareWorkspaceTreePaths(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 export const WorkspaceTreeSnapshotSchema = z
   .object({
     protocol: z.literal("opencorvus/workspace-tree@1"),
@@ -18,8 +27,12 @@ export const WorkspaceTreeSnapshotSchema = z
   .strict()
   .superRefine((value, context) => {
     const paths = value.files.map((file) => file.path)
-    if (paths.some((entry, index) => index > 0 && entry < paths[index - 1]!)) {
-      context.addIssue({ code: "custom", path: ["files"], message: "workspace files must be sorted and unique" })
+    if (paths.some((entry, index) => index > 0 && compareWorkspaceTreePaths(entry, paths[index - 1]!) <= 0)) {
+      context.addIssue({
+        code: "custom",
+        path: ["files"],
+        message: "workspace files must be strictly UTF-16 code-unit sorted and unique",
+      })
     }
     const inventory = new PortableInventory()
     value.files.forEach((file, index) => {

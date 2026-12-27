@@ -1,4 +1,4 @@
-import { DeliveryRejectedError, providerReceipt, providerFailure } from "../adapter"
+import { DeliveryRejectedError, providerReceipt, providerFailure, requiredProviderID } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -122,9 +122,7 @@ export class WhatsappAdapter implements ChannelAdapter {
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    const id = await this.send(channel, text)
-    if (!id) throw new Error("whatsapp missing thread identity")
-    return id
+    return requiredProviderID(await this.send(channel, text), "whatsapp missing thread identity")
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {

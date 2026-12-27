@@ -39,12 +39,9 @@ test("AH-05 DingTalkAdapter confirms only explicit errcode: 0 JSON acknowledgeme
 })
 
 test.each([
-  ["empty body", ""],
-  ["empty JSON object", "{}"],
   ["explicit ok: false failure", JSON.stringify({ ok: false, error: "sample failure" })],
   ["non-zero errcode", JSON.stringify({ errcode: 900, errmsg: "rejected" })],
-  ["non-JSON plain text", "ok"],
-])("AH-05 DingTalkAdapter rejects %s on HTTP 200 with DeliveryRejectedError", async (_label, body) => {
+])("AQ-01 DingTalkAdapter marks explicit refusal (%s) on HTTP 200 as DeliveryRejectedError", async (_label, body) => {
   await using fixture = await startMockDingTalkReceiver(() =>
     new Response(body, {
       status: 200,
@@ -52,4 +49,21 @@ test.each([
     }),
   )
   await expect(fixture.adapter.sendMessage("AH1", "", "ANSWER-4")).rejects.toBeInstanceOf(DeliveryRejectedError)
+})
+
+test.each([
+  ["empty body", "", "DingTalk response body was empty; delivery outcome is unknown"],
+  ["empty JSON object", "{}", "DingTalk acknowledgement missing numeric errcode; delivery outcome is unknown"],
+  ["non-JSON plain text", "ok", "DingTalk returned a non-JSON acknowledgement body; delivery outcome is unknown"],
+])("AQ-01 DingTalkAdapter keeps inconclusive HTTP 200 acknowledgement (%s) ambiguous rather than DeliveryRejectedError", async (_label, body, expectedMessage) => {
+  await using fixture = await startMockDingTalkReceiver(() =>
+    new Response(body, {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  )
+  const err = await fixture.adapter.sendMessage("AH2", "", "ANSWER-5").catch((error: unknown) => error)
+  expect(err).toBeInstanceOf(Error)
+  expect((err as Error).name).toBe("Error")
+  expect((err as Error).message).toBe(expectedMessage)
 })

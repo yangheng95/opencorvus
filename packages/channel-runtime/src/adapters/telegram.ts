@@ -1,5 +1,5 @@
-import { providerReceipt } from "../adapter"
-import { Bot, InputFile } from "grammy"
+import { providerError, providerReceipt } from "../adapter"
+import { Bot, GrammyError, InputFile } from "grammy"
 import { createHttpAudioSource } from "./audio-download"
 import type { AudioAttachment, ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { assertSTTAudioSize } from "../stt/limits"
@@ -17,6 +17,19 @@ function parseOptionalMessageId(thread: string): number | undefined {
   if (!/^\d+$/.test(trimmed)) return undefined
   const parsed = Number(trimmed)
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
+function classifyTelegramSendError(action: string, error: unknown): never {
+  if (
+    error instanceof GrammyError &&
+    error.ok === false &&
+    error.error_code >= 400 &&
+    error.error_code < 500 &&
+    error.error_code !== 408
+  ) {
+    throw providerError(action, error.error_code, error.error_code, true)
+  }
+  throw error
 }
 
 function assertSafeTelegramFilePath(filePath: string): string {
@@ -233,12 +246,16 @@ export class TelegramAdapter implements ChannelAdapter {
     const chatId = parseTelegramChatId(channel)
     const replyTo = parseOptionalMessageId(thread)
     return async () => {
-      const result = await this.bot.api.sendMessage(
-        chatId,
-        text,
-        replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : undefined,
-      )
-      return providerReceipt(result.message_id)
+      try {
+        const result = await this.bot.api.sendMessage(
+          chatId,
+          text,
+          replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : undefined,
+        )
+        return providerReceipt(result.message_id)
+      } catch (error) {
+        classifyTelegramSendError("Telegram send", error)
+      }
     }
   }
 
@@ -251,11 +268,15 @@ export class TelegramAdapter implements ChannelAdapter {
     const replyTo = parseOptionalMessageId(thread)
     const photo = new InputFile(imageBuffer, filename)
     return async () => {
-      const result = await this.bot.api.sendPhoto(chatId, photo, {
-        caption: title ?? filename,
-        ...(replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : {}),
-      })
-      return providerReceipt(result.message_id)
+      try {
+        const result = await this.bot.api.sendPhoto(chatId, photo, {
+          caption: title ?? filename,
+          ...(replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : {}),
+        })
+        return providerReceipt(result.message_id)
+      } catch (error) {
+        classifyTelegramSendError("Telegram send image", error)
+      }
     }
   }
 

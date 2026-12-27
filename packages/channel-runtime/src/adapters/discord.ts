@@ -1,9 +1,10 @@
 import { startClient, type RetiredClient } from "../adapter-lifecycle"
-import { providerReceipt } from "../adapter"
+import { providerError, providerReceipt } from "../adapter"
 import {
   AttachmentBuilder,
   ChannelType,
   Client,
+  DiscordAPIError,
   GatewayIntentBits,
   MessageFlags,
   Partials,
@@ -12,6 +13,13 @@ import {
   type TextBasedChannel,
 } from "discord.js"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
+
+function classifyDiscordSendError(action: string, error: unknown): never {
+  if (error instanceof DiscordAPIError && error.status >= 400 && error.status < 500 && error.status !== 408) {
+    throw providerError(action, error.status, typeof error.code === "number" ? error.code : undefined, true)
+  }
+  throw error
+}
 
 type SendChannel = TextBasedChannel & {
   send: (options: MessageCreateOptions) => Promise<unknown>
@@ -115,7 +123,12 @@ export class DiscordAdapter implements ChannelAdapter {
   }
 
   private async textChannel(id: string): Promise<SendChannel> {
-    const ch = await this.client.channels.fetch(id)
+    let ch
+    try {
+      ch = await this.client.channels.fetch(id)
+    } catch (error) {
+      classifyDiscordSendError("Discord fetch channel", error)
+    }
     if (!ch || !ch.isTextBased() || !("send" in ch)) {
       throw new Error(`Channel ${id} not found or not text-based`)
     }
@@ -137,7 +150,11 @@ export class DiscordAdapter implements ChannelAdapter {
         : {}),
     }
 
-    return providerReceipt(((await channel.send(opts)) as Message).id)
+    try {
+      return providerReceipt(((await channel.send(opts)) as Message).id)
+    } catch (error) {
+      classifyDiscordSendError("Discord send", error)
+    }
   }
 
   async sendMessage(channel: string, thread: string, text: string) {
@@ -172,7 +189,13 @@ export class DiscordAdapter implements ChannelAdapter {
       flags: MessageFlags.SuppressNotifications,
       allowedMentions: { parse: [] },
     }
-    return async () => providerReceipt(((await ch.send(options)) as Message).id)
+    return async () => {
+      try {
+        return providerReceipt(((await ch.send(options)) as Message).id)
+      } catch (error) {
+        classifyDiscordSendError("Discord send image", error)
+      }
+    }
   }
 
   onMessage(handler: MessageHandler): void {

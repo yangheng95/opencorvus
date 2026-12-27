@@ -1,4 +1,4 @@
-import { DeliveryRejectedError, providerFailure } from "../adapter"
+import { DeliveryRejectedError, nonBlankExternalID, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -174,14 +174,32 @@ export class LineAdapter implements ChannelAdapter {
         return Response.json({ error: "LINE event field 'source' must be an object" }, { status: 400 })
       }
       const source = isRecord(event.source) ? event.source : undefined
-      const groupId = typeof source?.groupId === "string" ? source.groupId : undefined
-      const roomId = typeof source?.roomId === "string" ? source.roomId : undefined
-      const userId = typeof source?.userId === "string" ? source.userId : undefined
-      const channel = groupId ?? roomId ?? userId
-      const user = userId ?? "unknown"
-      const thread = typeof event.message.id === "string" ? event.message.id : undefined
+      if (
+        (source?.groupId !== undefined && typeof source.groupId !== "string") ||
+        (source?.roomId !== undefined && typeof source.roomId !== "string") ||
+        (source?.userId !== undefined && typeof source.userId !== "string")
+      ) {
+        return Response.json({ error: "LINE event source identifiers must be strings" }, { status: 400 })
+      }
+      const rawGroupId = source?.groupId
+      const rawRoomId = source?.roomId
+      const rawUserId = source?.userId
+      const rawChannel = rawGroupId ?? rawRoomId ?? rawUserId
+      const rawThread = event.message.id
       const text = typeof event.message.text === "string" ? event.message.text.trim() : ""
-      if (!channel || !user || !thread || !text) continue
+      if (!text) continue
+      if (
+        (rawGroupId !== undefined && !nonBlankExternalID(rawGroupId)) ||
+        (rawRoomId !== undefined && !nonBlankExternalID(rawRoomId)) ||
+        (rawUserId !== undefined && !nonBlankExternalID(rawUserId)) ||
+        (rawThread !== undefined && !nonBlankExternalID(rawThread))
+      ) {
+        return Response.json({ error: "LINE message identifiers must not be blank" }, { status: 400 })
+      }
+      const channel = nonBlankExternalID(rawChannel)
+      const user = nonBlankExternalID(rawUserId) ?? "unknown"
+      const thread = nonBlankExternalID(rawThread)
+      if (!channel || !thread) continue
       normalized.push({
         id: thread,
         platform: this.platform,

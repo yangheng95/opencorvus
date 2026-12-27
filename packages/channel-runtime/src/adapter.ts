@@ -3,10 +3,34 @@ import type { AudioSource } from "./stt/types"
 export type AudioAttachment = AudioSource
 
 export type ProviderReceipt = { receipt: string; providerID?: string }
+
+export function nonBlankExternalID(value: unknown): string | undefined {
+  return typeof value === "string" && /\S/.test(value) ? value : undefined
+}
+
+export function requiredProviderID(id: unknown, message = "Provider acknowledgement omitted message identity"): string {
+  if (typeof id === "number") {
+    if (!Number.isFinite(id)) throw new Error(message)
+    return String(id)
+  }
+  const valid = nonBlankExternalID(id)
+  if (valid !== undefined) return valid
+  throw new Error(message)
+}
+
 export function providerReceipt(id: string | number | undefined): ProviderReceipt {
-  if (typeof id === "number" ? !Number.isFinite(id) : !id?.trim())
-    throw new Error("Provider acknowledgement omitted message identity")
-  return { receipt: String(id), providerID: String(id) }
+  const resolved = requiredProviderID(id)
+  return { receipt: resolved, providerID: resolved }
+}
+
+export function optionalProviderReceipt(id: unknown, fallbackReceipt: string): ProviderReceipt {
+  if (typeof id === "number" && Number.isFinite(id)) {
+    const resolved = String(id)
+    return { receipt: resolved, providerID: resolved }
+  }
+  const valid = nonBlankExternalID(id)
+  if (valid !== undefined) return { receipt: valid, providerID: valid }
+  return { receipt: fallbackReceipt }
 }
 export class DeliveryRejectedError extends Error {
   override readonly name = "DeliveryRejectedError"

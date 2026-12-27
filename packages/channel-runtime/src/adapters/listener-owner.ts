@@ -19,6 +19,12 @@ function permanentRejection(error: unknown): Response | undefined {
         { status: 409 },
       )
     }
+    if (name === "ChannelIngressValidationError") {
+      return Response.json(
+        { error: "Channel ingress validation failed", code: "CHANNEL_INGRESS_VALIDATION_ERROR" },
+        { status: 400 },
+      )
+    }
   }
   return undefined
 }

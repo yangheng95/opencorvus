@@ -1,8 +1,28 @@
 import { isRecord } from "@opencorvus-ai/util/is-record"
 import { z } from "zod"
 
+function isWellFormedUtf16(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < value.length ? value.charCodeAt(i + 1) : 0
+      if (next < 0xdc00 || next > 0xdfff) return false
+      i++
+      continue
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return false
+  }
+  return true
+}
+
 export const ATTACHMENT_ROUTE_PREFIX = "/attachment"
-export const AttachmentDownloadFilenameSchema = z.string().min(1).max(1024)
+export const AttachmentDownloadFilenameSchema = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine(isWellFormedUtf16, {
+    message: "Attachment download filename must be well-formed Unicode",
+  })
 
 const SAFE_EXTENSION = "[a-z0-9][a-z0-9_-]{0,15}"
 export const SAFE_EXTENSION_RE = new RegExp("^" + SAFE_EXTENSION + "$")

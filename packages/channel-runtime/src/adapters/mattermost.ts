@@ -1,4 +1,4 @@
-import { DeliveryRejectedError, providerReceipt, providerFailure } from "../adapter"
+import { DeliveryRejectedError, nonBlankExternalID, providerReceipt, providerFailure, requiredProviderID } from "../adapter"
 import { channelServiceBase, webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -88,9 +88,7 @@ export class MattermostAdapter implements ChannelAdapter {
       channel_id: channel,
       message: text,
     })
-    const id = data.id
-    if (!id) throw new Error("mattermost missing thread identity")
-    return String(id)
+    return requiredProviderID(data.id, "mattermost missing thread identity")
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
@@ -203,16 +201,25 @@ export class MattermostAdapter implements ChannelAdapter {
     }
     if (!this.valid(token)) return Response.json({ error: "invalid token" }, { status: 401 })
 
-    const thread = rootId?.trim() || postId
     const text = (rawText ?? "").trim()
-    if (!channel || !user || !postId || !thread || !text) return Response.json({ ok: true })
+    if (!text) return Response.json({ ok: true })
+    if (channel === undefined || user === undefined || postId === undefined) {
+      return Response.json({ ok: true })
+    }
+    const validChannel = nonBlankExternalID(channel)
+    const validUser = nonBlankExternalID(user)
+    const validPostId = nonBlankExternalID(postId)
+    if (!validChannel || !validUser || !validPostId) {
+      return Response.json({ error: "Mattermost message identifiers must not be blank" }, { status: 400 })
+    }
+    const thread = nonBlankExternalID(rootId) ?? validPostId
 
     const failure = await admit({
-      id: postId,
+      id: validPostId,
       platform: this.platform,
-      channel,
+      channel: validChannel,
       thread,
-      user,
+      user: validUser,
       text,
     })
     if (failure) return failure

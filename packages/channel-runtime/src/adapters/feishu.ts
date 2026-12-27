@@ -1,4 +1,4 @@
-import { providerFailure, providerError } from "../adapter"
+import { optionalProviderReceipt, providerFailure, providerError, requiredProviderID } from "../adapter"
 import { feishuVerificationError, webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -170,7 +170,13 @@ export class FeishuAdapter implements ChannelAdapter {
     }
     return async () => {
       const receipt = await this.reply(token, thread, payload)
-      if (title && title !== filename) await this.sendMessage(channel, thread, title)
+      if (title && title !== filename) {
+        try {
+          await this.sendMessage(channel, thread, title)
+        } catch (error) {
+          console.warn("[Feishu] image delivered but optional title follow-up failed:", error)
+        }
+      }
       return receipt
     }
   }
@@ -307,7 +313,7 @@ export class FeishuAdapter implements ChannelAdapter {
     }
     assertFeishuOk(data, "reply", res.status)
     if (data.code !== 0) throw new Error("Missing Feishu reply acknowledgement")
-    return { receipt: data.data?.message_id ?? "code=0", providerID: data.data?.message_id }
+    return optionalProviderReceipt(data.data?.message_id, "code=0")
   }
 
   private async create(token: string, channel: string, payload: Payload) {
@@ -333,8 +339,6 @@ export class FeishuAdapter implements ChannelAdapter {
       }
     }
     assertFeishuOk(data, "create message", res.status)
-    const id = data.data?.message_id
-    if (!id) throw new Error("Feishu create message failed: missing message_id")
-    return id
+    return requiredProviderID(data.data?.message_id, "Feishu create message failed: missing message_id")
   }
 }
