@@ -47,14 +47,38 @@ const HKEY_CURRENT_USER: isize = -2147483647i32 as isize;
 #[cfg(windows)]
 const HKEY_LOCAL_MACHINE: isize = -2147483646i32 as isize;
 
+#[cfg(any(windows, test))]
+fn registry_dword_result(
+    status: u32,
+    size: u32,
+    data: u32,
+    name: &str,
+) -> Result<Option<u32>, String> {
+    const ERROR_SUCCESS: u32 = 0;
+    const ERROR_FILE_NOT_FOUND: u32 = 2;
+    const ERROR_PATH_NOT_FOUND: u32 = 3;
+    match status {
+        ERROR_SUCCESS if size == std::mem::size_of::<u32>() as u32 => Ok(Some(data)),
+        ERROR_SUCCESS => Err(format!(
+            "Invalid notification registry DWORD size for {name}: {size}"
+        )),
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
+        _ => Err(format!(
+            "Cannot read notification registry value {name}: Windows error {status}"
+        )),
+    }
+}
+
 #[cfg(windows)]
-fn read_windows_registry_dword(root_key: isize, subkey: &str, value_name: &str) -> Option<u32> {
+fn read_windows_registry_dword(
+    root_key: isize,
+    subkey: &str,
+    value_name: &str,
+) -> Result<Option<u32>, String> {
     use std::ffi::{c_void, OsStr};
     use std::os::windows::ffi::OsStrExt;
 
     const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
-    const ERROR_SUCCESS: u32 = 0;
-
     #[link(name = "advapi32")]
     extern "system" {
         fn RegGetValueW(
@@ -86,26 +110,22 @@ fn read_windows_registry_dword(root_key: isize, subkey: &str, value_name: &str) 
             &mut size,
         )
     };
-    if status == ERROR_SUCCESS {
-        Some(data)
-    } else {
-        None
-    }
+    registry_dword_result(status, size, data, value_name)
 }
 
 #[cfg(windows)]
-fn windows_notification_permission(application_id: &str) -> &'static str {
+fn windows_notification_permission(application_id: &str) -> Result<&'static str, String> {
     let policy_subkey = r"Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications";
     let hkcu_policy = read_windows_registry_dword(
         HKEY_CURRENT_USER,
         policy_subkey,
         "NoToastApplicationNotification",
-    );
+    )?;
     let hklm_policy = read_windows_registry_dword(
         HKEY_LOCAL_MACHINE,
         policy_subkey,
         "NoToastApplicationNotification",
-    );
+    )?;
     let policy_toast_disabled = if hkcu_policy == Some(1) || hklm_policy == Some(1) {
         Some(1)
     } else {
@@ -115,16 +135,16 @@ fn windows_notification_permission(application_id: &str) -> &'static str {
         HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\PushNotifications",
         "ToastEnabled",
-    );
+    )?;
     let app_key = format!(
         r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{application_id}"
     );
-    let app_enabled = read_windows_registry_dword(HKEY_CURRENT_USER, &app_key, "Enabled");
-    evaluate_windows_notification_permission(
+    let app_enabled = read_windows_registry_dword(HKEY_CURRENT_USER, &app_key, "Enabled")?;
+    Ok(evaluate_windows_notification_permission(
         policy_toast_disabled,
         global_toast_enabled,
         app_enabled,
-    )
+    ))
 }
 
 pub(crate) fn notification_permission<R: Runtime>(
@@ -132,9 +152,7 @@ pub(crate) fn notification_permission<R: Runtime>(
 ) -> Result<&'static str, String> {
     #[cfg(windows)]
     {
-        Ok(windows_notification_permission(
-            app.config().identifier.as_str(),
-        ))
+        windows_notification_permission(app.config().identifier.as_str())
     }
     #[cfg(not(windows))]
     {
@@ -151,9 +169,7 @@ pub(crate) fn notification_request_permission<R: Runtime>(
 ) -> Result<&'static str, String> {
     #[cfg(windows)]
     {
-        Ok(windows_notification_permission(
-            app.config().identifier.as_str(),
-        ))
+        windows_notification_permission(app.config().identifier.as_str())
     }
     #[cfg(not(windows))]
     {
@@ -267,6 +283,20 @@ mod tests {
     }
 
     #[test]
+    fn registry_observation_distinguishes_missing_values_from_access_and_type_errors() {
+        assert_eq!(registry_dword_result(0, 4, 1, "Enabled"), Ok(Some(1)));
+        assert_eq!(registry_dword_result(2, 0, 0, "Enabled"), Ok(None));
+        for status in [5, 1630] {
+            assert_eq!(
+                registry_dword_result(status, 0, 0, "Enabled"),
+                Err(format!(
+                    "Cannot read notification registry value Enabled: Windows error {status}"
+                ))
+            );
+        }
+    }
+
+    #[test]
     fn windows_notification_permission_respects_policy_global_and_app_settings() {
         assert_eq!(
             evaluate_windows_notification_permission(None, None, None),
@@ -325,7 +355,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_notification_permission_probe_returns_valid_host_state() {
-        let state = windows_notification_permission("ai.opencorvus.overlay");
+        let state = windows_notification_permission("ai.opencorvus.overlay").unwrap();
         assert!(matches!(state, "granted" | "denied"));
     }
 }

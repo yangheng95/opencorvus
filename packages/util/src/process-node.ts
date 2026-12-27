@@ -1,5 +1,10 @@
 import { posixProcessTree } from "./posix-process-tree.js"
-import { resolveWindowsProcessSupervisor, observeWindowsRequest, windowsTargetExitCode } from "./windows-supervisor-receipts.js"
+import {
+  resolveWindowsProcessSupervisor,
+  observeWindowsRequest,
+  windowsTargetExitCode,
+  type WindowsPhysicalSettlement,
+} from "./windows-supervisor-receipts.js"
 import { spawn, type ChildProcess } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -18,6 +23,22 @@ import {
 } from "./process.js"
 
 const DEFAULT_GRACEFUL_TERMINATION_MS = 2_000
+
+declare module "./process/contracts.js" {
+  interface ProcessTerminalReceipt {
+    /** Native evidence about the root, independent of later descendant cleanup. */
+    cancellationReason?: "cancel_requested" | "owner_exited"
+  }
+}
+
+export function windowsTargetTerminalFact(receipt: WindowsPhysicalSettlement) {
+  const exitCode = windowsTargetExitCode(receipt)
+  const cancellationReason =
+    receipt.stage === "target_ready" && receipt.terminal.kind === "target_exit"
+      ? receipt.terminal.cancellation_reason
+      : undefined
+  return { exitCode, signal: null, ...(cancellationReason ? { cancellationReason } : {}) }
+}
 
 function processIsRunning(pid: number): boolean {
   try {
@@ -263,15 +284,15 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
     },
   })
   const physical = helperTerminal.then(() => observation.waitForSettlement(request.settlementDeadline()))
-  const terminal = physical.then(
-    (receipt): ProcessTerminalReceipt => ({
+  const terminal = physical.then((receipt): ProcessTerminalReceipt => {
+    const fact = windowsTargetTerminalFact(receipt)
+    return {
       occurrenceID: requestID,
       pid: ready.target_pid,
-      reason: "exited",
-      exitCode: windowsTargetExitCode(receipt),
-      signal: null,
-    }),
-  )
+      reason: fact.cancellationReason ? "terminated" : "exited",
+      ...fact,
+    }
+  })
   const settled = (async () => {
     const [terminalOutcome, outputOutcome] = await Promise.allSettled([terminal, outputSettled])
     const [cleanupOutcome] = await Promise.allSettled([physical.then(() => observation.retire())])
@@ -290,7 +311,10 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
   void settled.catch(() => undefined)
   const terminate = (reason: Exclude<ProcessTerminalReason, "exited"> = "terminated") => {
     if (!termination) {
-      termination = cancelAndJoinHelper().then(async () => ({ ...(await settled), reason }))
+      termination = cancelAndJoinHelper().then(async () => {
+        const receipt = await settled
+        return receipt.cancellationReason ? { ...receipt, reason } : receipt
+      })
       void termination.catch(() => undefined)
     }
     return termination

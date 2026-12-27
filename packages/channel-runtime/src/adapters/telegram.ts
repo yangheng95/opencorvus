@@ -38,7 +38,7 @@ function assertSafeTelegramFilePath(filePath: string): string {
 }
 
 export class TelegramAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "telegram"
   private bot: Bot
   private token: string
@@ -226,24 +226,37 @@ export class TelegramAdapter implements ChannelAdapter {
   }
 
   async sendMessage(channel: string, thread: string, text: string) {
+    return (await this.prepareSend(channel, thread, text))()
+  }
+
+  async prepareSend(channel: string, thread: string, text: string) {
     const chatId = parseTelegramChatId(channel)
     const replyTo = parseOptionalMessageId(thread)
-    const result = await this.bot.api.sendMessage(
-      chatId,
-      text,
-      replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : undefined,
-    )
-    return providerReceipt(result.message_id)
+    return async () => {
+      const result = await this.bot.api.sendMessage(
+        chatId,
+        text,
+        replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : undefined,
+      )
+      return providerReceipt(result.message_id)
+    }
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const chatId = parseTelegramChatId(channel)
     const replyTo = parseOptionalMessageId(thread)
-    const result = await this.bot.api.sendPhoto(chatId, new InputFile(imageBuffer, filename), {
-      caption: title ?? filename,
-      ...(replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : {}),
-    })
-    return providerReceipt(result.message_id)
+    const photo = new InputFile(imageBuffer, filename)
+    return async () => {
+      const result = await this.bot.api.sendPhoto(chatId, photo, {
+        caption: title ?? filename,
+        ...(replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : {}),
+      })
+      return providerReceipt(result.message_id)
+    }
   }
 
   onMessage(handler: MessageHandler): void {

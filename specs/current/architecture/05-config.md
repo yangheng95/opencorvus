@@ -224,7 +224,8 @@ Overlay 的配置投影按当前实际目录选择读取范围：项目读取 `/
 
 - `savedDirectory`
 - `workspaceEpoch` · `directoryEpoch`
-- `toolPermissions`（从 server Config 投影）
+
+权限模式由 `packages/overlay/src/services/permission-mode.ts` 统一投影。`currentPermissionMode()` 读取权限所属项目的 `permission_mode`，`permissionModeIssue()` 提供相应配置的加载问题。
 
 ## Deleted Runtime Surfaces
 
@@ -589,8 +590,10 @@ bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机�
 
 每个 `RuntimeProfile` 除 `features` 外还声明可继承的 `toolSurface`（`mode: "role-default" | "core-minimal" | "allowlist"` 及可选 `allowlist` / `includeTools` / `excludeTools`，且永不越出角色 `HarnessGrantSet` 授权边界）；`capability/routine-tools.ts` 完全数据驱动解析 `profile.toolSurface`，消除对具体档案名称的特判，从 `cli-minimal` 派生的档案默认继承精简工具集。常规编码角色获得完整授权时，模型首轮可用 `bash`、`process`、`read`、`glob`、`list`、`search_code`、`write` 和按模型选定的 `edit` 或 `apply_patch`，共 8 项。文件读取和可并行的只读调用提示按本次实际提供的工具生成。
 
-- **`studio-full`（默认，`toolSurface: { mode: "role-default" }`）**：挂载完整的 Studio 子系统（通过 `ExtensionHost.register({ id: "studio:*", profiles: ["studio-full"], ... })` 挂载 FileWatcher、VCS、ProjectGC/WorktreeGC、Automation/Event 调度器、ContinuousGoals、ProjectMemoryOrganizer、TerminalProfile 与 ChannelSupervisor）以及 Task/Mission 控制面。
-- **`cli-minimal`（`toolSurface: { mode: "core-minimal" }`）**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`Plugin.loadState` 与 `ToolRegistry` 同时严格兑现 `profile.features` 的 `authPlugins`、`jsPlugins`、`declarativeHooks`、`coreTools`、`mcp`、`skills`、`eventLog` 门禁，按启用特性将 `builtin:tool-registry`、`builtin:shell-runtime`（拥有 `BackgroundProcessRegistry` 与 `PersistentShellRegistry` 的 LIFO 清理生命周期）、`builtin:harness-protocol`、`builtin:mcp-connector`、`builtin:skill-source`（真实服务句柄）、`builtin:event-log`、`builtin:auth-plugins`、`builtin:declarative-hooks` 及动态 `ExtensionToolProvider` 注册到 `ExtensionHost`，避免 Studio 级模块冷启动加载与后台守护。
+`src/runtime/extension-host.ts` 的 `RuntimeProfileFeatures` 声明 19 个布尔能力字段。`src/project/initialization.ts` 按 `profile.features[featureKey]` 装配各个 `studio:*` 扩展，并在注册时声明 `requiredFeatures: [featureKey]`。
+
+- **`studio-full`（默认，`toolSurface: { mode: "role-default" }`）** 启用 FileWatcher、VCS、ProjectGC/WorktreeGC、Automation/Event 调度器、ContinuousGoals、ProjectMemoryOrganizer、TerminalProfile、ChannelSupervisor 和 Task/Mission 控制面。
+- **`cli-minimal`（`toolSurface: { mode: "core-minimal" }`）** 默认关闭 `taskControlPlane`。`terminalProfile` 和 `channelSupervisor` 等独立能力仍按各自开关装配。`Plugin.loadState` 与 `ToolRegistry` 同时严格兑现 `profile.features` 的 `authPlugins`、`jsPlugins`、`declarativeHooks`、`coreTools`、`mcp`、`skills`、`eventLog` 门禁，按启用特性将 `builtin:tool-registry`、`builtin:shell-runtime`（拥有 `BackgroundProcessRegistry` 与 `PersistentShellRegistry` 的 LIFO 清理生命周期）、`builtin:harness-protocol`、`builtin:mcp-connector`、`builtin:skill-source`（真实服务句柄）、`builtin:event-log`、`builtin:auth-plugins`、`builtin:declarative-hooks` 及动态 `ExtensionToolProvider` 注册到 `ExtensionHost`，避免 Studio 级模块冷启动加载与后台守护。
 
 ### 会话能力配置（`primary_assistant_capabilities`）与三轴策略正交解耦
 

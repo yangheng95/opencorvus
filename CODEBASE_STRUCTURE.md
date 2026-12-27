@@ -232,7 +232,7 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | `expert-squads/builtin/frontend-innovate` | 前端创新/生成专家团。 |
 | `expert-squads/builtin/review-debug` | 审查与调试专家团。 |
 
-`packages/opencorvus/src/expert-squad/builtin/ids.ts` 声明了五个内嵌专家团，源码均在同级目录下，分别为 `dynamic`、`base`、`advanced`、`research-studio`（研究写作与事实核查）和 `squad-sdk`。创建 Task 时由调用方明确指定 `promptProfile`。
+`packages/opencorvus/src/expert-squad/builtin/ids.ts` 声明五个内嵌专家团。同目录的 `index.ts` 从 `expert-squads/builtin/{dynamic,squad-sdk}` 和 `packages/opencorvus/src/expert-squad/builtin/{base,advanced,research-studio}` 导入其源码。两个 `builtin/` 根目录分别提供 119 份和 3 份随包交付的 `expert-squad.jsonc` 清单（119 + 3 = 122），独立的可移植模板另计。创建 Task 时由调用方明确指定 `promptProfile`。
 
 ## 10. 构建、打包与发布脚本
 

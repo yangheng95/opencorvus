@@ -33,31 +33,24 @@ fn percent_decode_utf8(input: &str) -> Result<String, String> {
 fn is_windows_reserved_device_name(filename: &str) -> bool {
     let stem = filename.split('.').next().unwrap_or("").trim();
     let upper = stem.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || upper
+            .strip_prefix("COM")
+            .or_else(|| upper.strip_prefix("LPT"))
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+}
+
+#[test]
+fn device_aliases_keep_their_extensions_with_a_safe_prefix() {
+    for name in ["COM¹.txt", "LPT².txt", "COM³.txt", "lpt¹.pdf", "com9"] {
+        assert_eq!(sanitize_download_filename(name), format!("_{name}"));
+    }
+    assert_eq!(sanitize_download_filename("COM10.txt"), "COM10.txt");
 }
 
 pub(crate) fn sanitize_download_filename(raw: &str) -> String {

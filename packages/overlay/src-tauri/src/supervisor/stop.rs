@@ -42,7 +42,8 @@ impl PhysicalStop {
 }
 
 impl Server {
-    // Caller owns the startup worker across both the stop and mode publication.
+    // Settings changes and the external installer both hold the startup worker.
+    // Drop the operation guard before either caller attempts a replacement launch.
     pub(crate) fn retire_for_external(&self) -> Result<Retirement, String> {
         let _operation = self.operation()?;
         let stop = stop_owned(

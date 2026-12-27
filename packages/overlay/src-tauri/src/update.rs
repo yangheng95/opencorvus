@@ -103,7 +103,7 @@ pub(crate) struct DesktopUpdateCommandError {
     code: &'static str,
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    recovery: Option<ManagedServerOutcome>,
+    recovery: Option<Box<ManagedServerOutcome>>,
 }
 
 impl DesktopUpdateCommandError {
@@ -332,11 +332,6 @@ fn install_desktop_update<R: Runtime>(
     // The verified package survives a failed install: put it back so the next
     // attempt installs what was already downloaded instead of reporting the
     // package missing forever.
-    let restore = |prepared: PreparedDesktopUpdate| {
-        *coordinator.prepared()? = Some(prepared);
-        Ok::<_, DesktopUpdateCommandError>(())
-    };
-
     match install_with_recovery(&app, || {
         prepared
             .update
@@ -344,37 +339,66 @@ fn install_desktop_update<R: Runtime>(
             .map_err(|error| error.to_string())
     }) {
         Ok(never) => match never {},
-        Err(InstallFailure::Shutdown(error)) => {
-            restore(prepared)?;
-            Err(desktop_update_error(
+        Err(failure) => {
+            *coordinator.prepared()? = Some(prepared);
+            Err(install_error(failure))
+        }
+    }
+}
+
+fn install_error(failure: InstallFailure) -> DesktopUpdateCommandError {
+    let (mut error, recovery) = match failure {
+        InstallFailure::Shutdown { detail, recovery } => (
+            desktop_update_error(
                 "DESKTOP_UPDATE_SHUTDOWN_FAILED",
                 "Cannot establish terminal managed-backend ownership before update",
-                error,
-            ))
-        }
-        Err(InstallFailure::Install { detail, recovery }) => {
-            restore(prepared)?;
-            let mut error = DesktopUpdateCommandError::new(
+                detail,
+            ),
+            recovery,
+        ),
+        InstallFailure::Install { detail, recovery } => (
+            desktop_update_error(
                 "DESKTOP_UPDATE_INSTALL_FAILED",
-                format!("Cannot install verified desktop update: {detail}"),
-            );
-            let recovery = match recovery {
-                Ok(outcome) => outcome,
-                Err(detail) => {
-                    error
-                        .message
-                        .push_str(&format!(" Managed backend recovery unavailable: {detail}"));
-                    return Err(error);
-                }
-            };
-            if let ManagedServerOutcome::Failed(failure) = &recovery {
+                "Cannot install verified desktop update",
+                detail,
+            ),
+            Some(recovery),
+        ),
+    };
+    match recovery {
+        Some(Ok(outcome)) => {
+            if let ManagedServerOutcome::Failed(failure) = outcome.as_ref() {
                 error.message.push_str(&format!(
                     " Managed backend recovery failed: {}",
                     failure.detail
                 ));
             }
-            error.recovery = Some(recovery);
-            Err(error)
+            error.recovery = Some(outcome);
         }
+        Some(Err(detail)) => error
+            .message
+            .push_str(&format!(" Managed backend recovery unavailable: {detail}")),
+        None => {}
     }
+    error
+}
+
+#[test]
+fn update_shutdown_error_keeps_optional_recovery_wire_shape() {
+    let failure = |recovery| {
+        install_error(InstallFailure::Shutdown {
+            detail: "pending".into(),
+            recovery,
+        })
+    };
+    let plain = failure(None);
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"code":"DESKTOP_UPDATE_SHUTDOWN_FAILED","message":"Cannot establish terminal managed-backend ownership before update: pending"}"#
+    );
+    let recovered = failure(Some(Ok(Box::new(ManagedServerOutcome::External))));
+    assert_eq!(
+        serde_json::to_string(&recovered).unwrap(),
+        r#"{"code":"DESKTOP_UPDATE_SHUTDOWN_FAILED","message":"Cannot establish terminal managed-backend ownership before update: pending","recovery":{"kind":"external"}}"#
+    );
 }

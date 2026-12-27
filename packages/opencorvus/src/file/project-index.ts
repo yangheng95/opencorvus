@@ -81,30 +81,24 @@ export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promi
   if (signal?.aborted) terminate()
   const stderr = process.stderr ? readDiagnostic(process.stderr) : Promise.resolve("")
   void stderr.catch(() => undefined)
-  let completed = false
+  let result: ProjectIndex
   try {
     if (!process.stdout || !process.stderr) throw new Error("Project index output is unavailable")
-    const result = await decodeProjectIndex(process.stdout as AsyncIterable<Uint8Array>)
+    result = await decodeProjectIndex(process.stdout as AsyncIterable<Uint8Array>)
     const [code, diagnostic] = await Promise.all([process.exited, stderr, process.outputSettled])
     signal?.throwIfAborted()
     if (code !== 0) {
       throw new Error(`Project index failed with code ${code}${diagnostic ? `: ${diagnostic}` : ""}`)
     }
-    completed = true
-    return result
   } catch (error) {
-    signal?.throwIfAborted()
-    throw error
+    const primary = signal?.aborted ? signal.reason : error
+    terminate()
+    const cleanup = await Promise.allSettled([termination, stderr, process.outputSettled])
+    const failures = cleanup.flatMap((outcome) => outcome.status === "rejected" ? [outcome.reason] : [])
+    throw ProcessSupervisor.combineFailures("Project index and cleanup failed", [primary, ...failures])
   } finally {
     signal?.removeEventListener("abort", terminate)
-    if (completed) await process.dispose()
-    else {
-      terminate()
-      try {
-        await termination
-      } finally {
-        await Promise.allSettled([stderr, process.outputSettled])
-      }
-    }
   }
+  await process.dispose()
+  return result
 }

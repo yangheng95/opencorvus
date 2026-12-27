@@ -52,7 +52,7 @@ fn expand_home_path(raw: &str, home: Option<&Path>) -> String {
 }
 
 mod downloads;
-pub(crate) use downloads::{handle_download, sanitize_download_filename, save_file};
+pub(crate) use downloads::{handle_download, save_file};
 
 pub(crate) fn open_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<bool, String> {
     if path.trim().is_empty() {
@@ -301,6 +301,7 @@ pub(crate) async fn pick_dir<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use super::downloads::sanitize_download_filename;
     use super::*;
     #[cfg(windows)]
     use std::fs;

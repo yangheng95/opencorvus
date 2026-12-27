@@ -211,7 +211,7 @@ fn validate_browser_preview_selection_presentation(
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum BrowserPreviewSelectionResult {
     Comment {
-        selection: BrowserPreviewSelection,
+        selection: Box<BrowserPreviewSelection>,
         comment: String,
     },
     Canceled,
@@ -463,6 +463,7 @@ pub(crate) fn selection_set_enabled<R: Runtime>(
 // in a generation-bound slot. The host reads it
 // via `eval_with_callback` while the overlay is polling for completion.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum GuestSelectionEnvelope {
     Waiting {},
@@ -487,10 +488,11 @@ pub(super) struct SelectionDelivery {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum GuestSelectionPayload {
     Comment {
-        selection: BrowserPreviewSelection,
+        selection: Box<BrowserPreviewSelection>,
         comment: String,
     },
     Canceled {},
@@ -538,8 +540,11 @@ pub(super) fn decode_guest_selection_payload(
     };
     let result = match payload {
         GuestSelectionPayload::Canceled {} => BrowserPreviewSelectionResult::Canceled,
-        GuestSelectionPayload::Comment { selection, comment } => {
-            let selection = validate_browser_preview_selection(selection)?;
+        GuestSelectionPayload::Comment {
+            mut selection,
+            comment,
+        } => {
+            *selection = validate_browser_preview_selection(*selection)?;
             let comment = comment.trim();
             if comment.is_empty() {
                 return Err("browser preview guest selection comment is empty".to_string());
@@ -555,6 +560,29 @@ pub(super) fn decode_guest_selection_payload(
         result_id,
         result,
     }))
+}
+
+#[test]
+fn selection_wire_preserves_guest_envelope_and_command_result() {
+    let comment = r#"{"kind":"comment","selection":{"x":1.0,"y":2.0,"width":3.0,"height":4.0,"label":"target","jsPath":"document.body","pageUrl":"https://example.org/"},"comment":"inspect"}"#;
+    let wire = format!(
+        r#"{{"kind":"completed","generation":"7","documentId":"0123456789abcdef0123456789abcdef","resultId":1,"payload":{comment}}}"#
+    );
+    let envelope: GuestSelectionEnvelope = serde_json::from_str(&wire).unwrap();
+    assert_eq!(serde_json::to_string(&envelope).unwrap(), wire);
+    let callback = serde_json::to_string(&wire).unwrap();
+    let delivery = decode_guest_selection_payload(&callback, 7)
+        .unwrap()
+        .unwrap();
+    assert_eq!(serde_json::to_string(&delivery.result).unwrap(), comment);
+    assert_eq!(
+        serde_json::to_string(&BrowserPreviewSelectionResult::Canceled).unwrap(),
+        r#"{"kind":"canceled"}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&Option::<BrowserPreviewSelectionResult>::None).unwrap(),
+        "null"
+    );
 }
 
 pub(super) fn store_guest_selection_payload(

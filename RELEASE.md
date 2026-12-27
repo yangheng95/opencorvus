@@ -176,10 +176,10 @@ For frontend assets and the renderer surface check, run `bun run --cwd packages/
 
 - `.github/workflows/test.yml` runs `bun ./script/sync-version.ts --check`
 - If overlay and opencorvus versions drift, CI must fail
-- The release workflow validates GUI asset names and required files with:
+- The release workflow runs the installer matrix to validate GUI asset names, installer bundles and signed updater artifacts for each platform.
 
 ```bash
-bun ./script/check-release-assets.ts overlay ... --require-bundle
+bun ./script/check-release-assets.ts overlay --dir "$output" --platform "$platform" --version "$version" --require-bundle --require-updater
 ```
 
 ## Release Expectations

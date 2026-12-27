@@ -189,15 +189,13 @@ export function isBrowserPreviewNativeBounds(value: unknown): value is BrowserPr
   )
 }
 
+const NATIVE_SELECTION_IDENTITY_KEYS = ["selector", "jsPath", "domPath", "pageUrl"] as const
+const NATIVE_SELECTION_IDENTITY_LIMIT = 16_384
 const NATIVE_SELECTION_TEXT_KEYS = [
   "tagName",
-  "selector",
-  "jsPath",
-  "domPath",
   "textPreview",
   "role",
   "accessibleName",
-  "pageUrl",
   "pageTitle",
   "sourceHint",
   "computedColor",
@@ -212,6 +210,7 @@ const NATIVE_SELECTION_KEYS = [
   "width",
   "height",
   "label",
+  ...NATIVE_SELECTION_IDENTITY_KEYS,
   ...NATIVE_SELECTION_TEXT_KEYS,
   ...NATIVE_SELECTION_NUMBER_KEYS,
 ] as const
@@ -246,6 +245,17 @@ function parseNativeSelection(value: unknown): BrowserPreviewNativeSelection | n
     width: selection.width,
     height: selection.height,
     label: truncateCodePoints(selection.label.trim(), 200),
+  }
+  for (const key of NATIVE_SELECTION_IDENTITY_KEYS) {
+    const candidate = selection[key]
+    if (candidate === undefined) continue
+    if (typeof candidate !== "string") return null
+    // A valid identity can use two UTF-16 units per code point.
+    if (candidate.length > 2 * NATIVE_SELECTION_IDENTITY_LIMIT) return null
+    if (candidate.length > NATIVE_SELECTION_IDENTITY_LIMIT && Array.from(candidate).length > NATIVE_SELECTION_IDENTITY_LIMIT) {
+      return null
+    }
+    if (candidate.trim()) result[key] = candidate
   }
   for (const key of NATIVE_SELECTION_TEXT_KEYS) {
     const candidate = selection[key]

@@ -8,6 +8,7 @@ import fs from "node:fs/promises"
 import { readFileSync } from "node:fs"
 import path from "path"
 import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction"
+import { RUNTIME_TEMPLATE_IDS } from "../../../opencorvus/src/agent/runtime-template-id"
 
 const sdkRoot = path.resolve(dir, "..")
 const repositoryRoot = path.resolve(sdkRoot, "../..")
@@ -297,6 +298,8 @@ async function patchGeneratedTransport(output: string) {
   await fs.writeFile(file, patchTransportTemplate("events", await fs.readFile(file, "utf8")))
   const fetchClient = path.join(output, "client", "client.gen.ts")
   await fs.writeFile(fetchClient, patchTransportTemplate("fetch", await fs.readFile(fetchClient, "utf8")))
+  const requestTypes = path.join(output, "client", "types.gen.ts")
+  await fs.writeFile(requestTypes, patchTransportTemplate("requestTypes", await fs.readFile(requestTypes, "utf8")))
 
   // Byte ranges can bisect text or JSON. The resource Content-Type is metadata only.
   const sdk = path.join(output, "sdk.gen.ts")
@@ -308,12 +311,17 @@ async function patchGeneratedTransport(output: string) {
   await fs.writeFile(sdk, client.replace(artifact, '$&\nparseAs: "blob",'))
 }
 
-export function patchTransportTemplate(kind: "events" | "fetch", source: string) {
+export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes", source: string) {
   function replace(pattern: RegExp, replacement: string) {
     if ([...source.matchAll(new RegExp(pattern, "g"))].length !== 1) {
       throw new Error(kind + " template changed, review transport ownership: " + pattern.source)
     }
     source = source.replace(pattern, replacement)
+  }
+
+  if (kind === "requestTypes") {
+    replace(/\|\s*['"]sseMaxRetryAttempts['"]/, '$& | "sseAllowReplay"')
+    return source
   }
 
   if (kind === "fetch") {
@@ -330,6 +338,19 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
     return source
   }
 
+  replace(
+    /sseMaxRetryAttempts\?: number;?/,
+    `$&
+    /** Only opt in when the caller can safely replay a non-read submission. */
+    sseAllowReplay?: boolean;`,
+  )
+  replace(/sseMaxRetryAttempts,/, "sseMaxRetryAttempts, sseAllowReplay,")
+  // A 307/308 redirect can replay a submission within the very first fetch.
+  replace(
+    /redirect: ['"]follow['"],\s*\.\.\.options,/,
+    `...options,
+    redirect: (options.method ?? "GET") === "GET" || sseAllowReplay === true ? options.redirect ?? "follow" : "manual",`,
+  )
   replace(
     /const sleep = [\s\S]*?(?=const createStream =)/,
     `function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -366,14 +387,33 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
     `const headers = new Headers(options.headers)
     if (lastEventId === "") headers.delete("Last-Event-ID")
     else if (lastEventId !== undefined) headers.set("Last-Event-ID", lastEventId)
+    // Only a failed fetch or body read can reconnect. User hooks and yielded
+    // iterator errors must propagate to the consumer unchanged.
+    let transport = false
+    let retryable = false
     `,
   )
   replace(
-    /if \(!response\.ok\) (throw new Error\([^\n]+\);?)/,
-    `if (!response.ok) {
-      await response.body?.cancel()
-      $1
-    }`,
+    /const response = await _fetch\(request\);?\s*if \(!response\.ok\) throw new Error\([^\n]+\);?/,
+    `const readOnly = (options.method ?? "GET") === "GET" && request.method === "GET"
+    retryable = (readOnly || sseAllowReplay === true)
+      && (sseMaxRetryAttempts === undefined || attempt < sseMaxRetryAttempts)
+    transport = true
+    const response = await _fetch(request)
+    if (!response.ok) {
+      retryable = retryable && (response.status === 408 || response.status === 429 || response.status >= 500)
+      const error = new Error("SSE failed: " + response.status + " " + response.statusText)
+      let body: unknown
+      if (retryable && !response.headers.has("content-type") && !response.headers.has("content-length")) {
+        // A reconnecting read can receive an unframed, still-open gateway stream.
+        await response.body?.cancel()
+      } else {
+        const raw = await response.text()
+        try { body = JSON.parse(raw) } catch { body = raw }
+      }
+      throw Object.assign(error, { status: response.status, body, response })
+    }
+    transport = false`,
   )
   replace(
     /const reader = response\.body[\s\S]*?(?=signal\.addEventListener\(['"]abort['"], abortHandler)/,
@@ -389,7 +429,9 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
   replace(
     /const \{ done, value \} = await reader\.read\(\)[\s\S]*?(?=signal\.removeEventListener\(['"]abort['"], abortHandler)/,
     `if (signal.aborted) return
+    transport = true
     const { done, value } = await reader.read()
+    transport = false
     if (signal.aborted) return
     for (const frame of read(done ? undefined : value)) {
       if (signal.aborted) return
@@ -421,10 +463,26 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
     await cancellation
     reader.releaseLock()`,
   )
-  replace(/onSseError\?\.\(error\)/, "if (signal.aborted) return\nonSseError?.(error)")
+  replace(
+    /\/\/ connection failed or aborted[\s\S]*?(?=\/\/ exponential backoff)/,
+    `if (!transport) throw error
+    if (signal.aborted) return
+    await onSseError?.(error)
+    if (!retryable) throw error
+
+    `,
+  )
   replace(/await sleep\(backoff\)/, "await sleep(backoff, signal)")
   source += "\n// Generated from transport-protocol/src/stream-event.ts\n" + framing
   return source
+}
+
+// Keep the distributed authoring SDK independent of the host module graph.
+function projectWorkerTemplates(source: string) {
+  const slot = /const workerTemplates: ReadonlySet<string> = new Set\(\[[^\]]*\]\)/g
+  if ([...source.matchAll(slot)].length !== 1) throw new Error("Review the worker template inventory in expert-squad/files.ts")
+  const ids = RUNTIME_TEMPLATE_IDS.map((id) => "  " + JSON.stringify(id) + ",").join("\n")
+  return source.replace(slot, `const workerTemplates: ReadonlySet<string> = new Set([\n${ids}\n])`)
 }
 
 const transactionRelative = ".tmp-sdk-build"
@@ -435,6 +493,7 @@ const transactionOpenapi = path.join(transactionRoot, "openapi.json")
 const transactionDefaults = path.join(transactionSrc, "defaults.ts")
 const transactionRoutePolicy = path.join(transactionSrc, "route-policy.ts")
 const transactionPlatformArtifactToolIDs = path.join(transactionSrc, "platform-artifact-tool-ids.ts")
+const transactionAuthoringFiles = path.join(transactionSrc, "expert-squad", "files.ts")
 const transactionTsconfig = path.join(transactionRoot, "tsconfig.json")
 const transactionDist = path.join(transactionRoot, "dist")
 
@@ -454,6 +513,7 @@ if (import.meta.main) {
       { stagingRelative: "gen", targetRelative: "js/src/gen", kind: "directory" },
       { stagingRelative: "defaults.ts", targetRelative: "js/src/defaults.ts", kind: "file" },
       { stagingRelative: "route-policy.ts", targetRelative: "js/src/route-policy.ts", kind: "file" },
+      { stagingRelative: "authoring-files.ts", targetRelative: "js/src/expert-squad/files.ts", kind: "file" },
       {
         stagingRelative: "platform-artifact-tool-ids.ts",
         targetRelative: "js/src/platform-artifact-tool-ids.ts",
@@ -471,6 +531,8 @@ if (import.meta.main) {
         await writeFileWithRetry(transactionDefaults, generatedDefaults)
         await writeFileWithRetry(transactionRoutePolicy, generatedRoutePolicy)
         await writeFileWithRetry(transactionPlatformArtifactToolIDs, generatedPlatformArtifactToolIDs)
+        const authoringFiles = projectWorkerTemplates(await fs.readFile(transactionAuthoringFiles, "utf8"))
+        await writeFileWithRetry(transactionAuthoringFiles, authoringFiles)
         await writeFileWithRetry(transactionOpenapi, generatedOpenapi)
         await generate(transactionOpenapi, transactionGen)
         await waitForGeneratedClient(transactionGen)
@@ -497,6 +559,7 @@ if (import.meta.main) {
         await fs.cp(transactionGen, path.join(stagingRoot, "gen"), { recursive: true, force: true })
         await writeFileWithRetry(path.join(stagingRoot, "defaults.ts"), generatedDefaults)
         await writeFileWithRetry(path.join(stagingRoot, "route-policy.ts"), generatedRoutePolicy)
+        await writeFileWithRetry(path.join(stagingRoot, "authoring-files.ts"), authoringFiles)
         await writeFileWithRetry(
           path.join(stagingRoot, "platform-artifact-tool-ids.ts"),
           generatedPlatformArtifactToolIDs,

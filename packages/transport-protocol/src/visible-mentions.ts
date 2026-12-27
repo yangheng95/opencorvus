@@ -22,19 +22,20 @@ export const VisibleComposerReferences = z
   .strict()
 export type VisibleComposerReferences = z.infer<typeof VisibleComposerReferences>
 
-const VISIBLE_MENTION_SYNTAX: Readonly<Record<VisibleMentionKind, string>> = {
+export const VISIBLE_MENTION_SYNTAX: Readonly<Record<VisibleMentionKind, string>> = {
   skill: "skill",
   "mission-skill": "mission",
   squad: "squad",
 }
 
-function visibleMentionKindForSyntax(syntax: string): VisibleMentionKind | undefined {
+export function visibleMentionKindForSyntax(syntax: string): VisibleMentionKind | undefined {
   return VisibleMentionKind.options.find((kind) => VISIBLE_MENTION_SYNTAX[kind] === syntax)
 }
 
-function visibleMentionBoundaryAllows(text: string, index: number): boolean {
-  if (index === 0) return true
-  return !/[A-Za-z0-9_]/.test(text[index - 1] ?? "")
+export function visibleMentionBoundaryAllows(text: string, index: number): boolean {
+  // Editor offsets count UTF-16 units. Two units cover the entire preceding code point.
+  const previous = Array.from(text.slice(Math.max(0, index - 2), index)).at(-1)
+  return !previous || !/[\p{L}\p{N}_]/u.test(previous)
 }
 
 export function visibleMentionIdentity(value: unknown): string | undefined {

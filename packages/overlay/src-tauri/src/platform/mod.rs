@@ -472,13 +472,17 @@ mod windows {
                         return Err(io::Error::last_os_error());
                     }
                 }
-                let mut startup = STARTUPINFOEXW::default();
-                startup.lpAttributeList = attrs.0;
-                startup.StartupInfo.cb = std::mem::size_of_val(&startup) as u32;
-                startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-                startup.StartupInfo.hStdInput = handles[0];
-                startup.StartupInfo.hStdOutput = handles[1];
-                startup.StartupInfo.hStdError = handles[1];
+                let startup = STARTUPINFOEXW {
+                    StartupInfo: STARTUPINFOW {
+                        cb: std::mem::size_of::<STARTUPINFOEXW>() as u32,
+                        dwFlags: STARTF_USESTDHANDLES,
+                        hStdInput: handles[0],
+                        hStdOutput: handles[1],
+                        hStdError: handles[1],
+                        ..Default::default()
+                    },
+                    lpAttributeList: attrs.0,
+                };
                 let mut info = PROCESS_INFORMATION::default();
                 if CreateProcessW(
                     app.as_ptr(),

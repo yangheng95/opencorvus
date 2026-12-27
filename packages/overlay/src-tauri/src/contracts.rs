@@ -261,10 +261,12 @@ mod tests {
 
     #[test]
     fn compiled_devtools_capability_matches_command_registration() {
-        #[cfg(feature = "devtools")]
-        assert_eq!(DEVTOOLS_ENABLED, true);
-        #[cfg(not(feature = "devtools"))]
-        assert_eq!(DEVTOOLS_ENABLED, false);
+        let expected = if cfg!(feature = "devtools") {
+            "true"
+        } else {
+            "false"
+        };
+        assert_eq!(DEVTOOLS_ENABLED.to_string(), expected);
     }
 }
 

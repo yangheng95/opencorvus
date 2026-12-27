@@ -105,7 +105,7 @@ fn default_overlay_runtime_root() -> Result<PathBuf, String> {
                     .map(|home| PathBuf::from(home).join("AppData").join("Local"))
             })
             .ok_or_else(|| "OpenCorvus cannot resolve LOCALAPPDATA or USERPROFILE".to_string())?;
-        return Ok(base.join("opencorvus"));
+        Ok(base.join("opencorvus"))
     }
     #[cfg(target_os = "macos")]
     {
@@ -113,10 +113,10 @@ fn default_overlay_runtime_root() -> Result<PathBuf, String> {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| "OpenCorvus cannot resolve HOME".to_string())?;
-        return Ok(home
+        Ok(home
             .join("Library")
             .join("Application Support")
-            .join("opencorvus"));
+            .join("opencorvus"))
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -127,9 +127,9 @@ fn default_overlay_runtime_root() -> Result<PathBuf, String> {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| "OpenCorvus cannot resolve XDG_DATA_HOME or HOME".to_string())?;
-        return Ok(home.join(".local").join("share").join("opencorvus"));
+        Ok(home.join(".local").join("share").join("opencorvus"))
     }
-    #[allow(unreachable_code)]
+    #[cfg(not(any(windows, unix)))]
     Err("OpenCorvus cannot resolve a runtime root on this platform".to_string())
 }
 

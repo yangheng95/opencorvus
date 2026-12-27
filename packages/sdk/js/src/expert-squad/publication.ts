@@ -21,8 +21,11 @@ export async function writeExpertSquadPackage(
   input: WriteExpertSquadPackageInput,
 ): Promise<WriteExpertSquadPackageResult> {
   const directory = path.resolve(input.directory)
-  // Capture the canonical rendered inventory before opening the staging directory.
-  const files = Object.entries(renderExpertSquadPackageFiles(input.definition))
+  // Freeze validated bytes before the first await. A caller can still own and
+  // mutate a README buffer while the staging directory is being created.
+  const files = Object.entries(renderExpertSquadPackageFiles(input.definition)).map(
+    ([name, content]) => [name, typeof content === "string" ? content : Uint8Array.from(content)] as const,
+  )
   const parentDirectory = path.dirname(directory)
   await mkdir(parentDirectory, { recursive: true })
   try {

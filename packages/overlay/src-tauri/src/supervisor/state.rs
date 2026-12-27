@@ -133,6 +133,22 @@ impl Server {
         Ok(guard)
     }
 
+    #[cfg(test)]
+    pub(crate) fn admit_test_replacement(
+        &self,
+        replacement: &Server,
+        ready: &ManagedServerOutcome,
+    ) -> Result<(), String> {
+        // Transfer the fixture child, occurrence and lease together. The old
+        // owner's pending evidence and startup worker remain on this server.
+        {
+            let mut owner = self.owner()?;
+            assert!(owner.sidecar.is_none() && owner.process_occurrence.is_none());
+            *owner = std::mem::take(&mut *replacement.owner()?);
+        }
+        self.record_attempt(ready)
+    }
+
     pub(crate) fn record_attempt(&self, attempt: &ManagedServerOutcome) -> Result<(), String> {
         let mut owner = self.owner()?;
         // A refused replacement, preparation error or timeout has not settled

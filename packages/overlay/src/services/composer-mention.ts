@@ -1,8 +1,16 @@
-import { visibleMentionDirectiveRanges, visibleMentionIdentity, type VisibleMentionDirectiveRange } from "@opencorvus-ai/transport-protocol"
+import {
+  VISIBLE_MENTION_SYNTAX,
+  VisibleMentionKind,
+  visibleMentionBoundaryAllows,
+  visibleMentionDirectiveRanges,
+  visibleMentionIdentity,
+  visibleMentionKindForSyntax,
+  type VisibleMentionDirectiveRange,
+} from "@opencorvus-ai/transport-protocol"
 import type { ComposerExpertSquadSearch } from "./composer-expert-squad-catalog"
 import { normalizeSearchText } from "./text-search"
 
-export type ComposerMentionKind = "skill" | "mission-skill" | "squad"
+export type ComposerMentionKind = VisibleMentionKind
 
 export interface ComposerMentionEntity {
   kind: ComposerMentionKind
@@ -87,17 +95,6 @@ export class ComposerMentionDirectiveError extends Error {
   }
 }
 
-const MENTION_KINDS: readonly ComposerMentionKind[] = ["skill", "mission-skill", "squad"]
-const COMPOSER_MENTION_SYNTAX: Readonly<Record<ComposerMentionKind, string>> = {
-  skill: "skill",
-  "mission-skill": "mission",
-  squad: "squad",
-}
-
-function mentionKindForSyntax(syntax: string): ComposerMentionKind | undefined {
-  return MENTION_KINDS.find((kind) => COMPOSER_MENTION_SYNTAX[kind] === syntax)
-}
-
 export type ComposerReferenceEmptyState = "loading" | "matches" | "no_matches" | "error_only"
 
 export function resolveComposerReferenceEmptyState(input: {
@@ -112,31 +109,22 @@ export function resolveComposerReferenceEmptyState(input: {
   return "error_only"
 }
 
-function composerMentionSyntax(kind: ComposerMentionKind): string {
-  return COMPOSER_MENTION_SYNTAX[kind]
-}
-
-function mentionBoundaryAllows(text: string, index: number): boolean {
-  if (index === 0) return true
-  return !/[\p{L}\p{N}_]/u.test(text[index - 1] ?? "")
-}
-
 export function findComposerMentionQuery(text: string, caret: number): ComposerMentionQuery | null {
   const end = Math.max(0, Math.min(caret, text.length))
   const start = text.lastIndexOf("@", Math.max(0, end - 1))
-  if (start < 0 || start >= end || !mentionBoundaryAllows(text, start)) return null
+  if (start < 0 || start >= end || !visibleMentionBoundaryAllows(text, start)) return null
   const fragment = text.slice(start + 1, end)
   if (fragment.includes("\n") || fragment.includes("\r") || fragment.includes(")")) return null
 
   const categoryQuery = normalizeSearchText(fragment)
   if (/^[\p{L}\p{N}._-]*$/u.test(categoryQuery)) {
-    const exactKind = mentionKindForSyntax(categoryQuery)
+    const exactKind = visibleMentionKindForSyntax(categoryQuery)
     if (exactKind) return { start, end, stage: "entity", kind: exactKind, query: "" }
     return { start, end, stage: "category", query: categoryQuery }
   }
 
-  for (const kind of MENTION_KINDS) {
-    const prefix = `${COMPOSER_MENTION_SYNTAX[kind]} `
+  for (const kind of VisibleMentionKind.options) {
+    const prefix = `${VISIBLE_MENTION_SYNTAX[kind]} `
     if (fragment.toLocaleLowerCase().startsWith(prefix)) {
       return {
         start,
@@ -159,7 +147,7 @@ function rankedOptionScore(option: ComposerMentionOption, query: string): number
   if (!normalizedQuery) return 0
   const normalizedLabel = normalizeSearchText(option.label)
   const normalizedID = normalizeSearchText(option.id)
-  const normalizedSyntax = normalizeSearchText(composerMentionSyntax(option.kind))
+  const normalizedSyntax = normalizeSearchText(VISIBLE_MENTION_SYNTAX[option.kind])
   if (normalizedID === normalizedQuery || normalizedLabel === normalizedQuery || normalizedSyntax === normalizedQuery) {
     return 0
   }
@@ -275,7 +263,7 @@ export function applyComposerMentionOption(
 ): { text: string; caret: number } {
   const before = text.slice(0, query.start)
   const after = text.slice(query.end)
-  const syntax = composerMentionSyntax(option.kind)
+  const syntax = VISIBLE_MENTION_SYNTAX[option.kind]
   const replacement = `@${syntax}(${JSON.stringify(option.id)})`
   const trailingSpace = /^\s/.test(after) ? "" : " "
   const inserted = `${replacement}${trailingSpace}`
@@ -298,7 +286,7 @@ export function setComposerMentionDirectiveSelected(
   )
   if (selected) {
     if (matching.length > 0) return text
-    const directive = `@${composerMentionSyntax(kind)}(${JSON.stringify(value)})`
+    const directive = `@${VISIBLE_MENTION_SYNTAX[kind]}(${JSON.stringify(value)})`
     return text ? `${directive} ${text}` : `${directive} `
   }
   let next = text
@@ -419,9 +407,10 @@ export function resolveComposerMentionDirectives(
 ): ComposerMentionDirectives {
   const directiveRanges = composerMentionDirectiveRanges(text)
   const parsedStarts = new Set(directiveRanges.map((directive) => directive.start))
-  for (const match of text.matchAll(/@(skill|mission|squad)\(/g)) {
+  for (const match of text.matchAll(/@([a-z-]+)\(/g)) {
+    if (!visibleMentionKindForSyntax(match[1]!)) continue
     const start = match.index ?? -1
-    if (start < 0 || !mentionBoundaryAllows(text, start) || parsedStarts.has(start)) continue
+    if (start < 0 || !visibleMentionBoundaryAllows(text, start) || parsedStarts.has(start)) continue
     throw new ComposerMentionDirectiveError(
       "malformed_reference",
       `@${match[1]} reference must use paired ASCII or typographic double quotes`,

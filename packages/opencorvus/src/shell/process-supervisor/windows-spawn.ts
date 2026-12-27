@@ -1,4 +1,5 @@
 import { processSettlementDeadline } from "@opencorvus-ai/util/process"
+import { windowsTargetTerminalFact } from "@opencorvus-ai/util/process-node"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -52,6 +53,10 @@ import {
 } from "./windows-transfer"
 import { childSpawnFailure, childHandle } from "./child-handle"
 
+interface WindowsHandle extends Handle {
+  terminalFact: Promise<ReturnType<typeof windowsTargetTerminalFact>>
+}
+
 let windowsOutputObserver: WindowsOutputObserver | undefined
 let windowsRequestObserver: WindowsRequestObserver | undefined
 export function setWindowsOutputObserverForTest(next: WindowsOutputObserver | undefined) {
@@ -73,7 +78,7 @@ export function setWindowsRequestObserverForTest(next: WindowsRequestObserver | 
 export async function spawnWindowsShell(
   opts: SpawnOptions,
   startGateRuntime?: { executable: string; script: string },
-): Promise<Handle> {
+): Promise<WindowsHandle> {
   const env = opts.env ?? process.env
   const shell = await resolveWindowsCommandExecutable(opts.shell, env)
   return await spawnWindowsRequest({
@@ -98,7 +103,7 @@ export async function spawnWindowsShell(
   })
 }
 
-export async function spawnWindowsCommand(opts: CommandSpawnOptions): Promise<Handle> {
+export async function spawnWindowsCommand(opts: CommandSpawnOptions): Promise<WindowsHandle> {
   const env = opts.env ?? process.env
   const executable = await resolveWindowsCommandExecutable(opts.executable, env)
   return await spawnWindowsRequest({
@@ -137,7 +142,7 @@ async function spawnWindowsRequest(opts: {
   deadlineAt?: number
   detached?: DetachedCommandContext
   request: (readyPath: string, requestID: string) => Record<string, unknown>
-}): Promise<Handle> {
+}): Promise<WindowsHandle> {
   opts.signal?.throwIfAborted()
   const helper = resolveWindowsHelper()
   if (opts.detached) await validateDetachedContext(opts.detached)
@@ -289,7 +294,7 @@ async function spawnWindowsRequest(opts: {
           if (outputFailures.length) throw combineFailures("Windows supervisor startup stream failure", outputFailures)
         },
       },
-      async (ready): Promise<Handle> => {
+      async (ready): Promise<WindowsHandle> => {
         const pid = ready.target_pid
         let helperExited = false
         let ownershipRelease: OwnershipRelease | undefined
@@ -432,7 +437,12 @@ async function spawnWindowsRequest(opts: {
           if (failures.length > 0) throw combineFailures("Windows process supervisor settlement failed", failures)
         })()
         void settled.catch(() => undefined)
-        const terminalFact = observation.rootTermination(physical).then((exitCode) => ({ exitCode, signal: null }))
+        const terminalFact = observation.rootTermination(physical).then(async (exitCode) => {
+          // The root marker can precede job settlement by the lifetime of a
+          // descendant. Only the native settlement attests root cancellation.
+          const receipt = termination || disposal || helperExited ? await physical : await observation.readSettlement()
+          return receipt ? windowsTargetTerminalFact(receipt) : { exitCode, signal: null }
+        })
         void terminalFact.catch(() => undefined)
 
         return {

@@ -1,9 +1,9 @@
-import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
-import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { providerReceipt, providerFailure } from "../adapter"
+import { channelServiceBase, webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { base, path, type Serve } from "./http"
+import { path, type Serve } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 
 type HookBody = {
@@ -19,14 +19,8 @@ type PostResponse = {
   id?: string
 }
 
-type FileResponse = {
-  file_infos?: Array<{
-    id?: string
-  }>
-}
-
 export class MattermostAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "mattermost"
   private handler?: MessageHandler
   private url: string
@@ -47,16 +41,9 @@ export class MattermostAdapter implements ChannelAdapter {
     path?: string
     serve?: Serve
   }) {
-    this.url = base(opts.url)
-    let parsedUrl: URL
-    try {
-      parsedUrl = new URL(this.url)
-    } catch {
-      throw new Error("Mattermost url must be a valid http:// or https:// URL")
-    }
-    if ((parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") || !parsedUrl.hostname) {
-      throw new Error("Mattermost url must be a valid http:// or https:// URL")
-    }
+    const url = channelServiceBase(opts.url)
+    if (!url) throw new Error("Mattermost url must be a valid http:// or https:// URL")
+    this.url = url
     this.token = opts.token
     this.webhookToken = opts.webhookToken
     if (!this.webhookToken.trim()) throw new Error("Mattermost webhook token is required")
@@ -107,6 +94,10 @@ export class MattermostAdapter implements ChannelAdapter {
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const form = new FormData()
     form.set("channel_id", channel)
     form.set("files", new Blob([Uint8Array.from(imageBuffer)]), filename)
@@ -118,20 +109,27 @@ export class MattermostAdapter implements ChannelAdapter {
       body: form,
       signal: this.listener.requestSignal(),
     })
-    if (!uploaded.ok)
-      throw new DeliveryRejectedError(`Mattermost upload failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok) throw await providerFailure(uploaded, "Mattermost upload", true)
 
-    const data = (await uploaded.json()) as FileResponse
-    const ids = data.file_infos?.map((item) => item.id).filter((id): id is string => Boolean(id)) ?? []
-    if (ids.length === 0) throw new Error("Mattermost upload failed: missing file id")
-
-    const receipt = await this.post({
-      channel_id: channel,
-      message: title,
-      root_id: thread || undefined,
-      file_ids: ids,
+    const data: unknown = await uploaded.json()
+    if (!isRecord(data) || !Array.isArray(data.file_infos) || data.file_infos.length === 0) {
+      throw new Error("Mattermost upload failed: missing file id")
+    }
+    const ids = data.file_infos.map((file: unknown) => {
+      if (!isRecord(file) || typeof file.id !== "string" || !file.id.trim()) {
+        throw new Error("Mattermost upload failed: missing file id")
+      }
+      return file.id
     })
-    return providerReceipt(receipt.id)
+    return async () => {
+      const receipt = await this.post({
+        channel_id: channel,
+        message: title,
+        root_id: thread || undefined,
+        file_ids: ids,
+      })
+      return providerReceipt(receipt.id)
+    }
   }
 
   private async post(payload: Record<string, unknown>) {

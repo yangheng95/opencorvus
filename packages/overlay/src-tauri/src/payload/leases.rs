@@ -76,6 +76,7 @@ fn open_embedded_payload_lock(path: &Path) -> Result<fs::File, String> {
         .read(true)
         .write(true)
         .create(true)
+        .truncate(false)
         .open(path)
         .map_err(|err| {
             format!(

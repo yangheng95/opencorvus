@@ -354,12 +354,14 @@ impl Server {
                 SERVER_HEALTH_MIGRATION_MAX_TIMEOUT,
             )
         };
-        wait_for_server_health_with_progress(
+        wait_for_health(
             self,
             expected,
-            timeout,
-            stage,
-            max,
+            HealthTimeouts {
+                timeout,
+                migration_stage_timeout: stage,
+                migration_max_timeout: max,
+            },
             locale,
             total_bytes,
             report_progress,
@@ -367,13 +369,60 @@ impl Server {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn wait_for_server_health_with_progress(
-    server: &Server,
-    expected: OverlayServerInfo,
+struct HealthTimeouts {
     timeout: Duration,
     migration_stage_timeout: Duration,
     migration_max_timeout: Duration,
+}
+
+// Readiness tests drive the three clocks independently of the production defaults.
+#[cfg(test)]
+type ReadinessProbe = fn(
+    &Server,
+    OverlayServerInfo,
+    Duration,
+    Duration,
+    Duration,
+    NativeLocale,
+    u64,
+    &mut dyn FnMut(StartupProgress),
+) -> Result<OverlayServerInfo, StartupHealthFailure>;
+
+#[cfg(test)]
+pub(super) const READINESS_PROBE: ReadinessProbe =
+    |server,
+     expected,
+     timeout,
+     migration_stage_timeout,
+     migration_max_timeout,
+     locale,
+     total_bytes,
+     report_progress| {
+        wait_for_health(
+            server,
+            expected,
+            HealthTimeouts {
+                timeout,
+                migration_stage_timeout,
+                migration_max_timeout,
+            },
+            locale,
+            total_bytes,
+            report_progress,
+        )
+    };
+
+#[cfg(test)]
+pub(super) use READINESS_PROBE as wait_for_server_health_with_progress;
+
+fn wait_for_health(
+    server: &Server,
+    expected: OverlayServerInfo,
+    HealthTimeouts {
+        timeout,
+        migration_stage_timeout,
+        migration_max_timeout,
+    }: HealthTimeouts,
     locale: NativeLocale,
     total_bytes: u64,
     report_progress: &mut dyn FnMut(StartupProgress),
