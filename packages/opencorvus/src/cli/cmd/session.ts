@@ -481,6 +481,11 @@ const SessionListCommand = cmd({
           return raw
         },
       })
+      .option("archived", {
+        describe: local("include archived sessions (pass --no-archived for active sessions only)", "包含已归档会话（传入 --no-archived 仅列出活跃会话）"),
+        type: "boolean",
+        default: true,
+      })
       .option("dir", targetOptions.dir)
   },
   handler: async (args) => {
@@ -489,7 +494,7 @@ const SessionListCommand = cmd({
     await bootstrap(
       targetDirectory(args.dir),
       async () => {
-        const sessions = [...Session.list({ roots: true, limit: args.maxCount })]
+        const sessions = [...Session.list({ roots: true, limit: args.maxCount, archived: args.archived })]
         if (args.format === "json") {
           console.log(formatSessionJSON(sessions, Session.forkLineage))
           return
@@ -528,10 +533,14 @@ const SessionListCommand = cmd({
   },
 })
 
-function formatSessionDisplayTitle(session: Session.Info, lineage: ReturnType<typeof Session.forkLineage>): string {
-  if (!lineage) return session.title
-  const suffix = lineage.isolation === "worktree" ? `[fork·wt]` : `[fork]`
-  return `${session.title} ${suffix}`
+export function formatSessionDisplayTitle(
+  session: Pick<Session.Info, "title" | "time">,
+  lineage: ReturnType<typeof Session.forkLineage>,
+): string {
+  const tags: string[] = []
+  if (lineage) tags.push(lineage.isolation === "worktree" ? `[fork·wt]` : `[fork]`)
+  if (session.time.archived !== undefined) tags.push(local("[archived]", "[已归档]"))
+  return tags.length > 0 ? `${session.title} ${tags.join(" ")}` : session.title
 }
 
 export function formatSessionTable(
@@ -559,7 +568,7 @@ export function formatSessionTable(
   return lines.join(EOL)
 }
 
-function formatSessionJSON(sessions: Session.Info[], forkLineage: typeof Session.forkLineage): string {
+export function formatSessionJSON(sessions: Session.Info[], forkLineage: typeof Session.forkLineage): string {
   const jsonData = sessions.map((session) => {
     const lineage = forkLineage(session.metadata)
     return {
@@ -567,6 +576,7 @@ function formatSessionJSON(sessions: Session.Info[], forkLineage: typeof Session
       title: session.title,
       updated: session.time.updated,
       created: session.time.created,
+      ...(session.time.archived !== undefined ? { archived: session.time.archived } : {}),
       projectId: session.projectID,
       directory: session.directory,
       ...(lineage

@@ -35,6 +35,7 @@ export namespace SessionPromptState {
   export import attachedReplyTargets = replies.attachedReplyTargets
   export import hasAttachedPromptWork = replies.hasAttachedPromptWork
   export import hasCallbacksBeyondResult = replies.hasCallbacksBeyondResult
+  export import hasCallbacksBeyondSummaryControl = replies.hasCallbacksBeyondSummaryControl
   export import flushCallbacks = replies.flushCallbacks
   export import rejectAttachedCallbacks = replies.rejectAttachedCallbacks
   export const log = settlement.log

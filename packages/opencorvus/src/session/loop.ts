@@ -2,6 +2,7 @@
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
+import { MessageStore } from "./message-store"
 
 import { Session } from "."
 import { SessionContext } from "./context"
@@ -248,6 +249,11 @@ export namespace SessionLoop {
           !abort.aborted &&
           ((result !== undefined &&
             SessionPromptState.hasCallbacksBeyondResult(sessionID, result, directory, mode, summaryControlID)) ||
+            (result === undefined &&
+              mode === "summary" &&
+              summaryControlID !== undefined &&
+              (SessionPromptState.hasCallbacksBeyondSummaryControl(sessionID, directory, summaryControlID) ||
+                MessageStore.hasPendingInput(sessionID))) ||
             SessionControl.hasPending(sessionID, { kinds: actionableControlKinds }) ||
             SessionRuntimeContractStore.hasPendingWake(sessionID) ||
             hasPendingConversationInbox(session)),
@@ -426,6 +432,16 @@ export namespace SessionLoop {
     const deliverSummary = async (target: SummaryTarget) => {
       const control = summaryControl(target)
       if (control.status === "failed") {
+        const continueWork = hasContinuationWork(undefined, "summary", control.id)
+        if (continueWork) {
+          SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+        } else {
+          SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
+        }
+        await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+        if (!continueWork) {
+          SessionPromptState.beginTermination(sessionID, abort, directory)
+        }
         SessionPromptState.rejectAttachedCallbacks(
           sessionID,
           summaryControlFailure(control),
@@ -434,7 +450,7 @@ export namespace SessionLoop {
           undefined,
           control.id,
         )
-        return true
+        return continueWork
       }
       const message = await settledSummaryForControl(target, control)
       if (!message)

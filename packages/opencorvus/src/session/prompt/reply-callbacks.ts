@@ -41,6 +41,19 @@ export function hasCallbacksBeyondResult(
   return s?.callbacks.some((callback) => !callbackMatchesResult(callback, result, resultMode, summaryControlID)) ?? false
 }
 
+export function hasCallbacksBeyondSummaryControl(
+  sessionID: string,
+  directory: string | undefined,
+  summaryControlID: string,
+): boolean {
+  const s = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
+  return (
+    s?.callbacks.some(
+      (callback) => !(callback.resultMode === "summary" && callback.summaryControlID === summaryControlID),
+    ) ?? false
+  )
+}
+
 export function flushCallbacks(
   sessionID: string,
   result: Message.WithParts,

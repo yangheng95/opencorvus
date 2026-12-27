@@ -303,7 +303,11 @@ export function SessionLifecycleRoutes() {
             content: { "application/json": { schema: resolver(Session.Info) } },
           },
           ...errors(400, 404),
-          409: MissionSessionAuthorityConflict,
+          409: namedErrorResponse(
+            "Session update conflicts with Mission lifecycle authority or incomplete archive cancellation",
+            "MissionSessionAuthorityError",
+            "TaskCancellationIncompleteError",
+          ),
         },
       }),
       validator(

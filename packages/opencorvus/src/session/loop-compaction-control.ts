@@ -9,6 +9,10 @@ import { SessionEventLog } from "./event-log"
 import { type ControlLeaseAcquisition, releaseControlLeaseOnErrorPath, renewControlLease } from "@/engine/control-lease"
 import { Database } from "@/storage/db"
 import { SessionPromptOwner } from "./prompt/owner"
+import { isExecutionCancellationError } from "./prompt/cancellation"
+import { Provider } from "@/provider/provider"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
 import {
   compactionMaterial as compactionMaterialImpl,
   completedCompactionForSource as completedCompactionForSourceImpl,
@@ -63,6 +67,27 @@ function compactionControlFailurePayload(error: unknown): CompactionFailurePaylo
     return {
       error_name: "CompactionSummaryInvalidError",
       error_reason: error.data.reason,
+      error_message: error.data.message,
+      error_data: error.data as CompactionFailurePayload[string],
+    }
+  }
+  if (Provider.ModelNotFoundError.isInstance(error)) {
+    return {
+      error_name: Provider.ModelNotFoundError.name,
+      error_message: `Model not found: ${error.data.providerID}/${error.data.modelID}`,
+      error_data: error.data as CompactionFailurePayload[string],
+    }
+  }
+  if (ConfigCandidateValidationError.isInstance(error)) {
+    return {
+      error_name: ConfigCandidateValidationError.name,
+      error_message: error.data.message,
+      error_data: error.data as CompactionFailurePayload[string],
+    }
+  }
+  if (MissingModelConfigError.isInstance(error)) {
+    return {
+      error_name: MissingModelConfigError.name,
       error_message: error.data.message,
       error_data: error.data as CompactionFailurePayload[string],
     }
@@ -193,7 +218,15 @@ export async function executeCompactionControl(
       cause: result.status === "failed" ? result.error : undefined,
     })
   }
-  if (result.status === "failed") throw result.error
+  if (result.status === "failed") {
+    // Manual summary failures are durable terminal control outcomes settled by
+    // control ID in deliverSummary so concurrent summary controls and later
+    // ordinary turns in the same prompt generation are never cross-rejected or orphaned.
+    if (input.control.kind === "manual_summarize" && !isExecutionCancellationError(result.error)) {
+      return "stop"
+    }
+    throw result.error
+  }
   return result.disposition
 }
 
@@ -219,6 +252,18 @@ export function summaryControlFailure(control: SessionControl.Record) {
   if (error_name === Message.APIError.name) {
     const parsed = Message.APIError.Schema.shape.data.safeParse(error_data)
     if (parsed.success) return new Message.APIError(parsed.data)
+  }
+  if (error_name === Provider.ModelNotFoundError.name) {
+    const parsed = Provider.ModelNotFoundError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new Provider.ModelNotFoundError(parsed.data)
+  }
+  if (error_name === ConfigCandidateValidationError.name) {
+    const parsed = ConfigCandidateValidationError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new ConfigCandidateValidationError(parsed.data)
+  }
+  if (error_name === MissingModelConfigError.name) {
+    const parsed = MissingModelConfigError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new MissingModelConfigError(parsed.data)
   }
   const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
   const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`) as Error & {

@@ -9,6 +9,11 @@ import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
+import { Database } from "@/storage/db"
+import {
+  assertSessionExecutionNotArchived,
+  assertSessionExecutionNotArchivedInTransaction,
+} from "./archive-target"
 import { Session } from "."
 import { Instance } from "../project/instance"
 import { Plugin } from "../plugin"
@@ -348,6 +353,7 @@ export namespace SessionShell {
   }
 
   async function executeShell(input: ShellInput, session: Session.Info, timeoutMs: number) {
+    assertSessionExecutionNotArchived(session, input.messageID ?? "shell")
     const { resolveSessionMessageIdentity, resolveSessionMessageModel } = await import("./message-identity")
     const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
     const config = await layers.effective()
@@ -487,6 +493,7 @@ export namespace SessionShell {
         claim: { info: userMsg, parts: [userPart] },
         dependent: { info: msg, parts: [part] },
         commit: () => {
+          Database.use((db) => assertSessionExecutionNotArchivedInTransaction(db, input.sessionID, userMsg.id))
           const acquired = acquireControlLease({
             target: "session_shell",
             targetID: part.id,

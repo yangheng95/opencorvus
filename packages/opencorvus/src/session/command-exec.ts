@@ -6,6 +6,10 @@ import { Message } from "./message"
 import { PrimaryAssistantRegistry } from "../agent/primary-assistant-registry"
 import { Provider } from "../provider/provider"
 import { Database } from "@/storage/db"
+import {
+  assertSessionExecutionNotArchived,
+  assertSessionExecutionNotArchivedInTransaction,
+} from "./archive-target"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import { Bus } from "../bus"
@@ -18,7 +22,13 @@ import { Session } from "."
 import { SessionInbox } from "./inbox"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
-import { preflightUserMessageModel, preparedUserMessageFromPreflight, resolvePromptParts, type PreparedUserMessage } from "./prompt/parts"
+import {
+  preflightUserMessageModel,
+  preparedUserMessageFromPreflight,
+  resolvePromptParts,
+  type PreparedUserMessage,
+  type UserMessagePersistenceHooks,
+} from "./prompt/parts"
 import { PromptInput } from "./prompt/schema"
 import { ProjectMemory } from "@/memory/project-memory"
 
@@ -163,7 +173,10 @@ export namespace SessionCommand {
 
   export async function command(
     input: CommandInput,
-    prompt: (input: PromptInput, hooks: { prepared: PreparedUserMessage }) => Promise<Message.WithParts>,
+    prompt: (
+      input: PromptInput,
+      hooks: { prepared: PreparedUserMessage; preflightBundle?: UserMessagePersistenceHooks["preflightBundle"] },
+    ) => Promise<Message.WithParts>,
   ) {
     log.info("command", input)
     // Capture inbox entries that were already ahead of this command when it
@@ -176,8 +189,9 @@ export namespace SessionCommand {
     ])
 
     return await runInCommandOrder(input.sessionID, async () => {
-      const cmd = await Command.get(input.command, input.sessionID)
       const session = await Session.get(input.sessionID)
+      assertSessionExecutionNotArchived(session, input.messageID ?? "command")
+      const cmd = await Command.get(input.command, input.sessionID)
       const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
       const config = await layers.effective()
       const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))
@@ -263,9 +277,16 @@ export namespace SessionCommand {
       }), typeof input.extra?.taskID === "string" ? input.extra.taskID : undefined)
       await waitForPriorInboxEntries(input.sessionID, priorInboxIDs)
       // Bind the final plugin-edited parts to the selection checked before expansion.
-      Database.immediateTransaction(db => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))
+      Database.immediateTransaction((db) => {
+        assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+        assertSessionExecutionNotArchivedInTransaction(db, input.sessionID, input.messageID ?? "command")
+      })
       const prepared = preparedUserMessageFromPreflight({ prompt: promptInput, config, session, identity, modelPreflight })
-      const result = await prompt(promptInput, { prepared })
+      const result = await prompt(promptInput, {
+        prepared,
+        preflightBundle: (message) =>
+          Database.use((db) => assertSessionExecutionNotArchivedInTransaction(db, input.sessionID, message.id)),
+      })
 
       await Bus.publishAfterCommit(Command.Event.Executed, {
         name: input.command,

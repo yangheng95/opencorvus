@@ -29,6 +29,10 @@ import { awaitWithAbort } from "@/util/abort"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { Database } from "@/storage/db"
+import {
+  assertSessionExecutionNotArchived,
+  assertSessionExecutionNotArchivedInTransaction,
+} from "./archive-target"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -165,13 +169,7 @@ export namespace SessionHarnessDriver {
                 },
               }
             }
-            if (session.time.archived !== undefined) {
-              throw new SessionInbox.EditUnsupportedError({
-                sessionID,
-                itemID: op.messageID ?? submissionID,
-                message: `Session ${sessionID} is archived and cannot execute turns until restored`,
-              })
-            }
+            assertSessionExecutionNotArchived(session, op.messageID ?? submissionID)
             const promptInput: SessionPrompt.PromptInput = {
               sessionID,
               noReply: true,
@@ -194,7 +192,14 @@ export namespace SessionHarnessDriver {
                 ...(pending ? { pending: true } : { reply: message }),
               },
             })
-            if (op.noReply) return receipt(await SessionPrompt.prompt(promptInput, { signal: options?.signal }))
+            const preflightNotArchived = (message: Message.User) =>
+              Database.use((db) => assertSessionExecutionNotArchivedInTransaction(db, sessionID, message.id))
+            if (op.noReply) {
+              return receipt(await SessionPrompt.prompt(promptInput, {
+                signal: options?.signal,
+                preflightBundle: preflightNotArchived,
+              }))
+            }
             const reservation = RuntimeExecutionSettlement.reserve(
               "session_wake_loop", `harness-user-turn:${sessionID}`,
             )
@@ -203,7 +208,10 @@ export namespace SessionHarnessDriver {
               {
                 using preparation = SessionInboxRunner.preparing(session, reservation.cancel, op.messageID)
                 const signal = options?.signal ? AbortSignal.any([reservation.signal, options.signal]) : reservation.signal
-                persisted = await SessionPrompt.prompt(promptInput, { signal })
+                persisted = await SessionPrompt.prompt(promptInput, {
+                  signal,
+                  preflightBundle: preflightNotArchived,
+                })
               }
 
               // Transfer to the executing turn without yielding to another stop.
