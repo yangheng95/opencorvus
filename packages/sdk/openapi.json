@@ -1530,6 +1530,30 @@
         ],
         "type": "object"
       },
+      "ChannelAttachmentConfigError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ChannelAttachmentConfigError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChannelConfig": {
         "additionalProperties": false,
         "description": "Channel integration configuration",
@@ -4806,10 +4830,12 @@
         ]
       },
       "CreateQuickNoteRequest": {
+        "additionalProperties": false,
         "properties": {
           "content": {
             "maxLength": 2000,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -4919,6 +4945,35 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DeleteQuickNoteResponse": {
+        "properties": {
+          "code": {
+            "const": 200,
+            "type": "number"
+          },
+          "data": {
+            "properties": {
+              "deleted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "note_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "note_id",
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "data"
+        ],
         "type": "object"
       },
       "DingTalkChannelConfig": {
@@ -16715,6 +16770,25 @@
         },
         "type": "object"
       },
+      "ListQuickNotesResponse": {
+        "properties": {
+          "code": {
+            "const": 200,
+            "type": "number"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/QuickNoteItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "data"
+        ],
+        "type": "object"
+      },
       "LocalEnvironmentConfig": {
         "additionalProperties": false,
         "description": "Project-owned environment variables and shell setup source applied to OpenCorvus Bash and session shell commands.",
@@ -22594,6 +22668,64 @@
         "required": [
           "name",
           "data"
+        ],
+        "type": "object"
+      },
+      "QuickNoteDetailResponse": {
+        "properties": {
+          "code": {
+            "const": 200,
+            "type": "number"
+          },
+          "data": {
+            "$ref": "#/components/schemas/QuickNoteItem"
+          }
+        },
+        "required": [
+          "code",
+          "data"
+        ],
+        "type": "object"
+      },
+      "QuickNoteItem": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "time_created": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "time_updated": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "content",
+          "summary",
+          "status",
+          "time_created",
+          "time_updated"
         ],
         "type": "object"
       },
@@ -30438,6 +30570,21 @@
         ],
         "type": "object"
       },
+      "UpdateQuickNoteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
       "UsageBillingCoverage": {
         "additionalProperties": false,
         "properties": {
@@ -33533,6 +33680,72 @@
       }
     },
     "/api/v1/notes": {
+      "get": {
+        "description": "List QuickNote drafts owned by the active project in creation order.",
+        "operationId": "quicknote.list",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListQuickNotesResponse"
+                }
+              }
+            },
+            "description": "QuickNote list"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectGitDiscoveryError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "List QuickNotes",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.quicknote.list({\n  ...\n})"
+          }
+        ]
+      },
       "post": {
         "description": "Create a quick note from plain text content.",
         "operationId": "quicknote.create",
@@ -33606,6 +33819,324 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.quicknote.create({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/v1/notes/{noteID}": {
+      "delete": {
+        "description": "Delete a single QuickNote owned by the active project.",
+        "operationId": "quicknote.delete",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "noteID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteQuickNoteResponse"
+                }
+              }
+            },
+            "description": "QuickNote deleted successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectGitDiscoveryError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Delete QuickNote",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.quicknote.delete({\n  ...\n})"
+          }
+        ]
+      },
+      "get": {
+        "description": "Retrieve a single QuickNote owned by the active project.",
+        "operationId": "quicknote.get",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "noteID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickNoteDetailResponse"
+                }
+              }
+            },
+            "description": "QuickNote detail"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectGitDiscoveryError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Get QuickNote",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.quicknote.get({\n  ...\n})"
+          }
+        ]
+      },
+      "patch": {
+        "description": "Update the content and summary of a QuickNote owned by the active project.",
+        "operationId": "quicknote.update",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "noteID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuickNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickNoteDetailResponse"
+                }
+              }
+            },
+            "description": "QuickNote updated successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectGitDiscoveryError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Update QuickNote",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.quicknote.update({\n  ...\n})"
           }
         ]
       }
@@ -38377,6 +38908,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ChannelAttachmentConfigError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -38389,7 +38923,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid attachment or missing public URL configuration"
           }
         },
         "summary": "Create a temporary channel attachment URL",
@@ -50520,7 +51054,7 @@
     },
     "/expert-squad/inspect": {
       "get": {
-        "description": "Returns bounded selector and workflow guidance for one exact effective or physical installation identity.",
+        "description": "Returns bounded selector and workflow guidance for one exact effective or physical installation identity. Supply `namespace` if and only if `installationScope` is \"project\" or \"global\"; omit `namespace` when `installationScope` is \"built_in\" or omitted.",
         "operationId": "expertSquad.inspect",
         "parameters": [
           {
@@ -50551,6 +51085,7 @@
             }
           },
           {
+            "description": "Installation scope selector. Use \"project\" or \"global\" together with `namespace` to address a physical installation, \"built_in\" without `namespace` for a built-in squad, or omit both (on inspect) for the active effective resolution.",
             "in": "query",
             "name": "installationScope",
             "schema": {
@@ -50563,6 +51098,7 @@
             }
           },
           {
+            "description": "Physical package namespace. Required when `installationScope` is \"project\" or \"global\"; must be omitted when `installationScope` is \"built_in\" or omitted.",
             "in": "query",
             "name": "namespace",
             "schema": {
@@ -54507,7 +55043,7 @@
     },
     "/expert-squad/settings/detail": {
       "get": {
-        "description": "Loads README, selector instructions, digest, and runtime declaration only for one exact selected identity.",
+        "description": "Loads README, selector instructions, digest, and runtime declaration only for one exact selected identity. Supply `namespace` if and only if `installationScope` is \"project\" or \"global\"; omit `namespace` for \"built_in\".",
         "operationId": "expertSquad.settingsDetail",
         "parameters": [
           {
@@ -54538,6 +55074,7 @@
             }
           },
           {
+            "description": "Installation scope selector. Use \"project\" or \"global\" together with `namespace` to address a physical installation, \"built_in\" without `namespace` for a built-in squad, or omit both (on inspect) for the active effective resolution.",
             "in": "query",
             "name": "installationScope",
             "required": true,
@@ -54551,6 +55088,7 @@
             }
           },
           {
+            "description": "Physical package namespace. Required when `installationScope` is \"project\" or \"global\"; must be omitted when `installationScope` is \"built_in\" or omitted.",
             "in": "query",
             "name": "namespace",
             "schema": {
@@ -63155,6 +63693,33 @@
               }
             },
             "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Task not found in the current project"
           }
         },
         "summary": "Handle gateway control message",
@@ -64586,6 +65151,7 @@
                         "oneOf": [
                           {
                             "additionalProperties": false,
+                            "description": "Deterministic workspace artifact-content verifier comparing `failureRef` (snapshot tree OID from `replaySources.initialTree`) against `successRef` (terminal assistant message ID from `replaySources.delivery`) using JSON-serialized `expectedArtifactRefs`.",
                             "properties": {
                               "checkerID": {
                                 "const": "artifact-content",
@@ -64596,7 +65162,9 @@
                                 "type": "string"
                               },
                               "expectedArtifactRefs": {
+                                "description": "Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{\"path\":\"out.txt\",\"format\":\"text\",\"content\":\"ok\\n\"}'. Each entry must fail on `failureRef` and pass on `successRef`.",
                                 "items": {
+                                  "description": "JSON-encoded workspace artifact expectation: {\"path\":\"relative/file.txt\",\"format\":\"text\",\"content\":\"...\"} or {\"path\":\"relative/data.json\",\"format\":\"json\",\"content\":{...}}. `path` must be a workspace-relative path without traversal.",
                                   "minLength": 1,
                                   "type": "string"
                                 },
@@ -64604,6 +65172,7 @@
                                 "type": "array"
                               },
                               "failureRef": {
+                                "description": "Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).",
                                 "minLength": 1,
                                 "type": "string"
                               },
@@ -64613,9 +65182,11 @@
                               },
                               "proof": {
                                 "const": "snapshot_transition",
+                                "description": "When set to \"snapshot_transition\", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).",
                                 "type": "string"
                               },
                               "successRef": {
+                                "description": "Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).",
                                 "minLength": 1,
                                 "type": "string"
                               }
@@ -76728,6 +77299,7 @@
                         "oneOf": [
                           {
                             "additionalProperties": false,
+                            "description": "Deterministic workspace artifact-content verifier comparing `failureRef` (snapshot tree OID from `replaySources.initialTree`) against `successRef` (terminal assistant message ID from `replaySources.delivery`) using JSON-serialized `expectedArtifactRefs`.",
                             "properties": {
                               "checkerID": {
                                 "const": "artifact-content",
@@ -76738,7 +77310,9 @@
                                 "type": "string"
                               },
                               "expectedArtifactRefs": {
+                                "description": "Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{\"path\":\"out.txt\",\"format\":\"text\",\"content\":\"ok\\n\"}'. Each entry must fail on `failureRef` and pass on `successRef`.",
                                 "items": {
+                                  "description": "JSON-encoded workspace artifact expectation: {\"path\":\"relative/file.txt\",\"format\":\"text\",\"content\":\"...\"} or {\"path\":\"relative/data.json\",\"format\":\"json\",\"content\":{...}}. `path` must be a workspace-relative path without traversal.",
                                   "minLength": 1,
                                   "type": "string"
                                 },
@@ -76746,6 +77320,7 @@
                                 "type": "array"
                               },
                               "failureRef": {
+                                "description": "Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).",
                                 "minLength": 1,
                                 "type": "string"
                               },
@@ -76755,9 +77330,11 @@
                               },
                               "proof": {
                                 "const": "snapshot_transition",
+                                "description": "When set to \"snapshot_transition\", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).",
                                 "type": "string"
                               },
                               "successRef": {
+                                "description": "Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).",
                                 "minLength": 1,
                                 "type": "string"
                               }
@@ -88240,6 +88817,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -88252,7 +88849,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid MCP server configuration"
           }
         },
         "summary": "Add MCP server",
@@ -95736,6 +96333,33 @@
             },
             "description": "Bad request"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Session or Task not found in the current project"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -95775,7 +96399,7 @@
     },
     "/panel/message/stream": {
       "post": {
-        "description": "Route a desktop panel message through the control message service, streaming deltas via SSE.",
+        "description": "Route a desktop panel message through the control message service, streaming lifecycle and tool progress events (start, tool, done) via SSE. Subscribe to GET /event for incremental assistant text deltas.",
         "operationId": "panel.message.stream",
         "parameters": [
           {
@@ -96104,7 +96728,7 @@
                 }
               }
             },
-            "description": "Streaming panel message events"
+            "description": "Streaming panel message lifecycle events (start, tool, done)"
           },
           "400": {
             "content": {
@@ -96128,6 +96752,33 @@
               }
             },
             "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Session or Task not found in the current project"
           },
           "406": {
             "content": {
@@ -112232,6 +112883,7 @@
                     "type": "string"
                   },
                   "title": {
+                    "description": "Custom title for a forked session; rejected when purpose is side-chat",
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
@@ -117279,9 +117931,11 @@
                     "type": "string"
                   },
                   "modelID": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "providerID": {
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -117339,52 +117993,10 @@
                       "type": "object"
                     },
                     {
-                      "properties": {
-                        "data": {
-                          "properties": {
-                            "message": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "message"
-                          ],
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "ProviderModelNotFoundError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
                     },
                     {
-                      "properties": {
-                        "data": {
-                          "properties": {
-                            "message": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "message"
-                          ],
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "MissingModelConfigError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/MissingModelConfigError"
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
@@ -118488,54 +119100,236 @@
           "content": {
             "application/json": {
               "schema": {
-                "properties": {
-                  "archiveBase64": {
-                    "type": "string"
-                  },
-                  "content": {
-                    "type": "string"
-                  },
-                  "filename": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "files": {
-                    "items": {
-                      "properties": {
-                        "content": {
-                          "type": "string"
-                        },
-                        "contentBase64": {
-                          "type": "string"
-                        },
-                        "path": {
-                          "minLength": 1,
-                          "type": "string"
-                        }
+                "anyOf": [
+                  {
+                    "properties": {
+                      "archiveBase64": {
+                        "type": "string"
                       },
-                      "required": [
-                        "path"
-                      ],
-                      "type": "object"
+                      "content": {
+                        "type": "string"
+                      },
+                      "filename": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "files": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "contentBase64": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "content"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "contentBase64": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "contentBase64"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "allow",
+                          "deny"
+                        ],
+                        "type": "string"
+                      },
+                      "sourceName": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
                     },
-                    "type": "array"
-                  },
-                  "policy": {
-                    "enum": [
-                      "allow",
-                      "deny"
+                    "required": [
+                      "content"
                     ],
-                    "type": "string"
+                    "type": "object"
                   },
-                  "sourceName": {
-                    "minLength": 1,
-                    "type": "string"
+                  {
+                    "properties": {
+                      "archiveBase64": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      },
+                      "filename": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "files": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "contentBase64": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "content"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "contentBase64": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "contentBase64"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "allow",
+                          "deny"
+                        ],
+                        "type": "string"
+                      },
+                      "sourceName": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "archiveBase64": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      },
+                      "filename": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "files": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "contentBase64": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "content"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "contentBase64": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "contentBase64"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "allow",
+                          "deny"
+                        ],
+                        "type": "string"
+                      },
+                      "sourceName": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "archiveBase64"
+                    ],
+                    "type": "object"
                   }
-                },
-                "type": "object"
+                ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {

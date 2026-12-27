@@ -459,7 +459,11 @@ export const chineseReference: Record<string, { title: string; summaries: Record
   "api": {
     title: "速记",
     summaries: {
+      "quicknote.list": "列出速记",
       "quicknote.create": "创建速记",
+      "quicknote.get": "获取速记",
+      "quicknote.update": "更新速记",
+      "quicknote.delete": "删除速记",
     },
   },
   "browser": {

@@ -343,7 +343,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/channel` | 列出渠道 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `channel.list` |
-| POST | `/channel/attachment` | 创建临时渠道附件链接 请求体: `data`, `filename`, `mime`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `channel.attachment.create` |
+| POST | `/channel/attachment` | 创建临时渠道附件链接 请求体: `data`, `filename`, `mime`; 错误: `BadRequestError`, `ChannelAttachmentConfigError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `channel.attachment.create` |
 | GET | `/channel/attachment/{id}` | 读取临时渠道附件 错误: `BadRequestError`, `NotFoundError`. | `channel.attachment.get` |
 | POST | `/channel/delivery` | 核对渠道出站分片并记录提供方回执 请求体: `command`, `platform`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `channel.delivery` |
 | POST | `/channel/message` | 处理渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `channel.message` |
@@ -358,7 +358,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/gateway/capabilities` | 列出网关能力 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `gateway.capabilities` |
 | POST | `/gateway/channel/{platform}/message` | 处理网关渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | 执行网关控制操作 请求体: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `variant`, `workflowCursor`; 错误: `BadRequestError`, `DirectoryRequiredError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SessionForkReplayConflictError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
-| POST | `/gateway/control/message` | 处理网关控制消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `gateway.control.message` |
+| POST | `/gateway/control/message` | 处理网关控制消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `gateway.control.message` |
 | GET | `/gateway/rsi/asset` | 读取指定作用域内的基因组资产 必填查询参数 `path`; 错误: `RsiDomainError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | 编辑基因组资产 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | POST | `/gateway/rsi/budget/resolve` | 审计结算不确定费用或确认超报价冻结 请求体: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.resolveBudget` |
@@ -399,8 +399,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/panel/knowledge/memory/search` | 搜索记忆 请求体: `limit`, `query`, `resultUnit`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `panel.knowledge.memory.search` |
 | DELETE | `/panel/knowledge/memory/{id}` | 删除记忆文件 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `panel.knowledge.memory.delete` |
 | GET | `/panel/knowledge/memory/{id}` | 读取记忆文件的全部片段 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `panel.knowledge.memory.get` |
-| POST | `/panel/message` | 处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `panel.message` |
-| POST | `/panel/message/stream` | 以流式方式处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `panel.message.stream` |
+| POST | `/panel/message` | 处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `panel.message` |
+| POST | `/panel/message/stream` | 以流式方式处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `panel.message.stream` |
 
 ### 专家团
 
@@ -479,7 +479,11 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
+| GET | `/api/v1/notes` | 列出速记 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `quicknote.list` |
 | POST | `/api/v1/notes` | 创建速记 请求体: `content`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `quicknote.create` |
+| DELETE | `/api/v1/notes/{noteID}` | 删除速记 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `quicknote.delete` |
+| GET | `/api/v1/notes/{noteID}` | 获取速记 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `quicknote.get` |
+| PATCH | `/api/v1/notes/{noteID}` | 更新速记 请求体: `content`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `quicknote.update` |
 
 ### 浏览器
 
@@ -519,7 +523,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | DELETE | `/mcp` | 移除项目 MCP 服务 请求体: `names`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `mcp.remove` |
 | GET | `/mcp` | 获取 MCP 状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `mcp.status` |
-| POST | `/mcp` | 添加 MCP 服务 请求体: `config`, `credentialSecret`, `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `mcp.add` |
+| POST | `/mcp` | 添加 MCP 服务 请求体: `config`, `credentialSecret`, `name`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `mcp.add` |
 | DELETE | `/mcp/auth` | 移除 MCP 的 OAuth 授权 请求体: `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `mcp.auth.remove` |
 | POST | `/mcp/auth` | 发起 MCP 的 OAuth 授权 请求体: `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `mcp.auth.start` |
 | POST | `/mcp/auth/authenticate` | 通过 OAuth 进行 MCP 认证 请求体: `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `mcp.auth.authenticate` |
