@@ -15,7 +15,7 @@ import { ConversationCapability } from "@/conversation/capability"
 import { Provider } from "../../provider/provider"
 import { PromptCatalog } from "../../config/prompt-catalog"
 import { mapValues } from "remeda"
-import { AuthReadUnavailableResponse, badRequestBody, errors, namedErrorResponse } from "../error"
+import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { Log } from "../../util/log"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { testNetworkProxy } from "../../util/network-proxy-test"
@@ -116,7 +116,10 @@ export const ConfigRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid configuration patch or unknown model reference",
+            "ProviderModelNotFoundError",
+          ),
           409: {
             description: "Configuration location, environment baseline or post-write reconciliation conflict",
             content: { "application/json": { schema: resolver(z.union([
@@ -179,10 +182,10 @@ export const ConfigRoutes = lazy(() =>
             },
           },
           400: {
-            description: "Proxy test result for an invalid proxy draft",
+            description: "Invalid request or proxy test draft",
             content: {
               "application/json": {
-                schema: resolver(NetworkProxyTestResponse),
+                schema: resolver(z.union([BAD_REQUEST_SCHEMA, NetworkProxyTestResponse])),
               },
             },
           },

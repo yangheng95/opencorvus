@@ -5,7 +5,8 @@ import { Event } from "@/engine/model"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore, protocolTimelineOrderKey } from "@/protocol/store"
 import { ProjectTable } from "@/project/project.sql"
-import { Database, and, desc, eq, inArray, or, sql } from "@/storage/db"
+import { PartTable } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
 import {
   MailboxAgentMessagePayload,
@@ -173,7 +174,75 @@ function structuredErrorMessage(payload: Record<string, unknown>): string | unde
   return undefined
 }
 
-function systemMailboxBody(eventType: string, payload: Record<string, unknown>): string {
+const MACHINE_TASK_SETTLEMENT_SUMMARY_RE = /^Task\s+\S+\s+settled\b/i
+const MAILBOX_SETTLED_EXCERPT_MAX_CHARS = 240
+const MAILBOX_SETTLED_NEUTRAL_BODY = "Task settled without visible text output."
+
+export function formatSettledAssistantExcerpt(
+  parts: readonly { type?: unknown; text?: unknown; ignored?: unknown; synthetic?: unknown }[],
+): string | undefined {
+  const chunks: string[] = []
+  for (const part of parts) {
+    if (part.type !== "text" || part.ignored === true || part.synthetic === true) continue
+    if (typeof part.text !== "string") continue
+    const trimmed = part.text.trim()
+    if (trimmed) chunks.push(trimmed)
+  }
+  if (chunks.length === 0) return undefined
+  const normalized = chunks.join("\n").replace(/\s+/g, " ").trim()
+  if (!normalized) return undefined
+  const codePoints = Array.from(normalized)
+  if (codePoints.length <= MAILBOX_SETTLED_EXCERPT_MAX_CHARS) return normalized
+  return `${codePoints.slice(0, MAILBOX_SETTLED_EXCERPT_MAX_CHARS - 1).join("").trimEnd()}…`
+}
+
+function settledAssistantOutcomes(rows: readonly MailboxSourceRow[]): Map<string, string> {
+  const messageIDs = [
+    ...new Set(
+      rows
+        .filter((row) => row.event.type === "task.settled")
+        .map((row) => textField(payloadRecord(row.event.payload), "assistantMessageID"))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  if (messageIDs.length === 0) return new Map()
+  const partRows = Database.use((db) =>
+    db
+      .select({ messageID: PartTable.message_id, data: PartTable.data })
+      .from(PartTable)
+      .where(and(inArray(PartTable.message_id, messageIDs), sql`json_extract(${PartTable.data}, '$.type') = 'text'`))
+      .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+      .all(),
+  )
+  const grouped = new Map<string, Array<{ type?: unknown; text?: unknown; ignored?: unknown; synthetic?: unknown }>>()
+  for (const part of partRows) {
+    const bucket = grouped.get(part.messageID) ?? []
+    bucket.push(part.data as { type?: unknown; text?: unknown; ignored?: unknown; synthetic?: unknown })
+    grouped.set(part.messageID, bucket)
+  }
+  const outcomes = new Map<string, string>()
+  for (const [messageID, parts] of grouped) {
+    const excerpt = formatSettledAssistantExcerpt(parts)
+    if (excerpt) outcomes.set(messageID, excerpt)
+  }
+  return outcomes
+}
+
+function systemMailboxBody(
+  eventType: string,
+  payload: Record<string, unknown>,
+  settledOutcomes?: ReadonlyMap<string, string>,
+): string {
+  if (eventType === "task.settled") {
+    const assistantMessageID = textField(payload, "assistantMessageID")
+    const assistantExcerpt = assistantMessageID ? settledOutcomes?.get(assistantMessageID) : undefined
+    if (assistantExcerpt) return assistantExcerpt
+    const err = structuredErrorMessage(payload)
+    if (err) return err
+    const summary = textField(payload, "summary")
+    if (summary && !MACHINE_TASK_SETTLEMENT_SUMMARY_RE.test(summary)) return summary
+    return MAILBOX_SETTLED_NEUTRAL_BODY
+  }
   const message =
     textField(payload, "details") ??
     textField(payload, "error") ??
@@ -235,7 +304,11 @@ function isMailboxSourceEvent(type: string, payload: unknown): boolean {
   return mailboxPresentation(type, payloadRecord(payload)) !== undefined
 }
 
-function mailboxItemFromRow(input: { row: MailboxSourceRow; state?: MailboxState }): MailboxItem {
+function mailboxItemFromRow(input: {
+  row: MailboxSourceRow
+  state?: MailboxState
+  settledOutcomes?: ReadonlyMap<string, string>
+}): MailboxItem {
   const { event, taskTitle } = input.row
   const payload = payloadRecord(event.payload)
   if (event.type === MAILBOX_MESSAGE_EVENT_TYPE) {
@@ -271,7 +344,7 @@ function mailboxItemFromRow(input: { row: MailboxSourceRow; state?: MailboxState
     category: presentation.category,
     attention: presentation.attention || payload.blocking === true,
     subject: taskTitle,
-    body: systemMailboxBody(event.type, payload),
+    body: systemMailboxBody(event.type, payload, input.settledOutcomes),
     evidenceLocators: evidenceLocatorList(payload, "evidenceLocators"),
     sourceAgentID: agent,
     sessionID: event.session_id ?? textField(payload, "sessionID") ?? textField(payload, "session_id"),
@@ -319,6 +392,7 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
   const search = input.search?.trim().toLowerCase() ?? ""
   const state = mailboxState()
   const allRows = allMailboxSourceRows()
+  const settledOutcomes = settledAssistantOutcomes(allRows)
   let activeCount = 0
   let archivedCount = 0
   let unreadCount = 0
@@ -338,7 +412,7 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
     const inView = view === "archived" ? itemState?.archivedAt !== undefined : itemState?.archivedAt === undefined
     if (!inView) return false
     if (search) {
-      const item = mailboxItemFromRow({ row, state: itemState })
+      const item = mailboxItemFromRow({ row, state: itemState, settledOutcomes })
       const fields = [item.subject, item.body, item.sourceAgentID, item.expertSquadID, item.taskTitle,
         item.taskDirectory, item.taskDirectory.replaceAll("\\", "/"), row.projectName]
       if (!fields.some(value => value?.toLowerCase().includes(search))) return false
@@ -351,7 +425,7 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
   })
   const hasMore = pageRows.length > limit
   const scannedRows = pageRows.slice(0, limit)
-  const items = scannedRows.map((row) => mailboxItemFromRow({ row, state: state.get(row.event.id) }))
+  const items = scannedRows.map((row) => mailboxItemFromRow({ row, state: state.get(row.event.id), settledOutcomes }))
   const cursorRow = hasMore ? scannedRows.at(-1)?.event : undefined
   return MailboxPage.parse({
     items,

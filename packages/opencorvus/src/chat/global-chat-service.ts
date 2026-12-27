@@ -32,6 +32,7 @@ export namespace GlobalConversationService {
   export async function create(input: {
     experience: ConversationExperience
     sessionID: string
+    title?: string
     creationMetadata?: Record<string, unknown>
     creationAllocation: Parameters<typeof GlobalCreationAllocation.materializeProject>[0]
     commitInTransaction?: (db: Database.TxOrDb, session: Session.Info) => void
@@ -43,12 +44,14 @@ export namespace GlobalConversationService {
       await preflight({ model: input.model, variant: input.variant, configSnapshot: input.configSnapshot ?? await Config.getGlobal() })
     ).initialOverlay
     const carryingProject = await GlobalCreationAllocation.materializeProject(input.creationAllocation)
+    const title = input.title?.trim()
     return Instance.provide({
       directory: carryingProject.directory,
       init: InstanceBootstrap,
       fn: async () => ({
         session: await createRightSidebarConversationSession(input.experience, {
           id: input.sessionID,
+          ...(title ? { title } : {}),
           configOverlay: initialConfigOverlay,
           creationMetadata: input.creationMetadata,
           commitInTransaction: input.commitInTransaction,

@@ -187,6 +187,7 @@ export async function executePublicWake(
         const created = await requireGlobalConversationCreator()({
           experience: "chat",
           model: job.model_provider_id && job.model_id ? `${job.model_provider_id}/${job.model_id}` : undefined,
+          title: job.name,
           sessionID: targetSessionID,
           creationAllocation: target.allocation,
         })

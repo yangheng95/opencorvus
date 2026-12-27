@@ -173,6 +173,7 @@ export type AutomationFireHistoryView = {
 export type GlobalConversationCreator = (input: {
   experience: ConversationExperience
   model?: string
+  title?: string
   sessionID: string
   creationAllocation: Parameters<typeof GlobalCreationAllocation.materializeProject>[0]
 }) => Promise<{ session: Session.Info }>
