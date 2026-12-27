@@ -38,7 +38,7 @@ export type Terminal = z.infer<typeof Terminal>
 
 export const NETWORK_PROXY_CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/
 
-export function validateNetworkProxyUrl(rawUrl: string): string | undefined {
+function validateNetworkProxyUrl(rawUrl: string): string | undefined {
   if (NETWORK_PROXY_CONTROL_CHAR_RE.test(rawUrl)) {
     return "Network proxy URL cannot contain control characters."
   }

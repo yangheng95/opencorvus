@@ -84,12 +84,9 @@ describe("channel validation attribution", () => {
   const extract = (body: unknown) =>
     extractChannelFieldErrors(new ApiError(400, "config", body, {}, "PATCH"), "slack", fields)
 
-  test("prose diagnostics belong to the form", () => {
-    expect(extract({ message: "token expired", data: { message: "logging enabled" } })).toEqual({})
-  })
-
-  test("only matching channel field paths in either structured issue list own diagnostics", () => {
+  test("matching channel paths attribute structured field errors alongside form diagnostics", () => {
     expect(extract({
+      message: "token expired",
       error: [
         { path: ["channel", "telegram", "token"], message: "other token" },
         { path: ["token"], message: "token in another section" },
@@ -97,7 +94,10 @@ describe("channel validation attribution", () => {
         { message: "token missing" },
         { path: ["channel", "slack", "token"], message: "  Invalid credential  " },
       ],
-      data: { issues: [{ path: ["channel", "slack", "enabled"], message: "Expected a boolean" }] },
+      data: {
+        message: "logging enabled",
+        issues: [{ path: ["channel", "slack", "enabled"], message: "Expected a boolean" }],
+      },
     })).toEqual({ token: "Invalid credential", enabled: "Expected a boolean" })
   })
 })

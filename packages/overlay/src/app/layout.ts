@@ -28,7 +28,7 @@ let pendingPaneLayoutState: PaneState | null = null
 
 const [panelInlineSize, setPanelInlineSize] = createSignal(0, { equals: false })
 const [narrowSidebarExpanded, setNarrowSidebarExpanded] = createSignal(false)
-export { panelInlineSize, narrowSidebarExpanded, setNarrowSidebarExpanded }
+export { panelInlineSize, setNarrowSidebarExpanded }
 
 export const workspacePaneConfig: PaneConfig = {
   ...PANEL_PANE_CONFIG,

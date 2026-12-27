@@ -1,5 +1,4 @@
 import { t } from "../utils/i18n"
-export { formatDocumentFindCount } from "../utils/document-find"
 import { resolveDocumentFindKeyAction } from "../utils/keyboard"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"

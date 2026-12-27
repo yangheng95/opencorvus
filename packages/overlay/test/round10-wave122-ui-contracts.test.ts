@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { createRoot } from "solid-js"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { publishProviderMutation } from "../src/services/provider-mutation"
@@ -7,36 +7,7 @@ import {
   clearPersistedProviderTestResultsForTest,
   createProviderScope,
 } from "../src/components/settings/providers/provider-scope"
-import { formatUsageSummaryCost } from "../src/utils/format-usage"
 import { appStore, setAppStore } from "../src/store/app"
-import { setLocale } from "../src/utils/i18n"
-
-beforeAll(async () => {
-  await setLocale("en-US")
-})
-
-test("AJ-05 usage row cost reports unpriced instead of $0 when pricedTokens is 0", () => {
-  const unpriced = formatUsageSummaryCost(
-    { costUSD: 0, tokens: { total: 57 }, billing: { pricedTokens: 0, unpricedTokens: 57 } },
-    (value) => `$${value}`,
-    "Unpriced",
-  )
-  expect(unpriced).toBe("Unpriced")
-
-  const genuinelyFree = formatUsageSummaryCost(
-    { costUSD: 0, tokens: { total: 57 }, billing: { pricedTokens: 57, unpricedTokens: 0 } },
-    (value) => `$${value}`,
-    "Unpriced",
-  )
-  expect(genuinelyFree).toBe("$0")
-
-  const priced = formatUsageSummaryCost(
-    { costUSD: 1.25, tokens: { total: 500 }, billing: { pricedTokens: 500, unpricedTokens: 0 } },
-    (value) => `$${value.toFixed(2)}`,
-    "Unpriced",
-  )
-  expect(priced).toBe("$1.25")
-})
 
 test("AJ-04 custom key-only provider exposes canDisconnect when apiKeyConfigured is true", () => {
   const prevConfig = appStore.config

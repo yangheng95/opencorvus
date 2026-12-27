@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { auditArtifactReadLocatorsFromFacts } from "../src/artifact/read-facts"
+import { auditArtifactReadLocatorsFromFacts } from "../src/artifact/read-facts.js"
 
 test("inline terminal windows must account for the exact resource size in bytes", () => {
   const locator = {

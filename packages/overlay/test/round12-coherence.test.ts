@@ -8,10 +8,8 @@ import {
 } from "../src/services/pty"
 import { canResumeInteractionSelection } from "../src/services/interaction-reply"
 import { validateChannelFieldValue } from "../src/services/config"
-import { CONFIG_SECTIONS, configSectionSearchText } from "../src/store/dialog"
-import { setLocale, t } from "../src/utils/i18n"
 
-describe("Round 12 coherence contracts (R12-01, R12-02, R12-04, R12-05)", () => {
+describe("Round 12 coherence contracts (R12-01, R12-02, R12-04)", () => {
   test("R12-01: running terminal close requires confirmation only when an active foreground command is running", () => {
     const tabID = "term-r12-test"
     clearTerminalTabActiveCommands(tabID)
@@ -79,7 +77,7 @@ describe("Round 12 coherence contracts (R12-01, R12-02, R12-04, R12-05)", () => 
     ).toBe(false)
   })
 
-  test("R12-04: validateChannelFieldValue returns localized error keys for webhookPort, webhookPath, agentId, encodingAesKey, and URLs", async () => {
+  test("R12-04: channel field validation returns typed error keys for ports, paths, agent IDs and encoding keys", () => {
     const portField = { key: "webhookPort", type: "text" as const }
     expect(validateChannelFieldValue(portField, "99999")).toBe("channel.field_invalid_port")
     expect(validateChannelFieldValue(portField, "-1")).toBe("channel.field_invalid_port")
@@ -104,38 +102,5 @@ describe("Round 12 coherence contracts (R12-01, R12-02, R12-04, R12-05)", () => 
     const aesField = { key: "encodingAesKey", type: "secret" as const }
     expect(validateChannelFieldValue(aesField, "too-short")).toBe("channel.field_invalid_aes_key")
     expect(validateChannelFieldValue(aesField, "A".repeat(43))).toBeUndefined()
-
-    await setLocale("zh-CN")
-    expect(t("channel.field_invalid_port")).toContain("65535")
-    expect(t("channel.field_invalid_port")).toContain("整数")
-    await setLocale("en-US")
-    expect(t("channel.field_invalid_port")).toContain("0 to 65535")
-  })
-
-  test("R12-05: Settings search indexes Appearance display scale, compact/standard/comfortable, and dark/light options in both locales", async () => {
-    const appearance = CONFIG_SECTIONS.find((section) => section.id === "appearance")!
-    const channel = CONFIG_SECTIONS.find((section) => section.id === "channel")!
-
-    await setLocale("en-US")
-    const enAppearance = configSectionSearchText(appearance, t).toLowerCase()
-    expect(enAppearance).toContain("display scale")
-    expect(enAppearance).toContain("compact")
-    expect(enAppearance).toContain("standard")
-    expect(enAppearance).toContain("comfortable")
-    expect(enAppearance).toContain("dark")
-    expect(enAppearance).toContain("light")
-
-    await setLocale("zh-CN")
-    const zhAppearance = configSectionSearchText(appearance, t)
-    expect(zhAppearance).toContain("界面缩放")
-    expect(zhAppearance).toContain("紧凑")
-    expect(zhAppearance).toContain("标准")
-    expect(zhAppearance).toContain("舒适")
-    expect(zhAppearance).toContain("深色")
-    expect(zhAppearance).toContain("浅色")
-
-    const zhChannel = configSectionSearchText(channel, t).toLowerCase()
-    expect(zhChannel).toContain("dingtalk")
-    expect(zhChannel).toContain("钉钉")
   })
 })

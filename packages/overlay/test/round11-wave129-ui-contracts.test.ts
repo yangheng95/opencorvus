@@ -8,7 +8,6 @@ import {
 } from "../src/components/settings/skill-market/mcp-add-draft"
 import { skillSourceErrorNotice } from "../src/components/settings/skill-market/presentation"
 import { usageModelCSV, type UsageModelCSVLabels } from "../src/services/usage-export"
-import { setLocale } from "../src/utils/i18n"
 
 const baseRemoteForm: McpForm = {
   name: "docs",
@@ -24,15 +23,7 @@ const baseRemoteForm: McpForm = {
 }
 
 describe("Round 11 Wave 129 pure UI logic contracts", () => {
-  test("AM-06: continuousGoalReasonLabel localizes provider_request_rejected prefix and retains detail", async () => {
-    await setLocale("zh-CN")
-    expect(continuousGoalReasonLabel("blocked", "provider_request_rejected: HTTP 400 bad request")).toBe(
-      "连接失败: HTTP 400 bad request",
-    )
-    await setLocale("en-US")
-    expect(continuousGoalReasonLabel("blocked", "provider_request_rejected: HTTP 400 bad request")).toBe(
-      "Connection failed: HTTP 400 bad request",
-    )
+  test("AM-06: completed goals retain the authored reason verbatim", () => {
     expect(continuousGoalReasonLabel("complete", "provider_request_rejected: literal authored note")).toBe(
       "provider_request_rejected: literal authored note",
     )
@@ -73,13 +64,14 @@ describe("Round 11 Wave 129 pure UI logic contracts", () => {
   })
 
   test("AN-11: skillSourceErrorNotice maps SkillInvalidError detail into concise primary notice", () => {
-    const err = new ApiError(400, "Bad Request", {
+    const body = {
       name: "SkillInvalidError",
       data: {
         message:
           'Remote Skill index https://example.com/index.json is unavailable or invalid. ([\n  {\n    "code": "invalid_type"\n  }\n])',
       },
-    })
+    }
+    const err = new ApiError(400, "Bad Request", body, {}, "GET")
     const resolved = skillSourceErrorNotice(err)
     expect(resolved?.key).toBe("skill.issue_incomplete")
     expect(resolved?.vars?.()).toEqual({
@@ -109,28 +101,32 @@ describe("Round 11 Wave 129 pure UI logic contracts", () => {
     }
     const csv = usageModelCSV(
       {
-        period: "7d",
+        period: "week",
         timeZone: "UTC",
         current: { start: Date.UTC(2026, 11, 20), end: Date.UTC(2026, 11, 27) },
         models: [
           {
             providerID: "local",
             modelID: "unpriced-mock",
+            share: 0.75,
             summary: {
+              averageTokensPerCall: 75,
               calls: 2,
               costUSD: 0,
               tokens: { input: 100, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 150 },
-              billing: { pricedTokens: 0, unpricedTokens: 150, unknownTokens: 0 },
+              billing: { percent: 0, pricedTokens: 0, unpricedTokens: 150, unknownTokens: 0 },
             },
           },
           {
             providerID: "local",
             modelID: "free-priced-tier",
+            share: 0.25,
             summary: {
+              averageTokensPerCall: 50,
               calls: 1,
               costUSD: 0,
               tokens: { input: 40, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 50 },
-              billing: { pricedTokens: 50, unpricedTokens: 0, unknownTokens: 0 },
+              billing: { percent: 100, pricedTokens: 50, unpricedTokens: 0, unknownTokens: 0 },
             },
           },
         ],

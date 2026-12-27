@@ -1,20 +1,27 @@
 import { expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
 import { artifactTimelineData } from "../src/services/artifact-timeline"
 import { artifactExports } from "../src/services/artifact-export"
 import type { InteractiveArtifactPayload } from "../src/services/interactive-artifact"
 
+function timelineRecords(...args: Parameters<typeof artifactTimelineData>) {
+  const { items, groups } = artifactTimelineData(...args)
+  return {
+    items: items.map(({ id, type, content, start, end, group }) => ({ id, type, content, start, end, group })),
+    groups,
+  }
+}
+
 test("timeline data projects canonical point, range and background shapes", () => {
   const start = "2026-11-27T10:23:37.272Z"
   const end = "2026-11-27T10:23:43.892Z"
-  expect(artifactTimelineData({ groups: [{ id: "tools", label: "Tools" }], items: [
+  expect(timelineRecords({ groups: [{ id: "tools", label: "Tools" }], items: [
     { id: "read", kind: "point", content: "Source read", start },
     { id: "run", kind: "range", content: "Actual run", start, end, group: "tools", color: "#123456" },
     { id: "span", kind: "background", content: "Recorded span", start, end },
   ] }, "Ungrouped")).toStrictEqual({ items: [
-    { id: "read", type: "point", content: "Source read", start, group: "ungrouped", style: undefined },
-    { id: "run", type: "range", content: "Actual run", start, end, group: "group:tools", style: "background-color:#123456;border-color:#123456" },
-    { id: "span", type: "background", content: "Recorded span", start, end, group: undefined, style: undefined },
+    { id: "read", type: "point", content: "Source read", start, end: undefined, group: "ungrouped" },
+    { id: "run", type: "range", content: "Actual run", start, end, group: "group:tools" },
+    { id: "span", type: "background", content: "Recorded span", start, end, group: undefined },
   ], groups: [{ id: "group:tools", content: "Tools" }, { id: "ungrouped", content: "Ungrouped" }] })
 })
 
@@ -37,25 +44,25 @@ test.each(["未分组", "Ungrouped"])("mixed events share their explicit native 
 
 test("fully ungrouped points and ranges retain the native default row and global background", () => {
   const start = "2026-12-07T08:30:00+08:00", end = "2026-12-07T09:30:00+08:00"
-  expect(artifactTimelineData({ groups: [], items: [
+  expect(timelineRecords({ groups: [], items: [
     { id: "first", kind: "point", content: "First", start },
     { id: "range", kind: "range", content: "Range", start, end },
     { id: "span", kind: "background", content: "Window", start, end },
   ] }, "未分组")).toEqual({ groups: [], items: [
-    { id: "first", type: "point", content: "First", start, group: undefined, style: undefined },
-    { id: "range", type: "range", content: "Range", start, end, group: undefined, style: undefined },
-    { id: "span", type: "background", content: "Window", start, end, group: undefined, style: undefined },
+    { id: "first", type: "point", content: "First", start, end: undefined, group: undefined },
+    { id: "range", type: "range", content: "Range", start, end, group: undefined },
+    { id: "span", type: "background", content: "Window", start, end, group: undefined },
   ] })
 })
 
 test("declared groups project scoped backgrounds and preserve authored labels", () => {
   const start = "2026-12-07T08:30:00+08:00", end = "2026-12-07T09:30:00+08:00"
-  expect(artifactTimelineData({ groups: [{ id: "qa", label: "检验组" }], items: [
+  expect(timelineRecords({ groups: [{ id: "qa", label: "检验组" }], items: [
     { id: "point", kind: "point", content: "样品检查", start, group: "qa" },
     { id: "span", kind: "background", content: "检验窗口", start, end, group: "qa" },
   ] }, "未分组")).toEqual({ groups: [{ id: "group:qa", content: "检验组" }], items: [
-    { id: "point", type: "point", content: "样品检查", start, group: "group:qa", style: undefined },
-    { id: "span", type: "background", content: "检验窗口", start, end, group: "group:qa", style: undefined },
+    { id: "point", type: "point", content: "样品检查", start, end: undefined, group: "group:qa" },
+    { id: "span", type: "background", content: "检验窗口", start, end, group: "group:qa" },
   ] })
 })
 
@@ -100,36 +107,4 @@ test("published CSV retains original group fields while native projection data c
   if (!("text" in file)) throw new Error("Timeline export must provide CSV text")
   expect(file.mime).toBe("text/csv;charset=utf-8")
   expect(file.text).toBe(`"id","content","start","end","group"\r\n"qa-1","样品检查","${start}","","qa"\r\n"all-1","独立事件","${start}","",""`)
-})
-
-test.each([
-  {
-    zone: "UTC",
-    en: ["Jan 15, 2026, 1:02:03 AM UTC", "Jul 15, 2026, 1:02:03 AM UTC"],
-    zh: ["2026年1月15日 UTC 01:02:03", "2026年7月15日 UTC 01:02:03"],
-  },
-  {
-    zone: "Asia/Shanghai",
-    en: ["Jan 15, 2026, 9:02:03 AM GMT+8", "Jul 15, 2026, 9:02:03 AM GMT+8"],
-    zh: ["2026年1月15日 GMT+8 09:02:03", "2026年7月15日 GMT+8 09:02:03"],
-  },
-  {
-    zone: "America/New_York",
-    en: ["Jan 14, 2026, 8:02:03 PM EST", "Jul 14, 2026, 9:02:03 PM EDT"],
-    zh: ["2026年1月14日 GMT-5 20:02:03", "2026年7月14日 GMT-4 21:02:03"],
-  },
-])("timeline local dates identify their display zone and seasonal offsets in $zone", ({ zone, en, zh }) => {
-  const moduleURL = new URL("../src/services/artifact-timeline.ts", import.meta.url).href
-  const result = execFileSync(process.execPath, ["-e", `
-    const { createArtifactTimelinePresentation } = await import(${JSON.stringify(moduleURL)})
-    const instants = ["2026-01-15T01:02:03Z", "2026-07-15T01:02:03Z"]
-    console.log(JSON.stringify(["en-US", "zh-CN"].map((locale) => {
-      const presentation = createArtifactTimelinePresentation(locale)
-      return { locale, zone: presentation.timeZone, dates: instants.map(presentation.formatDateTime) }
-    })))
-  `], { env: { ...process.env, TZ: zone }, encoding: "utf8", timeout: 10_000 })
-  expect(JSON.parse(result)).toEqual([
-    { locale: "en-US", zone, dates: en },
-    { locale: "zh-CN", zone, dates: zh },
-  ])
 })

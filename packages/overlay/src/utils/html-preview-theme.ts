@@ -79,7 +79,7 @@ export function previewThemeScheme(
 }
 
 /** Fixed-palette documents receive no theme overrides. */
-export function prepareThemedHtmlSrcdoc(html: string, initialScheme: "light" | "dark", metadata = previewMetadata(html)): string {
+function prepareThemedHtmlSrcdoc(html: string, initialScheme: "light" | "dark", metadata = previewMetadata(html)): string {
   if (!metadata.adaptive) return html
   const bridge =
     `<style id="oc-theme-bridge">:root,body{color-scheme:${initialScheme} !important;}</style>` +

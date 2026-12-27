@@ -307,6 +307,18 @@ describe("Harness Slices Y-Z backend, CLI, and protocol remediation", () => {
           const session = await Session.create({ kind: "assistant", title: "Phoenix-992" })
           const messageID = Identifier.ascending("message")
           const now = Date.now()
+          const data: Omit<import("@/session/message").Message.Assistant, "id" | "sessionID"> = {
+            role: "assistant",
+            author: "assistant",
+            time: { created: now, completed: now },
+            parentID: Identifier.ascending("message"),
+            modelID: "deepseek-flash",
+            providerID: "deepseek",
+            agent: "chat",
+            path: { cwd: tmp.path, root: tmp.path },
+            cost: 0,
+            tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+          }
           Database.transaction((db) => {
             const { MessageTable, InteractiveArtifactTable } = require("@/session/session.sql") as typeof import("@/session/session.sql")
             db.insert(MessageTable)
@@ -315,32 +327,16 @@ describe("Harness Slices Y-Z backend, CLI, and protocol remediation", () => {
                 session_id: session.id,
                 time_created: now,
                 time_updated: now,
-                data: {
-                  role: "assistant",
-                  time: { created: now, completed: now },
-                  parentID: Identifier.ascending("message"),
-                  modelID: "deepseek-flash",
-                  providerID: "deepseek",
-                  mode: "chat",
-                  agent: "chat",
-                  path: { cwd: tmp.path, root: tmp.path },
-                  cost: 0,
-                  tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
-                },
+                data,
               })
               .run()
             const artifactID = Identifier.ascending("artifact")
             db.insert(InteractiveArtifactTable)
               .values({
                 id: artifactID,
-                session_id: session.id,
                 message_id: messageID,
-                tool_call_id: "call_phoenix_y06",
-                renderer: "html",
-                title: "Astra Y alpha",
-                version: 1,
-                schema_version: 1,
-                payload: { html: "<p>Phoenix</p>" },
+                mcp_tool_call_id: "call_phoenix_y06",
+                payload: { schemaVersion: "1", renderer: "document@1", title: "Astra Y alpha", markdown: "Phoenix" },
                 time_created: now,
                 time_updated: now,
               })

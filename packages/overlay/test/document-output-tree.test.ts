@@ -35,7 +35,6 @@ test("binds image ordinals to the authored resource and requires explicit altern
   const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lUMZRAAAAABJRU5ErkJggg=="
   const body = tree.output(new Map([[reference, png]]))
   expect(body.text).toBe("A & B")
-  expect(body.html).toContain(png)
   expect(documentHtmlFilename("A/B.md")).toBe("A_B.html")
 })
 

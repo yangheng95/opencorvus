@@ -99,7 +99,7 @@ export const InstanceDisposed = BusEvent.define(
   }),
 )
 
-export function evaluateSubscriptionMatches(
+function evaluateSubscriptionMatches(
   sub: Subscription,
   type: string,
 ): { matched: true } | { matched: false } | { matched: "error"; error: unknown } {

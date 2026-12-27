@@ -64,7 +64,6 @@ import { goalSlug } from "./goal-mutation"
 
 export {
   ResearchArtifactContractError,
-  insertOrReuseExactEngineArtifact,
   persistTaskResearchBrief,
   persistTaskFrontendResearchBrief,
   persistTaskResearchPartial,

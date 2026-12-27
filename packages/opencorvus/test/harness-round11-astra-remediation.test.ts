@@ -49,8 +49,7 @@ describe("Round 11 Astra Slices AK–AN positive contract suite", () => {
         workspaceRoot: process.cwd(),
       },
     )
-    expect(scopeBashDeny.decision).toBe("deny")
-    expect(scopeBashDeny.rule).toBe("Bash(rm -rf:*)")
+    expect(scopeBashDeny).toMatchObject({ decision: "deny", rule: "Bash(rm -rf:*)" })
 
     await using project = await memoryProject()
     await Instance.provide({

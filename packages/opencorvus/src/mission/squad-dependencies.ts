@@ -8,7 +8,7 @@ import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-predicate"
 import { Database, and, eq } from "@/storage/db"
 
-export function dependentMissionIDsForExpertSquad(input: {
+function dependentMissionIDsForExpertSquad(input: {
   expertSquadID: string
   directories: readonly string[]
 }): string[] {

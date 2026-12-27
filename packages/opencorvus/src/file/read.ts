@@ -91,7 +91,7 @@ export async function openDownload(file: string, signal?: AbortSignal, scope: "p
   }
 }
 
-export function isUtf8Text(bytes: Uint8Array): boolean {
+function isUtf8Text(bytes: Uint8Array): boolean {
   return isUtf8(bytes) && !bytes.includes(0)
 }
 

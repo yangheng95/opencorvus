@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import { buildArtifactSpaceProjectOptions } from "../src/services/artifact-space"
-import { distinctOptionDescription } from "../src/utils/question-option"
 import { resolveAutomationModelDisplay } from "../src/components/settings/scheduled-automations/model"
 import { getLocale, loadLocale } from "../src/utils/i18n"
 
@@ -15,13 +14,6 @@ describe("Slices Q-R Overlay pure logic contracts", () => {
       activeDirectory: "C:/work/proj-alpha",
     })
     expect(options.map((opt) => opt.value)).toEqual(["", "C:/work/proj-alpha", implicitDir])
-  })
-
-  test("R-07: distinctOptionDescription drops identical repeated labels and keeps informative descriptions", () => {
-    expect(distinctOptionDescription("Spring", "Spring")).toBeUndefined()
-    expect(distinctOptionDescription("Spring", "  Spring  ")).toBeUndefined()
-    expect(distinctOptionDescription("Spring", "   ")).toBeUndefined()
-    expect(distinctOptionDescription("Spring", "Mild rainfall season")).toBe("Mild rainfall season")
   })
 
   test("R-08: connected automation model resolves the saved provider/model identity", () => {

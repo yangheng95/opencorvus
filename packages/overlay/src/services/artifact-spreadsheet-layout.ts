@@ -1,6 +1,6 @@
-export const SPREADSHEET_DEFAULT_COLUMN_WIDTH = 88
-export const SPREADSHEET_MAX_AUTO_COLUMN_WIDTH = 320
-export const SPREADSHEET_BANNER_COLUMN_CAP = 180
+const SPREADSHEET_DEFAULT_COLUMN_WIDTH = 88
+const SPREADSHEET_MAX_AUTO_COLUMN_WIDTH = 320
+const SPREADSHEET_BANNER_COLUMN_CAP = 180
 
 type SpreadsheetLayoutCell = {
   address: string
@@ -39,7 +39,7 @@ function isWideGlyph(codePoint: number): boolean {
 }
 
 /** Estimate rendered column pixel width for a displayed spreadsheet value. */
-export function estimateSpreadsheetCellWidth(value: string | number | boolean | null | undefined): number {
+function estimateSpreadsheetCellWidth(value: string | number | boolean | null | undefined): number {
   if (value === null || value === undefined) return SPREADSHEET_DEFAULT_COLUMN_WIDTH
   const text = String(value)
   if (!text.length) return SPREADSHEET_DEFAULT_COLUMN_WIDTH

@@ -6,7 +6,7 @@
 import z from "zod"
 import { VISUAL_FEEDBACK_VERIFICATION_SCORER_NAME } from "./prebuilt-scorer"
 
-export const AcceptanceSeverity = z.enum(["essential", "important", "optional", "pitfall"])
+const AcceptanceSeverity = z.enum(["essential", "important", "optional", "pitfall"])
 const LlmJudgeInputKind = z.enum(["acceptance_summary", "changed_files", "requirement_text"])
 
 const AcceptanceSourceSchema = z

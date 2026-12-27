@@ -25,7 +25,7 @@ import { ApiError } from "./api-request"
 
 export {
   ApiError, apiRequest, apiJson, apiJsonWithTimeout, isRequestInterruption, mergeAbortSignals,
-  onApiError, serverSettledRequest, type ApiRequestInit, type ApiJsonInit,
+  onApiError, serverSettledRequest,
 } from "./api-request"
 export { DEFAULT_SERVER }
 export {

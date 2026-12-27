@@ -36,13 +36,13 @@ export interface CodeEditorRevealTarget {
 // highlight. Longer bands are capped: decorating six figures of lines to mark
 // "the file" costs a frame and communicates nothing.
 const REVEAL_HIGHLIGHT_LINE_LIMIT = 400
-export const CODE_EDITOR_TOOLTIP_EDGE_INSET_PX = 8
+const CODE_EDITOR_TOOLTIP_EDGE_INSET_PX = 8
 
 /**
  * Viewport rectangle available for CodeMirror tooltips, inset from window edges
  * so portaled hover cards never press flush against or clip past the viewport.
  */
-export function clampCodeEditorTooltipSpace(
+function clampCodeEditorTooltipSpace(
   viewportWidth: number,
   viewportHeight: number,
   inset = CODE_EDITOR_TOOLTIP_EDGE_INSET_PX,

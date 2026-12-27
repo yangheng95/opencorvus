@@ -49,6 +49,13 @@ const packageRevision = {
   packageDigest: "f".repeat(64),
 }
 
+async function invoke(tool: import("ai").Tool, input: unknown, opts: { toolCallId: string; messages: [] }): Promise<unknown> {
+  if (!tool.execute || !(tool.inputSchema instanceof z.ZodType)) {
+    throw new Error(`Expected an executable tool with a Zod schema for ${opts.toolCallId}`)
+  }
+  return tool.execute(tool.inputSchema.parse(input), { ...opts, context: {} })
+}
+
 async function seedEstablishedTask(title: string) {
   const taskID = Identifier.ascending("task")
   const now = Date.now()
@@ -283,46 +290,64 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
         const finalizeReq = factory.materializeExact("finalize_requirements")!
 
         expect(
-          await registerReq.execute!(
-            { id: "REQ-1", type: "explicit", description: "Serve HTTP API" } as any,
-            { toolCallId: "tc-req-1", messages: [] } as any,
+          await invoke(
+            registerReq,
+            {
+              id: "REQ-1",
+              type: "explicit",
+              description: "Serve HTTP API",
+              acceptance: "GET /health returns HTTP 200",
+              non_goals: "WebSocket support",
+            },
+            { toolCallId: "tc-req-1", messages: [] },
           ),
         ).toContain("OK:")
         expect(
-          await registerDec.execute!(
-            { key: "db", value: "sqlite", reason: "Embedded storage" } as any,
-            { toolCallId: "tc-dec-1", messages: [] } as any,
+          await invoke(
+            registerDec,
+            { key: "db", value: "sqlite", reason: "Embedded storage" },
+            { toolCallId: "tc-dec-1", messages: [] },
           ),
         ).toContain("OK:")
         expect(
-          await registerDec.execute!(
-            { key: "db", value: "sqlite", reason: "Embedded storage" } as any,
-            { toolCallId: "tc-dec-1", messages: [] } as any,
+          await invoke(
+            registerDec,
+            { key: "db", value: "sqlite", reason: "Embedded storage" },
+            { toolCallId: "tc-dec-1", messages: [] },
           ),
         ).toContain("OK:")
         expect(factory.getCollector().decisions).toHaveLength(1)
 
         expect(
-          await finalizeReq.execute!(
+          await invoke(
+            finalizeReq,
             {
               status: "complete",
               request_sha256: "a".repeat(64),
               requirement_ids: ["REQ-1"],
               source_artifact_locators: [],
               unresolved: [],
-            } as any,
-            { toolCallId: "tc-fin-1", messages: [] } as any,
+            },
+            { toolCallId: "tc-fin-1", messages: [] },
           ),
         ).toContain("OK:")
 
-        const postReq = await registerReq.execute!(
-          { id: "REQ-2", type: "implicit", description: "Late requirement" } as any,
-          { toolCallId: "tc-req-2", messages: [] } as any,
+        const postReq = await invoke(
+          registerReq,
+          {
+            id: "REQ-2",
+            type: "implicit",
+            description: "Late requirement",
+            acceptance: "GET /version returns the server version",
+            non_goals: "Version history",
+          },
+          { toolCallId: "tc-req-2", messages: [] },
         )
         expect(postReq).toContain("Error:")
-        const postDec = await registerDec.execute!(
-          { key: "late", value: "nope", reason: "After finalize" } as any,
-          { toolCallId: "tc-dec-2", messages: [] } as any,
+        const postDec = await invoke(
+          registerDec,
+          { key: "late", value: "nope", reason: "After finalize" },
+          { toolCallId: "tc-dec-2", messages: [] },
         )
         expect(postDec).toContain("Error:")
         expect(factory.getCollector().requirements).toHaveLength(1)
@@ -337,7 +362,8 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
     const addEvidence = research.materializeExact("update_research_evidence")!
     const updateNote = research.materializeExact("update_research_evidence_note")!
     for (let i = 0; i < RESEARCH_BUNDLE_LIMITS.evidenceNotes + 1; i++) {
-      await addEvidence.execute!(
+      await invoke(
+        addEvidence,
         {
           id: `EV-${i + 1}`,
           kind: "code",
@@ -346,29 +372,32 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
           retrieved_at: "2026-12-27T00:00:00Z",
           reliability: "primary",
           excerpt: "verified line",
-        } as any,
-        { toolCallId: `add-ev-${i}`, messages: [] } as any,
+        },
+        { toolCallId: `add-ev-${i}`, messages: [] },
       )
     }
     for (let i = 0; i < RESEARCH_BUNDLE_LIMITS.evidenceNotes; i++) {
-      const res = await updateNote.execute!(
-        { evidence_id: `EV-${i + 1}`, observations: [`Observation ${i + 1}`], artifact_refs: [] } as any,
-        { toolCallId: `note-${i}`, messages: [] } as any,
+      const res = await invoke(
+        updateNote,
+        { evidence_id: `EV-${i + 1}`, observations: [`Observation ${i + 1}`], artifact_refs: [] },
+        { toolCallId: `note-${i}`, messages: [] },
       )
       expect(res).toContain("OK:")
     }
-    const overwriteNote = await updateNote.execute!(
-      { evidence_id: "EV-1", observations: ["Updated observation 1"], artifact_refs: [] } as any,
-      { toolCallId: "note-overwrite", messages: [] } as any,
+    const overwriteNote = await invoke(
+      updateNote,
+      { evidence_id: "EV-1", observations: ["Updated observation 1"], artifact_refs: [] },
+      { toolCallId: "note-overwrite", messages: [] },
     )
     expect(overwriteNote).toContain("OK:")
-    const overflowNote = await updateNote.execute!(
+    const overflowNote = await invoke(
+      updateNote,
       {
         evidence_id: `EV-${RESEARCH_BUNDLE_LIMITS.evidenceNotes + 1}`,
         observations: ["Overflow observation"],
         artifact_refs: [],
-      } as any,
-      { toolCallId: "note-overflow", messages: [] } as any,
+      },
+      { toolCallId: "note-overflow", messages: [] },
     )
     expect(overflowNote).toContain("Error:")
     expect(
@@ -652,12 +681,11 @@ describe("Round 12 Phase 2 — Slice AP remediation contracts", () => {
     const events: string[] = []
     const started = Date.now()
     const err = await withLLMActivity(
-      { sessionID: Identifier.ascending("session"), provider: "test", model: "stuck" },
+      { sessionID: Identifier.ascending("session"), provider: "test", model: "stuck", transport: {} },
       { ...DefaultLLMActivityPolicy, totalMs: 80, firstByteMs: 50, idleMs: 50, maxRetries: { default: 0 }, backoffMs: () => 0 },
       new AbortController().signal,
       () => new Promise<string>(() => {}),
       (ev) => events.push(ev.type),
-      { transport: {} },
     ).catch((e: unknown) => e)
     const elapsed = Date.now() - started
     expect(err).toBeInstanceOf(LLMActivityError)
@@ -698,7 +726,7 @@ describe("Round 12 Phase 3 — Cross-package primitive contracts (AQ-06, AQ-09, 
     const b = { "e\u0301": 2, "\u00e9": 1 }
     expect(stablePublicationValue(a)).toBe(stablePublicationValue(b))
 
-    await using root = await memoryDirectory("aq06-pub")
+    await using root = await memoryDirectory()
     const store = new DurablePublicationStore(root.path)
     const first = await store.create({
       kind: "tree",

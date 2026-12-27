@@ -317,9 +317,9 @@ export function isNetworkProxyDraftDirty(
   )
 }
 
-export type NetworkProxyUrlIssueKey = "channel.field_invalid_url" | "network.proxy.url_invalid"
+type NetworkProxyUrlIssueKey = "channel.field_invalid_url" | "network.proxy.url_invalid"
 
-export function networkProxyUrlError(raw: string): NetworkProxyUrlIssueKey | null {
+function networkProxyUrlError(raw: string): NetworkProxyUrlIssueKey | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
   let parsed: URL

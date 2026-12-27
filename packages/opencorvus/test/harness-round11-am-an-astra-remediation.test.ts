@@ -154,7 +154,6 @@ describe("Round 11 Astra Slices AM-AN backend remediation contracts", () => {
           parentID: u1.id,
           modelID: "test",
           providerID: "test",
-          mode: "build",
           agent: "build",
           path: { cwd: project.path, root: project.path },
           cost: 0,
@@ -167,6 +166,7 @@ describe("Round 11 Astra Slices AM-AN backend remediation contracts", () => {
           type: "text",
           text: "First reply",
         })
+        if (a1.role !== "assistant") throw new Error("Expected assistant reply")
         await Session.updateMessage({
           ...a1,
           finish: "stop",
@@ -267,7 +267,6 @@ describe("Round 11 Astra Slices AM-AN backend remediation contracts", () => {
           parentID: user.id,
           modelID: "test",
           providerID: "test",
-          mode: "build",
           agent: "build",
           path: { cwd: project.path, root: project.path },
           cost: 0,

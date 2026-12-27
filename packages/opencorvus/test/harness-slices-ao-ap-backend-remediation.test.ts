@@ -396,7 +396,8 @@ describe("Slices AO-AP backend remediation contracts (AO-01..AO-07, AP-07 proven
 
   test("AO-07 & AP-07 provenance: RSI workspace verifier documents JSON/tree/delivery formats, reports exact failing index, and manifest carries version_notes_source", () => {
     const workspaceBranch = VerifierSpecSchema.options.find(
-      (opt) => opt.shape.kind.value === "workspace",
+      (opt): opt is Extract<typeof opt, { shape: { kind: { value: "workspace" } } }> =>
+        opt.shape.kind.value === "workspace",
     )
     expect(workspaceBranch?.description).toContain("replaySources.initialTree")
     expect(workspaceBranch?.description).toContain("replaySources.delivery")

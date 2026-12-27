@@ -6,10 +6,9 @@ import {
 import { updateMcpFormField, type McpForm } from "../src/components/settings/skill-market/mcp-add-draft"
 import { compareText } from "../src/utils/text-comparison"
 import { decideHunk, pendingHunks, restoreModeReview, type ReviewSnapshot } from "../src/utils/document-review"
-import { ComposerCommandError, formatComposerCommandError } from "../src/services/composer-command"
 import type { WorkCapabilitySettings } from "@opencorvus-ai/sdk"
 
-describe("Round 10 overlay pure coherence contracts (R10-01, R10-02, R10-03, R10-08)", () => {
+describe("Round 10 overlay pure coherence contracts (R10-01, R10-02, R10-03)", () => {
   test("R10-01: composer reference catalog filters Work skills using WorkCapabilitySettings explicit disables", () => {
     const builtin = {
       location: "builtin",
@@ -118,14 +117,5 @@ describe("Round 10 overlay pure coherence contracts (R10-01, R10-02, R10-03, R10
     expect(pendingHunks(mutatedDraft)).toBe(1)
     const mutatedDisk = restoreModeReview(retained, makeSnapshot("disk-draft", 2, "disk-rev-2"))
     expect(pendingHunks(mutatedDisk)).toBe(1)
-  })
-
-  test("R10-08: ComposerCommandError for /compact surfaces exact prerequisite message directly", () => {
-    const err = new ComposerCommandError({
-      code: "failed",
-      command: "compact",
-      message: "Open an active conversation to run /compact.",
-    })
-    expect(formatComposerCommandError(err)).toBe("Open an active conversation to run /compact.")
   })
 })

@@ -1,5 +1,5 @@
-export const VEGA_COMPACT_LAYOUT_WIDTH = 460
-export const VEGA_TITLE_LIMIT_EXPRESSION =
+const VEGA_COMPACT_LAYOUT_WIDTH = 460
+const VEGA_TITLE_LIMIT_EXPRESSION =
   "containerSize()[0] > 0 ? max(160, containerSize()[0] - 88) : max(160, width)"
 
 const DEFAULT_AXIS_FONT_SIZE = 11

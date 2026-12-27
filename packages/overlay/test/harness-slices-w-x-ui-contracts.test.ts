@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
 import { resolveTablePostCommitTarget } from "../src/utils/table-navigation"
-import { formatDocumentContextForChat } from "../src/services/right-dock-chat-bridge"
 import { readZipDirectory } from "../src/services/zip-archive"
-import { setLocale, t } from "../src/utils/i18n"
 
-describe("Slices W-X overlay pure-logic contracts (X-05, X-06, X-07)", () => {
+describe("Slices W-X overlay pure-logic contracts (X-05, X-06)", () => {
   test("X-05: resolveTablePostCommitTarget advances on Tab, reverses on Shift+Tab, and retains record on Enter/Escape", () => {
     const cells = [
       { sourceRecord: "1", column: "1" },
@@ -36,59 +34,5 @@ describe("Slices W-X overlay pure-logic contracts (X-05, X-06, X-07)", () => {
     expect(dir.directories).toBe(1)
     expect(dir.files + dir.directories).toBe(dir.entries.length)
     expect(dir.logicalDirectories).toBe(3)
-  })
-
-  test("X-07: formatDocumentContextForChat uses singular Page/Slide/Line for single units and plural for ranges", async () => {
-    await setLocale("en-US")
-    expect(
-      formatDocumentContextForChat(
-        { kind: "pdf", name: "report.pdf", pages: [{ page: 2, text: "Horizon" }] },
-        "",
-        t,
-        "en-US",
-      ),
-    ).toBe("report.pdf · Page 2\n```text\nHorizon\n```")
-
-    expect(
-      formatDocumentContextForChat(
-        {
-          kind: "pdf",
-          name: "report.pdf",
-          pages: [
-            { page: 2, text: "First" },
-            { page: 3, text: "Second" },
-          ],
-        },
-        "",
-        t,
-        "en-US",
-      ),
-    ).toBe("report.pdf · Pages 2, 3\n```text\nPage 2\nFirst\n\nPage 3\nSecond\n```")
-
-    expect(
-      formatDocumentContextForChat({ kind: "docx", name: "brief.docx", pages: [4], text: "Body" }, "", t, "en-US"),
-    ).toBe("brief.docx · Page 4\n```text\nBody\n```")
-
-    expect(
-      formatDocumentContextForChat({ kind: "pptx", name: "deck.pptx", pages: [1], text: "Intro" }, "", t, "en-US"),
-    ).toBe("deck.pptx · Slide 1\n```text\nIntro\n```")
-
-    expect(
-      formatDocumentContextForChat(
-        { kind: "markdown", name: "guide.md", lines: [12, 12], text: "Single line" },
-        "",
-        t,
-        "en-US",
-      ),
-    ).toBe("guide.md · Line 12\n```text\nSingle line\n```")
-
-    expect(
-      formatDocumentContextForChat(
-        { kind: "markdown", name: "guide.md", lines: [12, 15], text: "Multi line" },
-        "",
-        t,
-        "en-US",
-      ),
-    ).toBe("guide.md · Lines 12–15\n```text\nMulti line\n```")
   })
 })

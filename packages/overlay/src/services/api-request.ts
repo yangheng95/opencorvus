@@ -73,7 +73,7 @@ function headersFromInit(init?: RequestInit): Record<string, string> | undefined
  * back to direct `fetch`. Use this only when you need status or headers;
  * `apiJson` is still the preferred surface for plain JSON.
  */
-export interface ApiRequestInit extends RequestInit {
+interface ApiRequestInit extends RequestInit {
   authority?: ApiAuthority
   responseKind?: ResponseKind
   timeoutMilliseconds?: number | null
@@ -210,7 +210,7 @@ function pickServerErrorDetail(body: unknown): string {
   }
 }
 
-export interface ApiJsonInit extends RequestInit {
+interface ApiJsonInit extends RequestInit {
   authority?: ApiAuthority
   timeoutMilliseconds?: number | null
 }

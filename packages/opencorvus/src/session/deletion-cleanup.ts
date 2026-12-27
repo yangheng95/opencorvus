@@ -44,7 +44,6 @@ export {
   type SessionDeletionCleanupPlan,
   type SessionDeletionCleanupResidue,
   type SessionDeletionCleanupAuthority,
-  type SessionDeletionCleanupClaim,
 } from "./deletion-authority"
 
 let beforeCommittedTargetCleanupForTest: ((target: string) => void | Promise<void>) | undefined

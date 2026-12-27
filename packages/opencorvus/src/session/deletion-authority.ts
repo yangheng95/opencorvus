@@ -68,7 +68,7 @@ export type SessionDeletionCleanupAuthority = {
   liveness: ProcessLivenessReference
 }
 
-export type SessionDeletionCleanupClaim =
+type SessionDeletionCleanupClaim =
   | { acquired: true; authority: SessionDeletionCleanupAuthority }
   | { acquired: false; ownerOccurrenceID: string }
 

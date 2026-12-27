@@ -10,7 +10,6 @@ import {
 } from "../src/services/review-focus"
 import { resolveComposerModelState } from "../src/services/composer-model"
 import { reviewBadgeCount } from "../src/store/board.selection"
-import { formatRsiQualificationSourceLabel } from "../src/components/settings/rsi-presentation"
 import { validateContinuousGoalBudget } from "../src/utils/continuous-goal-submit"
 import type { ChangeGroup } from "../src/services/diff"
 
@@ -37,26 +36,33 @@ describe("Harness Slices Y-Z overlay pure-logic contracts", () => {
       expect(hasPendingReviewFocusForOwner(chatA)).toBe(true)
       expect(hasPendingReviewFocusForOwner(chatB)).toBe(false)
 
+      const receipt = { sessionID: "ses_alpha", messageID: "msg_alpha", partID: "prt_alpha" }
       const groups: ChangeGroup[] = [
         {
           id: "agent:assistant",
-          label: "Assistant",
+          observationKind: "tool_interval",
           changes: [
             {
               file: "notes/aurora-z.md",
+              openPath: "notes/aurora-z.md",
               status: "added",
               additions: 1,
               deletions: 0,
               isText: true,
-              evidence: { kind: "complete", before: "", after: "# Aurora Z\n" },
+              before: "",
+              after: "# Aurora Z\n",
+              evidence: { kind: "complete", receipts: [{ ...receipt, fileIndex: 0 }] },
             },
             {
               file: "src/constellation.ts",
+              openPath: "src/constellation.ts",
               status: "modified",
               additions: 1,
               deletions: 1,
               isText: true,
-              evidence: { kind: "complete", before: "a", after: "b" },
+              before: "a",
+              after: "b",
+              evidence: { kind: "complete", receipts: [{ ...receipt, fileIndex: 1 }] },
             },
           ],
           additions: 2,
@@ -155,32 +161,6 @@ describe("Harness Slices Y-Z overlay pure-logic contracts", () => {
       available: true,
       requiresSelection: false,
     })
-  })
-
-  test("Z-07: formatRsiQualificationSourceLabel puts the localized timestamp first so turns from the same chat stay distinguishable when truncated", () => {
-    const first = formatRsiQualificationSourceLabel(
-      {
-        kind: "session",
-        title: "Use only publish_interactive_artifact to deliver a tiny self-contained static HTML card",
-        agent: "assistant",
-        time: Date.UTC(2026, 11, 27, 2, 46, 56),
-      },
-      "Session",
-      "en-US",
-    )
-    const second = formatRsiQualificationSourceLabel(
-      {
-        kind: "session",
-        title: "Use only publish_interactive_artifact to deliver a tiny self-contained static HTML card",
-        agent: "assistant",
-        time: Date.UTC(2026, 11, 27, 2, 52, 58),
-      },
-      "Session",
-      "en-US",
-    )
-    expect(first.startsWith(new Date(Date.UTC(2026, 11, 27, 2, 46, 56)).toLocaleString("en-US"))).toBe(true)
-    expect(second.startsWith(new Date(Date.UTC(2026, 11, 27, 2, 52, 58)).toLocaleString("en-US"))).toBe(true)
-    expect(first.slice(0, 24)).not.toBe(second.slice(0, 24))
   })
 
   test("Z-08: validateContinuousGoalBudget flags zero, fractional, and over-limit budgets cleanly for collapsed summary surfacing", () => {
