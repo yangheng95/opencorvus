@@ -8,6 +8,7 @@ import {
   openFileTabs,
   recentFileTabIDs,
 } from "../services/file-workbench"
+import { normalizeProjectFilePath } from "../utils/server-path"
 import { createQuickOpenFileSearch, type QuickOpenProjectScope } from "../services/quick-open-search"
 import { activeDirectory } from "../services/workspace"
 import { useDisclosure } from "../solid/disclosure"
@@ -185,16 +186,47 @@ export function QuickOpenDialog() {
     return style.display !== "none" && style.visibility !== "hidden"
   }
 
-  function focusActiveFileEditor(): boolean {
-    const view = document.querySelector<HTMLElement>('.center-workbench-view[data-workbench-view="file"][data-active="true"]')
+  function findFileTabID(dir: string, filePath: string): string | undefined {
+    const dirKey = projectDirectoryKey(dir)
+    const normalizedPath = normalizeProjectFilePath(filePath, dir)
+    const match = openFileTabs().find(
+      (tab) =>
+        !tab.target.attachment &&
+        projectDirectoryKey(tab.target.directory) === dirKey &&
+        normalizeProjectFilePath(tab.target.path, dir) === normalizedPath,
+    )
+    return match?.id ?? activeFileTab()?.id
+  }
+
+  function focusTargetFileEditor(targetTabID: string | undefined, requireTextEditor: boolean): boolean {
+    const exactView = targetTabID
+      ? document.getElementById(`centerWorkbenchFile-${targetTabID}`)
+      : null
+    const view =
+      exactView instanceof HTMLElement && exactView.dataset.active === "true"
+        ? exactView
+        : !targetTabID
+          ? document.querySelector<HTMLElement>('.center-workbench-view[data-workbench-view="file"][data-active="true"]')
+          : null
     if (!view || !isVisibleFocusable(view)) return false
-    const selectors = [
-      '.cm-content[contenteditable="true"], textarea:not([disabled])',
+    const editorCandidates = view.querySelectorAll<HTMLElement>('.cm-content[contenteditable="true"], textarea:not([disabled])')
+    for (const candidate of editorCandidates) {
+      if (!isVisibleFocusable(candidate)) continue
+      candidate.focus({ preventScroll: true })
+      if (document.activeElement === candidate || candidate.contains(document.activeElement)) {
+        return true
+      }
+    }
+    if (requireTextEditor) return false
+    // Wait while the file content is still loading rather than focusing header controls prematurely.
+    if (view.querySelector('[data-loading="true"], .file-editor-loading, [aria-busy="true"]')) return false
+    if (view.querySelector('.file-editor-body > .file-editor-empty:not(:has(button, svg, [data-ui]))')) return false
+    const fallbackSelectors = [
       '[tabindex="0"]',
       'iframe:not([inert])',
       'summary, button:not([disabled]), input:not([disabled]):not([type="hidden"])',
     ]
-    for (const selector of selectors) {
+    for (const selector of fallbackSelectors) {
       for (const candidate of view.querySelectorAll<HTMLElement>(selector)) {
         if (!isVisibleFocusable(candidate)) continue
         candidate.focus({ preventScroll: true })
@@ -224,7 +256,11 @@ export function QuickOpenDialog() {
     }
   }
 
-  function scheduleEditorFocusHandoff(savedPrior: HTMLElement | null, openPromise: Promise<boolean>) {
+  function scheduleEditorFocusHandoff(
+    savedPrior: HTMLElement | null,
+    openPromise: Promise<boolean>,
+    options: { resolveTabID: () => string | undefined; requireTextEditor?: boolean },
+  ) {
     cancelEditorFocusHandoff()
     void openPromise.then((opened) => {
       if (disposed) return
@@ -234,7 +270,8 @@ export function QuickOpenDialog() {
         }
         return
       }
-      const deadline = performance.now() + 900
+      const requireTextEditor = Boolean(options.requireTextEditor)
+      const deadline = performance.now() + 5000
       const attempt = () => {
         editorFocusFrame = undefined
         if (disposed || disclosure.open()) return
@@ -242,7 +279,7 @@ export function QuickOpenDialog() {
         if (current && current !== document.body && current !== savedPrior && !current.closest("#quickOpenDialog")) {
           return
         }
-        if (focusActiveFileEditor()) return
+        if (focusTargetFileEditor(options.resolveTabID(), requireTextEditor)) return
         if (performance.now() < deadline) {
           editorFocusFrame = requestAnimationFrame(attempt)
         }
@@ -283,6 +320,10 @@ export function QuickOpenDialog() {
         line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
         openInSplit ? { split: true } : undefined,
       ),
+      {
+        resolveTabID: () => findFileTabID(dir, candidate.path),
+        requireTextEditor: Boolean(line),
+      },
     )
   }
 
@@ -299,6 +340,10 @@ export function QuickOpenDialog() {
         { directory: current.directory },
         { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) },
       ),
+      {
+        resolveTabID: () => current.tabID,
+        requireTextEditor: true,
+      },
     )
   }
 

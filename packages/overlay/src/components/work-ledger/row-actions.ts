@@ -154,12 +154,78 @@ export function ledgerActions(props: WorkLedgerProps, reload: WorkLedgerControll
         if (current.kind === "chat") return props.onForkChat?.(current, isolation)
       }),
       togglePin: () => runAction("pin", () => setWorkLedgerItemPinned({ row: row(), pinned: !row().pinned })),
-      archive: () => runAction("archive", () => {
-        const current = row()
-        if (current.kind === "mission") return props.onArchiveMission(current)
-        if (current.kind === "chat") return props.onArchiveChat(current)
-        return props.onArchiveTask(current)
-      }),
+      archive: () => {
+        const mainBtn = getMainButton()
+        const rowEl = mainBtn?.closest<HTMLElement>('[data-ui="work-ledger-row"]')
+        const archivedKey = rowEl?.dataset.rowKey
+        const scroll = mainBtn?.closest<HTMLElement>("#workLedgerProjectsScroll") ?? document.getElementById("workLedgerProjectsScroll")
+        const allRowButtons = scroll
+          ? Array.from(scroll.querySelectorAll<HTMLElement>('[data-ui="work-ledger-row"] .work-row-main'))
+          : []
+        const currentIndex = mainBtn ? allRowButtons.indexOf(mainBtn) : -1
+        const preferredKeys: string[] = []
+        if (currentIndex >= 0) {
+          for (let i = currentIndex + 1; i < allRowButtons.length; i++) {
+            const key = allRowButtons[i]?.closest<HTMLElement>('[data-ui="work-ledger-row"]')?.dataset.rowKey
+            if (key && key !== archivedKey) preferredKeys.push(key)
+          }
+          for (let i = currentIndex - 1; i >= 0; i--) {
+            const key = allRowButtons[i]?.closest<HTMLElement>('[data-ui="work-ledger-row"]')?.dataset.rowKey
+            if (key && key !== archivedKey) preferredKeys.push(key)
+          }
+        }
+        const projectGroup = rowEl?.closest<HTMLElement>(".work-ledger-project-group")
+        const projectHeading = projectGroup?.querySelector<HTMLButtonElement>("button:not(.work-row-main)") ?? null
+        const authority = captureApiAuthority()
+        return runAction("archive", async () => {
+          const current = row()
+          if (current.kind === "mission") await props.onArchiveMission(current)
+          else if (current.kind === "chat") await props.onArchiveChat(current)
+          else await props.onArchiveTask(current)
+          const restoreFocus = (remainingFrames: number) => {
+            if (!isApiAuthorityCurrent(authority)) return
+            const active = document.activeElement
+            const lostFocus =
+              !active ||
+              active === document.body ||
+              !active.isConnected ||
+              (rowEl != null && rowEl.contains(active))
+            if (!lostFocus) return
+            const container = document.getElementById("workLedgerProjectsScroll")
+            if (archivedKey && container?.querySelector(`[data-ui="work-ledger-row"][data-row-key="${CSS.escape(archivedKey)}"]`)) {
+              if (remainingFrames > 0) {
+                requestAnimationFrame(() => restoreFocus(remainingFrames - 1))
+                return
+              }
+            }
+            const focusIfUsable = (el: HTMLElement | null | undefined): boolean => {
+              if (
+                el?.isConnected &&
+                el.getClientRects().length > 0 &&
+                !el.closest('[hidden], [inert], [aria-hidden="true"]')
+              ) {
+                el.focus({ preventScroll: true })
+                return document.activeElement === el
+              }
+              return false
+            }
+            if (container) {
+              for (const key of preferredKeys) {
+                const candidate = container.querySelector<HTMLButtonElement>(
+                  `[data-ui="work-ledger-row"][data-row-key="${CSS.escape(key)}"] .work-row-main`,
+                )
+                if (focusIfUsable(candidate)) return
+              }
+              const anyRow = container.querySelector<HTMLButtonElement>('[data-ui="work-ledger-row"] .work-row-main')
+              if (focusIfUsable(anyRow)) return
+            }
+            if (focusIfUsable(projectHeading)) return
+            const fallback = document.querySelector<HTMLElement>('[data-ui="work-ledger-new-chat"]')
+            focusIfUsable(fallback)
+          }
+          requestAnimationFrame(() => restoreFocus(12))
+        })
+      },
     }
   }
   return createRowActions

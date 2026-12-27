@@ -171,6 +171,13 @@ export function InteractionCard(props: InteractionCardProps) {
       generation === actionGeneration &&
       props.interaction.id === interactionID &&
       isApiAuthorityCurrent(authority)
+    const target = replyTarget()
+    const endpoint = replyEndpoint()
+    const source = boardStore.selectedSource ? { ...boardStore.selectedSource } : null
+    const selectionEpoch = boardStore.selectEpoch
+    const draft = draftOwner()
+    const afterReply = props.afterReply
+    const shouldRestoreComposer = !isDialogSurface()
     // The submitting row changes the scroll height synchronously in Side Chat.
     // Capture the operator's position before adding it or removing a prior error.
     let followReply: (() => void) | undefined
@@ -181,27 +188,55 @@ export function InteractionCard(props: InteractionCardProps) {
     setBusy(true)
     setError("")
     try {
-      const target = replyTarget()
-      const endpoint = replyEndpoint()
-      const source = boardStore.selectedSource ? { ...boardStore.selectedSource } : null
-      const selectionEpoch = boardStore.selectEpoch
-      const draft = draftOwner()
-      const afterReply = props.afterReply
       await fn(target, endpoint)
       draft?.clear()
-      if (!owns()) return
-      followReply?.()
-      if (afterReply) {
-        await afterReply()
-      } else if (
-        source?.kind === "task" &&
+      const stillSameSelection =
         isApiAuthorityCurrent(authority) &&
         selectionEpoch === boardStore.selectEpoch &&
-        boardStore.selectedSource?.kind === source.kind &&
-        boardStore.selectedSource.id === source.id &&
-        currentTraceDirectory() === target.directory
-      ) {
-        await loadBoard({ authority })
+        boardStore.selectedSource?.kind === source?.kind &&
+        boardStore.selectedSource?.id === source?.id
+      if (owns()) {
+        followReply?.()
+        if (afterReply) {
+          await afterReply()
+        } else if (
+          source?.kind === "task" &&
+          stillSameSelection &&
+          currentTraceDirectory() === target.directory
+        ) {
+          await loadBoard({ authority })
+        }
+      }
+      if (shouldRestoreComposer && stillSameSelection) {
+        const submittedCard = cardElement
+        requestAnimationFrame(() => {
+          if (
+            !isApiAuthorityCurrent(authority) ||
+            selectionEpoch !== boardStore.selectEpoch ||
+            boardStore.selectedSource?.kind !== source?.kind ||
+            boardStore.selectedSource?.id !== source?.id
+          ) {
+            return
+          }
+          const active = document.activeElement
+          if (
+            active &&
+            active !== document.body &&
+            active.isConnected &&
+            (!submittedCard || !submittedCard.contains(active))
+          ) {
+            return
+          }
+          const composer = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+          if (
+            composer?.isConnected &&
+            !composer.disabled &&
+            composer.getClientRects().length > 0 &&
+            !composer.closest('[inert], [hidden], [aria-hidden="true"]')
+          ) {
+            composer.focus({ preventScroll: true })
+          }
+        })
       }
     } catch (err: unknown) {
       if (!owns()) return

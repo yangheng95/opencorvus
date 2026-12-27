@@ -1,6 +1,7 @@
 import { type WorkLedgerMissionRow, distinctProjectDirectories, workLedgerProjectDirectories } from "../services/work-ledger"
 import {
   type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
+  focusReadyComposerForSelection,
 } from "./navigation"
 import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "../services/api"
 import type { MissionDeletion } from "../services/mission-deletion"
@@ -77,6 +78,7 @@ export async function createMissionBoardDraft(input: MissionManualCreateRequest)
 }
 
 export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {
+  const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const opening = boardStore.selectEpoch
   const { model, variant } = await resolveMissionModel(input.directory, authority)
@@ -102,9 +104,11 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
   resetCenterWorkbenchToPrimaryPanel("mission", false, input.directory)
   await openMissionSession(result, input.directory, selectionEpoch, authority)
   assertUserNavigationCurrent(selectionEpoch)
+  focusReadyComposerForSelection(selectionEpoch, authority, focusOrigin)
 }
 
 export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> {
+  const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const opening = boardStore.selectEpoch
   const { model, variant } = await resolveMissionModel(mission.directory, authority)
@@ -123,6 +127,7 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   resetCenterWorkbenchToPrimaryPanel("mission", false, mission.directory)
   await openMissionSession(result, mission.directory, selectionEpoch, authority)
   assertUserNavigationCurrent(selectionEpoch)
+  focusReadyComposerForSelection(selectionEpoch, authority, focusOrigin)
 }
 
 export async function confirmDeleteMissionBoardMission(

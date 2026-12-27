@@ -361,7 +361,12 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               disabled={disconnecting().has(providerID) || authing().has(providerID)}
                               aria-busy={disconnecting().has(providerID) || undefined}
                               data-testid={`provider-disconnect-${providerID}`}
-                              confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
+                              confirmChildren={
+                                <>
+                                  <Icon name="error-reason" size="compact" />
+                                  <span>{t("llm.auth_disconnect")}</span>
+                                </>
+                              }
                             >
                               {disconnecting().has(providerID) ? t("common.loading") : t("llm.auth_disconnect")}
                             </ArmedConfirmButton>
@@ -415,9 +420,10 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         <Show when={armedWarning()?.providerID === providerID ? armedWarning()!.message : undefined}>
                           {(warning) => (
                             <Feedback
+                              ref={(el) => queueMicrotask(() => { if (el.isConnected) el.scrollIntoView({ block: "nearest" }) })}
                               tone="warning"
+                              class="provider-armed-warning"
                               data-ui="provider-armed-warning"
-                              style={{ "grid-column": "1 / -1" }}
                             >
                               {warning()}
                             </Feedback>
@@ -519,6 +525,18 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                           </Button>
                         </div>
                         <Show when={expandedCatalogProviderID() === providerID}>
+                          <Show when={armedWarning()?.providerID === providerID ? armedWarning()!.message : undefined}>
+                            {(warning) => (
+                              <Feedback
+                                ref={(el) => queueMicrotask(() => { if (el.isConnected) el.scrollIntoView({ block: "nearest" }) })}
+                                tone="warning"
+                                class="provider-armed-warning"
+                                data-ui="provider-armed-warning"
+                              >
+                                {warning()}
+                              </Feedback>
+                            )}
+                          </Show>
                           <div class="provider-row-key">
                             <Show
                               when={
@@ -556,11 +574,19 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                     tone="danger"
                                     label={t("llm.auth_disconnect_title")}
                                     armedDescription={t("llm.auth_disconnect_armed", { name: provider().name })}
+                                    onArmedChange={(armed) =>
+                                      setRowArmed(providerID, "disconnect", t("llm.auth_disconnect_armed", { name: provider().name }), armed)
+                                    }
                                     onConfirm={() => void handleDisconnect(providerID)}
                                     disabled={disconnecting().has(providerID) || authing().has(providerID)}
                                     aria-busy={disconnecting().has(providerID) || undefined}
                                     data-testid={`provider-disconnect-${providerID}`}
-                                    confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
+                                    confirmChildren={
+                                      <>
+                                        <Icon name="error-reason" size="compact" />
+                                        <span>{t("llm.auth_disconnect")}</span>
+                                      </>
+                                    }
                                   >
                                     {disconnecting().has(providerID) ? t("common.loading") : t("llm.auth_disconnect")}
                                   </ArmedConfirmButton>

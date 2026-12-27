@@ -110,7 +110,15 @@ export function installShortcuts() {
         return
       }
       if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "w" && rightDockOpen()) {
-        const activeID = rightDockActiveTabID()
+        const activeEl = document.activeElement instanceof Element ? document.activeElement : null
+        const focusedView = activeEl?.closest<HTMLElement>('.center-workbench-view[data-active="true"]')
+        const focusedTabID =
+          focusedView?.dataset.splitRole === "secondary"
+            ? rightDockSplitTabID()
+            : focusedView?.id.startsWith("centerWorkbenchFile-")
+              ? focusedView.id.slice("centerWorkbenchFile-".length)
+              : null
+        const activeID = focusedTabID ?? rightDockActiveTabID()
         if (activeID) {
           e.preventDefault()
           void closeRightDockTab(activeID)

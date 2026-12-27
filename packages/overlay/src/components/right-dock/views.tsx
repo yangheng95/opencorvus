@@ -33,7 +33,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
 
           {renderDockAdd(controller, props)}
 
-          <Show when={(props.dirtyFileCount?.() ?? 0) > 1 && props.onSaveAllDirty}>
+          <Show when={(saving() || (props.dirtyFileCount?.() ?? 0) > 1) && props.onSaveAllDirty}>
             <Button
               type="button"
               variant="outline"
@@ -45,8 +45,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
               aria-label={saveAllLabel()}
               aria-disabled={saving() || undefined}
               aria-busy={saving() || undefined}
-              onClick={() => {
-                if (!saving()) void saveAll()
+              onClick={(event) => {
+                if (!saving()) void saveAll(event.currentTarget)
               }}
             >
               <Icon name="check" size="compact" />

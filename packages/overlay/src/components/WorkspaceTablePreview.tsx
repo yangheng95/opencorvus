@@ -149,7 +149,28 @@ export function WorkspaceTablePreview(props: {
           ref={el => {
             input = el
             el.value = buffer
-            queueMicrotask(() => { if (el === input && el.isConnected) { el.focus(); el.select() } })
+            queueMicrotask(() => {
+              if (el !== input || !el.isConnected) return
+              const td = el.closest("td")
+              const region = (td ?? el).closest<HTMLElement>('[role="region"]')
+              if (region?.isConnected && region.clientHeight > 0) {
+                const regionRect = region.getBoundingClientRect()
+                const itemRect = (td ?? el).getBoundingClientRect()
+                const headerRect = region.querySelector("thead")?.getBoundingClientRect()
+                const nextScrollTop = computeScrollRevealTop({
+                  scrollTop: region.scrollTop,
+                  clientHeight: region.clientHeight,
+                  stickyHeaderHeight: headerRect?.height ?? 0,
+                  itemTop: region.scrollTop + (itemRect.top - regionRect.top),
+                  itemBottom: region.scrollTop + (itemRect.bottom - regionRect.top),
+                })
+                if (nextScrollTop !== region.scrollTop) {
+                  region.scrollTop = nextScrollTop
+                }
+              }
+              el.focus({ preventScroll: true })
+              el.select()
+            })
           }}
           onInput={event => {
             buffer = cellInputValue(buffer, event.currentTarget.value)

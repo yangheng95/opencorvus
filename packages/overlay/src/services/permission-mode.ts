@@ -15,7 +15,7 @@ import { apiJson, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthority
 import { t } from "../utils/i18n"
 import { patchConfig, patchGlobalConfig, sessionConfigRefreshToken } from "./config"
 import { activeProjectDirectory } from "./project-directory"
-import { formatErrorDetails, reportError } from "./diagnostics"
+import { formatErrorDetails, reportError, reportWarning } from "./diagnostics"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 export type PermissionMode = "ask" | "workspace_auto" | "full_access"
@@ -161,24 +161,53 @@ export function setPermissionMode(mode: PermissionMode): void {
           )
           if (!ownsResponse()) return
           ++ownerResolveSequence
+          const effectiveMode = parsePermissionMode(updated?.permission_mode)
           setLinkedOwner({
             selectionEpoch,
             activeKey: projectDirectoryKey(activeDir),
             authorityRevision: authority.revision,
             ownerDirectory: ownerDir,
-            mode: parsePermissionMode(updated?.permission_mode) ?? mode,
+            mode: effectiveMode ?? mode,
             ready: true,
           })
+          if (effectiveMode && effectiveMode !== mode) {
+            reportWarning({
+              id: "permissions:mode-override",
+              title: t("permissions.title"),
+              message: t("permissions.mode_configuration_failed"),
+              details: `Requested ${mode}, effective ${effectiveMode}`,
+            })
+          }
           return
         }
-        await patchConfig(diff, {
+        const updated = await patchConfig(diff, {
           authority,
           directory: activeDir,
           isCurrentDirectory: (candidate) => activeProjectDirectory().trim() === candidate,
           ownsResponse,
         })
+        if (!ownsResponse()) return
+        const effectiveMode = parsePermissionMode(updated?.permission_mode)
+        if (effectiveMode && effectiveMode !== mode) {
+          reportWarning({
+            id: "permissions:mode-override",
+            title: t("permissions.title"),
+            message: t("permissions.mode_configuration_failed"),
+            details: `Requested ${mode}, effective ${effectiveMode}`,
+          })
+        }
       } else {
-        await patchGlobalConfig(diff, { ownsResponse, authority })
+        const updated = await patchGlobalConfig(diff, { ownsResponse, authority })
+        if (!ownsResponse()) return
+        const effectiveMode = parsePermissionMode(updated?.permission_mode)
+        if (effectiveMode && effectiveMode !== mode) {
+          reportWarning({
+            id: "permissions:mode-override",
+            title: t("permissions.title"),
+            message: t("permissions.mode_configuration_failed"),
+            details: `Requested ${mode}, effective ${effectiveMode}`,
+          })
+        }
       }
     } catch (error) {
       if (!ownsResponse()) return

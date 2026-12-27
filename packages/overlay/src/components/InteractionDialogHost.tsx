@@ -80,7 +80,7 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
       id="interactionDialog"
       open={Boolean(visible())}
       backdropClose={true}
-      modal={false}
+      modal={true}
       overlayClass="interaction-dialog-backdrop"
       title={<Show when={visible()}>{it => <span>{titleText(it())}</span>}</Show>}
       formClass="interaction-dialog-form"

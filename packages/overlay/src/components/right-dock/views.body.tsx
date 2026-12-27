@@ -307,7 +307,35 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                   data-ui="right-dock-split-close"
                   title={t("right_dock.split.close")}
                   aria-label={t("right_dock.split.close")}
-                  onClick={() => props.onCloseSplit?.()}
+                  onClick={() => {
+                    const dock = bindings.bodyEl?.closest<HTMLElement>(".right-dock")
+                    props.onCloseSplit?.()
+                    requestAnimationFrame(() => {
+                      const active = document.activeElement
+                      if (active && active !== document.body && active.isConnected) return
+                      const body = bindings.bodyEl
+                      const primaryView = body?.querySelector<HTMLElement>(
+                        '.center-workbench-view[data-active="true"]:not([data-split-role="secondary"])',
+                      )
+                      const primaryControl = primaryView?.querySelector<HTMLElement>(
+                        '.cm-content[contenteditable="true"], textarea:not([disabled]), [tabindex="0"]',
+                      )
+                      if (
+                        primaryControl?.isConnected &&
+                        primaryControl.getClientRects().length > 0 &&
+                        !primaryControl.closest('[hidden], [inert], [aria-hidden="true"]')
+                      ) {
+                        primaryControl.focus({ preventScroll: true })
+                        return
+                      }
+                      const activeTab = dock?.querySelector<HTMLButtonElement>(
+                        '.right-dock-tab[aria-selected="true"]:enabled',
+                      )
+                      if (activeTab?.isConnected && activeTab.getClientRects().length > 0) {
+                        activeTab.focus({ preventScroll: true })
+                      }
+                    })
+                  }}
                 >
                   <Icon name="close" size="compact" />
                 </Button>

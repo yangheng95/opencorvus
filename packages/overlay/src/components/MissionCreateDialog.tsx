@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { projectNameWithDirectoryHint } from "../utils/project-directory"
 import { formatErrorDetails } from "../services/diagnostics"
 import { t } from "../utils/i18n"
@@ -40,6 +40,31 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     titleInvalid, requestInvalid, updateExpertSquadSelection, searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
   } = createMissionDialogModel(props)
+
+  const [formElement, setFormElement] = createSignal<HTMLFormElement>()
+  createEffect(() => {
+    const form = formElement()
+    if (!props.open || !form) return
+    let frame = 0
+    const revealFocusedControl = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (!props.open || !form.isConnected) return
+        const active = form.ownerDocument.activeElement
+        if (!(active instanceof HTMLElement) || !form.contains(active)) return
+        const target = active.closest<HTMLElement>("label, .oc-checkbox, [data-search-match]") ?? active
+        target.scrollIntoView({ block: "nearest", inline: "nearest" })
+      })
+    }
+    const observer = new ResizeObserver(revealFocusedControl)
+    observer.observe(form)
+    window.addEventListener("resize", revealFocusedControl)
+    onCleanup(() => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener("resize", revealFocusedControl)
+    })
+  })
 
   return (
     <Dialog
@@ -111,6 +136,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     >
       <form
         id="missionCreateForm"
+        ref={setFormElement}
         class="mission-create-form"
         data-mode={mode()}
         noValidate

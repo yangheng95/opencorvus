@@ -22,6 +22,7 @@ export function createRightDockController(props: RightDockProps) {
   let stripEl!: HTMLDivElement
   let moreBtnEl!: HTMLButtonElement
   let bodyEl!: HTMLDivElement
+  let lastFocusedPaneEl: HTMLElement | null = null
   let disposed = false
   let focusReturn: { origin: Element; tabID?: string } | undefined
   let overflowActivation: { origin: Element; tabID: string } | undefined
@@ -55,17 +56,23 @@ export function createRightDockController(props: RightDockProps) {
       progressClearTimer = undefined
     }
   }
-  onCleanup(clearProgressTimer)
+  let bodyFocusCleanup: (() => void) | undefined
+  onCleanup(() => {
+    clearProgressTimer()
+    bodyFocusCleanup?.()
+    bodyFocusCleanup = undefined
+  })
   createEffect(() => {
     captureApiAuthority()
     clearProgressTimer()
     setProgress(undefined)
     setSaving(false)
   })
-  async function saveAll() {
+  async function saveAll(trigger?: HTMLElement) {
     if (saving() || !props.onSaveAllDirty) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const originEditor = lastFocusedPaneEl?.isConnected ? lastFocusedPaneEl : null
     clearProgressTimer()
     setSaving(true)
     let latest: SaveBatchProgress | undefined
@@ -83,6 +90,37 @@ export function createRightDockController(props: RightDockProps) {
             if (owns()) setProgress(undefined)
           }, SAVE_RESULT_DISMISS_MS)
         }
+        requestAnimationFrame(() => {
+          if (!owns()) return
+          const active = document.activeElement
+          if (
+            active &&
+            active !== document.body &&
+            active !== trigger &&
+            active.isConnected
+          ) {
+            return
+          }
+          const isUsable = (el: HTMLElement | null | undefined): el is HTMLElement =>
+            Boolean(
+              el?.isConnected &&
+                el.getClientRects().length > 0 &&
+                !el.closest('[hidden], [inert], [aria-hidden="true"]'),
+            )
+          if (isUsable(originEditor)) {
+            originEditor.focus({ preventScroll: true })
+            return
+          }
+          const fallbackEditor = bodyEl?.querySelector<HTMLElement>(
+            '.center-workbench-view[data-active="true"] .cm-content[contenteditable="true"], .center-workbench-view[data-active="true"] textarea:not([disabled])',
+          )
+          if (isUsable(fallbackEditor)) {
+            fallbackEditor.focus({ preventScroll: true })
+            return
+          }
+          const dock = bodyEl?.closest<HTMLElement>(".right-dock")
+          if (dock && trigger) restoreRightDockFocus(dock, trigger)
+        })
       }
     }
   }
@@ -603,7 +641,18 @@ export function createRightDockController(props: RightDockProps) {
       return bodyEl
     },
     set bodyEl(value: typeof bodyEl) {
+      bodyFocusCleanup?.()
+      bodyFocusCleanup = undefined
       bodyEl = value
+      if (!value) return
+      const onFocusIn = (event: FocusEvent) => {
+        const target = event.target
+        if (target instanceof HTMLElement && target.closest(".center-workbench-view")) {
+          lastFocusedPaneEl = target
+        }
+      }
+      value.addEventListener("focusin", onFocusIn)
+      bodyFocusCleanup = () => value.removeEventListener("focusin", onFocusIn)
     },
     get focusReturn() {
       return focusReturn

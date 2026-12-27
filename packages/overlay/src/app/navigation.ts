@@ -162,7 +162,7 @@ function tryFocusLiveComposer(origin: Element | null): boolean {
   return false
 }
 
-function focusReadyComposerForSelection(
+export function focusReadyComposerForSelection(
   selectionEpoch: number,
   authority: ApiAuthority,
   origin: Element | null,

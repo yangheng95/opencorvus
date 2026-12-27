@@ -222,6 +222,13 @@
 
 .oc-button[data-confirm="true"] > .oc-armed-confirm-slot[data-confirm-slot="confirm"] {
   display: inline-flex;
+  gap: var(--ui-gap-xs);
+}
+
+.oc-button[data-confirm="true"][data-tone="danger"] {
+  --oc-button-bg: var(--danger-fill);
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-color: var(--text-on-danger);
 }
 
 .oc-armed-confirm-slot > svg {

@@ -276,7 +276,9 @@ export function createMcpController(scope: ResourceScope) {
           })
         }
       }
-      if (status && Object.keys(status).length === 0 && document.activeElement === trigger && refs.mcpStatusHeading?.isConnected) {
+      const active = document.activeElement
+      const shouldFocusHeading = !active || active === document.body || active === trigger || !active.isConnected
+      if (status && Object.keys(status).length === 0 && shouldFocusHeading && refs.mcpStatusHeading?.isConnected) {
         refs.mcpStatusHeading.focus({ preventScroll: true })
       }
       if (!receiptFailure || status) notifyResourceChange()
@@ -353,7 +355,9 @@ export function createMcpController(scope: ResourceScope) {
           })
         }
       }
-      if (status && !Object.hasOwn(status, name) && refs.mcpStatusHeading?.isConnected) {
+      const active = document.activeElement
+      const shouldFocusHeading = !active || active === document.body || active === trigger || !active.isConnected
+      if (status && !Object.hasOwn(status, name) && shouldFocusHeading && refs.mcpStatusHeading?.isConnected) {
         refs.mcpStatusHeading.focus({ preventScroll: true })
       }
       if (!receiptFailure || status) notifyResourceChange()

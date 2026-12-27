@@ -12,6 +12,7 @@ import {
 } from "@tanstack/solid-table"
 import { For, Show, createEffect, createMemo, on, type JSX } from "solid-js"
 import type { TableCell } from "../../utils/delimited-text-edit"
+import { computeScrollRevealTop } from "../../utils/table-navigation"
 import { observeSelection, type DocumentSelectionController } from "../DocumentSelectionActions"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import type { ArtifactExport } from "../../services/artifact-export"
@@ -284,6 +285,25 @@ export function TableArtifact(props: TableArtifactProps) {
                         data-column-id={props.selection ? column : undefined}
                         data-column={props.selection ? cell.column.getIndex() + 1 : undefined}
                         tabIndex={editor() ? 0 : undefined}
+                        onFocus={(event) => {
+                          if (event.target !== event.currentTarget) return
+                          const cellEl = event.currentTarget
+                          const region = cellEl.closest<HTMLElement>('[role="region"]')
+                          if (!region?.isConnected || region.clientHeight <= 0) return
+                          const regionRect = region.getBoundingClientRect()
+                          const cellRect = cellEl.getBoundingClientRect()
+                          const headerRect = region.querySelector("thead")?.getBoundingClientRect()
+                          const nextScrollTop = computeScrollRevealTop({
+                            scrollTop: region.scrollTop,
+                            clientHeight: region.clientHeight,
+                            stickyHeaderHeight: headerRect?.height ?? 0,
+                            itemTop: region.scrollTop + (cellRect.top - regionRect.top),
+                            itemBottom: region.scrollTop + (cellRect.bottom - regionRect.top),
+                          })
+                          if (nextScrollTop !== region.scrollTop) {
+                            region.scrollTop = nextScrollTop
+                          }
+                        }}
                         onDblClick={event => {
                           const target = event.target as HTMLElement | null
                           if (target === event.currentTarget || target?.classList.contains("msg-artifact-table__cell-clamp")) {

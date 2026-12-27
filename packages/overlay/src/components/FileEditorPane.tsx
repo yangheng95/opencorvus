@@ -1,5 +1,6 @@
-import { For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { fileEditorNavigationBlocked, fileEditorReserved, requestFileExplorerFolder, selectFileTab } from "../services/file-workbench"
+import { extractDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DocumentOutputActions } from "./DocumentOutputActions"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
@@ -29,10 +30,12 @@ export function FileEditorPane(props: FileEditorPaneProps) {
   const controller = createFileEditorPaneController(props)
   const {
     editor: {
+      draft,
       textView,
       pendingCell,
       contentTarget,
       content,
+      loading,
       path,
       fileTitle,
       pathClipboard,
@@ -113,6 +116,77 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     },
     refs,
   } = controller
+  const [activeMarkdownFragment, setActiveMarkdownFragment] = createSignal<string | undefined>(undefined)
+
+  const markdownHeadingSymbols = createMemo<DocumentSymbol[]>(() =>
+    previewableFile() === "markdown"
+      ? extractDocumentSymbols(draft(), path()).filter((sym) => sym.kind === "heading")
+      : [],
+  )
+
+  createEffect(() => {
+    const visible = markdownPreviewVisible()
+    const preview = markdownPreview()
+    const nav = markdownNavigation()
+    if (!visible || !preview || !nav || nav.sections.length === 0) {
+      setActiveMarkdownFragment(undefined)
+      return
+    }
+    const sections = nav.sections
+    const syncFromScroll = () => {
+      if (!preview.isConnected) return
+      const headings = Array.from(preview.querySelectorAll<HTMLElement>("[data-markdown-heading]"))
+      if (headings.length === 0) {
+        setActiveMarkdownFragment((current) =>
+          current && sections.some((s) => s.fragment === current) ? current : sections[0]?.fragment,
+        )
+        return
+      }
+      const containerTop = preview.getBoundingClientRect().top
+      let activeIdx = 0
+      for (let i = 0; i < headings.length && i < sections.length; i++) {
+        if (headings[i]!.getBoundingClientRect().top <= containerTop + 40) {
+          activeIdx = i
+        } else {
+          break
+        }
+      }
+      setActiveMarkdownFragment(sections[activeIdx]?.fragment)
+    }
+    let frame = requestAnimationFrame(syncFromScroll)
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(syncFromScroll)
+    }
+    preview.addEventListener("scroll", onScroll, { passive: true })
+    onCleanup(() => {
+      cancelAnimationFrame(frame)
+      preview.removeEventListener("scroll", onScroll)
+    })
+  })
+
+  const activePreviewHeading = createMemo<DocumentSymbol | undefined>(() => {
+    if (!markdownPreviewVisible() || textView() !== "preview") return undefined
+    const nav = markdownNavigation()
+    const frag = activeMarkdownFragment()
+    if (!nav || !frag) return undefined
+    const idx = nav.sections.findIndex((section) => section.fragment === frag)
+    if (idx < 0) return undefined
+    const section = nav.sections[idx]!
+    const headings = markdownHeadingSymbols()
+    if (headings.length === nav.sections.length && headings[idx]) return headings[idx]
+    const label = section.label.trim()
+    const exact = headings.find((sym) => sym.depth === section.depth && sym.name.trim() === label)
+    if (exact) return exact
+    return {
+      name: label || t("artifact.file.outline_untitled"),
+      kind: "heading",
+      detail: `h${section.depth}`,
+      line: headings[idx]?.line ?? 1,
+      depth: section.depth,
+    }
+  })
+
   let outlineListEl: HTMLDivElement | undefined
   const outlineNavigation = createSearchResultNavigation(
     () =>
@@ -127,6 +201,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
   return (
     <section
       class="file-editor-pane"
+      data-loading={loading() ? "true" : undefined}
       ref={(frame) => {
         refs.readerFrame = frame
         frame.addEventListener("toggle", syncExpanded)
@@ -193,7 +268,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
           </div>
         }
       >
-        {renderFileEditorHeader(controller)}
+        {renderFileEditorHeader(controller, activePreviewHeading)}
         <Show when={fileEditorNavigationBlocked()}>
           <Feedback tone="info">
             {isBusy() || fileEditorReserved() ? t("file_editor.navigation_busy") : t("file_editor.navigation_ready_retry")}
@@ -373,14 +448,24 @@ export function FileEditorPane(props: FileEditorPaneProps) {
         </For>
         <Show when={markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation()}>
           {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileIdentityLabel()} navigation={navigation()}
+            activeFragment={activeMarkdownFragment()}
             onClose={() => {
               setMarkdownOutlineOpen(false)
               refs.markdownOutlineTrigger?.focus({ preventScroll: true })
             }}
             onSelect={(fragment) => {
               const preview = markdownPreview()
-              if (preview && ownsRenderedPreview(preview) && markdownNavigation() === navigation())
+              if (preview && ownsRenderedPreview(preview) && markdownNavigation() === navigation()) {
+                const decoded = (() => {
+                  try {
+                    return decodeURIComponent(fragment)
+                  } catch {
+                    return fragment
+                  }
+                })()
+                setActiveMarkdownFragment(decoded)
                 navigation().revealSection(fragment)
+              }
             }} />}
         </Show>
         <Show when={pendingDiskUpdate() && content() && resourceReady() && !needsDiskComparison()}>

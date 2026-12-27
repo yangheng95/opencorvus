@@ -9,6 +9,7 @@ export function MarkdownOutline(props: {
   id: string
   name: string
   navigation: MarkdownNavigation
+  activeFragment?: string
   onSelect: (fragment: string) => void
   onClose: () => void
 }) {
@@ -38,23 +39,28 @@ export function MarkdownOutline(props: {
     >
       <ol>
         <For each={props.navigation.sections}>
-          {(section) => (
-            <li data-depth={section.depth}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                class="markdown-outline-link"
-                data-ui="markdown-outline-item"
-                aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown Escape"
-                onKeyDown={outlineNavigation.handleResultKeyDown}
-                onClick={() => props.onSelect(encodeURIComponent(section.fragment))}
-              >
-                {section.label.trim() ? section.label : t("artifact.file.outline_untitled")}
-              </Button>
-            </li>
-          )}
+          {(section) => {
+            const isActive = () => Boolean(props.activeFragment && props.activeFragment === section.fragment)
+            return (
+              <li data-depth={section.depth}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  class="markdown-outline-link"
+                  data-ui="markdown-outline-item"
+                  data-active={isActive() ? "true" : undefined}
+                  aria-current={isActive() ? "location" : undefined}
+                  aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown Escape"
+                  onKeyDown={outlineNavigation.handleResultKeyDown}
+                  onClick={() => props.onSelect(encodeURIComponent(section.fragment))}
+                >
+                  {section.label.trim() ? section.label : t("artifact.file.outline_untitled")}
+                </Button>
+              </li>
+            )
+          }}
         </For>
       </ol>
     </nav>

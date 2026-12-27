@@ -31,6 +31,7 @@ function clampOffset(value: number, min: number, max: number): number {
 
 const dialogFocusOwners = new WeakMap<HTMLElement, () => HTMLElement | undefined | null>()
 const openModalDialogStack: HTMLElement[] = []
+const modalBackgroundInertSet = new Set<HTMLElement>()
 
 const DIALOG_TABBABLE_SELECTOR = [
   'a[href]',
@@ -51,10 +52,25 @@ function findDialogTabbableElements(container: HTMLElement): HTMLElement[] {
 }
 
 function syncModalDialogInertness() {
+  for (const el of modalBackgroundInertSet) {
+    el.removeAttribute("inert")
+  }
+  modalBackgroundInertSet.clear()
+
   const top = openModalDialogStack.at(-1)
   for (const element of openModalDialogStack) {
     if (element === top) element.removeAttribute("inert")
     else element.setAttribute("inert", "")
+  }
+  if (!top || !top.isConnected) return
+  const body = top.ownerDocument.body
+  if (!body) return
+  for (const child of Array.from(body.children)) {
+    if (!(child instanceof HTMLElement)) continue
+    if (child === top || child.contains(top)) continue
+    if (child.hasAttribute("inert")) continue
+    child.setAttribute("inert", "")
+    modalBackgroundInertSet.add(child)
   }
 }
 

@@ -190,11 +190,36 @@ export function createFilePersistence(
         }))
         return
       }
+      const dialog = document.getElementById(comparisonDialogID)
+      const focusedInsideDialog = Boolean(dialog && document.activeElement && dialog.contains(document.activeElement))
       batch(() => {
         updateDraft(decision.draft)
         const next = snapshot()
         setProgressByMode(next ? { [next.mode]: { snapshot: next, kept: migrateDecisions(prior, hunk, next) } } : {})
       })
+      if (focusedInsideDialog) {
+        queueMicrotask(() => {
+          const liveDialog = document.getElementById(comparisonDialogID)
+          if (!liveDialog?.isConnected) return
+          const active = liveDialog.ownerDocument.activeElement
+          if (active && active !== liveDialog.ownerDocument.body && liveDialog.contains(active)) return
+          const selectors = [
+            '[data-ui="review-hunk-adopt-disk"]:not(:disabled)',
+            '[data-ui="review-hunk-accept"]:not(:disabled)',
+            '[data-ui="file-comparison-adopt-disk-base"]:not(:disabled)',
+            '[data-ui="file-comparison-close"]:not(:disabled)',
+            'button:not(:disabled)',
+          ]
+          for (const selector of selectors) {
+            const candidate = liveDialog.querySelector<HTMLElement>(selector)
+            if (candidate?.isConnected && candidate.getClientRects().length > 0) {
+              candidate.focus({ preventScroll: true })
+              return
+            }
+          }
+          liveDialog.focus({ preventScroll: true })
+        })
+      }
     } catch (error) {
       if (!(error instanceof ReviewConflict)) throw error
       setReviewError("review.stale")
@@ -621,6 +646,30 @@ export function createFilePersistence(
       primaryRead?.abort()
       advanceLoadGeneration()
       applyContent(next && { value: next, target: file, readerAuthority: authority }, observed)
+      if (!checkingDisk) {
+        const restorePaneFocus = (remainingFrames: number) => {
+          if (generation !== reloadGeneration || !ownsFileTarget(file) || !isApiAuthorityCurrent(authority)) return
+          const active = document.activeElement
+          if (active && active !== document.body && active.isConnected) return
+          const pane =
+            document.getElementById(`centerWorkbenchFile-${props.tabID}`) ?? preview.refs.readerFrame
+          if (!pane?.isConnected || pane.closest('[hidden], [inert], [aria-hidden="true"]')) return
+          const editor = pane.querySelector<HTMLElement>('.cm-content[contenteditable="true"], textarea:not([disabled])')
+          if (editor?.isConnected && editor.getClientRects().length > 0) {
+            editor.focus({ preventScroll: true })
+            return
+          }
+          if (remainingFrames > 0) {
+            requestAnimationFrame(() => restorePaneFocus(remainingFrames - 1))
+            return
+          }
+          const fallback = pane.querySelector<HTMLElement>('[tabindex="0"]')
+          if (fallback?.isConnected && fallback.getClientRects().length > 0) {
+            fallback.focus({ preventScroll: true })
+          }
+        }
+        requestAnimationFrame(() => restorePaneFocus(4))
+      }
     } catch (cause) {
       if (generation === reloadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)) {
         const missing = fileReadFailureKind(cause) === "missing"

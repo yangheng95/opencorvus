@@ -212,9 +212,22 @@
     "key key";
   row-gap: var(--ui-gap-md);
 }
+.provider-flat-list > .provider-custom-row:has(.provider-armed-warning) {
+  grid-template-areas:
+    "main actions"
+    "warning warning"
+    "key key";
+}
 .provider-flat-list > .provider-custom-row:has(.provider-connection-feedback) {
   grid-template-areas:
     "main actions"
+    "key key"
+    "result result";
+}
+.provider-flat-list > .provider-custom-row:has(.provider-armed-warning):has(.provider-connection-feedback) {
+  grid-template-areas:
+    "main actions"
+    "warning warning"
     "key key"
     "result result";
 }
@@ -224,12 +237,31 @@
     "key key"
     "models models";
 }
+.provider-flat-list > .provider-custom-row:has(.provider-armed-warning):has(.provider-row-models) {
+  grid-template-areas:
+    "main actions"
+    "warning warning"
+    "key key"
+    "models models";
+}
 .provider-flat-list > .provider-custom-row:has(.provider-connection-feedback):has(.provider-row-models) {
   grid-template-areas:
     "main actions"
     "key key"
     "result result"
     "models models";
+}
+.provider-flat-list > .provider-custom-row:has(.provider-armed-warning):has(.provider-connection-feedback):has(.provider-row-models) {
+  grid-template-areas:
+    "main actions"
+    "warning warning"
+    "key key"
+    "result result"
+    "models models";
+}
+.provider-armed-warning {
+  grid-area: warning;
+  scroll-margin-block: var(--ui-gap-lg);
 }
 .provider-row-main {
   grid-area: main;
@@ -572,6 +604,12 @@ p.provider-form-hint {
   border-radius: 0;
   background: var(--surface-inset);
   row-gap: var(--ui-gap-md);
+}
+#configDialog .config-tab-panel[data-config-panel="providers"] .s-row.provider-catalog-row:has(.provider-row-key):has(.provider-armed-warning) {
+  grid-template-areas:
+    "main summary actions"
+    "warning warning warning"
+    "key key key";
 }
 .provider-catalog-row .provider-row-mark {
   width: calc(30px * var(--ui-scale));

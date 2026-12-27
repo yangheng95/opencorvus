@@ -75,12 +75,12 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
             {t(comparisonReading() ? "common.loading" : "file_editor.compare_refresh")}
           </Button>
           <Show when={comparedDiskForBase()}>
-            <Button type="button" variant="outline" size="md" tone="accent"
+            <Button type="button" variant="outline" size="md" tone="accent" data-ui="file-comparison-adopt-disk-base"
               disabled={reviewUnavailable()} aria-busy={adopting()} onClick={() => void adoptComparedDiskBase()}>
               {t("file_editor.compare_adopt_disk")}
             </Button>
           </Show>
-          <Button type="button" variant="outline" size="md" tone="neutral" onClick={retireComparison}>
+          <Button type="button" variant="outline" size="md" tone="neutral" data-ui="file-comparison-close" onClick={retireComparison}>
             {t("common.close")}
           </Button>
         </>
