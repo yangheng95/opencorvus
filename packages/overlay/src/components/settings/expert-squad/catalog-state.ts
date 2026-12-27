@@ -196,12 +196,29 @@ export function createCatalogState() {
     })
       .then((result) => {
         if (
-          !result.confirmed ||
           disposed ||
           currentScopeIdentity() !== scope ||
           !isApiAuthorityCurrent(authority) ||
           selectedSquadID() !== currentKey
         ) {
+          return
+        }
+        if (!result.confirmed) {
+          if (!detailOpen() && hasUnsavedConfigurationDraft()) {
+            changeInstalledView(
+              () => {
+                installedOpenerKey = currentKey
+                setInstalledSquadSection("configuration")
+                setDetailOpen(true)
+              },
+              () => {
+                const draftField = refs.installedLayout?.querySelector<HTMLElement>(
+                  '[data-ui="expert-squad-configuration-fields"] input:not(:disabled), [data-ui="expert-squad-configuration-fields"] button[role="switch"]:not(:disabled)',
+                )
+                return draftField?.isConnected ? draftField : refs.installedBackButton
+              },
+            )
+          }
           return
         }
         clearRetainedSquadConfigDraft(scope, currentKey)

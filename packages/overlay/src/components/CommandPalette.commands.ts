@@ -19,6 +19,8 @@ import {
   toggleRightDockVisible, type RightDockPanel,
 } from "../store/right-dock"
 import { settingsStore } from "../store/settings"
+import { boardStore } from "../store/board"
+import { isConversationForkPendingForSession, pendingConversationFork } from "../store/conversation-fork"
 import { localeOptions, t } from "../utils/i18n"
 import { type IconName } from "./ui/Icon"
 import { projectLedgerDisplayName } from "../utils/project-directory"
@@ -62,7 +64,7 @@ function rowCommandHint(row: PaletteLedgerRow): string {
     directory: row.directory,
     customName: workLedgerProject(row.directory)?.title,
     unknownName: t("task.project.unknown"),
-    implicitProjectName: t("work_ledger.implicit_project"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
   })
   const kind = row.kind === "chat" ? conversationExperienceLabel(row.experience) : t(`work_ledger.kind.${row.kind}`)
   return `${kind} · ${directory} · ${row.directory}`
@@ -276,24 +278,35 @@ export function createPaletteCommands(
 
     const forkCurrentChat = props.onForkCurrentChat
     if (forkCurrentChat) {
+      const selectedSessionID = boardStore.selectedSource?.kind === "session" ? boardStore.selectedSource.id : undefined
+      const pendingFork = pendingConversationFork()
+      const forkBusy = isConversationForkPendingForSession(pendingFork, selectedSessionID)
+      const busyHint =
+        forkBusy && pendingFork
+          ? t(pendingFork.isolation === "worktree" ? "fork.status.creating_worktree" : "fork.status.forking")
+          : undefined
       cmds.push({
         id: "chat:fork",
         label: t("fork.cmdk.fork_current"),
-        hint: t("fork.cmdk.fork_current_hint"),
+        hint: busyHint ?? t("fork.cmdk.fork_current_hint"),
         group: t("cmdk.group.commands"),
         keywords: "fork branch duplicate clone conversation session 分支 复刻",
-        icon: "git-fork",
-        run: () => forkCurrentChat("shared"),
+        icon: forkBusy ? "loading" : "git-fork",
+        run: () => {
+          if (!forkBusy) return forkCurrentChat("shared")
+        },
       })
       if (props.canForkCurrentWorktree) {
         cmds.push({
           id: "chat:fork-worktree",
           label: t("fork.cmdk.fork_worktree"),
-          hint: t("fork.cmdk.fork_worktree_hint"),
+          hint: busyHint ?? t("fork.cmdk.fork_worktree_hint"),
           group: t("cmdk.group.commands"),
           keywords: "fork branch worktree git isolated sandbox conversation session 隔离 工作树 分支",
-          icon: "git-branch",
-          run: () => forkCurrentChat("worktree"),
+          icon: forkBusy ? "loading" : "git-branch",
+          run: () => {
+            if (!forkBusy) return forkCurrentChat("worktree")
+          },
         })
       }
     }

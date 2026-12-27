@@ -159,6 +159,11 @@
   min-width: calc(200px * var(--ui-scale));
 }
 
+.expert-squad-market-scope {
+  flex: 0 0 auto;
+  min-width: calc(150px * var(--ui-scale));
+}
+
 .expert-squad-market-empty {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);

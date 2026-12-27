@@ -26,6 +26,11 @@ import { currentOpenCorvusVariant } from "../services/task"
 import {
   type SessionForkIsolation, type ForkedSessionResponse, forkConversationSession, listConversationForks,
 } from "../services/session-fork"
+import {
+  isConversationForkPendingForSession,
+  pendingConversationFork,
+  setPendingConversationFork,
+} from "../store/conversation-fork"
 import { type ComposerDraftRevision, workspaceComposerDraftKey } from "../services/composer-draft"
 import { transferForkDraft } from "../services/composer-draft-records"
 import { normalizeDebugDirectory } from "../utils/debug-text"
@@ -161,57 +166,65 @@ export async function forkWorkLedgerChat(
     sourceDraft?: ComposerDraftRevision
   } = {},
 ): Promise<void> {
+  if (isConversationForkPendingForSession(pendingConversationFork(), row.sessionID)) return
   const authority = captureApiAuthority()
   const focusOrigin = document.activeElement
   const origin = forkSelection()
   const hasExplicitBoundary = Boolean(options.messageID || options.throughMessageID)
+  const isolation: SessionForkIsolation = options.isolation ?? "shared"
   const requestID = crypto.randomUUID()
+  const pending = { sessionID: row.sessionID, isolation }
+  setPendingConversationFork(pending)
   let forked: ForkedSessionResponse
   try {
-    forked = await forkConversationSession({
-      sessionID: row.sessionID,
-      directory: row.directory,
-      requestID,
-      authority,
-      ...(options.messageID ? { messageID: options.messageID } : {}),
-      ...(options.throughMessageID ? { throughMessageID: options.throughMessageID } : {}),
-      ...(options.isolation ? { isolation: options.isolation } : {}),
-      ...(!hasExplicitBoundary && row.status === "active" ? { settledOnly: true } : {}),
-    })
-  } catch (error) {
-    if (error instanceof ApiError || !isApiAuthorityCurrent(authority)) throw error
-    const existing = await listConversationForks({
-      sessionID: row.sessionID,
-      directory: row.directory,
-      authority,
-    }).catch(() => undefined)
-    const matched = existing?.find((candidate) => {
-      const forkMeta = candidate.metadata?.fork
-      return (
-        typeof forkMeta === "object" &&
-        forkMeta !== null &&
-        (forkMeta as { requestID?: unknown }).requestID === requestID
-      )
-    })
-    if (!matched) throw error
-    forked = matched
-  }
-  if (!isApiAuthorityCurrent(authority)) return
-  refreshWorkLedgerViews(forkCompletion(forked.id, row.experience, origin, forkSelection()).change)
-  const initialDraft = options.initialDraft?.trim()
-  if (options.sourceDraft || initialDraft) {
-    await transferForkDraft(options.sourceDraft, workspaceComposerDraftKey("", forked.id, forked.directory), initialDraft ?? "")
-  }
-  if (!isApiAuthorityCurrent(authority) || !sameForkSelection(origin, forkSelection())) return
+    try {
+      forked = await forkConversationSession({
+        sessionID: row.sessionID,
+        directory: row.directory,
+        requestID,
+        authority,
+        ...(options.messageID ? { messageID: options.messageID } : {}),
+        ...(options.throughMessageID ? { throughMessageID: options.throughMessageID } : {}),
+        ...(options.isolation ? { isolation: options.isolation } : {}),
+        ...(!hasExplicitBoundary && row.status === "active" ? { settledOnly: true } : {}),
+      })
+    } catch (error) {
+      if (error instanceof ApiError || !isApiAuthorityCurrent(authority)) throw error
+      const existing = await listConversationForks({
+        sessionID: row.sessionID,
+        directory: row.directory,
+        authority,
+      }).catch(() => undefined)
+      const matched = existing?.find((candidate) => {
+        const forkMeta = candidate.metadata?.fork
+        return (
+          typeof forkMeta === "object" &&
+          forkMeta !== null &&
+          (forkMeta as { requestID?: unknown }).requestID === requestID
+        )
+      })
+      if (!matched) throw error
+      forked = matched
+    }
+    if (!isApiAuthorityCurrent(authority)) return
+    refreshWorkLedgerViews(forkCompletion(forked.id, row.experience, origin, forkSelection()).change)
+    const initialDraft = options.initialDraft?.trim()
+    if (options.sourceDraft || initialDraft) {
+      await transferForkDraft(options.sourceDraft, workspaceComposerDraftKey("", forked.id, forked.directory), initialDraft ?? "")
+    }
+    if (!isApiAuthorityCurrent(authority) || !sameForkSelection(origin, forkSelection())) return
 
-  const selecting = selectConversationWithUILifecycle(forked.id, forked.directory, row.experience)
-  await focusForkedConversationAfterSelect({
-    authority,
-    forkedID: forked.id,
-    selecting,
-    focusOrigin,
-    initialDraft,
-  })
+    const selecting = selectConversationWithUILifecycle(forked.id, forked.directory, row.experience)
+    await focusForkedConversationAfterSelect({
+      authority,
+      forkedID: forked.id,
+      selecting,
+      focusOrigin,
+      initialDraft,
+    })
+  } finally {
+    if (pendingConversationFork() === pending) setPendingConversationFork(null)
+  }
 }
 
 export async function openRewoundForkConversation(
@@ -280,7 +293,7 @@ async function focusForkedConversationAfterSelect(input: {
       }
       return
     }
-    if (initialDraft && Date.now() - startedAt < 3000) window.requestAnimationFrame(focusWhenReady)
+    if (Date.now() - startedAt < 3000) window.requestAnimationFrame(focusWhenReady)
   }
   queueMicrotask(focusWhenReady)
 }

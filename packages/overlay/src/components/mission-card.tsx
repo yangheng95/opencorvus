@@ -8,6 +8,7 @@ import { localeTag, t } from "../utils/i18n"
 import { taskActivityStatusLabel } from "../utils/status-labels"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
+import { missionCardSummaryLines } from "./mission-card-summary"
 import { ContextMenu } from "./ui/ContextMenu"
 import { Icon } from "./ui/Icon"
 import { matchesSearchParts, splitSearchTerms } from "../services/text-search"
@@ -31,7 +32,7 @@ export function missionDirectoryLabel(directory: string): string {
     directory,
     customName: workLedgerProject(directory)?.title,
     unknownName: t("task.project.unknown"),
-    implicitProjectName: t("work_ledger.implicit_project"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
   })
 }
 
@@ -101,6 +102,7 @@ export function MissionBoardCard(props: {
     const outcome = props.mission.outcome
     return outcome?.kind === "blocked" ? outcome : undefined
   })
+  const summaryLines = createMemo(() => missionCardSummaryLines(props.mission, props.searchQuery))
 
   return (
     <ContextMenu.Root>
@@ -143,11 +145,15 @@ export function MissionBoardCard(props: {
               </span>
             )}
           </Show>
-          <Show when={props.mission.outcome?.summary}>
+          <Show when={summaryLines().primary}>
             {(summary) => <span class="mission-board-card__summary">{summary()}</span>}
           </Show>
-          <Show when={props.mission.pendingPrompt?.text}>
-            {(pendingPrompt) => <span class="mission-board-card__summary">{pendingPrompt()}</span>}
+          <Show when={summaryLines().matchedRequest}>
+            {(requestText) => (
+              <span class="mission-board-card__summary" data-ui="mission-board-card-matched-request">
+                {requestText()}
+              </span>
+            )}
           </Show>
           <span class="mission-board-card__identity">
             <time datetime={new Date(props.mission.updated).toISOString()} title={detailStamp(props.mission.updated)}>

@@ -547,7 +547,21 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               </Feedback>
                             )}
                           </Show>
-                          <div class="provider-row-key">
+                          <div
+                            class="provider-row-key"
+                            ref={(el) => {
+                              queueMicrotask(() => {
+                                if (!el.isConnected) return
+                                const row = el.closest<HTMLElement>(".provider-settings-row") ?? el
+                                row.scrollIntoView({ block: "nearest", behavior: "smooth" })
+                                el.scrollIntoView({ block: "nearest", behavior: "smooth" })
+                                const firstControl = el.querySelector<HTMLElement>(
+                                  'input:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex="-1"])',
+                                )
+                                firstControl?.focus({ preventScroll: true })
+                              })
+                            }}
+                          >
                             <Show
                               when={
                                 provider().authMethods > 0 ||

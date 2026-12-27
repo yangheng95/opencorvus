@@ -4,7 +4,13 @@ import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
 import type { ConversationStopTarget } from "./work-ledger"
 import { messageStore, abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
-import { setConversationStore, beginSessionAction, type ConversationExperience } from "../store/conversation-session"
+import {
+  conversationSessionStore,
+  setConversationStore,
+  beginSessionAction,
+  type ConversationExperience,
+  type ConversationSessionInfo,
+} from "../store/conversation-session"
 import { retireConversationSource, hydrateConversation, resetConversationProjection } from "./conversation"
 import { startSSE, stopSSE } from "./sse"
 import { resetSelectedLiveCursor } from "./selected-stream-cursor"
@@ -30,12 +36,24 @@ import {
 import { captureComposerDraftRevision, composerSubmission, moveComposerDraft, workspaceComposerDraftKey } from "./composer-draft"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
-  claimConversationSessionForSelection, conversationSessionPath, isWorkLedgerConversationSession,
-  readConversationSession, setSessionRow, type ConversationSessionActionTarget, type ConversationSessionResponse,
+  canonicalSessionPath,
+  claimConversationSessionForSelection,
+  conversationSessionPath,
+  isStandaloneConversationTarget,
+  isWorkLedgerConversationSession,
+  readConversationSession,
+  setSessionRow,
+  type ConversationSessionActionTarget,
+  type ConversationSessionResponse,
 } from "./conversation-session.selection"
 export {
-  isWorkLedgerConversationSession, readStandaloneConversationSelection, standaloneConversationWorkLedgerRow,
-  validateConversationSelectionSession, type ConversationSessionActionTarget,
+  canonicalSessionPath,
+  isStandaloneConversationTarget,
+  isWorkLedgerConversationSession,
+  readStandaloneConversationSelection,
+  standaloneConversationWorkLedgerRow,
+  validateConversationSelectionSession,
+  type ConversationSessionActionTarget,
 } from "./conversation-session.selection"
 
 export type SelectConversationSessionOptions = ConversationSessionActionTarget & {
@@ -312,25 +330,13 @@ export async function selectConversationSession(options: SelectConversationSessi
     sessionKind: "conversation",
     experience: options.experience,
   }
-  retireChatRequestProjection()
-  clearComposerModelProjection()
-  retireConversationSource()
-  if (!options.preserveComposerAttachments) setChatAttachments([])
-  stopSSE()
-  resetSelectedLiveCursor()
-  batch(() => {
-    loadConversationUiStateForSource(initialSource, authority)
-    clearBoard()
-    resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-switch" })
-    setSelectedSource(initialSource)
-    setBoardStore("taskSwitching", true)
-  })
-  const immediateLocation = initialSelectionWorkspaceLocation(initialSource)
-  if (immediateLocation) pushWorkspaceLocation(immediateLocation)
+  let transitionedWorkspace = false
   const currentActivation = (async () => {
     const sessionID = requestedSessionID
     const stale = () => !isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)
     assertNotAborted(options.signal)
+    // Claim the target session before clearing the originating conversation so
+    // a failed switch leaves the user's current transcript and draft intact.
     const claimed = await claimConversationSessionForSelection({
       sessionID, directory: inputDirectory, experience: options.experience, authority,
     }, options.signal)
@@ -339,6 +345,22 @@ export async function selectConversationSession(options: SelectConversationSessi
     const directory = String(claimed?.session?.directory || "").trim()
     if (!directory) throw new Error("selectConversationSession: session directory is required")
     assertNotAborted(options.signal)
+    retireChatRequestProjection()
+    clearComposerModelProjection()
+    retireConversationSource()
+    if (!options.preserveComposerAttachments) setChatAttachments([])
+    stopSSE()
+    resetSelectedLiveCursor()
+    batch(() => {
+      loadConversationUiStateForSource(initialSource, authority)
+      clearBoard()
+      resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-switch" })
+      setSelectedSource(initialSource)
+      setBoardStore("taskSwitching", true)
+    })
+    transitionedWorkspace = true
+    const immediateLocation = initialSelectionWorkspaceLocation(initialSource)
+    if (immediateLocation) pushWorkspaceLocation(immediateLocation)
     const applied = await applyDirectory(directory, {
       authority,
       save: true,
@@ -385,6 +407,7 @@ export async function selectConversationSession(options: SelectConversationSessi
     return await currentActivation
   } catch (error) {
     if (
+      transitionedWorkspace &&
       isApiAuthorityCurrent(authority) &&
       ownsWorkspaceSelection(selectionEpoch) &&
       boardStore.selectedSource?.kind === "session" &&
@@ -399,7 +422,7 @@ export async function selectConversationSession(options: SelectConversationSessi
     }
     throw error
   } finally {
-    if (isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch))
+    if (transitionedWorkspace && isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch))
       setBoardStore("taskSwitching", false)
   }
 }
@@ -416,13 +439,24 @@ export async function renameConversationSession(
     throw new Error("renameConversationSession: sessionID, directory, and 1-200 character title are required")
   }
   const { owns, finish } = beginSessionAction(target, authority)
+  const cached = conversationSessionStore.sessions.find((item) => item.id === id)
+  const standalone = isStandaloneConversationTarget(target, cached, boardStore.selectedSource)
   try {
-    const response = (await apiJson(conversationSessionPath(target), {
-      authority,
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: trimmed }),
-    })) as ConversationSessionResponse
+    const response: ConversationSessionResponse = standalone
+      ? {
+          session: await apiJson<ConversationSessionInfo>(canonicalSessionPath(target), {
+            authority,
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: trimmed }),
+          }),
+        }
+      : await apiJson<ConversationSessionResponse>(conversationSessionPath(target), {
+          authority,
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: trimmed }),
+        })
     if (!owns()) return true
     setSessionRow(response.session)
     if (isConversationSource() && boardStore.selectedSource?.id === id && boardStore.board) {
@@ -473,9 +507,11 @@ export async function deleteConversationSession(target: ConversationSessionActio
   }
   const { owns, finish } = beginSessionAction(target, authority)
   const selection = captureArchiveSelection({ ...target, kind: "conversation", authority })
+  const cached = conversationSessionStore.sessions.find((item) => item.id === id)
+  const standalone = isStandaloneConversationTarget(target, cached, boardStore.selectedSource)
   try {
     try {
-      await requestDeletion(conversationSessionPath(target), authority, target)
+      await requestDeletion(standalone ? canonicalSessionPath(target) : conversationSessionPath(target), authority, target)
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) throw error
     }
@@ -556,24 +592,30 @@ export async function setConversationSessionArchived(
   const { owns, finish } = beginSessionAction(target, authority)
   const selection = captureArchiveSelection({ ...target, kind: "conversation", authority })
   const { admissionSequence } = selection
+  const cached = conversationSessionStore.sessions.find((item) => item.id === id)
+  const standalone = isStandaloneConversationTarget(target, cached, boardStore.selectedSource)
   let cleanupEpoch: number | undefined
   try {
     const request = {
       authority,
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived }),
+      body: JSON.stringify(standalone ? { time: { archived: archived ? Date.now() : null } } : { archived }),
     } satisfies Parameters<typeof apiJson>[1]
-    const path = conversationSessionPath(target, "/archive")
+    const path = standalone ? canonicalSessionPath(target) : conversationSessionPath(target, "/archive")
     const response = await settleArchiveState({
       authority,
       write: async () => confirmedConversationArchive(
-        await apiJson<ConversationSessionResponse>(path, archived ? serverSettledRequest(request) : request),
+        standalone
+          ? { session: await apiJson<ConversationSessionInfo>(path, archived ? serverSettledRequest(request) : request) }
+          : await apiJson<ConversationSessionResponse>(path, archived ? serverSettledRequest(request) : request),
         target,
         archived,
       ),
       verify: async () => confirmedConversationArchive(
-        await readConversationSession({ ...target, authority }),
+        standalone
+          ? await claimConversationSessionForSelection({ ...target, authority })
+          : await readConversationSession({ ...target, authority }),
         target,
         archived,
       ),

@@ -28,8 +28,11 @@ export function Preferences(input: { model: GenomeModel }) {
     pointer,
     data,
   } = input.model
+  let budgetInput: HTMLInputElement | undefined
+  let saveBudgetButton: HTMLButtonElement | undefined
   const saveBudget = () => {
     if (Boolean(busyAction()) || !budgetDirty()) return
+    const hadSaveFocus = document.activeElement === saveBudgetButton
     void runAction("save-budget", async () => {
       const key = budgetKey()
       const parsed = budgetValue()
@@ -38,7 +41,24 @@ export function Preferences(input: { model: GenomeModel }) {
         ...identity(effectiveScope()),
         dailyBudgetUsd: parsed,
       })
-      if (op.state === "done") setBudget(key, undefined)
+      if (op.state === "done") {
+        setBudget(key, undefined)
+        if (hadSaveFocus) {
+          queueMicrotask(() => {
+            const active = document.activeElement
+            const lostFocus =
+              !active ||
+              active === document.body ||
+              active === document.documentElement ||
+              !active.isConnected ||
+              active === saveBudgetButton ||
+              active.matches(":disabled")
+            if (lostFocus && budgetInput?.isConnected && !budgetInput.disabled) {
+              budgetInput.focus({ preventScroll: true })
+            }
+          })
+        }
+      }
       return op
     })
   }
@@ -166,6 +186,9 @@ export function Preferences(input: { model: GenomeModel }) {
               <div class="rsi-genome-inline-control rsi-budget-control">
                 <TextField.Root size="sm" class="rsi-budget-input" invalid={budgetValue() === undefined}>
                   <TextField.Input
+                    ref={(el) => {
+                      budgetInput = el
+                    }}
                     inputMode="decimal"
                     spellcheck={false}
                     autocomplete="off"
@@ -195,6 +218,9 @@ export function Preferences(input: { model: GenomeModel }) {
                   />
                 </TextField.Root>
                 <Button
+                  ref={(el) => {
+                    saveBudgetButton = el
+                  }}
                   type="button"
                   size="sm"
                   variant="outline"

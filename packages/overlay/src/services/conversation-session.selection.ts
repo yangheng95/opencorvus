@@ -12,6 +12,29 @@ export type ConversationSessionActionTarget = {
   sessionID: string
   directory: string
   experience: ConversationExperience
+  standalone?: boolean
+}
+
+export function canonicalSessionPath(target: Pick<ConversationSessionActionTarget, "sessionID" | "directory">): string {
+  const sessionID = target.sessionID.trim()
+  const directory = target.directory.trim()
+  if (!sessionID || !directory) throw new Error("canonicalSessionPath: sessionID and directory are required")
+  const params = new URLSearchParams({ directory })
+  return `session/${encodeURIComponent(sessionID)}?${params.toString()}`
+}
+
+export function isStandaloneConversationTarget(
+  target: ConversationSessionActionTarget,
+  session: ConversationSessionInfo | undefined,
+  selectedSource: { kind?: string; id?: string; standalone?: boolean } | null | undefined,
+): boolean {
+  if (target.standalone === true) return true
+  if (session) return !isWorkLedgerConversationSession(session)
+  return (
+    selectedSource?.kind === "session" &&
+    selectedSource.id === target.sessionID.trim() &&
+    Boolean(selectedSource.standalone)
+  )
 }
 
 export function setSessionRow(session: ConversationSessionInfo): void {

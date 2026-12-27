@@ -1,10 +1,14 @@
 .file-editor-outline {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
-  max-height: calc(220px * var(--ui-scale));
+  max-height: min(32%, calc(200px * var(--ui-scale)));
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: var(--chat-canvas);
+}
+
+.file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-outline {
+  max-height: min(24%, calc(116px * var(--ui-scale)));
 }
 
 .file-editor-outline__bar {

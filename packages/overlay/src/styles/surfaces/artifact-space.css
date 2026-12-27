@@ -11,8 +11,8 @@
   color: var(--text);
 }
 
-[data-workbench-view="space"]:has(+ .oc-global-dock-layer) .artifact-space {
-  padding-bottom: calc(var(--oc-density-control-height) + var(--ui-gap-2xl));
+[data-workbench-view="space"]:has(~ .oc-global-dock-layer) .artifact-space {
+  padding-bottom: calc(var(--oc-density-control-height) + var(--ui-gap-2xl) + var(--ui-gap-lg));
 }
 
 .artifact-space__header {
@@ -315,6 +315,12 @@
   opacity: 1;
 }
 
+.artifact-space-action-pin,
+.artifact-space-card__pin-btn {
+  --oc-button-color: var(--text-muted);
+  color: var(--text-muted);
+}
+
 .artifact-space-card__pin-btn {
   background: color-mix(in srgb, var(--surface) 88%, transparent) !important;
   backdrop-filter: blur(8px);
@@ -322,7 +328,18 @@
 
 .artifact-space-action-pin[data-pinned="true"],
 .artifact-space-card__pin-btn[data-pinned="true"] {
-  color: var(--accent) !important;
+  --oc-button-color: var(--info);
+  --oc-button-bg: color-mix(in srgb, var(--info) 16%, transparent);
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--info) 44%, transparent);
+  color: var(--info) !important;
+  background: color-mix(in srgb, var(--info) 16%, transparent) !important;
+  border-color: color-mix(in srgb, var(--info) 44%, transparent) !important;
+}
+
+.artifact-space-action-pin[data-pinned="true"] .oc-icon-pin,
+.artifact-space-card__pin-btn[data-pinned="true"] .oc-icon-pin {
+  fill: currentColor;
+  transform: rotate(0deg) scale(1.06);
 }
 
 .artifact-space-card__trigger {

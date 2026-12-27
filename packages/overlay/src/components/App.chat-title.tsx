@@ -23,6 +23,7 @@ import { formatUsageStrip } from "../utils/format-usage"
 import { currentSessionUsageReading, resolveChatTitleUsage } from "../services/usage"
 import { boardStore, rootTaskSessionID } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
+import { pendingConversationFork } from "../store/conversation-fork"
 import {
   workLedgerActionFailureText,
   workLedgerArchiveLabel,
@@ -81,6 +82,16 @@ export function ChatViewTitle(props: {
   }
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [itemActionBusy, setItemActionBusy] = createSignal(false)
+  const forkPendingForCurrent = createMemo(() => {
+    const pending = pendingConversationFork()
+    const item = props.item()
+    return item?.kind === "chat" && pending?.sessionID === item.sessionID ? pending : null
+  })
+  const forkStatusText = createMemo(() => {
+    const pending = forkPendingForCurrent()
+    if (!pending) return ""
+    return t(pending.isolation === "worktree" ? "fork.status.creating_worktree" : "fork.status.forking")
+  })
   const [titleClipped, setTitleClipped] = createSignal(false)
   let disposed = false
   let titleElement: HTMLSpanElement | undefined
@@ -318,7 +329,7 @@ export function ChatViewTitle(props: {
         </Tooltip.Portal>
       </Tooltip.Root>
       <span class="chat-title-feedback-a11y" role="status" aria-live="polite" aria-atomic="true">
-        {[debugCopyText(), exportStatusText()].filter(Boolean).join(" ")}
+        {[forkStatusText(), debugCopyText(), exportStatusText()].filter(Boolean).join(" ")}
       </span>
       <Show when={props.item()}>
         {(item) => (
@@ -349,7 +360,7 @@ export function ChatViewTitle(props: {
                     as="button"
                     type="button"
                     data-ui="chat-title-fork"
-                    disabled={itemActionBusy()}
+                    disabled={itemActionBusy() || Boolean(forkPendingForCurrent())}
                     onSelect={() =>
                       void runItemAction("fork", (row) => {
                         if (row.kind === "chat") return props.onForkChat?.(row, "shared")
@@ -364,7 +375,7 @@ export function ChatViewTitle(props: {
                       as="button"
                       type="button"
                       data-ui="chat-title-fork-worktree"
-                      disabled={itemActionBusy()}
+                      disabled={itemActionBusy() || Boolean(forkPendingForCurrent())}
                       onSelect={() =>
                         void runItemAction("fork-worktree", (row) => {
                           if (row.kind === "chat") return props.onForkChat?.(row, "worktree")
@@ -440,6 +451,19 @@ export function ChatViewTitle(props: {
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
         )}
+      </Show>
+      <Show when={forkPendingForCurrent()}>
+        <Badge
+          class="chat-header-action-indicator"
+          data-ui="chat-fork-indicator"
+          size="sm"
+          tone="accent"
+          title={forkStatusText()}
+          aria-hidden="true"
+        >
+          <Icon name="loading" size="compact" />
+          <span class="chat-header-action-indicator__label">{forkStatusText()}</span>
+        </Badge>
       </Show>
       <Show when={debugCopy()}>{(status) => (
         <Badge class="chat-header-action-indicator" size="sm" tone={status().kind === "copied" ? "ok" : status().kind === "failed" ? "bad" : "neutral"}
