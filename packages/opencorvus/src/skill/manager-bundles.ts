@@ -72,43 +72,45 @@ export const MarketInstallResult = z
   .strict()
 
 export const ImportBundleFile = z.union([
-  z.object({
-    path: z.string().min(1),
-    content: z.string(),
-    contentBase64: z.string().optional(),
-  }),
-  z.object({
-    path: z.string().min(1),
-    content: z.string().optional(),
-    contentBase64: z.string(),
-  }),
+  z
+    .object({
+      path: z.string().min(1),
+      content: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      path: z.string().min(1),
+      contentBase64: z.string(),
+    })
+    .strict(),
 ])
 
 export const ImportFileInput = z.union([
-  z.object({
-    filename: z.string().min(1).optional(),
-    content: z.string(),
-    sourceName: z.string().min(1).optional(),
-    files: ImportBundleFile.array().optional(),
-    archiveBase64: z.string().optional(),
-    policy: Policy.optional(),
-  }),
-  z.object({
-    filename: z.string().min(1).optional(),
-    content: z.string().optional(),
-    sourceName: z.string().min(1).optional(),
-    files: ImportBundleFile.array().min(1),
-    archiveBase64: z.string().optional(),
-    policy: Policy.optional(),
-  }),
-  z.object({
-    filename: z.string().min(1).optional(),
-    content: z.string().optional(),
-    sourceName: z.string().min(1).optional(),
-    files: ImportBundleFile.array().optional(),
-    archiveBase64: z.string().min(1),
-    policy: Policy.optional(),
-  }),
+  z
+    .object({
+      filename: z.string().min(1).optional(),
+      content: z.string(),
+      sourceName: z.string().min(1).optional(),
+      policy: Policy.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      filename: z.string().min(1).optional(),
+      sourceName: z.string().min(1).optional(),
+      files: ImportBundleFile.array().min(1),
+      policy: Policy.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      filename: z.string().min(1).optional(),
+      sourceName: z.string().min(1).optional(),
+      archiveBase64: z.string().min(1),
+      policy: Policy.optional(),
+    })
+    .strict(),
 ])
 
 export const ImportError = NamedError.create(
@@ -196,16 +198,17 @@ type NormalizedSkillFile = {
   bytes: Uint8Array
 }
 export async function readImportSkillRoots(input: z.infer<typeof ImportFileInput>) {
-  const files = input.archiveBase64
-    ? await readZipSkillFiles(input.filename ?? input.sourceName ?? "skill.zip", input.archiveBase64)
-    : input.files?.length
-      ? input.files
-      : [
-          {
-            path: input.filename ?? "SKILL.md",
-            content: input.content ?? "",
-          },
-        ]
+  const files =
+    "archiveBase64" in input
+      ? await readZipSkillFiles(input.filename ?? input.sourceName ?? "skill.zip", input.archiveBase64)
+      : "files" in input
+        ? input.files
+        : [
+            {
+              path: input.filename ?? "SKILL.md",
+              content: input.content,
+            },
+          ]
   return parseSkillRoots(normalizeBundleFiles(files))
 }
 
@@ -285,9 +288,9 @@ function normalizeBundleFiles(files: SkillImportFileInput[]): NormalizedSkillFil
         return {
           path: relativePath,
           bytes:
-            file.contentBase64 !== undefined
+            "contentBase64" in file
               ? Uint8Array.from(Buffer.from(file.contentBase64, "base64"))
-              : new TextEncoder().encode(file.content ?? ""),
+              : new TextEncoder().encode(file.content),
         }
       }),
       "skill import",

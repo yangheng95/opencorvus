@@ -173,9 +173,11 @@ export function createInstanceAdmission(
     })
     created = createCacheEntry(contextPromise, identityKnown)
     for (const admission of closedProjectAdmissions.values()) admission.discoveries.set(identityKnown, key)
-    void identityKnown.finally(() => {
-      for (const admission of closedProjectAdmissions.values()) admission.discoveries.delete(identityKnown)
-    })
+    void identityKnown
+      .finally(() => {
+        for (const admission of closedProjectAdmissions.values()) admission.discoveries.delete(identityKnown)
+      })
+      .catch(() => undefined)
     void contextPromise.catch(() => {
       if (cache.get(key) === created) cache.delete(key)
     })

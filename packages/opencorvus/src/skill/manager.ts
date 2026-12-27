@@ -47,6 +47,7 @@ import {
   dedupe,
   normalizeGit,
   slug,
+  importedSkillDirectoryName,
   managedGitTarget,
   managedMarketTarget,
   assertMarketTargetOwnership,
@@ -136,7 +137,7 @@ export namespace SkillManager {
     Config, Instance, Skill, Discovery, SkillDirectoryError, SkillOwnershipError, LocalSourceError, RemoveInput,
     validateGitSource, validateSkillDirectory, registeredDirectories, resolveSource, resolveGlobalConfiguredPath,
     sameConfiguredSkillPath, assertInstallationTarget, assertMarketTargetOwnership, assertPhysicalSkillPath,
-    normalizeGit, managedGitTarget, managedMarketTarget, managedRoot: managedRootImpl, slug, readManifest, patchGlobal,
+    normalizeGit, managedGitTarget, managedMarketTarget, managedRoot: managedRootImpl, slug: importedSkillDirectoryName, readManifest, patchGlobal,
     withSkillSourceMutation, withSkillCatalogMutation, resetInstalledDiscoveryState,
   })
   export const { refineInstallSource, remove } = sources
@@ -378,7 +379,7 @@ export namespace SkillManager {
     const projectConfigDir = Config.projectConfigDirectory()
     const skillRoots = await Bundles.readImportSkillRoots(input)
     const targets = skillRoots.map((root) => {
-      const dirName = slug(root.info.name)
+      const dirName = importedSkillDirectoryName(root.info.name)
       if (!dirName) {
         throw new ImportError({
           reason: "invalid_name",

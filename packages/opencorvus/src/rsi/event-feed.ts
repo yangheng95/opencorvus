@@ -150,6 +150,9 @@ export namespace RsiEventFeed {
           gap: { from: after + 1, to: retainedFrom },
           history: "/" + surface + "/rsi/logs",
         })
+      if (after > high) {
+        throw new RsiDomainError("invalid_request")
+      }
       const rows = scan(db, input, { after, high })
       const events = rows.slice(0, input.limit).map(envelope)
       const hasMore = rows.length > input.limit

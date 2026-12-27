@@ -23,7 +23,7 @@ import {
   BrowserPreviewTarget,
   resolveBrowserPreviewTarget,
 } from "../../browser-preview/target"
-import { canonicalBrowserPreviewUrl } from "../../browser-preview/url-identity"
+import { canonicalBrowserPreviewUrl, previewLocalAuthority } from "../../browser-preview/url-identity"
 import { BrowserPreviewVerification } from "../../browser-preview/verification"
 import { BrowserPreviewViewportList } from "../../browser-preview/viewport"
 import {
@@ -36,18 +36,25 @@ import { Task } from "@/engine/model-task"
 import { NotFoundError } from "../../storage/db"
 import { errors, namedErrorResponse } from "../error"
 
+const BROWSER_PREVIEW_URL_PATTERN = new RegExp(
+  `^\\s*(?:https?:\\/\\/[^\\s]+|${previewLocalAuthority.source}(?:[/?#][^\\s]*)?)\\s*$`,
+  "i",
+)
+
 const BrowserPreviewTargetSelectionRequest = z.union([
   z
     .object({
-      targetID: z.string().min(1),
+      targetID: z.string().regex(/\S/, "Browser preview targetID must not be blank").trim().min(1),
     })
     .strict(),
   z
     .object({
       url: z
         .string()
+        .regex(BROWSER_PREVIEW_URL_PATTERN, "Expected an HTTP(S) browser preview URL.")
         .min(1)
-        .refine((value) => canonicalBrowserPreviewUrl(value) !== undefined, "Expected an HTTP(S) browser preview URL."),
+        .refine((value) => canonicalBrowserPreviewUrl(value) !== undefined, "Expected an HTTP(S) browser preview URL.")
+        .describe("HTTP(S) destination URL (non-zero port, no credentials) or local loopback shorthand (localhost / 127.0.0.1 / 0.0.0.0 / [::1] / [::])."),
       viewports: BrowserPreviewViewportList,
     })
     .strict(),

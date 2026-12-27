@@ -1,4 +1,4 @@
-import { decimalCursor, HttpEventCursor, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
+import { decimalCursor, HttpEventCursor, HttpOptionalDirectoryQuery, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
@@ -132,7 +132,7 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
 }
 
 const OverviewQuerySchema = z.strictObject({
-  directory: z.string().optional(),
+  directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
   scope: RsiScopeSchema.optional(),
 })
@@ -144,14 +144,14 @@ function pageLimit(max: number, initial: number) {
 }
 
 const GenerationsQuerySchema = z.strictObject({
-  directory: z.string().optional(),
+  directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
   scope: RsiScopeSchema.default("global"),
   limit: pageLimit(100, 25),
 })
 
 const GenerationDiffQuerySchema = z.strictObject({
-  directory: z.string().optional(),
+  directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
   scope: RsiScopeSchema.default("global"),
   commitSha: z.string().regex(/^(factory|[0-9a-f]{40})$/),
@@ -164,7 +164,7 @@ const GenerationDiffQuerySchema = z.strictObject({
 const AssetContentQuerySchema = z
   .strictObject({
     scope: RsiScopeSchema.default("global"),
-    directory: z.string().optional(),
+    directory: HttpOptionalDirectoryQuery.optional(),
     projectID: NonBlankOpaqueRefSchema.optional(),
     path: NonBlankOpaqueRefSchema,
   })
@@ -173,7 +173,7 @@ const AssetContentQuerySchema = z
   })
 
 const SkillsQuerySchema = z.strictObject({
-  directory: z.string().optional(),
+  directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
 })
 
@@ -728,7 +728,9 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         "query",
         z
           .object({
-            after: HttpEventCursor.optional(),
+            after: HttpEventCursor.optional().meta({
+              description: "Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.",
+            }),
             scope: RsiScopeSchema.optional(),
             projectID: NonBlankOpaqueRefSchema.optional(),
             recover: HttpQueryBoolean.optional(),

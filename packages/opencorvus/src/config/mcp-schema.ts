@@ -1,4 +1,5 @@
 import z from "zod"
+import { parseHttpDestinationUrl } from "@opencorvus-ai/util/http-url"
 
 export namespace McpConfigSchema {
   export const McpLocal = z
@@ -145,19 +146,11 @@ export namespace McpConfigSchema {
     }
 
     const rawUrl = config.url.trim()
-    let parsed: URL | undefined
-    try {
-      parsed = new URL(rawUrl)
-    } catch {
+    const parsed = parseHttpDestinationUrl(rawUrl)
+    if (!parsed) {
       issues.push({
         path: ["url"],
-        message: "Remote MCP server URL must be an absolute http:// or https:// URL.",
-      })
-    }
-    if (parsed && parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      issues.push({
-        path: ["url"],
-        message: `Remote MCP server URL must use http:// or https:// (got ${parsed.protocol}).`,
+        message: "Remote MCP server URL must be an absolute http:// or https:// URL with a valid non-zero service port.",
       })
     }
     for (const [headerName, headerValue] of Object.entries(config.headers ?? {})) {

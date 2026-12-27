@@ -27,6 +27,9 @@ export type BrowserPreviewViewport = z.infer<typeof BrowserPreviewViewport>
 
 export const BrowserPreviewViewportList = BrowserPreviewViewport.array()
   .min(1)
+  .max(3)
+  .meta({ uniqueItems: true })
+  .describe("Non-empty list of unique browser preview viewports (at most one entry per id: desktop, tablet, mobile).")
   .superRefine((viewports, context) => {
     const seen = new Set<BrowserPreviewViewportID>()
     for (const [index, viewport] of viewports.entries()) {

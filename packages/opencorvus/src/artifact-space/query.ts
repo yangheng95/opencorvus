@@ -202,7 +202,7 @@ function buildAliveConditions() {
 }
 
 function buildSearchCondition(searchRaw?: string) {
-  const cleaned = sanitizeConversationSearchText(searchRaw ?? "").trim()
+  const cleaned = sanitizeConversationSearchText(searchRaw ?? "").normalize("NFC").trim()
   if (!cleaned) return sql``
   const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
   const globPattern = unicodeCaseInsensitiveGlob(cleaned)
@@ -474,19 +474,37 @@ export function setArtifactSpacePin(input: {
       throw new NotFoundError({ message: `Artifact Space entry not found in project: ${input.entryID}` })
     }
 
+    const existingPin = db.all<{ time_pinned: number }>(sql`
+      SELECT time_pinned
+      FROM artifact_space_pin
+      WHERE entry_id = ${input.entryID}
+        AND project_id = ${input.projectID}
+      LIMIT 1
+    `)[0]
+
     if (input.pinned) {
+      if (existingPin) {
+        return ArtifactSpacePinResult.parse({
+          entryID: input.entryID,
+          pinned: true,
+          pinnedAt: existingPin.time_pinned,
+        })
+      }
       db.insert(ArtifactSpacePinTable)
         .values({
           entry_id: input.entryID,
           project_id: input.projectID,
           time_pinned: now,
         })
-        .onConflictDoUpdate({
-          target: ArtifactSpacePinTable.entry_id,
-          set: { time_pinned: now },
-        })
         .run()
     } else {
+      if (!existingPin) {
+        return ArtifactSpacePinResult.parse({
+          entryID: input.entryID,
+          pinned: false,
+          pinnedAt: null,
+        })
+      }
       db.delete(ArtifactSpacePinTable)
         .where(and(eq(ArtifactSpacePinTable.entry_id, input.entryID), eq(ArtifactSpacePinTable.project_id, input.projectID)))
         .run()

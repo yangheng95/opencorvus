@@ -470,7 +470,13 @@ export async function handleTaskMessage(taskID: string, raw: z.input<typeof Task
     ingress_id: note.ingressID,
     user_message: note.userMessage,
   })
-  const accepted = Database.transaction((db) => readAcceptedTaskOperatorMessage(db, requireTaskInCurrentProject(taskID), identity))
+  const accepted = Database.transaction((db) => {
+    const current = requireTaskInCurrentProject(taskID)
+    const replay = readAcceptedTaskOperatorMessage(db, current, identity)
+    if (replay) return replay
+    requireExecutableTask(db, current.id)
+    return undefined
+  })
   if (accepted) return response(await finishTaskOperatorMessage(taskID, accepted))
 
   requireTaskPackageRevisionBinding(taskID)

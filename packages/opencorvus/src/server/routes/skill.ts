@@ -7,8 +7,9 @@ import { ImportError as SkillImportError } from "@/skill/manager-bundles"
 import { SkillManager } from "@/skill/manager"
 import { PackageUpdateClient } from "@/package-update/client"
 import { SkillMount } from "@/skill/mounts"
+import { Identifier } from "@/id/id"
 import { assertActiveProjectSession } from "../active-project-session"
-import { BAD_REQUEST_SCHEMA, SkillMarketInputErrorResponse, errors } from "../error"
+import { BAD_REQUEST_SCHEMA, SkillMarketInputErrorResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 
 async function assertInputSessionInActiveProject(input: object): Promise<void> {
   if ("sessionID" in input && typeof input.sessionID === "string") {
@@ -26,6 +27,21 @@ const SkillInvalidErrorSchema = z
     }),
   })
   .meta({ ref: "SkillInvalidError" })
+
+const SkillOwnershipErrorSchema = z
+  .object({
+    name: z.literal("SkillOwnershipError"),
+    data: z.object({
+      target: z.string(),
+      message: z.string(),
+    }),
+  })
+  .meta({ ref: "SkillOwnershipError" })
+
+const SkillMountBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid skill mount query or unknown expert squad prompt profile",
+  "PromptProfileNotFoundError",
+)
 
 const ProjectSkillInstallInput = SkillManager.InstallInput.superRefine((input, ctx) => {
   SkillManager.refineInstallSource(input, ctx)
@@ -69,13 +85,15 @@ export function SkillRoutes() {
               },
             },
           },
+          400: SkillMountBadRequest,
+          ...errors(404),
         },
       }),
       validator(
         "query",
         z.object({
-          sessionID: z.string().optional(),
-          expertSquadID: z.string().trim().min(1).optional(),
+          sessionID: Identifier.schema("session").optional(),
+          expertSquadID: z.string().regex(/\S/, "expertSquadID must not be blank").trim().min(1).optional(),
           refresh: z
             .literal("true")
             .optional()
@@ -126,7 +144,8 @@ export function SkillRoutes() {
               },
             },
           },
-          ...errors(400),
+          400: SkillMountBadRequest,
+          ...errors(404),
         },
       }),
       validator("json", SkillMount.SetOverrideInput),
@@ -350,6 +369,14 @@ export function SkillRoutes() {
             content: {
               "application/json": {
                 schema: resolver(z.union([BAD_REQUEST_SCHEMA, SkillImportError.Schema, SkillInvalidErrorSchema])),
+              },
+            },
+          },
+          409: {
+            description: "Skill installation target ownership conflict",
+            content: {
+              "application/json": {
+                schema: resolver(SkillOwnershipErrorSchema),
               },
             },
           },

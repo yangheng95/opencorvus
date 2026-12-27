@@ -117,7 +117,7 @@ export namespace MemorySearch {
       ),
     ]
     const technicalPatternsJson = technicalTerms.length
-      ? JSON.stringify(technicalTerms.map(unicodeCaseInsensitiveGlob))
+      ? JSON.stringify(technicalTerms.map((term) => unicodeCaseInsensitiveGlob(term)))
       : undefined
     const exactMatchExpr = technicalPatternsJson
       ? sql`CASE WHEN NOT EXISTS (

@@ -45,6 +45,12 @@ const SessionCopyBadRequest = {
   },
 }
 
+const SideChatCreateBody = z
+  .object({
+    requestID: z.string().regex(/\S/, "requestID must not be blank").trim().min(1).optional(),
+  })
+  .strict()
+
 const AbortBody = z
   .object({
     clearInbox: z.boolean().optional(),
@@ -546,7 +552,15 @@ export function SessionLifecycleRoutes() {
         summary: "Open side conversation",
         operationId: "session.createSideChat",
         description:
-          "Create an independent assistant Session with completed source history as visible reference context. The source may continue running. Copying retained history does not require an available execution model; sending in the side conversation uses its normal runtime admission.",
+          "Create an independent assistant Session with completed source history as visible reference context. The source may continue running. Supply optional requestID for retry idempotency matching POST /session/{sessionID}/fork. Copying retained history does not require an available execution model; sending in the side conversation uses its normal runtime admission.",
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": {
+              schema: z.toJSONSchema(SideChatCreateBody, { target: "openapi-3.0" }) as { type: "object" },
+            },
+          },
+        },
         responses: {
           200: {
             description: "Created side conversation",
@@ -554,16 +568,35 @@ export function SessionLifecycleRoutes() {
           },
           ...errors(400, 404),
           400: SessionCopyBadRequest,
+          409: SessionForkConflict,
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
+        const rawBody = await c.req.text()
+        let payload: unknown = {}
+        try {
+          if (rawBody.trim()) payload = JSON.parse(rawBody)
+        } catch {
+          return c.json(badRequestBody("Invalid side conversation request payload"), 400)
+        }
+        const parsedBody = SideChatCreateBody.safeParse(payload)
+        if (!parsedBody.success) {
+          const detail = parsedBody.error.issues[0]?.message
+          return c.json(
+            badRequestBody(
+              detail ? `Invalid side conversation request payload: ${detail}` : "Invalid side conversation request payload",
+            ),
+            400,
+          )
+        }
         await assertActiveProjectSession(sessionID)
         const port = await Plugin.openHarnessPort(sessionID)
         const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
+          ...(parsedBody.data.requestID ? { requestID: parsedBody.data.requestID } : {}),
           purpose: "side-chat",
         })
         return c.json(receipt.detail?.session as Session.Info)

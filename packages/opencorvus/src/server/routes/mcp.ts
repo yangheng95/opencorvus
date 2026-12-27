@@ -16,7 +16,7 @@ const connectionConfigurationChanged = {
 }
 
 const ConnectionName = z.strictObject({
-  name: z.string().describe("Exact MCP server name as stored in the configuration."),
+  name: MCP.ConfigureRequest.shape.name,
 })
 
 export const McpRoutes = lazy(() => {

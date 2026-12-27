@@ -66,7 +66,7 @@ export const QuestionRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          requestID: z.string(),
+          requestID: Question.Request.shape.id,
         }),
       ),
       validator("json", Question.Reply),
@@ -119,7 +119,7 @@ export const QuestionRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          requestID: z.string(),
+          requestID: Question.Request.shape.id,
         }),
       ),
       async (c) => {

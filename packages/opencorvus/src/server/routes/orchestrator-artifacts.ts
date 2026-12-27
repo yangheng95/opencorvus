@@ -26,7 +26,7 @@ import {
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
-import { errors, namedErrorResponse, TaskProjectConflict } from "../error"
+import { errors, namedErrorResponse, TaskModelResolutionBadRequest, TaskProjectConflict } from "../error"
 import { decimalCursor } from "../query-schema"
 import {
   BUILD_OBSERVATION_CONTENT_CHUNK_BYTES,
@@ -336,7 +336,8 @@ export function orchestratorArtifacts() {
               },
             },
           },
-          ...errors(400, 404),
+          400: TaskModelResolutionBadRequest,
+          ...errors(404),
           409: TaskProjectConflict,
         },
       }),

@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { badRequestBody, errors, BAD_REQUEST_SCHEMA } from "../error"
+import { httpQueryLimit } from "../query-schema"
 import {
   AutomationCreationConflictError,
   AutomationDeletionConflictError,
@@ -73,9 +74,23 @@ const AutomationRunViewSchema = z
   })
   .strict()
 
+const AUTOMATION_HAS_MORE_HEADER = "x-opencorvus-has-more"
+const AUTOMATION_NEXT_CURSOR_HEADER = "x-opencorvus-next-cursor"
+
+const AutomationPaginationHeaders = {
+  [AUTOMATION_HAS_MORE_HEADER]: {
+    description: 'Set to "true" or "false" on bounded keyset-paginated responses (when limit or cursor is supplied).',
+    schema: { type: "string" as const, enum: ["true", "false"] },
+  },
+  [AUTOMATION_NEXT_CURSOR_HEADER]: {
+    description: "Opaque continuation cursor returned when x-opencorvus-has-more is true.",
+    schema: { type: "string" as const },
+  },
+}
+
 const AutomationHistoryQuery = z.object({
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  cursor: z.string().trim().min(1).optional(),
+  limit: httpQueryLimit(100).optional(),
+  cursor: z.string().regex(/\S/, "Cursor must not be blank").trim().min(1).optional(),
 })
 
 const AutomationFireHistoryViewSchema = z
@@ -253,6 +268,7 @@ export function GlobalAutomationRoutes() {
         responses: {
           200: {
             description: "Scheduled automation Fire history",
+            headers: AutomationPaginationHeaders,
             content: { "application/json": { schema: resolver(z.array(AutomationFireHistoryViewSchema)) } },
           },
           ...errors(400, 404),
@@ -270,8 +286,8 @@ export function GlobalAutomationRoutes() {
           const rows = AutomationService.listFireHistory(id, { limit: pageSize + 1, cursor })
           const hasMore = rows.length > pageSize
           const items = hasMore ? rows.slice(0, pageSize) : rows
-          c.header("x-opencorvus-has-more", String(hasMore))
-          if (hasMore && items.length > 0) c.header("x-opencorvus-next-cursor", items.at(-1)!.fireId)
+          c.header(AUTOMATION_HAS_MORE_HEADER, String(hasMore))
+          if (hasMore && items.length > 0) c.header(AUTOMATION_NEXT_CURSOR_HEADER, items.at(-1)!.fireId)
           return c.json(items)
         } catch (error) {
           if (error instanceof RangeError) return c.json(badRequestBody(error.message), 400)
@@ -289,6 +305,7 @@ export function GlobalAutomationRoutes() {
         responses: {
           200: {
             description: "Scheduled automation target-execution history; use /fires for logical occurrence history",
+            headers: AutomationPaginationHeaders,
             content: { "application/json": { schema: resolver(z.array(AutomationRunViewSchema)) } },
           },
           ...errors(400, 404),
@@ -306,8 +323,8 @@ export function GlobalAutomationRoutes() {
           const rows = AutomationService.listRuns(id, { limit: pageSize + 1, cursor })
           const hasMore = rows.length > pageSize
           const items = hasMore ? rows.slice(0, pageSize) : rows
-          c.header("x-opencorvus-has-more", String(hasMore))
-          if (hasMore && items.length > 0) c.header("x-opencorvus-next-cursor", items.at(-1)!.id)
+          c.header(AUTOMATION_HAS_MORE_HEADER, String(hasMore))
+          if (hasMore && items.length > 0) c.header(AUTOMATION_NEXT_CURSOR_HEADER, items.at(-1)!.id)
           return c.json(items)
         } catch (error) {
           if (error instanceof RangeError) return c.json(badRequestBody(error.message), 400)

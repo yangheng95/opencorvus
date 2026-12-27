@@ -22,14 +22,31 @@ import { Instance } from "../project/instance"
 import { Global } from "@/global"
 import { McpOAuthCallback } from "./oauth-callback"
 
+const nonblankConfigureName = /\S/
+
+export const McpServerNameSchema = z
+  .string()
+  .superRefine((name, context) => {
+    if (!nonblankConfigureName.test(name)) {
+      context.addIssue({ code: "too_small", origin: "string", minimum: 1, inclusive: true })
+      return
+    }
+    if (name.trim() !== name) {
+      context.addIssue({
+        code: "custom",
+        message: "MCP server name must not contain leading or trailing whitespace.",
+      })
+    }
+  })
+  .describe("Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.")
+  .meta({ minLength: 1, pattern: nonblankConfigureName.source })
+
 export const RemoveConfiguredInput = z
   .object({
-    names: z.array(z.string().describe("Exact server names as stored in the project configuration.")).min(1),
+    names: z.array(McpServerNameSchema).min(1),
   })
   .strict()
   .meta({ ref: "MCPRemoveConfiguredInput" })
-
-const nonblankConfigureName = /\S/
 
 function validateMcpStructure(name: string, config: Config.Mcp, context: z.RefinementCtx) {
   for (const issue of McpConfigSchema.validateMcpDefinitionIssues(name, config)) {
@@ -44,24 +61,7 @@ function validateMcpStructure(name: string, config: Config.Mcp, context: z.Refin
 
 export const ConfigureRequest = z
   .object({
-    name: z
-      .string()
-      .superRefine((name, context) => {
-        if (!nonblankConfigureName.test(name)) {
-          context.addIssue({ code: "too_small", origin: "string", minimum: 1, inclusive: true })
-          return
-        }
-        if (name.trim() !== name) {
-          context.addIssue({
-            code: "custom",
-            message: "MCP server name must not contain leading or trailing whitespace.",
-          })
-        }
-      })
-      .describe(
-        "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
-      )
-      .meta({ minLength: 1, pattern: nonblankConfigureName.source }),
+    name: McpServerNameSchema,
     config: Config.Mcp,
     credentialSecret: z.string().min(1).optional(),
   })

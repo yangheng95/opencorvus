@@ -40,7 +40,17 @@ export function StreamTransportRoutes() {
           description: "Ticket, consumed through the ticket.<value> WebSocket subprotocol within ten seconds",
           content: { "application/json": { schema: resolver(z.object({ ticket: z.string().uuid() })) } },
         },
-        400: { description: "Invalid stream target or method" },
+        400: {
+          description: "Invalid stream target, method, or GET request body",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({
+                name: z.literal("StreamTransportError"),
+                data: z.object({ code: z.enum(["invalid-target", "invalid-body"]), message: z.string() }),
+              })),
+            },
+          },
+        },
         401: { description: "Server authentication required" },
         413: {
           description: "Stream request body exceeds size limit",
@@ -64,7 +74,17 @@ export function StreamTransportRoutes() {
             },
           },
         },
-        503: { description: "This host has no WebSocket listener" },
+        503: {
+          description: "This host has no WebSocket listener",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({
+                name: z.literal("StreamTransportError"),
+                data: z.object({ code: z.literal("listener-required"), message: z.string() }),
+              })),
+            },
+          },
+        },
       },
     }),
     (c) => {

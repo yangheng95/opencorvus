@@ -9018,7 +9018,10 @@ the exact projected `agent`, session kind, parent session, dispatch lineage,
 optional Slice revision subjects, status, and timestamps. Edges only record
 actual `agent_call` relations.
 
-The copied Task debug blob shows both `engine_task.time_updated` and a derived
+The copied Task debug blob shows both the API-projected `task.time.updated`
+(computed in SQL by `engine/store.ts` as the maximum of task creation, root
+Session update, accepted ingress time, and artifact update rather than a
+separate `engine_task.time_updated` column) and a derived
 `task.activity.updated`. The latter is the maximum real timestamp from the
 board's invocation DAG, execution occurrences, task-scoped artifact timestamps,
 and process incidents. The blob lists each contributing source timestamp, DAG

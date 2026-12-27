@@ -209,6 +209,21 @@ export const PermissionDecisionBadRequest = badRequestOrNamedErrorResponse(
   "PermissionDecisionIneligibleError",
 )
 
+export const TaskModelResolutionBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid task request, model configuration, or unavailable provider model",
+  "MissingModelConfigError",
+  "ProviderModelNotFoundError",
+  "ConfigCandidateValidationError",
+)
+
+export const TaskMessageBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid or empty task message, model configuration, or unavailable provider model",
+  "TaskEmptyMessageError",
+  "MissingModelConfigError",
+  "ProviderModelNotFoundError",
+  "ConfigCandidateValidationError",
+)
+
 export const SessionExecutionBadRequest = badRequestOrNamedErrorResponse(
   "Invalid session request, model, configuration, or archived session state",
   "ProviderModelNotFoundError",

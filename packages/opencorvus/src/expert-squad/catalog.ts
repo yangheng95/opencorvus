@@ -271,12 +271,12 @@ function validatePhysicalInstallationIdentity(
 export const ExpertSquadCatalogInspectionQuerySchema = z
   .object({
     directory: z.string().min(1).optional(),
-    id: z.string().min(1).max(160),
+    id: ExpertSquadIDSchema,
     installationScope: z
       .enum(["built_in", "project", "global"])
       .optional()
       .describe(EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION),
-    namespace: z.string().min(1).max(160).optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
+    namespace: ExpertSquadNamespaceSchema.optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
     workflowCursor: z.string().min(1).optional(),
     agentCursor: z.string().min(1).optional(),
   })
@@ -286,11 +286,11 @@ export const ExpertSquadCatalogInspectionQuerySchema = z
 export const ExpertSquadSettingsDetailQuerySchema = z
   .object({
     directory: z.string().min(1).optional(),
-    id: z.string().min(1).max(160),
+    id: ExpertSquadIDSchema,
     installationScope: z
       .enum(["built_in", "project", "global"])
       .describe(EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION),
-    namespace: z.string().min(1).max(160).optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
+    namespace: ExpertSquadNamespaceSchema.optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
   })
   .strict()
   .superRefine(validatePhysicalInstallationIdentity)

@@ -39,7 +39,16 @@ function stripSingleRoot(files: NormalizedArchiveFile[]): NormalizedArchiveFile[
 }
 
 function singleArchiveRoot(files: NormalizedArchiveFile[]) {
-  const roots = new Set(files.map((file) => file.path.split("/")[0]!))
+  const roots = new Set<string>()
+  for (const file of files) {
+    const parts = file.path.split("/")
+    if (parts.length < 2 || !parts[0]) {
+      throw new Error(
+        `Expert squad archive must contain ${MANIFEST} at root or inside <namespace>/<id>`,
+      )
+    }
+    roots.add(parts[0])
+  }
   if (roots.size !== 1) {
     throw new Error(
       `Expert squad archive must contain ${MANIFEST} at root or inside <namespace>/<id>`,

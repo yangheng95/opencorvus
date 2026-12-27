@@ -124,6 +124,24 @@ export function slug(value: string) {
     .toLowerCase()
 }
 
+/**
+ * Deterministic, collision-free, filesystem-safe directory name for an imported
+ * project Skill. Preserves exact lowercase directory names for lossless ASCII
+ * identities while hashing non-ASCII or altered names so distinct Unicode
+ * Skills never collapse onto the same directory.
+ */
+export function importedSkillDirectoryName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) return ""
+  const ascii = slug(trimmed)
+  if (ascii && ascii === trimmed.toLowerCase() && /^[a-z0-9][a-z0-9._-]*$/.test(ascii)) {
+    return ascii
+  }
+  const digest = createHash("sha256").update(trimmed).digest("hex").slice(0, 12)
+  const prefix = ascii.slice(0, 40)
+  return prefix ? `${prefix}-u-${digest}` : `skill-u-${digest}`
+}
+
 export function managedGitTarget(source: string) {
   const root = managedRoot()
   const digest = createHash("sha256").update(source).digest("hex")
@@ -203,7 +221,7 @@ export async function assertInstallationTarget(
     await assertMarketTargetOwnership(target, id)
   } else {
     const project = path.dirname(path.dirname(path.dirname(target)))
-    const imported = path.join(project, ".opencorvus", "skill", slug(name)) === target &&
+    const imported = path.join(project, ".opencorvus", "skill", importedSkillDirectoryName(name)) === target &&
       (Instance.current()?.directory === project || registeredDirectories().includes(project))
     if (!imported && (!requireExisting || Filesystem.contains(managedRoot(), target) ||
         !(await Config.getGlobal()).skills?.paths?.some((source) => resolveGlobalConfiguredPath(source) === target))) {

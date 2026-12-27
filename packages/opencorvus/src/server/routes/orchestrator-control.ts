@@ -27,6 +27,7 @@ import {
   errors,
   namedErrorResponse,
   operatorSteerRouteErrors,
+  TaskMessageBadRequest,
   TaskProjectConflict,
   TaskCancellationConflict,
 } from "../error"
@@ -54,9 +55,7 @@ export function orchestratorControl() {
               },
             },
           },
-          400: badRequestOrNamedErrorResponse(
-            "Invalid or empty task message", "TaskEmptyMessageError", "ProviderModelNotFoundError", "ConfigCandidateValidationError",
-          ),
+          400: TaskMessageBadRequest,
           ...errors(404),
           409: namedErrorResponse(
             "Task project binding, execution eligibility, request identity, immutable expert-squad profile or attachment conflict",

@@ -136,10 +136,12 @@ export namespace ServeRuntimeMemoryMetrics {
       if (stopped || active) return
       const operation = emit()
       active = operation
-      void operation.finally(() => {
-        if (active === operation) active = undefined
-        schedule()
-      })
+      void operation
+        .finally(() => {
+          if (active === operation) active = undefined
+          schedule()
+        })
+        .catch(() => undefined)
     }
     run()
     return {

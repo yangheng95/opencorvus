@@ -266,7 +266,7 @@ export class GenomeGitError extends Error {
 export const NonBlankOpaqueRefSchema = z
   .string()
   .min(1)
-  .refine((value) => value.trim().length > 0, "Reference must not be blank")
+  .regex(/\S/, "Reference must not be blank")
 
 export const DeploymentRefSchema = z
   .strictObject({

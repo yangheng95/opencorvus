@@ -19,15 +19,32 @@ import { ExpertSquadCatalogPageSchema, ExpertSquadCatalogSearchQuerySchema } fro
 import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { Skill } from "@/skill"
 import { UsageStats } from "@/usage"
+import { decimalCursor, httpQueryLimitWithDefault } from "../query-schema"
 import { GlobalAutomationRoutes } from "./global-automations"
 
 const GlobalConversationCreateRequest = z
   .object({
-    requestID: z.string().trim().min(1).max(200).optional(),
+    requestID: z.string().regex(/\S/, "requestID must not be blank").trim().min(1).max(200).optional(),
     model: Config.ModelId.optional(),
-    variant: z.string().trim().min(1).optional(),
+    variant: z.string().regex(/\S/, "variant must not be blank").trim().min(1).optional(),
   })
   .strict()
+
+const HttpPublicationListQuery = z.object({
+  projectID: z.string().min(1),
+  after: z.string().optional(),
+  limit: httpQueryLimitWithDefault(64, 32),
+})
+
+const HttpPublicationReadQuery = z.object({
+  projectID: z.string().min(1),
+  occurrenceID: z.string().min(1),
+  field: z.enum(["properties", "causation"]).default("properties"),
+  byteOffset: decimalCursor(z.number().int().min(0).default(0)),
+  section: z.enum(["deliveries", "receipts", "attempts", "phases", "leases", "grants"]).default("receipts"),
+  offset: decimalCursor(z.number().int().min(0).default(0)),
+  limit: httpQueryLimitWithDefault(64, 32),
+})
 
 const GlobalComposerReferencesResponse = z
   .object({
@@ -61,7 +78,7 @@ export function globalConversationRoutes() {
             ...errors(400),
         },
       }),
-      validator("query", PublicationRead.ListInput),
+      validator("query", HttpPublicationListQuery),
       (c) => c.json(PublicationRead.list(c.req.valid("query"))),
     )
     .get(
@@ -77,7 +94,7 @@ export function globalConversationRoutes() {
             ...errors(400, 404),
         },
       }),
-      validator("query", PublicationRead.Input),
+      validator("query", HttpPublicationReadQuery),
       (c) => c.json(PublicationRead.read(c.req.valid("query"))),
     )
     .get(

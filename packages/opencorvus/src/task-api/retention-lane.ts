@@ -32,19 +32,20 @@ export function enqueueTaskRetention<T>(
     return existing.archiveTail.promise as Promise<T>
   }
   const prior = existing?.tail ?? Promise.resolve()
-  const run = prior.catch(() => undefined).then(fn)
-  const entry: TaskRetentionQueueEntry = existing ?? { tail: run }
-  entry.tail = run
-  entry.archiveTail =
-    archiveIntent === undefined ? undefined : { archived: archiveIntent, promise: run as Promise<boolean> }
-  taskRetentionQueues.set(key, entry)
-  void run.finally(() => {
+  const run = prior.then(fn)
+  const cleanup = () => {
     if (entry.archiveTail?.promise === (run as unknown as Promise<boolean>)) {
       entry.archiveTail = undefined
     }
-    if (entry.tail === run && taskRetentionQueues.get(key) === entry) {
+    if (entry.tail === settled && taskRetentionQueues.get(key) === entry) {
       taskRetentionQueues.delete(key)
     }
-  })
+  }
+  const settled = run.then(cleanup, cleanup)
+  const entry: TaskRetentionQueueEntry = existing ?? { tail: settled }
+  entry.tail = settled
+  entry.archiveTail =
+    archiveIntent === undefined ? undefined : { archived: archiveIntent, promise: run as Promise<boolean> }
+  taskRetentionQueues.set(key, entry)
   return run
 }

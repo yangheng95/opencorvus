@@ -1,6 +1,7 @@
 import { GenomeRepositoryCorruptError, domainError } from "@/rsi/types"
 import { LLMActivityAbortedError } from "@/llm/activity"
 import { SearchPatternTooComplexError } from "@opencorvus-ai/util/unicode-search"
+import { SkillOwnershipError } from "@/skill/installed-inventory"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ProcessAbortedError } from "@opencorvus-ai/util/process"
 import { HTTPException } from "hono/http-exception"
@@ -258,6 +259,15 @@ export function serverErrorResponse(err: Error | unknown, c: Context): Response 
   }
   if (err instanceof SearchPatternTooComplexError) {
     return c.json(badRequestBody(err.message), { status: 400 })
+  }
+  if (err instanceof SkillOwnershipError) {
+    return c.json(
+      {
+        name: "SkillOwnershipError" as const,
+        data: { target: err.target, message: err.message },
+      },
+      { status: 409 },
+    )
   }
   if (err instanceof GenomeRepositoryCorruptError) {
     const fault=domainError(err)

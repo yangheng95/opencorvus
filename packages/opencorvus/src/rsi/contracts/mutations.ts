@@ -153,15 +153,19 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   operationLimitUsd: limit.nullable().optional(),
   planLimitUsd: limit.nullable().optional(),
   gatewayDailyLimitUsd: limit.nullable().optional(),
-}).superRefine((value, ctx) => {
-  if (!POLICY_UPDATE_FIELDS.some((field) => value[field] !== undefined)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: [],
-      message: "Policy update requires at least one policy field",
-    })
-  }
 })
+  .superRefine((value, ctx) => {
+    if (!POLICY_UPDATE_FIELDS.some((field) => value[field] !== undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [],
+        message: "Policy update requires at least one policy field",
+      })
+    }
+  })
+  .meta({
+    anyOf: POLICY_UPDATE_FIELDS.map((field) => ({ required: [field] })),
+  })
 export function validateCanonicalGenomeAssetPath(
   value: string,
   ctx: z.RefinementCtx,

@@ -5,6 +5,7 @@ import { MulticaOpenCorvusMappingSchema } from "@/expert-squad/multica-import"
 import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { PackageUpdateClient } from "@/package-update/client"
 import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "@/expert-squad/id"
+import { ExpertSquadVersionSchema } from "@/expert-squad/version"
 import { decimalCursor } from "../query-schema"
 
 export const ExpertSquadPackageError = NamedError.create(
@@ -76,7 +77,7 @@ export const ImportFileInput = z
 export const ImportExactFileInput = ImportFileInput.extend({
   expectedNamespace: ExpertSquadNamespaceSchema,
   expectedID: ExpertSquadIDSchema,
-  expectedVersion: z.string().min(1),
+  expectedVersion: ExpertSquadVersionSchema,
   expectedPackageDigest: z.string().regex(/^[a-f0-9]{64}$/),
 })
 
