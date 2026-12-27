@@ -2,13 +2,14 @@ import { ApiError, apiJson, apiRequest, captureApiAuthority, isApiAuthorityCurre
 import { showAppDialog } from "./app-dialog"
 import { bumpFileWorkbenchRevision, requestOpenFileDiskCheck } from "./file-workbench"
 import { isTurnForkEnabled } from "./session-fork"
-import { directoryScopedPath } from "./task-path"
+import { directoryOwnedPath, directoryScopedPath } from "./task-path"
 import { boardStore } from "../store/board"
 import type { CardNode } from "../store/card-tree"
 import { formatNumber, t } from "../utils/i18n"
 
 export interface SubmitTaskRewindInput {
   taskID: string
+  directory?: string
   cursorTime: number
   anchorID: string
 }
@@ -44,7 +45,8 @@ export class RewindRequestError extends Error {
   readonly body: unknown
 
   constructor(status: number, path: string, body: unknown) {
-    super(`rewind request failed ${status}${body == null || body === "" ? "" : `: ${String(body)}`}`)
+    const detail = typeof body === "string" ? body : body == null ? "" : JSON.stringify(body)
+    super(`rewind request failed ${status}${detail ? `: ${detail}` : ""}`)
     this.name = "RewindRequestError"
     this.status = status
     this.path = path
@@ -54,7 +56,7 @@ export class RewindRequestError extends Error {
 
 export async function submitTaskRewind(input: SubmitTaskRewindInput): Promise<void> {
   const path = `task/${encodeURIComponent(input.taskID)}/rewind`
-  const response = await apiRequest<unknown>(path, {
+  const response = await apiRequest<unknown>(directoryOwnedPath(path, input), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -66,7 +68,7 @@ export async function submitTaskRewind(input: SubmitTaskRewindInput): Promise<vo
   if (!response.ok) throw new RewindRequestError(response.status, path, response.body)
 }
 
-export function previewSessionRewind(input: {
+function previewSessionRewind(input: {
   sessionID: string
   targetMessageID: string
   directory: string
@@ -87,7 +89,7 @@ export function previewSessionRewind(input: {
   )
 }
 
-export function applySessionRewind(input: {
+function applySessionRewind(input: {
   sessionID: string
   targetMessageID: string
   expectedPreviewToken: string
@@ -207,16 +209,33 @@ export function isRewindPreviewStaleError(error: unknown): boolean {
   return Boolean(body && typeof body === "object" && (body as { name?: unknown }).name === "RewindPreviewStaleError")
 }
 
-export async function requestSessionTurnRewind(target: SessionTurnRewindTarget): Promise<SessionRewindResult | undefined> {
+let previewEpoch = 0
+
+export async function requestSessionTurnRewind(input: SessionTurnRewindTarget): Promise<SessionRewindResult | undefined> {
+  const target = { ...input }
   const authority = captureApiAuthority()
+  const selectionEpoch = boardStore.selectEpoch
+  const selected = () => {
+    const source = boardStore.selectedSource
+    return source?.kind === "session" && source.sessionKind === "conversation" &&
+      source.id === target.sessionID && source.directory?.trim() === target.directory
+  }
+  if (!selected()) return
+  const epoch = ++previewEpoch
+  const current = () => epoch === previewEpoch && selectionEpoch === boardStore.selectEpoch &&
+    isApiAuthorityCurrent(authority) && selected()
   const preview = await previewSessionRewind({ ...target, authority })
-  if (!isApiAuthorityCurrent(authority)) return undefined
+  if (!current()) return
+  if (preview.sessionID !== target.sessionID || preview.targetMessageID !== target.targetMessageID) {
+    throw new Error(t("rewind.turn.error_stale"))
+  }
 
   const hasFiles = preview.affectedFiles.length > 0
   const hasLaterMessages = preview.messagesAfterTarget > 0
   if (!hasFiles && !hasLaterMessages) {
     await showAppDialog({
       kind: "info",
+      openingGuard: current,
       title: t("rewind.turn.title"),
       message: formatSessionRewindPreviewMessage(preview),
       okLabel: t("common.ok"),
@@ -227,6 +246,7 @@ export async function requestSessionTurnRewind(target: SessionTurnRewindTarget):
   let applied: SessionRewindResult | undefined
   await showAppDialog({
     kind: "confirm",
+    openingGuard: current,
     title: t("rewind.turn.title"),
     message: formatSessionRewindPreviewMessage(preview),
     ...(hasFiles
@@ -249,7 +269,7 @@ export async function requestSessionTurnRewind(target: SessionTurnRewindTarget):
     confirmErrorSummary: (error) =>
       t(isRewindPreviewStaleError(error) ? "rewind.turn.error_stale" : "rewind.turn.error_failed"),
     onConfirm: async (selectedMode) => {
-      if (!isApiAuthorityCurrent(authority)) return
+      if (!current()) return
       const forkConversation = hasFiles ? selectedMode === "restore_and_fork" : true
       applied = await applySessionRewind({
         ...target,
@@ -258,11 +278,11 @@ export async function requestSessionTurnRewind(target: SessionTurnRewindTarget):
         forkConversation,
         authority,
       })
-      if (applied.filesReverted) {
+      if (current() && applied.filesReverted) {
         requestOpenFileDiskCheck()
         bumpFileWorkbenchRevision()
       }
     },
   })
-  return applied
+  return current() ? applied : undefined
 }

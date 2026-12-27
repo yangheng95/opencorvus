@@ -22,7 +22,7 @@ import { localeTag, t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { parentProjectPath, projectFileLocation, projectWebResource } from "../utils/server-path"
 import {
-  documentChatTarget, formatFileContextForChat, resolveFileLineReferenceTarget, sendContextToChat,
+  documentChatTarget, formatFileContextForChat, formatFileLineReference, resolveFileLineReferenceTarget, sendContextToChat,
 } from "../services/right-dock-chat-bridge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { dialogOpeningFocusTarget } from "./ui/Dialog"
@@ -399,21 +399,37 @@ export function createFileDraftActions(
   const [sourceTarget, setSourceTarget] = createSignal<string>()
   const hasSourceSelection = () => !inPreview() && textContent() && (selectionInfo()?.selectedChars ?? 0) > 0
   const hasTextSelection = createMemo(() => !!selection.snapshot() || hasSourceSelection())
-  const activeLineReference = createMemo(() =>
-    resolveFileLineReferenceTarget({
-      filePath: fileLocation() || path(),
+  const [activeMarkdownFragment, setActiveMarkdownFragment] = createSignal<string>()
+  const activeLineReference = createMemo(() => {
+    const filePath = fileLocation() || path()
+    const selected = resolveFileLineReferenceTarget({
+      filePath,
       inPreview: inPreview(),
-      previewSelection: selection.snapshot()?.selection,
+      previewSelection: markdownPreviewVisible() ? selection.snapshot()?.selection : undefined,
       sourceSelection: selectionInfo(),
-    }),
-  )
+    })
+    if (selected || !inPreview() || !markdownPreviewVisible()) return selected
+    const fragment = activeMarkdownFragment()
+    const sections = markdownNavigation()?.sections
+    const index = sections?.findIndex(section => section.fragment === fragment) ?? -1
+    if (index < 0) return
+    const section = sections[index]
+    const headings = preview.documentSymbols().filter(symbol => symbol.kind === "heading")
+    const heading = headings.length === sections.length ? headings[index] :
+      headings.find(symbol => symbol.depth === section.depth && symbol.name.trim() === section.label.trim()) ?? headings[index]
+    if (!heading || !filePath) return
+    const line = heading.line
+    return { line, badge: `L${line}`, reference: formatFileLineReference({ path: filePath, line }) }
+  })
   const currentLineRefBadge = createMemo(() => activeLineReference()?.badge ?? "")
   const currentLineReference = createMemo(() => activeLineReference()?.reference ?? "")
-  const lineCopy = createClipboardCopy({
+  const clipboard = createClipboardCopy({
     text: currentLineReference,
     label: () => t("file_editor.copy_ref_hint", { ref: currentLineReference() }),
     diagnosticID: "file-line-reference",
   })
+  const lineCopy = { ...clipboard, activeMarkdownFragment, setActiveMarkdownFragment }
+
   async function revertDraft(opener: HTMLButtonElement): Promise<void> {
     if (!commitCell()) return
     const base = savedBaseline()

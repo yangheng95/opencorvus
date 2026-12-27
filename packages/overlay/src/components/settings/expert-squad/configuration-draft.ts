@@ -58,8 +58,34 @@ export function canSaveSquadConfiguration(
 
 export interface RetainedSquadConfigDraft {
   revision: number
-  values: Record<string, string | boolean>
-  clears: Record<string, boolean>
+  edits: Record<string, { type: ConfigurationField["type"]; value: string | boolean; clear: boolean }>
+}
+
+export function retainSquadConfigurationEdits(
+  fields: readonly ConfigurationField[],
+  values: Record<string, string | boolean>,
+  clears: Record<string, boolean>,
+  revision: number,
+): RetainedSquadConfigDraft | undefined {
+  const updates = collectSquadConfigurationUpdates(fields, values, clears)
+  const edits = fields.filter(field => Object.hasOwn(updates, field.key)).map(({ key, type }) =>
+    [key, { type, value: values[key], clear: Boolean(clears[key]) }] as const)
+  return edits.length ? { revision, edits: Object.fromEntries(edits) } : undefined
+}
+
+export function mergeSquadConfigurationDraft(
+  fields: readonly ConfigurationField[],
+  retained?: RetainedSquadConfigDraft,
+) {
+  const values: Record<string, string | boolean> = {}
+  const clears: Record<string, boolean> = {}
+  for (const field of fields) {
+    const edit = retained?.edits[field.key]
+    const saved = field.value ?? (field.type === "boolean" ? false : "")
+    values[field.key] = edit?.type === field.type ? edit.value : saved
+    if (edit?.type === field.type && edit.clear) clears[field.key] = true
+  }
+  return { values, clears }
 }
 
 const retainedSquadConfigDrafts = new Map<string, RetainedSquadConfigDraft>()
@@ -90,11 +116,7 @@ export function setRetainedSquadConfigDraft(
   draft: RetainedSquadConfigDraft,
 ): void {
   if (!identity || !selection) return
-  retainedSquadConfigDrafts.set(retainedSquadConfigDraftKey(identity, selection), {
-    revision: draft.revision,
-    values: { ...draft.values },
-    clears: { ...draft.clears },
-  })
+  retainedSquadConfigDrafts.set(retainedSquadConfigDraftKey(identity, selection), draft)
 }
 
 export function clearRetainedSquadConfigDraft(identity: string, selection: string): void {

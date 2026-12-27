@@ -52,6 +52,7 @@ export interface ComposerModelState {
   unavailable?: boolean
   /** True while the provider catalog for the current scope is still loading. */
   checking?: boolean
+  catalogFailed?: boolean
 }
 
 type ProjectModelConfig = { model?: unknown; variant?: unknown }
@@ -117,6 +118,7 @@ export function resolveTargetModel(input: {
     selectedSource: !!input.selectedSource,
     composerModel: input.model ?? "",
     config: owned?.config ?? null,
+    catalogStatus: owned ? "ready" : "pending",
     connectedModelIDs: new Set(owned?.models.keys()),
   })
   const model = state.effectiveModel
@@ -215,45 +217,32 @@ export async function resolveMissionModel(directory: string, authority: ApiAutho
  * the user to choose one instead of creating an orphaned empty Session.
  */
 export function resolveComposerModelState(input: ComposerModelStateInput): ComposerModelState {
-  const catalogPending = input.catalogStatus === "pending"
-  const catalogFailed = input.catalogStatus === "failed"
-  const selected = normalizedModel(input.composerModel)
-  if (selected) {
-    if (catalogPending) {
-      return { effectiveModel: selected, available: false, requiresSelection: false, checking: true }
-    }
-    if (catalogFailed) {
-      return { effectiveModel: selected, available: false, requiresSelection: false }
-    }
-    if (input.connectedModelIDs && !input.connectedModelIDs.has(selected)) {
-      return { effectiveModel: selected, available: false, requiresSelection: true, unavailable: true }
-    }
-    return { effectiveModel: selected, available: true, requiresSelection: false }
+  const effectiveModel = normalizedModel(input.composerModel) ||
+    (input.selectedSource ? "" : normalizedModel(input.config?.model))
+  if (input.catalogStatus === "pending") {
+    return { effectiveModel, available: false, requiresSelection: false, checking: true }
   }
-  if (input.selectedSource) {
-    return {
-      effectiveModel: "",
-      available: false,
-      requiresSelection: !input.modelLoading,
-    }
+  if (input.catalogStatus === "failed") {
+    return { effectiveModel, available: false, requiresSelection: false, catalogFailed: true }
   }
-  const configuredDefault = normalizedModel(input.config?.model)
-  if (configuredDefault) {
-    if (catalogPending) {
-      return { effectiveModel: configuredDefault, available: false, requiresSelection: false, checking: true }
-    }
-    if (catalogFailed) {
-      return { effectiveModel: configuredDefault, available: false, requiresSelection: false }
-    }
-    if (input.connectedModelIDs && !input.connectedModelIDs.has(configuredDefault)) {
-      return { effectiveModel: configuredDefault, available: false, requiresSelection: true, unavailable: true }
-    }
-    return { effectiveModel: configuredDefault, available: true, requiresSelection: false }
+  if (!effectiveModel) {
+    if (input.selectedSource && input.modelLoading) return { effectiveModel, available: false, requiresSelection: false }
+    const requiresSelection = input.selectedSource || input.config !== null
+    return { effectiveModel, available: !requiresSelection, requiresSelection }
   }
-  if (input.config !== null) {
-    return { effectiveModel: "", available: false, requiresSelection: true }
+  if (input.connectedModelIDs && !input.connectedModelIDs.has(effectiveModel)) {
+    return { effectiveModel, available: false, requiresSelection: true, unavailable: true }
   }
-  return { effectiveModel: "", available: true, requiresSelection: false }
+  return { effectiveModel, available: true, requiresSelection: false }
+}
+
+export function composerModelBlockReason(state: ComposerModelState): string | undefined {
+  if (state.available) return
+  const model = state.effectiveModel
+  if (state.catalogFailed) return t("model_selector.catalog_failed")
+  if (state.checking) return model ? t("model_selector.model_checking_title", { model }) : t("model_selector.catalog_reading")
+  if (state.unavailable) return t("model_selector.model_unavailable_title", { model })
+  return t("chat.disabled_model_required")
 }
 
 export function resolveComposerVariantState(input: {

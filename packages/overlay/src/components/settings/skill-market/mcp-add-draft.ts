@@ -78,7 +78,7 @@ export function canKeepMcpProperty(form: Readonly<McpForm>, row: McpProperty) {
     new URL(form.url).origin === new URL(form.original.url).origin
 }
 
-export const MCP_HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const MCP_HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
 export type McpPropertyKeyError = "missing-key" | "duplicate-key" | "invalid-header-name"
 
@@ -97,6 +97,7 @@ export function validateMcpPropertyKeys(form: Readonly<McpForm>): Map<number, Mc
     }
     const normalized = form.type === "remote" ? rawKey.toLowerCase() : rawKey
     if (seen.has(normalized)) {
+      errors.set(seen.get(normalized)!, "duplicate-key")
       errors.set(index, "duplicate-key")
     } else {
       seen.set(normalized, index)
@@ -105,10 +106,22 @@ export function validateMcpPropertyKeys(form: Readonly<McpForm>): Map<number, Mc
   return errors
 }
 
+export function mcpCredentialHeaderError(form: Readonly<McpForm>): McpPropertyKeyError | undefined {
+  if (form.type !== "remote" || form.credentialType !== "header") return
+  const name = form.credentialName.trim()
+  if (!name) return "missing-key"
+  if (!MCP_HTTP_HEADER_NAME_RE.test(name)) return "invalid-header-name"
+  if (form.properties.some(row => row.key.trim().toLowerCase() === name.toLowerCase())) return "duplicate-key"
+}
+
+export function mcpPropertyValueRequired(form: Readonly<McpForm>, row: McpProperty) {
+  return Boolean(row.storedKey && !row.value.trim() && !canKeepMcpProperty(form, row))
+}
+
 export function mcpPropertiesValid(form: Readonly<McpForm>) {
-  if (validateMcpPropertyKeys(form).size > 0) return false
+  if (mcpCredentialHeaderError(form) || validateMcpPropertyKeys(form).size > 0) return false
   for (const row of form.properties) {
-    if (row.storedKey && !row.value && !canKeepMcpProperty(form, row)) return false
+    if (mcpPropertyValueRequired(form, row)) return false
   }
   return true
 }

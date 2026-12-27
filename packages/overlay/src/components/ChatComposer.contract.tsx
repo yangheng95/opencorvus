@@ -7,7 +7,7 @@ import { type ComposerProjectOperation } from "../services/workspace"
 import type { ConversationExperience } from "../store/conversation-session"
 import { type ApiAuthority } from "../services/api"
 import { type VisibleComposerReferences } from "@opencorvus-ai/transport-protocol"
-import { type ComposerDraftRevision } from "../services/composer-draft"
+import { sameDraftAttachments, type ComposerDraftRevision } from "../services/composer-draft"
 import type {
   ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption,
 } from "../services/expert-squad"
@@ -21,13 +21,7 @@ import { ComposerCommandError } from "../services/composer-command"
 
 export type { ChatAttachment }
 
-export function sameAttachmentReferences(left: readonly ChatAttachment[], right: readonly ChatAttachment[]): boolean {
-  return left.length === right.length && left.every((item, index) => {
-    const other = right[index]!
-    return item.kind === other.kind && item.sha === other.sha && item.mime === other.mime &&
-      item.url === other.url && item.filename === other.filename && item.size === other.size
-  })
-}
+export const sameAttachmentReferences = sameDraftAttachments
 
 export interface ActiveComposerSubmission {
   generation: number
@@ -57,19 +51,22 @@ export function planAcceptedComposerCleanup(input: {
   authorityCurrent: boolean
   authoredText: string
   revision: ComposerDraftRevision | undefined
+  currentRevision?: ComposerDraftRevision
   currentAttachments: readonly ChatAttachment[]
   sentAttachments: readonly ChatAttachment[]
 }): {
   clearSentAttachments: boolean
   clearDraftRevision: boolean
 } {
-  const attachmentsUnchanged = sameAttachmentReferences(input.currentAttachments, input.sentAttachments)
-  const clearSentAttachments = input.ownsCurrentScope && input.sentAttachments.length > 0 && attachmentsUnchanged
-  const clearDraftRevision =
-    input.authorityCurrent &&
-    Boolean(input.revision) &&
-    input.revision?.entry.text === input.authoredText &&
-    (!input.ownsCurrentScope || attachmentsUnchanged)
+  const submitted = input.revision?.entry
+  const current = input.currentRevision?.entry
+  const attachmentsUnchanged = sameAttachmentReferences(input.currentAttachments, input.sentAttachments) &&
+    submitted?.attachments?.every((item, i) =>
+      item.attachmentRevision === current?.attachments?.[i]?.attachmentRevision) !== false
+  const clearSentAttachments = input.authorityCurrent && input.ownsCurrentScope &&
+    input.sentAttachments.length > 0 && attachmentsUnchanged
+  const clearDraftRevision = input.authorityCurrent && submitted?.text === input.authoredText &&
+    submitted.draftEpoch === current?.draftEpoch && (!input.ownsCurrentScope || attachmentsUnchanged)
   return { clearSentAttachments, clearDraftRevision }
 }
 

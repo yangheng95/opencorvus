@@ -14,10 +14,14 @@ export interface ComposerDraftAttachment {
   kind: "file" | "folder"
   size?: number
   directory?: string
+  sha?: string
+  attachmentRevision?: string
 }
 
 export interface ComposerDraftEntry {
   text: string
+  draftEpoch?: string
+  quotationEpoch?: string
   quotation?: Quotation
   attachments?: ComposerDraftAttachment[]
   submission?: { messageID: string; text: string }
@@ -127,7 +131,7 @@ export function prepareComposerDraftDeparture(key: string) {
     if (key === launcher && !bound) return { records, value: false }
     const next = { ...records }
     if (!bound || key === launcher) delete next[key]
-    if (text) next[launcher] = { text, updated }
+    if (text) next[launcher] = { text, updated, draftEpoch: source.entry.draftEpoch }
     return { records: next, value: bound }
   }
   let pending = true
@@ -162,6 +166,8 @@ function parseDraftAttachments(raw: unknown): ComposerDraftAttachment[] | undefi
       continue
     }
     parsed.push({
+      ...(typeof candidate.sha === "string" ? { sha: candidate.sha } : {}),
+      ...(typeof candidate.attachmentRevision === "string" ? { attachmentRevision: candidate.attachmentRevision } : {}),
       url: candidate.url,
       mime: candidate.mime,
       filename: candidate.filename,
@@ -201,7 +207,10 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
       typeof submitted.text === "string"
         ? { messageID: submitted.messageID, text: submitted.text }
         : undefined
+    const { draftEpoch, quotationEpoch } = value as ComposerDraftEntry
     records[key] = {
+      ...(typeof draftEpoch === "string" ? { draftEpoch } : {}),
+      ...(typeof quotationEpoch === "string" ? { quotationEpoch } : {}),
       text,
       updated,
       ...(quotation ? { quotation } : {}),
@@ -231,6 +240,7 @@ export function nextComposerDraftRecords(input: {
   key: string | null | undefined
   text: string
   updated: number
+  draftEpoch?: string
   maxEntries?: number
 }): ComposerDraftRecords {
   const key = normalizeComposerDraftKey(input.key)
@@ -240,7 +250,10 @@ export function nextComposerDraftRecords(input: {
   if (input.text.length === 0 && !existing?.quotation && !existing?.submission && !(existing?.attachments?.length)) {
     delete next[key]
   } else {
-    next[key] = { ...existing, text: input.text, updated: input.updated }
+    next[key] = {
+      ...existing, text: input.text, updated: input.updated,
+      ...(input.draftEpoch ? { draftEpoch: input.draftEpoch } : {}),
+    }
   }
   return pruneComposerDraftRecords(next, input.maxEntries ?? MAX_COMPOSER_DRAFTS)
 }
@@ -289,13 +302,30 @@ function closeDraftRecord(owner: DraftStorageOwner) {
   if (opening) void opening.then(db => db.close(), cause => console.warn("[composer-draft] open failed", cause))
 }
 
+/** Version 4 preserves page-owned launcher keys and assigns each authored part an identity. */
+export function migrateComposerDraftRevisions(records: ComposerDraftRecords, pageID: string): ComposerDraftRecords {
+  const legacy = Object.entries(records).filter(([key]) =>
+    key === "launcher:new" || (key.startsWith("launcher:new:") && key.split(":").length === 3))
+  const migrated = { ...records }
+  for (const [key] of legacy) delete migrated[key]
+  Object.assign(migrated, migrateLauncherDrafts(Object.fromEntries(legacy), pageID))
+  return Object.fromEntries(Object.entries(migrated).map(([key, entry]) => [key, {
+    ...entry,
+    draftEpoch: entry.draftEpoch ?? randomUUID(),
+    ...(entry.quotation ? { quotationEpoch: entry.quotationEpoch ?? randomUUID() } : {}),
+    ...(entry.attachments ? { attachments: entry.attachments.map(item => ({
+      ...item, attachmentRevision: item.attachmentRevision ?? randomUUID(),
+    })) } : {}),
+  }]))
+}
+
 function openDraftRecord() {
   return openBrowserRecord<ComposerDraftRecords>({
     name: "opencorvus-composer-drafts",
     store: "drafts",
     key: "records",
     initialValue: () => ({}),
-    upgrade: { version: 3, migrate: records => migrateLauncherDrafts(records, launcherPageID) },
+    upgrade: { version: 4, migrate: records => migrateComposerDraftRevisions(records, launcherPageID) },
   })
 }
 
@@ -399,60 +429,52 @@ export function composerDraftText(key: string | null | undefined): string {
 export function composerDraftAttachments(key: string | null | undefined): ComposerDraftAttachment[] {
   const normalized = normalizeComposerDraftKey(key)
   const list = normalized ? composerDraftStore.drafts[normalized]?.attachments : undefined
-  return list ? list.map((item) => ({ ...item })) : []
+  return list ? list.map(({ attachmentRevision, ...item }) => item) : []
 }
 
 export function setComposerDraftAttachments(
   key: string | null | undefined,
   attachments: readonly ComposerDraftAttachment[],
+  edit?: { removedIndex?: number; previousCount: number },
 ): void {
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
   const updated = Date.now()
-  const cloned = attachments.map((item) => ({
-    url: item.url,
-    mime: item.mime,
-    filename: item.filename,
-    kind: item.kind,
-    ...(typeof item.size === "number" && Number.isFinite(item.size) ? { size: item.size } : {}),
-    ...(item.directory ? { directory: item.directory } : {}),
-  }))
-  void mutateComposerDrafts(
-    normalized,
-    (records) => {
-      const next: ComposerDraftRecords = { ...records }
-      const existing = next[normalized]
-      if (cloned.length === 0) {
-        if (!existing) return { records, value: undefined }
-        if (!existing.text && !existing.quotation && !existing.submission) {
-          delete next[normalized]
-        } else {
-          const rest = { ...existing, updated }
-          delete rest.attachments
-          next[normalized] = rest
-        }
-      } else {
-        next[normalized] = {
-          text: existing?.text ?? "",
-          ...(existing?.quotation ? { quotation: existing.quotation } : {}),
-          ...(existing?.submission ? { submission: existing.submission } : {}),
-          attachments: cloned,
-          updated,
-        }
-      }
-      return { records: pruneComposerDraftRecords(next), value: undefined }
-    },
-    true,
-  ).catch(reportDraftFailure)
+  const previous = composerDraftStore.drafts[normalized]?.attachments ?? []
+  const unmatched = previous.filter((_, index) => index !== edit?.removedIndex && index < (edit?.previousCount ?? previous.length))
+  // Allocate once, outside the replayable mutation. Equal files may be staged more than once.
+  const staged = attachments.map(item => {
+    const index = unmatched.findIndex(candidate => sameDraftAttachments([candidate], [item]))
+    const existing = index < 0 ? undefined : unmatched.splice(index, 1)[0]
+    return {
+      url: item.url, mime: item.mime, filename: item.filename, kind: item.kind,
+      ...(item.sha ? { sha: item.sha } : {}),
+      ...(typeof item.size === "number" && Number.isFinite(item.size) ? { size: item.size } : {}),
+      ...(item.directory ? { directory: item.directory } : {}),
+      attachmentRevision: existing?.attachmentRevision ?? randomUUID(),
+    }
+  })
+  const priorIDs = new Set(previous.map(item => item.attachmentRevision))
+  void mutateComposerDrafts(normalized, records => {
+    const entry = records[normalized]
+    // An earlier acceptance may have consumed some of the chips since the editor's last read.
+    const live = new Set(entry?.attachments?.map(item => item.attachmentRevision))
+    const remaining = staged.filter(item => !priorIDs.has(item.attachmentRevision) || live.has(item.attachmentRevision))
+    const next: ComposerDraftEntry = { ...entry, text: entry?.text ?? "", updated }
+    if (remaining.length) next.attachments = remaining
+    else delete next.attachments
+    return { records: pruneComposerDraftRecords({ ...records, [normalized]: next }), value: undefined }
+  }, true).catch(reportDraftFailure)
 }
 
 /** Accept into a still-empty draft under the same transaction that observes other tabs' writes. */
 export function acceptComposerPrediction(key: string, text: string, current: () => boolean): Promise<boolean> {
   const normalized = normalizeComposerDraftKey(key)
   const updated = Date.now()
+  const draftEpoch = randomUUID()
   return mutateComposerDrafts(normalized, (records) => {
     if (!normalized || records[normalized] || !current()) return { records, value: false }
-    return { records: nextComposerDraftRecords({ records, key: normalized, text, updated }), value: true }
+    return { records: nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch }), value: true }
   })
 }
 
@@ -460,8 +482,9 @@ export function setComposerDraft(key: string | null | undefined, text: string): 
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
   const updated = Date.now()
+  const draftEpoch = randomUUID()
   void mutateComposerDrafts(normalized, (records) => ({
-    records: nextComposerDraftRecords({ records, key: normalized, text, updated }),
+    records: nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch }),
     value: undefined,
   }), true).catch(reportDraftFailure)
 }
@@ -483,6 +506,8 @@ export function moveComposerDraft(sourceKey: string, targetKey: string): void {
       ...records,
       [target]: {
         text: entry.text,
+        draftEpoch: entry.draftEpoch,
+        quotationEpoch: entry.quotationEpoch,
         ...(entry.quotation ? { quotation: entry.quotation } : {}),
         ...(entry.attachments?.length ? { attachments: entry.attachments.map((item) => ({ ...item })) } : {}),
         updated,
@@ -513,7 +538,7 @@ export function captureComposerDraftRevision(key: string | null | undefined): Co
   } : undefined
 }
 
-function sameDraftAttachments(
+export function sameDraftAttachments(
   a: readonly ComposerDraftAttachment[] | undefined,
   b: readonly ComposerDraftAttachment[] | undefined,
 ): boolean {
@@ -524,6 +549,7 @@ function sameDraftAttachments(
     const other = right[index]
     return Boolean(
       other &&
+        item.sha === other.sha &&
         item.url === other.url &&
         item.mime === other.mime &&
         item.filename === other.filename &&
@@ -536,7 +562,9 @@ function sameDraftAttachments(
 
 /** Match complete author revisions, including their scope and retained request identity. */
 export function sameComposerDraftRevision(a: ComposerDraftRevision, b: ComposerDraftRevision): boolean {
-  return a.key === b.key && a.entry.updated === b.entry.updated && a.entry.text === b.entry.text &&
+  return a.entry.draftEpoch === b.entry.draftEpoch && a.entry.quotationEpoch === b.entry.quotationEpoch &&
+    (a.entry.attachments ?? []).every((item, i) => item.attachmentRevision === b.entry.attachments?.[i]?.attachmentRevision) &&
+    a.key === b.key && a.entry.updated === b.entry.updated && a.entry.text === b.entry.text &&
     a.entry.quotation?.text === b.entry.quotation?.text &&
     a.entry.quotation?.sessionID === b.entry.quotation?.sessionID &&
     a.entry.quotation?.messageID === b.entry.quotation?.messageID &&
@@ -556,7 +584,7 @@ export function launcherDraftTransfer(entry: ComposerDraftEntry) {
   const preview = entry.text.trim() || entry.quotation?.text
   const movable = preview
     ? attachmentCount
-      ? { text: entry.text, ...(entry.quotation ? { quotation: entry.quotation } : {}), updated: entry.updated }
+      ? { text: entry.text, draftEpoch: entry.draftEpoch, quotationEpoch: entry.quotationEpoch, ...(entry.quotation ? { quotation: entry.quotation } : {}), updated: entry.updated }
       : entry
     : undefined
   const retained = attachmentCount
@@ -593,6 +621,35 @@ export function takeLauncherDraft(source: ComposerDraftRevision, target: string)
     if (retained) next[source.key] = retained
     else delete next[source.key]
     return { records: next, value: true }
+  })
+}
+
+/** Reconcile a receipt inside the same serialized transaction that sees all intervening edits. */
+export function settleAcceptedComposerDraft(revision: ComposerDraftRevision): Promise<boolean> {
+  const { key, entry: sent } = revision
+  const sentIDs = new Set(sent.attachments?.map(item => item.attachmentRevision))
+  return mutateComposerDrafts(key, records => {
+    const current = records[key]
+    if (!current) return { records, value: false }
+    const next = { ...current }
+    const consumeText = current.draftEpoch === sent.draftEpoch && current.text === sent.text
+    if (consumeText) {
+      next.text = ""
+      delete next.draftEpoch
+    }
+    if (sent.quotation && current.quotationEpoch === sent.quotationEpoch &&
+        current.quotation?.text === sent.quotation.text && current.quotation.messageID === sent.quotation.messageID &&
+        current.quotation.sessionID === sent.quotation.sessionID) {
+      delete next.quotation
+      delete next.quotationEpoch
+    }
+    if (current.attachments) {
+      next.attachments = current.attachments.filter(item =>
+        !item.attachmentRevision || !sentIDs.has(item.attachmentRevision))
+      if (!next.attachments.length) delete next.attachments
+    }
+    if (current.submission?.messageID === sent.submission?.messageID) delete next.submission
+    return { records: pruneComposerDraftRecords({ ...records, [key]: next }), value: consumeText }
   })
 }
 
@@ -646,12 +703,14 @@ export function setComposerQuotation(key: string | null | undefined, quotation: 
   if (!normalized) return
   const updated = Date.now()
   const source = quotation ? { ...quotation } : undefined
+  const quotationEpoch = randomUUID()
   void mutateComposerDrafts(normalized, (records) => {
     const existing = records[normalized]
     const nextEntry: ComposerDraftEntry = {
       text: existing?.text ?? "",
       updated,
-      ...(source ? { quotation: source } : {}),
+      draftEpoch: existing?.draftEpoch,
+      ...(source ? { quotation: source, quotationEpoch } : {}),
       ...(existing?.attachments?.length ? { attachments: existing.attachments } : {}),
       ...(existing?.submission ? { submission: existing.submission } : {}),
     }

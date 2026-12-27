@@ -335,11 +335,16 @@ export function bumpFileWorkbenchRevision(): void {
   setFileWorkbenchRevision((current) => current + 1)
 }
 
+function activeFileProject(directory: string) {
+  return Boolean(directory.trim()) && projectDirectoryKey(directory) === projectDirectoryKey(activeProjectDirectory())
+}
+
 export function observeFileWorkbenchCheckout(directory: string): void {
-  const key = projectDirectoryKey(directory)
   batch(() => {
-    setWorkspaceFileChangeRevision((current) => current + 1)
-    if (key === projectDirectoryKey(activeProjectDirectory())) bumpFileWorkbenchRevision()
+    if (activeFileProject(directory)) {
+      setWorkspaceFileChangeRevision((current) => current + 1)
+      bumpFileWorkbenchRevision()
+    }
     observeFileEditorDiskChange(directory)
   })
 }
@@ -352,7 +357,9 @@ export function observeFileEditorDiskChange(directory: string): void {
 }
 
 export function requestOpenFileDiskCheck(change?: { directory: string; path: string; resourceID?: string }): void {
-  setWorkspaceFileChangeRevision((current) => current + 1)
+  if (!change || activeFileProject(change.directory)) {
+    setWorkspaceFileChangeRevision((current) => current + 1)
+  }
   const owners = fileEditorOwners()
   for (const tab of openFileTabs()) {
     const target = tab.target

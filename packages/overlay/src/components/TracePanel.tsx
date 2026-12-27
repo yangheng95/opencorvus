@@ -19,7 +19,7 @@
 // (see Board.tsx for the rationale). Operators wanting cross-session
 // context dump JSON via the per-session Copy button instead.
 
-import { Index, Show, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
+import { Index, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js"
 import { captureApiAuthority } from "../services/api"
 import {
   fetchSessionTrace,
@@ -32,6 +32,7 @@ import { Panel } from "./ui/Panel"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { localeTag, t } from "../utils/i18n"
+import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import { createVisibilityInterval } from "../utils/visibility-interval"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -39,9 +40,7 @@ import { createClipboardCopy } from "./ui/clipboard-copy"
 type TracePanelBaseProps = {
   directory: string
   onClose?: () => void
-  onContentLoaded?: () => void
-  panelRef?: (element: HTMLElement) => void
-  titleRef?: (element: HTMLSpanElement) => void
+  returnFocusTarget?: HTMLElement
 }
 
 type TracePanelProps =
@@ -243,14 +242,25 @@ export function TracePanel(props: TracePanelProps) {
   const hasTarget = createMemo(() =>
     Boolean(("sessionID" in props && props.sessionID) || ("taskID" in props && props.taskID)),
   )
-  let notifiedContentLoaded = false
-  createEffect(() => {
-    if (notifiedContentLoaded || !hasTarget() || resource.loading) return
-    if (data() || traceError()) {
-      notifiedContentLoaded = true
-      window.requestAnimationFrame(() => props.onContentLoaded?.())
-    }
+  let title: HTMLSpanElement | undefined
+  onMount(() => {
+    if (!props.onClose) return
+    const frame = requestAnimationFrame(() => {
+      if (!title?.isConnected) return
+      pauseAutoScrollForReading(title)
+      title.scrollIntoView({ block: "nearest", inline: "nearest" })
+      title.focus({ preventScroll: true })
+    })
+    onCleanup(() => cancelAnimationFrame(frame))
   })
+  const close = () => {
+    const trigger = props.returnFocusTarget
+    props.onClose?.()
+    if (trigger?.isConnected && !trigger.matches(":disabled")) {
+      trigger.focus({ preventScroll: true })
+      trigger.scrollIntoView({ block: "nearest", inline: "nearest" })
+    }
+  }
   const polling = createVisibilityInterval(
     () => {
       if (hasTarget()) void refresh()
@@ -283,18 +293,17 @@ export function TracePanel(props: TracePanelProps) {
 
   return (
     <Panel
-      ref={props.panelRef}
       class="trace-panel"
       onKeyDown={(event) => {
         if (!props.onClose || event.defaultPrevented || !isPlainEscapeKey(event)) return
         event.preventDefault()
         event.stopPropagation()
-        props.onClose()
+        close()
       }}
       header={
         <>
           <span
-            ref={props.titleRef}
+            ref={title}
             tabIndex={-1}
             class="trace-panel-title oc-section-heading"
           >
@@ -346,7 +355,7 @@ export function TracePanel(props: TracePanelProps) {
                 size="icon"
                 tone="neutral"
                 data-ui="trace-close"
-                onClick={() => props.onClose?.()}
+                onClick={close}
                 aria-label={t("trace.close_title")}
               >
                 <Icon name="close" />

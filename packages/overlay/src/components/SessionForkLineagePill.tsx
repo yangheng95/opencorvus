@@ -49,16 +49,16 @@ export function SessionForkLineagePill(props: {
   })
   const forkInfo = createMemo(() => chatRow()?.fork)
   const rawForkCount = createMemo(() => chatRow()?.forkCount ?? 0)
-  const forkScopeKey = createMemo(() => `${chatRow()?.sessionID ?? ""}\0${chatRow()?.directory ?? ""}\0${rawForkCount()}`)
-  const [reconciledForks, setReconciledForks] = createSignal<{ key: string; count: number } | null>(null)
-  const forkCount = createMemo(() => {
-    const reconciled = reconciledForks()
-    return reconciled && reconciled.key === forkScopeKey() ? reconciled.count : rawForkCount()
-  })
+  const forkScopeKey = createMemo(() => JSON.stringify([
+    captureApiAuthority().revision, chatRow()?.sessionID, chatRow()?.directory,
+  ]))
+  const [snapshot, setSnapshot] = createSignal<{ key: string; rows: ForkedSessionResponse[] }>()
+  const visibleSnapshot = createMemo(() => snapshot()?.key === forkScopeKey() ? snapshot() : undefined)
+  const children = () => visibleSnapshot()?.rows ?? []
+  const forkCount = () => visibleSnapshot()?.rows.length ?? rawForkCount()
 
   const [menuOpen, setMenuOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(false)
-  const [children, setChildren] = createSignal<ForkedSessionResponse[]>([])
   const [loadError, setLoadError] = createSignal("")
   let activeFetch: AbortController | undefined
   let disposed = false
@@ -75,12 +75,11 @@ export function SessionForkLineagePill(props: {
 
   createEffect(
     on(
-      () => `${chatRow()?.sessionID ?? ""}\0${chatRow()?.directory ?? ""}`,
+      forkScopeKey,
       () => {
         cancelFetch()
         setMenuOpen(false)
-        setChildren([])
-        setReconciledForks(null)
+        setSnapshot(undefined)
         setLoadError("")
         setLoading(false)
       },
@@ -105,8 +104,8 @@ export function SessionForkLineagePill(props: {
         signal: controller.signal,
       })
       if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setChildren(list)
-      setReconciledForks({ key: scopeKey, count: list.length })
+      if (scopeKey !== forkScopeKey() || activeFetch !== controller) return
+      setSnapshot({ key: scopeKey, rows: list.filter(child => child.time.archived === undefined) })
     } catch (error) {
       if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setLoadError(formatErrorSummary(error))
@@ -118,12 +117,19 @@ export function SessionForkLineagePill(props: {
     }
   }
 
+  createEffect(on(rawForkCount, () => {
+    if (menuOpen()) void loadForks()
+    else setSnapshot(undefined)
+  }, { defer: true }))
+
   function handleMenuOpenChange(open: boolean) {
     setMenuOpen(open)
     if (open) {
       void loadForks()
     } else {
+      if (loading()) setSnapshot(undefined)
       cancelFetch()
+      setLoading(false)
     }
   }
 

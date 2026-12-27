@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "so
 import type { CardNode } from "../store/card-tree"
 import { collectActivityCounts, defaultExpandedForNode, visibleChildIDsForCard } from "../utils/card-tree"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
-import { rootTaskSessionID, activeTaskID } from "../store/board"
+import { rootTaskSessionID, activeTaskID, selectedTaskDirectory } from "../store/board"
 import { cancelAgentSession, sendOperatorSteer } from "../services/task"
 import { submitTaskRewind } from "../services/rewind"
 import { currentTraceDirectory } from "../services/trace-directory"
@@ -93,8 +93,10 @@ export function Card(props: { node: CardNode; depth: number }) {
   const traceSessionID = createMemo(() => (props.node.kind === "agent" ? props.node.sessionID : undefined))
   const steerTargetSessionID = createMemo(() => workerSteerTargetSessionID(props.node, rootTaskSessionID()))
   const [traceOpen, setTraceOpen] = createSignal(false)
-  const onTraceToggle = () => {
+  let traceTrigger: HTMLElement | undefined
+  const onTraceToggle = (trigger?: HTMLElement) => {
     if (!traceSessionID()) return
+    if (!traceOpen()) traceTrigger = trigger
     // Auto-expand the card when opening the trace panel — collapsed cards
     // hide their body, which is where the panel renders.
     if (!expanded()) setExpanded(true)
@@ -108,8 +110,9 @@ export function Card(props: { node: CardNode; depth: number }) {
    */
   const onRewind = async (cursorTime: number, anchorID: string) => {
     const taskID = activeTaskID()
-    if (!taskID) return
-    await submitTaskRewind({ taskID, cursorTime, anchorID })
+    const directory = selectedTaskDirectory().trim()
+    if (!taskID || !directory) return
+    await submitTaskRewind({ taskID, directory, cursorTime, anchorID })
   }
 
   const onOperatorSteer = async (sessionID: string, requestID: string, message: string) => {
@@ -210,6 +213,7 @@ export function Card(props: { node: CardNode; depth: number }) {
             <TracePanel
               sessionID={traceSessionID()!}
               directory={currentTraceDirectory()}
+              returnFocusTarget={traceTrigger}
               onClose={() => setTraceOpen(false)}
             />
           </Show>

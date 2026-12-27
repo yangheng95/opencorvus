@@ -84,14 +84,10 @@ export function skillSourceErrorNotice(error: unknown): SkillNoticeResolution | 
   }
   if (error instanceof ApiError && isObjectRecord(error.body) && error.body.name === "SkillInvalidError") {
     const data = isObjectRecord(error.body.data) ? error.body.data : undefined
-    const raw = typeof data?.message === "string" ? data.message.trim() : ""
-    const message = raw.replace(/\s*\(\[\s*\{[\s\S]*$/, "").trim() || raw
-    if (message) {
-      return { key: "skill.issue_incomplete", vars: () => ({ path: message }) }
-    }
+    const path = typeof data?.path === "string" ? data.path.trim() : ""
+    if (path) return { key: "skill.issue_incomplete", vars: () => ({ path }) }
   }
-  const importKey = skillImportErrorKey(error)
-  return importKey ? { key: importKey } : undefined
+  return undefined
 }
 
 export function skillImportErrorKey(error: unknown): string | undefined {

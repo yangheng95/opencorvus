@@ -30,6 +30,8 @@ import {
   clearRetainedSquadConfigDraft,
   collectSquadConfigurationUpdates,
   getRetainedSquadConfigDraft,
+  retainSquadConfigurationEdits,
+  mergeSquadConfigurationDraft,
   isSquadConfigurationInvalid,
   setRetainedSquadConfigDraft,
 } from "./configuration-draft"
@@ -358,39 +360,23 @@ export function createSquadActions(scope: SquadCatalog) {
     const identity = currentScopeIdentity()
     const selection = selectedDetailKey()
     if (!current || !identity || !selection) return
-    const updates = collectSquadConfigurationUpdates(current.fields, nextValues, nextClears)
-    if (Object.keys(updates).length === 0) {
-      clearRetainedSquadConfigDraft(identity, selection)
-      return
-    }
-    setRetainedSquadConfigDraft(identity, selection, {
-      revision: captureApiAuthority().revision,
-      values: nextValues,
-      clears: nextClears,
-    })
+    const draft = retainSquadConfigurationEdits(current.fields, nextValues, nextClears, captureApiAuthority().revision)
+    if (draft) setRetainedSquadConfigDraft(identity, selection, draft)
+    else clearRetainedSquadConfigDraft(identity, selection)
   }
 
   function acceptConfiguration(next: ExpertSquadConfiguration, identity?: string, selection?: string): void {
-    const values: Record<string, string | boolean> = {}
-    const clears: Record<string, boolean> = {}
-    for (const field of next.fields) {
-      values[field.key] = field.value ?? (field.type === "boolean" ? false : "")
-    }
     const retained =
       identity && selection
         ? getRetainedSquadConfigDraft(identity, selection, captureApiAuthority().revision)
         : undefined
-    if (retained) {
-      for (const field of next.fields) {
-        if (field.key in retained.values) values[field.key] = retained.values[field.key]
-        if (retained.clears[field.key]) clears[field.key] = true
-      }
-    }
+    const { values, clears } = mergeSquadConfigurationDraft(next.fields, retained)
     batch(() => {
       setConfigurationValues(values)
       setConfigurationClears(clears)
       setConfiguration(next)
     })
+    if (retained) syncRetainedConfigurationDraft(values, clears)
   }
 
   async function openConfiguration(options?: { confirmDiscard?: boolean }): Promise<void> {

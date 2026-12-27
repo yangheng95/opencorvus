@@ -431,7 +431,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
     const adjacentSessionID = currentItems[index + 1]?.sessionID ?? currentItems[index - 1]?.sessionID
     const rowElement = rolloutListElement?.querySelector<HTMLElement>(`[data-id="${CSS.escape(sessionID)}"]`)
     const doc = rowElement?.ownerDocument ?? document
-    const wasFocusedInRow = Boolean(rowElement && doc.activeElement instanceof Node && rowElement.contains(doc.activeElement))
+    const canRestoreFocus = () => doc.activeElement === doc.body || rowElement?.contains(doc.activeElement)
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority) && rolloutOwner() === owner
     setDeletingRollouts((prev) => new Set([...prev, sessionID]))
@@ -440,10 +440,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       if (!owns()) return
       setRolloutRefreshToken(v => v + 1)
       if (!receipt.deleted || receipt.sessionID !== sessionID) return
-      const shouldRestoreFocus =
-        wasFocusedInRow ||
-        doc.activeElement === doc.body ||
-        Boolean(rowElement && doc.activeElement instanceof Node && rowElement.contains(doc.activeElement))
+      const shouldRestoreFocus = canRestoreFocus()
       batch(() => {
         setAcceptedRollouts({ owner, items: rollouts().filter(item => item.sessionID !== sessionID) })
         if (expandedRolloutID() === sessionID) setExpandedRolloutID(null)
@@ -452,7 +449,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       })
       if (shouldRestoreFocus) {
         window.requestAnimationFrame(() => {
-          if (!owns()) return
+          if (!owns() || !canRestoreFocus()) return
           if (adjacentSessionID) {
             const nextAction = rolloutListElement?.querySelector<HTMLButtonElement>(
               `[data-id="${CSS.escape(adjacentSessionID)}"] [data-ui="rollout-row-main"]:enabled`,

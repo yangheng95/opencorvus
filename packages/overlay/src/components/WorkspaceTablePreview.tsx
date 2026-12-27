@@ -8,13 +8,32 @@ import {
   type DelimitedDocument, type TableCell, type TableEdit, type TableOwner,
 } from "../utils/delimited-text-edit"
 import { graphemePrefix } from "../utils/document-selection"
-import { computeScrollRevealTop, resolveTablePostCommitTarget, type TableCommitAction } from "../utils/table-navigation"
+import { computeScrollRevealLeft, computeScrollRevealTop, resolveTablePostCommitTarget, type TableCommitAction } from "../utils/table-navigation"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
 import { TableArtifact, type TableEditor } from "./interactive-artifact/TableArtifact"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
+
+function revealCell(region: HTMLElement, cell: HTMLElement) {
+  if (!region.isConnected || !region.clientHeight || !region.clientWidth) return
+  const bounds = region.getBoundingClientRect()
+  const item = cell.getBoundingClientRect()
+  const x = region.scrollLeft - bounds.left - region.clientLeft
+  const y = region.scrollTop - bounds.top - region.clientTop
+  const top = computeScrollRevealTop({
+    scrollTop: region.scrollTop, clientHeight: region.clientHeight,
+    stickyHeaderHeight: region.querySelector("thead")?.getBoundingClientRect().height ?? 0,
+    itemTop: item.top + y, itemBottom: item.bottom + y,
+  })
+  const left = computeScrollRevealLeft({
+    scrollLeft: region.scrollLeft, clientWidth: region.clientWidth,
+    itemLeft: item.left + x, itemRight: item.right + x,
+  })
+  if (top !== region.scrollTop) region.scrollTop = top
+  if (left !== region.scrollLeft) region.scrollLeft = left
+}
 
 export function WorkspaceTablePreview(props: {
   title: string
@@ -153,21 +172,7 @@ export function WorkspaceTablePreview(props: {
               if (el !== input || !el.isConnected) return
               const td = el.closest("td")
               const region = (td ?? el).closest<HTMLElement>('[role="region"]')
-              if (region?.isConnected && region.clientHeight > 0) {
-                const regionRect = region.getBoundingClientRect()
-                const itemRect = (td ?? el).getBoundingClientRect()
-                const headerRect = region.querySelector("thead")?.getBoundingClientRect()
-                const nextScrollTop = computeScrollRevealTop({
-                  scrollTop: region.scrollTop,
-                  clientHeight: region.clientHeight,
-                  stickyHeaderHeight: headerRect?.height ?? 0,
-                  itemTop: region.scrollTop + (itemRect.top - regionRect.top),
-                  itemBottom: region.scrollTop + (itemRect.bottom - regionRect.top),
-                })
-                if (nextScrollTop !== region.scrollTop) {
-                  region.scrollTop = nextScrollTop
-                }
-              }
+              if (region) revealCell(region, td ?? el)
               el.focus({ preventScroll: true })
               el.select()
             })
@@ -229,21 +234,7 @@ export function WorkspaceTablePreview(props: {
                   )
                 : undefined
               if (targetCell && targetCell.isConnected) {
-                if (region.clientHeight > 0) {
-                  const regionRect = region.getBoundingClientRect()
-                  const cellRect = targetCell.getBoundingClientRect()
-                  const headerRect = region.querySelector("thead")?.getBoundingClientRect()
-                  const nextScrollTop = computeScrollRevealTop({
-                    scrollTop: region.scrollTop,
-                    clientHeight: region.clientHeight,
-                    stickyHeaderHeight: headerRect?.height ?? 0,
-                    itemTop: region.scrollTop + (cellRect.top - regionRect.top),
-                    itemBottom: region.scrollTop + (cellRect.bottom - regionRect.top),
-                  })
-                  if (nextScrollTop !== region.scrollTop) {
-                    region.scrollTop = nextScrollTop
-                  }
-                }
+                revealCell(region, targetCell)
                 targetCell.focus({ preventScroll: true })
               } else if (region.isConnected) {
                 region.focus({ preventScroll: true })

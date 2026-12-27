@@ -10,14 +10,14 @@ import { fileEditorReserved } from "../services/file-workbench"
 import {
   reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
   type ComposerDraftRevision, composerDraftText, composerQuotation, normalizeComposerDraftKey,
-  setComposerDraftAttachments,
+  sameDraftAttachments, settleAcceptedComposerDraft,
 } from "../services/composer-draft"
 import {
   busyEnterBehavior, entryEditableText, laneForBusyEnterBehavior, sessionInboxEdits,
   sessionInboxHasPending, sessionInboxView, type SessionInboxLane,
 } from "../store/session-inbox"
 import { appStore } from "../store/app"
-import { composerModelCatalogStatus, loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
+import { composerModelBlockReason, composerModelCatalogStatus, loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
 import { ComposerCommandError, composerSlashQueryKey } from "../services/composer-command"
@@ -32,7 +32,7 @@ import {
 } from "../services/composer-mention"
 import { formatQuotation, quotedPrompt } from "../services/quotation"
 import {
-  isComposerSubmissionActiveForScope, planAcceptedComposerCleanup, sameAttachmentReferences,
+  isComposerSubmissionActiveForScope, planAcceptedComposerCleanup,
   shouldClearComposerSubmissionErrorOnTextEdit,
   type ActiveComposerSubmission, type ComposerSubmissionCallbacks, type ComposerSubmissionError,
   COMPOSER_STOP_COPY, type ChatComposerProps,
@@ -54,7 +54,7 @@ export function createComposerSubmission(
     setDismissedSlashQueryKey, resetSlashInteraction,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, elements,
   } = catalog
-  const { attachments, uploadingCount, clearAcceptedAttachments, clearStagedAttachmentsOnly } = files
+  const { attachments, uploadingCount, clearStagedAttachmentsOnly } = files
 
   const parkedInbox = createMemo(() => {
     const target = props.sessionInbox
@@ -121,22 +121,22 @@ export function createComposerSubmission(
     ),
   )
 
-  const modelAvailable = createMemo(
+  const modelState = createMemo(
     () =>
       resolveComposerModelState({
         selectedSource: Boolean(boardStore.selectedSource),
         composerModel: appStore.composerModel,
         config: appStore.config,
+        modelLoading: boardStore.taskSwitching || appStore.composerModelLoading,
         catalogStatus: composerModelCatalogStatus(),
         connectedModelIDs: loadedConnectedModelIDs(),
-      }).available,
+      }),
   )
   const blockedLocalCommand = createMemo(() => {
     const command = parseComposerCommand(text())
     const hasExtraContext = Boolean(composerQuotation(props.draftKey)) || attachments().length > 0
     if (!hasExtraContext) return undefined
-    if (command.kind === "side" && props.onSideChat) return command
-    if (command.kind === "fork" && props.onForkConversation) return command
+    if (command.kind === "side" || command.kind === "fork") return command
     if (command.kind === "compact" && props.onCompactConversation) return command
     return undefined
   })
@@ -222,14 +222,18 @@ export function createComposerSubmission(
     if (uploadingCount() > 0) return
     if (!composerEnabled()) return
     if (parkedEditPending() && !localCommand() && !blockedLocalCommand()) return
-    if (!modelAvailable() && !localCommand() && !blockedLocalCommand()) return
+    if (!modelState().available && !localCommand() && !blockedLocalCommand()) return
     if (uninstalledSquadIDs().length > 0 && !localCommand() && !blockedLocalCommand()) return
     if (!hasDraft()) return
     const blockedCommand = blockedLocalCommand()
     if (blockedCommand) {
       showComposerMessage(
         "local-command-incompatible-context",
-        t("chat.local_command_remove_context", { command: `/${blockedCommand.kind}` }),
+        blockedCommand.kind === "side" && !props.onSideChat
+          ? t("side_chat.source_required")
+          : blockedCommand.kind === "fork" && !props.onForkConversation
+            ? t("fork.error.chat_required")
+            : t("chat.local_command_remove_context", { command: `/${blockedCommand.kind}` }),
         {
           title: `/${blockedCommand.kind}`,
           kind: "warning",
@@ -241,6 +245,7 @@ export function createComposerSubmission(
     const trimmed = authoredText.trim()
     const sentAttachments = attachments().map((attachment) => ({ ...attachment }))
     const submittedDraftKey = props.draftKey
+    const authored = captureComposerDraftRevision(submittedDraftKey)
     const authority = captureApiAuthority()
     const generation = ++submissionGeneration
     const owns = () => generation === submissionGeneration && isApiAuthorityCurrent(authority)
@@ -331,14 +336,21 @@ export function createComposerSubmission(
             throw new DOMException("Composer submission source superseded", "AbortError")
           scope.epoch = boardStore.selectEpoch
           syncOwnActiveSubmission()
-          const currentQuotation = composerQuotation(scope.key)
-          if (
-            composerDraftText(scope.key) === authoredText &&
-            currentQuotation?.text === quotation?.text &&
-            currentQuotation?.sessionID === quotation?.sessionID &&
-            currentQuotation?.messageID === quotation?.messageID &&
-            sameAttachmentReferences(attachments(), sentAttachments)
-          ) revision = captureComposerDraftRevision(scope.key)
+          // The launcher may have moved to a session and gained a retry identity.
+          // Keep the original authored epochs even if the user has already edited that session.
+          const dispatchedDraft = captureComposerDraftRevision(scope.key)
+          if (authored) {
+            revision = {
+              key: scope.key,
+              entry: {
+                ...authored.entry,
+                text: authoredText,
+                attachments: sameDraftAttachments(authored.entry.attachments, sentAttachments)
+                  ? authored.entry.attachments : undefined,
+                submission: dispatchedDraft?.entry.submission,
+              },
+            }
+          }
           dispatched = true
         },
         onAccepted: (input) => {
@@ -351,27 +363,16 @@ export function createComposerSubmission(
             authorityCurrent: isApiAuthorityCurrent(authority),
             authoredText,
             revision,
+            currentRevision: captureComposerDraftRevision(scope.key),
             currentAttachments: attachments(),
             sentAttachments,
           })
           clearOwnActiveSubmission()
-          if (current) {
-            props.onAcceptedSubmit()
-            if (cleanup.clearSentAttachments) {
-              if (cleanup.clearDraftRevision && revision) clearStagedAttachmentsOnly()
-              else clearAcceptedAttachments()
-            }
-          }
-          if (!cleanup.clearDraftRevision || !revision) return
-          void clearComposerDraftRevision(revision).then((cleared) => {
-            if (!cleared) {
-              // Operator modified text after dispatch; strip only the already-sent
-              // attachments while preserving the newly authored follow-up prose (R7-02).
-              if (cleanup.clearSentAttachments && ownsScope()) {
-                setComposerDraftAttachments(scope.key, [])
-              }
-              return
-            }
+          if (cleanup.clearSentAttachments) clearStagedAttachmentsOnly()
+          if (current) props.onAcceptedSubmit()
+          if (!revision || !isApiAuthorityCurrent(authority)) return
+          void settleAcceptedComposerDraft(revision).then((cleared) => {
+            if (!cleared || !cleanup.clearDraftRevision) return
             if (
               !current ||
               !ownsScope() ||
@@ -553,7 +554,7 @@ export function createComposerSubmission(
     if (uploadingCount() > 0) return "uploading"
     if (!composerEnabled()) return "unavailable"
     if (parkedEditPending() && !localCommand() && !blockedLocalCommand()) return "queue-edit"
-    if (!modelAvailable() && !localCommand() && !blockedLocalCommand()) return "model-required"
+    if (!modelState().available && !localCommand() && !blockedLocalCommand()) return "model-required"
     if (uninstalledSquadIDs().length > 0 && !localCommand() && !blockedLocalCommand()) return "uninstalled-squad"
     if (!hasDraft()) return "empty"
     return undefined
@@ -568,7 +569,7 @@ export function createComposerSubmission(
     if (reason === "uploading") return t("chat.attachment_loader.uploading", { count: uploadingCount() })
     if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
     if (reason === "queue-edit") return t("queue.finish_edit")
-    if (reason === "model-required") return t("chat.disabled_model_required")
+    if (reason === "model-required") return composerModelBlockReason(modelState())
     if (reason === "uninstalled-squad") {
       return t("chat.disabled_uninstalled_squad", { ids: uninstalledSquadIDs().join(", ") })
     }

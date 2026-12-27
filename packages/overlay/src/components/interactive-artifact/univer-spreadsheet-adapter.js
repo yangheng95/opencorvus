@@ -97,16 +97,14 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   const data = snapshot === undefined ? workbookSnapshot(payload, locale) : JSON.parse(snapshot)
   const doc = host.ownerDocument
   let currentCloseLabel = closeLabel
+  let retired = false
+  let initializing = true
   let userActivated = false
-  let stoleFocusDuringInit = false
-  let lastExternalFocus =
-    doc.activeElement instanceof HTMLElement &&
-    doc.activeElement !== doc.body &&
-    !host.contains(doc.activeElement)
-      ? doc.activeElement
-      : undefined
+  let univer
+  const initialFocus = doc.activeElement
   let accessoryObserver
   const syncAccessorySurfaces = () => {
+    if (retired) return
     for (const sidebar of host.querySelectorAll("[data-u-comp='sidebar']")) {
       if (!(sidebar instanceof HTMLElement)) continue
       const closed = sidebar.getAttribute("aria-expanded") !== "true"
@@ -157,61 +155,21 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     element.isContentEditable ||
     element.id?.includes("__INTERNAL_EDITOR__") ||
     Boolean(element.closest("[data-u-comp='editor']"))
-  const isUniverPortalEditor = (element) =>
-    element.id?.includes("__INTERNAL_EDITOR__") ||
-    Boolean(element.closest("[data-u-comp='editor']")) ||
-    (element.isContentEditable && element.className === "" && element.parentElement === doc.body)
-  const restoreExternalFocus = (fallback) => {
-    const candidate =
-      fallback instanceof HTMLElement &&
-      fallback.isConnected &&
-      fallback !== doc.body &&
-      !host.contains(fallback) &&
-      !isUniverPortalEditor(fallback)
-        ? fallback
-        : lastExternalFocus instanceof HTMLElement &&
-            lastExternalFocus.isConnected &&
-            lastExternalFocus !== doc.body &&
-            !host.contains(lastExternalFocus)
-          ? lastExternalFocus
-          : undefined
-    if (candidate) candidate.focus({ preventScroll: true })
-  }
-  const activateByPointer = () => {
-    userActivated = true
-  }
-  const handleDocumentPointerDown = (event) => {
-    const target = event.target
-    if (target instanceof Node && !host.contains(target)) {
-      lastExternalFocus = undefined
-    }
-  }
-  const handleDocumentFocusIn = (event) => {
-    const target = event.target
-    if (!(target instanceof HTMLElement) || target === doc.body) return
-    if (host.contains(target)) return
-    if (!userActivated && isUniverPortalEditor(target)) {
-      stoleFocusDuringInit = true
-      const previous = event.relatedTarget
-      target.blur()
-      restoreExternalFocus(previous)
-      return
-    }
-    lastExternalFocus = target
-  }
+  // Another sheet may use an identical internal editor ID. Only this host owns its descendants.
+  const activate = () => { userActivated = true }
   const guardPassiveFocus = (event) => {
     const target = event.target
-    if (!(target instanceof HTMLElement) || target === host) return
-    if (!userActivated && isUniverInternalEditor(target)) {
-      stoleFocusDuringInit = true
-      const previous = event.relatedTarget
-      target.blur()
-      restoreExternalFocus(previous)
+    if (retired || !initializing || userActivated || !(target instanceof HTMLElement) || target === host) return
+    if (!isUniverInternalEditor(target)) return
+    const previous = event.relatedTarget ?? initialFocus
+    target.blur()
+    if (previous instanceof HTMLElement && previous.isConnected && previous !== doc.body &&
+        !host.contains(previous) && doc.activeElement === doc.body) {
+      previous.focus({ preventScroll: true })
     }
   }
   const releaseFocusScope = (event) => {
-    const next = event.relatedTarget
-    if (!(next instanceof Node) || !host.contains(next)) userActivated = false
+    if (!(event.relatedTarget instanceof Node) || !host.contains(event.relatedTarget)) userActivated = false
   }
   const handleEscape = (event) => {
     if (event.key !== "Escape") return
@@ -222,46 +180,48 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       host.focus({ preventScroll: true })
     }
   }
-  const cleanupListeners = () => {
+  const dispose = () => {
+    if (retired) return
+    retired = true
     accessoryObserver?.disconnect()
-    accessoryObserver = undefined
-    doc.removeEventListener("pointerdown", handleDocumentPointerDown, true)
-    doc.removeEventListener("focusin", handleDocumentFocusIn, true)
-    host.removeEventListener("pointerdown", activateByPointer, true)
+    host.removeEventListener("pointerdown", activate, true)
+    host.removeEventListener("keydown", activate, true)
     host.removeEventListener("focusin", guardPassiveFocus, true)
     host.removeEventListener("focusout", releaseFocusScope, true)
     host.removeEventListener("keydown", handleEscape, true)
+    univer?.dispose()
   }
-  doc.addEventListener("pointerdown", handleDocumentPointerDown, true)
-  doc.addEventListener("focusin", handleDocumentFocusIn, true)
-  host.addEventListener("pointerdown", activateByPointer, true)
-  host.addEventListener("focusin", guardPassiveFocus, true)
-  host.addEventListener("focusout", releaseFocusScope, true)
-  host.addEventListener("keydown", handleEscape, true)
-  const { univer, univerAPI } = createUniver({
-    locale,
-    darkMode,
-    locales: {
-      [LocaleType.EN_US]: mergeLocales(enUS),
-      [LocaleType.ZH_CN]: mergeLocales(zhCN),
-    },
-    presets: [
-      UniverSheetsCorePreset({
-        container: host,
-        header: true,
-        toolbar: false,
-        formulaBar: true,
-        footer: {
-          sheetBar: true,
-          statisticBar: true,
-          zoomSlider: true,
-          addSheetButtonConfig: { show: payload.editable },
-        },
-        disableAutoFocus: true,
-      }),
-    ],
-  })
   try {
+    host.addEventListener("pointerdown", activate, true)
+    host.addEventListener("keydown", activate, true)
+    host.addEventListener("focusin", guardPassiveFocus, true)
+    host.addEventListener("focusout", releaseFocusScope, true)
+    host.addEventListener("keydown", handleEscape, true)
+    const runtime = createUniver({
+      locale,
+      darkMode,
+      locales: {
+        [LocaleType.EN_US]: mergeLocales(enUS),
+        [LocaleType.ZH_CN]: mergeLocales(zhCN),
+      },
+      presets: [
+        UniverSheetsCorePreset({
+          container: host,
+          header: true,
+          toolbar: false,
+          formulaBar: true,
+          footer: {
+            sheetBar: true,
+            statisticBar: true,
+            zoomSlider: true,
+            addSheetButtonConfig: { show: payload.editable },
+          },
+          disableAutoFocus: true,
+        }),
+      ],
+    })
+    univer = runtime.univer
+    const { univerAPI } = runtime
     const workbook = univerAPI.createWorkbook(data)
     if (initialSheetId) {
       const targetSheet =
@@ -281,20 +241,18 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     })
     return {
       ready: async () => {
-        if (!payload.editable) await workbook.getWorkbookPermission().setReadOnly()
-        syncAccessorySurfaces()
-        const active = doc.activeElement
-        if (!userActivated && active instanceof HTMLElement && (host.contains(active) || isUniverPortalEditor(active))) {
-          active.blur()
-          restoreExternalFocus(undefined)
-        } else if (!userActivated && stoleFocusDuringInit && (!active || active === doc.body)) {
-          restoreExternalFocus(undefined)
+        if (retired) return
+        try {
+          if (!payload.editable) await workbook.getWorkbookPermission().setReadOnly()
+          if (retired) return
+          syncAccessorySurfaces()
+          initializing = false
+        } catch (error) {
+          dispose()
+          throw error
         }
       },
-      dispose: () => {
-        cleanupListeners()
-        univer.dispose()
-      },
+      dispose,
       undo: () => univerAPI.undo(),
       redo: () => univerAPI.redo(),
       observeHistory: (onChange) => {
@@ -325,8 +283,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       exportFiles: () => artifactSpreadsheetExports(payload.title, workbook.save()),
     }
   } catch (error) {
-    cleanupListeners()
-    univer.dispose()
+    dispose()
     throw error
   }
 }

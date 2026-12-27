@@ -1,0 +1,532 @@
+import { untrack, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js"
+import { createSessionChangeGroups } from "./session-change-groups"
+import { type GitMutation } from "./GitDrawers"
+import { showAppDialog } from "../services/app-dialog"
+import { stageVcs, unstageVcs, discardVcs, loadVcsStatus } from "../services/meta"
+import type { GitReviewActions } from "../services/diff"
+import { boardStore, selectedTaskDirectory } from "../store/board"
+import { loadVcsBranches, switchVcsBranch, type VcsBranch } from "../services/meta"
+import { createVcsCommitController, ownsCommitScope } from "../services/vcs-commit-controller"
+import { formatErrorDetails } from "../utils/error-details"
+import { reviewedGitChanges, conflictStageRequest } from "../utils/git-review"
+import {
+  loadVcsDiffChangeGroups, summarizeFileChanges, vcsDiffToChangeGroups, type ChangeGroup, type VcsDiffMode,
+} from "../services/diff"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { hasOlderConversationHistory } from "../services/conversation"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { activeProjectDirectory } from "../services/project-directory"
+import {
+  cancelReviewFocus, pendingReviewFocus, reviewFocusSessionScopeKey, reviewPanelSessionRequestID,
+  setActiveReviewTabBadge,
+} from "../services/review-focus"
+import { subscribeWorkLedgerChanges } from "../services/sse"
+import { resolveChangesPanelBodyState } from "../utils/changes-panel-state"
+import { t, type LocalizedFeedback } from "../utils/i18n"
+
+export type ReviewScopeMode = "session" | "git" | "branch"
+
+export interface ChangesPanelProps {
+  /** Whether the file changes surface is visible enough to run broad card-tree projections. */
+  active?: () => boolean
+}
+
+function vcsPrerequisiteMessage(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.status !== 412 || !error.body || typeof error.body !== "object") {
+    return undefined
+  }
+  const body = error.body as { name?: unknown; data?: { reason?: unknown; message?: unknown } }
+  if (body.name !== "VcsPrerequisiteError") return undefined
+  const reason = body.data?.reason
+  if (reason === "not_git") return t("diff.vcs.not_git")
+  if (reason === "unborn_head") return t("diff.vcs.unborn_head")
+  if (reason === "origin_head_missing" || reason === "merge_base_missing") return t("diff.vcs.no_branch_base")
+  return typeof body.data?.message === "string" && body.data.message.trim() ? body.data.message : t("diff.load_failed")
+}
+
+// Review navigation can replace a panel while a write is still awaiting its receipt.
+const [mutations, setMutations] = createSignal(new Map<string, "write" | "switch">())
+
+export function createChangesController(props: ChangesPanelProps) {
+  const panelActive = () => props.active?.() ?? true
+  const [scopeMode, setScopeMode] = createSignal<ReviewScopeMode>("session")
+  const [selectedCommit, setSelectedCommit] = createSignal<string>()
+  const historyRevision = () => scopeMode() === "git" && selectedCommit()
+  const [userPickedScope, setUserPickedScope] = createSignal(false)
+  const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
+  const [branchName, setBranchName] = createSignal("")
+  const [branches, setBranches] = createSignal<VcsBranch[]>([])
+  const [branchMenuOpen, setBranchMenuOpen] = createSignal(false)
+  const [branchesLoading, setBranchesLoading] = createSignal(false)
+  const [branchesError, setBranchesError] = createSignal<{ details: string } | null>(null)
+  const [branchFeedback, setBranchFeedback] = createSignal<{
+    tone: "success" | "error"
+    message: LocalizedFeedback
+    details?: string
+  } | null>(null)
+  let branchAbortController: AbortController | undefined
+  let vcsAbortController: AbortController | undefined
+  let commitFocusFrame = 0
+  let commitToggleButton: HTMLButtonElement | undefined
+  let commitInput: HTMLTextAreaElement | undefined
+  let commitDrawerOwnedFocus = false
+  let disposed = false
+  const scheduleCommitFocus = (callback: () => void) => {
+    if (commitFocusFrame) window.cancelAnimationFrame(commitFocusFrame)
+    commitFocusFrame = window.requestAnimationFrame(() => {
+      commitFocusFrame = 0
+      if (!disposed) callback()
+    })
+  }
+  onCleanup(() => {
+    disposed = true
+    if (commitFocusFrame) {
+      window.cancelAnimationFrame(commitFocusFrame)
+      commitFocusFrame = 0
+    }
+    branchAbortController?.abort()
+    branchAbortController = undefined
+    vcsAbortController?.abort()
+    vcsAbortController = undefined
+    setActiveReviewTabBadge(undefined)
+  })
+
+  const selectScope = (next: ReviewScopeMode) => {
+    if (next !== "session") cancelReviewFocus()
+    setSelectedCommit(undefined)
+    if (next !== "git") git.close()
+    setUserPickedScope(true)
+    setScopeMode(next)
+  }
+
+  const projectDirectory = createMemo(
+    () => (boardStore.selectedSource?.directory?.trim() || selectedTaskDirectory().trim() || activeProjectDirectory().trim()),
+  )
+
+  const mutationKey = () => JSON.stringify([captureApiAuthority().revision, projectDirectoryKey(projectDirectory())])
+  const mutation = () => mutations().get(mutationKey())
+  const switchingBranch = () => mutation() === "switch"
+  function beginMutation(kind: "write" | "switch") {
+    const key = mutationKey()
+    setMutations(current => new Map(current).set(key, kind))
+    return () => setMutations(current => {
+      const next = new Map(current)
+      next.delete(key)
+      return next
+    })
+  }
+
+  const sessionScopeKey = createMemo(() => reviewFocusSessionScopeKey(boardStore.selectedSource, projectDirectory()))
+
+  // Reset manual scope override when switching to a different conversation/project.
+  createEffect(() => {
+    const ownerScope = sessionScopeKey()
+    void captureApiAuthority().revision
+    void boardStore.selectEpoch
+    const pending = untrack(pendingReviewFocus)
+    if (pending && pending.target.taskID !== ownerScope) cancelReviewFocus(pending.id)
+    branchAbortController?.abort()
+    branchAbortController = undefined
+    vcsAbortController?.abort()
+    vcsAbortController = undefined
+    setBranchMenuOpen(false)
+    setBranches([])
+    setBranchName("")
+    setBranchesLoading(false)
+    setBranchesError(null)
+    setBranchFeedback(null)
+    setUserPickedScope(false)
+    setSelectedCommit(undefined)
+    setScopeMode("session")
+  })
+
+  createEffect(() => {
+    if (!panelActive() || scopeMode() === "session" || historyRevision()) return
+    const project = projectDirectoryKey(projectDirectory())
+    if (!project) return
+    // A hidden tab has no request key. Reactivation reads one fresh snapshot
+    // regardless of the number of events emitted while it was hidden.
+    const stop = subscribeWorkLedgerChanges((event) => {
+      if (event.type !== "work-ledger.file-changed" &&
+          !(event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")) return
+      if (event.directory && projectDirectoryKey(event.directory) !== project) return
+      setVcsRefreshToken((value) => value + 1)
+    })
+    onCleanup(stop)
+  })
+
+  const { requestKey: sessionRequestKey, resolved: resolvedGroups, refetch: refetchSession, visible } =
+    createSessionChangeGroups(() => panelActive() && scopeMode() === "session")
+
+  const vcsScopeKey = createMemo(() => {
+    const mode = scopeMode()
+    if (!panelActive() || mode === "session" || historyRevision()) return false
+    const directory = projectDirectory()
+    if (!directory) return false
+    return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, directory, mode])
+  })
+
+  const vcsRequestKey = createMemo(() => {
+    const scopeKey = vcsScopeKey()
+    if (!scopeKey) return false
+    return JSON.stringify([scopeKey, vcsRefreshToken()])
+  })
+
+  const [resolvedVcsGroups, { refetch: refetchVcs }] = createResource(vcsRequestKey, async (key) => {
+    const scopeKey = vcsScopeKey()
+    const mode = scopeMode() as VcsDiffMode
+    const directory = projectDirectory()
+    const authority = captureApiAuthority()
+    vcsAbortController?.abort()
+    const controller = new AbortController()
+    vcsAbortController = controller
+    try {
+      if (mode !== "git") {
+        return { key, scopeKey, groups: await loadVcsDiffChangeGroups({ directory, mode, authority, signal: controller.signal }), status: [] }
+      }
+      const status = await loadVcsStatus(directory, controller.signal, authority)
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) {
+        return { key, scopeKey, groups: [], status: [] }
+      }
+      const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
+        const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
+        if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
+        const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority, signal: controller.signal })
+        return result.map(group => {
+          const changes = reviewedGitChanges(group.changes, selected)
+          return { ...group, ...summarizeFileChanges(changes), reviewedFiles: selected, changes }
+        })
+      }))
+      return { key, scopeKey, groups: grouped.flat(), status }
+    } finally {
+      if (vcsAbortController === controller) vcsAbortController = undefined
+    }
+  })
+
+  const groups = createMemo<ChangeGroup[]>(() => {
+    if (!panelActive()) return []
+    if (scopeMode() === "session") return visible()
+    const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest
+    return resolved?.scopeKey === vcsScopeKey() ? resolved.groups : []
+  })
+
+  const currentVcsStatus = createMemo(() => {
+    if (scopeMode() !== "git" || resolvedVcsGroups.loading || resolvedVcsGroups.error) return undefined
+    const resolved = resolvedVcsGroups.latest
+    return resolved?.scopeKey === vcsScopeKey() ? resolved.status : undefined
+  })
+
+  createEffect(() => {
+    const mode = scopeMode()
+    if (mode === "session") {
+      setActiveReviewTabBadge(undefined)
+      return
+    }
+    if (!panelActive()) return
+    const directory = projectDirectory()
+    const scopeKey = vcsScopeKey()
+    if (!directory || !scopeKey || resolvedVcsGroups.error) return
+    const resolved = resolvedVcsGroups.latest
+    if (!resolved || resolved.scopeKey !== scopeKey) return
+    const count = new Set(resolved.groups.flatMap((group) => group.changes.map((change) => change.file))).size
+    setActiveReviewTabBadge({
+      authorityRevision: captureApiAuthority().revision,
+      selectEpoch: boardStore.selectEpoch,
+      directory,
+      scope: mode,
+      count,
+    })
+  })
+
+  const git = createVcsCommitController({
+    directory: projectDirectory,
+    blocked: () => Boolean(mutation()),
+    reviewScope: () => {
+      const data = resolvedVcsGroups.error || resolvedVcsGroups.loading ? undefined : resolvedVcsGroups()
+      if (!data || data.key !== vcsRequestKey() || !data.status.length || data.status.some(item => item.conflicted)) return
+      return data.status.some(item => item.staged) ? "staged" : "all"
+    },
+    onActionStart: () => {
+      commitDrawerOwnedFocus = Boolean(
+        commitInput?.closest('[data-ui="changes-commit-drawer"]')?.contains(document.activeElement),
+      )
+      setBranchFeedback(null)
+    },
+    onCommitted: () => {
+      setVcsRefreshToken(value => value + 1)
+      if (!commitDrawerOwnedFocus) return
+      commitDrawerOwnedFocus = false
+      scheduleCommitFocus(() => {
+        const active = document.activeElement
+        if (active && active !== document.body && active.isConnected && !active.matches(":disabled")) return
+        if (git.open() && commitInput?.isConnected && !commitInput.disabled) {
+          commitInput.focus({ preventScroll: true })
+          return
+        }
+        if (commitToggleButton?.isConnected && !commitToggleButton.disabled) {
+          commitToggleButton.focus({ preventScroll: true })
+        }
+      })
+    },
+  })
+  const clearStaleCommitFeedback = () => {
+    git.clearFeedback()
+    if (git.open() && !git.scope() && !git.message() && !git.generating()) {
+      git.close()
+    }
+  }
+  const busy = () => Boolean(mutation()) || git.busy()
+  const runGit: GitMutation = async (write, confirm) => {
+    const directory = projectDirectory()
+    const owner = { directory, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
+    if (!directory || busy()) return false
+    const owns = () => !disposed && ownsCommitScope(owner, projectDirectory())
+    if (confirm) {
+      const result = await showAppDialog({
+        title: confirm.label, message: confirm.message, kind: "warning", cancel: true,
+        okLabel: confirm.label, openingGuard: owns,
+      })
+      if (!result.confirmed || !owns() || busy()) return false
+    }
+    const finish = beginMutation("write")
+    setBranchFeedback(null)
+    try {
+      git.stop()
+      clearStaleCommitFeedback()
+      await write(directory)
+      return owns()
+    } catch (error) {
+      if (owns()) {
+        const conflict = error instanceof ApiError && error.status === 409
+          ? error.body as { name?: string; data?: { reason?: string; target?: string } } : undefined
+        const prereq = error instanceof ApiError && error.status === 412 && error.body && typeof error.body === "object"
+          ? error.body as { name?: string; data?: { reason?: string } } : undefined
+        if (conflict?.name === "VcsReviewConflictError") {
+          setBranchFeedback({ tone: "error", message: { key: conflict.data?.reason === "stash_changed"
+            ? "git_review.stash_changed" : "git_review.file_changed" }, details: conflict.data?.target })
+        } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "nothing_to_commit") {
+          setBranchFeedback({ tone: "error", message: { key: "git_review.nothing_to_stash" } })
+        } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "invalid_branch") {
+          setBranchFeedback({ tone: "error", message: { key: "git_review.invalid_branch" } })
+        } else setBranchFeedback({ tone: "error", message: { key: "git_review.failed" }, details: formatErrorDetails(error) })
+      }
+      return false
+    } finally {
+      finish()
+      if (owns()) {
+        setVcsRefreshToken(value => value + 1)
+      }
+    }
+  }
+  const gitActions: GitReviewActions = {
+    get busy() { return busy() || resolvedVcsGroups.loading },
+    index(scope, input) {
+      void runGit(dir => scope === "staged" ? unstageVcs(dir, input) : stageVcs(dir, input))
+    },
+    resolveConflict(entry) {
+      if (!entry.conflicted || !currentVcsStatus()?.includes(entry)) return
+      const request = conflictStageRequest(entry)
+      void runGit(dir => stageVcs(dir, request), {
+        label: t("git_review.stage"),
+        message: `${t("rsi.operation.conflict")} · ${t("git_review.stage_file", { file: entry.path })}?`,
+      })
+    },
+    discard(entry) {
+      const file = entry.path
+      if (!resolvedVcsGroups()?.status.includes(entry) || resolvedVcsGroups.loading) return
+      void runGit(dir => discardVcs(dir, {
+        entries: [{ path: file, expectedRevision: entry.revision, expectedEntryIdentity: entry.entryIdentity }],
+        includeUntracked: entry.untracked,
+      }), {
+        label: t("git_review.discard"),
+        message: t(entry.untracked ? "git_review.confirm_delete" : "git_review.confirm_discard", { file }),
+      })
+    },
+  }
+
+  const isLoading = () =>
+    panelActive() && !historyRevision() && (scopeMode() === "session" ? resolvedGroups.loading : resolvedVcsGroups.loading)
+
+  const currentError = () =>
+    panelActive() && !historyRevision() ? (scopeMode() === "session" ? resolvedGroups.error : resolvedVcsGroups.error) : undefined
+
+  const prerequisiteNotice = () => (scopeMode() === "session" ? undefined : vcsPrerequisiteMessage(currentError()))
+
+  const bodyState = () => historyRevision() ? "history" :
+    resolveChangesPanelBodyState({
+      loading: isLoading(),
+      hasError: Boolean(currentError()),
+      hasPrerequisite: Boolean(prerequisiteNotice()),
+      groupCount: groups().length,
+    })
+
+  const emptyMessage = () => {
+    if (scopeMode() === "git") {
+      return t(projectDirectory() ? "diff.vcs.clean" : "files.select_target")
+    }
+    if (scopeMode() === "branch") {
+      return t(projectDirectory() ? "diff.vcs.branch_clean" : "files.select_target")
+    }
+    return t(!boardStore.selectedSource ? "files.select_target" : hasOlderConversationHistory() ? "files.none_loaded" : "files.none")
+  }
+
+  const vcsBranchLabel = createMemo(() => {
+    const info = git.observedInfo()
+    if (!info?.initialized) return ""
+    return info.branch || (info.commit ? info.commit.slice(0, 8) : "")
+  })
+
+  async function fetchBranches(): Promise<void> {
+    const dir = projectDirectory()
+    if (!dir) return
+    branchAbortController?.abort()
+    const controller = new AbortController()
+    const authority = captureApiAuthority()
+    branchAbortController = controller
+    const owns = () =>
+      !disposed &&
+      !controller.signal.aborted &&
+      branchAbortController === controller &&
+      isApiAuthorityCurrent(authority) &&
+      projectDirectory() === dir
+    setBranchesLoading(true)
+    setBranchesError(null)
+    try {
+      const list = await loadVcsBranches(dir, authority, controller.signal)
+      if (!owns()) return
+      setBranches(list)
+    } catch (error) {
+      if (!owns()) return
+      setBranchesError({ details: formatErrorDetails(error) })
+    } finally {
+      if (!disposed && branchAbortController === controller) {
+        setBranchesLoading(false)
+      }
+    }
+  }
+
+  let branchTriggerRef: HTMLButtonElement | undefined
+  async function handleSwitchBranch(branch: string): Promise<void> {
+    const dir = projectDirectory()
+    if (!dir || busy()) return
+    const owner = { directory: dir, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
+    const owns = () => !disposed && ownsCommitScope(owner, projectDirectory())
+    git.stop()
+    clearStaleCommitFeedback()
+    const finish = beginMutation("switch")
+    setBranchFeedback(null)
+    try {
+      await switchVcsBranch(branch, dir, owner.authority)
+      if (!owns()) return
+      setBranchFeedback({
+        tone: "success",
+        message: { key: "diff.branch.switched", vars: { branch } },
+      })
+      setVcsRefreshToken((value) => value + 1)
+    } catch (error) {
+      if (!owns()) return
+      const prereq =
+        error instanceof ApiError && error.status === 412 && error.body && typeof error.body === "object"
+          ? (error.body as { name?: string; data?: { reason?: string; blockingPaths?: unknown } })
+          : undefined
+      const blockingPaths = Array.isArray(prereq?.data?.blockingPaths)
+        ? prereq.data.blockingPaths.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : []
+      if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "local_changes_conflict" && blockingPaths.length > 0) {
+        setBranchFeedback({
+          tone: "error",
+          message: {
+            key: "diff.branch.switch_local_conflict",
+            vars: {
+              branch,
+              files: blockingPaths.slice(0, 5).join(", "),
+            },
+          },
+          details: formatErrorDetails(error),
+        })
+      } else {
+        setBranchFeedback({
+          tone: "error",
+          message: { key: "diff.branch.switch_failed", vars: { branch } },
+          details: formatErrorDetails(error),
+        })
+      }
+    } finally {
+      finish()
+      if (owns()) {
+        requestAnimationFrame(() => {
+          if (
+            disposed ||
+            !owns() ||
+            !branchTriggerRef?.isConnected ||
+            branchTriggerRef.disabled ||
+            (document.activeElement && document.activeElement !== document.body)
+          ) {
+            return
+          }
+          branchTriggerRef.focus({ preventScroll: true })
+        })
+      }
+    }
+  }
+
+  const canCommitGitChanges = createMemo(() => {
+    if (scopeMode() !== "git" || !projectDirectory()) return false
+    return groups().some((group) => group.changes.length > 0)
+  })
+
+  // Explicit requests to review conversation changes (from the chat artifact summary or
+  // runtime panel) must restore the Session scope even if Git or Branch was previously active.
+  createEffect(
+    on(
+      reviewPanelSessionRequestID,
+      () => {
+        git.close()
+        setSelectedCommit(undefined)
+        setUserPickedScope(Boolean(pendingReviewFocus()))
+        setScopeMode("session")
+      },
+      { defer: true },
+    ),
+  )
+
+  // When opening Review on a conversation with no edits yet in a dirty Git repo,
+  // automatically present live Git working-tree changes unless the user explicitly chose a scope.
+  createEffect(() => {
+    if (!panelActive() || userPickedScope() || scopeMode() !== "session") return
+    if (boardStore.taskSwitching || boardStore.loading) return
+    const selected = boardStore.selectedSource
+    if (selected) {
+      const board = boardStore.board
+      const matchesBoard =
+        selected.kind === "session"
+          ? board?.kind === "session" && board.sessionID === selected.id
+          : board?.task?.id === selected.id
+      if (!matchesBoard) return
+    }
+    const requestKey = sessionRequestKey()
+    if (!requestKey || resolvedGroups.loading || resolvedGroups.latest?.key !== requestKey) return
+    if (groups().length > 0) return
+    const dir = projectDirectory()
+    if (!dir || boardStore.vcsDirectory !== dir) return
+    const vcs = boardStore.vcs as { initialized?: boolean; dirty?: boolean } | null
+    if (vcs?.initialized && vcs.dirty) {
+      setScopeMode("git")
+    }
+  })
+
+  return {
+    panelActive, scopeMode, selectedCommit, setSelectedCommit, historyRevision, vcsRefreshToken,
+    setVcsRefreshToken, branchName, setBranchName, branches, branchMenuOpen, setBranchMenuOpen, branchesLoading,
+    branchesError, switchingBranch, branchFeedback, setBranchFeedback, scheduleCommitFocus, selectScope,
+    projectDirectory, sessionScopeKey, refetchSession, refetchVcs, resolvedVcsGroups, groups, currentVcsStatus, git, busy,
+    runGit, gitActions, isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, vcsBranchLabel,
+    fetchBranches, handleSwitchBranch, canCommitGitChanges,
+    get commitToggleButton() { return commitToggleButton },
+    set commitToggleButton(value: typeof commitToggleButton) { commitToggleButton = value },
+    get commitInput() { return commitInput },
+    set commitInput(value: typeof commitInput) { commitInput = value },
+    get branchTriggerRef() { return branchTriggerRef },
+    set branchTriggerRef(value: typeof branchTriggerRef) { branchTriggerRef = value },
+  }
+}

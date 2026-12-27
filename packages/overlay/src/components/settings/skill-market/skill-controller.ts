@@ -33,6 +33,7 @@ import { type ResourceScope } from "./scope"
 import { type SkillItem, type SkillLibraryRead, type FormSelectOption } from "./model"
 import { fileToBase64, droppedSkillPayload } from "./file-import"
 import { formatErrorDetails } from "../../../services/diagnostics"
+import { projectDirectoryKey } from "../../../utils/project-directory"
 import { isRemoteUrl, skillImportErrorKey, skillSourceErrorNotice } from "./presentation"
 import { isHttpUrl } from "../../../utils/external-url"
 import { createMarketInstall } from "./market-install"
@@ -360,16 +361,18 @@ export function createSkillController(scope: ResourceScope) {
     policy: "allow" as "allow" | "deny",
   }
   const skillDraftKey = (owner = skillOwner()) =>
-    owner ? `${owner.authority.revision}\0${owner.directory}` : ""
+    owner?.directory ? JSON.stringify([owner.authority.revision, projectDirectoryKey(owner.directory)]) : ""
   const restoredDraft = retainedSkillInstallDrafts.get(skillDraftKey())
-  const [skillForm, setSkillForm] = createStore(restoredDraft ? { ...restoredDraft } : { ...initialSkillForm })
+  const [skillForm, updateSkillForm] = createStore({ ...(restoredDraft ?? initialSkillForm) })
   const [skillUrlError, setSkillUrlError] = createSignal(false)
   let pickerSequence = 0
   const market = createMarketInstall(scope, skillScope, refreshSkillLibrary)
 
-  createEffect(() => {
+  // Persist only operator edits. Hydrating a new project must never publish the previous form under its key.
+  function setSkillForm<K extends keyof typeof initialSkillForm>(field: K, value: (typeof initialSkillForm)[K]) {
     const key = skillDraftKey()
     if (!key) return
+    updateSkillForm({ ...skillForm, [field]: value })
     if (
       skillForm.type === initialSkillForm.type &&
       skillForm.value === initialSkillForm.value &&
@@ -383,7 +386,7 @@ export function createSkillController(scope: ResourceScope) {
         policy: skillForm.policy,
       })
     }
-  })
+  }
 
   function clearSkillInstallNotice() {
     setNotice((current) => (current?.origin === "skill-install" ? undefined : current))
@@ -431,7 +434,7 @@ export function createSkillController(scope: ResourceScope) {
       (owner) => {
         market.resetMarket()
         const saved = retainedSkillInstallDrafts.get(skillDraftKey(owner))
-        setSkillForm(saved ? { ...saved } : { ...initialSkillForm })
+        updateSkillForm({ ...(saved ?? initialSkillForm) })
         market.setMarketQuery("")
         market.setMarketPolicy("deny")
         setNotice(undefined)
@@ -447,6 +450,14 @@ export function createSkillController(scope: ResourceScope) {
   onCleanup(() => {
     setSkillInstallRequest(undefined)
   })
+
+  function reportSkillImportFailure(error: unknown, directory: string, origin: "panel" | "skill-install" = "panel") {
+    const resolved = skillSourceErrorNotice(error)
+    if (!resolved) return setPanelError(error, skillImportErrorKey(error), { origin, directory })
+    setPanelNotice(resolved.key, {
+      vars: resolved.vars, details: formatErrorDetails(error), origin, directory, tone: "error",
+    })
+  }
 
   async function handleAddSkill() {
     if (!showAddSkill() || skillInstallPending()) return
@@ -475,24 +486,12 @@ export function createSkillController(scope: ResourceScope) {
       })
       if (!owns()) return
       retainedSkillInstallDrafts.delete(skillDraftKey())
-      setSkillForm({ ...initialSkillForm })
+      updateSkillForm({ ...initialSkillForm })
       closeSkillInstallForm(true)
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {
-      if (owns()) {
-        const resolved = skillSourceErrorNotice(e)
-        if (resolved) {
-          setPanelNotice(resolved.key, {
-            vars: resolved.vars,
-            details: formatErrorDetails(e),
-            origin: "skill-install",
-            directory,
-          })
-        } else {
-          setPanelError(e, undefined, { origin: "skill-install", directory })
-        }
-      }
+      if (owns()) reportSkillImportFailure(e, directory, "skill-install")
     } finally {
       if (!disposed && skillInstallRequest() === request) setSkillInstallRequest(undefined)
     }
@@ -547,7 +546,7 @@ export function createSkillController(scope: ResourceScope) {
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {
-      if (owns()) setPanelError(e, skillImportErrorKey(e))
+      if (owns()) reportSkillImportFailure(e, directory)
     } finally {
       if (owns()) {
         setSkillDragActive(false)

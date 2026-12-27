@@ -20,7 +20,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
-import { composerModelCatalogStatus, loadedConnectedModelIDs, orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
+import { composerModelBlockReason, composerModelCatalogStatus, loadedConnectedModelIDs, orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
 import {
   splitModelID,
   ProviderAccountUsageTooltip,
@@ -138,6 +138,10 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
     }),
   )
   const effectiveModel = createMemo(() => modelState().effectiveModel)
+  const catalogNotice = createMemo(() => {
+    const state = modelState()
+    if (state.checking || state.catalogFailed || state.unavailable) return composerModelBlockReason(state)
+  })
   const groups = createMemo(mirrorProviderGroups)
   const modelLabel = createMemo(() => {
     const state = modelState()
@@ -319,6 +323,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
         class="composer-model-selector"
         data-ui="composer-model-selector"
         data-loading={modelLoading() ? "true" : undefined}
+        data-catalog-failed={modelState().catalogFailed ? "true" : undefined}
         data-checking={modelState().checking ? "true" : undefined}
         data-requires-selection={modelState().requiresSelection ? "true" : undefined}
         data-unavailable={modelState().unavailable ? "true" : undefined}
@@ -333,24 +338,12 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
               tone="neutral"
               disabled={props.disabled}
               data-ui="composer-model-selector-trigger"
-              title={
-                modelState().checking
-                  ? t("model_selector.model_checking_title", { model: effectiveModel() })
-                  : modelState().unavailable
-                    ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
-                    : t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })
-              }
-              aria-label={
-                modelState().checking
-                  ? t("model_selector.model_checking_title", { model: effectiveModel() })
-                  : modelState().unavailable
-                    ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
-                    : t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })
-              }
+              title={catalogNotice() ?? t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })}
+              aria-label={catalogNotice() ?? t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })}
             >
               <Icon class="composer-model-selector-icon" name="config-agent-models" size="compact" />
               <span class="composer-model-selector-copy">
-                <span class="composer-model-selector-value" title={effectiveModel() || modelLabel()}>
+                <span class="composer-model-selector-value" title={catalogNotice() ?? (effectiveModel() || modelLabel())}>
                   {modelLabel()}
                 </span>
               </span>

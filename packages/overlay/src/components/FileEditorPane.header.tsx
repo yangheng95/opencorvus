@@ -7,7 +7,6 @@ import { fileEditorReserved } from "../services/file-workbench"
 import { openProjectPathInEditor } from "../services/workspace"
 import { t } from "../utils/i18n"
 import { localizedSymbolKindLabel } from "../utils/symbol-kind"
-import type { DocumentSymbol } from "../utils/document-symbols"
 import { closeArtifactWorkspace, openArtifactWorkspace, topLayerPortalMount } from "../utils/top-layer"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -16,10 +15,7 @@ import { DropdownMenu } from "./ui/DropdownMenu"
 import { Feedback } from "./ui/Feedback"
 import type { FileEditorPaneController } from "./FileEditorPane.controller"
 
-export function renderFileEditorHeader(
-  controller: FileEditorPaneController,
-  previewHeading?: () => DocumentSymbol | undefined,
-) {
+export function renderFileEditorHeader(controller: FileEditorPaneController) {
   const {
     editor: {
       detachedDraft,
@@ -74,16 +70,6 @@ export function renderFileEditorHeader(
     actions: { rebindDraft, reloading, saveStatus, save, reload, closeCurrentFile, revertDraft },
     refs,
   } = controller
-  const displayedBreadcrumbSymbol = () => previewHeading?.() ?? activeBreadcrumbSymbol()
-  const displayedLineRefBadge = () => {
-    const heading = previewHeading?.()
-    return heading ? `L${heading.line}` : currentLineRefBadge()
-  }
-  const displayedLineReference = () => {
-    const heading = previewHeading?.()
-    if (heading && fileLocation()) return `${fileLocation()}:${heading.line}`
-    return currentLineReference()
-  }
   return (
     <header class="file-editor-header" data-text-navigation={textContent() ? "" : undefined}>
       <Show when={detachedDraft() && !loading()}>
@@ -329,11 +315,11 @@ export function renderFileEditorHeader(
           </Button>
         </div>
       </div>
-      <Show when={showFileLocation() || Boolean(displayedBreadcrumbSymbol()) || writable() || (textContent() && displayedLineReference())}>
+      <Show when={showFileLocation() || Boolean(activeBreadcrumbSymbol()) || writable() || (textContent() && currentLineReference())}>
         <div class="file-editor-meta">
-          <Show when={showFileLocation() || Boolean(displayedBreadcrumbSymbol())}>
+          <Show when={showFileLocation() || Boolean(activeBreadcrumbSymbol())}>
             <Show
-              when={(folderTarget() && breadcrumbSegments().length > 0) || displayedBreadcrumbSymbol()}
+              when={(folderTarget() && breadcrumbSegments().length > 0) || activeBreadcrumbSymbol()}
               fallback={
                 <span class="file-editor-title-path" title={filePathLabel(fullFileLocation())}>
                   {filePathLabel(fileLocation())}
@@ -363,7 +349,7 @@ export function renderFileEditorHeader(
                   </For>
                 </Show>
                 <span class="file-editor-breadcrumb-leaf" title={filePathLabel(fullFileLocation())}>{fileTitleLabel()}</span>
-                <Show when={displayedBreadcrumbSymbol()}>
+                <Show when={activeBreadcrumbSymbol()}>
                   {(sym) => (
                     <span class="file-editor-breadcrumb-symbol-group">
                       <span class="file-editor-breadcrumb-sep" aria-hidden="true">›</span>
@@ -385,7 +371,7 @@ export function renderFileEditorHeader(
             </Show>
           </Show>
           <div class="file-editor-meta-end">
-            <Show when={textContent() && displayedLineReference()}>
+            <Show when={textContent() && currentLineReference()}>
               <button
                 type="button"
                 class="file-editor-copy-ref"
@@ -394,17 +380,17 @@ export function renderFileEditorHeader(
                 aria-disabled={lineCopy.pending() || undefined}
                 aria-busy={lineCopy.pending() || undefined}
                 title={t(lineCopy.copied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
-                  ref: displayedLineReference(),
+                  ref: currentLineReference(),
                 })}
                 aria-label={t(lineCopy.copied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
-                  ref: displayedLineReference(),
+                  ref: currentLineReference(),
                 })}
                 onClick={() => {
                   if (!lineCopy.pending()) void lineCopy.copy()
                 }}
               >
                 <Icon name={lineCopy.copied() ? "check" : "copy"} size="compact" />
-                <span>{displayedLineRefBadge()}</span>
+                <span>{currentLineRefBadge()}</span>
               </button>
             </Show>
             <Show when={writable()}>

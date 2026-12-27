@@ -42,25 +42,20 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
   const attachmentParts = createMemo(() => attachments().map((att, index) => ({
     type: "file" as const, ...att, displayLabel: attachmentDisplayLabel(att, index),
   })))
-  const setAttachments = (next: ChatAttachment[] | ((prev: ChatAttachment[]) => ChatAttachment[])) => {
+  const setAttachments = (
+    next: ChatAttachment[] | ((prev: ChatAttachment[]) => ChatAttachment[]),
+    removedIndex?: number,
+  ) => {
     const nextValue =
       typeof next === "function" ? (next as (prev: ChatAttachment[]) => ChatAttachment[])(attachments()) : next
     if (!sameAttachmentReferences(nextValue, attachments())) {
-      setComposerDraftAttachments(props.draftKey, nextValue)
+      setComposerDraftAttachments(props.draftKey, nextValue, { removedIndex, previousCount: attachments().length })
     }
     setChatAttachments(nextValue)
   }
-  // Clears already-accepted attachments in both persisted draft and live staged state
-  // (used for attachment-only submissions or when post-dispatch text must be preserved).
-  const clearAcceptedAttachments = () => {
-    setComposerDraftAttachments(props.draftKey, [])
-    setChatAttachments([])
-  }
-  // Clears live staged chips without mutating the persisted draft revision so
-  // clearComposerDraftRevision can atomically consume the matching text+attachment draft (R7-02).
-  const clearStagedAttachmentsOnly = () => {
-    setChatAttachments([])
-  }
+  // A receipt can hide its own unchanged chips immediately. Persisted edits are
+  // reconciled only by the scoped draft transaction, never by clearing a live key.
+  const clearStagedAttachmentsOnly = () => setChatAttachments([])
   const [dragover, setDragover] = createSignal(false)
 
   // Hydrate only the active owner's attachments. An unrelated page's transfer
@@ -155,7 +150,7 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     const authority = captureApiAuthority()
     const draftKey = normalizeComposerDraftKey(props.draftKey)
     const strip = origin.closest(".chat-attachments")
-    setAttachments((prev) => prev.filter((_, i) => i !== index))
+    setAttachments((prev) => prev.filter((_, i) => i !== index), index)
     if (!restoreFocus) return
     queueMicrotask(() => {
       if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== epoch ||
@@ -286,7 +281,7 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
   }
 
   return {
-    attachments, uploadingCount, setAttachments, clearAcceptedAttachments, clearStagedAttachmentsOnly, attachmentDisplayLabel, attachmentParts,
+    attachments, uploadingCount, setAttachments, clearStagedAttachmentsOnly, attachmentDisplayLabel, attachmentParts,
     dragover, attachmentCounts, removeAttachment, pickerTarget, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop,
     handlePaste,
   }

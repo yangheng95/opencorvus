@@ -13,7 +13,7 @@ export interface CardOverflowMenuProps {
   onRewind?: (cursorTime: number, anchorID: string) => Promise<void>
   traceSessionID?: string
   traceOpen?: boolean
-  onTrace?: () => void
+  onTrace?: (trigger?: HTMLElement) => void
   agentSessionID?: string
   onAgentCancel?: (sessionID: string) => Promise<void>
   agentSteerOpen?: boolean
@@ -24,6 +24,8 @@ export interface CardOverflowMenuProps {
  * controls. The owning surface supplies placement; command capability and
  * execution remain centralized here. */
 export function CardOverflowMenu(props: CardOverflowMenuProps) {
+  let trigger: HTMLButtonElement | undefined
+  let openingTrace = false
   const headActions = useCardHeadActions({
     node: () => props.node,
     onRewind: props.onRewind,
@@ -41,6 +43,7 @@ export function CardOverflowMenu(props: CardOverflowMenuProps) {
       <div class={props.class}>
         <DropdownMenu.Root placement="bottom-end" gutter={6} fitViewport>
           <DropdownMenu.Trigger
+            ref={(element: HTMLButtonElement) => { trigger = element }}
             as={Button}
             type="button"
             variant="ghost"
@@ -54,7 +57,14 @@ export function CardOverflowMenu(props: CardOverflowMenuProps) {
             <Icon name="more-horizontal" />
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content class="card-actions-menu" data-ui="card-overflow-menu">
+            <DropdownMenu.Content
+              class="card-actions-menu"
+              data-ui="card-overflow-menu"
+              onCloseAutoFocus={event => {
+                if (openingTrace) event.preventDefault()
+                openingTrace = false
+              }}
+            >
               <Show when={!!props.traceSessionID && !!props.onTrace}>
                 <DropdownMenu.Item
                   as="button"
@@ -62,7 +72,10 @@ export function CardOverflowMenu(props: CardOverflowMenuProps) {
                   class="card-actions-menu__item"
                   data-ui="card-trace"
                   data-state={props.traceOpen ? "open" : "closed"}
-                  onSelect={() => props.onTrace?.()}
+                  onSelect={() => {
+                    openingTrace = !props.traceOpen
+                    props.onTrace?.(trigger)
+                  }}
                 >
                   <Icon name="log-lines" />
                   <span>{t("card.inspect_agent_trace")}</span>

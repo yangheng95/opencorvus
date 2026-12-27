@@ -103,7 +103,7 @@ export function parseRsiChangedAssets(value: unknown): RsiChangedAssetDescriptor
   return items
 }
 
-export function formatRsiChangedAssetsSummary(
+function formatRsiChangedAssetsSummary(
   changedAssets: readonly RsiChangedAssetDescriptor[],
   translate?: (key: string) => string,
 ): string {

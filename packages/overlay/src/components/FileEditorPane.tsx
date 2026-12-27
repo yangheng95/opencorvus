@@ -1,6 +1,5 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, For, onCleanup, Show } from "solid-js"
 import { fileEditorNavigationBlocked, fileEditorReserved, requestFileExplorerFolder, selectFileTab } from "../services/file-workbench"
-import { extractDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DocumentOutputActions } from "./DocumentOutputActions"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
@@ -30,7 +29,6 @@ export function FileEditorPane(props: FileEditorPaneProps) {
   const controller = createFileEditorPaneController(props)
   const {
     editor: {
-      draft,
       textView,
       pendingCell,
       contentTarget,
@@ -116,13 +114,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     },
     refs,
   } = controller
-  const [activeMarkdownFragment, setActiveMarkdownFragment] = createSignal<string | undefined>(undefined)
-
-  const markdownHeadingSymbols = createMemo<DocumentSymbol[]>(() =>
-    previewableFile() === "markdown"
-      ? extractDocumentSymbols(draft(), path()).filter((sym) => sym.kind === "heading")
-      : [],
-  )
+  const { activeMarkdownFragment, setActiveMarkdownFragment } = lineCopy
 
   createEffect(() => {
     const visible = markdownPreviewVisible()
@@ -163,28 +155,6 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       cancelAnimationFrame(frame)
       preview.removeEventListener("scroll", onScroll)
     })
-  })
-
-  const activePreviewHeading = createMemo<DocumentSymbol | undefined>(() => {
-    if (!markdownPreviewVisible() || textView() !== "preview") return undefined
-    const nav = markdownNavigation()
-    const frag = activeMarkdownFragment()
-    if (!nav || !frag) return undefined
-    const idx = nav.sections.findIndex((section) => section.fragment === frag)
-    if (idx < 0) return undefined
-    const section = nav.sections[idx]!
-    const headings = markdownHeadingSymbols()
-    if (headings.length === nav.sections.length && headings[idx]) return headings[idx]
-    const label = section.label.trim()
-    const exact = headings.find((sym) => sym.depth === section.depth && sym.name.trim() === label)
-    if (exact) return exact
-    return {
-      name: label || t("artifact.file.outline_untitled"),
-      kind: "heading",
-      detail: `h${section.depth}`,
-      line: headings[idx]?.line ?? 1,
-      depth: section.depth,
-    }
   })
 
   let outlineListEl: HTMLDivElement | undefined
@@ -268,7 +238,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
           </div>
         }
       >
-        {renderFileEditorHeader(controller, activePreviewHeading)}
+        {renderFileEditorHeader(controller)}
         <Show when={fileEditorNavigationBlocked()}>
           <Feedback tone="info">
             {isBusy() || fileEditorReserved() ? t("file_editor.navigation_busy") : t("file_editor.navigation_ready_retry")}
