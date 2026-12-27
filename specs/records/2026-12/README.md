@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 深度实机审计（Stale Archive Delete / Task Preflight Side Effects / Global Chat Start Atomicity / Browser Stale Tab Takeover / Task Binding 500s / Global Chat Retention Parity / Strict Automation History Filters / LSP Lookup Availability / Task Cancel Open Reasoning Part / Cold Recovery Dead Standby Owners / Conversation ZIP Artifact Records / Usage Project Attribution OCV2 v33 / Interrupted Attempt Usage Visibility / Preview Bold Target / Closed Tab Rename Remap / Web-Safe New Chat Shortcut / Peak Heatmap Focus / Heatmap Tooltip Placement / Automation Blank Prompt Feedback / Mermaid Pie Palette / Flat Sidebar Heading，Slices BO–BP + BO-2）源码优化与实机复验方案](2026-12-28-harness-slices-bo-bp-retention-preflight-browser-recovery-usage-workbench-audit.md)
 - [OpenCorvus 第二十九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 153–157）](2026-12-28-round29-systemic-coherence-audit-and-consolidation.md)
 - [Round 17 — OpenCorvus Harness 实机审计与系统性架构优化（Slices BQ–BT，端口 `18351`–`18355`，32/32 项 `[CLEAN]` 缺陷全量根治含 6 P1、上游 SSE 实时流根因修复与 18 图双语明暗可见 Chromium 视觉复核）](2026-12-28-round17-18351-astra-real-machine-audit-and-optimization.md)
 - [Round 18（Slices BQ–BT · 端口 18451–18454）Astra 实机全链路审计与根因优化记录（21 项 `[CLEAN]` 源码根因根治含 5 P1 + 5 图双语明暗可见 Chromium 视觉复核）](2026-12-27-round18-slices-bq-bt-ports-18451-18454-astra-real-machine-audit-and-optimization.md)
