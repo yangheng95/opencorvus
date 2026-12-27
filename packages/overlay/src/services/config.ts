@@ -407,13 +407,51 @@ export function isChannelUrlField(field: ChannelFieldDraftDescriptor): boolean {
   return field.placeholder?.kind === "example" && /^https?:\/\//i.test(field.placeholder.value ?? "")
 }
 
+function isValidWebhookPath(raw: string): boolean {
+  if (!raw || /[?#\\\s\p{Cc}]/u.test(raw) || /(?:^|\/)(?:\.|%2e){2}(?:\/|$)/i.test(raw)) return false
+  try {
+    const url = new URL("https://webhook.invalid")
+    url.pathname = raw
+    return url.pathname.replace(/^\/+/, "/").length > 0
+  } catch {
+    return false
+  }
+}
+
+function isValidCallbackAesKey(raw: string): boolean {
+  if (!/^[A-Za-z0-9+/]{43}$/.test(raw)) return false
+  try {
+    return atob(`${raw}=`).length === 32
+  } catch {
+    return false
+  }
+}
+
 export function validateChannelFieldValue(
   field: ChannelFieldDraftDescriptor,
   rawValue: unknown,
 ): string | undefined {
-  if (!isChannelUrlField(field)) return undefined
-  const trimmed = String(rawValue ?? "").trim()
+  if (field.type === "boolean") return undefined
+  const raw = String(rawValue ?? "")
+  const trimmed = raw.trim()
   if (!trimmed) return undefined
+  if (field.key === "webhookPort") {
+    return /^\d+$/.test(trimmed) && Number(trimmed) <= 65535 ? undefined : "channel.field_invalid_port"
+  }
+  if (field.key === "port") {
+    const port = Number(trimmed)
+    return /^\d+$/.test(trimmed) && port >= 1 && port <= 65535 ? undefined : "channel.field_invalid_network_port"
+  }
+  if (field.key === "webhookPath") {
+    return isValidWebhookPath(raw) ? undefined : "channel.field_invalid_webhook_path"
+  }
+  if (field.key === "agentId") {
+    return /^\d+$/.test(trimmed) && Number(trimmed) > 0 ? undefined : "channel.field_invalid_positive_integer"
+  }
+  if (field.key === "encodingAesKey") {
+    return isValidCallbackAesKey(trimmed) ? undefined : "channel.field_invalid_aes_key"
+  }
+  if (!isChannelUrlField(field)) return undefined
   return isHttpUrl(trimmed) ? undefined : "channel.field_invalid_url"
 }
 

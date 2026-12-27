@@ -112,6 +112,21 @@ export function replyInteraction(
   })
 }
 
+export function canResumeInteractionSelection(input: {
+  authorityCurrent: boolean
+  selectionEpoch: number
+  currentSelectionEpoch: number
+  source: { kind: string; id: string } | null
+  currentSource: { kind: string; id: string } | null
+}): boolean {
+  return (
+    input.authorityCurrent &&
+    input.selectionEpoch === input.currentSelectionEpoch &&
+    input.source?.kind === input.currentSource?.kind &&
+    input.source?.id === input.currentSource?.id
+  )
+}
+
 export function buildRejectInteractionPayload(
   endpoint: Exclude<InteractionReplyEndpoint, "question">,
   autoReply: boolean,

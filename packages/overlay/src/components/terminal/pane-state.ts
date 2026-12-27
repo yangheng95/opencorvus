@@ -1,15 +1,15 @@
 import type { FitAddon } from "@xterm/addon-fit"
 import type { SearchAddon } from "@xterm/addon-search"
 import type { Terminal } from "@xterm/xterm"
-import { createEffect, createMemo, createSignal } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { clearDetectedPortsForTerminal } from "../../services/detected-ports"
 import type { captureTerminalCommands } from "../../services/terminal-command-capture"
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
   clearTerminalTabState, type TerminalOutputRange, terminalReceipt, type TerminalOperation, removePtySession,
-  ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalTabState,
-  terminalProfileIconName, type PtySessionInfo, type TerminalProfileInfo,
+  ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalPaneActiveCommand,
+  setTerminalTabState, terminalProfileIconName, type PtySessionInfo, type TerminalProfileInfo,
 } from "../../services/pty"
 import type { StreamHandle } from "../../services/host-transport"
 import { AppLog } from "../../utils/log"
@@ -42,6 +42,7 @@ export function createPaneState(
   const [historyOpen, setHistoryOpen] = createSignal(false)
   const clearPorts = () => clearDetectedPortsForTerminal(props.tabID, props.paneIndex)
   const clearTab = () => {
+    setTerminalPaneActiveCommand(props.tabID, props.paneIndex, undefined)
     if (primary) clearTerminalTabState(props.tabID)
   }
   let outputStream: StreamHandle | undefined
@@ -168,6 +169,16 @@ export function createPaneState(
   })
 
   const [copiedSelection, setCopiedSelection] = createSignal(false)
+
+  createEffect(() => {
+    const latest = status() === "running" ? blocks()[0] : undefined
+    setTerminalPaneActiveCommand(
+      props.tabID,
+      props.paneIndex,
+      latest?.status === "running" ? latest.command : undefined,
+    )
+  })
+  onCleanup(() => setTerminalPaneActiveCommand(props.tabID, props.paneIndex, undefined))
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const shortDirectory = createMemo(() => {

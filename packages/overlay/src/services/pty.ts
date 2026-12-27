@@ -45,6 +45,11 @@ export interface TerminalTabRuntimeState {
 }
 
 const [terminalTabStates, setTerminalTabStates] = createSignal<Record<string, TerminalTabRuntimeState>>({})
+const [terminalPaneActiveCommands, setTerminalPaneActiveCommands] = createSignal<Record<string, string>>({})
+
+function terminalPaneKey(tabID: string, paneIndex: number): string {
+  return `${tabID}:${paneIndex}`
+}
 
 export function terminalTabState(tabID: string): TerminalTabRuntimeState | undefined {
   return terminalTabStates()[tabID]
@@ -61,6 +66,54 @@ export function clearTerminalTabState(tabID: string): void {
     delete next[tabID]
     return next
   })
+}
+
+export function setTerminalPaneActiveCommand(tabID: string, paneIndex: number, command: string | undefined): void {
+  const key = terminalPaneKey(tabID, paneIndex)
+  const trimmed = command?.trim() || ""
+  setTerminalPaneActiveCommands((current) => {
+    if (!trimmed) {
+      if (!Object.hasOwn(current, key)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    }
+    if (current[key] === trimmed) return current
+    return { ...current, [key]: trimmed }
+  })
+}
+
+export function terminalPaneActiveCommand(tabID: string, paneIndex: number): string | undefined {
+  return terminalPaneActiveCommands()[terminalPaneKey(tabID, paneIndex)]
+}
+
+export function terminalTabActiveCommands(tabID: string): string[] {
+  const prefix = `${tabID}:`
+  const active: string[] = []
+  for (const [key, command] of Object.entries(terminalPaneActiveCommands())) {
+    if (key.startsWith(prefix) && command) active.push(command)
+  }
+  return active
+}
+
+export function clearTerminalTabActiveCommands(tabID: string): void {
+  const prefix = `${tabID}:`
+  setTerminalPaneActiveCommands((current) => {
+    let changed = false
+    const next: Record<string, string> = {}
+    for (const [key, command] of Object.entries(current)) {
+      if (key.startsWith(prefix)) changed = true
+      else next[key] = command
+    }
+    return changed ? next : current
+  })
+}
+
+export function shouldConfirmTerminalClose(input: {
+  status?: TerminalTabRuntimeState["status"]
+  activeCommands: readonly string[]
+}): boolean {
+  return input.status !== "exited" && input.activeCommands.some((command) => command.trim().length > 0)
 }
 
 export function runningTerminalTabCount(): number {

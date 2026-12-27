@@ -93,6 +93,9 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
       "settings.git_preferences",
       "settings.offer_git_init",
       "settings.default_reasoning_label",
+      "settings.busy_enter_behavior",
+      "settings.busy_enter_queue",
+      "settings.busy_enter_steer",
       "settings.section.preferences_diagnostics",
       "settings.log_export_label",
     ],
@@ -100,7 +103,22 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   {
     id: "appearance",
     labelKey: "settings.section.appearance",
-    searchLabelKeys: ["settings.theme.label", "settings.language"],
+    searchTerms: [
+      "theme", "dark", "light", "system", "language", "locale", "scale", "display scale", "zoom", "density",
+      "compact", "standard", "comfortable",
+      "主题", "深色", "浅色", "跟随系统", "语言", "缩放", "界面缩放", "紧凑", "标准", "舒适",
+    ],
+    searchLabelKeys: [
+      "settings.theme.label",
+      "settings.theme.light",
+      "settings.theme.dark",
+      "settings.theme.system",
+      "settings.language",
+      "settings.scale",
+      "settings.scale.compact",
+      "settings.scale.standard",
+      "settings.scale.comfortable",
+    ],
   },
   {
     id: "code",
@@ -177,7 +195,11 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   {
     id: "channel",
     labelKey: "channel.title",
-    searchTerms: ["slack", "discord", "telegram", "feishu", "lark", "wecom", "bot", "webhook", "通道", "机器人", "飞书", "企业微信"],
+    searchTerms: [
+      "slack", "discord", "telegram", "feishu", "lark", "wecom", "dingtalk", "whatsapp", "line", "matrix",
+      "mattermost", "signal", "msteams", "googlechat", "bot", "webhook",
+      "通道", "机器人", "飞书", "企业微信", "钉钉",
+    ],
   },
   {
     id: "memory",

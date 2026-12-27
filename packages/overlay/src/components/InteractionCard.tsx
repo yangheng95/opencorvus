@@ -29,6 +29,7 @@ import {
   type InteractionData,
   type InteractionReplyTarget,
   type PermissionDecision,
+  canResumeInteractionSelection,
   replyInteraction,
   rejectInteraction,
 } from "../services/interaction-reply"
@@ -190,18 +191,19 @@ export function InteractionCard(props: InteractionCardProps) {
     try {
       await fn(target, endpoint)
       draft?.clear()
-      const stillSameSelection =
-        isApiAuthorityCurrent(authority) &&
-        selectionEpoch === boardStore.selectEpoch &&
-        boardStore.selectedSource?.kind === source?.kind &&
-        boardStore.selectedSource?.id === source?.id
-      if (owns()) {
+      const stillSameSelection = canResumeInteractionSelection({
+        authorityCurrent: isApiAuthorityCurrent(authority),
+        selectionEpoch,
+        currentSelectionEpoch: boardStore.selectEpoch,
+        source,
+        currentSource: boardStore.selectedSource,
+      })
+      if (stillSameSelection) {
         followReply?.()
         if (afterReply) {
           await afterReply()
         } else if (
           source?.kind === "task" &&
-          stillSameSelection &&
           currentTraceDirectory() === target.directory
         ) {
           await loadBoard({ authority })

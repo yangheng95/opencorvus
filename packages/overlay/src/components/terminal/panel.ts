@@ -1,8 +1,11 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { showAppDialog } from "../../services/app-dialog"
 import { copyText } from "../../services/clipboard"
 import { detectedPortsForTerminal } from "../../services/detected-ports"
 import { loadFileEntries } from "../../services/file-workbench"
+import { terminalPaneActiveCommand, terminalTabState } from "../../services/pty"
+import { t } from "../../utils/i18n"
 import { parsePackageScripts, type TerminalPanelProps } from "./model"
 
 export async function loadProjectPackageScripts(
@@ -59,8 +62,31 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
   let panes: HTMLDivElement
 
   function toggleSplit() {
-    setFocused(split() ? 0 : 1)
-    setSplit((value) => !value)
+    if (!split()) {
+      setFocused(1)
+      setSplit(true)
+      return
+    }
+    const activeCommand = terminalPaneActiveCommand(props.tabID, 1)
+    if (!activeCommand) {
+      setFocused(0)
+      setSplit(false)
+      return
+    }
+    const title = `${terminalTabState(props.tabID)?.title || t("right_dock.tool.terminal")} 2`
+    void showAppDialog({
+      kind: "warning",
+      title: t("terminal.close_running_title"),
+      message: t("terminal.close_running_message", { title, command: activeCommand }),
+      cancel: true,
+      okLabel: t("terminal.close_running_confirm"),
+      okTone: "danger",
+      openingGuard: () => !disposed && split(),
+    }).then((result) => {
+      if (!result.confirmed || disposed || !split()) return
+      setFocused(0)
+      setSplit(false)
+    })
   }
 
   function resize(percent: number) {

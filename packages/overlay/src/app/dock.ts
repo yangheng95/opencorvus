@@ -68,7 +68,15 @@ import { untrack } from "solid-js"
 import { normalizeBrowserPreviewNativeUrl } from "../services/browser-preview-native"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { AppLog } from "../utils/log"
-import { terminalTabState, removePtySession, terminalReceipt } from "../services/pty"
+import { showAppDialog } from "../services/app-dialog"
+import {
+  clearTerminalTabActiveCommands,
+  removePtySession,
+  shouldConfirmTerminalClose,
+  terminalReceipt,
+  terminalTabActiveCommands,
+  terminalTabState,
+} from "../services/pty"
 import { runUserNavigation } from "./diagnostics"
 import { type EditorLocation } from "../services/lsp"
 import { ComposerCommandError } from "../services/composer-command"
@@ -502,9 +510,41 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
   }
 }
 
-export async function closeRightDockTab(tabID: string): Promise<boolean> {
-  const tab = untrack(rightDockTabs).find((item) => item.id === tabID)
+async function confirmCloseRunningTerminalTabs(tabs: readonly RightDockTab[]): Promise<boolean> {
+  const busyTabs = tabs
+    .filter((tab) => tab.panel === "terminal")
+    .map((tab) => {
+      const state = terminalTabState(tab.id)
+      const activeCommands = terminalTabActiveCommands(tab.id)
+      return { tab, state, activeCommands }
+    })
+    .filter(({ state, activeCommands }) =>
+      shouldConfirmTerminalClose({ status: state?.status, activeCommands }),
+    )
+  if (busyTabs.length === 0) return true
+  const first = busyTabs[0]!
+  const title = first.state?.title || first.tab.title || t("right_dock.tool.terminal")
+  const command = first.activeCommands[0]!
+  const result = await showAppDialog({
+    kind: "warning",
+    title: t("terminal.close_running_title"),
+    message: t("terminal.close_running_message", { title, command }),
+    cancel: true,
+    okLabel: t("terminal.close_running_confirm"),
+    okTone: "danger",
+  })
+  return result.confirmed
+}
+
+export async function closeRightDockTab(tabID: string, options?: { skipTerminalConfirm?: boolean }): Promise<boolean> {
+  let tab = untrack(rightDockTabs).find((item) => item.id === tabID)
   if (!tab) return false
+  if (tab.panel === "terminal" && !options?.skipTerminalConfirm) {
+    const confirmed = await confirmCloseRunningTerminalTabs([tab])
+    if (!confirmed) return false
+    tab = untrack(rightDockTabs).find((item) => item.id === tabID)
+    if (!tab) return false
+  }
   const reopenRecord = captureTabReopenRecord(tab)
   if (tab.panel === "file") {
     let closed = false
@@ -533,6 +573,7 @@ export async function closeRightDockTab(tabID: string): Promise<boolean> {
     cleanupBrowserTabMetadata([tabID])
   }
   if (tab.panel === "terminal") {
+    clearTerminalTabActiveCommands(tabID)
     setTerminalRenameRevisions((current) => {
       if (!Object.hasOwn(current, tabID)) return current
       const next = { ...current }
@@ -563,7 +604,9 @@ export async function closeRightDockTabBatch(tabIDs: readonly string[]): Promise
   const fileTabs = tabIDs
     .map((id) => currentTabs.find((item) => item.id === id))
     .filter((tab): tab is RightDockTab => Boolean(tab && tab.panel === "file"))
-  const otherTabIDs = tabIDs.filter((id) => !fileTabs.some((tab) => tab.id === id))
+  const otherTabs = tabIDs
+    .map((id) => currentTabs.find((item) => item.id === id))
+    .filter((tab): tab is RightDockTab => Boolean(tab && tab.panel !== "file"))
 
   let fileTabsClosed = true
   if (fileTabs.length > 0) {
@@ -581,9 +624,10 @@ export async function closeRightDockTabBatch(tabIDs: readonly string[]): Promise
   }
 
   if (!shouldCloseRemainingDockTabs({ fileTabCount: fileTabs.length, fileTabsClosed })) return
+  if (!(await confirmCloseRunningTerminalTabs(otherTabs))) return
 
-  for (const id of otherTabIDs) {
-    await closeRightDockTab(id)
+  for (const tab of otherTabs) {
+    await closeRightDockTab(tab.id, { skipTerminalConfirm: true })
   }
 }
 
