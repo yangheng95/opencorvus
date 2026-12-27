@@ -63,7 +63,7 @@ import {
   restoreDraftComposerModel,
 } from "./composer-model"
 import { verifyWorkLedgerArchiveState, workLedgerTaskExecution } from "./work-ledger"
-import { replaceWorkspaceLocation } from "./workspace-location"
+import { initialSelectionWorkspaceLocation, replaceWorkspaceLocation } from "./workspace-location"
 
 // ── Types ──
 
@@ -200,6 +200,10 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
     clearBoard()
     resetConversationProjection({ scrollIntent: "bottom", cause: "task-switch" })
   })
+  if (nextTaskID) {
+    const immediateLocation = initialSelectionWorkspaceLocation({ kind: "task", id: nextTaskID })
+    if (immediateLocation) replaceWorkspaceLocation(immediateLocation)
+  }
 
   if (!nextTaskID) {
     restoreDraftComposerModel()

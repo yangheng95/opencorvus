@@ -1,7 +1,7 @@
 import { t } from "../utils/i18n"
 import { onCleanup } from "solid-js"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../services/command-menu-surface"
-import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { resolveBrowserPreviewUrlActions, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { normalizeBookmarkUrl } from "../utils/browser-bookmarks"
 import { WEB_EMBED_ZOOM_MAX, WEB_EMBED_ZOOM_MIN, WEB_EMBED_ZOOM_STEP } from "../utils/browser-viewport"
 import {
@@ -34,7 +34,7 @@ export function createBrowserNavigation(
     addressDraft, dockMode, extensionReady, viewportBarOpen, setViewportBarOpen, live, bookmarked,
     updateBookmarks, selectDockMode, webZoomFactor, adjustWebZoom, resetWebZoom, webZoomPercentLabel,
     stageKind, pageTitle, displayedAddress, chromeUrlCopy, addressExternalOpenAvailable,
-    openAddressInDefaultBrowser,
+    openAddressInDefaultBrowser, embedFrameDiverged,
   } = core
   let disposed = false
   let modeMenuGeneration = 0
@@ -136,6 +136,11 @@ export function createBrowserNavigation(
     const maxZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MAX : WEB_EMBED_ZOOM_MAX
     const zoomLabel = nativeActionsAvailable ? zoomPercentLabel() : webZoomPercentLabel()
     const currentUrl = displayedAddress() || addressDraft().trim()
+    const urlActions = resolveBrowserPreviewUrlActions({
+      url: currentUrl,
+      title: pageTitle(),
+      embedFrameDiverged: !isLive() && webEmbedHostMode() && embedFrameDiverged(),
+    })
     const canBookmark = Boolean(normalizeBookmarkUrl(displayedAddress()))
     setBrowserMenuError("")
     setBrowserMenuOpen(true)
@@ -197,13 +202,13 @@ export function createBrowserNavigation(
                 : []),
               {
                 id: "copy-url",
-                label: t("browser_preview.web.copy_url"),
+                label: t(urlActions.copyLabelKey),
                 icon: "copy",
                 enabled: Boolean(currentUrl),
               },
               {
                 id: "send-chat",
-                label: t("browser_preview.send_url_to_chat"),
+                label: t(urlActions.sendLabelKey),
                 icon: "quotation",
                 enabled: Boolean(currentUrl),
               },
@@ -288,8 +293,12 @@ export function createBrowserNavigation(
             "send-chat": () => {
               const url = displayedAddress() || addressDraft().trim()
               if (!url) return
-              const formatted = formatBrowserUrlForChat({ url, title: pageTitle() })
-              if (formatted && !sendContextToChat(formatted)) {
+              const resolved = resolveBrowserPreviewUrlActions({
+                url,
+                title: pageTitle(),
+                embedFrameDiverged: !isLive() && webEmbedHostMode() && embedFrameDiverged(),
+              })
+              if (resolved.chatText && !sendContextToChat(resolved.chatText)) {
                 setBrowserMenuError({ key: "browser_preview.live.chat_unavailable" })
               }
             },

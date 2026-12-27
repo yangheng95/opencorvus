@@ -35,6 +35,7 @@ import {
 } from "../services/diagnostics"
 import { type Board, type TaskBoard, boardStore, setBoardStore, type BoardSource } from "../store/board"
 import { projectDirectoryKey } from "../utils/project-directory"
+import { clearWorkspaceSearchHistoryForDirectory } from "../services/workspace-search"
 import { currentOpenCorvusVariant, selectTask, cancelTask, downloadTaskProjectArchive, renameTask, setTaskArchived } from "../services/task"
 import type { WorkLedgerRenamePresentation } from "../components/WorkLedger"
 import {
@@ -271,6 +272,10 @@ export async function deleteWorkLedgerProject(
     authority,
   )
   if (!isApiAuthorityCurrent(authority)) return
+  clearWorkspaceSearchHistoryForDirectory(projectDirectory)
+  if (outcome.status === "deleted" && outcome.result.directory) {
+    clearWorkspaceSearchHistoryForDirectory(outcome.result.directory)
+  }
   const diagnosticID =
     outcome.status === "deleted"
       ? `project:delete:${outcome.result.projectID}`

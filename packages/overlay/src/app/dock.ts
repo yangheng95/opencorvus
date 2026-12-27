@@ -66,6 +66,8 @@ import { boardStore } from "../store/board"
 import { randomUUID } from "../utils/random-id"
 import { untrack } from "solid-js"
 import { normalizeBrowserPreviewNativeUrl } from "../services/browser-preview-native"
+import { clearBrowserTabReopenRequest, requestBrowserTabReprobeIfFailed } from "../services/browser-preview"
+import { releaseDetectedPortPaneState } from "../services/detected-ports"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { AppLog } from "../utils/log"
 import { showAppDialog } from "../services/app-dialog"
@@ -423,6 +425,7 @@ export function openBrowserPreviewFromMessage(url: string): void {
   showRightDockForExplicitAction()
   if (existing) {
     selectRightDockTab(existing.id)
+    requestBrowserTabReprobeIfFailed(existing.id)
     return
   }
   const tabID = `browser:${randomUUID()}`
@@ -571,9 +574,11 @@ export async function closeRightDockTab(tabID: string, options?: { skipTerminalC
   }
   if (tab.panel === "browser") {
     cleanupBrowserTabMetadata([tabID])
+    clearBrowserTabReopenRequest(tabID)
   }
   if (tab.panel === "terminal") {
     clearTerminalTabActiveCommands(tabID)
+    releaseDetectedPortPaneState(tabID)
     setTerminalRenameRevisions((current) => {
       if (!Object.hasOwn(current, tabID)) return current
       const next = { ...current }

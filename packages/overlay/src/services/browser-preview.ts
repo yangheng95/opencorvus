@@ -27,9 +27,37 @@ export function webCardReasonMessageKey(
 }
 
 const [browserPreviewRevision, setBrowserPreviewRevision] = createSignal(0)
+const [browserTabReopenRevisions, setBrowserTabReopenRevisions] = createSignal<Record<string, number>>({})
 const latestBrowserPreviewSequenceByTask = new Map<string, number>()
 
 export { browserPreviewRevision }
+
+export function requestBrowserTabReprobeIfFailed(tabID: string): void {
+  const id = tabID.trim()
+  if (!id) return
+  setBrowserTabReopenRevisions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }))
+}
+
+export function browserTabReopenRevision(tabID: string): number {
+  return browserTabReopenRevisions()[tabID] ?? 0
+}
+
+export function clearBrowserTabReopenRequest(tabID: string): void {
+  setBrowserTabReopenRevisions((current) => {
+    if (!Object.hasOwn(current, tabID)) return current
+    const next = { ...current }
+    delete next[tabID]
+    return next
+  })
+}
+
+export function shouldReprobeBrowserTabOnReopen(input: {
+  webEmbedHostMode: boolean
+  isLive: boolean
+  probe: Pick<WebEmbedProbeResult, "embeddable" | "blockReason"> | undefined
+}): boolean {
+  return !input.isLive && input.webEmbedHostMode && Boolean(input.probe && !input.probe.embeddable)
+}
 
 export function bumpBrowserPreviewRevision(): void {
   setBrowserPreviewRevision((current) => current + 1)

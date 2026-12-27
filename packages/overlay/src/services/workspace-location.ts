@@ -112,6 +112,25 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
   throw new WorkspaceLocationError("Session location requires its declared kind and conversation experience")
 }
 
+export function initialSelectionWorkspaceLocation(source: {
+  kind: "task" | "session"
+  id: string
+  directory?: string
+  sessionKind?: "conversation" | "mission"
+  experience?: "chat" | "work"
+}): WorkspaceLocation | null {
+  const id = source.id.trim()
+  if (!id) return null
+  if (source.kind === "task") return { kind: "task", taskID: id }
+  const directory = source.directory?.trim() || ""
+  if (!directory) return null
+  if (source.sessionKind === "mission") return { kind: "mission", sessionID: id, directory }
+  if (source.sessionKind === "conversation" && (source.experience === "chat" || source.experience === "work")) {
+    return { kind: "conversation", sessionID: id, directory, experience: source.experience }
+  }
+  return null
+}
+
 /** The URL is the refresh input; History state is retained, never a selection cache. */
 export function replaceWorkspaceLocation(location: WorkspaceLocation | null): void {
   if (typeof window === "undefined") return

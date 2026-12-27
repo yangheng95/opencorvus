@@ -3,7 +3,7 @@ import type { SearchAddon } from "@xterm/addon-search"
 import type { Terminal } from "@xterm/xterm"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
-import { clearDetectedPortsForTerminal } from "../../services/detected-ports"
+import { bumpDetectedPortPaneEpoch, clearDetectedPortsForTerminal } from "../../services/detected-ports"
 import type { captureTerminalCommands } from "../../services/terminal-command-capture"
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
@@ -170,8 +170,13 @@ export function createPaneState(
 
   const [copiedSelection, setCopiedSelection] = createSignal(false)
 
+  let lastCommandBlockID: string | undefined
   createEffect(() => {
     const latest = status() === "running" ? blocks()[0] : undefined
+    if (latest && latest.id !== lastCommandBlockID) {
+      lastCommandBlockID = latest.id
+      bumpDetectedPortPaneEpoch(props.tabID, props.paneIndex)
+    }
     setTerminalPaneActiveCommand(
       props.tabID,
       props.paneIndex,

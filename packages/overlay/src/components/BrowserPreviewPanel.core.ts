@@ -1,6 +1,10 @@
 import { t } from "../utils/i18n"
-import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import { type WebEmbedProbeResult } from "../services/browser-preview"
+import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import {
+  browserTabReopenRevision,
+  shouldReprobeBrowserTabOnReopen,
+  type WebEmbedProbeResult,
+} from "../services/browser-preview"
 import {
   browserPreviewNativeSurfaceAvailable, browserPreviewNativeUrlNavigationAvailable, navigateBrowserPreviewNativeUrl,
   normalizeBrowserPreviewNativeUrl,
@@ -255,6 +259,24 @@ export function createBrowserCore(
   const canNavigateForward = createMemo(() =>
     isLive() ? !!live.state()?.canGoForward : webEmbedHostMode() ? canGoForward(webHistory()) : nativePreviewNavigationReady(),
   )
+
+  let lastReopenRevision = browserTabReopenRevision(props.tabID)
+  createEffect(() => {
+    const rev = browserTabReopenRevision(props.tabID)
+    if (rev === lastReopenRevision) return
+    lastReopenRevision = rev
+    const shouldReprobe = untrack(() =>
+      shouldReprobeBrowserTabOnReopen({
+        webEmbedHostMode: webEmbedHostMode(),
+        isLive: isLive(),
+        probe: acceptedWebProbe(),
+      }),
+    )
+    if (!shouldReprobe) return
+    embedFrameLoadCount = 0
+    setEmbedFrameDiverged(false)
+    setWebPreviewNonce((value) => value + 1)
+  })
 
   function navigatePreview(action: BrowserPreviewNativeNavigationAction): void {
     if (isLive()) {

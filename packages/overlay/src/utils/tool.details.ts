@@ -588,22 +588,12 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
     return shortValue(safeState.raw)
   const resultDetail = displayToolResultDetail(name, safeState)
   if (resultDetail) return resultDetail
-  const PANEL_TASK_TITLE_KEYS: Record<string, string> = {
-    "Task created": "tool.panel_task.created",
-    "Task resumed": "tool.panel_task.resumed",
-    "Task paused": "tool.panel_task.paused",
-    "Task cancelled": "tool.panel_task.cancelled",
-    "Task stopped": "tool.panel_task.stopped",
-    "Task completed": "tool.panel_task.completed",
-  }
   if (
     (safeState.status === "completed" || safeState.status === "running") &&
     typeof safeState.title === "string" &&
     safeState.title.trim()
   ) {
-    const trimmedTitle = safeState.title.trim()
-    const localizedKey = PANEL_TASK_TITLE_KEYS[trimmedTitle]
-    return localizedKey ? t(localizedKey) : safeState.title
+    return localizeStructuredToolTitle(safeState.title) ?? safeState.title
   }
   // Generic detail extraction for tools outside the named handlers.
   // Failures have already supplied their canonical message above; successful
@@ -614,4 +604,48 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
     if (typeof value === "string" && value.trim()) return shortValue(value)
   }
   return ""
+}
+
+const STRUCTURED_TOOL_TITLE_KEYS: Record<string, string> = {
+  "Task created": "tool.panel_task.created",
+  "Task resumed": "tool.panel_task.resumed",
+  "Task paused": "tool.panel_task.paused",
+  "Task cancelled": "tool.panel_task.cancelled",
+  "Task stopped": "tool.panel_task.stopped",
+  "Task completed": "tool.panel_task.completed",
+  "Tasks": "tool.panel_task.tasks",
+  "Mission Tasks": "tool.panel_task.mission_tasks",
+  "Task dispatch evidence": "tool.panel_task.dispatch_evidence",
+  "Task evidence Messages": "tool.panel_task.evidence_messages",
+  "Task Artifact": "tool.panel_task.artifact",
+  "Task message": "tool.panel_task.message",
+  "Checks updated": "tool.panel_task.checks_updated",
+  "Mission started": "tool.panel_task.mission_started",
+  "Mission completed": "tool.panel_task.mission_completed",
+  "Mission blocked": "tool.panel_task.mission_blocked",
+  "Expert Squad": "tool.panel_task.expert_squad",
+  "Multica Squads": "tool.panel_task.squads",
+  "Work started": "tool.panel_task.work_started",
+  "Session created": "tool.panel_task.session_created",
+  "Session forked": "tool.panel_task.session_forked",
+  "Session selected": "tool.panel_task.session_selected",
+  "Task selected": "tool.panel_task.task_selected",
+  "Interaction replied": "tool.panel_task.interaction_replied",
+  "Interaction rejected": "tool.panel_task.interaction_rejected",
+}
+
+export function localizeStructuredToolTitle(rawTitle: string): string | undefined {
+  const trimmed = rawTitle.trim()
+  if (!trimmed) return undefined
+  const directKey = STRUCTURED_TOOL_TITLE_KEYS[trimmed]
+  if (directKey) return t(directKey)
+  const artifactsMatch = /^Artifacts \((\d+)\)$/.exec(trimmed)
+  if (artifactsMatch) {
+    return t("tool.artifact_batch.artifacts_count", { count: Number(artifactsMatch[1]).toLocaleString(localeTag()) })
+  }
+  const queriesMatch = /^Artifact queries \((\d+)\)$/.exec(trimmed)
+  if (queriesMatch) {
+    return t("tool.artifact_batch.queries_count", { count: Number(queriesMatch[1]).toLocaleString(localeTag()) })
+  }
+  return undefined
 }

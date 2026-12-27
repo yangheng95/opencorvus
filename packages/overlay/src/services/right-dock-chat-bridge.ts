@@ -386,6 +386,29 @@ export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {
   return title ? `[${title}](${url})` : url
 }
 
+export function resolveBrowserPreviewUrlActions(input: {
+  url: string
+  title?: string
+  embedFrameDiverged: boolean
+}): {
+  copyLabelKey: "browser_preview.web.copy_url" | "browser_preview.web.copy_start_url"
+  sendLabelKey: "browser_preview.send_url_to_chat" | "browser_preview.send_start_url_to_chat"
+  chatText: string
+} {
+  if (input.embedFrameDiverged) {
+    return {
+      copyLabelKey: "browser_preview.web.copy_start_url",
+      sendLabelKey: "browser_preview.send_start_url_to_chat",
+      chatText: formatBrowserUrlForChat({ url: input.url }),
+    }
+  }
+  return {
+    copyLabelKey: "browser_preview.web.copy_url",
+    sendLabelKey: "browser_preview.send_url_to_chat",
+    chatText: formatBrowserUrlForChat({ url: input.url, title: input.title }),
+  }
+}
+
 export function formatBrowserScreenshotForChat(input: BrowserUrlChatInput & {
   filename: string
   width: number

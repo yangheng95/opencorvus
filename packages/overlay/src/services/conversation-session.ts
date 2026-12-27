@@ -20,7 +20,7 @@ import { randomUUID } from "../utils/random-id"
 import { formatErrorDetails } from "./diagnostics"
 import type { WorkLedgerStreamEvent } from "./sse"
 import { clearComposerModelProjection, projectComposerModelFromSession } from "./composer-model"
-import { replaceWorkspaceLocation } from "./workspace-location"
+import { initialSelectionWorkspaceLocation, replaceWorkspaceLocation } from "./workspace-location"
 import { captureComposerDraftRevision, composerSubmission, moveComposerDraft, workspaceComposerDraftKey } from "./composer-draft"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
@@ -319,6 +319,8 @@ export async function selectConversationSession(options: SelectConversationSessi
     setSelectedSource(initialSource)
     setBoardStore("taskSwitching", true)
   })
+  const immediateLocation = initialSelectionWorkspaceLocation(initialSource)
+  if (immediateLocation) replaceWorkspaceLocation(immediateLocation)
   const currentActivation = (async () => {
     const sessionID = requestedSessionID
     const stale = () => !isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)

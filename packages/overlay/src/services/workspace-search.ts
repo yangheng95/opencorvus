@@ -107,9 +107,59 @@ export function ownsWorkspaceSearchRequest(request: WorkspaceSearchExternalReque
     request.selectionEpoch === boardStore.selectEpoch && projectDirectoryKey(request.directory) === projectDirectoryKey(directory)
 }
 
+const WORKSPACE_SEARCH_HISTORY_PREFIX = "opencorvus.workspaceSearch.history"
+
 export function workspaceHistoryKey(directory: string, authority: ApiAuthority) {
   const server = new URL(getServerUrl())
-  return JSON.stringify(["opencorvus.workspaceSearch.history", server.origin, server.pathname, apiPrincipal(), authority.revision, projectDirectoryKey(directory)])
+  return JSON.stringify([WORKSPACE_SEARCH_HISTORY_PREFIX, server.origin, server.pathname, apiPrincipal(), authority.revision, projectDirectoryKey(directory)])
+}
+
+export function isWorkspaceSearchHistoryKeyForDirectory(
+  rawKey: string,
+  target: { origin: string; pathname: string; principal: string; directoryKey: string },
+): boolean {
+  try {
+    const parsed = JSON.parse(rawKey)
+    return (
+      Array.isArray(parsed) &&
+      parsed.length === 6 &&
+      parsed[0] === WORKSPACE_SEARCH_HISTORY_PREFIX &&
+      parsed[1] === target.origin &&
+      parsed[2] === target.pathname &&
+      parsed[3] === target.principal &&
+      parsed[5] === target.directoryKey
+    )
+  } catch {
+    return false
+  }
+}
+
+export function clearWorkspaceSearchHistoryForDirectory(directory: string): number {
+  const trimmed = directory.trim()
+  if (!trimmed || typeof localStorage === "undefined") return 0
+  let server: URL
+  try {
+    server = new URL(getServerUrl())
+  } catch {
+    return 0
+  }
+  const target = {
+    origin: server.origin,
+    pathname: server.pathname,
+    principal: apiPrincipal(),
+    directoryKey: projectDirectoryKey(trimmed),
+  }
+  const keysToRemove: string[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (key && isWorkspaceSearchHistoryKeyForDirectory(key, target)) keysToRemove.push(key)
+    }
+    for (const key of keysToRemove) localStorage.removeItem(key)
+  } catch {
+    return 0
+  }
+  return keysToRemove.length
 }
 
 export function consumeWorkspaceSearchRequest(request: WorkspaceSearchExternalRequest): void {
