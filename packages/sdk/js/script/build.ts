@@ -8,7 +8,6 @@ import fs from "node:fs/promises"
 import { readFileSync } from "node:fs"
 import path from "path"
 import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction.js"
-import { RUNTIME_TEMPLATE_IDS } from "../../../opencorvus/src/agent/runtime-template-id.js"
 
 const sdkRoot = path.resolve(dir, "..")
 const repositoryRoot = path.resolve(sdkRoot, "../..")
@@ -19,8 +18,6 @@ const platformArtifactToolIDsSource = "packages/util/src/platform-artifact-tool-
 import { createClient } from "@hey-api/openapi-ts"
 
 const defaultsPath = path.resolve(dir, "..", "..", "opencorvus", "server-defaults.json")
-const serverDefaults = (await Bun.file(defaultsPath).json()) as { host: string; port: number }
-const defaultBaseUrl = `http://${serverDefaults.host}:${serverDefaults.port}`
 
 async function rmWithinPackage(target: string, options: { recursive?: boolean } = {}) {
   const root = path.resolve(dir)
@@ -212,14 +209,17 @@ async function generatedPlatformArtifactToolIDsSource() {
   )
 }
 
-const generatedDefaults =
-  `// Auto-generated from packages/opencorvus/server-defaults.json by script/build.ts.\n` +
-  `// Do not edit — regenerate via \`bun run build\`.\n\n` +
-  `export const DEFAULT_SERVER_HOST = ${JSON.stringify(serverDefaults.host)}\n` +
-  `export const DEFAULT_SERVER_PORT = ${serverDefaults.port}\n` +
-  `export const DEFAULT_SERVER_URL = \`http://\${DEFAULT_SERVER_HOST}:\${DEFAULT_SERVER_PORT}\`\n`
+function generatedDefaults(serverDefaults: { host: string; port: number }) {
+  return (
+    `// Auto-generated from packages/opencorvus/server-defaults.json by script/build.ts.\n` +
+    `// Do not edit — regenerate via \`bun run build\`.\n\n` +
+    `export const DEFAULT_SERVER_HOST = ${JSON.stringify(serverDefaults.host)}\n` +
+    `export const DEFAULT_SERVER_PORT = ${serverDefaults.port}\n` +
+    `export const DEFAULT_SERVER_URL = \`http://\${DEFAULT_SERVER_HOST}:\${DEFAULT_SERVER_PORT}\`\n`
+  )
+}
 
-const generate = async (input: string, output: string) =>
+const generate = async (input: string, output: string, defaultBaseUrl: string) =>
   createClient({
     input,
     output: {
@@ -478,9 +478,11 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes"
 }
 
 // Keep the distributed authoring SDK independent of the host module graph.
-function projectWorkerTemplates(source: string) {
+async function projectWorkerTemplates(source: string) {
+  const { RUNTIME_TEMPLATE_IDS } = await import("../../../opencorvus/src/agent/runtime-template-id.js")
   const slot = /const workerTemplates: ReadonlySet<string> = new Set\(\[[^\]]*\]\)/g
-  if ([...source.matchAll(slot)].length !== 1) throw new Error("Review the worker template inventory in expert-squad/files.ts")
+  if ([...source.matchAll(slot)].length !== 1)
+    throw new Error("Review the worker template inventory in expert-squad/files.ts")
   const ids = RUNTIME_TEMPLATE_IDS.map((id) => "  " + JSON.stringify(id) + ",").join("\n")
   return source.replace(slot, `const workerTemplates: ReadonlySet<string> = new Set([\n${ids}\n])`)
 }
@@ -499,11 +501,6 @@ const transactionDist = path.join(transactionRoot, "dist")
 
 if (import.meta.main) {
   process.chdir(dir)
-  const generatedRoutePolicy = await generatedRoutePolicySource()
-  const generatedPlatformArtifactToolIDs = await generatedPlatformArtifactToolIDsSource()
-  const generatedOpenapi = await $`bun --conditions=source ./script/generate-openapi.ts`
-    .cwd(path.resolve(dir, "../../opencorvus"))
-    .text()
 
   await replaceGeneratedArtifactsAfterSuccessfulBuild({
     packageRoot: sdkRoot,
@@ -526,15 +523,21 @@ if (import.meta.main) {
       // as publication: another build's cleanup otherwise deletes this one's dist.
       await rmWithinPackage(transactionRelative, { recursive: true })
       try {
+        const serverDefaults: { host: string; port: number } = await Bun.file(defaultsPath).json()
+        const generatedRoutePolicy = await generatedRoutePolicySource()
+        const generatedPlatformArtifactToolIDs = await generatedPlatformArtifactToolIDsSource()
+        const generatedOpenapi = await $`bun --conditions=source ./script/generate-openapi.ts`
+          .cwd(path.resolve(dir, "../../opencorvus"))
+          .text()
         await fs.cp(path.join(dir, "src"), transactionSrc, { recursive: true, force: true })
         await fs.copyFile(path.join(dir, "tsconfig.json"), transactionTsconfig)
-        await writeFileWithRetry(transactionDefaults, generatedDefaults)
+        await writeFileWithRetry(transactionDefaults, generatedDefaults(serverDefaults))
         await writeFileWithRetry(transactionRoutePolicy, generatedRoutePolicy)
         await writeFileWithRetry(transactionPlatformArtifactToolIDs, generatedPlatformArtifactToolIDs)
-        const authoringFiles = projectWorkerTemplates(await fs.readFile(transactionAuthoringFiles, "utf8"))
+        const authoringFiles = await projectWorkerTemplates(await fs.readFile(transactionAuthoringFiles, "utf8"))
         await writeFileWithRetry(transactionAuthoringFiles, authoringFiles)
         await writeFileWithRetry(transactionOpenapi, generatedOpenapi)
-        await generate(transactionOpenapi, transactionGen)
+        await generate(transactionOpenapi, transactionGen, `http://${serverDefaults.host}:${serverDefaults.port}`)
         await waitForGeneratedClient(transactionGen)
         await preserveGeneratedBodyArguments(transactionGen)
         await patchGeneratedTransport(transactionGen)

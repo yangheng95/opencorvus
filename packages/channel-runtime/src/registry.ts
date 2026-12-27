@@ -171,7 +171,6 @@ export function registerAdapters(
         warns.push(message)
         continue
       }
-      claimedListeners.push(listener)
     }
     let adapter: ChannelAdapter
     try {
@@ -184,6 +183,7 @@ export function registerAdapters(
       continue
     }
     runtime.register(adapter)
+    if (listener) claimedListeners.push(listener)
     names.push(item.id)
   }
 

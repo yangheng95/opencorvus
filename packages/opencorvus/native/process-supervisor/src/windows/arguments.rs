@@ -113,13 +113,13 @@ fn quote_target_argument(argument: &str, literal_posix: bool) -> String {
     }
 }
 
-fn target_command_line(executable: &str, arguments: &[String], literal_posix: bool) -> String {
+fn target_command_line(
+    executable: &str,
+    arguments: &[String],
+    encode: impl Fn(&str) -> String,
+) -> String {
     std::iter::once(quote_arg(executable))
-        .chain(
-            arguments
-                .iter()
-                .map(|argument| quote_target_argument(argument, literal_posix)),
-        )
+        .chain(arguments.iter().map(|argument| encode(argument)))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -309,7 +309,7 @@ fn build_shell_launch(
             "windowsVerbatimArguments": true,
         });
         let runtime_args = vec!["-e".into(), runtime.script.clone(), plan.to_string()];
-        let wrapper_line = target_command_line(&runtime.executable, &runtime_args, false);
+        let wrapper_line = target_command_line(&runtime.executable, &runtime_args, quote_arg);
         let exceeds =
             exceeds_target || validate_command_line(&runtime.executable, &wrapper_line).is_err();
         (runtime.executable.clone(), wrapper_line, exceeds)
@@ -406,6 +406,7 @@ pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, LaunchEr
             terminate_children_on_root_exit,
             sandbox_profile,
             args,
+            windows_verbatim_arguments,
             detached,
             cwd,
             cancel_file,
@@ -422,8 +423,14 @@ pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, LaunchEr
             for arg in &args {
                 validate_string("argument", arg)?;
             }
-            let literal_posix = prepare_literal_arguments(&executable);
-            let command_line = target_command_line(&executable, &args, literal_posix);
+            let command_line = if windows_verbatim_arguments {
+                target_command_line(&executable, &args, str::to_owned)
+            } else {
+                let literal_posix = prepare_literal_arguments(&executable);
+                target_command_line(&executable, &args, |arg| {
+                    quote_target_argument(arg, literal_posix)
+                })
+            };
             validate_command_line(&executable, &command_line)?;
             Ok(LaunchRequest {
                 application: executable,

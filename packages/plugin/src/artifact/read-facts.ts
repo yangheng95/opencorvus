@@ -60,8 +60,9 @@ export function auditArtifactReadLocatorsFromFacts(facts: readonly ArtifactReadW
   for (const { locator, windows } of grouped.values()) {
     const expectedSHA256 = artifactReadLocatorSHA256(locator)
     const expectedMediaType = artifactReadLocatorMediaType(locator)
-    const totalBytes = windows[0]!.chunk.total_bytes
+    const totalBytes = locator.source === "task_artifact_resource" ? locator.ref.bytes : windows[0]!.chunk.total_bytes
     const invalid = windows.some(({ request, chunk }) => {
+      if (chunk.total_bytes !== totalBytes) return true
       const textBytes =
         chunk.attachment || chunk.text === undefined ? undefined : new TextEncoder().encode(chunk.text).byteLength
       const transportDisagrees =
@@ -73,8 +74,7 @@ export function auditArtifactReadLocatorsFromFacts(facts: readonly ArtifactReadW
             chunk.byte_start !== 0 ||
             !chunk.complete ||
             chunk.next_offset !== null ||
-            chunk.byte_end !== chunk.total_bytes ||
-            chunk.total_bytes !== locator.ref.bytes
+            chunk.byte_end !== chunk.total_bytes
           : chunk.attachment
             ? locator.source !== "task_artifact_resource" ||
               request.byte_offset !== 0 ||
@@ -82,8 +82,7 @@ export function auditArtifactReadLocatorsFromFacts(facts: readonly ArtifactReadW
               chunk.text !== undefined ||
               !chunk.complete ||
               chunk.next_offset !== null ||
-              chunk.byte_end !== chunk.total_bytes ||
-              chunk.total_bytes !== locator.ref.bytes
+              chunk.byte_end !== chunk.total_bytes
             : textBytes === undefined ||
               textBytes !== chunk.byte_end - chunk.byte_start ||
               textBytes > request.max_bytes
@@ -91,7 +90,6 @@ export function auditArtifactReadLocatorsFromFacts(facts: readonly ArtifactReadW
         artifactReadLocatorKey(chunk.locator) !== artifactReadLocatorKey(locator) ||
         chunk.media_type !== expectedMediaType ||
         chunk.sha256 !== expectedSHA256 ||
-        chunk.total_bytes !== totalBytes ||
         chunk.byte_end < chunk.byte_start ||
         chunk.byte_end > totalBytes ||
         chunk.byte_start !== request.byte_offset ||

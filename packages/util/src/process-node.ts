@@ -199,6 +199,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
         ...(request.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
         executable,
         args: [...request.command.args],
+        windows_verbatim_arguments: request.windowsVerbatimArguments ?? false,
         detached: false,
         cwd: request.cwd,
         cancel_file: cancelPath,

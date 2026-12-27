@@ -9,7 +9,7 @@ use std::{
 };
 
 #[cfg(unix)]
-pub(crate) use std::process::Child;
+pub(crate) use unix::Child;
 #[cfg(windows)]
 pub(crate) use windows::Child;
 
@@ -42,6 +42,7 @@ pub(crate) struct Sidecar {
     #[cfg(windows)]
     job: windows::Job,
     termination_requested: bool,
+    #[cfg(windows)]
     descendants_forced: bool,
 }
 
@@ -65,7 +66,7 @@ impl Sidecar {
             } else {
                 command.stdout(Stdio::null()).stderr(Stdio::null());
             }
-            command.spawn().map_err(|e| e.to_string())?
+            Child::new(command.spawn().map_err(|e| e.to_string())?)
         };
         #[cfg(windows)]
         let job = windows::Job::new()?;
@@ -78,6 +79,7 @@ impl Sidecar {
             #[cfg(windows)]
             job,
             termination_requested: false,
+            #[cfg(windows)]
             descendants_forced: false,
         })
     }
@@ -141,22 +143,9 @@ impl Sidecar {
         // Allow normal job teardown within the existing settlement deadline.
         #[cfg(windows)]
         let drain_until = Instant::now() + Duration::from_millis(250);
-        #[cfg(unix)]
-        let pgid = -(self.child.id() as i32);
         loop {
             #[cfg(unix)]
-            let empty = {
-                if unsafe { kill(pgid, 9) } == 0 {
-                    self.descendants_forced = true;
-                    false
-                } else {
-                    let error = std::io::Error::last_os_error();
-                    if error.raw_os_error() != Some(3) {
-                        return Err(format!("Sidecar group {pgid}: {error}"));
-                    }
-                    true
-                }
-            };
+            let empty = self.child.group_drained().map_err(|e| e.to_string())?;
             #[cfg(windows)]
             let empty = if self.job.active_processes()? == 0 {
                 true
@@ -170,6 +159,9 @@ impl Sidecar {
             if empty {
                 return Ok(TreeSettlement {
                     root,
+                    #[cfg(unix)]
+                    descendants_forced: self.child.descendants_forced,
+                    #[cfg(windows)]
                     descendants_forced: self.descendants_forced,
                 });
             }
@@ -187,6 +179,141 @@ impl Sidecar {
 #[cfg(unix)]
 extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::kill;
+    use std::{io, process, process::ExitStatus};
+
+    // The health observer and graceful-stop loop also poll Child. Keep the
+    // reaping handle private so all three paths clean up before releasing PID.
+    pub(crate) struct Child {
+        root: process::Child,
+        reaped: Option<ExitStatus>,
+        pub(super) descendants_forced: bool,
+        drained: bool,
+        #[cfg(test)]
+        pub(crate) stdin: Option<process::ChildStdin>,
+    }
+
+    impl Child {
+        pub(super) fn new(root: process::Child) -> Self {
+            #[cfg(test)]
+            let mut root = root;
+            Self {
+                #[cfg(test)]
+                stdin: root.stdin.take(),
+                root,
+                reaped: None,
+                descendants_forced: false,
+                drained: false,
+            }
+        }
+
+        pub(crate) fn id(&self) -> u32 {
+            self.root.id()
+        }
+
+        pub(super) fn kill(&mut self) -> io::Result<()> {
+            self.root.kill()
+        }
+
+        pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+            if self.reaped.is_some() || !exited(self.id())? {
+                return Ok(self.reaped);
+            }
+            // The waitable leader pins its group number even after a natural
+            // exit. Signal once, while no subsequent launch can own that ID.
+            if !self.descendants_forced && has_live_members(self.id())? {
+                self.descendants_forced = signal_group(self.id(), 9)?;
+            }
+            let status = self.root.wait()?;
+            self.reaped = Some(status);
+            Ok(self.reaped)
+        }
+
+        pub(super) fn group_drained(&mut self) -> io::Result<bool> {
+            // After reap only probe for disappearance. A reused number must
+            // never receive a termination signal, including on a retry.
+            if !self.drained {
+                self.drained = !signal_group(self.id(), 0)?;
+            }
+            Ok(self.drained)
+        }
+
+        #[cfg(test)]
+        pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
+            self.stdin.take();
+            loop {
+                if let Some(status) = self.try_wait()? {
+                    return Ok(status);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
+
+    fn exited(pid: u32) -> io::Result<bool> {
+        const P_PID: i32 = 1;
+        const WNOHANG: i32 = 1;
+        const WEXITED: i32 = 4;
+        #[cfg(target_os = "macos")]
+        const WNOWAIT: i32 = 0x20;
+        #[cfg(not(target_os = "macos"))]
+        const WNOWAIT: i32 = 0x0100_0000;
+        extern "C" {
+            fn waitid(kind: i32, id: u32, info: *mut std::ffi::c_void, options: i32) -> i32;
+        }
+        // Linux and Darwin siginfo_t start with int si_signo and fit in
+        // 128 bytes. Only inspect that field. std performs the final wait.
+        #[repr(C, align(16))]
+        struct SigInfo([i32; 32]);
+        let mut info = SigInfo([0; 32]);
+        let options = WEXITED | WNOHANG | WNOWAIT;
+        if unsafe { waitid(P_PID, pid, info.0.as_mut_ptr().cast(), options) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info.0[0] != 0)
+    }
+
+    // A signal to the zombie leader alone can succeed. Classify forced
+    // descendant cleanup from live membership, not from kill's return alone.
+    fn has_live_members(leader: u32) -> io::Result<bool> {
+        let output = process::Command::new("/bin/ps")
+            .args(["-axo", "pid=,pgid=,stat="])
+            .env("LC_ALL", "C")
+            .output()?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return Err(io::Error::other("Cannot inspect sidecar process group"));
+        }
+        let id = leader.to_string();
+        for row in String::from_utf8_lossy(&output.stdout).lines() {
+            let mut fields = row.split_whitespace();
+            let (Some(pid), Some(group), Some(state)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return Err(io::Error::other(
+                    "Invalid sidecar process group observation",
+                ));
+            };
+            if group == id && pid != id && !state.starts_with('Z') {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn signal_group(leader: u32, signal: i32) -> io::Result<bool> {
+        if unsafe { kill(-(leader as i32), signal) } == 0 {
+            return Ok(true);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(3) {
+            return Ok(false);
+        }
+        Err(error)
+    }
 }
 
 #[cfg(windows)]

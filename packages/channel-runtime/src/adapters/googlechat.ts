@@ -16,8 +16,8 @@ type Body = {
   type?: string
   message?: {
     name?: string
-    text?: string
-    argumentText?: string
+    text?: unknown
+    argumentText?: unknown
     thread?: {
       name?: string
     }
@@ -186,7 +186,14 @@ export class GoogleChatAdapter implements ChannelAdapter {
     const message = body.message?.name
     const user = body.message?.sender?.name
     const thread = body.message?.thread?.name ?? message
-    const text = (body.message?.argumentText ?? body.message?.text ?? "").trim()
+    const { argumentText, text: messageText } = body.message ?? {}
+    if (
+      (argumentText !== undefined && typeof argumentText !== "string") ||
+      (messageText !== undefined && typeof messageText !== "string")
+    ) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    const text = (argumentText ?? messageText ?? "").trim()
     if (!channel || !message || !thread || !user || !text) return Response.json({ ok: true })
 
     const failure = await admit({

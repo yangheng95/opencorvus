@@ -226,6 +226,32 @@ fn create_process_boundary_preserves_utf16_and_quoted_argv() {
 }
 
 #[test]
+fn command_request_preserves_prequoted_arguments_only_in_verbatim_mode() {
+    use super::super::arguments::launch_request;
+    let mut wire = serde_json::json!({
+        "kind":"command", "executable":r"C:\Program Files\tool.exe",
+        "args":[r#""two words""#, "x y", "", "tail"], "detached":false,
+        "cancel_file":"cancel", "ready_file":"ready", "settled_file":"settled",
+        "launch_failed_file":"failed", "request_id":"test", "owner_pid":1,
+        "owner_process_instance_id":"instance", "runtime_occurrence_id":"runtime",
+    });
+    let line = |request| {
+        launch_request(serde_json::from_value(request).unwrap())
+            .unwrap()
+            .command_line
+    };
+    assert_eq!(
+        line(wire.clone()),
+        r#""C:\Program Files\tool.exe" "\"two words\"" "x y" "" tail"#
+    );
+    wire["windows_verbatim_arguments"] = true.into();
+    assert_eq!(
+        line(wire),
+        r#""C:\Program Files\tool.exe" "two words" x y  tail"#
+    );
+}
+
+#[test]
 fn structured_launch_rejects_interior_nul_before_projection() {
     use super::super::arguments::{launch_request, LaunchError};
     let root = env::temp_dir();

@@ -77,11 +77,13 @@ jobs:
       - name: Resolve release version
         id: meta
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             RAW_VERSION="${GITHUB_REF_NAME#v}"
           else
-            RAW_VERSION="${{ inputs.version }}"
+            RAW_VERSION="$INPUT_VERSION"
           fi
           # Resolve the canonical release version once for all packaging jobs.
           VERSION="$(bun -e 'import { normalizeReleaseVersion } from "./script/sync-version.ts"; console.log(normalizeReleaseVersion(Bun.argv.at(-1)))' "$RAW_VERSION")"

@@ -129,6 +129,13 @@ export async function admitConversations(messages: IncomingMessage[], handle: Me
   return admitted && !signal.aborted
 }
 
+async function settleStartup(operations: Promise<void>[]) {
+  const results = await Promise.allSettled(operations)
+  const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+  if (errors.length === 1) throw errors[0]
+  if (errors.length) throw new AggregateError(errors, "Channel startup failed in " + errors.length + " operations")
+}
+
 class Conversations {
   private readonly conversations = new Map<string, { tail?: Promise<void>; depth: number }>()
   private queued = 0
@@ -143,10 +150,7 @@ class Conversations {
   async drain(buffered: IncomingMessage[]) {
     // Reserve a single ordered queue slot per conversation before live traffic
     // can arrive. Only one buffered dispatch per slot is in flight at a time.
-    const results = await Promise.allSettled(
-      [...byConversation(buffered)].map(([key, messages]) => this.enqueueGroup(key, messages)),
-    )
-    for (const result of results) if (result.status === "rejected") throw result.reason
+    await settleStartup([...byConversation(buffered)].map(([key, messages]) => this.enqueueGroup(key, messages)))
   }
 
   async enqueue(message: IncomingMessage, admission?: "wait-for-capacity") {
@@ -176,17 +180,26 @@ class Conversations {
     this.queued += messages.length
     const operation = this.generation.run(async () => {
       await previous
+      const failures: Error[] = []
       for (const message of messages) {
         this.generation.signal.throwIfAborted()
-        await this.dispatch(
-          message,
-          admission &&
-            (() => {
-              acknowledged = true
-              admission.resolve()
-            }),
-        )
+        try {
+          await this.dispatch(
+            message,
+            admission &&
+              (() => {
+                acknowledged = true
+                admission.resolve()
+              }),
+          )
+        } catch (cause) {
+          // Live calls have their own caller. The startup buffer has already
+          // been dequeued, so settle every remaining message in this slot.
+          if (messages.length === 1) throw cause
+          failures.push(new Error("Startup message " + message.id + " failed", { cause }))
+        }
       }
+      if (failures.length) throw new AggregateError(failures, failures.map((failure) => failure.message).join(", "))
       if (admission && !acknowledged) throw new Error("Channel occurrence requires durable admission")
     })
     conversation.tail = operation
@@ -274,7 +287,7 @@ export class AdapterLifecycle {
           ready = true
           this.active.push(adapter)
           this.active.sort((a, b) => candidates.indexOf(a) - candidates.indexOf(b))
-          await Promise.all([queue.drain(buffered.splice(0)), onReady(adapter)])
+          await settleStartup([queue.drain(buffered.splice(0)), onReady(adapter)])
         } catch (error) {
           fail(error)
           if (!signal.aborted) {

@@ -69,12 +69,12 @@ function explicitRoot(input: OpenCorvusRuntimePathInput) {
 
 function defaultRoot(input: OpenCorvusRuntimePathInput) {
   const paths = platformPath(input.platform)
-  if (!paths.isAbsolute(input.home)) {
+  if (input.platform === "win32" ? !fullyQualifiedWindowsRoot(input.home) : !paths.isAbsolute(input.home)) {
     throw new OpenCorvusRuntimeRootError(`OpenCorvus user home must be an absolute path: ${input.home}`)
   }
   if (input.platform === "win32") {
     const localApplicationData = input.env.LOCALAPPDATA?.trim() || paths.join(input.home, "AppData", "Local")
-    if (!paths.isAbsolute(localApplicationData)) {
+    if (!fullyQualifiedWindowsRoot(localApplicationData)) {
       throw new OpenCorvusRuntimeRootError(`LOCALAPPDATA must be an absolute path: ${localApplicationData}`)
     }
     return paths.join(localApplicationData, APPLICATION_DIRECTORY_NAME)

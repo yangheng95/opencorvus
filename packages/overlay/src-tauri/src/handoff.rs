@@ -88,9 +88,12 @@ fn parse_handoff(raw: &str) -> Option<String> {
                         .bytes()
                         .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
             }
-            "archiveBytes" => value
-                .parse::<u64>()
-                .is_ok_and(|size| (1..=MAX_ARCHIVE_BYTES).contains(&size)),
+            "archiveBytes" => {
+                value.bytes().all(|byte| byte.is_ascii_digit())
+                    && value
+                        .parse::<u64>()
+                        .is_ok_and(|size| (1..=MAX_ARCHIVE_BYTES).contains(&size))
+            }
             "archiveUrl" => archive_url(&value),
             _ => false,
         };
@@ -149,6 +152,26 @@ mod tests {
             .filter_map(|arg| parse_handoff(&arg))
             .collect();
         assert_eq!(accepted, [receipt]);
+    }
+
+    #[test]
+    fn handoff_limits_both_input_and_serialized_utf16_length() {
+        let base = handoff("size");
+        let limit = format!("{base}{}", "a".repeat(4096 - base.len()));
+        assert_eq!(parse_handoff(&limit), Some(limit.clone()));
+        let pending = PendingExpertSquadInstallHandoff::default();
+        pending.replace(&base).unwrap();
+        for invalid in [
+            format!(" {limit}"),
+            format!("{}界", &limit[..4095]),
+            base.replace("archiveBytes=123", "archiveBytes=%2B10"),
+            base.replace("archiveBytes=123", "archiveBytes=1e3"),
+            base.replace("archiveBytes=123", "archiveBytes=%2010%20"),
+            base.replace("archiveBytes=123", "archiveBytes=0x10"),
+        ] {
+            pending.replace(&invalid).unwrap();
+            assert_eq!(pending.current(), Ok(Some(base.clone())));
+        }
     }
 
     #[test]

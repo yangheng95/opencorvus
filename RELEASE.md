@@ -40,7 +40,7 @@ bun run version:check
 - Canonical workflow: `.github/workflows/build.yml`
 - Trigger sources:
   - tag push `v*`
-  - manual dispatch with `version`
+  - manual dispatch requires both `version` and `expected_source_sha`. Supply the full commit SHA of the reviewed, pushed source for that version.
 
 Version inputs accept compact prerelease and canonical SemVer forms, but stored repo versions are normalized to canonical SemVer. The tag-triggered GitHub release workflow still listens to `v*` tags.
 
@@ -174,8 +174,8 @@ For frontend assets and the renderer surface check, run `bun run --cwd packages/
 
 ## Required CI Guards
 
-- `.github/workflows/test.yml` runs `bun ./script/sync-version.ts --check`
-- If overlay and opencorvus versions drift, CI must fail
+- In `.github/workflows/test.yml`, only `scope == 'code'` runs `bun ./script/sync-version.ts --check` and verifies the generated repository fixed point. Version drift between overlay and opencorvus fails this check.
+- Documentation-only pushes run the documentation checks and architecture index check under the docs scope, along with the independent dependency audit.
 - The release workflow runs the installer matrix to validate GUI asset names, installer bundles and signed updater artifacts for each platform.
 
 ```bash

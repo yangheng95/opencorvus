@@ -459,8 +459,8 @@ Event 的执行目录由真实目标决定：既有 Session 使用其持久 dire
 - `global.ts` — 全局实例
 - `index.ts` — 公共导出
 
-所有横切事件（Task 状态、Slice revision、Session/dispatch、Artifact/review、workspace
-ready/failed、trace、config.changed）统一走 Bus。Goal 面板在这些真实事件上刷新。
+Bus 发布 Task 状态、Slice revision、Session/dispatch、Artifact/review、workspace
+ready/failed 和 config.changed 等事件。Goal 面板在这些真实事件上刷新。
 `workbench/board.ts` 按修订分别投影关联会话、活动会话、证据和审查结论。
 `deriveDeliverySliceFacts` 保持验收字段独立。Control API 不提供 Goal status、attempt、retry 或 workspace lifecycle action。
 SSE 消费者订阅 Bus → overlay 实时刷新。事件定义集中在 `engine/model.ts` 的 `Event.*`。
@@ -530,8 +530,10 @@ Turn。Runtime 闭包不是可持久化的续跑协议；历史 terminal executi
 
 ## Trace — 追踪横切
 
-见 [02-data.md #Trace](02-data.md) — 此处不重复。
-简言之：`AgentTrace.record*` → JSONL + Bus 双写。
+追踪按 [数据架构](02-data.md#trace--统一运行追踪横切) 追加到
+`.opencorvus/.r/tasks/<task-id>/trace.jsonl`，同级的 `trace/_index.jsonl` 记录身份元数据。
+`AgentTrace.append` 只写入追踪存储。控制面通过 `task-api/index.ts` 的
+`getTaskTrace` 和 `getSessionTrace` 读取事件，实时通知由各业务事件的发布者负责。
 
 ## server/ — HTTP 路由
 
@@ -566,7 +568,7 @@ session/session.sql.ts          session 表（已无 channel_key / gateway 索�
 workspace/workspace.ts          多工作区
 control/control.sql.ts          外部控制账号
 bus/bus-event.ts                事件总线
-trace/index.ts                  JSONL + Bus 双写
+trace/index.ts                  Task 追踪追加、身份索引与会话过滤查询
 server/event.ts                 连接事件、心跳与事件信封
 server/routes/task-event-stream.ts   Task 事件的回放与实时投递
 server/routes/panel.ts          ControlMessage HTTP 入口 + control stream SSE

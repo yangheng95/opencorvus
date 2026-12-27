@@ -29,7 +29,10 @@ const state = createInstanceState(
       prior?.controller.abort()
     }
     const unsubscribeWatcher = Bus.subscribe(FileWatcher.Event.Updated, (event) => {
-      if (event.properties.event !== "change") invalidate()
+      const { file, event: kind } = event.properties
+      if (kind !== "change" || /(?:^|[\\/])(?:\.(?:gitignore|ignore|rgignore)|\.git[\\/]info[\\/]exclude)$/.test(file)) {
+        invalidate()
+      }
     })
     const unsubscribeEdited = Bus.subscribe(Event.Edited, invalidate)
 

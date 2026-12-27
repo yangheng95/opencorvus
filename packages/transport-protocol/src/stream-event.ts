@@ -36,7 +36,10 @@ export function createEventReader() {
       if (field === "data") data.push(value)
       else if (field === "event") event = value
       else if (field === "id" && !value.includes("\0")) id = value
-      else if (field === "retry" && /^\d+$/.test(value)) retry = Number(value)
+      else if (field === "retry" && /^\d+$/.test(value)) {
+        const parsed = Number(value)
+        if (Number.isSafeInteger(parsed) && parsed >= 0) retry = parsed
+      }
     }
     return { data: data.length ? data.join("\n") : undefined, event, id, retry }
   }

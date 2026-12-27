@@ -25,6 +25,7 @@ const requiredParameters = [
 ] as const
 
 const archiveDownloadTimeoutMilliseconds = 30_000
+const maxHandoffLength = 4096
 
 function exactArchiveURL(raw: string): URL {
   const archive = new URL(raw)
@@ -45,8 +46,9 @@ function oneParameter(url: URL, name: (typeof requiredParameters)[number]): stri
 }
 
 export function parseExpertSquadInstallHandoff(raw: string): ExpertSquadInstallHandoff {
-  if (raw.length > 4096) throw new Error("Expert Squad install handoff is too long")
+  if (raw.length > maxHandoffLength) throw new Error("Expert Squad install handoff is too long")
   const url = new URL(raw)
+  if (url.href.length > maxHandoffLength) throw new Error("Expert Squad install handoff is too long")
   if (url.protocol !== "opencorvus:" || url.hostname !== "expert-squad" || url.pathname !== "/install") {
     throw new Error("Unsupported OpenCorvus install handoff route")
   }
@@ -62,7 +64,9 @@ export function parseExpertSquadInstallHandoff(raw: string): ExpertSquadInstallH
   const version = oneParameter(url, "version")
   const packageDigest = oneParameter(url, "packageDigest")
   const archiveSha256 = oneParameter(url, "archiveSha256")
-  const archiveBytes = Number(oneParameter(url, "archiveBytes"))
+  const byteCount = oneParameter(url, "archiveBytes")
+  if (!/^\d+$/.test(byteCount)) throw new Error("Install handoff archive byte length is invalid")
+  const archiveBytes = Number(byteCount)
   const archiveUrl = oneParameter(url, "archiveUrl")
   if (!identitySegment.test(namespace) || !identitySegment.test(id)) throw new Error("Install handoff identity is invalid")
   if (!packageVersion.test(version)) throw new Error("Install handoff version is invalid")

@@ -50,12 +50,12 @@ async function writeBytes(root: string, relativePath: string, bytes: Uint8Array)
 }
 
 export async function publishGeneratedText(file: string, contents: string, check: boolean) {
-  if (check) {
-    if ((await readFile(file, "utf8")).replaceAll("\r\n", "\n") !== contents) {
-      throw new Error(`Stale public Market output: ${file}. Run bun run market:data in packages/web.`)
-    }
-    return
-  }
+  const current = await readFile(file).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (current?.equals(Buffer.from(contents))) return
+  if (check) throw new Error(`Stale generated website output: ${file}`)
   await mkdir(path.dirname(file), { recursive: true })
   const temporary = `${file}.${crypto.randomUUID()}.tmp`
   try {
@@ -97,12 +97,15 @@ async function publishDistribution(stage: string, outputRoot: string, metadataPa
 export async function generateExpertSquadDistribution(
   outputRoot = distributionOutputRoot,
   metadataPath = distributionMetadataPath,
-  trustedKeys = trustedKeysFromEnvironment(),
+  trustedKeys: TrustedKey[] | undefined = undefined,
   options: DistributionOptions = shippedDistributionSources(path.resolve(webRoot, "../..")),
   mode: "full" | "metadata" | "check" = "full",
 ) {
+  // Deployment trust roots are projected at build time. Repository freshness
+  // must be independent of the caller's deployment environment.
+  const keys = trustedKeys ?? (mode === "check" ? [] : trustedKeysFromEnvironment())
   if (mode !== "full") {
-    const { metadata, ...result } = await buildDistribution(options, trustedKeys)
+    const { metadata, ...result } = await buildDistribution(options, keys)
     await publishGeneratedText(metadataPath, metadata, mode === "check")
     return { ...result, outputRoot }
   }
@@ -110,7 +113,7 @@ export async function generateExpertSquadDistribution(
   await mkdir(path.dirname(outputRoot), { recursive: true })
   const stage = await mkdtemp(outputRoot + ".staging-")
   try {
-    const { metadata, ...result } = await buildDistribution(options, trustedKeys, stage)
+    const { metadata, ...result } = await buildDistribution(options, keys, stage)
     for (const item of result.checksums) {
       const bytes = await readFile(path.join(stage, item.path.slice("expert-squads/".length)))
       if (bytes.length !== item.bytes || ExpertSquadArchive.sha256(bytes) !== item.sha256) {

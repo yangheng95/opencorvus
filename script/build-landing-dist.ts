@@ -2,9 +2,9 @@
 
 import { $ } from "bun"
 import archiver from "archiver"
-import { createWriteStream } from "node:fs"
-import { readdir, rename, rm, stat } from "node:fs/promises"
+import { open, readdir, rename, rm, stat } from "node:fs/promises"
 import path from "node:path"
+import { pipeline } from "node:stream/promises"
 import type { WebsiteDownloadManifest } from "./generate-website-download-manifest"
 
 export type LandingDistArchiveResult = {
@@ -22,36 +22,44 @@ async function inventoryFiles(root: string, relativeRoot = ""): Promise<string[]
     if (entry.isDirectory()) files.push(...(await inventoryFiles(root, relativePath)))
     if (entry.isFile()) files.push(relativePath.replaceAll("\\", "/"))
   }
-  return files.sort((left, right) => left.localeCompare(right))
+  return files
 }
 
 export async function createLandingDistArchive(repoRoot: string): Promise<LandingDistArchiveResult> {
   const distRoot = path.resolve(repoRoot, "packages/web/dist")
   const archivePath = path.resolve(repoRoot, "packages/web/dist.zip")
-  const temporaryArchivePath = `${archivePath}.tmp`
+  const temporaryArchivePath = path.join(
+    path.dirname(archivePath),
+    `dist.${process.pid}.${crypto.randomUUID()}.zip.tmp`,
+  )
   const distStat = await stat(distRoot)
   if (!distStat.isDirectory()) throw new Error(`Landing dist is not a directory: ${distRoot}`)
-  const entries = (await inventoryFiles(distRoot)).map((entry) => `dist/${entry}`)
-
-  await rm(temporaryArchivePath, { force: true })
-  const output = createWriteStream(temporaryArchivePath)
-  const archive = archiver("zip", { store: true })
-  await new Promise<void>((resolve, reject) => {
-    output.once("close", resolve)
-    output.once("error", reject)
-    archive.once("error", reject)
-    archive.once("warning", reject)
-    archive.pipe(output)
-    archive.directory(distRoot, "dist")
-    void archive.finalize()
-  })
-
-  const temporaryArchiveStat = await stat(temporaryArchivePath)
-  if (!temporaryArchiveStat.isFile() || temporaryArchiveStat.size === 0) {
-    throw new Error(`Landing dist archive is empty: ${temporaryArchivePath}`)
+  const files = (await inventoryFiles(distRoot)).sort()
+  const entries: string[] = []
+  // Concurrent stat callbacks can otherwise reorder the sorted input queue.
+  const archive = archiver("zip", { store: true, statConcurrency: 1 })
+  archive.on("entry", (entry) => entries.push(entry.name))
+  archive.on("warning", (error) => archive.destroy(error))
+  const temporary = await open(temporaryArchivePath, "wx")
+  try {
+    const writing = pipeline(archive, temporary.createWriteStream())
+    try {
+      for (const file of files) archive.file(path.join(distRoot, file), { name: `dist/${file}` })
+      await Promise.all([archive.finalize(), writing])
+    } catch (error) {
+      archive.abort()
+      archive.destroy()
+      await writing.catch(() => undefined)
+      throw error
+    }
+    const { size } = await stat(temporaryArchivePath)
+    if (!size || entries.length !== files.length) throw new Error(`Incomplete landing archive: ${temporaryArchivePath}`)
+    await rename(temporaryArchivePath, archivePath)
+    return { archivePath, bytes: size, entries }
+  } finally {
+    await temporary.close()
+    await rm(temporaryArchivePath, { force: true })
   }
-  await rename(temporaryArchivePath, archivePath)
-  return { archivePath, bytes: temporaryArchiveStat.size, entries }
 }
 
 if (import.meta.main) {

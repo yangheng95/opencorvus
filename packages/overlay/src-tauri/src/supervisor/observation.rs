@@ -136,7 +136,7 @@ pub(super) fn observe_server_process_with(
             ),
             sidecar_log_path,
         }),
-        Ok(Some(status)) => {
+        Ok(Some(_)) => {
             let settlement = match sidecar.settle() {
                 Ok(settlement) => settlement,
                 Err(message) => {
@@ -146,7 +146,7 @@ pub(super) fn observe_server_process_with(
                     })
                 }
             };
-            let mut reason = format!("managed backend exited: {status}");
+            let mut reason = format!("managed backend exited: {}", settlement.root.status());
             if let Err(error) =
                 server.retire_settled(&mut lock, "early_exit", Some("health-observer"), settlement)
             {

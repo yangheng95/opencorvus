@@ -50,6 +50,8 @@ pub(super) enum Request {
         #[serde(default)]
         sandbox_profile: Option<SandboxProfile>,
         args: Vec<String>,
+        #[serde(default)]
+        windows_verbatim_arguments: bool,
         detached: bool,
         cwd: Option<String>,
         cancel_file: String,

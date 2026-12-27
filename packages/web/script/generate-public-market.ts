@@ -1,6 +1,5 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { existsSync } from "node:fs"
 import { ExpertSquadPackageManager } from "../../opencorvus/script/website-boundary/src/expert-squad/manager.js"
 import { ExpertSquadRegistry } from "../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
 import { shippedDistributionSources } from "../../opencorvus/script/website-boundary/script/expert-squad-shipped-inventory.js"
@@ -56,7 +55,9 @@ if (import.meta.main) {
     },
   )
   if (boundary.exitCode !== 0) throw new Error("Website boundary freshness check failed")
-  const market = await ExpertSquadPackageManager.payloadMarket({ projectDirectory: process.cwd() })
+  const market = await ExpertSquadPackageManager.payloadMarket({
+    projectDirectory: path.join(repoRoot, "packages/web"),
+  })
   const marketByIdentity = new Map(market.map((item) => [`${item.namespace}/${item.id}`, item]))
   const { sources: shippedSources, embeddedIdentities: embeddedIDs } = shippedDistributionSources(repoRoot)
   const shippedPackages = shippedSources.map((source) => ({
@@ -85,11 +86,12 @@ if (import.meta.main) {
     check ? "check" : "full",
   )
   const registrySeed = createWebsiteRegistrySeed(records, distribution)
-  // The seed is a build output, absent on clean checkouts. Check it when
-  // available, and always check the two versioned TypeScript projections.
-  const seedPath = fileURLToPath(new URL("../.generated/website-registry-seed.json", import.meta.url))
-  if (!check || existsSync(seedPath))
-    await publishGeneratedText(seedPath, `${JSON.stringify(registrySeed, null, 2)}\n`, check)
+  // Always validate the seed in memory. Only versioned projections participate
+  // in repository freshness, independent of a previous build's ignored output.
+  if (!check) {
+    const seedPath = fileURLToPath(new URL("../.generated/website-registry-seed.json", import.meta.url))
+    await publishGeneratedText(seedPath, `${JSON.stringify(registrySeed, null, 2)}\n`, false)
+  }
 
   /*
    * Expert Squad composition facts.

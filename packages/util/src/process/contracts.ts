@@ -33,6 +33,8 @@ export interface ProcessSpawnRequest {
   ownership?: ProcessOwnership
   terminateChildrenOnRootExit?: boolean
   windowsHide?: boolean
+  /** On Windows the caller supplies pre-encoded arguments, including quotes.
+   * Applies to both direct and owned_tree launches. */
   windowsVerbatimArguments?: boolean
   signal?: AbortSignal
   deadlineAt?: number

@@ -1044,24 +1044,16 @@ Automation physical attempt 在同一 writer transaction 冻结 exact lease ID�
 
 **代码**：`src/trace/index.ts`
 
-替代旧的：
+启用追踪后，`AgentTrace.append` 按 [Task 运行目录](task-runtime-directory.md) 写入有大小上限的事件。
+每个 Task 的唯一事件正文是 `.opencorvus/.r/tasks/<task-id>/trace.jsonl`，每行一条记录。
+同一任务下的 `trace/_index.jsonl` 保存会话和领域的身份元数据，`trace/` 也存放受限的载荷文件。
+项目级索引将 Session 映射回所属 Task。会话和领域视图按身份筛选任务事件。
 
-- `AgentTrace` — per-agent markdown dump
-- env-gated `LLMTrace` — session 级 JSONL
-
-**新设计**：
-
-```
-每个运行事件（task/agent 边界、llm.step deltas、tool.call/result、lifecycle 事实）
-  ↓ AgentTrace.recordLLMRequest / recordHelperLLMCall / trace event writers
-  ├─ 追加 JSON 一行到 <Instance.directory>/.opencorvus/trace/<sessionID>.jsonl
-  │  以及 _task-<taskID>.jsonl（taskID rollup）和 _index.jsonl（manifest）
-  └─ Bus.publish — overlay SSE 消费者实时拿到
-```
-
-**自动埋点**：`session/llm.ts`（`LLM.stream` 入口）+ `agent/runner.ts`（`runAgentSession`）+
-`orchestrator/agent.ts`（`Orchestrator.processTask` wake）+ `task-api/index.ts`（helper 调用记录）。
-Agent 代码不手工调 trace；命名空间是 `AgentTrace`，不是历史文档里的 `Trace.event()`。
+`session/llm.ts` 记录模型请求，`session/processor-stream-attempt.ts` 记录流式观测。
+`agent/worker-settlement.ts` 记录工作代理轮次，`orchestrator/agent.ts` 和
+`orchestrator/agent-wake-failure.ts` 处理调度者唤醒轮次。辅助模型调用由
+`project/vcs-commit-message.ts` 记录。`task-api/index.ts` 对外提供
+`task-api/queries.ts` 实现的 `getSessionTrace` 和 `getTaskTrace` 查询。
 
 ## Bus — 全局事件总线（横切）
 
@@ -1070,7 +1062,6 @@ Agent 代码不手工调 trace；命名空间是 `AgentTrace`，不是历史文�
 - 类型安全的 event 定义（`BusEvent.define(name, zodSchema)`）
 - `Bus.publish()` 全局发布
 - SSE 消费者订阅 → overlay 实时刷新
-- Trace 双写的第二条路径
 
 Task Conversation 的成员活动是持久化消息和工具事实的有界读时投影。
 `MessageStore.latestConversationAgentActivityByExecution` 在同一读快照批量匹配会话、执行输入和回复，

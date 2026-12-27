@@ -181,6 +181,11 @@ jobs:
           bun ./script/generate.ts
           bun ./script/generated-artifacts.ts --check-clean-worktree
 
+      - name: Verify generated website facts before deployment projections
+        run: |
+          bun ./packages/web/script/generate-platform-facts.ts --check
+          bun ./packages/web/script/generate-public-market.ts --check
+
       - name: Verify production configuration contract
         shell: bash
         run: bash deploy/racknerd/check-production-configuration.sh

@@ -265,6 +265,8 @@ export async function replaceGeneratedArtifactsAfterSuccessfulBuild(input: {
     targetRelative: string
     kind: "directory" | "file"
   }[]
+  /** Capture mutable producer inputs here, under the subject lock and after
+   * recovery has restored the last complete source tree. */
   build: (stagingRoot: string) => Promise<void>
 }) {
   const stagingRoot = resolveWithinPackage(input.packageRoot, input.stagingRelative)

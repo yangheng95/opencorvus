@@ -937,12 +937,13 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
 
     if (!resolve?.run) throw new Error("build.yml must declare its release-version resolve command")
     expect(resolve.id).toBe("meta")
+    expect(resolve.env?.INPUT_VERSION).toBe("${{ inputs.version }}")
     expect(resolve.run).toContain("normalizeReleaseVersion")
     expect(resolve.run).toContain('echo "version=$VERSION" >> "$GITHUB_OUTPUT"')
 
     expect(resolve.run.match(/^\s*RAW_VERSION=.*$/gm)?.map((line: string) => line.trim())).toEqual([
       'RAW_VERSION="${GITHUB_REF_NAME#v}"',
-      'RAW_VERSION="${{ inputs.version }}"',
+      'RAW_VERSION="$INPUT_VERSION"',
     ])
   })
 
