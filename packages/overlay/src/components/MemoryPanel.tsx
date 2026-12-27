@@ -109,6 +109,9 @@ export function MemoryPanel(props: MemoryPanelProps) {
     if (!source || !sourceMatches(source)) return
     const operationKey = deleteKey(fileId, source)
     if (!operationKey || deletingKeys().has(operationKey)) return
+    const hadRowFocus = Boolean(
+      document.activeElement && (listElement?.contains(document.activeElement) || document.activeElement === document.body),
+    )
     setDeletingKeys((current) => new Set([...current, operationKey]))
     try {
       await apiJson(memoryPath(`panel/knowledge/memory/${encodeURIComponent(fileId)}`, source.directory), {
@@ -124,6 +127,19 @@ export function MemoryPanel(props: MemoryPanelProps) {
       }
       if (!sourceMatches(source)) return
       discardDetail(fileId)
+      if (hadRowFocus) {
+        cancelDeleteFocusFrame()
+        deleteFocusFrame = window.requestAnimationFrame(() => {
+          deleteFocusFrame = 0
+          if (disposed || !sourceMatches(source)) return
+          const active = document.activeElement
+          if (active && active !== document.body && !listElement?.contains(active)) return
+          const destination = listElement?.querySelector<HTMLButtonElement>('[data-ui="memory-row-main"]') ?? searchInput
+          if (destination?.isConnected && !destination.disabled) {
+            destination.focus({ preventScroll: true })
+          }
+        })
+      }
     } catch (err) {
       if (!sourceMatches(source)) return
       const msg = memoryDialogErrorMessage(err)

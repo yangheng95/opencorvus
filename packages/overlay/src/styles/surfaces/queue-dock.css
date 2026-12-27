@@ -27,8 +27,9 @@
 
 .oc-queue-dock__header-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
   min-height: calc(34px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-md);
 }
@@ -36,11 +37,13 @@
 .oc-queue-dock__header-toggle {
   appearance: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
   /* The list opens upwards. Keep this target clear of the last row's actions. */
   flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   min-height: calc(28px * var(--ui-scale));
   padding: 0;
   border: 0;
@@ -82,6 +85,7 @@
 }
 
 .oc-queue-dock__edit-hint {
+  flex: 1 0 100%;
   min-width: 0;
   font-size: var(--ui-font-caption);
   color: var(--text-muted);
@@ -90,9 +94,11 @@
 
 .oc-queue-dock__choices {
   display: inline-flex;
-  flex: none;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-xs);
+  max-width: 100%;
   margin-left: auto;
 }
 

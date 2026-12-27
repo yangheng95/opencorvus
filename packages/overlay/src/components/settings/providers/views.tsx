@@ -341,6 +341,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               disabled={isDiscoveryProviderBusy(providerID)}
                               aria-busy={isDiscoveryProviderBusy(providerID) || undefined}
                               data-ui="provider-custom-use-default-model"
+                              title={t("discovery.action.use_model", { model: row().modelIds[0]! })}
+                              aria-label={t("discovery.action.use_model", { model: row().modelIds[0]! })}
                               onClick={() => void useDiscoveredModel({ providerID, modelID: row().modelIds[0]! })}
                             >
                               {t("discovery.action.use_model", { model: row().modelIds[0]! })}

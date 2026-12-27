@@ -27,7 +27,8 @@ const LUCIDE_ICON_NAME_SET = new Set<string>(LUCIDE_ICON_NAMES)
 let pendingPaneLayoutState: PaneState | null = null
 
 const [panelInlineSize, setPanelInlineSize] = createSignal(0, { equals: false })
-export { panelInlineSize }
+const [narrowSidebarExpanded, setNarrowSidebarExpanded] = createSignal(false)
+export { panelInlineSize, narrowSidebarExpanded, setNarrowSidebarExpanded }
 
 export const workspacePaneConfig: PaneConfig = {
   ...PANEL_PANE_CONFIG,
@@ -43,7 +44,7 @@ export function measurePanelInlineSize(): void {
 
 export function sidebarNeedsReadingSpace(): boolean {
   const width = panelInlineSize()
-  if (!rightDockOpen() || width <= 0) return false
+  if (width <= 0) return false
   const tokens = createLayoutTokenResolver()
   return (
     width <
@@ -55,7 +56,8 @@ export function sidebarNeedsReadingSpace(): boolean {
 }
 
 export function sidebarCollapsedForLayout(): boolean {
-  return settingsStore.sidebarCollapsed || sidebarNeedsReadingSpace()
+  if (sidebarNeedsReadingSpace()) return !narrowSidebarExpanded()
+  return settingsStore.sidebarCollapsed
 }
 
 function flushPaneLayout(): void {

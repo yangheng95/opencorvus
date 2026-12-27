@@ -194,9 +194,9 @@
 }
 .provider-flat-list > .provider-settings-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(min(100%, calc(240px * var(--ui-scale))), 1fr) minmax(0, auto);
   grid-template-areas: "main actions";
-  gap: 0 var(--ui-gap-lg);
+  gap: var(--ui-gap-sm) var(--ui-gap-lg);
   align-items: center;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
   border: 0 solid transparent;
@@ -397,9 +397,49 @@
 .provider-row-actions .oc-button {
   --oc-button-padding-x: var(--ui-gap-lg);
   border-radius: var(--oc-radius-sm);
+  max-width: 100%;
+}
+.provider-row-actions [data-ui="provider-custom-use-default-model"],
+.provider-discovery-row .provider-row-actions [data-ui="provider-discovery-settings-use-model"] {
+  display: block;
+  align-content: center;
+  text-align: left;
+  max-width: min(100%, calc(220px * var(--ui-scale)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .provider-discovery-row .provider-row-actions .oc-button {
   min-width: calc(76px * var(--ui-scale));
+}
+
+@container settings-content (max-width: 640px) {
+  .provider-flat-list > .provider-settings-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "main"
+      "actions";
+  }
+
+  .provider-flat-list > .provider-custom-row {
+    grid-template-areas:
+      "main"
+      "actions"
+      "key";
+  }
+
+  .provider-flat-list > .provider-custom-row:has(.provider-row-models) {
+    grid-template-areas:
+      "main"
+      "actions"
+      "key"
+      "models";
+  }
+
+  .provider-row-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
 }
 .provider-row-key {
   grid-area: key;
@@ -455,10 +495,14 @@
 }
 .provider-model-field-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
   min-width: 0;
+}
+.provider-model-field-head .oc-button {
+  max-width: 100%;
 }
 .provider-advanced-fields.oc-disclosure[data-variant="surface"] {
   border: 0;

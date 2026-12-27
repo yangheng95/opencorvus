@@ -503,11 +503,7 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
    browser and Docker builds, where the viewport is unconstrained.
    ───────────────────────────────────────────────────────────── */
 @media (max-width: 420px) {
-  .titlebar-menu-trigger-label {
-    display: none;
-  }
-
-  .titlebar-menu-trigger-compact {
-    display: inline;
+  .titlebar-menu-trigger {
+    padding-inline: var(--ui-gap-xs);
   }
 }

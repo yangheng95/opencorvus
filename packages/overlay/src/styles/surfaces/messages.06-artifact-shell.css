@@ -108,10 +108,17 @@
   max-width: min(calc(440px * var(--ui-scale)), 90vw);
 }
 
+.msg-artifact__download-menu .oc-menu-item {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
 .msg-artifact__download-menu .oc-menu-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .msg-artifact__action-status {

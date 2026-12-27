@@ -174,7 +174,7 @@
 
 .expert-squad-market-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(280px * var(--ui-scale)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(280px * var(--ui-scale))), 1fr));
   gap: var(--ui-gap-lg);
 }
 
@@ -270,6 +270,7 @@
 
 .expert-squad-market-card__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-sm);
@@ -281,8 +282,10 @@
 .expert-squad-market-card__tags,
 .expert-squad-market-card__actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-xs);
+  max-width: 100%;
 }
 
 .expert-squad-local-install {
@@ -386,6 +389,13 @@
   gap: var(--ui-gap-lg);
   padding-bottom: var(--ui-gap-xl);
   border-bottom: var(--oc-border-width) solid var(--border);
+}
+
+@container settings-content (max-width: 440px) {
+  .expert-squad-identity-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-gap-md);
+  }
 }
 
 .expert-squad-identity-copy {

@@ -37,6 +37,11 @@ import { isRemoteUrl, skillImportErrorKey, skillSourceErrorNotice } from "./pres
 import { isHttpUrl } from "../../../utils/external-url"
 import { createMarketInstall } from "./market-install"
 
+const retainedSkillInstallDrafts = new Map<
+  string,
+  { type: "path" | "url" | "git"; value: string; policy: "allow" | "deny" }
+>()
+
 export function createSkillController(scope: ResourceScope) {
   const {
     refs,
@@ -354,10 +359,31 @@ export function createSkillController(scope: ResourceScope) {
     value: "",
     policy: "allow" as "allow" | "deny",
   }
-  const [skillForm, setSkillForm] = createStore({ ...initialSkillForm })
+  const skillDraftKey = (owner = skillOwner()) =>
+    owner ? `${owner.authority.revision}\0${owner.directory}` : ""
+  const restoredDraft = retainedSkillInstallDrafts.get(skillDraftKey())
+  const [skillForm, setSkillForm] = createStore(restoredDraft ? { ...restoredDraft } : { ...initialSkillForm })
   const [skillUrlError, setSkillUrlError] = createSignal(false)
   let pickerSequence = 0
   const market = createMarketInstall(scope, skillScope, refreshSkillLibrary)
+
+  createEffect(() => {
+    const key = skillDraftKey()
+    if (!key) return
+    if (
+      skillForm.type === initialSkillForm.type &&
+      skillForm.value === initialSkillForm.value &&
+      skillForm.policy === initialSkillForm.policy
+    ) {
+      retainedSkillInstallDrafts.delete(key)
+    } else {
+      retainedSkillInstallDrafts.set(key, {
+        type: skillForm.type,
+        value: skillForm.value,
+        policy: skillForm.policy,
+      })
+    }
+  })
 
   function clearSkillInstallNotice() {
     setNotice((current) => (current?.origin === "skill-install" ? undefined : current))
@@ -402,9 +428,10 @@ export function createSkillController(scope: ResourceScope) {
   createEffect(
     on(
       skillOwner,
-      () => {
+      (owner) => {
         market.resetMarket()
-        setSkillForm({ ...initialSkillForm })
+        const saved = retainedSkillInstallDrafts.get(skillDraftKey(owner))
+        setSkillForm(saved ? { ...saved } : { ...initialSkillForm })
         market.setMarketQuery("")
         market.setMarketPolicy("deny")
         setNotice(undefined)
@@ -447,6 +474,7 @@ export function createSkillController(scope: ResourceScope) {
         isCurrentDirectory: (candidate) => candidate === directory && owns(),
       })
       if (!owns()) return
+      retainedSkillInstallDrafts.delete(skillDraftKey())
       setSkillForm({ ...initialSkillForm })
       closeSkillInstallForm(true)
       await refreshSkillLibrary(directory)

@@ -276,6 +276,13 @@ export function createMcpController(scope: ResourceScope) {
           })
         }
       }
+      if (status) {
+        const activeDraft = currentDraft()
+        const editingName = activeDraft?.form.editingOriginalName
+        if (activeDraft && editingName !== undefined && !Object.hasOwn(status, editingName)) {
+          discard(activeDraft)
+        }
+      }
       const active = document.activeElement
       const shouldFocusHeading = !active || active === document.body || active === trigger || !active.isConnected
       if (status && Object.keys(status).length === 0 && shouldFocusHeading && refs.mcpStatusHeading?.isConnected) {
@@ -353,6 +360,12 @@ export function createMcpController(scope: ResourceScope) {
               ),
             ),
           })
+        }
+      }
+      if (status && !Object.hasOwn(status, name)) {
+        const activeDraft = currentDraft()
+        if (activeDraft?.form.editingOriginalName === name) {
+          discard(activeDraft)
         }
       }
       const active = document.activeElement

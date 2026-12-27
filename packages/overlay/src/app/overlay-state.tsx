@@ -52,6 +52,8 @@ import {
   syncScrollbarGuttersOnFrame,
   panelInlineSize,
   sidebarCollapsedForLayout,
+  sidebarNeedsReadingSpace,
+  setNarrowSidebarExpanded,
   schedulePaneLayout,
 } from "./layout"
 import { initPaneResizers } from "../services/pane"
@@ -423,6 +425,12 @@ export function createOverlayState() {
         return
       }
       openRightDockPanel("explorer")
+    }),
+  )
+
+  createEffect(
+    on(rsiDockOpen, (open) => {
+      if (open && sidebarNeedsReadingSpace()) setNarrowSidebarExpanded(false)
     }),
   )
 

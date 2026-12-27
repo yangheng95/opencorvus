@@ -288,8 +288,8 @@
   min-width: 0;
   min-height: var(--oc-density-icon-button);
   align-items: center;
-  flex-wrap: nowrap;
-  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
   margin-inline-start: calc(-6px * var(--ui-scale));
   margin-top: var(--ui-gap-xs);
   padding: 0;
@@ -303,12 +303,20 @@
 .conversation-turn-control__actions,
 .conversation-turn-control__facts {
   display: inline-flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   gap: var(--ui-gap-xs);
 }
 
+.conversation-turn-control__actions {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
 .conversation-turn-control__facts {
+  flex: 0 1 auto;
+  max-width: 100%;
   min-height: calc(20px * var(--ui-scale));
   margin-inline-start: var(--ui-gap-xs);
   padding-inline-start: 0;

@@ -32,6 +32,17 @@
   }
 }
 
+@container settings-content (max-width: 440px) {
+  .usage-provider-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-gap-xs);
+  }
+
+  .usage-provider-row__measure {
+    justify-content: flex-start;
+  }
+}
+
 .usage-period-control .oc-segmented__item {
   color: var(--text-muted);
   font-weight: var(--ui-font-weight-body);

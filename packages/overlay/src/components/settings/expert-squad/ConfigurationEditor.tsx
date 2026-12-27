@@ -154,7 +154,7 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               tone="neutral"
               data-ui="expert-squad-configuration-reload"
               onClick={() => {
-                if (!configurationBusy()) void openConfiguration()
+                if (!configurationBusy()) void openConfiguration({ confirmDiscard: true })
               }}
               aria-disabled={configurationBusy() || undefined}
               aria-busy={configurationLoading() || undefined}

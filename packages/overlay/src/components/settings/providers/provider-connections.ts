@@ -8,7 +8,7 @@ import { settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSa
 import { publishProviderMutation } from "../../../services/provider-mutation"
 import {
   applyProviderForm, isProviderFormDirty, mergeDiscoveredProviderModelLimits, mergeDiscoveredProviderModels,
-  modelTestTarget, ProviderModelLimitError, ProviderFormApiError, providerFormID, providerFormValues,
+  modelTestTarget, ProviderModelLimitError, ProviderFormApiError, ProviderFormConflictError, providerFormID, providerFormValues,
   validateProviderFormApi, type ProviderFormValues,
 } from "../../../services/provider-form"
 import { matchesSearchTerms } from "../../../services/text-search"
@@ -120,6 +120,7 @@ export function createProviderConnections() {
 
   async function handleTest(providerId: string, modelID?: string) {
     if (modelID && editing() !== providerId) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const target = modelID ? modelTestTarget(currentFormValues(), modelID) : undefined
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
@@ -154,6 +155,22 @@ export function createProviderConnections() {
         next.delete(providerId)
         return next
       })
+      if (opener?.isConnected) {
+        requestAnimationFrame(() => {
+          if (
+            isDisposed() ||
+            !options.isCurrentDirectory(directory) ||
+            testing().has(providerId) ||
+            !opener.isConnected ||
+            opener.matches(':disabled, [aria-disabled="true"]')
+          ) {
+            return
+          }
+          if (!document.activeElement || document.activeElement === document.body) {
+            opener.focus({ preventScroll: true })
+          }
+        })
+      }
     }
   }
 
@@ -277,6 +294,18 @@ export function createProviderConnections() {
         const next = new Set(prev)
         next.delete(providerId)
         return next
+      })
+      requestAnimationFrame(() => {
+        if (isDisposed() || !owns() || disconnecting().has(providerId)) return
+        if (document.activeElement && document.activeElement !== document.body) return
+        const row =
+          document.querySelector<HTMLElement>(`[data-testid="provider-custom-row-${CSS.escape(providerId)}"]`) ??
+          document.querySelector<HTMLElement>(`[data-testid="provider-catalog-row-${CSS.escape(providerId)}"]`)
+        const target =
+          row?.querySelector<HTMLElement>('input[type="password"]:not(:disabled)') ??
+          row?.querySelector<HTMLElement>(`[data-testid="provider-auth-${CSS.escape(providerId)}"]:not(:disabled)`) ??
+          row?.querySelector<HTMLElement>("button:not(:disabled)")
+        if (target?.isConnected) target.focus({ preventScroll: true })
       })
     }
   }
@@ -589,6 +618,27 @@ export function createProviderConnections() {
           .map(([field, value]) => [t(`provider.form.model_limits_${field}`), formatNumber(value)].join(" · "))
           .join("\n")
         setFormError(feedback(modelLimitMessageKey(e), details, { id: e.modelID }))
+        return
+      }
+      if (e instanceof ProviderFormConflictError && e.code === "PROVIDER_ALREADY_EXISTS") {
+        setFormError(feedback("mcp.duplicate_name_error", e.message, { name: id }))
+        requestAnimationFrame(() => {
+          if (isDisposed() || !ownsForm() || !refs.providerForm?.isConnected) return
+          const details = refs.providerForm.querySelector<HTMLDetailsElement>("details.provider-advanced-fields")
+          if (details && !details.open) details.open = true
+          const trigger = refs.providerForm.querySelector<HTMLElement>(
+            '.provider-advanced-summary[aria-expanded="false"]',
+          )
+          if (trigger?.isConnected) trigger.click()
+          requestAnimationFrame(() => {
+            if (isDisposed() || !ownsForm() || !refs.providerForm?.isConnected) return
+            const idInput = refs.providerForm.querySelector<HTMLInputElement>('[data-ui="provider-form-id"]:not(:disabled)')
+            if (idInput?.isConnected) {
+              idInput.scrollIntoView({ block: "nearest" })
+              idInput.focus({ preventScroll: true })
+            }
+          })
+        })
         return
       }
       setFormError(

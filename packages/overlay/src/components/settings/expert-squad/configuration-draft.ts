@@ -55,3 +55,53 @@ export function canSaveSquadConfiguration(
   if (isSquadConfigurationInvalid(configuration, values, clears)) return false
   return Object.keys(collectSquadConfigurationUpdates(configuration.fields, values, clears)).length > 0
 }
+
+export interface RetainedSquadConfigDraft {
+  revision: number
+  values: Record<string, string | boolean>
+  clears: Record<string, boolean>
+}
+
+const retainedSquadConfigDrafts = new Map<string, RetainedSquadConfigDraft>()
+
+function retainedSquadConfigDraftKey(identity: string, selection: string): string {
+  return `${identity}\u0000${selection}`
+}
+
+export function getRetainedSquadConfigDraft(
+  identity: string,
+  selection: string,
+  revision: number,
+): RetainedSquadConfigDraft | undefined {
+  if (!identity || !selection) return undefined
+  const key = retainedSquadConfigDraftKey(identity, selection)
+  const entry = retainedSquadConfigDrafts.get(key)
+  if (!entry) return undefined
+  if (entry.revision !== revision) {
+    retainedSquadConfigDrafts.delete(key)
+    return undefined
+  }
+  return entry
+}
+
+export function setRetainedSquadConfigDraft(
+  identity: string,
+  selection: string,
+  draft: RetainedSquadConfigDraft,
+): void {
+  if (!identity || !selection) return
+  retainedSquadConfigDrafts.set(retainedSquadConfigDraftKey(identity, selection), {
+    revision: draft.revision,
+    values: { ...draft.values },
+    clears: { ...draft.clears },
+  })
+}
+
+export function clearRetainedSquadConfigDraft(identity: string, selection: string): void {
+  if (!identity || !selection) return
+  retainedSquadConfigDrafts.delete(retainedSquadConfigDraftKey(identity, selection))
+}
+
+export function clearAllRetainedSquadConfigDrafts(): void {
+  retainedSquadConfigDrafts.clear()
+}

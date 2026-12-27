@@ -20,6 +20,19 @@
   border-radius: var(--oc-radius-soft);
 }
 
+@container settings-content (max-width: 440px) {
+  .oc-segmented {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .oc-segmented__item {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+}
+
 .oc-segmented__item {
   position: relative;
   display: inline-flex;

@@ -372,7 +372,7 @@ function applyTransportEdits(
   }
 }
 
-class ProviderFormConflictError extends Error {
+export class ProviderFormConflictError extends Error {
   constructor(readonly code: "PROVIDER_ALREADY_EXISTS" | "PROVIDER_REMOVED") {
     super(
       code === "PROVIDER_ALREADY_EXISTS"

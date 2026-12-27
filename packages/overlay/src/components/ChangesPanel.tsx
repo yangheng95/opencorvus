@@ -418,6 +418,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     }
   }
 
+  let branchTriggerRef: HTMLButtonElement | undefined
   async function handleSwitchBranch(branch: string): Promise<void> {
     const dir = projectDirectory()
     if (!dir || busy()) return
@@ -464,7 +465,21 @@ export function ChangesPanel(props: ChangesPanelProps) {
         })
       }
     } finally {
-      if (owns()) setSwitchingBranch(false)
+      if (owns()) {
+        setSwitchingBranch(false)
+        requestAnimationFrame(() => {
+          if (
+            disposed ||
+            !owns() ||
+            !branchTriggerRef?.isConnected ||
+            branchTriggerRef.disabled ||
+            (document.activeElement && document.activeElement !== document.body)
+          ) {
+            return
+          }
+          branchTriggerRef.focus({ preventScroll: true })
+        })
+      }
     }
   }
 
@@ -544,6 +559,9 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 <DropdownMenu.Trigger
                   as="button"
                   type="button"
+                  ref={(el: HTMLButtonElement) => {
+                    branchTriggerRef = el
+                  }}
                   class="changes-panel-branch-pill"
                   data-ui="changes-branch-switcher"
                   disabled={busy()}

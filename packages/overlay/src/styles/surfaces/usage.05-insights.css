@@ -91,11 +91,15 @@
 .usage-provider-row__identity,
 .usage-provider-row__measure {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--ui-gap-md);
+  min-width: 0;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
 }
 
 .usage-provider-row__identity strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-strong);
   font: var(--ui-font-weight-medium) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);
 }

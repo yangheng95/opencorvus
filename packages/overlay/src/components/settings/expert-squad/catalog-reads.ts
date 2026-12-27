@@ -17,8 +17,13 @@ import {
 } from "../../../services/expert-squad"
 import { expertSquadCatalogRequestKey, expertSquadCatalogScope } from "../../../services/expert-squad-scope"
 import { createSearchResultNavigation } from "../../ui/SearchField"
+import { dialogStore } from "../../../store/dialog"
 import { showAppDialog } from "../../../services/app-dialog"
-import { collectSquadConfigurationUpdates } from "./configuration-draft"
+import {
+  clearAllRetainedSquadConfigDrafts,
+  clearRetainedSquadConfigDraft,
+  collectSquadConfigurationUpdates,
+} from "./configuration-draft"
 import {
   type ExpertSquadSelectionIdentity, catalogScopeIdentity, type CapturedCatalogActionScope, type MarketSnapshot,
   readMarketDetails, type BusyAction, type CatalogFilter, type InstalledSquadSection,
@@ -114,6 +119,7 @@ export function createCatalogReads() {
   }
   onCleanup(() => {
     disposed = true
+    if (!dialogStore.config.open) clearAllRetainedSquadConfigDrafts()
     sequences.market++
     sequences.marketDetail++
     sequences.catalog++
@@ -208,6 +214,7 @@ export function createCatalogReads() {
         ) {
           return
         }
+        clearRetainedSquadConfigDraft(scope, currentKey)
         openInstalledDetailImmediate(key)
       })
       .finally(() => {
@@ -696,7 +703,7 @@ export function createCatalogReads() {
       setCatalogFilter, catalogError, actionError, setActionError, configuration, setConfiguration,
       configurationValues, setConfigurationValues, configurationClears, setConfigurationClears, configurationLoading,
       setConfigurationLoading, configurationSaving, setConfigurationSaving, configurationFeedback,
-      setConfigurationFeedback, configurationBusy, expandedAgentIDs, installedSquadSection, setInstalledSquadSection,
+      setConfigurationFeedback, configurationBusy, hasUnsavedConfigurationDraft, expandedAgentIDs, installedSquadSection, setInstalledSquadSection,
       configurationRequests, installedNavigation, currentScopeIdentity, captureCatalogActionScope,
       openInstalledDetail, returnToInstalledCatalog, writableScopeAvailable, activeBusy, isMarketInstallationBusy,
       isMarketActionBusy, currentScopeSessionID, scopedCatalog, squads, diagnosticCount, scopedMarket,

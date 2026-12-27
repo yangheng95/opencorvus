@@ -244,7 +244,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
 
       <div class="conversation-turn-control__facts">
         <Show when={hasUsage()}>
-          <Popover.Root placement="top-start" gutter={7} slide={false} fitViewport>
+          <Popover.Root placement="top-start" gutter={7} slide={true} overflowPadding={8} fitViewport>
             <Popover.Trigger
               as={Button}
               type="button"

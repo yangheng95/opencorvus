@@ -40,14 +40,22 @@ function connectionFailureMessage(error: unknown): string {
     : "settings.connection_update_failed")
 }
 
+const retainedConnectionDrafts = new Map<string, { serverUrl: string; username: string }>()
+
 export function ServerConnectionSettingsGroup() {
   const savedSnapshot = (): ConnectionSettingsInput => ({
     serverUrl: settingsStore.serverUrl,
     username: settingsStore.username,
     password: settingsStore.password,
   })
+  const connectionDraftKey = (snap: ConnectionSettingsInput) => `${snap.serverUrl}\0${snap.username}`
   let adoptedSnapshot = savedSnapshot()
-  const [draft, setDraft] = createSignal<ConnectionSettingsInput>(adoptedSnapshot)
+  const initialRetained = retainedConnectionDrafts.get(connectionDraftKey(adoptedSnapshot))
+  const [draft, setDraft] = createSignal<ConnectionSettingsInput>(
+    initialRetained
+      ? { ...adoptedSnapshot, serverUrl: initialRetained.serverUrl, username: initialRetained.username }
+      : adoptedSnapshot,
+  )
   const [saved, setSaved] = createSignal(false)
   const [error, setError] = createSignal<ConnectionFailure | null>(null)
   const [saving, setSaving] = createSignal(false)
@@ -94,6 +102,16 @@ export function ServerConnectionSettingsGroup() {
     }
   })
 
+  createEffect(() => {
+    const key = connectionDraftKey(adoptedSnapshot)
+    const current = draft()
+    if (current.serverUrl !== adoptedSnapshot.serverUrl || current.username !== adoptedSnapshot.username) {
+      retainedConnectionDrafts.set(key, { serverUrl: current.serverUrl, username: current.username })
+    } else {
+      retainedConnectionDrafts.delete(key)
+    }
+  })
+
   const clearFeedback = () => {
     saveGeneration += 1
     clearSavedTimer()
@@ -120,6 +138,7 @@ export function ServerConnectionSettingsGroup() {
     try {
       const { authority, retiredReferences, serverUrl } = await saveConnectionSettings(snapshot)
       persistenceConfirmed = true
+      retainedConnectionDrafts.delete(connectionDraftKey(adoptedSnapshot))
       if (!ownsSave()) return
       setDraft({ ...snapshot, serverUrl })
       setReferencesRetired(retiredReferences)

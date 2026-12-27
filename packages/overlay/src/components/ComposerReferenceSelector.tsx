@@ -283,7 +283,8 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
       anchorRef={props.anchorRef}
       placement="top-start"
       gutter={6}
-      slide={false}
+      slide={true}
+      overflowPadding={8}
       fitViewport
     >
       <Popover.Portal>

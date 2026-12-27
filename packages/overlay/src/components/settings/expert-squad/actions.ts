@@ -20,14 +20,18 @@ import {
   type ExpertSquadInstallationScope,
   type ExpertSquadUpdateSource,
 } from "../../../services/expert-squad"
+import { captureApiAuthority } from "../../../services/api"
 import { showAppDialog } from "../../../services/app-dialog"
 import { type SquadCatalog } from "./catalog"
 import { type MarketInstallation, type InstalledSquadSection } from "./model"
 import { saveBase64Archive } from "./presentation"
 import {
   canSaveSquadConfiguration,
+  clearRetainedSquadConfigDraft,
   collectSquadConfigurationUpdates,
+  getRetainedSquadConfigDraft,
   isSquadConfigurationInvalid,
+  setRetainedSquadConfigDraft,
 } from "./configuration-draft"
 
 export function createSquadActions(scope: SquadCatalog) {
@@ -46,6 +50,7 @@ export function createSquadActions(scope: SquadCatalog) {
     configurationFeedback,
     setConfigurationFeedback,
     configurationBusy,
+    hasUnsavedConfigurationDraft,
     setInstalledSquadSection,
     configurationRequests,
     currentScopeIdentity,
@@ -319,11 +324,18 @@ export function createSquadActions(scope: SquadCatalog) {
       })
       await uninstallExpertSquadPackage(captured.scope.directory, id, installedScope, captured.scope.authority)
       if (!captured.current()) return
-      if (nextSelection) returnToInstalledCatalog()
-      await Promise.all([
-        refreshCatalog(nextSelection, captured.scope, captured.identity),
-        refreshMarket(undefined, captured.scope, captured.identity),
-      ])
+      if (nextSelection) {
+        await Promise.all([
+          refreshCatalog(nextSelection, captured.scope, captured.identity),
+          refreshMarket(undefined, captured.scope, captured.identity),
+        ])
+        if (captured.current()) returnToInstalledCatalog()
+      } else {
+        await Promise.all([
+          refreshCatalog(nextSelection, captured.scope, captured.identity),
+          refreshMarket(undefined, captured.scope, captured.identity),
+        ])
+      }
     }
     await runBusy(busyKey, action, captured.identity, captured.current)
   }
@@ -338,23 +350,67 @@ export function createSquadActions(scope: SquadCatalog) {
     )
   }
 
-  function acceptConfiguration(next: ExpertSquadConfiguration): void {
+  function syncRetainedConfigurationDraft(
+    nextValues: Record<string, string | boolean>,
+    nextClears: Record<string, boolean>,
+  ): void {
+    const current = configuration()
+    const identity = currentScopeIdentity()
+    const selection = selectedDetailKey()
+    if (!current || !identity || !selection) return
+    const updates = collectSquadConfigurationUpdates(current.fields, nextValues, nextClears)
+    if (Object.keys(updates).length === 0) {
+      clearRetainedSquadConfigDraft(identity, selection)
+      return
+    }
+    setRetainedSquadConfigDraft(identity, selection, {
+      revision: captureApiAuthority().revision,
+      values: nextValues,
+      clears: nextClears,
+    })
+  }
+
+  function acceptConfiguration(next: ExpertSquadConfiguration, identity?: string, selection?: string): void {
     const values: Record<string, string | boolean> = {}
+    const clears: Record<string, boolean> = {}
     for (const field of next.fields) {
       values[field.key] = field.value ?? (field.type === "boolean" ? false : "")
     }
+    const retained =
+      identity && selection
+        ? getRetainedSquadConfigDraft(identity, selection, captureApiAuthority().revision)
+        : undefined
+    if (retained) {
+      for (const field of next.fields) {
+        if (field.key in retained.values) values[field.key] = retained.values[field.key]
+        if (retained.clears[field.key]) clears[field.key] = true
+      }
+    }
     batch(() => {
       setConfigurationValues(values)
-      setConfigurationClears({})
+      setConfigurationClears(clears)
       setConfiguration(next)
     })
   }
 
-  async function openConfiguration(): Promise<void> {
+  async function openConfiguration(options?: { confirmDiscard?: boolean }): Promise<void> {
     const squad = currentSquad()
     const captured = captureCatalogActionScope()
     if (!squad?.configuration || !captured || squad.source.kind !== "installed_package" || configurationBusy()) return
     const selection = selectedDetailKey()
+    if (options?.confirmDiscard && hasUnsavedConfigurationDraft()) {
+      const decision = await showAppDialog({
+        title: t("mission_board.unsaved.title"),
+        message: t("mission_board.unsaved.message"),
+        kind: "warning",
+        cancel: true,
+        cancelLabel: t("mission_board.unsaved.keep"),
+        okLabel: t("mission_board.unsaved.discard"),
+        okTone: "danger",
+        openingGuard: () => captured.current() && selectedDetailKey() === selection && hasUnsavedConfigurationDraft(),
+      })
+      if (!decision.confirmed || !captured.current() || selectedDetailKey() !== selection) return
+    }
     const sequence = ++configurationRequests.load
     const owns = () =>
       sequence === configurationRequests.load &&
@@ -371,7 +427,10 @@ export function createSquadActions(scope: SquadCatalog) {
         squad.source.installation_scope,
         captured.scope.authority,
       )
-      if (owns()) acceptConfiguration(next)
+      if (owns()) {
+        if (options?.confirmDiscard) clearRetainedSquadConfigDraft(captured.identity, selection)
+        acceptConfiguration(next, captured.identity, selection)
+      }
     } catch (error) {
       if (owns()) setConfigurationFeedback({ kind: "failed", operation: "load", error })
     } finally {
@@ -389,13 +448,20 @@ export function createSquadActions(scope: SquadCatalog) {
 
   function updateConfigurationValue(key: string, value: string | boolean): void {
     if (configurationFeedback()?.kind === "saved") setConfigurationFeedback(undefined)
-    setConfigurationValues((current) => ({ ...current, [key]: value }))
-    setConfigurationClears((current) => ({ ...current, [key]: false }))
+    const nextValues = { ...configurationValues(), [key]: value }
+    const nextClears = { ...configurationClears(), [key]: false }
+    batch(() => {
+      setConfigurationValues(nextValues)
+      setConfigurationClears(nextClears)
+    })
+    syncRetainedConfigurationDraft(nextValues, nextClears)
   }
 
   function toggleConfigurationClear(key: string): void {
     if (configurationFeedback()?.kind === "saved") setConfigurationFeedback(undefined)
-    setConfigurationClears((current) => ({ ...current, [key]: !current[key] }))
+    const nextClears = { ...configurationClears(), [key]: !configurationClears()[key] }
+    setConfigurationClears(nextClears)
+    syncRetainedConfigurationDraft(configurationValues(), nextClears)
   }
 
   function configurationInvalid(): boolean {
@@ -439,6 +505,7 @@ export function createSquadActions(scope: SquadCatalog) {
         scope.scope.authority,
       )
       if (!owns()) return
+      clearRetainedSquadConfigDraft(scope.identity, selection)
       acceptConfiguration(next)
       setConfigurationFeedback({ kind: "saved" })
     } catch (error) {

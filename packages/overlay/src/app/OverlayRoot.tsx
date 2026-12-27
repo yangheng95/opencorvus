@@ -111,7 +111,7 @@ import { boardStore, activeTaskID, activeSessionID, setBoardStore } from "../sto
 import { workLedgerActiveItem } from "../services/work-ledger"
 import { t } from "../utils/i18n"
 import { Button } from "../components/ui/Button"
-import { sidebarCollapsedForLayout, sidebarNeedsReadingSpace } from "./layout"
+import { sidebarCollapsedForLayout, sidebarNeedsReadingSpace, setNarrowSidebarExpanded } from "./layout"
 import { batch } from "solid-js"
 import { Icon } from "../components/ui/Icon"
 import { WorkLedger } from "../components/WorkLedger"
@@ -321,8 +321,14 @@ export function OverlayRoot() {
           aria-expanded={!sidebarCollapsedForLayout()}
           onClick={() => {
             const show = sidebarCollapsedForLayout()
+            const narrow = sidebarNeedsReadingSpace()
+            if (narrow && !rightDockOpen()) {
+              setNarrowSidebarExpanded(show)
+              return
+            }
             batch(() => {
-              if (show && sidebarNeedsReadingSpace()) setRightDockVisible(false)
+              if (show && narrow) setRightDockVisible(false)
+              setNarrowSidebarExpanded(show)
               setSettingsStore("sidebarCollapsed", !show)
             })
             persistMainSettings("settings.persist-sidebar-collapse", "sidebarCollapsed")

@@ -26,6 +26,7 @@ export function createProvidersController(): ProvidersController {
   async function handleSaveApiKey(providerId: string) {
     const value = apiKeyInput(providerId).trim()
     if (!value || providerMutationBusy(providerId)) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const submittedEdit = providerEdits.capture(providerId)
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
@@ -93,6 +94,22 @@ export function createProvidersController(): ProvidersController {
         const next = new Set(prev)
         next.delete(providerId)
         return next
+      })
+      requestAnimationFrame(() => {
+        if (!owns()) return
+        const active = document.activeElement
+        if (active && active !== document.body && active !== opener) return
+        const row =
+          document.querySelector<HTMLElement>(`[data-testid="provider-custom-row-${CSS.escape(providerId)}"]`) ??
+          document.querySelector<HTMLElement>(`[data-testid="provider-catalog-row-${CSS.escape(providerId)}"]`)
+        const keyInput = row?.querySelector<HTMLInputElement>('input[type="password"]:not(:disabled)')
+        if (keyInput?.isConnected) {
+          keyInput.focus({ preventScroll: true })
+          return
+        }
+        if (opener?.isConnected && !opener.matches(':disabled, [aria-disabled="true"]')) {
+          opener.focus({ preventScroll: true })
+        }
       })
     }
   }

@@ -11,8 +11,9 @@
   flex: 0 0 var(--rsi-dock-width);
   width: var(--rsi-dock-width);
   max-width: min(
+    100%,
     var(--ui-right-dock-max-width),
-    max(calc(380px * var(--ui-scale)), calc(100% - var(--ui-chat-min-width) - var(--ui-gap-md)))
+    max(min(100%, calc(380px * var(--ui-scale))), calc(100% - var(--ui-chat-min-width) - var(--ui-gap-md)))
   );
   min-width: 0;
   min-height: 0;
@@ -31,6 +32,22 @@
 
 .rsi-dock[data-open="true"] {
   animation: rsi-dock-reveal var(--ui-duration-slow) var(--ui-timing-spring) both;
+}
+
+@media (max-width: 680px) {
+  .rsi-dock[data-open="true"] {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .workspace-main:has(.rsi-dock[data-open="true"]) > .chat {
+    display: none;
+  }
+
+  .workspace-main:has(.rsi-dock[data-open="true"]) > .rsi-dock-resizer {
+    display: none;
+  }
 }
 
 .rsi-dock[data-open="false"] {

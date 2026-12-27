@@ -450,6 +450,13 @@
   gap: var(--ui-gap-md);
 }
 
+@container settings-content (max-width: 420px) {
+  .project-runtime-local-environment-variable-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-gap-sm);
+  }
+}
+
 .project-runtime-local-environment-variable-row > .oc-button {
   --oc-button-height: var(--oc-density-control-height);
   width: var(--oc-density-control-height);
