@@ -1,6 +1,8 @@
 import type { WorkLedgerChatRow } from "@opencorvus-ai/transport-protocol"
 import { setConversationStore, type ConversationExperience, type ConversationSessionInfo } from "../store/conversation-session"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { apiJson, ApiError, type ApiAuthority } from "./api"
+import { matchesArchiveState } from "./archive-state"
 import type { WorkLedgerSelectionRead } from "./work-ledger"
 
 export type ConversationSessionResponse = {
@@ -35,6 +37,42 @@ export function isStandaloneConversationTarget(
     selectedSource.id === target.sessionID.trim() &&
     Boolean(selectedSource.standalone)
   )
+}
+
+export function assertConfirmedConversationArchive(
+  response: ConversationSessionResponse,
+  target: ConversationSessionActionTarget,
+  archived: boolean,
+  standalone = false,
+): ConversationSessionResponse {
+  const session = response?.session
+  const conversation = session?.metadata?.conversation
+  if (
+    !session ||
+    session.id !== target.sessionID.trim() ||
+    typeof session.directory !== "string" ||
+    !session.directory ||
+    projectDirectoryKey(session.directory) !== projectDirectoryKey(target.directory) ||
+    typeof session.time?.updated !== "number"
+  ) {
+    throw new Error("The archive result returned a different or incomplete conversation identity.")
+  }
+  const identityValid = standalone
+    ? session.kind === "assistant" || session.kind === "root"
+    : session.kind === "assistant" &&
+      Boolean(conversation) &&
+      typeof conversation === "object" &&
+      "experience" in conversation &&
+      conversation.experience === target.experience &&
+      "surface" in conversation &&
+      conversation.surface === "right-sidebar"
+  if (!identityValid) {
+    throw new Error("The archive result returned a different or incomplete conversation identity.")
+  }
+  if (!matchesArchiveState(session.time.archived, archived)) {
+    throw new Error("The selected conversation has not reached the requested archive state.")
+  }
+  return response
 }
 
 export function setSessionRow(session: ConversationSessionInfo): void {

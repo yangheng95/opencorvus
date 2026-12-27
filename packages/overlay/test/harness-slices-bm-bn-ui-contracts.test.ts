@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  assertConfirmedConversationArchive,
   canonicalSessionPath,
   isStandaloneConversationTarget,
 } from "../src/services/conversation-session.selection"
@@ -53,6 +54,35 @@ describe("Slices BM–BN overlay pure-logic positive contracts", () => {
     expect(canonicalSessionPath({ sessionID: "ses_standalone_1", directory: "/repo-one" })).toBe(
       "session/ses_standalone_1?directory=%2Frepo-one",
     )
+
+    const archivedStandalone = {
+      ...standaloneSession,
+      time: { created: 1, updated: 3, archived: 3 },
+    }
+    expect(
+      assertConfirmedConversationArchive(
+        { session: archivedStandalone },
+        { sessionID: "ses_standalone_1", directory: "/repo-one", experience: "chat" },
+        true,
+        true,
+      ).session.time?.archived,
+    ).toBe(3)
+    expect(
+      assertConfirmedConversationArchive(
+        { session: standaloneSession },
+        { sessionID: "ses_standalone_1", directory: "/repo-one", experience: "chat" },
+        false,
+        true,
+      ).session.time?.archived,
+    ).toBeUndefined()
+    expect(() =>
+      assertConfirmedConversationArchive(
+        { session: archivedStandalone },
+        { sessionID: "ses_standalone_1", directory: "/repo-one", experience: "chat" },
+        true,
+        false,
+      ),
+    ).toThrow("different or incomplete conversation identity")
   })
 
   test("BN-02: Squad Market badge and install CTA stay scope-consistent across project/global scopes", () => {

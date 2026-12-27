@@ -82,6 +82,16 @@ export function ChatViewTitle(props: {
   }
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [itemActionBusy, setItemActionBusy] = createSignal(false)
+  const standaloneConversation = createMemo(() => {
+    const source = boardStore.selectedSource
+    const item = props.item()
+    return (
+      item?.kind === "chat" &&
+      source?.kind === "session" &&
+      source.id === item.sessionID &&
+      Boolean(source.standalone)
+    )
+  })
   const forkPendingForCurrent = createMemo(() => {
     const pending = pendingConversationFork()
     const item = props.item()
@@ -416,17 +426,19 @@ export function ChatViewTitle(props: {
                   <span>{t(copyingDebug() ? "chat.debug_copying" : "chat.debug_copy_action")}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
-                <DropdownMenu.Item
-                  as="button"
-                  type="button"
-                  data-ui="chat-title-pin"
-                  data-pinned={item().pinned ? "true" : "false"}
-                  disabled={itemActionBusy() || item().archived !== undefined}
-                  onSelect={() => void runItemAction("pin", (row) => props.onPinnedChange(row, !row.pinned))}
-                >
-                  <Icon name="pin" size="medium" />
-                  <span>{item().pinned ? t("work_ledger.action.unpin") : t("work_ledger.action.pin")}</span>
-                </DropdownMenu.Item>
+                <Show when={!standaloneConversation()}>
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    data-ui="chat-title-pin"
+                    data-pinned={item().pinned ? "true" : "false"}
+                    disabled={itemActionBusy() || item().archived !== undefined}
+                    onSelect={() => void runItemAction("pin", (row) => props.onPinnedChange(row, !row.pinned))}
+                  >
+                    <Icon name="pin" size="medium" />
+                    <span>{item().pinned ? t("work_ledger.action.unpin") : t("work_ledger.action.pin")}</span>
+                  </DropdownMenu.Item>
+                </Show>
                 <DropdownMenu.Item
                   as="button"
                   type="button"

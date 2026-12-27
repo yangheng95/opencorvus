@@ -15,7 +15,7 @@ import { retireConversationSource, hydrateConversation, resetConversationProject
 import { startSSE, stopSSE } from "./sse"
 import { resetSelectedLiveCursor } from "./selected-stream-cursor"
 import { loadConversationUiStateForSource } from "../store/conversation-ui"
-import { matchesArchiveState, settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
+import { settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import {
   apiJson, ApiError, serverSettledRequest, ApiAuthorityChangedError, captureApiAuthority,
   isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority,
@@ -36,6 +36,7 @@ import {
 import { captureComposerDraftRevision, composerSubmission, moveComposerDraft, workspaceComposerDraftKey } from "./composer-draft"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
+  assertConfirmedConversationArchive,
   canonicalSessionPath,
   claimConversationSessionForSelection,
   conversationSessionPath,
@@ -47,6 +48,7 @@ import {
   type ConversationSessionResponse,
 } from "./conversation-session.selection"
 export {
+  assertConfirmedConversationArchive,
   canonicalSessionPath,
   isStandaloneConversationTarget,
   isWorkLedgerConversationSession,
@@ -121,31 +123,6 @@ function reconcileSessionAfterCommit(sessionID: string, operation: "archive" | "
       diagnosticDetails: formatErrorDetails(error),
     })
   }
-}
-
-function confirmedConversationArchive(
-  response: ConversationSessionResponse,
-  target: ConversationSessionActionTarget,
-  archived: boolean,
-): ConversationSessionResponse {
-  const session = response?.session
-  const conversation = session?.metadata?.conversation
-  if (
-    session?.id !== target.sessionID.trim() ||
-    session.kind !== "assistant" ||
-    !session.directory ||
-    projectDirectoryKey(session.directory) !== projectDirectoryKey(target.directory) ||
-    !conversation || typeof conversation !== "object" ||
-    !("experience" in conversation) || conversation.experience !== target.experience ||
-    !("surface" in conversation) || conversation.surface !== "right-sidebar" ||
-    typeof session.time?.updated !== "number"
-  ) {
-    throw new Error("The archive result returned a different or incomplete conversation identity.")
-  }
-  if (!matchesArchiveState(session.time.archived, archived)) {
-    throw new Error("The selected conversation has not reached the requested archive state.")
-  }
-  return response
 }
 
 export function isConversationSource(source: BoardSource | null = boardStore.selectedSource): boolean {
@@ -605,19 +582,21 @@ export async function setConversationSessionArchived(
     const path = standalone ? canonicalSessionPath(target) : conversationSessionPath(target, "/archive")
     const response = await settleArchiveState({
       authority,
-      write: async () => confirmedConversationArchive(
+      write: async () => assertConfirmedConversationArchive(
         standalone
           ? { session: await apiJson<ConversationSessionInfo>(path, archived ? serverSettledRequest(request) : request) }
           : await apiJson<ConversationSessionResponse>(path, archived ? serverSettledRequest(request) : request),
         target,
         archived,
+        standalone,
       ),
-      verify: async () => confirmedConversationArchive(
+      verify: async () => assertConfirmedConversationArchive(
         standalone
           ? await claimConversationSessionForSelection({ ...target, authority })
           : await readConversationSession({ ...target, authority }),
         target,
         archived,
+        standalone,
       ),
     })
     if (!owns()) return { settled: false, admissionSequence }
