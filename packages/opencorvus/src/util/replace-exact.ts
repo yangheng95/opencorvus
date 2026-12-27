@@ -48,20 +48,6 @@ function findWholeLiteralMatches(content: string, needle: string, all: boolean):
   return matches
 }
 
-function localLineEndingAt(content: string, start: number, defaultEnding: string): string {
-  for (let i = start; i < content.length; i++) {
-    const ch = content.charCodeAt(i)
-    if (ch === 13) return content.charCodeAt(i + 1) === 10 ? "\r\n" : "\r"
-    if (ch === 10) return "\n"
-  }
-  for (let i = Math.min(start - 1, content.length - 1); i >= 0; i--) {
-    const ch = content.charCodeAt(i)
-    if (ch === 10) return i > 0 && content.charCodeAt(i - 1) === 13 ? "\r\n" : "\n"
-    if (ch === 13) return content.charCodeAt(i + 1) === 10 ? "\r\n" : "\r"
-  }
-  return defaultEnding
-}
-
 /** A literal match wins even if another block has the same logical lines,
  * while keeping CRLF sequences indivisible at match boundaries. */
 export function replaceEditSpan(
@@ -97,8 +83,17 @@ export function replaceEditSpan(
   }
   const parts: string[] = []
   let previous = 0
+  let ending = defaultEnding
+  let lineEnd = -1
+  const breaks = /\r\n|\r|\n/g
   for (const { start, end } of spans) {
-    const ending = localLineEndingAt(content, start, defaultEnding)
+    // Spans are ordered. Keep the last physical terminator for an
+    // unterminated final line, including when a span crossed several lines.
+    while (lineEnd < start) {
+      const next = breaks.exec(content)
+      lineEnd = next?.index ?? content.length
+      if (next) ending = next[0]
+    }
     parts.push(content.slice(previous, start), replacement.replace(/\r\n|\r|\n/g, ending))
     previous = end
   }

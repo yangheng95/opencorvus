@@ -2,6 +2,7 @@ import z from "zod"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Database, and, asc, desc, eq, getColumns, inArray, isNull, sql, type SQL } from "@/storage/db"
 import { Identifier } from "@/id/id"
+import { assertSessionExecutionNotArchivedInTransaction } from "./archive-target"
 import { SessionEventLog } from "./event-log"
 import { sessionControlKinds, SessionControlEventTable as Receipt, SessionControlRecordTable as Request } from "./session.sql"
 import { isDeepStrictEqual } from "node:util"
@@ -131,6 +132,13 @@ export namespace SessionControl {
         : input.payload
     const now = Date.now()
     const id = input.id ?? Identifier.ascending("session_control")
+    if (
+      (input.status ?? "pending") === "pending" &&
+      (input.kind === "manual_summarize" || input.kind === "compaction_request") &&
+      (!input.id || !db.select({ id: Request.id }).from(Request).where(eq(Request.id, id)).get())
+    ) {
+      assertSessionExecutionNotArchivedInTransaction(db, input.sessionID, id)
+    }
     const created = db.insert(Request)
       .values({
         id,

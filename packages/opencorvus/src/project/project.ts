@@ -388,7 +388,7 @@ export namespace Project {
 
   function writeAttributes(id: string, patch: Partial<Pick<ProjectContracts.Row,
     "time_initialized" | "time_pinned" | "name" | "icon_url" | "icon_color" | "commands" | "time_updated">>,
-    generation?: string, worktree?: string) {
+    generation?: string, worktree?: string, expectedIconURL?: string | null) {
     const instance = ProjectInstanceContext.tryUse()
     const expected = generation ?? (instance?.project.id === id ? instance.projectGeneration : undefined)
     return Database.immediateTransaction(db => {
@@ -400,6 +400,7 @@ export namespace Project {
           directory: worktree ?? row.worktree, message: `Project ${id} occurrence changed before attribute update`,
         })
       }
+      if (expectedIconURL !== undefined && row.icon_url !== expectedIconURL) return fromRow(row)
       const updated = db.update(ProjectTable).set({ ...patch, time_updated: patch.time_updated ?? row.time_updated })
         .where(and(eq(ProjectTable.id, id), eq(ProjectTable.generation, row.generation), registeredProject)).returning().get()
       if (!updated) throw new NotFoundError({ message: `Project not found: ${id}` })
@@ -422,7 +423,8 @@ export namespace Project {
 
   async function discoverIcon(input: Info, generation: string) {
     if (!isGitRepo(input.worktree)) return
-    if (input.icon?.url) return
+    const expectedIconURL = input.icon?.url ?? null
+    if (expectedIconURL) return
     const matches = await Glob.scan("**/favicon.{ico,png,svg,jpg,jpeg,webp}", {
       cwd: input.worktree,
       absolute: true,
@@ -434,7 +436,7 @@ export namespace Project {
     const base64 = buffer.toString("base64")
     const mime = Filesystem.mimeType(shortest) || "image/png"
     const url = `data:${mime};base64,${base64}`
-    writeAttributes(input.id, { icon_url: url, time_updated: Date.now() }, generation, input.worktree)
+    writeAttributes(input.id, { icon_url: url, time_updated: Date.now() }, generation, input.worktree, expectedIconURL)
   }
 
   export function setInitialized(id: string) {

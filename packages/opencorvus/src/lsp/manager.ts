@@ -284,15 +284,14 @@ async function getOrStartClient(input: {
     activeClients.set(key, entry)
     try {
       await client.ready()
-      if (!client.isClosed) {
-        ensureIdleSweep()
-        return client
-      }
+      if (client.isClosed) throw new Error("Server closed during initialization")
+      ensureIdleSweep()
+      return client
     } catch (error) {
       log.warn("failed to initialize LSP server", { serverID: spec.id, error })
+      await retireClient(key, entry)
+      throw new Error(`Failed to initialize Language Server ${spec.id}`, { cause: error })
     }
-    await retireClient(key, entry)
-    return undefined
   })
   return awaitWithAbort(startup, input.signal)
 }
@@ -518,14 +517,12 @@ async function queryCodeIntelligence(input: {
       },
     }
   }
-  const client = await getOrStartClient({
-    workspaceRoot: input.workspaceRoot,
-    filePath: absPath,
-    config: input.config,
-    signal: input.signal,
-  })
+  if (!enabled(input.config)) throw unavailableServer(absPath)
+  const spec = findServerForFile(absPath, input.config, which, input.workspaceRoot)
+  const client = spec ? await getOrStartClient({ ...input, filePath: absPath, resolvedSpec: spec }) : undefined
   input.signal?.throwIfAborted()
   if (!client) {
+    if (spec) throw unavailableServer(absPath)
     if (canUseEmbeddedTs(absPath)) {
       if (input.action === "hover" || input.action === "definition") {
         registerWorkspaceForInstanceCleanup(input.workspaceRoot)

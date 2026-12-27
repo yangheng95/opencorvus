@@ -1,4 +1,3 @@
-import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import z from "zod"
 import {
   WorkLedgerArchiveList,
@@ -9,11 +8,10 @@ import {
   WorkLedgerProjectRow,
   WorkLedgerTaskRow,
 } from "@opencorvus-ai/transport-protocol"
-import { EngineTaskTable } from "@/engine/engine.sql"
-import { findTask, listTaskRows, missionTaskBinding, pendingInteractionCounts, taskUpdatedTimeSql } from "@/engine/store"
+import { findTask, listTaskRows, missionTaskBinding, pendingInteractionCounts } from "@/engine/store"
 import { missionRecord, type MissionTaskProjectionValue } from "@/mission/projection"
 import { missionSessionFromInfo } from "@/mission/session"
-import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
+import { ProjectTable } from "@/project/project.sql"
 import { Project } from "@/project/project"
 import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
@@ -27,6 +25,8 @@ import { rightSidebarConversationExperience } from "@/chat/identity"
 import { sessionForkLineage } from "@/session/fork-lineage"
 import { basenameOfPath } from "@/artifact-space/classify"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { type WorkLedgerTopRowCandidate, type WorkLedgerListInput, topRowCandidates } from "./candidate-query"
+export { canonicalForkSearchPattern } from "./candidate-query"
 
 type WorkLedgerListValue = z.infer<typeof WorkLedgerList>
 type WorkLedgerArchiveRowValue = z.infer<typeof WorkLedgerArchiveRow>
@@ -249,47 +249,6 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
   })
 }
 
-type WorkLedgerTopRowCandidate = {
-  kind: "project" | "mission" | "task" | "chat"
-  id: string
-  sessionID: string | null
-  directory: string
-  title: string
-  created: number
-  updated: number
-  pinned: number
-  rowKey: string
-}
-
-type WorkLedgerListInput = {
-  directory?: string
-  search?: string
-  limit?: number
-  cursorUpdated?: number
-  cursorPinned?: boolean
-  cursorRowKey?: string
-  archivedOnly?: boolean
-}
-
-function searchPattern(search: string | undefined): string | undefined {
-  const term = search?.trim()
-  return term ? unicodeCaseInsensitiveGlob(term) : undefined
-}
-
-export function canonicalForkSearchPattern(search: string | undefined): string | undefined {
-  const term = search?.trim()
-  if (!term) return undefined
-  // Session titles persist the generated suffix in English. Match the displayed
-  // suffix in this same query, before ordering and cursor pagination.
-  const normalized = term
-    .replace(/\s*[（(]\s*(?:分支|fork)\s*#(\d+)\s*[）)]/giu, " (fork #$1)")
-    .replace(/(?:分支|\bfork)\s*#(\d+)/giu, "fork #$1")
-    .replace(/\s*[（(]\s*(?:分支|fork)$/iu, " (fork #")
-    .replace(/分支$/u, "fork #")
-    .trim()
-  return normalized === term ? undefined : unicodeCaseInsensitiveGlob(normalized)
-}
-
 function chatExecution(sessionID: string) {
   const status = resolveSessionActivityStatus(sessionID)
   if (status !== "active") return { status }
@@ -473,225 +432,6 @@ function workLedgerChatFromSession(
         }
       : {}),
     ...(forkCount !== undefined && forkCount > 0 ? { forkCount } : {}),
-  })
-}
-
-function canonicalDirectoryFilterValues(db: Database.TxOrDb, rawDirectory: string | undefined): string[] | undefined {
-  const trimmed = rawDirectory?.trim()
-  if (!trimmed) return undefined
-  const candidates = new Set<string>()
-  for (const row of db
-    .select({ worktree: ProjectTable.worktree, sandboxes: ProjectTable.sandboxes })
-    .from(ProjectTable)
-    .where(registeredProject)
-    .all()) {
-    candidates.add(row.worktree)
-    for (const sandbox of row.sandboxes ?? []) candidates.add(sandbox)
-  }
-  for (const row of db.selectDistinct({ directory: SessionTable.directory }).from(SessionTable).all()) {
-    candidates.add(row.directory)
-  }
-  const matched = [...candidates].filter((candidate) => Project.samePath(candidate, trimmed))
-  return matched.length > 0 ? matched : [trimmed]
-}
-
-function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput) {
-  const search = searchPattern(input.search)
-  const forkSearch = canonicalForkSearchPattern(input.search)
-  const limit = input.limit + 1
-  const archivedOnly = input.archivedOnly === true
-  const missionRequestPath = "$.mission.pendingPrompt.text"
-  const sessionProjectNameMatches = sql`EXISTS (
-    SELECT 1
-    FROM ${ProjectTable}
-    WHERE ${ProjectTable.id} = ${SessionTable.project_id}
-      AND ${ProjectTable.name} GLOB ${search ?? null}
-  )`
-  const sessionArchiveCondition = sql`${belongsToRegisteredProject(SessionTable.project_id)} AND ${sessionNotDeletedSql(SessionTable.id)} AND
-    ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}`
-  const taskNotDeletedCondition = sql`NOT EXISTS (
-    SELECT 1
-    FROM ${ProtocolEventTable} AS deleted_task_event
-    WHERE deleted_task_event.aggregate_type = 'task'
-      AND deleted_task_event.aggregate_id = ${EngineTaskTable.id}
-      AND deleted_task_event.type = 'task.deleted'
-  )`
-  const taskArchiveCondition = archivedOnly
-    ? sql`${EngineTaskTable.time_archived} IS NOT NULL AND ${taskNotDeletedCondition}`
-    : sql`${EngineTaskTable.time_archived} IS NULL
-        AND ${taskNotDeletedCondition}
-        AND NOT EXISTS (
-          SELECT 1
-          FROM ${SessionTable} AS mission_root
-          WHERE ${EngineTaskTable.source} = 'mission'
-            AND json_extract(${EngineTaskTable.metadata}, '$.actor') = 'mission'
-            AND mission_root.id = json_extract(${EngineTaskTable.metadata}, '$.mission.session_id')
-            AND mission_root.project_id = ${EngineTaskTable.project_id}
-            AND mission_root.kind = 'mission'
-            AND json_extract(mission_root.metadata, '$.mission.id') = json_extract(${EngineTaskTable.metadata}, '$.mission.id')
-        )`
-  return Database.use((db) => {
-    const directories = canonicalDirectoryFilterValues(db, input.directory)
-    const directoryJson = directories ? JSON.stringify(directories) : null
-    const matchesDirectory = (column: ReturnType<typeof sql> | typeof ProjectTable.worktree | typeof SessionTable.directory) =>
-      directoryJson === null
-        ? sql`1 = 1`
-        : sql`${column} IN (SELECT value FROM json_each(${directoryJson}))`
-    return db.all<WorkLedgerTopRowCandidate>(sql`
-      WITH top_rows AS (
-        SELECT
-          'project' AS kind,
-          ${ProjectTable.id} AS id,
-          NULL AS sessionID,
-          ${ProjectTable.worktree} AS directory,
-          COALESCE(${ProjectTable.name}, '') AS title,
-          ${ProjectTable.time_created} AS created,
-          ${ProjectTable.time_updated} AS updated
-          ,CASE WHEN ${ProjectTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
-        FROM ${ProjectTable}
-        WHERE ${registeredProject} AND ${archivedOnly ? 0 : 1} = 1
-          AND ${matchesDirectory(ProjectTable.worktree)}
-          AND (
-            ${search ?? null} IS NULL
-            OR ${ProjectTable.name} GLOB ${search ?? null}
-            OR ${ProjectTable.id} GLOB ${search ?? null}
-            OR ${ProjectTable.worktree} GLOB ${search ?? null}
-          )
-        UNION ALL
-        SELECT
-          'mission' AS kind,
-          json_extract(${SessionTable.metadata}, '$.mission.id') AS id,
-          ${SessionTable.id} AS sessionID,
-          ${SessionTable.directory} AS directory,
-          ${SessionTable.title} AS title,
-          ${SessionTable.time_created} AS created,
-          ${SessionTable.time_updated} AS updated
-          ,CASE WHEN ${SessionTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
-        FROM ${SessionTable}
-        WHERE ${SessionTable.kind} = 'mission'
-          AND ${sessionArchiveCondition}
-          AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
-          AND (
-            ${matchesDirectory(SessionTable.directory)}
-            OR EXISTS (
-              SELECT 1
-              FROM ${ProjectTable} AS owning_project
-              WHERE owning_project.id = ${SessionTable.project_id}
-                AND ${matchesDirectory(sql`owning_project.worktree`)}
-            )
-          )
-          AND (
-            ${search ?? null} IS NULL
-            OR 'mission' GLOB ${search ?? null}
-            OR ${SessionTable.title} GLOB ${search ?? null}
-            OR ${SessionTable.directory} GLOB ${search ?? null}
-            OR json_extract(${SessionTable.metadata}, '$.mission.id') GLOB ${search ?? null}
-            OR (
-              json_type(${SessionTable.metadata}, ${missionRequestPath}) = 'text'
-              AND json_extract(${SessionTable.metadata}, ${missionRequestPath}) GLOB ${search ?? null}
-            )
-            OR ${sessionProjectNameMatches}
-            OR EXISTS (
-              SELECT 1
-              FROM ${EngineTaskTable} AS mission_task
-              WHERE mission_task.project_id = ${SessionTable.project_id}
-                AND mission_task.time_archived IS NULL
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM ${ProtocolEventTable} AS deleted_mission_task_event
-                  WHERE deleted_mission_task_event.aggregate_type = 'task'
-                    AND deleted_mission_task_event.aggregate_id = mission_task.id
-                    AND deleted_mission_task_event.type = 'task.deleted'
-                )
-                AND mission_task.source = 'mission'
-                AND json_extract(mission_task.metadata, '$.actor') = 'mission'
-                AND json_extract(mission_task.metadata, '$.mission.id') = json_extract(${SessionTable.metadata}, '$.mission.id')
-                AND json_extract(mission_task.metadata, '$.mission.session_id') = ${SessionTable.id}
-                AND (
-                  'task' GLOB ${search ?? null}
-                  OR mission_task.title GLOB ${search ?? null}
-                  OR mission_task.id GLOB ${search ?? null}
-                )
-            )
-          )
-        UNION ALL
-        SELECT
-          'chat' AS kind,
-          ${SessionTable.id} AS id,
-          ${SessionTable.id} AS sessionID,
-          ${SessionTable.directory} AS directory,
-          ${SessionTable.title} AS title,
-          ${SessionTable.time_created} AS created,
-          ${SessionTable.time_updated} AS updated
-          ,CASE WHEN ${SessionTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
-        FROM ${SessionTable}
-        WHERE ${SessionTable.kind} = 'assistant'
-          AND ${sessionArchiveCondition}
-          AND json_extract(${SessionTable.metadata}, '$.conversation.surface') = 'right-sidebar'
-          AND json_extract(${SessionTable.metadata}, '$.conversation.experience') IN ('chat', 'work')
-          AND (
-            ${matchesDirectory(SessionTable.directory)}
-            OR EXISTS (
-              SELECT 1
-              FROM ${ProjectTable} AS owning_project
-              WHERE owning_project.id = ${SessionTable.project_id}
-                AND ${matchesDirectory(sql`owning_project.worktree`)}
-            )
-          )
-          AND (
-            ${search ?? null} IS NULL
-            OR 'chat' GLOB ${search ?? null}
-            OR json_extract(${SessionTable.metadata}, '$.conversation.experience') GLOB ${search ?? null}
-            OR ${SessionTable.title} GLOB ${search ?? null}
-            OR (${forkSearch ?? null} IS NOT NULL AND ${SessionTable.title} GLOB ${forkSearch ?? null})
-            OR ${SessionTable.id} GLOB ${search ?? null}
-            OR ${SessionTable.directory} GLOB ${search ?? null}
-            OR ${sessionProjectNameMatches}
-          )
-        UNION ALL
-        SELECT
-          'task' AS kind,
-          ${EngineTaskTable.id} AS id,
-          ${EngineTaskTable.session_id} AS sessionID,
-          COALESCE(task_session.directory, ${ProjectTable.worktree}, '') AS directory,
-          ${EngineTaskTable.title} AS title,
-          ${EngineTaskTable.time_created} AS created,
-          ${taskUpdatedTimeSql} AS updated
-          ,CASE WHEN ${EngineTaskTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
-        FROM ${EngineTaskTable}
-        LEFT JOIN ${SessionTable} AS task_session ON ${EngineTaskTable.session_id} = task_session.id
-        LEFT JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
-        WHERE ${registeredProject} AND (${taskArchiveCondition})
-          AND ${matchesDirectory(sql`COALESCE(task_session.directory, ${ProjectTable.worktree}, '')`)}
-          AND (
-            ${search ?? null} IS NULL
-            OR 'task' GLOB ${search ?? null}
-            OR ${EngineTaskTable.title} GLOB ${search ?? null}
-            OR ${EngineTaskTable.id} GLOB ${search ?? null}
-            OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') GLOB ${search ?? null}
-            OR ${ProjectTable.name} GLOB ${search ?? null}
-          )
-      )
-      SELECT
-        kind,
-        id,
-        sessionID,
-        directory,
-        title,
-        created,
-        updated,
-        pinned,
-        kind || ':' || id AS rowKey
-      FROM top_rows
-      WHERE (
-        ${input.cursorUpdated ?? null} IS NULL
-        OR pinned < ${input.cursorPinned ? 1 : 0}
-        OR (pinned = ${input.cursorPinned ? 1 : 0} AND updated < ${input.cursorUpdated ?? null})
-        OR (pinned = ${input.cursorPinned ? 1 : 0} AND updated = ${input.cursorUpdated ?? null} AND (kind || ':' || id) < ${input.cursorRowKey ?? null})
-      )
-      ORDER BY pinned DESC, updated DESC, rowKey DESC
-      LIMIT ${limit}
-    `)
   })
 }
 

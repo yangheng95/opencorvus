@@ -108,7 +108,7 @@ export function progress(sessionID: string, opts: OutputOptions) {
     clear()
     let calls = steps.size
     let billingCoveragePct: number | null = measured ? (priced * 100) / measured : null
-    if (!steps.size && settled && settled.stepCount > 0) {
+    if (settled) {
       usage.input = settled.tokens.input
       usage.output = settled.tokens.output
       usage.reasoning = settled.tokens.reasoning

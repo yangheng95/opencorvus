@@ -294,6 +294,7 @@ export namespace SessionHarnessDriver {
           }
 
           case "compact": {
+            assertSessionExecutionNotArchived(session, submissionID)
             await clearRewindCursorForSession(sessionID)
             const msgs = await Session.messages({ sessionID })
             const lastUser = msgs.findLast(

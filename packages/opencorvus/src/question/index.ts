@@ -358,7 +358,7 @@ export namespace Question {
             try {
               if (!settleIfCommitted(entry)) await run(now)
             } catch (error) {
-              rejectWaiters(entry, error)
+              if (!settleIfCommitted(entry)) rejectWaiters(entry, error)
               throw error
             }
           },
@@ -577,7 +577,8 @@ export namespace Question {
     try {
       await result.publication.retry()
     } catch (error) {
-      rejectWaiters(entry, error)
+      // Subscriber delivery is retriable independently of the committed answer.
+      if (!settleIfCommitted(entry)) rejectWaiters(entry, error)
       throw error
     }
     if ("terminal" in result) {

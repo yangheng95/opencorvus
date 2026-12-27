@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { syncPartInTransaction } from "@/memory/history/projection"
 import { syncMessageInTransaction } from "@/artifact-space/indexer"
 import z from "zod"
@@ -241,8 +242,8 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
   const bundle = HydrationBundle.safeParse(first.payload[ROLLOUT_HYDRATION_KEY])
   if (!bundle.success) invalidRollout(`Invalid rollout bundle at ${bundle.error.issues[0]!.path.join(".")}`)
-  if (bundle.data.version === 4 && bundle.data.event_count !== undefined) {
-    if (lines.length !== bundle.data.event_count) {
+  if (bundle.data.version === 4) {
+    if (bundle.data.event_count !== undefined && lines.length !== bundle.data.event_count) {
       invalidRollout(`Rollout expected ${bundle.data.event_count} events, found ${lines.length}`)
     }
     for (const [position, event] of lines.entries()) {
@@ -251,66 +252,28 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
       }
     }
   }
-  const messageIDs = new Set(bundle.data.messages.map((msg) => msg.id))
-  const partIDs = new Set<string>()
-  const outcomeIDs = new Set<string>()
-  for (const msg of bundle.data.messages) {
-    for (const part of msg.parts) partIDs.add(part.id)
-    for (const req of msg.tool_requests) {
-      partIDs.add(req.id)
-      if (req.outcome) outcomeIDs.add(req.outcome.id)
-    }
+  // The importer rebinds all reference IDs through the same two maps.
+  // Reject ambiguous identities before preparing or publishing resources.
+  const identities = new Set<string>()
+  function claim(id: string) {
+    if (identities.has(id)) invalidRollout(`Duplicate rollout identity ${id}`)
+    identities.add(id)
   }
-  for (const [position, event] of lines.entries()) {
-    const p = event.payload
-    const requireMessageRef = (label: string, value: unknown) => {
-      if (typeof value === "string" && !messageIDs.has(value)) {
-        invalidRollout(`Rollout event ${position + 1} (${event.kind}) references unknown ${label} ${value}`)
-      }
-    }
-    const requirePartRef = (label: string, value: unknown) => {
-      if (typeof value === "string" && !partIDs.has(value)) {
-        invalidRollout(`Rollout event ${position + 1} (${event.kind}) references unknown ${label} ${value}`)
-      }
-    }
-    if (event.kind === "user_input") {
-      if (!messageIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (user_input) references unknown Message ${event.ref_id}`)
-      requireMessageRef("message_id", p.message_id)
-      if (typeof p.message_id === "string" && p.message_id !== event.ref_id) {
-        invalidRollout(`Rollout event ${position + 1} (user_input) message_id ${p.message_id} disagrees with ref_id ${event.ref_id}`)
-      }
-    } else if (event.kind === "assistant_turn") {
-      if (!messageIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (assistant_turn) references unknown Message ${event.ref_id}`)
-      requireMessageRef("message_id", p.message_id)
-      requireMessageRef("parent_id", p.parent_id)
-    } else if (event.kind === "tool_call") {
-      if (!partIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (tool_call) references unknown Part ${event.ref_id}`)
-      requirePartRef("part_id", p.part_id)
-      requireMessageRef("message_id", p.message_id)
-    } else if (event.kind === "tool_result") {
-      if (!partIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (tool_result) references unknown Part ${event.ref_id}`)
-      requirePartRef("part_id", p.part_id)
-      requireMessageRef("message_id", p.message_id)
-      if (typeof p.outcome_id === "string" && !outcomeIDs.has(p.outcome_id)) {
-        invalidRollout(`Rollout event ${position + 1} (tool_result) references unknown outcome_id ${p.outcome_id}`)
-      }
-    } else if (event.kind === "compaction_checkpoint") {
-      requireMessageRef("message_id", p.message_id)
-      requireMessageRef("anchor_id", p.anchor_id)
-      requireMessageRef("tail_start_id", p.tail_start_id)
-    } else {
-      requireMessageRef("message_id", p.message_id)
-      requirePartRef("part_id", p.part_id)
-    }
-  }
-  const results = new Map(lines.filter((line) => line.kind === "tool_result").map((line) => [line.ref_id, line.payload]))
+  const messages = new Map<string, Message.Info>()
+  const parts = new Map<string, Message.Part>()
+  type Request = z.infer<typeof HydrationMessages>[number]["tool_requests"][number]
+  const requests = new Map<string, { messageID: string; tool: string; callID: string; outcome: Request["outcome"] }>()
   for (const msg of bundle.data.messages) {
     const info = Message.Info.safeParse({ ...msg.data, id: msg.id, sessionID: first.session_id })
     if (!info.success) invalidRollout(`Invalid Message ${msg.id}`)
+    claim(msg.id)
+    messages.set(msg.id, info.data)
     if (info.data.role === "user" && msg.tool_requests.length) invalidRollout(`Tool request on user Message ${msg.id}`)
     for (const part of msg.parts) {
       const value = Message.Part.safeParse({ ...part.data, id: part.id, messageID: msg.id, sessionID: first.session_id })
       if (!value.success || value.data.type === "tool") invalidRollout(`Invalid ordinary Part ${part.id}`)
+      claim(part.id)
+      parts.set(part.id, value.data)
       assertOrdinaryPartStorable(part.id, part.data, info.data)
     }
     for (const request of msg.tool_requests) {
@@ -326,10 +289,57 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
       })
       if (!state.success) invalidRollout(`Invalid Tool state on request ${request.id}`)
       assertToolFactsStorable(request.id, request.data, outcome)
-      const result = results.get(request.id)
-      if (result && (!outcome || result.message_id !== msg.id || result.part_id !== request.id ||
-        result.outcome_id !== request.outcome!.id || result.outcome !== outcome.outcome)) {
-        invalidRollout(`Tool result does not match request ${request.id}`)
+      claim(request.id)
+      if (request.outcome) claim(request.outcome.id)
+      requests.set(request.id, {
+        messageID: msg.id, tool: request.data.tool, callID: request.data.callID, outcome: request.outcome,
+      })
+    }
+  }
+
+  const results = new Map<string, SessionEventRolloutLine["payload"]>()
+  for (const [position, event] of lines.entries()) {
+    const { ref_id: ref, payload: p } = event
+    function fail(field: string): never {
+      invalidRollout(`Rollout event ${position + 1} (${event.kind}) has invalid ${field} for ${ref}`)
+    }
+    if (event.kind === "user_input" || event.kind === "assistant_turn") {
+      const info = messages.get(ref) ?? fail("ref_id")
+      if (p.message_id !== ref) fail("message_id")
+      const role = event.kind === "user_input" ? "user" : "assistant"
+      if (info.role !== role || p.role !== role) fail("role")
+      if (info.role === "assistant" && (p.parent_id !== info.parentID || messages.get(info.parentID)?.role !== "user")) {
+        fail("parent_id")
+      }
+    } else if (event.kind === "tool_call" || event.kind === "tool_result") {
+      const request = requests.get(ref) ?? fail("ref_id")
+      if (p.part_id !== ref) fail("part_id")
+      if (p.message_id !== request.messageID || messages.get(request.messageID)?.role !== "assistant") fail("message_id")
+      if (p.tool !== request.tool) fail("tool")
+      if ((event.kind === "tool_call" || p.call_id !== undefined) && p.call_id !== request.callID) fail("call_id")
+      if (event.kind === "tool_result") {
+        const outcome = request.outcome ?? fail("outcome")
+        if (p.outcome_id !== outcome.id || p.outcome !== outcome.data.outcome) fail("outcome_id or outcome")
+        const { [ROLLOUT_HYDRATION_KEY]: _bundle, ...result } = p
+        const prior = results.get(ref)
+        if (prior && !isDeepStrictEqual(prior, result)) fail("tool result (conflicting duplicate)")
+        results.set(ref, result)
+      }
+    } else if (event.kind === "compaction_checkpoint") {
+      const part = parts.get(ref) ?? fail("ref_id")
+      if (part.type !== "compaction" || p.part_id !== ref) fail("part_id")
+      if (p.message_id !== part.messageID || messages.get(part.messageID)?.role !== "assistant") fail("message_id")
+      for (const field of ["anchor_id", "tail_start_id"] as const) {
+        const id = part[field]
+        if (p[field] !== id || (id !== undefined && !messages.has(id))) fail(field)
+      }
+    } else {
+      if (p.message_id !== undefined && (typeof p.message_id !== "string" || !messages.has(p.message_id))) fail("message_id")
+      if (p.part_id !== undefined) {
+        const id = p.part_id
+        if (typeof id !== "string") fail("part_id")
+        const owner = parts.get(id)?.messageID ?? requests.get(id)?.messageID
+        if (!owner || (p.message_id !== undefined && owner !== p.message_id)) fail("part_id")
       }
     }
   }

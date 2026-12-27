@@ -21,6 +21,7 @@ export type CommandInactivityResult = {
   failure?: { kind: "deadline" | "inactivity" | "spawn" | "output" | "exit"; message: string }
 }
 type CommandInactivityInput = {
+  signal?: AbortSignal
   executable: string
   args: string[]
   cwd: string
@@ -72,6 +73,7 @@ async function runCommand(
         command: { executable: input.executable, args: input.args },
         cwd: input.cwd,
         env: input.env,
+        signal: input.signal,
         deadlineAt: input.deadlineAt,
         inactivityTimeoutMs: input.inactivityTimeoutMs,
         inactivityTimeoutMessage: `Command produced no stdout/stderr activity for ${input.inactivityTimeoutMs}ms`,
@@ -82,6 +84,7 @@ async function runCommand(
       true,
     )
   } catch (error) {
+    input.signal?.throwIfAborted()
     const errors = failures(error)
     const primary = errors[0]
     const controlled = errors.find(

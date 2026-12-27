@@ -86,6 +86,7 @@ export function parseBrowserNetworkPolicy(policy: unknown, generation: unknown) 
 }
 
 interface ManagedSession {
+  pendingRetirements?: Map<ManagedTab, Promise<void>>
   cleanup?: { reason: string; tabs: Set<ManagedTab>; pending?: Promise<void> }
   disconnect?: () => void
   screencast?: Screencast

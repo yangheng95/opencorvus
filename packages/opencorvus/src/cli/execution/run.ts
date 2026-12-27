@@ -221,12 +221,9 @@ export async function run(args: Options) {
             },
           )
           const result = finalResult(reply, schema)
-          let settledUsage: import("@/session/turn-usage").SettledTurnUsageSummary | undefined
-          if (display.stepCount() === 0) {
-            const { summarizeSettledTurnUsage } = await import("@/session/turn-usage")
-            const listed = await target.sdk.session.messages({ sessionID }, { signal: controller.signal }).catch(() => undefined)
-            settledUsage = summarizeSettledTurnUsage(listed?.data ?? [reply], messageID, reply.info)
-          }
+          const { summarizeSettledTurnUsage } = await import("@/session/turn-usage")
+          const listed = await target.sdk.session.messages({ sessionID }, { signal: controller.signal, throwOnError: true })
+          const settledUsage = summarizeSettledTurnUsage(listed.data, messageID, reply.info)
           return { kind: "reply" as const, result, display, info: reply.info, settledUsage }
         } finally {
           display.clear()

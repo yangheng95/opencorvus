@@ -503,7 +503,7 @@ export namespace RsiRuntimeCurator {
       { sessionRuntimeFromNativeAgent },
       { Provider },
       { LLM },
-      { collectLLMText },
+      { collectLLMText, NonReplayableLLMActivityPolicy },
     ] = await Promise.all([
       import("@/config/config"),
       import("@/config/effective"),
@@ -576,6 +576,7 @@ export namespace RsiRuntimeCurator {
     const parsed = await RsiConversation.observeDecision(conversation, "curator", model, async (observer) => {
       const raw = await collectLLMText({
         ...observer,
+        policy: NonReplayableLLMActivityPolicy,
         context: { sessionID: curateRequestID, provider: model.providerID, model: model.id },
         external,
         start: (run) =>

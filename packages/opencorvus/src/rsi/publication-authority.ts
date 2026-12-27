@@ -325,6 +325,7 @@ export namespace RsiPublicationAuthority {
     })
     const {
       reports,
+      capsuleRevisionIDs,
       replayPlanID,
       state: planState,
       reason: planReason,
@@ -360,6 +361,7 @@ export namespace RsiPublicationAuthority {
     ctx.signal.throwIfAborted()
     const critic =
       deterministicAntiOverfittingCheck({
+        capsuleRevisionIDs,
         changedEntries: manifest.changed_assets.map((x) => [x.key, candidate.tree.get(x.key) ?? null]),
       }) ??
       (planState === "passed" && skillBenefit?.assisted !== "insufficient" && reports.every((x) => x.total > 0)

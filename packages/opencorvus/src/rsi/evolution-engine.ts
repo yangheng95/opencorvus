@@ -87,11 +87,12 @@ function parseJsonBlock(raw: string): unknown {
 }
 
 export function deterministicAntiOverfittingCheck(input: {
+  capsuleRevisionIDs: readonly string[]
   changedEntries: ReadonlyArray<[string, string | null]>
 }): CriticDecision | undefined {
   for (const [assetPath, content] of input.changedEntries) {
     if (content === null) continue
-    if (/\bcap_[a-zA-Z0-9]{10,}\b/.test(content) || /\bfake_benchmark_answer\b/i.test(content)) {
+    if (input.capsuleRevisionIDs.some((id) => content.includes(id))) {
       return {
         verdict: "rejected",
         notes: `Rejected overfitting artifact in ${assetPath}: references literal evaluation capsule identifiers`,
@@ -256,7 +257,7 @@ export namespace RsiEvolutionEngine {
       { sessionRuntimeFromNativeAgent },
       { Provider },
       { LLM },
-      { collectLLMText },
+      { collectLLMText, NonReplayableLLMActivityPolicy },
     ] = await Promise.all([
       import("@/config/config"),
       import("@/config/effective"),
@@ -384,6 +385,7 @@ export namespace RsiEvolutionEngine {
       const raw = input.genome
         ? await collectLLMText({
             ...observer,
+            policy: NonReplayableLLMActivityPolicy,
             context,
             external,
             start: (run) =>
@@ -632,7 +634,7 @@ export namespace RsiEvolutionEngine {
       { sessionRuntimeFromNativeAgent },
       { Provider },
       { LLM },
-      { collectLLMText },
+      { collectLLMText, NonReplayableLLMActivityPolicy },
     ] = await Promise.all([
       import("@/config/config"),
       import("@/config/effective"),
@@ -675,6 +677,7 @@ export namespace RsiEvolutionEngine {
         return await RsiConversation.observeDecision(input.conversation, "critic", model, async (observer) => {
           const raw = await collectLLMText({
             ...observer,
+            policy: NonReplayableLLMActivityPolicy,
             context: { sessionID: criticRequestID, provider: model.providerID, model: model.id },
             external,
             start: (run) =>

@@ -132,13 +132,15 @@ export async function runProviderStep(
     const attempts = createProcessorAttempts(input, toolState)
     const { attemptScopes, restoreAssistantMessage } = attempts
 
+    let retryCleanup: Promise<void> | undefined
     const cleanupAttemptBeforeRetry = async ({
       event,
       error: cause,
       signal,
       backoffMs,
     }: LLMActivityRetryBoundary) => {
-      await abortSpeculativeExecutions(speculativeStepExecutions)
+      await abortSpeculativeExecutions(speculativeStepExecutions, cause)
+      signal.throwIfAborted()
       // An accepted finish owns immutable usage. It cannot be rolled
       // back as an interrupted attempt when a later hook fails.
       if (acceptedFinish) throw cause
@@ -150,9 +152,13 @@ export async function runProviderStep(
         return
       }
       await reasoningPublisher.settle()
+      signal.throwIfAborted()
       await settleStreamedPartFlush()
+      signal.throwIfAborted()
       await discardPendingToolInputDrafts("Provider activity retried before validated Tool input")
+      signal.throwIfAborted()
       await retireStagedPhase1Calls("Provider activity retried before Phase-2 Tool execution")
+      signal.throwIfAborted()
       pendingBatchToolCalls.clear()
       const createdPartIDs = [...scope.createdPartIDs]
       if (scope.toolExecutionStarted) {
@@ -179,7 +185,7 @@ export async function runProviderStep(
       if (retained) {
         // This attempt remains visible. Seal its accepted deltas before the
         // next physical request reuses the provider's stream identifiers.
-        await closeOpenParts()
+        await closeOpenParts(signal)
         log.warn("retry keeps parts of causal assistant message", {
           sessionID: input.assistantMessage.sessionID,
           messageID: input.assistantMessage.id,
@@ -196,6 +202,7 @@ export async function runProviderStep(
             .map((part) => [part.id, part]),
         )
         for (const partID of [...createdPartIDs].reverse()) {
+          signal.throwIfAborted()
           const part = createdParts.get(partID)
           if (part?.type === "tool" && part.state.status === "pending") {
             await discardToolInputDraft(part, "Provider activity retried before validated tool input")
@@ -208,10 +215,12 @@ export async function runProviderStep(
           })
         }
       }
+      signal.throwIfAborted()
       for (const toolCallID of scope.toolCallIDs) {
         activeToolParts.delete(toolCallID)
       }
       await restoreAssistantMessage(scope.messageSnapshot)
+      signal.throwIfAborted()
       await Bus.publish(
         Message.Event.AttemptCleanup,
         {
@@ -361,13 +370,19 @@ export async function runProviderStep(
           }
         },
         {
-          beforeRetry: cleanupAttemptBeforeRetry,
+          beforeRetry: (boundary) => {
+            retryCleanup = cleanupAttemptBeforeRetry(boundary)
+            return retryCleanup
+          },
           // The Session owns its own activity registry; the retry layer
           // only reports the monitor it built.
           publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
         },
       )
     } finally {
+      // The activity can terminate before a physical write settles. Join it
+      // before terminal recovery takes over the same parts and assistant.
+      await retryCleanup?.catch(() => undefined)
       state.activePhase1ToolAdmission = undefined
     }
 

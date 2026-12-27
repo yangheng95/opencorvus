@@ -259,7 +259,7 @@ export namespace SkillCrystallizer {
       { sessionRuntimeFromNativeAgent },
       { Provider },
       { LLM },
-      { collectLLMText },
+      { collectLLMText, NonReplayableLLMActivityPolicy },
     ] = await Promise.all([
       import("@/config/effective"),
       import("@/agent/helper-agent-registry"),
@@ -294,6 +294,7 @@ export namespace SkillCrystallizer {
     return RsiConversation.observeDecision(input.conversation, "crystallizer", model, async (observer) => {
       const raw = await collectLLMText({
         ...observer,
+        policy: NonReplayableLLMActivityPolicy,
         context: { sessionID: input.requestID, provider: model.providerID, model: model.id },
         external,
         start: (run) =>

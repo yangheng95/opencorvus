@@ -18,6 +18,7 @@ import { Identifier } from "@/id/id"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { SessionContext } from "@/session/context"
 import { SessionRewind } from "@/session/rewind"
+import { EditUnsupportedError } from "@/session/inbox-replay"
 import { SessionRewindApplyError } from "@/session/fork-errors"
 import { SessionControl } from "@/session/control"
 import { SessionPrompt } from "@/session/prompt"
@@ -215,6 +216,9 @@ export function SessionMessageRoutes() {
           )
           return c.json(success)
         } catch (error) {
+          if (EditUnsupportedError.isInstance(error) && error.data.sessionID === sessionID) {
+            return c.json(badRequestBody(error.data.message), 400)
+          }
           const cancelled = findCompactionCancelledError(error, { sessionID, controlID: pending.controlID })
           if (cancelled) {
             return c.json(cancelled.toObject(), 409)
