@@ -2,7 +2,7 @@
 
 > **日期**：2026-12-27
 > **审计员**：Astra（`gpt-6.3-astra`，`xhigh`，只读双切片实机审计：Slice AS 后端/协议/CLI 端口 `18521`/`18523` + Slice AT 可见有头 Chromium `headless: false` 端口 `18522`/`18524`）
-> **状态**：方案已落盘，进入源码根因优化与实机复验
+> **状态**：全部 11 项确认缺陷（`AS-01`–`AS-06`、`AT-01`–`AT-05`）已完成根因源码修复、正向契约测试、实时 HTTP/CLI 与可见有头 Chromium 人工逐张视觉复核，以及 OpenAPI/SDK 同步交付
 
 ---
 
@@ -95,4 +95,34 @@
 
 ## 五、交付台账（Delivery Ledger）
 
-- *待实现、验证与提交后回填精确 Commit SHA、测试计数与可见 Chromium 截图复核结论。*
+### 1. 提交序列（`main`）
+1. `fb41fd899` — `docs(specs): record Slices AS-AT audit Recall and 11-item remediation plan`（落盘本规格与 `specs/README.md`、`specs/records/2026-12/README.md` 索引）
+2. `2789189c9` — `fix(opencorvus): resolve Slices AS-AT backend cancellation, file path, preflight, CLI tree, and QuickNote contracts`（19 文件，+835/-60，涵盖 `AS-01`–`AS-06` 及 6 项后端正向契约测试）
+3. `e4b013ae0` — `fix(overlay): enforce artifact modal backdrop, schedule/snippet focus handoff, diverged bookmark labels, and candlestick fit layout`（15 文件，+469/-48，涵盖 `AT-01`–`AT-05`、双语 `en-US`/`zh-CN` 精确词条与纯逻辑契约测试）
+4. `1b9186884` — `chore(sdk): sync OpenAPI spec and generated JS SDK with Slices AS-AT schema updates`（基于已提交 `HEAD` 快照同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/{sdk,types}.gen.ts`，同步 `MessageAbortedError.data.diagnostic` 与 `QuickNoteContent` 单一 `pattern: "\\S"` 契约）
+5. 本次台账回填提交（更新本文件状态与验证证据台账）
+
+### 2. 自动化正向契约测试与静态检查
+- `bun test --cwd packages/opencorvus --timeout=30000 test/harness-slices-as-at-backend-remediation.test.ts`：**6/6 通过**（48 项正向断言，覆盖 `AS-01`–`AS-06`）
+- 后端回归套件（`session-error-bridge.test.ts`、`mailbox-protocol-envelope-projection.test.ts`、`file/project-directory-tree.test.ts`、`harness-round11-am-an-astra-remediation.test.ts`、`harness-slices-kl-remediation.test.ts`、`round21-by-coherence.test.ts`、`cli/route-validation-contract.test.ts`）：**40/40 通过**
+- `bun run --cwd packages/opencorvus typecheck`：**通过（0 错误）**
+- `bun test --cwd packages/overlay --timeout=30000 test/harness-slices-as-at-ui-contracts.test.ts test/terminal-snippets.test.ts test/scheduled-automation-dirty.test.ts test/harness-slices-qr-ui-contracts.test.ts test/slices-aw-ax-coherence.test.ts`：**17/17 通过**
+- `bun run --cwd packages/overlay check:i18n`：**通过（2 locales，5990 top-level keys）**
+- `bun run --cwd packages/overlay check:css-tokens`：**通过（15152 references across 2 documents）**
+- `bun run --cwd packages/overlay typecheck`：**通过（0 错误）**
+- `bun run --cwd packages/sdk/js typecheck`：**通过（0 错误）**
+- `bun run check:architecture-index`：**通过**
+
+### 3. 隔离 `HEAD` 快照实机 HTTP/CLI + 可见有头 Chromium 视觉复验（端口 `18525` / 夹具 `18526`）
+- **环境**：基于已提交 `HEAD` 通过 `withSourceSnapshot(["--treeish", "HEAD"])` 干净构建 `packages/overlay/dist-vite`，在隔离端口 `18525` 启动真实 OpenCorvus 服务（复用审计库 `ses_hptjvu0TQ3JDtKATL94d` 含真实 6 城 Map 与 5 根 Candlestick 交互产物，零凭据残留），Node.js Playwright 启动可见 GUI Chromium (`headless: false`)，零 `pageerror`。
+- **线上 HTTP/CLI 实测**：
+  - `AS-02`：上传 `verify-as02/wire.txt`、反斜杠输入复制/移动（`verify-as02\wire.txt` → `verify-as02\wire-copy.txt` → `verify-as02\wire-moved.txt`）全部返回规范正斜杠相对路径（`uploadPath: "verify-as02/wire.txt"`、`copySource: "verify-as02/wire.txt"`、`copyPath: "verify-as02/wire-copy.txt"`、`movePrev: "verify-as02/wire-copy.txt"`、`movePath: "verify-as02/wire-moved.txt"`）。
+  - `AS-03`：`POST /task?directory=...` 与 `POST /global/tasks` 对非法空请求体均返回 `400`，响应 JSON 完全逐字节一致（`exactMatch: true`，`code: "custom"`, `path: ["request"]`）。
+  - `AS-05`：`debug rg tree --limit -1` 与 `--limit 1.5` 均立即非零退出（`exit 1`）并输出明确参数错误信息。
+  - `AS-06`：`POST /api/v1/notes` 传入 `"   "` 与 `""` 均精确返回单条字段错误（`blankCount: 1`、`emptyCount: 1`，`code: "invalid_format"`, `path: ["content"]`, `message: "Content must contain non-whitespace text"`）。
+- **人工高分辨率逐张视觉复核（12/12 张全视口 PNG 均已 `read_file` 亲检）**：
+  - `AT-01`（`v01-at01-map-modal-open.png`、`v02-at01-after-backdrop-click.png`、`v03-at01-second-click-missions.png`）：展开 Map 模态后 `role="dialog"`、`aria-modal="true"`、背景侧栏 `Missions` 标记 `inert`；悬停被遮罩侧栏零悬停高亮/零 tooltip 穿透；连续 6 次 `Tab` 全部留在模态内；单击背板遮罩仅关闭模态、留在当前对话并将焦点还原至 `Expand` 按钮；第二次独立点击 `Missions` 才正常进入任务视图。
+  - `AT-02`（`v05-at02-schedule-before-delete.png`、`v06-at02-schedule-after-first-delete.png`、`v07-at02-schedule-after-last-delete.png`）：从列表删除首项后焦点精准落至相邻存活项 `BUTTON.automation-list-item`（不再跌落至 `BODY`）；清空最后一项后空态渲染正常且搜索框 `Search scheduled tasks` 获得清晰可见焦点环。
+  - `AT-03`（`v08-at03-browser-menu-en-diverged.png`、`v09-at03-browser-menu-en-bookmarked.png`、`v10-at03-browser-menu-zh-diverged.png`、`v10b-at03-browser-menu-zh-bookmarked.png`）：`en-US` Dark 偏离态菜单全项统一为 `Bookmark start URL` / `Copy start URL` / `Send start URL to Chat` / `Open start URL in new tab`，收藏后书签栏落入 `Atlas Home` 且菜单切换为 `Remove start URL bookmark ✓`；`zh-CN` Light 偏离态菜单全项统一为 `收藏起始链接` / `复制起始链接` / `将起始链接发送到对话` / `在新标签页打开起始链接`，收藏后切换为 `取消收藏起始链接 ✓`。
+  - `AT-04`（`v04-at04-candlestick-5bars-expanded.png`）：5 根 K 线在 `1060×506` 展开画布执行 `Fit data` 后居中对称铺展，柱体与下方成交量柱清晰对齐，彻底消除原左侧 85% 空洞。
+  - `AT-05`（`v11-at05-terminal-snippet-saved-focus.png`）：经 `Tab` 聚焦 `Save` 按钮后按 `Enter` 保存，菜单保持打开且焦点精准落至新建项 `Verify Snippet · Write-Output 204`（`data-ui="terminal-snippet-item"`），随后按 `ArrowDown` 正常下移至菜单内下一项 `Git status`。
