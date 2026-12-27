@@ -122,9 +122,10 @@ async function packStagedPackage(
   const filename = `${manifest.name.replace(/^@/, "").replaceAll("/", "-")}-${manifest.version}.tgz`
   const archive = path.join(archiveDirectory, filename)
   await run(process.execPath, ["pm", "pack", "--ignore-scripts", "--filename", archive], stagingDirectory)
-  const unpacked = path.join(archiveDirectory, `${filename}.unpacked`)
+  const unpackedName = `${filename}.unpacked`
+  const unpacked = path.join(archiveDirectory, unpackedName)
   await fs.mkdir(unpacked, { recursive: true })
-  await run("tar", ["-xf", archive, "-C", unpacked])
+  await run("tar", ["-xf", filename, "-C", unpackedName], archiveDirectory)
   const packedManifest = JSON.parse(
     await fs.readFile(path.join(unpacked, "package", "package.json"), "utf8"),
   ) as Record<string, unknown>

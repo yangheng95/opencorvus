@@ -1,5 +1,5 @@
 import { publicPath, type PublicLocale, type PublicSquadRecord } from "../../content/public-market"
-import { referenceWorkflowCounts } from "../../lib/expert-squad-facts"
+import { referenceWorkflowCounts } from "../../lib/workflow-counts"
 import { publicNumbers } from "../../lib/numbers"
 
 export interface DetailProps {

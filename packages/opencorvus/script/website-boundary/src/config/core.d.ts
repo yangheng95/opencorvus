@@ -2128,7 +2128,6 @@ export declare const ConfigDirectoryTypoError: {
     prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
     stackTraceLimit: number;
 };
-export declare const REDACTED_CONFIG_SENTINEL = "<redacted>";
 export declare function assertNoRedactedSecretsInPatch(patch: unknown): void;
 export declare function redactConfigForDiagnostics<T>(config: T): T;
 export declare class GlobalConfigCommittedReconcileError extends AggregateError {

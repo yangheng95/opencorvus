@@ -15,13 +15,6 @@ type FactSource = Pick<
   | "manifest"
 >
 
-export function referenceWorkflowCounts(workflows: readonly { nodes: readonly unknown[] }[]) {
-  return {
-    workflowCount: workflows.length,
-    nodeCount: workflows.reduce((total, workflow) => total + workflow.nodes.length, 0),
-  }
-}
-
 export function projectExpertSquadFacts(loaded: FactSource) {
   const skills = new Set<string>()
   const tools = new Set<string>()

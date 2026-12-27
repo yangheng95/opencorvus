@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createPublicThemeController, publicTheme } from "../src/lib/public-theme"
-import { referenceWorkflowCounts } from "../src/lib/expert-squad-facts"
+import { referenceWorkflowCounts } from "../src/lib/workflow-counts"
 
 test("CD-W2: failed writes retain the local choice across sync until another document changes it", () => {
   for (const original of [null, "light"]) {

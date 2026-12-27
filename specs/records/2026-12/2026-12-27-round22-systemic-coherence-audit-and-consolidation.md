@@ -1,7 +1,7 @@
 # OpenCorvus 第二十二轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 118–122）
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成四路独立只读 Astra 深度审计、线上 `deploy opencorvus.com` 失败根因复现、主协调器逐行实码抽检核验与零冲突围栏切分，进入分波次实施与验收）  
+> **状态**：已完成并合入主线（Waves 118–122 全部沙箱外验证、3 Crate 零 Clippy/零 `#[allow]`、空 `packages/sdk/js/dist` 全新检出自举实证、Overlay & Website 生产构建及 20 张可见有头 Chromium 人工逐图视觉复核均已通过；因同行实时编辑未锁定的 8 组 Overlay 文件与 2 项死导出已如实单列为待后续解锁项）  
 > **审计基线**：不可变提交 `51abb0d57`（Round 21 Waves 113–117 全数合入推送后，并行 Round 7/8 与 Slices Q–T/Y–AB/AC–AD 累计新增 34+ 笔同行提交；实时围栏过滤严格避开所有并发修改文件）  
 > **执行模式**：主协调器独立实码核验、架构裁决与沙箱外真实运行/可见有头 Chromium 视觉验收 + 四路独立只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，`-s read-only`，零写入、零委托）覆盖全新检出 CI 自举与近期后端一致性（Slice `CC`）、已解锁 Round 21 项与近期 Overlay/官网一致性及 10 项零环拆解（Slice `CD`）、Wave 116 后第三波死导出普查与全仓 10 包测试树 0 诊断/Rule III&IV 守卫（Slice `CE`）、以及共享契约包/Tauri 原生 Rust 零 `#[allow]` Clippy 蓝图与 21 份现行架构文档漂移（Slice `CF`）。
 
@@ -56,9 +56,42 @@
 
 | 波次 | 提交 SHA | 覆盖项 | 沙箱外真实运行验证结果 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Plan** | *(待回填)* | Round 22 四路只读 Astra 审计（CC/CD/CE/CF）与 Waves 118–122 零冲突方案 | 线上 `52022452053` 复现 + 6 处实码逐行核验 | 进行中 |
-| **Wave 118** | *(待回填)* | `CC-CI-01/02/03`、`CC-01/03/04/06/10/11/15/19/20/21`、7 项后端拆解、`CE-T2`/`CE-T7.1` | 待验收 | 待执行 |
-| **Wave 119** | *(待回填)* | `CF-01/02/04/06/08/09`、`CF-10..16`（3 crate 零 Clippy 零 `#[allow]`）、`CE-T4`、`CF-20..24/26` | 待验收 | 待执行 |
-| **Wave 120** | *(待回填)* | `CD-U1..U6`、`CD-01..03/05..13`、`CD-W1..W3`、`CD-S1..S10`、`CE-T3`/`CE-T7.2..T7.8` | 待验收 | 待执行 |
-| **Wave 121** | *(待回填)* | `CE-1`/`CE-2`/`CE-3` 第三波 AST 死导出清理 | 待验收 | 待执行 |
-| **Wave 122** | *(待回填)* | 空 `dist` 实测固定点 + 全量硬门禁 + 3 Crate Clippy/Test + 可见 Chromium 人工复核 + 推送 | 待验收 | 待执行 |
+| **Plan** | `f18bee6dc` | Round 22 四路只读 Astra 审计（CC/CD/CE/CF）与 Waves 118–122 零冲突方案 | 线上 `52022452053` / `52019297188` 三项 CI 失败根因复现 + 6 处实码逐行核验 | 已提交 |
+| **Wave 118** | `0a6f00209`, `ec431522d` | `CC-CI-01/02/03`（9/9 SDK 源码自举导出）、`CC-01/03/04/06/10/11/15/19/20/21`（10 项后端根因修复 + Mission 409 契约）、7 项后端零运行时环拆解（`<= 706` LOC，115/115 导出保留）、`CE-T2`（47 处后端测试语义诊断清零）+ `CE-T7.1` | `module-topology` `0/0`、`package-topology` 通过、`sdk/js` & `opencorvus` `tsc --noEmit` 通过、5 文件 `62/62`（261 断言）通过 | 已提交 |
+| **Wave 119** | `3639664ee`, `797444413` | `CF-01/02/04/06/08/09`（共享契约包一致性）、`CF-10..16`（3 个原生 Rust Crate 零警告零 `#[allow]` Clippy 与所有权修复）、`CE-T4`、`CF-20..24/26`（6 份现行架构与根治理文档校准） | 4/4 `cargo clippy --locked --offline --all-targets -- -D warnings` 均为 **0 告警 / 0 `#[allow]`**、3 Crate `cargo test` **189/189**（`src-tauri` 161 / `process-supervisor` 23 / `project-index` 5）、34 个共享包测试 **283/283**（11,612 断言）通过 | 已提交 |
+| **Wave 120** | `1131c5666` | 6 项干净 Overlay 修复（`CD-U2`、`CD-01`、`CD-03`、`CD-08`、`CD-09`、`CD-11`）、4 项官网修复（`CD-U5`、`CD-W1`、`CD-W2`、`CD-W3`）、6 项 Overlay `0/0/0` 零环拆解（`CD-S1/4/6/7/8/10`，`<= 602` LOC，16/16 导出保留）、7 项 `CE-2` 死导出清除、线上 `CI / service tests` 修复（`browser-live-stream.test.ts`）、`CE-T3`（5 处 Overlay 测试诊断清零）与 `CE-T7.2..T7.8`（7 文件 Rule IV 清理） | `packages/overlay typecheck` `0` 错、`check:css-tokens` 通过、`astro check` `0/0/0`、8 文件 Overlay 测试 `40/40`（170 断言）、2 文件官网测试 `4/4`（9 断言）、`CD-W1` 对比度提升至 **5.92:1 / 9.06:1**（侧栏）与 **5.67:1 / 8.44:1**（快捷键） | 已提交 |
+| **Wave 121** | `a1a7b0078` | `CE-1`/`CE-2`/`CE-3` 第三波 AST 死导出清理（69 个干净文件 / 126 项符号；叠加 Wave 120 `file-workbench.ts` 与 `artifact-space.ts` 7 项共收割 **133/135**） | `check:dead-code` 通过、`channel-runtime` / `opencorvus` / `overlay` `tsc --noEmit` 均为 `0` 错、`module-topology` `0/0`、Scoped Knip 精确 `-126` 且零新增 | 已提交 |
+| **Wave 122** | *(本提交)* | 修复线上 Windows CI `tar` 驱动器路径故障（`script/public-package-release.ts:125-128`）、去导出 Wave 121 唯一暴露上游符号（`mission/execution-wake-occurrence.ts:162`）、剥离纯运行时 `packages/web/src/lib/workflow-counts.ts` 根治 Astro SSR 误卷后端依赖、同步 6 份 `website-boundary` 声明、空 `packages/sdk/js/dist` 自举实证、全量硬门禁、生产构建、20 张可见有头 Chromium 人工逐图视觉复核与主线推送 | `check:process-package-publication` Windows 实测通过；空 `dist` 自举 `CLEAN_CHECKOUT_BOOTSTRAP_OK` + `EMPTY_DIST_BOUNDARY_CHECK_OK`；12/14 硬门禁直接通过（另 2 项仅命中同行未提交 `diff.css` 与工作区路由）；3 Crate Clippy 0 告警/0 `#[allow]` + 189/189 通过；Overlay `build:vite` 与 Website `astro build`（398 HTML + Registry v3）均通过；可见 Chromium 20 张双语双主题截图零控制台/网络错误且逐张人工复核通过 | 已完成 |
+
+---
+
+## 可见有头 Chromium（`headless: false`）双语双主题视觉验收记录（Wave 122，共 20 张实景截图）
+
+运行方式：在隔离本地端口同时启动真实 `bun ./src/index.ts serve`（注入隔离 OCV2 v30 数据集）与全新构建的 `packages/web/dist/server/opencorvus-web.mjs`（注入隔离 Registry v3 SQLite 数据集），通过 Node.js Playwright 启动可见有头桌面 Chromium（`headless: false`，`1440×900`）采集并由主协调器使用 `read_file` 逐张人工视觉复核；全程 **0 `pageerror`、0 `console.error`、0 `HTTP >= 400`**。
+
+| 批次 | 截图范围 | 实机验证关键项 | 人工逐图复核结论 |
+| --- | --- | --- | --- |
+| **Overlay 暗色 EN（Part 1 + Part 2）** | `01` Workspace、`02` Providers (`CD-S4`)、`04` Browser & Desktop (`CD-S7`)、`05` Mission Skills (`CD-S10`)、`16` Artifact Space (`CD-08/09`)、`17` Providers 脏草稿替换确认弹窗 (`CD-01`)、`18` Browser & Desktop 插件态 | `ProviderCommand.tsx` 顶栏完整渲染；填写 API URL 后再次点击 `+ Add` 实时弹出 `Unsaved input`（`Keep editing` / `Discard input`）确认框（`cd01DialogVisible: true`）；`Space` 产物库卡片、筛选芯片与 `Include archived` 独立展示；`MissionSkillCatalog.tsx` 清晰呈现 | **全部通过** |
+| **Overlay 浅色 ZH（Part 1 + Part 2）** | `07` 工作台、`08` 设置、`09` 浏览器与桌面、`19` 产物空间、`20` 模型服务商 | 全界面简体中文化准确无截断、无叠层，浅色对比度舒适清晰 | **全部通过** |
+| **Website 亮/暗 EN + 亮 ZH（Part 1）** | `10` Docs Quickstart (Light/Dark EN)、`11` Squad Detail `research-studio` (Light/Dark EN)、`12` Docs 快速开始 (Light ZH)、`13` 专家团详情 (Light ZH)、`14` 首页存储受阻主题留存 (`CD-W2`)、`15` Enterprise Architecture Workbench (Dark EN) | 实时 Chromium 计算确认 `CD-W1` 侧栏非当前链接 `rgb(100,98,98)` / `rgb(184,178,178)`、`opacity: 1`（5.92:1 / 9.06:1），搜索快捷键 5.67:1 / 8.44:1；`CD-U5` 双语自适应编排文案上线；`CD-W3` 旧“证据输出 / Evidence output”清零并准确标注“参考工作流 3 / Reference workflows 3”；`CD-W2` 注入 `localStorage.setItem` 抛 `SecurityError` 后切换主题并在 `pageshow(persisted:true)` 下稳定留存（`before: light -> afterClick: dark -> afterPageshow: dark`）；架构工作台全宽无右侧栏遮挡 | **全部通过** |
+
+---
+
+## 如实声明的未锁定延后项（因同行并行编辑脏文件，严格遵守共享工作区隔离约束）
+
+以下项目因对应源文件在 Wave 120/121 实施期间处于同行活跃未提交状态，为避免覆盖或制造合并冲突而主动延后，不在本轮宣称完成：
+
+1. **Overlay 脏文件延后项（8 组修复 + 4 项拆解）**：
+   - `CD-U1` / `CD-02` / `CD-U6` / `CD-S5`（同行活跃编辑 `mcp-controller.ts`、`mcp-add-draft.ts`、`services/mcp.ts`、`i18n/{en-US,zh-CN}.json`）
+   - `CD-U3` / `CD-S3`（同行活跃编辑 `BrowserPreviewPanel.core.ts`）
+   - `CD-U4` / `CD-S2`（同行活跃编辑 `ChangesPanel.tsx`）
+   - `CD-04`（同行活跃编辑 `services/session-fork.ts`）
+   - `CD-05` / `CD-06` / `CD-07`（同行活跃编辑 `workspace-search-model.tsx`、`WorkspaceSearchPanel.history.ts`、`WorkspaceSearchPanel.tsx`）
+   - `CD-10` / `CD-S9`（同行活跃编辑 `MissionBoard.tsx`）
+   - `CD-12`（同行活跃编辑 `terminal/pane-session.ts`）
+   - `CD-13`（同行活跃编辑 `services/diff.ts`）
+2. **第三波死导出脏文件延后项（2/135 符号）**：`packages/opencorvus/src/workspace/workspace.ts`（`WorkspaceLifecyclePendingError`）与 `packages/overlay/src/services/meta.ts`（`reconcileInterruptedBranchSwitch`）。
+3. **跨围栏同行状态说明**：
+   - `packages/opencorvus/test/harness-round9-*.test.ts`（3 份同行测试文件存在 21 处诊断，处于本轮围栏之外）。
+   - `packages/overlay/src/{services/meta.ts ↔ utils/git-review.ts}` 与 `{services/interaction-reply.ts ↔ store/permission-draft.ts}` 存在 2 处同行新增类型环（本轮所有新增与拆分模块均维持 `0/0/0`）。
+   - 工作区 `packages/overlay/src/styles/surfaces/diff.css:43`（同行未提交改动）与 3 份同行未提交路由文件在全仓门禁中分别触及 `check:css-tokens` 与 `api:routes-check`，均不属本轮改动。

@@ -1859,6 +1859,11 @@ export declare const state: typeof currentProjectState & {
                 digest: string;
                 expandedDigest?: string;
             }>[];
+            resourceRevisions: Readonly<{
+                dir: string;
+                pattern: string;
+                digest: string;
+            }>[];
         }>;
     }>[];
 };

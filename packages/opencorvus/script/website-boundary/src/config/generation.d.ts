@@ -9,6 +9,11 @@ export type SourceRevision = Readonly<{
     digest: string;
     expandedDigest?: string;
 }>;
+export type ResourceDirectoryRevision = Readonly<{
+    dir: string;
+    pattern: string;
+    digest: string;
+}>;
 type SourceSnapshot = Readonly<{
     revision: SourceRevision;
     text?: string;
@@ -1065,4 +1070,6 @@ export declare function loadSourceSnapshot({ text, revision }: SourceSnapshot, o
     }>;
 }>;
 export declare function sourceRevisionsAreCurrent(revisions: readonly SourceRevision[]): Promise<boolean>;
+export declare function readResourceDirectoryRevision(dir: string, pattern: string): Promise<ResourceDirectoryRevision>;
+export declare function resourceRevisionsAreCurrent(revisions: readonly ResourceDirectoryRevision[]): Promise<boolean>;
 export {};

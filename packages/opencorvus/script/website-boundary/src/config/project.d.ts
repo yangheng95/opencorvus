@@ -1853,6 +1853,11 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
         digest: string;
         expandedDigest?: string;
     }>[];
+    resourceRevisions: Readonly<{
+        dir: string;
+        pattern: string;
+        digest: string;
+    }>[];
 }>;
 export declare function projectSourcesAreCurrent(state: LoadedState): Promise<boolean>;
 export declare function loadState(options?: LoadStateOptions): Promise<LoadedState>;
@@ -3707,6 +3712,11 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
         };
         digest: string;
         expandedDigest?: string;
+    }>[];
+    resourceRevisions: Readonly<{
+        dir: string;
+        pattern: string;
+        digest: string;
     }>[];
 }>>;
 export declare function resetProjectState(): Promise<void>;

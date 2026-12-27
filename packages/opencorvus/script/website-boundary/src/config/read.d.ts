@@ -3444,6 +3444,11 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
         digest: string;
         expandedDigest?: string;
     }>[];
+    resourceRevisions: Readonly<{
+        dir: string;
+        pattern: string;
+        digest: string;
+    }>[];
 }>;
 export declare function getProject(): Promise<{
     $schema?: string | undefined;

@@ -159,6 +159,6 @@ export function assertExactOperatorRequestOpen(
   throw new Error(`Mission operator request ${input.requestID} was superseded without its terminal closure fact`)
 }
 
-export function requireMissionExecutionClosureEvent(eventID: string): MissionExecutionClosure {
+function requireMissionExecutionClosureEvent(eventID: string): MissionExecutionClosure {
   return closureFromEvent(ProtocolStore.requireEvent(eventID))!
 }
