@@ -35564,21 +35564,14 @@ export type SessionUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session update conflicts with Mission lifecycle authority or incomplete archive cancellation
+   * Mission execution and lifecycle are owned by the canonical Mission API
    */
-  409:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "MissionSessionAuthorityError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "TaskCancellationIncompleteError"
-      }
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "MissionSessionAuthorityError"
+  }
 }
 
 export type SessionUpdateError = SessionUpdateErrors[keyof SessionUpdateErrors]
