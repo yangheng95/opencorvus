@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 第二十四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 128–132）](2026-12-27-round24-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 第十一轮 Astra 实机深度审计（Slices AK–AN，端口 17991–18004，46 项确证缺陷 / 32 项零冲突根治与 10 项可见 Chromium 视觉复核）与源码优化方案](2026-12-27-round11-harness-slices-ak-an-ports-17991-18004-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AO–AP，13 项确证缺陷 / 12 项零冲突根治含 1 P1）源码优化与复验方案](2026-12-27-harness-slices-ao-ap-astra-audit-and-optimization.md)
 - [Round 12 — OpenCorvus Harness 实机审计与系统性架构优化（Slices AO–AR，端口 `18281`–`18285`，39/39 项 `[CLEAN]` 缺陷全量根治与可见 Chromium 视觉复核）](2026-12-27-round12-18281-astra-real-machine-audit-and-optimization.md)
