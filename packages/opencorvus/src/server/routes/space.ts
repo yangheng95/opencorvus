@@ -24,6 +24,7 @@ const ArtifactSpaceScopeQuerySchema = z.object({
     .optional(),
   projectID: z
     .string()
+    .min(1)
     .refine((value) => value.trim().length > 0, "Expected a non-blank project ID")
     .optional(),
 })

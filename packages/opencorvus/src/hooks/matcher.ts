@@ -31,6 +31,7 @@ export const DeclarativeHookEntrySchema = z
     type: z.enum(["command", "http"]).optional(),
     command: z
       .string()
+      .min(1)
       .refine((value) => value.trim().length > 0, "command hook requires a non-empty 'command' field")
       .describe("Shell command to execute; receives redacted event JSON on stdin.")
       .optional(),
