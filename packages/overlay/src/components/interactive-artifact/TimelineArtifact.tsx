@@ -50,14 +50,23 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     timeline?.setOptions({ moment })
     if (groups.length) timeline?.setGroups(groups)
   })
-  const collectItemWidths = () => {
-    if (!host) return
+  const collectItemWidths = (): boolean => {
+    if (!host) return false
+    let changed = false
     for (const element of host.querySelectorAll<HTMLElement>(".vis-panel.vis-center .vis-item")) {
       const id = element.querySelector<HTMLElement>("[data-timeline-item-id]")?.dataset.timelineItemId
       if (!id) continue
-      const width = element.getBoundingClientRect().width
-      if (width > 0) measuredWidths.set(id, width)
+      const rect = element.getBoundingClientRect()
+      const content = element.querySelector<HTMLElement>(".vis-item-content")
+      const contentRect = content?.getBoundingClientRect()
+      const width = Math.ceil(Math.max(rect.width, contentRect ? contentRect.right - rect.left : 0))
+      const previous = measuredWidths.get(id) ?? 0
+      if (width > 0 && Math.abs(width - previous) >= 1) {
+        measuredWidths.set(id, width)
+        changed = true
+      }
     }
+    return changed
   }
   const authoredViewport = () => {
     const vp = props.payload.viewport
@@ -82,48 +91,31 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       if (!viewport) timeline.fit({ animation: animation && allowsMotion() })
       return
     }
-    const windowRange = computeFittedTimelineWindow({
-      canvasWidth: centerWidth,
-      viewport,
-      items: props.payload.items.map((item) => ({
-        start: Date.parse(item.start),
-        end: timelineItemEnd(item) ? Date.parse(timelineItemEnd(item)!) : undefined,
-        kind: item.kind,
-        pixelWidth: measuredWidths.get(item.id) ?? 0,
-      })),
-    })
-    const ensureAxisLabelsVisible = () => {
-      if (!timeline || !host) return
-      const axis = host.querySelector<HTMLElement>(".vis-panel.vis-top .vis-time-axis")
-      if (!axis) return
-      const axisRect = axis.getBoundingClientRect()
-      if (axisRect.width <= 0) return
-      let leftClipPx = 0
-      for (const label of axis.querySelectorAll<HTMLElement>(".vis-text")) {
-        const rect = label.getBoundingClientRect()
-        if (rect.width <= 0) continue
-        if (rect.left < axisRect.left - 0.5 && rect.right > axisRect.left + 0.5) {
-          leftClipPx = Math.max(leftClipPx, Math.ceil(axisRect.left - rect.left) + 8)
+    const solveWindow = () =>
+      computeFittedTimelineWindow({
+        canvasWidth: centerWidth,
+        viewport,
+        items: props.payload.items.map((item) => ({
+          start: Date.parse(item.start),
+          end: timelineItemEnd(item) ? Date.parse(timelineItemEnd(item)!) : undefined,
+          kind: item.kind,
+          pixelWidth: measuredWidths.get(item.id) ?? 0,
+        })),
+      })
+    const windowRange = solveWindow()
+    if (windowRange) {
+      const animate = animation && allowsMotion()
+      timeline.setWindow(windowRange.start, windowRange.end, { animation: animate })
+      if (!animate && collectItemWidths()) {
+        const refined = solveWindow()
+        if (refined && (refined.start !== windowRange.start || refined.end !== windowRange.end)) {
+          timeline.setWindow(refined.start, refined.end, { animation: false })
         }
       }
-      if (leftClipPx <= 0) return
-      const current = timeline.getWindow()
-      const startMs = current.start.getTime()
-      const endMs = current.end.getTime()
-      const span = endMs - startMs
-      if (!Number.isFinite(span) || span <= 0) return
-      const shiftMs = Math.ceil((span * leftClipPx) / axisRect.width)
-      timeline.setWindow(startMs - shiftMs, endMs, { animation: false })
-    }
-    if (windowRange) {
-      timeline.setWindow(windowRange.start, windowRange.end, { animation: animation && allowsMotion() })
-      if (!(animation && allowsMotion())) ensureAxisLabelsVisible()
-      else requestAnimationFrame(ensureAxisLabelsVisible)
       return
     }
     if (!viewport) {
       timeline.fit({ animation: animation && allowsMotion() })
-      requestAnimationFrame(ensureAxisLabelsVisible)
     }
   }
   const syncSelection = () => {

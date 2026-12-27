@@ -7,6 +7,7 @@ import { batch } from "solid-js"
 import { appStore, setAppStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
 import { getSessionConfig, patchSessionConfig } from "./config"
+import { isWorkspaceProviderCatalogRefreshing } from "./config-load"
 import { taskOwningDirectory } from "./task-directory"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
@@ -86,7 +87,14 @@ function catalogFor(directory: string, catalog: ModelCatalog | undefined) {
 
 export function composerModelCatalogStatus(): ComposerModelCatalogStatus {
   const directory = boardStore.selectedSource?.directory ?? settingsStore.directory
-  if (catalogFor(directory, currentCatalog())) return "ready"
+  const catalog = catalogFor(directory, currentCatalog())
+  if (isWorkspaceProviderCatalogRefreshing(directory)) {
+    const candidate = normalizedModel(
+      appStore.composerModel || (boardStore.selectedSource ? "" : appStore.config?.model),
+    )
+    if (!catalog || (candidate && !catalog.models.has(candidate))) return "pending"
+  }
+  if (catalog) return "ready"
   if (appStore.providerLoadIssues.some((issue) => issue.resource === "catalog")) return "failed"
   return "pending"
 }

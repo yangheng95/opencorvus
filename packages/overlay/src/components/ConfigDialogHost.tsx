@@ -316,6 +316,37 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     return new Set<string>(tabs.map((tab) => tab.id))
   })
   const hasSettingsSearchMatches = () => Boolean(normalizedSettingsSearch() && matchedConfigTabIDs().size)
+  const firstMatchedConfigTabID = createMemo(() => {
+    if (!hasSettingsSearchMatches()) return undefined
+    const matchedIDs = matchedConfigTabIDs()
+    return [...CONFIG_NAV_GROUPS.flatMap((group) => group.tabs), ...PRODUCT_INFO_TABS].find((tab) =>
+      matchedIDs.has(tab.id),
+    )?.id
+  })
+  const handleSettingsSearchKeyDown: JSX.EventHandler<HTMLInputElement, KeyboardEvent> = (event) => {
+    if (
+      event.defaultPrevented ||
+      isImeKeyboardEvent(event) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.key !== "Enter"
+    ) {
+      return
+    }
+    const targetTabID = firstMatchedConfigTabID()
+    if (!targetTabID) return
+    event.preventDefault()
+    switchConfigTab(targetTabID)
+    queueMicrotask(() => {
+      if (disposed || !dialogStore.config.open) return
+      const targetButton = sidebarElement()?.querySelector<HTMLButtonElement>(
+        `button[data-config-tab="${CSS.escape(targetTabID)}"]:enabled`,
+      )
+      if (targetButton?.isConnected) targetButton.focus()
+    })
+  }
   const isConfigTabVisible = (tab: ConfigTabDef) => tab.id === activeConfigTab() || matchedConfigTabIDs().has(tab.id)
   const settingsSearchNavigation = createSearchResultNavigation(
     () => {
@@ -566,6 +597,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
               ariaLabel={t("settings.search_placeholder")}
               ariaDescribedBy={hasSettingsSearchMatches() ? "config-search-keyboard-hint" : undefined}
               onValueChange={setSettingsSearch}
+              onKeyDown={handleSettingsSearchKeyDown}
               resultFocusTarget={settingsSearchNavigation.resultFocusTarget}
               clearDataUI="config-search-clear"
             />

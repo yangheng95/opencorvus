@@ -267,8 +267,15 @@ export function TableArtifact(props: TableArtifactProps) {
             <For
               each={table.getRowModel().rows}
               fallback={
-                <tr>
-                  <td colspan={props.payload.columns.length + (editor() ? 1 : 0)}>{t("artifact.table.empty")}</td>
+                <tr class="msg-artifact-table__empty-row">
+                  <td
+                    class="msg-artifact-table__empty-cell"
+                    colspan={props.payload.columns.length + (editor() ? 1 : 0)}
+                  >
+                    <div class="msg-artifact-table__empty-message" role="status">
+                      {t("artifact.table.empty")}
+                    </div>
+                  </td>
                 </tr>
               }
             >

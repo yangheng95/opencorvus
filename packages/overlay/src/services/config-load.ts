@@ -2,17 +2,33 @@ import { isRecord } from "./tree/event-identity"
 import { decodeProviderAuth } from "./llm"
 import type { ProviderAccountUsageResponse, GlobalProvidersListResponse, ProviderListResponse, ProviderAuthResponse } from "@opencorvus-ai/sdk"
 import { directoryOwnedPath } from "./task-path"
-import { batch } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import { appStore, currentConfigCommitRevision, setAppStore, setConfigSnapshot, type ConfigLoadIssue, type ProviderLoadIssue } from "../store/app"
 import { settingsStore } from "../store/settings"
 import { boardStore } from "../store/board"
 import { ApiError, apiJsonWithTimeout, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { activeProjectDirectory } from "./project-directory"
+import { projectDirectoryKey } from "../utils/project-directory"
 
 export const CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS = 20_000
 let configInfoLoadSequence = 0
 let configSnapshotReadSequence = 0
 let providerInfoLoadSequence = 0
+let workspaceConfigRefreshSequence = 0
+
+const [pendingWorkspaceProviderRefresh, setPendingWorkspaceProviderRefresh] = createSignal<{
+  authorityRevision: number
+  directory: string
+} | null>(null)
+
+export function isWorkspaceProviderCatalogRefreshing(directory: string): boolean {
+  const pending = pendingWorkspaceProviderRefresh()
+  if (!pending) return false
+  return (
+    pending.authorityRevision === captureApiAuthority().revision &&
+    projectDirectoryKey(pending.directory) === projectDirectoryKey(directory)
+  )
+}
 
 export interface DirectoryOwnedLoadOptions {
   authority?: ApiAuthority
@@ -338,4 +354,39 @@ export async function loadProviderInfo(
     })
   }
   return settledIssues
+}
+
+/**
+ * Reconcile both configuration and directory-scoped provider availability
+ * together when live server config or global runtime state changes so existing
+ * drafts never display a newly connected model as unavailable until picker open.
+ */
+export async function refreshWorkspaceConfigurationAndProviders(
+  directory: string,
+  options: { authority?: ApiAuthority; timeoutMilliseconds?: number } = {},
+): Promise<void> {
+  const authority = options.authority ?? captureApiAuthority()
+  const timeoutMilliseconds = options.timeoutMilliseconds ?? CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS
+  const targetDirectory = String(directory || "").trim()
+  const refreshSeq = ++workspaceConfigRefreshSequence
+  setPendingWorkspaceProviderRefresh({
+    authorityRevision: authority.revision,
+    directory: targetDirectory,
+  })
+  try {
+    if (!targetDirectory) {
+      await loadProviderInfo(timeoutMilliseconds, { authority, directory: "" })
+      return
+    }
+    const [configResult, providerResult] = await Promise.allSettled([
+      loadConfigInfo(timeoutMilliseconds, { authority, directory: targetDirectory }),
+      loadProviderInfo(timeoutMilliseconds, { authority, directory: targetDirectory }),
+    ])
+    if (configResult.status === "rejected") throw configResult.reason
+    if (providerResult.status === "rejected") throw providerResult.reason
+  } finally {
+    if (refreshSeq === workspaceConfigRefreshSequence) {
+      setPendingWorkspaceProviderRefresh(null)
+    }
+  }
 }

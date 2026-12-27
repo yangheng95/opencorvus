@@ -17,7 +17,7 @@ import {
   sessionInboxHasPending, sessionInboxView, type SessionInboxLane,
 } from "../store/session-inbox"
 import { appStore } from "../store/app"
-import { loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
+import { composerModelCatalogStatus, loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
 import { ComposerCommandError, composerSlashQueryKey } from "../services/composer-command"
@@ -127,6 +127,7 @@ export function createComposerSubmission(
         selectedSource: Boolean(boardStore.selectedSource),
         composerModel: appStore.composerModel,
         config: appStore.config,
+        catalogStatus: composerModelCatalogStatus(),
         connectedModelIDs: loadedConnectedModelIDs(),
       }).available,
   )

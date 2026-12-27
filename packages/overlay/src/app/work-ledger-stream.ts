@@ -6,7 +6,7 @@ import {
   setConversationSessionArchived,
 } from "../services/conversation-session"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent } from "../services/api"
-import { loadConfigInfo } from "../services/config-load"
+import { refreshWorkspaceConfigurationAndProviders } from "../services/config-load"
 import { activeDirectory, beginWorkspaceSelection, ownsWorkspaceSelection } from "../services/workspace"
 import { activeProjectDirectory } from "../services/project-directory"
 import { AppLog } from "../utils/log"
@@ -29,7 +29,7 @@ export function isMissionSessionSource(): boolean {
 
 function refreshWorkspaceConfiguration(directory: string): void {
   const authority = captureApiAuthority()
-  void loadConfigInfo(undefined, { authority, directory }).catch((error) => {
+  void refreshWorkspaceConfigurationAndProviders(directory, { authority }).catch((error) => {
     if (isApiAuthorityCurrent(authority) && activeDirectory() === directory) {
       AppLog.warn("config", "Workspace configuration refresh failed", { directory, error: String(error) })
     }
@@ -80,7 +80,7 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
   }
   if (event.type === "work-ledger.changed" && event.sourceType === "global.disposed") {
     bumpArtifactSpaceRefresh()
-    if (!activeDirectory()) refreshWorkspaceConfiguration("")
+    refreshWorkspaceConfiguration(activeDirectory())
     return
   }
   if (event.type === "work-ledger.changed" && event.sourceType === "automation.execution.changed") return
