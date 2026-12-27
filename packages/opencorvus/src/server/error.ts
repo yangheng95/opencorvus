@@ -337,6 +337,34 @@ export const AuthReadUnavailableResponse = {
   },
 } as const
 
+const CONFIG_READ_ERROR_SCHEMA = z
+  .object({
+    name: z.literal("ConfigReadError"),
+    data: z.object({
+      path: z.string(),
+      message: z.string().optional(),
+    }),
+  })
+  .meta({ ref: "ConfigReadError" })
+
+export const ConfigReadUnavailableResponse = {
+  description: "Configuration file could not be read from disk",
+  content: {
+    "application/json": {
+      schema: resolver(CONFIG_READ_ERROR_SCHEMA),
+    },
+  },
+} as const
+
+export const ConfigOrAuthReadUnavailableResponse = {
+  description: "Configuration file or saved Provider credentials could not be read safely",
+  content: {
+    "application/json": {
+      schema: resolver(z.union([AUTH_READ_ERROR_SCHEMA, CONFIG_READ_ERROR_SCHEMA])),
+    },
+  },
+} as const
+
 export function operatorSteerRouteErrors(...codes: (keyof typeof ERRORS | 409)[]) {
   return Object.fromEntries(
     codes.map((code) => [

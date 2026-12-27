@@ -86,6 +86,14 @@ export namespace ConfigPaths {
     }),
   )
 
+  export const ReadError = NamedError.create(
+    "ConfigReadError",
+    z.object({
+      path: z.string(),
+      message: z.string().optional(),
+    }),
+  )
+
   /** Parser diagnostics retain codes and positions without promoting configuration values. */
   export function jsonErrorMessage(text: string, errors: JsoncParseError[]): string {
     return errors
@@ -107,11 +115,11 @@ export namespace ConfigPaths {
     }),
   )
 
-  /** Read a config file, returning undefined for missing files and throwing JsonError for other failures. */
+  /** Read a config file, returning undefined for missing files and throwing ReadError for storage I/O failures. */
   export async function readFile(filepath: string) {
     return Filesystem.readText(filepath).catch((err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") return undefined
-      throw new JsonError({ path: filepath }, { cause: err })
+      throw new ReadError({ path: filepath, message: err.message }, { cause: err })
     })
   }
 

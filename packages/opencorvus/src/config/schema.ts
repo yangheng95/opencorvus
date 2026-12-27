@@ -731,7 +731,7 @@ export type Source = DeclaredFields<z.input<typeof Info>>
 
 export const { readFile } = ConfigPaths
 
-export const { JsonError, InvalidError } = ConfigPaths
+export const { JsonError, ReadError, InvalidError } = ConfigPaths
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)

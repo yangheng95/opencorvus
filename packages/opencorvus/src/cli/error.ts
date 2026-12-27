@@ -15,6 +15,7 @@ type CliError = InstanceType<
   | typeof Provider.ModelNotFoundError
   | typeof Provider.InitError
   | typeof Config.JsonError
+  | typeof Config.ReadError
   | typeof Config.ConfigDirectoryTypoError
   | typeof ConfigMarkdown.FrontmatterError
   | typeof Config.InvalidError
@@ -99,6 +100,12 @@ export function FormatError(input: unknown) {
         "Config file at " + error.data.path + " is not valid JSON(C)",
         "配置文件 " + error.data.path + " 不是有效的 JSON(C)",
       ) + (error.data.message ? ": " + error.data.message : "")
+    )
+  }
+  if (error.name === "ConfigReadError") {
+    return (
+      local("Failed to read config file at " + error.data.path, "无法读取配置文件 " + error.data.path) +
+      (error.data.message ? ": " + error.data.message : "")
     )
   }
   if (error.name === "ConfigDirectoryTypoError") {

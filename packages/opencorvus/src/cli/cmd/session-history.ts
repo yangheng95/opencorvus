@@ -343,6 +343,6 @@ export const SessionContextCommand = cmd({
       } else {
         process.stdout.write(SessionContextDiagnostics.formatReport(report) + EOL)
       }
-    })
+    }, "identity")
   },
 })

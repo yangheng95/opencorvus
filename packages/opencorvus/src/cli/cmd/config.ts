@@ -112,8 +112,17 @@ export const ConfigCommand = cmd({
               : await Config.get()
           if (args.action === "validate" || args.action === "edit") {
             const { validateConfigCandidate } = await import("../../config/candidate-validation")
+            let candidate: ReturnType<typeof Config.Info.parse>
+            if (args.project) {
+              const { assertProjectOwnedConfigSource } = await import("../../config/schema")
+              const { resolveProjectCandidate } = await import("../../config/read")
+              assertProjectOwnedConfigSource(config, file, { projectOwnedSource: "project" })
+              candidate = await resolveProjectCandidate(config)
+            } else {
+              candidate = Config.Info.parse(config)
+            }
             await validateConfigCandidate({
-              config: Config.Info.parse(config),
+              config: candidate,
               root: "config",
               projectDirectory: Instance.project.worktree,
               projectOwnedCapabilities: !args.global,

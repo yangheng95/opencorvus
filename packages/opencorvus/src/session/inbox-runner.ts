@@ -28,6 +28,7 @@ export namespace SessionInboxRunner {
     reservation: RuntimeExecutionReservation
     done: Promise<unknown>
     retryThrough?: number
+    failedAtRevision?: number
   }
 
   type LocalTurn =
@@ -66,7 +67,11 @@ export namespace SessionInboxRunner {
     const release = register(sessionID, turn)
     turn.done = turn.done.finally(() => {
       release()
-      if (turn.retryThrough && !turn.reservation.signal.aborted) {
+      if (
+        turn.retryThrough &&
+        !turn.reservation.signal.aborted &&
+        (turn.failedAtRevision === undefined || turn.retryThrough > turn.failedAtRevision)
+      ) {
         wakeReleased(sessionID, turn.directory, turn.retryThrough)
       }
       SessionInbox.notifyWake(sessionID)
@@ -157,6 +162,7 @@ export namespace SessionInboxRunner {
           log.info("session inbox drain cancelled", { sessionID })
           return
         }
+        turn.failedAtRevision = SessionInbox.view(sessionID).revision
         log.error("session inbox drain failed", {
           sessionID,
           error: error instanceof Error ? error.message : String(error),

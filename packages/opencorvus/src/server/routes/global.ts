@@ -21,6 +21,8 @@ import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import {
   AuthReadUnavailableResponse,
   BAD_REQUEST_SCHEMA,
+  ConfigOrAuthReadUnavailableResponse,
+  ConfigReadUnavailableResponse,
   ExpertSquadCatalogCursorErrorResponses,
   SkillMarketInputErrorResponse,
   OwnedPromptControllersResponse,
@@ -544,7 +546,12 @@ const globalRoutes = lazy(() =>
               },
             },
           },
-          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
+          409: namedErrorResponse(
+            "Non-canonical or syntactically invalid configuration file",
+            "NonCanonicalConfigFileError",
+            "ConfigJsonError",
+          ),
+          503: ConfigReadUnavailableResponse,
         },
       }),
       async (c) => {
@@ -570,8 +577,13 @@ const globalRoutes = lazy(() =>
             "Invalid global configuration patch or unknown model reference",
             "ProviderModelNotFoundError",
           ),
-          409: namedErrorResponse("Non-canonical configuration file or committed configuration with pending reconciliation", "NonCanonicalConfigFileError", "GlobalConfigCommittedReconcileError"),
-          503: AuthReadUnavailableResponse,
+          409: namedErrorResponse(
+            "Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation",
+            "NonCanonicalConfigFileError",
+            "ConfigJsonError",
+            "GlobalConfigCommittedReconcileError",
+          ),
+          503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
       validator("json", z.record(z.string(), z.unknown())),

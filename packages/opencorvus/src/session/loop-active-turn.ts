@@ -11,10 +11,15 @@ import { SessionEventLog } from "./event-log"
 
 import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
+import { ConfigCandidateValidationError } from "@/config/candidate-validation"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Provider } from "@/provider/provider"
+import { Bus } from "@/bus"
+import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
 
 import { SessionProcessor } from "./processor"
-import { SessionStatus } from "./status"
+import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
 import { automationWakeIdentity } from "@/scheduler/automation/target-identity"
 import { Database, sql } from "@/storage/db"
@@ -517,13 +522,67 @@ export async function executeActiveTurn({
           runtimeContract: activeValidatedRuntimeContract,
         },
       )
-      const model = await resolveSessionTurnModel({
-        sessionID,
-        lastUser: stepInput.lastUser,
-        runtimeContract: activeValidatedRuntimeContract,
-        schedulerBaseRole: scheduler?.baseRole,
-        openAssistant,
-      })
+      let model: Provider.Model
+      try {
+        model = await resolveSessionTurnModel({
+          sessionID,
+          lastUser: stepInput.lastUser,
+          runtimeContract: activeValidatedRuntimeContract,
+          schedulerBaseRole: scheduler?.baseRole,
+          openAssistant,
+        })
+      } catch (error) {
+        const permanentSetupError =
+          Provider.ModelNotFoundError.isInstance(error) ||
+          Provider.InitError.isInstance(error) ||
+          MissingModelConfigError.isInstance(error) ||
+          ConfigCandidateValidationError.isInstance(error)
+        if (!permanentSetupError) throw error
+        const now = Date.now()
+        const replyError = Message.fromError(error, { providerID: stepInput.lastUser.model.providerID })
+        const failedReply = Message.Assistant.parse({
+          id: openAssistant
+            ? openAssistant.id
+            : activationID
+              ? Identifier.deterministic("message", `task-root-assistant-v1\0${stepInput.lastUser.id}`)
+              : Identifier.ascending("message"),
+          parentID: stepInput.lastUser.id,
+          acceptedInputMessageIDs: [...stepInput.acceptedInputMessageIDs],
+          role: "assistant",
+          author: stepInput.lastUser.agent,
+          agent: stepInput.lastUser.agent,
+          variant: stepInput.lastUser.variant,
+          path: {
+            cwd: Instance.directory,
+            root: Instance.worktree,
+          },
+          cost: 0,
+          tokens: {
+            total: 0,
+            input: 0,
+            output: 0,
+            reasoning: 0,
+            cache: { read: 0, write: 0 },
+          },
+          modelID: stepInput.lastUser.model.modelID,
+          providerID: stepInput.lastUser.model.providerID,
+          ...(activationID ? { activationID } : {}),
+          finish: "error",
+          error: replyError,
+          time: {
+            created: openAssistant?.time.created ?? now,
+            completed: now,
+          },
+          sessionID,
+        })
+        await Session.updateMessage(failedReply)
+        await Bus.publish(Session.Event.Error, {
+          sessionID,
+          orderKey: sessionLifecycleOrderKey(sessionID),
+          error: replyError,
+        })
+        return "stop"
+      }
       const currentConfig = await EffectiveConfig.effective({ sessionID })
       const config = taskRootCoordinator.bindTurnConfig({
         activationID,

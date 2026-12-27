@@ -37,6 +37,7 @@ export {
   type Source,
   readFile,
   JsonError,
+  ReadError,
   InvalidError,
 } from "./schema"
 export {

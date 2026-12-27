@@ -13,9 +13,13 @@ const TrackCommand = cmd({
   async handler() {
     const { Snapshot } = await import("../../../snapshot")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      console.log(await Snapshot.track())
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        console.log(JSON.stringify(await Snapshot.trackResult(), null, 2))
+      },
+      "identity",
+    )
   },
 })
 
@@ -31,9 +35,13 @@ const PatchCommand = cmd({
   async handler(args) {
     const { Snapshot } = await import("../../../snapshot")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      console.log(await Snapshot.patch(args.hash))
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        console.log(await Snapshot.patch(args.hash))
+      },
+      "identity",
+    )
   },
 })
 
@@ -49,8 +57,12 @@ const DiffCommand = cmd({
   async handler(args) {
     const { Snapshot } = await import("../../../snapshot")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      console.log(await Snapshot.diff(args.hash))
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        console.log(await Snapshot.diff(args.hash))
+      },
+      "identity",
+    )
   },
 })

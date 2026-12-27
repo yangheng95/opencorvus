@@ -172,6 +172,7 @@ export function createHttpApp(
             "Content-Range",
             "ETag",
             "x-opencorvus-request-id",
+            "x-opencorvus-goal-owner-boundary",
             "x-next-cursor-updated",
             "x-next-cursor-session-id",
           ],

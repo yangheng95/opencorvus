@@ -14,7 +14,7 @@ import {
 } from "./parse"
 import { configEffects } from "@/application/execution"
 import { assertNoRedactedSecretsInPatch, log, LiteralPatchProjectionError } from "./core"
-import { type Source, Info, JsonError, CONFIG_SCHEMA_URL } from "./schema"
+import { type Source, Info, ReadError, CONFIG_SCHEMA_URL } from "./schema"
 
 // Serializes read-modify-write of each config file. Two concurrent
 // PATCH /config requests (e.g. user picks build=A then integrity=B in the
@@ -108,7 +108,7 @@ export async function writeConfigFile<T>(
   return withConfigFileLock(filepath, async () => {
     const before = await Filesystem.readText(filepath).catch((err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") return "{}"
-      throw new JsonError({ path: filepath }, { cause: err })
+      throw new ReadError({ path: filepath, message: err.message }, { cause: err })
     })
 
     const authored = parseConfigData(before, filepath) as Source

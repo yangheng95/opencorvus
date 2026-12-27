@@ -153,7 +153,7 @@ const SessionForkCommand = cmd({
           }${EOL}`,
         )
       }
-    })
+    }, "identity")
   },
 })
 
@@ -241,7 +241,7 @@ const SessionRewindCommand = cmd({
       if (!args.apply && !args.fork) {
         process.stdout.write(t("previewKey", { token: result.previewToken }) + EOL + t("needPreview") + EOL)
       }
-    })
+    }, "identity")
   },
 })
 
@@ -446,7 +446,7 @@ const SessionDeleteCommand = cmd({
           `已处理 ${number(targets.length)} 个会话，保留历史 ${retained} 个，物理删除 ${physical} 个，等待清理 ${residue} 个，保留授权审计 ${authorizationAudit} 个`,
         ),
       )
-    })
+    }, "identity")
   },
 })
 

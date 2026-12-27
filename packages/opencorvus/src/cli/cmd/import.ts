@@ -61,6 +61,6 @@ export const ImportCommand = cmd({
 
       process.stdout.write(local("Imported session: ", "已导入会话：") + exportData.info.id)
       process.stdout.write(EOL)
-    })
+    }, "identity")
   },
 })

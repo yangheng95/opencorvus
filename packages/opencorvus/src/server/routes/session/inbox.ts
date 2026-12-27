@@ -13,6 +13,7 @@ import {
   errors,
   ExecutionUnavailableResponse,
   namedErrorResponse,
+  SessionExecutionBadRequest,
   SessionInboxBadRequest,
 } from "@/server/error"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -73,7 +74,7 @@ export function SessionInboxRoutes() {
             },
           },
           ...errors(404),
-          400: SessionInboxBadRequest,
+          400: SessionExecutionBadRequest,
           503: ExecutionUnavailableResponse,
           409: namedErrorResponse(
             "Inbox request identity, Mission authority or selected task project conflict",
@@ -117,7 +118,9 @@ export function SessionInboxRoutes() {
         }
         const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
-          if (body.variant) await preflightInboxSelection(session, { ...body, agent: "mission" })
+          if (body.model !== undefined || body.variant !== undefined) {
+            await preflightInboxSelection(session, { ...body, agent: "mission" })
+          }
           const result = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,

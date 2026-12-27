@@ -59,12 +59,22 @@ export namespace Snapshot {
   export async function captureRequired(sourceOccurrenceID:string){
     return freezeTree(await trackRequired(),sourceOccurrenceID)
   }
-  export async function track() {
+  export type TrackResult =
+    | { status: "tracked"; hash: string }
+    | { status: "skipped"; reason: "not_git_repo" | "acp_client" | "snapshot_disabled" }
+
+  export async function trackResult(): Promise<TrackResult> {
     const project = currentProject().project
-    if (!Project.isGitRepo(project.worktree) || Flag.OPENCORVUS_CLIENT === "acp") return
+    if (!Project.isGitRepo(project.worktree)) return { status: "skipped", reason: "not_git_repo" }
+    if (Flag.OPENCORVUS_CLIENT === "acp") return { status: "skipped", reason: "acp_client" }
     const cfg = await Config.get()
-    if (cfg.snapshot !== true) return
-    return trackRequired()
+    if (cfg.snapshot !== true) return { status: "skipped", reason: "snapshot_disabled" }
+    return { status: "tracked", hash: await trackRequired() }
+  }
+
+  export async function track() {
+    const result = await trackResult()
+    return result.status === "tracked" ? result.hash : undefined
   }
 
   /** Capture a tree for an execution contract that requires exact worktree attribution. */

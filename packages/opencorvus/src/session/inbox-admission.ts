@@ -36,10 +36,16 @@ export async function preflightInboxSelection(
   const layers = await EffectiveConfig.layers({ sessionID: session.id, expectedProjectID: session.projectID })
   const config = await layers.effective()
   const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
-  if (input.variant !== undefined && !(input.requestID && SessionInbox.hasRequest(session.id, input.requestID))) {
+  if (
+    (input.model !== undefined || input.variant !== undefined) &&
+    !(input.requestID && SessionInbox.hasRequest(session.id, input.requestID))
+  ) {
     await preflightUserMessageModel({
       prompt: { sessionID: session.id, model: input.model, variant: input.variant },
-      config, identity, layers,
+      config,
+      identity,
+      layers,
+      requireAvailableModel: input.model !== undefined,
     })
   }
   return identity

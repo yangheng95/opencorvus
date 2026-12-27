@@ -15,7 +15,7 @@ import { ConversationCapability } from "@/conversation/capability"
 import { Provider } from "../../provider/provider"
 import { PromptCatalog } from "../../config/prompt-catalog"
 import { mapValues } from "remeda"
-import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, ConfigOrAuthReadUnavailableResponse, errors, namedErrorResponse } from "../error"
 import { Log } from "../../util/log"
 import { Flag } from "../../flag/flag"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -93,8 +93,12 @@ export const ConfigRoutes = lazy(() =>
               },
             },
           },
-          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
-          503: AuthReadUnavailableResponse,
+          409: namedErrorResponse(
+            "Non-canonical or syntactically invalid configuration file",
+            "NonCanonicalConfigFileError",
+            "ConfigJsonError",
+          ),
+          503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
       async (c) => {
@@ -122,16 +126,17 @@ export const ConfigRoutes = lazy(() =>
             "ProviderModelNotFoundError",
           ),
           409: {
-            description: "Configuration location, environment baseline or post-write reconciliation conflict",
+            description: "Configuration location, syntax, environment baseline or post-write reconciliation conflict",
             content: { "application/json": { schema: resolver(z.union([
               ProjectEnvironmentConflict.Schema,
               z.object({ name: z.literal("NonCanonicalConfigFileError"), data: z.record(z.string(), z.unknown()) }),
+              z.object({ name: z.literal("ConfigJsonError"), data: z.object({ path: z.string(), message: z.string().optional() }) }),
               z.object({ name: z.literal("ProjectConfigCommittedReconcileError"), data: z.object({
                 committed: z.literal(true), config: Config.Info, message: z.string(), failures: z.array(z.string()),
               }) }),
             ])) } },
           },
-          503: AuthReadUnavailableResponse,
+          503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
       // RFC 7396 patches can contain null deletion sentinels, so validate the

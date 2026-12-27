@@ -58,6 +58,7 @@ export const MissionRecord = z.object({
   boardLane: MissionBoardLane,
   pendingInteractions: z.number().int().nonnegative(),
   pendingPrompt: MissionPendingPrompt.optional(),
+  requestText: z.string().optional(),
   outcome: MissionOutcomeFact.optional(),
   tasks: MissionTaskProjection.array(),
   taskStats: MissionTaskStats,
@@ -181,6 +182,32 @@ function pendingMissionSessionInteractionCount(session: Pick<MissionSession, "id
   })
 }
 
+function missionInitialRequestText(sessionID: string): string | undefined {
+  const rows = Database.use((db) =>
+    db.all<{ text: string | null }>(sql`
+      SELECT json_extract(p.data, '$.text') AS text
+      FROM part AS p
+      WHERE p.message_id = (
+          SELECT m.id
+          FROM message AS m
+          WHERE m.session_id = ${sessionID}
+            AND json_extract(m.data, '$.role') = 'user'
+          ORDER BY m.time_created ASC, m.id ASC
+          LIMIT 1
+        )
+        AND json_extract(p.data, '$.type') = 'text'
+        AND coalesce(json_extract(p.data, '$.synthetic'), 0) <> 1
+      ORDER BY p.time_created ASC, p.id ASC
+    `),
+  )
+  const combined = rows
+    .map((row) => (typeof row.text === "string" ? row.text.trim() : ""))
+    .filter((text) => text.length > 0)
+    .join("\n")
+    .trim()
+  return combined.length > 0 ? combined : undefined
+}
+
 export function missionRecord(session: MissionSession): MissionRecordValue {
   const { tasks, latestTurnFailed, latestTurnStopped } = projectMissionTasks(session)
   const interruptible = resolveSessionActivityStatus(session.id) === "active"
@@ -198,6 +225,8 @@ export function missionRecord(session: MissionSession): MissionRecordValue {
       cancellationStatus: task.cancellationStatus,
     })),
   })
+  const pendingPrompt = missionPendingPrompt(session)
+  const requestText = pendingPrompt?.text ?? missionInitialRequestText(session.id)
   return MissionRecord.parse({
     missionID: session.missionID,
     sessionID: session.id,
@@ -212,7 +241,8 @@ export function missionRecord(session: MissionSession): MissionRecordValue {
     productPillar: session.productPillar,
     boardLane: board.lane,
     pendingInteractions: board.pendingInteractions,
-    pendingPrompt: missionPendingPrompt(session),
+    pendingPrompt,
+    ...(requestText !== undefined ? { requestText } : {}),
     outcome: board.outcome,
     tasks,
     taskStats: missionTaskStats(tasks),

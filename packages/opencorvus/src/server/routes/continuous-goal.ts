@@ -5,6 +5,7 @@ import { validator } from "@/server/validator"
 import { ContinuousGoalCreate, ContinuousGoalUpdate, ContinuousGoalView } from "@/continuous-goal/schema"
 import {
   createContinuousGoal,
+  goalOwnerBoundary,
   readContinuousGoal,
   updateContinuousGoal,
   resolveGoalOwner,
@@ -34,7 +35,10 @@ export function ContinuousGoalRoutes() {
       validator("param", OwnerParams),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
-        return c.json(readContinuousGoal(resolveGoalOwner({ kind, id }, { includeArchived: true })) ?? null)
+        const owner = resolveGoalOwner({ kind, id }, { includeArchived: true })
+        const boundary = goalOwnerBoundary(owner)
+        if (boundary) c.header("X-OpenCorvus-Goal-Owner-Boundary", boundary)
+        return c.json(readContinuousGoal(owner) ?? null)
       },
     )
     .post(
