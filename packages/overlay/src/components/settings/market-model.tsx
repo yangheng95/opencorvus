@@ -88,7 +88,7 @@ export function createMarketModel() {
   const [loadingMore, setLoadingMore] = createSignal(false)
   const [previewEntry, setPreviewEntry] = createSignal<ExpertSquadMarketIndexItem | null>(null)
   const refs: {
-    previewReturnFocus: HTMLElement | null
+    previewReturnFocus: (() => HTMLElement | null) | null
     archiveInput?: HTMLInputElement
     galleryElement?: HTMLDivElement
     gallerySearchInput?: HTMLInputElement
@@ -146,6 +146,7 @@ export function createMarketModel() {
     marketDirectory()
     captureApiAuthority()
     setCatalogTotalCount(null)
+    refs.previewReturnFocus = null
     setPreviewEntry(null)
   })
 
@@ -235,15 +236,28 @@ export function createMarketModel() {
     const result = currentMarketRead()
     return result?.kind === "failed" ? result : undefined
   }
+  type PackageIdentity = Pick<ExpertSquadMarketIndexItem, "namespace" | "id">
+  const samePackage = (a: PackageIdentity, b: PackageIdentity) => a.namespace === b.namespace && a.id === b.id
+  const marketAction = (entry: PackageIdentity) => `market:${entry.namespace}/${entry.id}` as const
+  const installing = (entry: PackageIdentity) => busyAction() === marketAction(entry)
+  const galleryButtons = () => Array.from(
+    refs.galleryElement?.querySelectorAll<HTMLButtonElement>('[data-ui="expert-squad-market-preview"]:enabled') ?? [],
+  )
+  const galleryTarget = (entry: PackageIdentity) => {
+    const matching = galleryButtons().find(button => button.isConnected &&
+      button.dataset.squadNamespace === entry.namespace && button.dataset.squadId === entry.id)
+    return matching ?? (refs.gallerySearchInput?.isConnected ? refs.gallerySearchInput : null)
+  }
   const previewDetailSource = createMemo(() => {
     const entry = previewEntry()
     const directory = marketDirectory()
     if (!entry || !directory) return undefined
-    return { directory, id: entry.id, authority: captureApiAuthority() }
+    return { directory, id: entry.id, namespace: entry.namespace, authority: captureApiAuthority() }
   })
   const [previewDetailRead, { refetch: retryPreviewDetail }] = createResource(previewDetailSource, async (source) => {
     try {
       const detail = await loadExpertSquadMarketDetail(source.directory, source.id, source.authority)
+      if (!samePackage(detail, source)) return { source, kind: "failed" as const, cause: undefined }
       return { source, kind: "ready" as const, detail }
     } catch (cause) {
       return { source, kind: "failed" as const, cause }
@@ -265,8 +279,8 @@ export function createMarketModel() {
       : { kind: "failed", cause: result.cause }
   })
   const previewDetailLoading = () => previewDetailRead.loading
-  const openMarketPreview = (entry: ExpertSquadMarketIndexItem, trigger?: HTMLElement | null) => {
-    refs.previewReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  const openMarketPreview = (entry: ExpertSquadMarketIndexItem) => {
+    refs.previewReturnFocus = () => galleryTarget(entry)
     setPreviewEntry(entry)
   }
   const closeMarketPreview = () => {
@@ -393,10 +407,10 @@ export function createMarketModel() {
     const initiatingButton =
       activeBefore instanceof HTMLButtonElement &&
       activeBefore.dataset.ui === "expert-squad-market-install" &&
-      activeBefore.dataset.squadId === entry.id
+      activeBefore.dataset.squadNamespace === entry.namespace && activeBefore.dataset.squadId === entry.id
         ? activeBefore
         : null
-    setBusyAction(`market:${entry.id}`)
+    setBusyAction(marketAction(entry))
     setError(undefined)
     setNotice(undefined)
     try {
@@ -409,21 +423,22 @@ export function createMarketModel() {
       } else {
         setError({ key: "expert_squad.market_install_unconfirmed", vars: { id: entry.id } })
       }
+      if (outcome.kind === "receipt" || outcome.kind === "confirmed") {
+        const installed = (item: ExpertSquadMarketIndexItem): ExpertSquadMarketIndexItem =>
+          samePackage(item, entry) && !item.installation_scopes.includes(targetScope)
+            ? { ...item, installation_scopes: [...item.installation_scopes, targetScope] }
+            : item
+        setAppendedEntries(items => items.map(installed))
+        // Refresh the exact detail source even when the gallery no longer contains this package.
+        setPreviewEntry(current => current && samePackage(current, entry) ? { ...installed(current) } : current)
+      }
       await Promise.resolve(retryMarketRead())
       if (initiatingButton && ownsInstall(captured)) {
         const restoreFocus = () => {
           if (disposed || settingsScope() !== captured.project || !isApiAuthorityCurrent(captured.authority)) return
           const active = document.activeElement
           if (active && active !== document.body && active !== initiatingButton) return
-          const previewButtons = Array.from(
-            refs.galleryElement?.querySelectorAll<HTMLButtonElement>('[data-ui="expert-squad-market-preview"]:enabled') ?? [],
-          )
-          const sameCardPreview = previewButtons.find((button) => button.dataset.squadId === entry.id)
-          if (sameCardPreview?.isConnected) {
-            sameCardPreview.focus({ preventScroll: true })
-          } else if (refs.gallerySearchInput?.isConnected) {
-            refs.gallerySearchInput.focus({ preventScroll: true })
-          }
+          galleryTarget(entry)?.focus({ preventScroll: true })
         }
         queueMicrotask(restoreFocus)
       }
@@ -488,7 +503,7 @@ export function createMarketModel() {
 
   return {
     refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
-    galleryQuery, setGalleryQuery,
+    galleryQuery, setGalleryQuery, galleryButtons, installing,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
     previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,

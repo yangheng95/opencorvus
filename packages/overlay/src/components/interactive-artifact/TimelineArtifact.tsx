@@ -183,9 +183,9 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactTimelinePosition(owner.id, owner.authority)
     const restoreCustomWindow = position && !position.fitted ? position.window : undefined
-    const viewport = restoreCustomWindow ?? props.payload.viewport
     fitted = !restoreCustomWindow
-    fitScope = !restoreCustomWindow && props.payload.viewport ? "authored" : "all"
+    fitScope = position?.fitScope ?? (props.payload.viewport ? "authored" : "all")
+    const viewport = restoreCustomWindow ?? (fitScope === "authored" ? props.payload.viewport : undefined)
     let lastCenterWidth = 0
     const { items, groups } = data()
     const options = {
@@ -270,6 +270,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           window: { start: window.start.getTime(), end: window.end.getTime() },
           selection: mounted.getSelection().map(String),
           fitted,
+          ...(fitted ? { fitScope } : {}),
         }, readingOwner.authority)
       }
     } finally {

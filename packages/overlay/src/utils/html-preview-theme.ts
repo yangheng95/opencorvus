@@ -7,7 +7,7 @@ export const HTML_PREVIEW_ESCAPE_MESSAGE = "opencorvus:escape"
 export const HTML_PREVIEW_STATE_MESSAGE = "opencorvus:state"
 export const HTML_PREVIEW_RESTORE_MESSAGE = "opencorvus:restore"
 
-export interface HtmlPreviewControlState {
+interface HtmlPreviewControlState {
   key: string
   tag: "input" | "textarea" | "select" | "details"
   value?: string
@@ -254,6 +254,8 @@ function previewBridgeScript(adaptive: boolean, initialScheme: "light" | "dark")
             event.key === "Escape" &&
             !event.defaultPrevented &&
             !event.isComposing &&
+            event.keyCode !== 229 &&
+            !event.shiftKey &&
             !event.altKey &&
             !event.ctrlKey &&
             !event.metaKey

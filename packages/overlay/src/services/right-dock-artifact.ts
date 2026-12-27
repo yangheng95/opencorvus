@@ -89,10 +89,12 @@ export function openTaskArtifactInRightDock(input: {
   directory: string
   authority?: ApiAuthority
   iconName?: IconName
+  focus?: boolean
 }): string {
   const authority = input.authority ?? captureApiAuthority()
   const key = taskArtifactRightDockKey(input.taskID, input.locator)
   if (!isApiAuthorityCurrent(authority)) return ""
+  const openOptions = input.focus ? { focus: true } : undefined
   const existing = rightDockArtifacts().find((entry) => entry.key === key && rightDockArtifactOwnedBy(entry, input.directory))
   if (existing && existing.kind === "task-resource") {
     const nextEntry: RightDockTaskArtifactEntry = {
@@ -103,7 +105,7 @@ export function openTaskArtifactInRightDock(input: {
       iconName: input.iconName ?? existing.iconName,
     }
     setRightDockArtifacts((current) => current.map((item) => (item.tabID === existing.tabID ? nextEntry : item)))
-    presenter?.openTab(existing.tabID)
+    presenter?.openTab(existing.tabID, openOptions)
     return existing.tabID
   }
   const tabID = `artifact:${randomUUID()}`
@@ -118,7 +120,7 @@ export function openTaskArtifactInRightDock(input: {
     iconName: input.iconName ?? "file-document",
   }
   setRightDockArtifacts((current) => [...current, created])
-  presenter?.openTab(tabID)
+  presenter?.openTab(tabID, openOptions)
   return tabID
 }
 

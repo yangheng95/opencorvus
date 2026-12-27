@@ -10,6 +10,7 @@ import {
   previewEscapeRequested,
   previewStateSnapshot,
 } from "../../utils/html-preview-theme"
+import { hasBlockingModalLayer } from "../../utils/top-layer"
 
 export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?: string }) {
   let iframeRef: HTMLIFrameElement | undefined
@@ -38,7 +39,9 @@ export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?
     if (!frameWindow || event.source !== frameWindow) return
     if (previewEscapeRequested(event, frameWindow)) {
       const expandedWorkspace = iframeRef?.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
-      if (expandedWorkspace) expandedWorkspace.hidePopover()
+      if (expandedWorkspace && !hasBlockingModalLayer(expandedWorkspace.ownerDocument, expandedWorkspace)) {
+        expandedWorkspace.hidePopover()
+      }
       return
     }
     const key = props.stateKey

@@ -1,6 +1,7 @@
 import { Key } from "@solid-primitives/keyed"
 import { createEffect, createMemo, createSignal, untrack, Match, onCleanup, Show, Switch } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../services/api"
+import { showAppDialog } from "../services/app-dialog"
 import { rsiRevision, wakeInbox } from "../services/rsi-event-inbox"
 import {
   applyRsiConversationStreamEvent, closeRsiGatewayConversation, connectRsiConversationStream, rsiConversationSettled,
@@ -147,7 +148,11 @@ export function RsiGatewayConversationModal() {
   let diffRequest: AbortController | undefined
   let body: HTMLDivElement | undefined
   let composerInput: HTMLInputElement | undefined
-  let restoreComposerAfterSubmit = false
+  let restoreComposerAfterSubmit: {
+    correlationID: string
+    authority: ReturnType<typeof captureApiAuthority>
+  } | undefined
+  let historyConfirmation: AbortController | undefined
   let follow = true
   const scroll = createAnimationFrameScheduler(() => {
     if (body && follow) body.scrollTop = body.scrollHeight
@@ -165,6 +170,8 @@ export function RsiGatewayConversationModal() {
     setNote("")
     closeDiff()
     onCleanup(() => {
+      historyConfirmation?.abort()
+      historyConfirmation = undefined
       diffRequest?.abort()
       scroll.cancel()
     })
@@ -175,18 +182,52 @@ export function RsiGatewayConversationModal() {
     if (rsiGatewayConversationOpen()) scroll.schedule()
   })
   createEffect(() => {
-    if (!rsiGatewayConversationOpen()) {
-      restoreComposerAfterSubmit = false
+    const target = rsiGatewayConversationTarget()
+    const pending = restoreComposerAfterSubmit
+    if (!pending) return
+    if (!target || target.correlationID !== pending.correlationID || !isApiAuthorityCurrent(pending.authority)) {
+      restoreComposerAfterSubmit = undefined
       return
     }
-    if (!restoreComposerAfterSubmit || !settled()) return
-    restoreComposerAfterSubmit = false
+    if (snapshot()?.correlationID !== pending.correlationID || !settled()) return
+    restoreComposerAfterSubmit = undefined
     queueMicrotask(() => {
+      if (target !== rsiGatewayConversationTarget() || !isApiAuthorityCurrent(pending.authority) ||
+          snapshot()?.correlationID !== pending.correlationID || !settled()) return
       const active = document.activeElement
-      if (active && active !== document.body && active !== body && !body?.closest('[role="dialog"]')?.contains(active)) return
+      if (active && active !== document.body && active !== body) return
       if (composerInput?.isConnected) composerInput.focus({ preventScroll: true })
     })
   })
+
+  async function selectHistory(correlationID: string) {
+    const target = rsiGatewayConversationTarget()
+    if (!target || busy() || historyConfirmation || target.correlationID === correlationID) return
+    const draft = note()
+    if (draft.trim()) {
+      const authority = captureApiAuthority()
+      const controller = historyConfirmation = new AbortController()
+      const current = () => !controller.signal.aborted && target === rsiGatewayConversationTarget() &&
+        isApiAuthorityCurrent(authority) && note() === draft && !busy()
+      try {
+        const result = await showAppDialog({
+          title: t("mission_board.unsaved.title"),
+          message: t("mission_board.unsaved.message"),
+          kind: "warning", cancel: true,
+          cancelLabel: t("mission_board.unsaved.keep"),
+          okLabel: t("mission_board.unsaved.discard"), okTone: "danger",
+          openingGuard: current, signal: controller.signal,
+        })
+        if (!result.confirmed || !current()) return
+      } catch (error) {
+        if (current()) setNotice({ tone: "error", key: "rsi.action_failed", diagnostic: String(error) })
+        return
+      } finally {
+        if (historyConfirmation === controller) historyConfirmation = undefined
+      }
+    }
+    selectRsiGatewayConversation(correlationID)
+  }
 
   async function viewDiff() {
     const data = snapshot()
@@ -270,13 +311,9 @@ export function RsiGatewayConversationModal() {
       if (!current()) return
       wakeInbox()
       if (action === "start") {
-        const dialogRoot = body?.closest('[role="dialog"]')
-        const hadComposerFocus = Boolean(
-          composerInput?.closest("form")?.contains(document.activeElement) ||
-            (dialogRoot && document.activeElement && dialogRoot.contains(document.activeElement)),
-        )
+        const hadComposerFocus = composerInput?.closest("form")?.contains(document.activeElement)
         if (hadComposerFocus) {
-          restoreComposerAfterSubmit = true
+          restoreComposerAfterSubmit = { correlationID: operation.correlationID, authority }
           body?.focus({ preventScroll: true })
         }
         selectRsiGatewayConversation(operation.correlationID)
@@ -356,8 +393,7 @@ export function RsiGatewayConversationModal() {
               readOnly={busy()}
               ariaBusy={busy()}
               onChange={(item) => {
-                if (!busy() && item && item.correlationID !== selected()?.correlationID)
-                  selectRsiGatewayConversation(item.correlationID)
+                if (item) void selectHistory(item.correlationID)
               }}
             />
           </Show>

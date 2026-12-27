@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createComputed, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { allowsMotion } from "../utils/motion"
@@ -277,14 +277,25 @@ export function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunit
 }
 
 export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
-  const [index, setIndex] = createSignal(props.items.length - 1)
-  const item = () => props.items[index()]!
+  const [selectedID, setSelectedID] = createSignal(props.items.at(-1)!.auditID)
+  const item = () => props.items.find(event => event.auditID === selectedID()) ?? props.items.at(-1)!
+  const eventID = createMemo(() => item()?.auditID)
+  let actionGeneration = 0
   const [busy, setBusy] = createSignal(false)
   const { exiting, dismiss, bind } = createBubbleDismissal()
   const [notice, setNotice] = createSignal<BubbleFailure>()
   const [history, setHistory] = createSignal(false)
   const [changesOpen, setChangesOpen] = createSignal(false)
   const [comparison, setComparison] = createSignal<{ commitSha: string; baseCommitSha: string }>()
+
+  createComputed(on([eventID, () => captureApiAuthority().revision], () => {
+    actionGeneration++
+    setBusy(false)
+    setComparison()
+    setNotice()
+    setChangesOpen(false)
+    setHistory(false)
+  }, { defer: true }))
 
   function animatedDismiss(events: RsiEvent[]) {
     dismiss(() => dismissRsiEvents(events))
@@ -293,6 +304,7 @@ export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   let overviewRequest: AbortController | undefined
   let diffRequest: AbortController | undefined
   onCleanup(() => {
+    actionGeneration++
     overviewRequest?.abort()
     diffRequest?.abort()
   })
@@ -375,10 +387,14 @@ export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
     const e = item(),
       before = e.deploymentBefore
     if (!before || busy()) return
+    const authority = captureApiAuthority()
+    const generation = ++actionGeneration
+    const ownsPresentation = () => generation === actionGeneration && eventID() === e.auditID &&
+      isApiAuthorityCurrent(authority)
     setBusy(true)
     setNotice()
     try {
-      const target = { ...e.scope, expected: before, authority: captureApiAuthority() }
+      const target = { ...e.scope, expected: before, authority }
       if (action === "rollback" && e.deploymentAfter)
         await rollbackRsiGenome({
           ...target,
@@ -389,16 +405,23 @@ export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
       if (action === "approve" && e.operationID && e.generationCommit)
         await promoteRsiCommit({ ...target, stagedOperationID: e.operationID, candidateCommit: e.generationCommit })
       if (action === "reject" && e.operationID) await cancelRsiOperation(e.operationID, target)
+      // A committed action still belongs to its original inbox event, even
+      // when the user has moved to another event in this group.
+      if (!isApiAuthorityCurrent(authority)) return
       wakeInbox()
-      if (action === "rollback") animatedDismiss([e])
+      if (action === "rollback") {
+        if (ownsPresentation() && props.items.length === 1) animatedDismiss([e])
+        else dismissRsiEvents([e])
+      }
     } catch (error) {
+      if (!ownsPresentation()) return
       if (error instanceof ApiError && error.status === 409) {
         setNotice({ key: "rsi.operation.refresh", diagnostic: formatErrorDetails(error) })
         setHistory(true)
         wakeInbox()
       } else setNotice(bubbleFailure(error))
     } finally {
-      setBusy(false)
+      if (ownsPresentation()) setBusy(false)
     }
   }
   return (
@@ -461,19 +484,13 @@ export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
         <details>
           <summary>{t("rsi.event.group", { count: props.items.length.toLocaleString(localeTag()) })}</summary>
           <For each={props.items}>
-            {(event, i) => (
+            {(event) => (
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 tone="neutral"
-                onClick={() => {
-                  setIndex(i())
-                  setComparison()
-                  setNotice()
-                  setChangesOpen(false)
-                  setHistory(false)
-                }}
+                onClick={() => setSelectedID(event.auditID)}
               >
                 {event.title}
               </Button>
@@ -608,12 +625,16 @@ export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             data-ui="rsi-bubble-open-dock"
             onClick={() => {
               const event = item()
+              const authority = captureApiAuthority()
+              const generation = actionGeneration
               void openRsiDock({
                 scope: event.scope.scope,
                 projectID: event.scope.projectID ?? null,
                 subTab: "generations",
               }).catch(error => {
-                if (item() === event) setNotice(bubbleFailure(error))
+                if (generation === actionGeneration && isApiAuthorityCurrent(authority) && eventID() === event.auditID) {
+                  setNotice(bubbleFailure(error))
+                }
               })
             }}
           >

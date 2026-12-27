@@ -8,6 +8,18 @@ import {
   type PersistedRightDockProjectState, type PersistedRightDockTab,
 } from "./right-dock-persistence"
 
+// A decoded frame can precede the matching tab metadata. Once bound, the
+// displayed document stays eligible across frames only for that occurrence.
+export function displayedFrameDocument<Owner extends { tabId: string }, Frame extends { tabId: string }>(
+  current: Owner | undefined,
+  displayed: Owner | undefined,
+  frame: Frame | undefined,
+  loaded: Frame | undefined,
+): Owner | undefined {
+  if (!current || !frame || frame.tabId !== current.tabId) return
+  if (displayed ? current === displayed : frame === loaded) return current
+}
+
 type Project = { serverUrl: string; directory: string; authority: ApiAuthority }
 type FileTab = Extract<PersistedRightDockTab, { kind: "file" }>
 type Dock = {
@@ -46,24 +58,12 @@ export function createRightDockController(
   async function select(project?: Project) {
     const key = project && rightDockPersistenceProjectKey(project.serverUrl, project.directory)
     if (project && key && owner?.key === key && owner.authority.revision === project.authority.revision) return
-    const suspendedDeparting = Boolean(
-      owner && isRightDockPersistenceSuspendedFor(owner.directory, owner.authority.revision),
-    )
-    let flushed: Promise<void>
-    if (suspendedDeparting) {
-      // Discard any teardown-triggered dirty snapshot scheduled while departing
-      // this project so its clean saved layout (including open editors) stays intact (R6-11).
-      if (pending) {
-        clearTimeout(pending.timer)
-        pending = undefined
-      }
-      flushed = inFlightSave
-    } else {
-      flushed = flush()
-    }
+    // schedule rejects teardown snapshots at admission. Anything pending was
+    // accepted for the departing project before suspension, under its authority.
+    const flushed = flush()
     owner = undefined
     clearRightDockPersistenceSuspension()
-    if (!project || !key || !isApiAuthorityCurrent(project.authority)) return
+    if (!project || !key || !isApiAuthorityCurrent(project.authority)) return flushed
     const scope = { ...project, key, ready: false, restoring: false }
     owner = scope
     const current = () => owner === scope && isApiAuthorityCurrent(scope.authority)
@@ -73,7 +73,7 @@ export function createRightDockController(
       if (!current()) return
       const saved = await load(scope.serverUrl, scope.directory)
       loaded = true
-      if (!current() || !saved || !dock.canRestore() || (!saved.tabs.length && !saved.open)) return
+      if (!current() || scope.ready || !saved || !dock.canRestore() || (!saved.tabs.length && !saved.open)) return
       scope.restoring = true
       const ids = new Map<number, string>()
       for (const [index, item] of saved.tabs.entries()) {
@@ -104,9 +104,15 @@ export function createRightDockController(
 
   function schedule(project: Project | undefined, snapshot: PersistedRightDockProjectState) {
     const scope = owner
-    if (!scope?.ready || !project || scope.authority.revision !== project.authority.revision ||
+    if (!scope || scope.restoring || !project || scope.authority.revision !== project.authority.revision ||
       scope.key !== rightDockPersistenceProjectKey(project.serverUrl, project.directory)) return
     if (isRightDockPersistenceSuspendedFor(project.directory, project.authority.revision)) return
+    // A user-opened tab can claim the dock while the saved layout is loading.
+    // In that case select skips restoration and no later layout event is guaranteed.
+    if (!scope.ready) {
+      if (dock.canRestore()) return
+      scope.ready = true
+    }
     if (pending) clearTimeout(pending.timer)
     pending = {
       timer: setTimeout(() => {

@@ -37,35 +37,37 @@ export function ChatComposerToolbar(input: {
   const [loaderAnchor, setLoaderAnchor] = createSignal<HTMLElement>()
   const [loaderTrigger, setLoaderTrigger] = createSignal<HTMLButtonElement>()
   let sendStopButtonRef: HTMLButtonElement | undefined
-  let restoreFocusAfterStop = false
+  let alternateStop: HTMLButtonElement | undefined
+  let pendingStopFocus: HTMLButtonElement | undefined
   let stopFocusFrame = 0
   onCleanup(() => {
     if (stopFocusFrame) window.cancelAnimationFrame(stopFocusFrame)
     stopFocusFrame = 0
   })
-  createEffect<boolean>((wasStopMode) => {
-    const nowStopMode = stopMode()
-    if (wasStopMode && !nowStopMode) {
-      const shouldRestore =
-        restoreFocusAfterStop || (sendStopButtonRef !== undefined && document.activeElement === sendStopButtonRef)
-      restoreFocusAfterStop = false
-      if (shouldRestore) {
+  createEffect((previous: { primary: boolean; alternate: boolean }) => {
+    const primary = stopMode()
+    const active = busy()
+    const alternate = active && !primary
+    const retired = previous.alternate && !alternate ? alternateStop
+      : previous.primary && !primary ? sendStopButtonRef : undefined
+    if (retired) {
+      const restore = pendingStopFocus === retired || document.activeElement === retired
+      pendingStopFocus = undefined
+      if (restore) {
         if (stopFocusFrame) window.cancelAnimationFrame(stopFocusFrame)
         stopFocusFrame = window.requestAnimationFrame(() => {
           stopFocusFrame = 0
-          const active = document.activeElement
-          if (active && active !== document.body && active !== sendStopButtonRef) return
+          if (busy() !== active || stopMode() !== primary) return
+          const focused = document.activeElement
+          if (focused && focused !== document.body && focused !== retired) return
           const textarea = refs.textareaRef
-          if (textarea?.isConnected && !textarea.disabled) {
-            textarea.focus({ preventScroll: true })
-          }
+          if (textarea?.isConnected && !textarea.disabled) textarea.focus({ preventScroll: true })
         })
       }
-    } else if (!nowStopMode && !busy()) {
-      restoreFocusAfterStop = false
     }
-    return nowStopMode
-  }, false)
+    if (!alternate) alternateStop = undefined
+    return { primary, alternate }
+  }, { primary: false, alternate: false })
   const activeExpertSquadPackage = () =>
     props.launchContext.origin === "task-request" ? props.activeExpertSquadPackage : null
   const selectedReferenceCount = createMemo(() => {
@@ -251,6 +253,7 @@ export function ChatComposerToolbar(input: {
           <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport disabled={!stopDescription()}>
             <Tooltip.Trigger
               as={Button}
+              ref={(element) => { alternateStop = element }}
               id={props.stopID ?? "btnTaskInterrupt"}
               variant="ghost"
               size="icon"
@@ -261,9 +264,12 @@ export function ChatComposerToolbar(input: {
               aria-disabled={stopping() || undefined}
               aria-busy={stopping() || undefined}
               aria-label={stopLabel()}
+              onFocus={(event) => { pendingStopFocus = event.currentTarget }}
+              onBlur={(event) => {
+                if (busy() && !stopMode() && event.currentTarget === pendingStopFocus) pendingStopFocus = undefined
+              }}
               onClick={(event) => {
                 event.preventDefault()
-                if (document.activeElement === event.currentTarget) restoreFocusAfterStop = true
                 if (!stopping()) props.stopAction?.run()
               }}
             >
@@ -300,7 +306,7 @@ export function ChatComposerToolbar(input: {
             onClick={(e) => {
               if (stopMode()) {
                 e.preventDefault()
-                if (document.activeElement === e.currentTarget) restoreFocusAfterStop = true
+                if (document.activeElement === e.currentTarget) pendingStopFocus = e.currentTarget
                 if (!stopping()) props.stopAction?.run()
               }
             }}

@@ -1,11 +1,8 @@
 import { allowsMotion } from "../../utils/motion"
-import { createMemo, onMount, onCleanup, createSignal, createEffect, on, untrack } from "solid-js"
+import { onMount, onCleanup, createSignal, createEffect, on, untrack } from "solid-js"
 import { cardTreeStore, publishedCardTreeVersion } from "../../store/card-tree"
-import { boardStore, activeTaskID, type BoardSource } from "../../store/board"
-import { settingsStore } from "../../store/settings"
-import { appStore } from "../../store/app"
-import { conversationSessionStore } from "../../store/conversation-session"
-import { localeTag, t } from "../../utils/i18n"
+import { boardStore, type BoardSource } from "../../store/board"
+import { t } from "../../utils/i18n"
 import { renderedConversationCardTargetForMessage } from "../../services/tree-writer"
 import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../../utils/dom-utils"
 import { observeScrollableContentBelow, type ScrollOverflowObserver } from "../../utils/scroll-overflow"
@@ -31,37 +28,11 @@ import {
 } from "../../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
 import { AppLog } from "../../utils/log"
-import { showAppDialog } from "../../services/app-dialog"
 import {
-  projectDirectoryHints,
-  projectDirectoryKey,
-  projectLedgerDisplayName,
-} from "../../utils/project-directory"
-import { retrySelectedTaskSelection } from "../../services/task"
-import {
-  workLedgerProject,
-  workLedgerProjects,
-  workLedgerSessionExecution,
-  workLedgerTaskExecution,
-} from "../../services/work-ledger"
-import {
-  createWelcomeSuggestionsController,
-  type WelcomeSuggestionItem,
-  type WelcomeSuggestionLaunchMode,
-} from "../../services/welcome-suggestions"
-import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
-import {
-  type ConversationProps,
-  type ConversationController,
-  CARD_SCROLL_TARGET_MAX_FRAMES,
-  clipText,
-  compactPath,
-  firstVisibleConversationAnchor,
-  waitForAnimationFrame,
-  renderErrorMessage,
-  rankStarterSuggestions,
-  starterSuggestions,
+  type ConversationProps, type ConversationController, CARD_SCROLL_TARGET_MAX_FRAMES,
+  firstVisibleConversationAnchor, waitForAnimationFrame, renderErrorMessage,
 } from "./model"
+import { createHomeModel } from "./home-model"
 
 async function restoreConversationAnchor(
   container: HTMLElement,
@@ -297,207 +268,7 @@ export function createConversationController(props: ConversationProps): Conversa
   const [scrollButtonMount, setScrollButtonMount] = createSignal<HTMLElement | null>(null)
   const [homePromptMount, setHomePromptMount] = createSignal<HTMLElement | null>(null)
   const [homeAfterMount, setHomeAfterMount] = createSignal<HTMLElement | null>(null)
-  const isSessionSource = () => boardStore.selectedSource?.kind === "session"
-  const sessionBoard = () => (isSessionSource() && boardStore.board?.kind === "session" ? boardStore.board : null)
-  const emptyMissionSource = createMemo(() => {
-    const source = boardStore.selectedSource
-    const board = boardStore.board
-    if (
-      source?.kind !== "session" ||
-      source.sessionKind !== "mission" ||
-      board?.kind !== "session" ||
-      board.sessionID !== source.id ||
-      boardStore.taskSwitching ||
-      hasItems()
-    )
-      return null
-    return source
-  })
-  const emptyMissionItem = createMemo(() => {
-    const source = emptyMissionSource()
-    const item = props.item()
-    if (!source || item?.kind !== "mission" || item.sessionID !== source.id ||
-      projectDirectoryKey(item.directory) !== projectDirectoryKey(source.directory || "")) return null
-    return item
-  })
-  const missionContextReadingKey = createMemo(() => emptyMissionItem() ? readingKey() : "")
-  const currentTaskID = () => (isSessionSource() ? "" : String(activeTaskID() || boardStore.board?.task?.id || ""))
-  const taskContextItem = () => {
-    if (isSessionSource()) return null
-    const taskID = currentTaskID()
-    const tasks = [...boardStore.tasks, ...boardStore.pendingTasks]
-    if (taskID) {
-      return tasks.find((item) => item.task.id === taskID) || null
-    }
-    return null
-  }
-  const taskContextID = () => {
-    const item = taskContextItem()
-    return currentTaskID() || String(item?.task?.id || "")
-  }
-  const selectedTaskItem = () => {
-    const taskID = currentTaskID()
-    if (!taskID) return null
-    return (
-      boardStore.tasks.find((item) => item.task.id === taskID) ||
-      boardStore.pendingTasks.find((item) => item.task.id === taskID) ||
-      null
-    )
-  }
-  const selectedBoardTask = () => boardStore.board?.task ?? null
-  const selectedTaskTitle = () => {
-    if (isSessionSource()) {
-      const sessionID = String(boardStore.selectedSource?.id || "")
-      const ledgerSession = sessionID ? workLedgerSessionExecution(sessionID) : null
-      return clipText(sessionBoard()?.title || ledgerSession?.title || sessionID)
-    }
-    const item = selectedTaskItem() || taskContextItem()
-    const ledgerTask = currentTaskID() ? workLedgerTaskExecution(currentTaskID()) : null
-    return clipText(
-      item?.task?.title || selectedBoardTask()?.title || ledgerTask?.title || currentTaskID(),
-    )
-  }
-  const selectedTaskStatus = () => {
-    if (isSessionSource()) return String(sessionBoard()?.status || "")
-    const item = selectedTaskItem() || taskContextItem()
-    if (item && "requestID" in item) return "running"
-    return String(item?.task?.status || selectedBoardTask()?.status || "")
-  }
-  const selectedTaskPresentationStatus = () => selectedTaskStatus().trim() || "idle"
-  const selectedTaskDirectoryText = () => {
-    if (isSessionSource()) return compactPath(sessionBoard()?.directory || "")
-    const item = selectedTaskItem() || taskContextItem()
-    return compactPath(item?.task?.directory || selectedBoardTask()?.directory || "")
-  }
-  const selectedTaskLoadError = () => {
-    const failure = boardStore.taskSelectionError
-    return failure?.taskID === currentTaskID() ? failure : null
-  }
-  const homeContentActive = () => props.homeActive && !taskContextID() && !selectedTaskLoadError() && !hasItems()
-  const retryTaskLoad = () => {
-    void retrySelectedTaskSelection().catch(() => undefined)
-  }
-  const selectedSessionDirectory = () => {
-    if (!isSessionSource()) return ""
-    const sessionID = String(boardStore.selectedSource?.id || "")
-    const session = conversationSessionStore.sessions.find((item) => item.id === sessionID)
-    return String(sessionBoard()?.directory || session?.directory || "").trim()
-  }
-  const homeProjectDirectory = () => selectedSessionDirectory() || settingsStore.directory.trim()
-  const homeProjectName = (directory: string, customName?: string) =>
-    projectLedgerDisplayName({
-      directory,
-      customName,
-      unknownName: directory,
-      implicitProjectName: t("work_ledger.implicit_project_row"),
-    })
-  const homeProjectLabel = createMemo(() => {
-    if (!homeContentActive()) return ""
-    const directory = homeProjectDirectory()
-    const project = workLedgerProject(directory)
-    const name = homeProjectName(directory, project?.title)
-    if (!project) return name
-    const projects = workLedgerProjects().map((row) => ({
-      directory: row.directory,
-      name: homeProjectName(row.directory, row.title),
-    }))
-    const hint = projectDirectoryHints(projects).get(project.directory)
-    return hint ? t("chat.home_project_with_context", { name, hint }) : name
-  })
-  const currentLaunchMode = createMemo<WelcomeSuggestionLaunchMode>(() =>
-    props.launcherIntent.conversationTarget === "mission"
-      ? "mission"
-      : props.launcherIntent.productPillar === "code"
-        ? "code"
-        : "work",
-  )
-
-  const fallbackHomeSuggestions = createMemo(() => starterSuggestions(currentLaunchMode()))
-
-  const suggestionOwner = createMemo(() => ({
-    authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch,
-    directory: homeProjectDirectory(), locale: localeTag(), launchMode: currentLaunchMode(),
-    active: homeContentActive() && appStore.connected,
-  }))
-  const [suggestionsPointerInside, setSuggestionsPointerInside] = createSignal(false)
-  let suggestionsBarEl: HTMLDivElement | undefined
-
-  const canHotSwapSuggestions = () => {
-    if (suggestionsPointerInside()) return false
-    if (suggestionsBarEl && document.activeElement && suggestionsBarEl.contains(document.activeElement)) return false
-    const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (textarea && textarea.value.trim().length > 0) return false
-    return true
-  }
-
-  const suggestionController = createWelcomeSuggestionsController(suggestionOwner, canHotSwapSuggestions)
-  const { suggestions, flushDeferredSuggestions } = suggestionController
-  const welcomeSuggestionsPayload = () => suggestions()?.accepted
-  const refreshingSuggestions = () => suggestions()?.loading
-  const handleManualRefreshSuggestions = () => suggestionController.load(true)
-  createEffect(on(suggestionOwner, () => {
-    void suggestionController.load()
-    onCleanup(suggestionController.retire)
-  }))
-
-  const homeSuggestions = createMemo<WelcomeSuggestionItem[]>(() => {
-    const payload = welcomeSuggestionsPayload()
-    if (!payload || payload.items.length === 0) return fallbackHomeSuggestions()
-    return payload.source === "starter" ? rankStarterSuggestions(payload.items, currentLaunchMode()) : payload.items
-  })
-
-  const homeSuggestionScope = suggestionOwner
-  const [homeSuggestionFailure, setHomeSuggestionFailure] = createSignal<{ error: unknown } | null>(null)
-  createEffect(on(homeSuggestionScope, () => setHomeSuggestionFailure(null)))
-  const fillHomeSuggestionPrompt = async (item: WelcomeSuggestionItem) => {
-    const value = item.prompt
-    const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (!textarea) return
-    const draft = textarea.value
-    const authority = captureApiAuthority()
-    const scope = homeSuggestionScope()
-    const ownsHome = () =>
-      textarea.isConnected &&
-      homeContentActive() &&
-      isApiAuthorityCurrent(authority) &&
-      homeSuggestionScope() === scope &&
-      document.querySelector("#solidChatComposer textarea") === textarea
-    const current = () => ownsHome() && textarea.value === draft
-    setHomeSuggestionFailure(null)
-    if (draft.trim()) {
-      try {
-        const result = await showAppDialog({
-          title: t("chat.home_suggestion.replace_title"),
-          message: t("chat.home_suggestion.replace_message", { example: value }),
-          okLabel: t("chat.home_suggestion.replace_confirm"),
-          cancelLabel: t("chat.home_suggestion.keep_draft"),
-          cancel: true,
-          openingGuard: current,
-          returnFocusTarget: () => ownsHome() ? textarea : null,
-        })
-        if (!result.confirmed) return
-      } catch (error) {
-        if (current()) setHomeSuggestionFailure({ error })
-        return
-      }
-    }
-    if (!current()) return
-    if (!draft.trim() && item.launchMode && item.launchMode !== currentLaunchMode() && props.onComposerIntentChange) {
-      const nextIntent: ComposerIntent =
-        item.launchMode === "mission"
-          ? { productPillar: props.launcherIntent.productPillar, conversationTarget: "mission" }
-          : { productPillar: item.launchMode, conversationTarget: "chat" }
-      await props.onComposerIntentChange(nextIntent)
-      const next = suggestionOwner()
-      if (!next.active || !isApiAuthorityCurrent(authority) || next.selectionEpoch !== scope.selectionEpoch ||
-          next.directory !== scope.directory || next.locale !== scope.locale || next.launchMode !== item.launchMode) return
-    }
-    const activeTextarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (!activeTextarea) return
-    activeTextarea.value = value
-    activeTextarea.dispatchEvent(new Event("input", { bubbles: true }))
-    activeTextarea.focus()
-  }
+  const { missionContextReadingKey, ...home } = createHomeModel(props, hasItems, readingKey)
 
   onMount(() => {
     const mount = el.parentElement
@@ -684,12 +455,6 @@ export function createConversationController(props: ConversationProps): Conversa
       scrollController?.contentChanged()
       overflowObserver?.measure()
     }, historyAnchorPinID, beginCardNavigation,
-    scrollButtonMount, scrollToBottom, emptyMissionItem, taskContextID, selectedTaskTitle, selectedTaskStatus,
-    selectedTaskPresentationStatus, selectedTaskDirectoryText, selectedTaskLoadError, retryTaskLoad,
-    homeContentActive, homeProjectDirectory, homeProjectLabel, homePromptMount, homeAfterMount,
-    setSuggestionsBar: (element) => { suggestionsBarEl = element }, setSuggestionsPointerInside,
-    flushDeferredSuggestions, suggestionLoadFailure: () => suggestions()?.failure, homeSuggestionFailure,
-    welcomeSuggestionsPayload, homeSuggestions, refreshingSuggestions, handleManualRefreshSuggestions,
-    fillHomeSuggestionPrompt,
+    scrollButtonMount, scrollToBottom, homePromptMount, homeAfterMount, ...home,
   }
 }

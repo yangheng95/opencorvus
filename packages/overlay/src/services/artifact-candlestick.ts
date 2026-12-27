@@ -7,7 +7,7 @@ type CandleSeries = Extract<InteractiveArtifactPayload, { renderer: "candlestick
 export type CandlestickLogicalRange = { from: number; to: number }
 
 export const BASE_CANDLE_MAX_BAR_SPACING = 32
-export const SPARSE_CANDLE_MAX_BAR_SPACING = 112
+const SPARSE_CANDLE_MAX_BAR_SPACING = 112
 
 export type CandlestickFitLayout = {
   maxBarSpacing: number

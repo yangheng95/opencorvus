@@ -459,6 +459,7 @@ export function ProjectDeliveriesPanel() {
                             title: presentation().headline,
                             directory,
                             iconName: fileIconName(delivery.title),
+                            focus: true,
                           })
                           return
                         }

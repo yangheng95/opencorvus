@@ -39,6 +39,7 @@ export type TimelineReadingPosition = {
   window: { start: number; end: number }
   selection: string[]
   fitted?: boolean
+  fitScope?: "authored" | "all"
 }
 export type CandlestickReadingPosition = { from: number; to: number; fitted?: boolean }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }

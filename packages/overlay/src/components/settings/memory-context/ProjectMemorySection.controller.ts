@@ -70,7 +70,6 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
 
   // Project MEMORY.MD state
   const [documentState, setDocumentState] = createSignal<ProjectDocumentState>()
-  const [projectDocRefreshToken, setProjectDocRefreshToken] = createSignal(0)
   const [projectOperation, setProjectOperation] = createSignal<ReturnType<typeof captureProjectOrganization>["owner"]>()
   const organizingProject = () => !!projectOperation()
   const [projectOrganizeError, setProjectOrganizeError] = createSignal<unknown>()
@@ -220,57 +219,61 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
   })
 
   let documentRead: AbortController | undefined
-  // Load Project MEMORY.MD
-  createEffect(() => {
-    projectDocRefreshToken()
+  function retireDocumentRead() {
+    documentRead?.abort()
+    documentRead = undefined
+  }
+
+  // The app-wide cache only orders reads for the active project. The picker
+  // can display another project, so every panel read shares this same owner.
+  function acceptDocument(value: ProjectMemoryDocument) {
+    const accepted = documentValue()
+    if (accepted && value.revision < accepted.revision) return
+    setDocumentState({ status: "ready", value })
+  }
+
+  async function readDocument(retry?: { trigger: HTMLButtonElement; cause: unknown }) {
     const directory = selectedDirectory()
+    if (!directory || disposed || organizingProject()) return
     const authority = captureApiAuthority()
-    let active = true
-    onCleanup(() => {
-      active = false
-      documentRead?.abort()
-      retryDocument = undefined
-    })
-    const ownsLoad = () => active && isApiAuthorityCurrent(authority) && selectedDirectory() === directory
-    if (!directory) {
-      setDocumentState(undefined)
-      return
-    }
-    const read = async (retry?: { trigger: HTMLButtonElement; cause: unknown }) => {
-      if (!ownsLoad()) return
-      documentRead?.abort()
-      documentRead = new AbortController()
-      const { signal } = documentRead
-      setDocumentState(retry ? { status: "retrying", cause: retry.cause } : { status: "loading" })
-      let value: ProjectMemoryDocument
-      try {
-        value = await refreshProjectMemory({ authority, directory, signal })
-      } catch (cause) {
-        if (!signal.aborted && ownsLoad()) setDocumentState({ status: "error", cause })
-        return
-      }
-      if (signal.aborted || !ownsLoad()) return
+    retireDocumentRead()
+    const request = documentRead = new AbortController()
+    const current = () => documentRead === request && !disposed && !request.signal.aborted &&
+      isApiAuthorityCurrent(authority) && selectedDirectory() === directory && !organizingProject()
+    const refreshing = !!documentValue()
+    if (!refreshing) setDocumentState(retry ? { status: "retrying", cause: retry.cause } : { status: "loading" })
+    try {
+      const value = await refreshProjectMemory({ authority, directory, signal: request.signal })
+      if (!current()) return
       const restoreFocus = retry && retry.trigger.ownerDocument.activeElement === retry.trigger
-      setDocumentState({ status: "ready", value })
+      acceptDocument(value)
       if (restoreFocus && documentGroup?.isConnected) documentGroup.focus({ preventScroll: true })
+    } catch (cause) {
+      if (current() && !refreshing) setDocumentState({ status: "error", cause })
+    } finally {
+      if (documentRead === request) documentRead = undefined
     }
+  }
+
+  createEffect(() => {
+    const directory = selectedDirectory()
+    captureApiAuthority()
+    setDocumentState(undefined)
+    if (!directory) return
     retryDocument = (trigger) => {
       const state = documentState()
-      if (state?.status === "error") void read({ trigger, cause: state.cause })
+      if (state?.status === "error") void readDocument({ trigger, cause: state.cause })
     }
-    void read()
     const syncOnFocus = () => {
-      if (!ownsLoad() || documentState()?.status !== "ready" || organizingProject()) return
-      void refreshProjectMemory({ authority, directory })
-        .then((value) => {
-          if (ownsLoad() && documentState()?.status === "ready") {
-            setDocumentState({ status: "ready", value })
-          }
-        })
-        .catch(() => undefined)
+      if (documentValue()) void readDocument()
     }
     window.addEventListener("focus", syncOnFocus)
-    onCleanup(() => window.removeEventListener("focus", syncOnFocus))
+    onCleanup(() => {
+      retireDocumentRead()
+      retryDocument = undefined
+      window.removeEventListener("focus", syncOnFocus)
+    })
+    void untrack(readDocument)
   })
 
   // Debounce live typing into submittedRolloutQuery while allowing instant submit/clear
@@ -325,13 +328,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
         if (!ownsLoad()) return
         setAcceptedRollouts({ owner, items: response.items })
         if (shouldRefreshProjectMemoryForRollouts(untrack(documentValue), query, response.items.length, rolloutLimit)) {
-          void refreshProjectMemory({ authority, directory, signal: controller.signal })
-            .then((value) => {
-              if (!controller.signal.aborted && ownsLoad()) {
-                setDocumentState({ status: "ready", value })
-              }
-            })
-            .catch(() => undefined)
+          void readDocument()
         }
       } catch (cause) {
         if (!ownsLoad()) return
@@ -346,15 +343,15 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
     const directory = selectedDirectory()
     if (disposed || !directory || organizingProject()) return
     const { owner, current } = captureProjectOrganization(directory)
+    retireDocumentRead()
     setProjectOperation(owner)
     const owns = () => !disposed && current(projectOperation(), selectedDirectory())
     setProjectOrganizeError(undefined)
     try {
       const updated = await organizeProjectMemory({ ...owner, ownsResponse: owns })
       if (!owns()) return
-      documentRead?.abort()
       batch(() => {
-        setDocumentState({ status: "ready", value: updated })
+        acceptDocument(updated)
         setRolloutRefreshToken((v) => v + 1)
         props.refreshGlobal()
       })
@@ -363,7 +360,11 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
         setProjectOrganizeError(cause)
       }
     } finally {
-      if (owns()) setProjectOperation(undefined)
+      if (owns()) {
+        setProjectOperation(undefined)
+        const status = documentState()?.status
+        if (status === "loading" || status === "retrying") void readDocument()
+      }
     }
   }
 
@@ -466,7 +467,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       batch(() => {
         setAcceptedRollouts({ owner, items: rollouts().filter(item => item.sessionID !== sessionID) })
         if (expandedRolloutID() === sessionID) setExpandedRolloutID(null)
-        setProjectDocRefreshToken((v) => v + 1)
+        void readDocument()
         props.refreshGlobal()
       })
       if (shouldRestoreFocus) {
