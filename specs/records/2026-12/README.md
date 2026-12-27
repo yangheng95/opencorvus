@@ -16,6 +16,7 @@
 - [OpenCorvus 第二十二轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 118–122）](2026-12-27-round22-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 第十一轮 Astra 实机深度审计（Slices AK–AN，端口 18151–18155，30/30 项确认缺陷全量零冲突根治与 15 项可见 Chromium 实机视觉复核）源码优化方案](2026-12-27-round11-harness-slices-ak-an-ports-18151-18155-audit-and-optimization.md)
 - [OpenCorvus Harness 第九轮 Astra 实机深度审计（Slices AC–AF，端口 17931–17944，29 项独立确证缺陷 / 24 项零冲突根治）与源码优化方案](2026-12-27-round9-harness-slices-ac-af-ports-17931-17944-audit-and-optimization.md)
+- [Round 11 Astra 实机深度审计与源码优化方案（Slices AM–AP，端口 18421–18425，43 项确认缺陷全链路收敛与 20+ 张可见 Chromium 视觉复核）](2026-12-27-round11-astra-real-machine-audit-and-optimization.md)
 - [Round 10 Astra 实机深度审计与源码优化方案（Slices AI–AL，端口 18411–18415，37 项零碰撞根治与 20 项实机视觉复核）](2026-12-27-round10-astra-real-machine-audit-and-optimization.md)
 - [Round 9 Astra 实机深度审计与源码优化方案（Slices AE–AH + V-05/Y-13，端口 18311–18315，33 项零碰撞根治）](2026-12-27-round9-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（MCP / Channels / LSP / Cursor Contracts / Workbench UI，Slices U–V 13 项确认缺陷 + 横向根治）源码优化与实机复验方案](2026-12-27-harness-slices-u-v-mcp-channel-goal-workbench-audit.md)
