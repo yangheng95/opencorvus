@@ -167,5 +167,4 @@ export const RsiBudgetResolveRequestSchema = RsiMutationSchema.extend({
 export type RsiMutation = z.infer<typeof RsiMutationSchema>
 export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
 export type RsiPolicyUpdateRequest = z.infer<typeof RsiPolicyUpdateRequestSchema>
-export type RsiSkillActionRequest = z.infer<typeof RsiSkillActionRequestSchema>
 export type RsiBudgetResolveRequest = z.infer<typeof RsiBudgetResolveRequestSchema>

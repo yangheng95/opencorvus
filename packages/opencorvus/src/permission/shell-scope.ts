@@ -10,7 +10,7 @@ import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { Language, type Node as SyntaxNode } from "web-tree-sitter"
 
-export type ShellSafetyTier = "read_only_safe" | "standard" | "destructive"
+type ShellSafetyTier = "read_only_safe" | "standard" | "destructive"
 
 const parser = lazy(async () => {
   const { Parser } = await import("web-tree-sitter")

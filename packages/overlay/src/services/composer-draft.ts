@@ -29,7 +29,7 @@ type DraftMutationResult<T> = BrowserRecordMutation<ComposerDraftRecords, T>
 type DraftMutation<T> = (records: ComposerDraftRecords) => DraftMutationResult<T>
 
 const DRAFT_CHANNEL_NAME = "opencorvus-composer-drafts"
-export const MAX_COMPOSER_DRAFTS = 120
+const MAX_COMPOSER_DRAFTS = 120
 
 export function normalizeComposerDraftKey(key: string | null | undefined): string {
   return typeof key === "string" ? key.trim() : ""

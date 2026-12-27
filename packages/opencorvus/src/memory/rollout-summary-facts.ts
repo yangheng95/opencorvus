@@ -25,7 +25,7 @@ const DEFAULT_MAX_UNUSED_DAYS = 30
 
 const DEFAULT_MAX_CONSOLIDATION_ROLLOUTS = 64
 
-export function buildRolloutFtsBody(input: {
+function buildRolloutFtsBody(input: {
   handoffSummary: string
   rolloutSummary: string
   keywords: readonly string[]
@@ -38,7 +38,7 @@ export function buildRolloutFtsBody(input: {
   )
 }
 
-export function buildRolloutFtsTitle(input: { title: string; slug: string }): string {
+function buildRolloutFtsTitle(input: { title: string; slug: string }): string {
   return sanitizeConversationSearchText([input.title, input.slug].filter(Boolean).join(" "))
 }
 

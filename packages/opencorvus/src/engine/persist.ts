@@ -67,7 +67,6 @@ export {
 } from "./persist-research"
 export {
   recordOrchestratorStreamError,
-  type TaskInfrastructureErrorInput,
   recordTaskInfrastructureErrorInTransaction,
   recordTaskInfrastructureError,
   recordToolExecuteError,

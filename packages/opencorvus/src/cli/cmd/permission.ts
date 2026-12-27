@@ -54,7 +54,7 @@ function formatNetworkTarget(resource: Record<string, unknown>): string | undefi
   return undefined
 }
 
-export interface FormattedPermissionScope {
+interface FormattedPermissionScope {
   target?: string
   continuingScope?: string
 }
@@ -129,7 +129,7 @@ export function formatPermissionScopeDetails(
   return { target, continuingScope }
 }
 
-export interface PermissionReplyOutcome {
+interface PermissionReplyOutcome {
   status: "committed" | "cancelled" | "stale" | "conflict"
   exitCode: 0 | 1
   summary: string

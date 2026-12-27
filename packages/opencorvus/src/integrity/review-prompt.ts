@@ -134,10 +134,6 @@ export function renderSingleSessionIntegrityPrompt(projection: IntegrityPromptPr
   ].join("\n\n")
 }
 
-export function buildIntegrityEvidencePrompt(input: IntegrityPromptRefs): string {
-  return renderIntegrityEvidencePrompt(projectIntegrityPromptFacts(input))
-}
-
 function renderIntegrityEvidencePrompt(input: IntegrityPromptProjection): string {
   const request = integrityRequestText(input.userRequest)
   const excerpt = sliceUtf16(request, 0, INTEGRITY_EVIDENCE_LIMITS.userRequestChars)

@@ -28,7 +28,6 @@ import { ExpertSquadMarketInstallFeedback } from "./ExpertSquadMarketInstallFeed
 import {
   createReferenceOptions, type ReferenceOptionsInput, type ComposerReferenceOption, type ComposerReferenceGroup,
 } from "./ComposerReferenceSelector.options"
-export type { ComposerReferenceSkillOption } from "./ComposerReferenceSelector.options"
 
 const READ_ONLY_REFERENCE_COPY = {
   "task-request": {

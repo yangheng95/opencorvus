@@ -109,7 +109,7 @@ function assertPolicy(input: { semanticTurnLimit: number; activationLimit: numbe
   }
 }
 
-export function ensureTaskRootIngressPolicyInTransaction(
+function ensureTaskRootIngressPolicyInTransaction(
   db: Database.TxOrDb,
   input: { semanticTurnLimit: number; activationLimit: number; absoluteDeadline?: number; now: number },
 ): string {

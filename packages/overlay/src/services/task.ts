@@ -495,7 +495,7 @@ export interface OperatorSteerResult {
   wake_status: "accepted"
 }
 
-export class OperatorSteerInputError extends Error {
+class OperatorSteerInputError extends Error {
   constructor(message: string) {
     super(message)
     this.name = "OperatorSteerInputError"

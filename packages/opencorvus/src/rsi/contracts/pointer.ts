@@ -1,7 +1,7 @@
 import z from "zod"
 import { RsiScopeSchema, DeploymentRefSchema } from "./genome"
 
-export const RsiTriggerPolicySchema = z
+const RsiTriggerPolicySchema = z
   .strictObject({
     minOccurrences: z.number().int().positive(),
     minSignals: z.number().int().positive(),

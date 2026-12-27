@@ -55,7 +55,7 @@ export interface ScreenshotBrowserItem {
   source: "file" | "tool-browser-evidence" | "tool-attachment"
 }
 
-export type CardKind =
+type CardKind =
   | "agent" // per-session agent card (orchestrator, build worker, planner, ...)
   | "tool" // promoted tool call (nested card for task/subagent)
   | "message" // user / system message bubble

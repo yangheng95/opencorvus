@@ -20,7 +20,7 @@ import {
   BrowserPreviewViewportNotFoundError,
 } from "./viewport"
 
-export const BrowserPreviewCaptureSummary = z.object({
+const BrowserPreviewCaptureSummary = z.object({
   captured: z.boolean(),
   passed: z.boolean(),
   url: z.string(),
@@ -42,7 +42,7 @@ export const BrowserPreviewCaptureSummary = z.object({
   dom: z.unknown().optional(),
   capture_error: z.unknown().optional(),
 })
-export type BrowserPreviewCaptureSummary = z.infer<typeof BrowserPreviewCaptureSummary>
+type BrowserPreviewCaptureSummary = z.infer<typeof BrowserPreviewCaptureSummary>
 
 export const BrowserPreviewVerification = z.object({
   status: z.enum(["passed", "failed"]),

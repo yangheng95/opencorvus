@@ -9,7 +9,7 @@ import { dispatchCoveredByStop } from "./task-stop-fence"
 
 export const MAX_DISPATCH_RECOVERY_PAGE_SIZE = 64
 
-export type DispatchRecoveryQueryStage =
+type DispatchRecoveryQueryStage =
   | "lineages"
   | "dispositions"
   | "settlement-deliveries"

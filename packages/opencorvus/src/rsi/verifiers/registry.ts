@@ -5,7 +5,7 @@ import { workspaceArtifacts } from "./workspace"
 import { validateMicroToolSpec } from "./micro-tool"
 
 export type VerifierSpec = z.infer<typeof VerifierSpecSchema>
-export type VerifierKind = VerifierSpec["kind"]
+type VerifierKind = VerifierSpec["kind"]
 type VerifierDomain = z.infer<typeof RsiDomainSchema>
 
 interface VerifierDescriptor<K extends VerifierKind = VerifierKind> {

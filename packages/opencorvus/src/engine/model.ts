@@ -14,7 +14,7 @@ import { Identifier } from "@/id/id"
 import { MailboxAcknowledgementPayload, MailboxAgentMessagePayload } from "@/engine/mailbox-event"
 import { TEAM_BOARD_EVENT_TYPE, TEAM_MESSAGE_EVENT_TYPE, TeamBoardEventPayload, TeamMessagePayload } from "@/engine/team-collaboration-event"
 import { CheckConfig } from "./check-config"
-import { Interaction, Artifact, AgentExecutionOccurrence, TaskExecutionProjection, TaskBoard, TaskEvent } from "./model-task"
+import { Interaction, TaskBoard, TaskEvent } from "./model-task"
 
 export {
   Budget,
@@ -23,9 +23,7 @@ export {
   withNonEmptyTaskRequest,
   TaskActivityStatus,
   Task,
-  Goal,
   Interaction,
-  Artifact,
   ReplyInteractionInput,
   RejectInteractionInput,
   UserReplyInteractionInput,
@@ -39,13 +37,6 @@ export {
   TaskMessageResult,
   TaskOperatorModelContext,
   TaskBrief,
-  AgentInvocationNode,
-  AgentInvocationEdge,
-  SessionInvocationTopology,
-  AgentExecutionLifecycleEvent,
-  AgentExecutionOccurrence,
-  TaskStopBoundary,
-  TaskExecutionProjection,
   TaskRootIngressDebugProjection,
   TaskBoard,
   Progress,
@@ -60,7 +51,6 @@ export {
   TaskConversationBoard,
   TaskConversationHydration,
   SessionPendingQuestion,
-  SessionEvent,
   SessionResolvedQuestion,
   SessionConversationConnectionSnapshot,
   SessionConnectedEvent,
@@ -77,14 +67,14 @@ export {
   AgentSessionCancelResult,
 } from "./model-conversation"
 export { UserUploadInput, UserUploadList, UserUploadBytesList } from "./upload-schema"
-export { CheckConfig, NamedCheckConfig, NamedCheckFamily } from "./check-config"
+export { CheckConfig } from "./check-config"
 
 
 /** AgentTrace event surfaced to the overlay debug panel. Shape mirrors what
  *  the trace JSONL writer persists; payload is open-ended (`record<string, any>`)
  *  because llm_request / agent_turn / helper_llm_call carry different
  *  fields and the UI renders them with kind-aware components. */
-export const TraceEvent = z.object({
+const TraceEvent = z.object({
   ts: z.number(),
   kind: z.string(),
   sessionID: z.string().optional(),
@@ -111,7 +101,7 @@ export const TraceEventList = z.object({
 })
 
 export const ReviewStreamPhase = z.literal("integrity")
-export const ReviewStreamStep = z.enum(["manifest", "runtime", "visual", "specialist", "agent", "post_repair"])
+const ReviewStreamStep = z.enum(["manifest", "runtime", "visual", "specialist", "agent", "post_repair"])
 
 export const Event = {
   TaskCreated: BusEvent.define("task.created", z.object({ taskID: Identifier.schema("task"), summary: z.string() }), {

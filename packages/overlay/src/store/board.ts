@@ -14,7 +14,7 @@ import { validateBoardData } from "./board.snapshot"
 import { reconcileTaskItems, taskUpdatedAt, taskIDForGlobalOrder, sortedTasks } from "./board.items"
 import { boardStore, setBoardStore, activeTaskID, agreedTaskDirectory } from "./board.selection"
 
-export type { Board, TaskRow, TaskBoard, LoadBoardOptions, LoadTasksOptions, ProjectMetadataFailure } from "./board.types"
+export type { Board, TaskRow, TaskBoard, LoadBoardOptions, LoadTasksOptions } from "./board.types"
 export { validateBoardData } from "./board.snapshot"
 export {
   type BoardSource, type TaskSelectionError, boardStore, setBoardStore, currentProjectMetadata, currentProjectVcs,

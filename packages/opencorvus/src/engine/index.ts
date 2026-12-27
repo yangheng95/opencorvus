@@ -17,6 +17,5 @@ export {
   EngineArtifactTable,
   EngineProgressSnapshotTable,
   EngineInteractionRequestTable,
-  EngineInteractionOutcomeTable,
   EngineChannelBindingTable,
 } from "./engine.sql"

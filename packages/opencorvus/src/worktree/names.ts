@@ -72,7 +72,7 @@ function pick<const T extends readonly string[]>(list: T) {
 
 const ASCII_SAFE_WORKTREE_NAME = /^[A-Za-z0-9]+(?:[ _-]+[A-Za-z0-9]+)*$/
 
-export function slug(input: string) {
+function slug(input: string) {
   return input
     .trim()
     .toLowerCase()

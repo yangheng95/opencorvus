@@ -46,7 +46,7 @@ import { goalError, type ContinuousGoalView } from "./schema"
  */
 export const BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS = 180_000
 export const TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS = 30_000
-export const TRANSIENT_API_ERROR_GOAL_RECOVERY_MAX_MS = 300_000
+const TRANSIENT_API_ERROR_GOAL_RECOVERY_MAX_MS = 300_000
 export const MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES = 8
 
 // Read the same strict boolean on the latest reply and the limited streak.

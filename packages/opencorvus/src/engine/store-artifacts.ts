@@ -15,7 +15,7 @@ export type RequirementSetArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & 
   kind: "requirement_set"
   payload: import("@/requirements/types").RequirementSetArtifactPayload
 }
-export type ContractGraphArtifactPayload = ArchitectContractGraphArtifactPayload
+type ContractGraphArtifactPayload = ArchitectContractGraphArtifactPayload
 export type ContractGraphArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
   kind: "architect_contract_graph"
   payload: ContractGraphArtifactPayload
@@ -24,7 +24,7 @@ export type GoalGraphProjectionArtifactRow = Omit<ArtifactRow, "kind" | "payload
   kind: "goal_graph_projection"
   payload: GoalGraphProjectionArtifactPayload
 }
-export type GoalWorkloadArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
+type GoalWorkloadArtifactRow = Omit<ArtifactRow, "kind" | "payload"> & {
   kind: "goal_workload"
   payload: GoalWorkloadArtifact
 }

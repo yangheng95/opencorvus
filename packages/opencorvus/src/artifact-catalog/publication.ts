@@ -68,7 +68,7 @@ function idempotentExpertPublicationIdentity(input: {
   }
 }
 
-export class EngineArtifactIdentityCollisionError extends Error {
+class EngineArtifactIdentityCollisionError extends Error {
   override readonly name = "EngineArtifactIdentityCollisionError"
   readonly code = "ENGINE_ARTIFACT_IDENTITY_COLLISION"
 
@@ -77,7 +77,7 @@ export class EngineArtifactIdentityCollisionError extends Error {
   }
 }
 
-export class TaskArtifactPublicationClosedError extends Error {
+class TaskArtifactPublicationClosedError extends Error {
   override readonly name = "TaskArtifactPublicationClosedError"
   readonly code = "TASK_ARTIFACT_PUBLICATION_CLOSED"
 

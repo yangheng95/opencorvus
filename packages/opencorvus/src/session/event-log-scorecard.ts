@@ -13,7 +13,7 @@ export interface SessionEventSummary {
   readonly lastCompactionSeq?: number
 }
 
-export interface SessionEventTimelineEntry {
+interface SessionEventTimelineEntry {
   readonly seq: number
   readonly kind: SessionEventKind
   readonly refID: string
@@ -46,11 +46,11 @@ export interface SessionEventTimeline {
   readonly entries: readonly SessionEventTimelineEntry[]
 }
 
-export type HarnessScorecardVerdict = "sota_healthy" | "needs_attention" | "insufficient_data"
+type HarnessScorecardVerdict = "sota_healthy" | "needs_attention" | "insufficient_data"
 
 export const REPEAT_CALL_GUARD_METADATA_KEY = "repeat_call_guard" as const
 
-export type RepeatCallGuardAction = "advisory" | "soft_warn" | "hard_break"
+type RepeatCallGuardAction = "advisory" | "soft_warn" | "hard_break"
 
 export interface RepeatCallGuardTelemetry {
   readonly action: RepeatCallGuardAction

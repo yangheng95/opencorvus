@@ -14,7 +14,7 @@ export function isEnvReferenceTemplate(value: string): boolean {
   return ENV_REFERENCE_TEMPLATE_PATTERN.test(value.trim())
 }
 
-export function isSecretCommandArgFlag(flag: string): boolean {
+function isSecretCommandArgFlag(flag: string): boolean {
   return SECRET_COMMAND_ARG_FLAG_PATTERN.test(flag)
 }
 

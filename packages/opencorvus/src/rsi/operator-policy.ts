@@ -80,7 +80,7 @@ export function observationRequirements(operator: OperatorPolicy) {
   }
 }
 
-export function assertValidTriggerPolicy(
+function assertValidTriggerPolicy(
   operator: Pick<OperatorPolicy, "minTriggerOccurrences" | "minTriggerSignals" | "cooldownHours">,
 ): RsiTriggerPolicy {
   const defaults = evolutionLimits.triggerDefaults

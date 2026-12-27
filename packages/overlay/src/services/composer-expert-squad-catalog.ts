@@ -18,7 +18,7 @@ interface ComposerSkillOption {
   description?: string
 }
 
-export interface ComposerReferenceCatalogProblem {
+interface ComposerReferenceCatalogProblem {
   source:
     | "load"
     | "expert-squads"

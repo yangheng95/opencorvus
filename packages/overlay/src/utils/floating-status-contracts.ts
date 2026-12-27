@@ -106,7 +106,7 @@ export interface ThroughputDisplayMetrics {
   readonly liveElapsedMs: number
 }
 
-export interface GlobalTodayTotalsLike {
+interface GlobalTodayTotalsLike {
   tokens: {
     input: number
     output: number

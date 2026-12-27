@@ -9,7 +9,7 @@ import { localeTag, t } from "../utils/i18n"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
 
-export interface ComposerReferenceSkillOption {
+interface ComposerReferenceSkillOption {
   name: string
   description?: string
 }

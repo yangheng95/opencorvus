@@ -52,7 +52,7 @@ export async function readInput(stream: Readable, signal: AbortSignal) {
   }
 }
 
-export function validateAutomation(args: Options) {
+function validateAutomation(args: Options) {
   validateSubmission(args.command, args.outputSchema)
   if (args.model !== undefined) parseModelReference(args.model)
   for (const [name, value] of [

@@ -79,7 +79,6 @@ import { wrapExtraTool } from "./surface-extra"
 import { createRegistryPreparation } from "./surface-registry"
 export {
   visibleChatSkillNames,
-  toolExecutionExtra,
   finalizeResolvedToolSkillSurface,
   skillSurfaceForResolvedTools,
   capabilityProjectionForResolvedTools,

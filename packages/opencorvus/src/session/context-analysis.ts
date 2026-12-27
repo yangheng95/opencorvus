@@ -9,7 +9,7 @@ import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { SessionRuntimeContext } from "./runtime-context"
 import type { SystemPrompt } from "./system"
 
-export const ContextCategoryKeySchema = z.enum([
+const ContextCategoryKeySchema = z.enum([
   "system",
   "unattributed_prefix",
   "user",

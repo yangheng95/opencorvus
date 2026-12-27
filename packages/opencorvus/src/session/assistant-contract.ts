@@ -14,14 +14,14 @@ import { ModelImageInputTooLargeError } from "./model-image-input"
 import { ExecutionCancellationOrigin } from "./prompt/cancellation"
 import { ProcessExecutionInterruptedError as TypedProcessExecutionInterruptedError } from "./process-execution-interrupted-error"
 
-export const HabitGuardCategorySchema = z.enum([
+const HabitGuardCategorySchema = z.enum([
   "habit_violation",
   "unverified_completion",
   "incomplete_request",
   "scope_violation",
 ])
 
-export const HabitGuardSourceSchema = z.enum(["global_memory", "global_note", "project_memory", "workspace_memory"])
+const HabitGuardSourceSchema = z.enum(["global_memory", "global_note", "project_memory", "workspace_memory"])
 
 export const HabitGuardReviewSchema = z.object({
   verdict: z.enum(["intercepted", "advisory", "exhausted"]),

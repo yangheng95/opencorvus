@@ -84,12 +84,12 @@ async function assertWebEmbedTargetAllowed(
   }
 }
 
-export const WebEmbedProbeBlockReasonSchema = z.enum([
+const WebEmbedProbeBlockReasonSchema = z.enum([
   "x-frame-options",
   "csp-frame-ancestors",
   "unreachable",
 ])
-export type WebEmbedProbeBlockReason = z.infer<typeof WebEmbedProbeBlockReasonSchema>
+type WebEmbedProbeBlockReason = z.infer<typeof WebEmbedProbeBlockReasonSchema>
 
 export const WebEmbedProbeResultSchema = z
   .object({
@@ -113,7 +113,7 @@ export class WebEmbedProbeInvalidUrlError extends Error {
   }
 }
 
-export function validateWebEmbedUrl(raw: string): URL {
+function validateWebEmbedUrl(raw: string): URL {
   let parsed: URL
   try {
     parsed = new URL(raw.trim())

@@ -11,7 +11,7 @@ import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } fro
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 import { BrowserScreenshotMaterialized } from "./screenshot"
 
-export interface BrowserToolExecutionResult {
+interface BrowserToolExecutionResult {
   title: string
   output: string
   metadata: Record<string, unknown>

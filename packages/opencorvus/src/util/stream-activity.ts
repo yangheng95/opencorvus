@@ -103,7 +103,7 @@ const STREAM_ERROR_CODES = [
 ] as const
 const STREAM_ERROR_CODE_SET: ReadonlySet<string> = new Set(STREAM_ERROR_CODES)
 
-export type TransportErrorCode = (typeof STREAM_ERROR_CODES)[number]
+type TransportErrorCode = (typeof STREAM_ERROR_CODES)[number]
 
 /** Single source of truth for transient transport/socket error codes across stream and error boundaries. */
 export function isTransientTransportErrorCode(code: unknown): code is TransportErrorCode {

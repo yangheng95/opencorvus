@@ -141,7 +141,7 @@ export type AutomationRunView = {
   error: string | null
 }
 
-export type AutomationFireRunReceipt = {
+type AutomationFireRunReceipt = {
   id: string
   targetScope: AutomationTarget["scope"]
   targetProjectId: string | null

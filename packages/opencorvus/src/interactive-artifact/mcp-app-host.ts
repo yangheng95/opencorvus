@@ -31,7 +31,7 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 
 
-export const McpAppHostForbiddenError = NamedError.create(
+const McpAppHostForbiddenError = NamedError.create(
   "McpAppHostForbiddenError",
   z.object({ message: z.string() }),
 )

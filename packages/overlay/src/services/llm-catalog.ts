@@ -158,10 +158,6 @@ export function providerState(providerID: string): ProviderStatusInfo {
 // ── Provider selection data helpers ──
 // Pure data logic for provider/model picker components.
 
-export interface SortedProvider extends ProviderEntry {
-  stateLabel: string
-}
-
 export interface ConnectedModelOption {
   value: string
   providerID: string
@@ -186,13 +182,6 @@ function orderedProviders(catalog: ProviderListResponse | null | undefined): Pro
   })
 
   return all
-}
-
-export function sortedProviders(): SortedProvider[] {
-  return orderedProviders(appStore.providerCatalog).map((item) => ({
-    ...item,
-    stateLabel: providerState(item.id).label,
-  }))
 }
 
 /**

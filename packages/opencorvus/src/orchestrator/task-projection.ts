@@ -3,7 +3,7 @@ import { type TaskDesc } from "@/engine/describe"
 import { createHash } from "node:crypto"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 
-export type TaskProjectionChange =
+type TaskProjectionChange =
   | { op: "replace"; path: string; value: unknown }
   | { op: "append"; path: string; values: unknown[] }
   | { op: "remove"; path: string }
@@ -85,7 +85,7 @@ function taskProjectionChanges(previous: unknown, current: unknown, path = ""): 
   return [{ op: "replace", path, value: current }]
 }
 
-export function renderTaskProjectionFull(snapshot: TaskDesc): string {
+function renderTaskProjectionFull(snapshot: TaskDesc): string {
   return canonicalJSONValue(normalizeTaskProjection(snapshot), "task-projection-baseline-v1")
 }
 

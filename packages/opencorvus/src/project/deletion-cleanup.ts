@@ -45,7 +45,7 @@ export class ProjectDeletionDirectoryAdmissionRollbackError extends AggregateErr
   override readonly name = "ProjectDeletionDirectoryAdmissionRollbackError"
 }
 
-export const ProjectDeletionCleanupDatabaseMismatchError = NamedError.create(
+const ProjectDeletionCleanupDatabaseMismatchError = NamedError.create(
   "ProjectDeletionCleanupDatabaseMismatchError",
   z.object({
     operationID: z.string().uuid(),

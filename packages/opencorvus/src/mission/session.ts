@@ -46,17 +46,17 @@ const MissionDraftCreationTarget = z.object({
   sessionID: Identifier.schema("session"),
 })
 
-export const MissionDraftCreationConflictError = NamedError.create(
+const MissionDraftCreationConflictError = NamedError.create(
   "MissionDraftCreationConflictError",
   MissionDraftCreationTarget.extend({ reason: z.enum(["identity", "deletion_in_progress"]) }),
 )
 
-export const MissionDraftCreationUnavailableError = NamedError.create(
+const MissionDraftCreationUnavailableError = NamedError.create(
   "MissionDraftCreationUnavailableError",
   MissionDraftCreationTarget,
 )
 
-export const MissionDraftEditConflictError = NamedError.create(
+const MissionDraftEditConflictError = NamedError.create(
   "MissionDraftEditConflictError",
   z.object({
     message: z.string(),
@@ -66,7 +66,7 @@ export const MissionDraftEditConflictError = NamedError.create(
   }),
 )
 
-export const MissionDispatchDraftConflictError = NamedError.create(
+const MissionDispatchDraftConflictError = NamedError.create(
   "MissionDispatchDraftConflictError",
   z.object({
     message: z.string(),

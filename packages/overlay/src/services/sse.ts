@@ -58,7 +58,7 @@ let selectedTaskStreamGeneration = 0
 // test can exercise restart failures and task-switch races directly, without
 // standing up the real HostTransport + 3 s timers. Production path: onClose
 // sets a 3 s timer that calls this with the live deps below.
-export interface SseReconnectDeps {
+interface SseReconnectDeps {
   authority?: ApiAuthority
   taskID: string
   directory: string
@@ -200,10 +200,10 @@ function observeSseReconnect(owner: string, promise: Promise<void>): void {
  * failure backoff for a handshake the server itself directed leaves the live
  * stream dark for three seconds with nothing wrong.
  */
-export const LIVE_REPLAY_REOPEN_DELAY_MS = 0
-export const SELECTED_TASK_STREAM_STALL_MS = 35_000
+const LIVE_REPLAY_REOPEN_DELAY_MS = 0
+const SELECTED_TASK_STREAM_STALL_MS = 35_000
 
-export function performSessionSseReconnect(input: {
+function performSessionSseReconnect(input: {
   source: Extract<BoardSource, { kind: "session" }>
   directory?: string
   connectionStatus?: Extract<SseConnectionStatus, "connecting" | "reconnecting">

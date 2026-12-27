@@ -184,10 +184,6 @@ class ProjectionPrerequisiteError extends Error {
   }
 }
 
-export function isProjectionPrerequisiteError(error: unknown): error is ProjectionPrerequisiteError {
-  return error instanceof ProjectionPrerequisiteError && error.code === "projection_prerequisite_missing"
-}
-
 export function requireSessionProjection(sessionID: string, eventType: string): SessionInfo {
   const session = sessions.get(sessionID)
   if (!session) {

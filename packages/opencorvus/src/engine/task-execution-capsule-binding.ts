@@ -22,17 +22,14 @@ export {
   configuredTaskProcessMode,
   readTaskProcessBinding,
   activeTaskExecutionCapsule,
-  type ResolvedTaskProcessExecution,
   resolveTaskProcessExecution,
   assertTaskNetworkCapability,
 } from "./task-process-execution"
 export {
   TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL,
   TASK_NATIVE_PROCESS_BINDING_PROTOCOL,
-  TaskExecutionCapsuleBindingPayloadSchema,
   TaskNativeProcessBindingPayloadSchema,
   TaskProcessBindingPayloadSchema,
-  type TaskExecutionCapsuleBindingPayload,
   type TaskProcessBindingPayload,
 } from "./task-creation-facts"
 

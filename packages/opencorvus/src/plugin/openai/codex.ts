@@ -1,5 +1,4 @@
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/openai/codex.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
-export { renderOAuthError } from "./codex-loopback"
 import {
   submitRedirect,
   type TokenResponse,
@@ -67,7 +66,7 @@ export function parseJwtClaims(token: string): IdTokenClaims | undefined {
   }
 }
 
-export function extractAccountIdFromClaims(claims: IdTokenClaims): string | undefined {
+function extractAccountIdFromClaims(claims: IdTokenClaims): string | undefined {
   return (
     claims.chatgpt_account_id ||
     claims["https://api.openai.com/auth"]?.chatgpt_account_id ||

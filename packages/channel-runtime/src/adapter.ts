@@ -51,7 +51,7 @@ export function deliveryDiagnostic(error: unknown) {
   return error instanceof Error ? error.name.slice(0, 64) : "unknown failure"
 }
 
-export type PreparedSend = () => Promise<ProviderReceipt>
+type PreparedSend = () => Promise<ProviderReceipt>
 
 export type MediaDelivery =
   | {

@@ -9,7 +9,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { apiJson, ApiError, ApiAuthorityChangedError, captureApiAuthority, type ApiAuthority } from "./api"
 
-export const PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
+const PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
 
 export type { ProjectWorktreeInfo }
 type Target = Pick<ProjectWorktreeInfo, "directory" | "occurrenceID">
@@ -50,13 +50,13 @@ function worktreeLabel(directory: string) {
   return base.length > 48 ? `${base.slice(0, 22)}…${base.slice(-22)}` : base
 }
 
-export interface ProjectWorktreeDeleteFailure {
+interface ProjectWorktreeDeleteFailure {
   directory: string
   error: string
   cause?: unknown
 }
 
-export class ProjectWorktreeBulkDeleteError extends AggregateError {
+class ProjectWorktreeBulkDeleteError extends AggregateError {
   readonly receipts: WorktreeRemoval[]
   get deleted() {
     return this.receipts.length

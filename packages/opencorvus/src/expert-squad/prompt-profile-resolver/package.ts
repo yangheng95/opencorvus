@@ -92,7 +92,7 @@ export async function discoverAvailableExternalPackages(projectDirectory?: strin
   return { items, installations, issues, warnings: project?.warnings ?? [] }
 }
 
-export const PromptProfilePackageCorruptError = NamedError.create(
+const PromptProfilePackageCorruptError = NamedError.create(
   "PromptProfilePackageCorruptError",
   z.object({
     message: z.string(),

@@ -154,15 +154,3 @@ export function configuredDefaultModelRef(config: { model?: string }): ModelRef 
       "The project must declare a default model — fallbacks are not allowed.",
   })
 }
-
-/**
- * Load the effective config for one scope, then resolve its canonical default
- * model without going through an agent.
- *
- * Provider's old parallel defaultModel() is removed; callers that already own
- * an effective snapshot use `configuredDefaultModelRef`, while other callers
- * use this scoped loader.
- */
-export async function resolveConfiguredModelRef(opts?: { taskID?: string; sessionID?: string }): Promise<ModelRef> {
-  return configuredDefaultModelRef(await EffectiveConfig.effective(opts))
-}

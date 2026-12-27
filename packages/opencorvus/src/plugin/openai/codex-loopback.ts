@@ -91,7 +91,7 @@ async function exchangeCodeForTokens(
   return tokens
 }
 
-export const renderOAuthError = (error: string) => OauthCallbackPage.error(error, { provider: "ChatGPT" })
+const renderOAuthError = (error: string) => OauthCallbackPage.error(error, { provider: "ChatGPT" })
 
 const oauthServer = new ManagedOAuthListenerOwner<ReturnType<typeof createServer>>()
 const pendingOAuth = new ManagedOAuthCallbackOwner<

@@ -38,7 +38,7 @@ let afterDeleteCompletionObservedPendingForTest:
   | ((intent: MissionDeleteRetentionIntent) => void | Promise<void>)
   | undefined
 
-export const MissionDeleteRetentionRequestedError = NamedError.create(
+const MissionDeleteRetentionRequestedError = NamedError.create(
   "MissionDeleteRetentionRequestedError",
   z
     .object({
@@ -50,7 +50,7 @@ export const MissionDeleteRetentionRequestedError = NamedError.create(
     .strict(),
 )
 
-export const MissionDeleteRetentionOwnedError = NamedError.create(
+const MissionDeleteRetentionOwnedError = NamedError.create(
   "MissionDeleteRetentionOwnedError",
   z
     .object({

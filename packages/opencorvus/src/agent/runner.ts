@@ -64,7 +64,6 @@
 import { assertWorkerContinuation, prepareWorkerTools, validateWorkerMessage } from "./runner-admission"
 import { resolveModelVariant } from "@/config/model-reference-validation"
 import { sessionExecution } from "@/application/execution"
-import type { LanguageModel } from "ai"
 import { ProviderTransform } from "@/provider/transform"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -690,11 +689,3 @@ export async function runAgentSession<C>(input: RunAgentSessionInput<C>): Promis
 // Per rule 22 / rule 25 this is the only path. Agents do not roll their
 // own composition.
 // ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Re-export — agents may need the LanguageModel type when accepting an
-// optional model override at the call site. Keeping this here so agent
-// modules import a single place for runner+model types.
-// ---------------------------------------------------------------------------
-
-export type { LanguageModel }

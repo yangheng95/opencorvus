@@ -2,7 +2,6 @@ import z from "zod"
 import { FactCheckItemListSchema } from "@/fact-check/schema"
 
 export const IntegrityVerdictSchema = z.enum(["pass", "concerns", "needs_correction"])
-export type IntegrityVerdict = z.infer<typeof IntegrityVerdictSchema>
 
 export const IntegrityCoverageStatusValues = ["covered", "missing", "inconclusive"] as const
 const IntegrityCoverageStatusSchema = z.enum(IntegrityCoverageStatusValues)

@@ -150,7 +150,7 @@ export function hasExternalDurableDirectoryOwner(directory: string, allowProject
   })
 }
 
-export function assertNoExternalDurableDirectoryOwner(directory: string, allowProjectSandboxID?: string) {
+function assertNoExternalDurableDirectoryOwner(directory: string, allowProjectSandboxID?: string) {
   const key = ProjectDirectoryAdmission.keySync(directory)
   Database.use((db) => {
     for (const row of db.select({ id: ProjectTable.id, sandboxes: ProjectTable.sandboxes }).from(ProjectTable).all()) {

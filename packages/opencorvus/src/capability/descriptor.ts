@@ -9,14 +9,14 @@ export type CapabilityCaller = z.infer<typeof CapabilityCaller>
 export const CapabilityAvailability = z.enum(["visible", "installed_unbound", "requires_auth", "denied", "unavailable"])
 export type CapabilityAvailability = z.infer<typeof CapabilityAvailability>
 
-export const CapabilityNextOwnerKind = z.enum([
+const CapabilityNextOwnerKind = z.enum([
   "load_skill",
   "call_tool",
   "create_task_with_expert_squad",
   "open_settings",
   "unavailable",
 ])
-export type CapabilityNextOwnerKind = z.infer<typeof CapabilityNextOwnerKind>
+type CapabilityNextOwnerKind = z.infer<typeof CapabilityNextOwnerKind>
 
 export const CapabilityNextOwner = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("load_skill"), name: z.string() }).strict(),

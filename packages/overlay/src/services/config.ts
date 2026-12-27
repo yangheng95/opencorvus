@@ -211,14 +211,14 @@ export async function patchGlobalConfig(
 
 export type { SessionConfigResponse, ProviderAccountUsageResponse, NetworkProxyTestResult }
 export type {
-  ProviderAccountUsageCapability, ProviderMonetaryBalanceUsage,
+  ProviderMonetaryBalanceUsage,
   ProviderRateLimitsUsage,
 } from "@opencorvus-ai/sdk"
 
 export type SessionConfigRequest = DirectoryScopedRequest & SessionConfigGetData["path"]
 export type SessionConfigPatchRequest = SessionConfigRequest & { diff: NonNullable<SessionConfigUpdateData["body"]> }
 
-export interface DirectoryScopedRequest {
+interface DirectoryScopedRequest {
   authority?: ApiAuthority
   directory: string
 }

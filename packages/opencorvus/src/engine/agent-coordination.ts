@@ -72,7 +72,6 @@ export {
   findAgentCoordinationResponse,
   findAgentCoordinationAction,
   findAgentCoordinationActionsByIDs,
-  assertCurrentAgentCoordinationActionInTransaction,
   assertActiveAgentCoordinationActionInTransaction,
 } from "./agent-coordination-queries"
 export { assertOperatorSteerCoordinationRequestReplay } from "./agent-coordination-replay"

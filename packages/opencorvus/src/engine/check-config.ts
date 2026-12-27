@@ -1,6 +1,6 @@
 import z from "zod"
 
-export const NamedCheckFamily = z.enum(["build", "test", "lint", "verify_cmd"])
+const NamedCheckFamily = z.enum(["build", "test", "lint", "verify_cmd"])
 
 const NamedCheck = z
   .object({
@@ -13,7 +13,7 @@ const NamedCheck = z
   .strict()
 
 // An explicit opt-out can suppress a discovered check without restating its command.
-export const NamedCheckConfig = z.union([
+const NamedCheckConfig = z.union([
   NamedCheck,
   NamedCheck.extend({ enabled: z.literal(false), commands: NamedCheck.shape.commands.optional() }),
 ])

@@ -237,7 +237,7 @@ export function mergeConversationAgentHistory(sourceKey: string, view: Conversat
   attachConversationAgentViewTargets(sourceKey, view)
 }
 
-export function attachConversationAgentViewTargets(
+function attachConversationAgentViewTargets(
   sourceKeyInput: string,
   view: { messages?: ConversationAgentMessageView[] },
 ): void {

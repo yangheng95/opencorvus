@@ -160,7 +160,7 @@ const SECRET_CHANNEL_FIELDS = new Map<string, ReadonlySet<string>>(
   ]),
 )
 
-export const REDACTED_CONFIG_SENTINEL = "<redacted>"
+const REDACTED_CONFIG_SENTINEL = "<redacted>"
 
 const URL_FIELD_NAME_PATTERN = /(?:^|[-_ ])(?:url|uri|webhook|endpoint)$/i
 

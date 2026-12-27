@@ -37,7 +37,7 @@ import type { ArchitectFidelityState } from "@/architect/fidelity"
 import { emptyArchitectFidelityState } from "@/architect/fidelity"
 import { type ArchitectContractGraph } from "@/architect/contract-graph"
 import { resolveDeliverySliceRevisionIdentity, type DeliverySliceRevisionIdentity } from "./delivery-slice"
-export { type BuildHostObservationRow, viewBuildHostObservationArtifact } from "./build-observation-view"
+export { viewBuildHostObservationArtifact } from "./build-observation-view"
 export { type InteractionRow, findInteraction, findInteractionByExternal, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
 
 type PersistedTaskRow = typeof EngineTaskTable.$inferSelect
@@ -79,7 +79,7 @@ function exactGoalArtifactLocator(input: {
   }
 }
 
-export function goalBirthRequirementSetArtifactLocator(goal: GoalRow): EngineArtifactLocator | undefined {
+function goalBirthRequirementSetArtifactLocator(goal: GoalRow): EngineArtifactLocator | undefined {
   return exactGoalArtifactLocator({
     goal,
     id: goal.requirement_set_artifact_id,
@@ -89,7 +89,7 @@ export function goalBirthRequirementSetArtifactLocator(goal: GoalRow): EngineArt
   })
 }
 
-export function goalBirthContractGraphArtifactLocator(goal: GoalRow): EngineArtifactLocator | undefined {
+function goalBirthContractGraphArtifactLocator(goal: GoalRow): EngineArtifactLocator | undefined {
   return exactGoalArtifactLocator({
     goal,
     id: goal.contract_graph_artifact_id,
@@ -345,7 +345,7 @@ export function findGoal(goalID: string) {
   return Database.use((db) => db.select().from(EngineGoalTable).where(eq(EngineGoalTable.id, goalID)).get())
 }
 
-export function listGoals(taskID: string) {
+function listGoals(taskID: string) {
   return Database.use((db) =>
     db
       .select()
@@ -490,7 +490,7 @@ export function resolveCurrentGoalMembershipContext(taskID: string): CurrentGoal
   })
 }
 
-export function resolveCurrentGoalGraphProjectionArtifact(taskID: string): GoalGraphProjectionArtifactRow | undefined {
+function resolveCurrentGoalGraphProjectionArtifact(taskID: string): GoalGraphProjectionArtifactRow | undefined {
   return resolveGoalGraphProjectionTip(taskID, listGoalGraphProjectionArtifacts(taskID))
 }
 

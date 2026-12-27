@@ -129,7 +129,7 @@ export const TaskBoundSessionDeletionError = NamedError.create(
   }),
 )
 
-export interface TaskCancellationSettlementOptions {
+interface TaskCancellationSettlementOptions {
   /** Override prompt-settle inactivity (ms). Tests use this to keep zombie checks small. */
   promptSettleInactivityMs?: number
   /** Override durable-ingress settlement inactivity (ms). */

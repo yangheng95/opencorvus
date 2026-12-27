@@ -1,8 +1,7 @@
 import {
   assertMissionExecutionWakeAdmissionInTransaction, exactOperatorRequestClosure, operatorRequestIdentityKey,
-  type MissionOperatorWakeIdentity, assertExactOperatorRequestOpen, requireMissionExecutionClosureEvent,
+  type MissionOperatorWakeIdentity, assertExactOperatorRequestOpen,
 } from "./execution-wake-occurrence"
-export { requireMissionExecutionClosureEvent }
 import { projectExecution, sessionExecution } from "@/application/execution"
 import { settleOccurrence } from "@/rsi/occurrence"
 import { randomUUID } from "node:crypto"
@@ -36,9 +35,8 @@ import { runWithIndependentProjectIdentity } from "@/project/independent-project
 import type { UserMessagePersistenceHooks } from "@/session/prompt/parts"
 import { PersistedWakeReplay } from "@/session/persisted-wake-replay"
 import type { SessionWake } from "@/session/wake"
-import { MissionExecutionCloseProvenance, MissionExecutionCloseSource, MissionExecutionOpenSource } from "./execution-closure-schema"
+import { MissionExecutionCloseProvenance } from "./execution-closure-schema"
 import {
-  MISSION_EXECUTION_CLOSURE_EVENT_TYPES,
   currentMissionExecutionClosureInTransaction,
   type MissionExecutionClosure,
 } from "./execution-closure-facts"
@@ -72,12 +70,9 @@ export {
 } from "./execution-closure-transactions"
 
 export {
-  MISSION_EXECUTION_CLOSURE_EVENT_TYPES,
   currentMissionExecutionClosureInTransaction,
   type MissionExecutionClosure,
   MissionExecutionCloseProvenance,
-  MissionExecutionCloseSource,
-  MissionExecutionOpenSource,
 }
 
 const log = Log.create({ service: "mission.execution-closure" })

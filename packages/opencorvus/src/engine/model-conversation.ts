@@ -269,7 +269,7 @@ const SessionEventEnvelope = z.object({
   notify: BusEvent.NotifyDescriptorSchema.optional(),
 })
 
-export const SessionEvent = SessionEventEnvelope.extend({
+const SessionEvent = SessionEventEnvelope.extend({
   type: z.string(),
   payload: z.record(z.string(), z.any()),
 })
