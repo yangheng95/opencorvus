@@ -524,7 +524,7 @@ export namespace Orchestrator {
               }),
               hooks: {
                 skipPendingDelivery: true,
-                preflightBundle: controlPreflight(currentControlMessage),
+                preflightBundle: controlPreflight(currentControlMessage, commitParticipantDelivery),
                 beforeVisibilityEffects: () =>
                   Database.effect(() => {
                     SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
@@ -555,7 +555,7 @@ export namespace Orchestrator {
             }
             SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
           }
-        } else if (currentSchedulerInputMessageID) {
+        } else if (!currentControlMessage && currentSchedulerInputMessageID) {
           const currentMessage = await MessageStore.get({
             sessionID: agentSession.id,
             messageID: currentSchedulerInputMessageID,

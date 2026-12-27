@@ -30,6 +30,7 @@ import {
   type DecisionFact,
   type InteractionFact,
   type TaskLifecycleFact,
+  type TaskRootIngressExhaustedReason,
   type TaskRootIngressFacts,
   type TaskRootIngressProjection,
 } from "./task-root-ingress-reducer"
@@ -372,6 +373,10 @@ export function taskRootIngressFactsInTransaction(
     if (!(error instanceof MissionAcceptanceGapIntegrityError)) throw error
     integrityViolation = { message: error.message }
   }
+  const exhaustedReason =
+    disposition?.disposition === "exhausted"
+      ? readRecordedExhaustedReasonInTransaction(db, disposition.evidence_ids)
+      : undefined
   return {
     ...(extension?.outcome.result.kind === "rejected"
       ? { inputRejected: { evidenceIDs: [extension.artifactID] } }
@@ -397,10 +402,42 @@ export function taskRootIngressFactsInTransaction(
       ? { operatorAbandoned: { evidenceIDs: disposition.evidence_ids } }
       : {}),
     ...(disposition?.disposition === "exhausted"
-      ? { exhaustedDisposition: { evidenceIDs: disposition.evidence_ids } }
+      ? {
+          exhaustedDisposition: {
+            evidenceIDs: disposition.evidence_ids,
+            ...(exhaustedReason ? { reason: exhaustedReason } : {}),
+          },
+        }
       : {}),
     ...evidence,
   }
+}
+
+function readRecordedExhaustedReasonInTransaction(
+  db: Database.TxOrDb,
+  evidenceIDs: readonly string[],
+): TaskRootIngressExhaustedReason | undefined {
+  for (const id of evidenceIDs) {
+    const row = db
+      .select({ payload: EngineArtifactTable.payload })
+      .from(EngineArtifactTable)
+      .where(eq(EngineArtifactTable.id, id))
+      .get()
+    const payload = row?.payload
+    if (!payload || typeof payload !== "object") continue
+    const context = (payload as { context?: unknown }).context
+    if (!context || typeof context !== "object") continue
+    const gateReason = (context as { gateReason?: unknown }).gateReason
+    if (
+      gateReason === "runtime_error" ||
+      gateReason === "semantic_limit" ||
+      gateReason === "activation_limit" ||
+      gateReason === "deadline"
+    ) {
+      return gateReason
+    }
+  }
+  return undefined
 }
 
 export function projectTaskRootIngress(

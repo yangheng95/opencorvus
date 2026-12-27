@@ -5,11 +5,62 @@ import { commands } from "./command-info"
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
 const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "session", "db", "export"])
 const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "session", "sandbox", "config", "status", "doctor", "db", "auth", "mcp"])
+const STRICT_BOOLEAN_FLAGS = new Set([
+  "json",
+  "network",
+  "global",
+  "project",
+  "strict",
+  "refresh",
+  "thinking",
+  "quiet",
+  "stream",
+  "show-usage",
+])
+
+/** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */
+export function assertValidCliBooleanFlags(args: string[]): void {
+  const seen = new Map<string, boolean>()
+  const record = (name: string, value: boolean) => {
+    const previous = seen.get(name)
+    if (previous !== undefined && previous !== value) {
+      throw new TypeError(`Conflicting --${name} values: specify true or false, not both`)
+    }
+    seen.set(name, value)
+  }
+  for (const arg of args) {
+    if (arg === "--") break
+    if (!arg.startsWith("--")) continue
+    const eqIdx = arg.indexOf("=")
+    if (eqIdx > 2) {
+      const rawName = arg.slice(2, eqIdx)
+      const value = arg.slice(eqIdx + 1)
+      const negated = rawName.startsWith("no-")
+      const canonical = negated ? rawName.slice(3) : rawName
+      if (!STRICT_BOOLEAN_FLAGS.has(canonical)) continue
+      if (value !== "true" && value !== "false") {
+        throw new TypeError(`Invalid --${rawName} value "${value}": must be true or false`)
+      }
+      const effective = negated ? value !== "true" : value === "true"
+      record(canonical, effective)
+      continue
+    }
+    const rawName = arg.slice(2)
+    if (STRICT_BOOLEAN_FLAGS.has(rawName)) {
+      record(rawName, true)
+    } else if (rawName.startsWith("no-") && STRICT_BOOLEAN_FLAGS.has(rawName.slice(3))) {
+      record(rawName.slice(3), false)
+    }
+  }
+}
+
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
   let command: string | undefined
   let print = -1
   let format: string | undefined
+  let formatCount = 0
+  let sawFormatJson = false
   let json = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -17,8 +68,12 @@ export function executionInvocation(args: string[]) {
     if (arg === "--format" || arg === "--output-format") {
       if (args[i + 1] === "--") break
       format = args[++i]
+      formatCount++
+      if (format === "json") sawFormatJson = true
     } else if (arg.startsWith("--format=") || arg.startsWith("--output-format=")) {
       format = arg.slice(arg.indexOf("=") + 1)
+      formatCount++
+      if (format === "json") sawFormatJson = true
     } else if (arg === "--json" || arg === "--json=true") {
       json = true
     } else if (command === undefined && print < 0) {
@@ -32,7 +87,8 @@ export function executionInvocation(args: string[]) {
     command === undefined ||
     !explicit.has(command) ||
     ["run", "exec", "fork", "resume", "review"].includes(command)
-  const formatJson = format === "json" && (run || (command !== undefined && FORMAT_JSON_COMMANDS.has(command)))
+  const effectiveFormatJson = formatCount > 1 ? sawFormatJson : format === "json"
+  const formatJson = effectiveFormatJson && (run || (command !== undefined && FORMAT_JSON_COMMANDS.has(command)))
   const flagJson = json && command !== undefined && JSON_FLAG_COMMANDS.has(command)
   return {
     args: print < 0 ? args : ["run", ...args.slice(0, print), ...args.slice(print + 1)],

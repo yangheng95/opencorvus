@@ -26,6 +26,16 @@ export const ConfigCommand = cmd({
       })
       .conflicts("global", "project")
       .check((args) => {
+        const extra = args._.slice(1)
+        if (extra.length > 0) {
+          throw new Error(local(`Unexpected extra argument: ${String(extra[0])}`, `多余的参数：${String(extra[0])}`))
+        }
+        if (["path", "validate", "edit"].includes(args.action) && (args.key !== undefined || args.value !== undefined)) {
+          throw new Error(local(`config ${args.action} does not accept positional arguments`, `config ${args.action} 不接受位置参数`))
+        }
+        if (["show", "get", "unset"].includes(args.action) && args.value !== undefined) {
+          throw new Error(local(`config ${args.action} accepts at most one key argument`, `config ${args.action} 最多接受一个键参数`))
+        }
         if (["get", "set", "unset"].includes(args.action) && !args.key)
           throw new Error(local("Supply a configuration key", "请提供配置键"))
         if (args.action === "set" && args.value === undefined) throw new Error(local("Supply a value", "请提供配置值"))

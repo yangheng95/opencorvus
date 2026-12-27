@@ -3,9 +3,12 @@ import { SandboxModeSchema } from "@/sandbox/mode"
 import type { Argv } from "yargs"
 import { EOL } from "node:os"
 import path from "node:path"
+import { coerceSingleChoice, coerceSingleString } from "./attach-options"
 import { cmd } from "./cmd"
 import { Config } from "../../config/config"
 import { Sandbox } from "../../sandbox"
+
+const SANDBOX_PRESETS = ["read-only", "auto", "full-access"] as const
 
 const SandboxCheckCommand = cmd({
   command: "check",
@@ -14,16 +17,21 @@ const SandboxCheckCommand = cmd({
     yargs
       .option("preset", {
         type: "string",
-        choices: ["read-only", "auto", "full-access"] as const,
+        choices: SANDBOX_PRESETS,
+        coerce: (raw: unknown) =>
+          raw === undefined ? undefined : coerceSingleChoice(SANDBOX_PRESETS, "--preset")(raw),
         describe: local("unified security preset to inspect (read-only, auto, or full-access)", "要检查的安全预设（read-only、auto 或 full-access）"),
       })
       .option("mode", {
         type: "string",
         choices: SandboxModeSchema.options,
+        coerce: (raw: unknown) =>
+          raw === undefined ? undefined : coerceSingleChoice(SandboxModeSchema.options, "--mode")(raw),
         describe: local("sandbox policy mode to inspect", "要检查的沙箱策略模式"),
       })
       .option("workspace", {
         type: "string",
+        coerce: coerceSingleString("--workspace"),
         describe: local("workspace root path (defaults to current working directory)", "工作区根路径（默认为当前工作目录）"),
       })
       .option("network", {

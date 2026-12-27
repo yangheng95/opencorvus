@@ -170,6 +170,10 @@ export function recordAbsorbingTaskRootIngressDisposition(input: {
       })
     } else if (current.state === "input_rejected") {
       evidenceIDs = [...current.evidenceIDs]
+    } else if (current.state === "exhausted" && facts.exhaustedDisposition?.evidenceIDs.length) {
+      // Reuse committed terminal exhaustion evidence (e.g., runtime_error receipts)
+      // instead of synthesizing a second gate ID with a different hash.
+      evidenceIDs = [...facts.exhaustedDisposition.evidenceIDs]
     } else if (current.state === "exhausted" || current.state === "host_fault") {
       const gateID = taskRootIngressOperatorGateID(input.ingressID, current.state, current.reason)
       const exit =

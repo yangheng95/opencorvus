@@ -1,4 +1,4 @@
-import { serverAddress } from "./cmd/attach-options"
+import { coerceSingleChoice, coerceSingleString, serverAddress } from "./cmd/attach-options"
 import { local } from "./interactive/i18n"
 
 export const targetOptions = {
@@ -8,7 +8,12 @@ export const targetOptions = {
     type: "string",
     describe: local("connect to a running server", "连接运行中的服务"),
   },
-  dir: { alias: ["C", "cd"], type: "string", describe: local("workspace directory on the target", "目标工作区目录") },
+  dir: {
+    alias: ["C", "cd"],
+    coerce: coerceSingleString("--dir"),
+    type: "string",
+    describe: local("workspace directory on the target", "目标工作区目录"),
+  },
 } as const
 
 export const turnOptions = {
@@ -21,6 +26,7 @@ export const turnOptions = {
     type: "string",
     choices: ["default", "json"],
     default: "default",
+    coerce: coerceSingleChoice(["default", "json"] as const, "--format"),
     describe: local("final text or newline-delimited JSON events", "最终文本或逐行 JSON 事件"),
   },
   timeout: {

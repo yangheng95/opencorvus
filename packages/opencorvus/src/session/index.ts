@@ -348,30 +348,47 @@ export namespace Session {
         : undefined
       return Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-        pauseGoal?.({ sessionID: input.sessionID })
-        const previous = input.title === undefined ? undefined : db
-          .select({ title: SessionTable.title })
+        const existing = db
+          .select()
           .from(SessionTable)
           .where(eq(SessionTable.id, input.sessionID))
           .get()
+        if (!existing) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
+        const wasArchived = existing.time_archived !== null
+        const nextArchived = input.time !== null
+        const archiveChanged = wasArchived !== nextArchived
+        const titleChanged = input.title !== undefined && input.title !== existing.title
+        if (nextArchived) pauseGoal?.({ sessionID: input.sessionID })
+        // Duplicate archive calls preserve the original archive timestamp so
+        // in-flight delete confirmations targeting that occurrence stay valid.
+        if (!archiveChanged && !titleChanged) {
+          return fromRow(existing)
+        }
+        const effectiveTimeArchived = wasArchived && nextArchived ? existing.time_archived : input.time
         const row = db
           .update(SessionTable)
-          .set({ title: input.title, time_archived: input.time, time_updated: Date.now() })
+          .set({
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            time_archived: effectiveTimeArchived,
+            time_updated: Date.now(),
+          })
           .where(eq(SessionTable.id, input.sessionID))
           .returning()
           .get()
         if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
-        if (previous && previous.title !== row.title) ArtifactSpace.refreshSpaceOwner(db, row.id, "session", row.title)
-        ArtifactSpace.notifySessionArchiveChangedInTransaction(db, {
-          sessionID: row.id,
-          projectID: row.project_id,
-          directory: row.directory,
-        })
+        if (titleChanged) ArtifactSpace.refreshSpaceOwner(db, row.id, "session", row.title)
+        if (archiveChanged) {
+          ArtifactSpace.notifySessionArchiveChangedInTransaction(db, {
+            sessionID: row.id,
+            projectID: row.project_id,
+            directory: row.directory,
+          })
+        }
         const info = fromRow(row)
         Bus.publishOwnedInTransaction(Event.Updated, {
           info,
-          archiveUpdated: true,
-          ...(previous && previous.title !== row.title ? { titleChanged: true } : {}),
+          ...(archiveChanged ? { archiveUpdated: true } : {}),
+          ...(titleChanged ? { titleChanged: true } : {}),
         })
         return info
       })

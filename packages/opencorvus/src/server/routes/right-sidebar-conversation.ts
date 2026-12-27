@@ -46,9 +46,11 @@ const ConversationSessionCreateInput = z
   })
   .strict()
 
-const ConversationSessionUpdateInput = z.object({
-  title: z.string().trim().min(1).max(200).optional(),
-})
+const ConversationSessionUpdateInput = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+  })
+  .strict()
 
 const ConversationAbortInput = z.object({
   stopKind: z.enum(["foreground", "background"]),

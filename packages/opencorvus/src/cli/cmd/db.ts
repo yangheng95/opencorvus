@@ -5,6 +5,7 @@ import type { Argv } from "yargs"
 import type { Database as BunDatabase } from "bun:sqlite"
 import { UI } from "../ui"
 import { runErrorObject, writeRunError } from "../run-error"
+import { coerceSingleChoice } from "./attach-options"
 import { cmd } from "./cmd"
 
 const jsonOption = {
@@ -76,9 +77,15 @@ export function assertSingleSqlStatement(sqlText: string): void {
   }
 }
 
-export function encodeDbJsonCell(value: unknown): unknown {
+export function encodeDbJsonCell(value: unknown, context?: { row: number; column: string }): unknown {
   if (typeof value === "bigint") {
     return value >= MIN_SAFE_BIGINT && value <= MAX_SAFE_BIGINT ? Number(value) : value.toString(10)
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    const location = context ? ` at row ${context.row + 1}, column "${context.column}"` : ""
+    throw new Error(
+      `JSON output cannot represent non-finite number (${String(value)})${location}; use --format tsv or convert in SQL`,
+    )
   }
   return value
 }
@@ -107,8 +114,10 @@ export function formatDbQueryOutput(
         `JSON output cannot represent duplicate column names (${[...duplicates].join(", ")}); alias columns uniquely or use --format tsv`,
       )
     }
-    const objects = rows.map((row) =>
-      Object.fromEntries(columns.map((column, index) => [column, encodeDbJsonCell(row[index])])),
+    const objects = rows.map((row, rowIndex) =>
+      Object.fromEntries(
+        columns.map((column, index) => [column, encodeDbJsonCell(row[index], { row: rowIndex, column })]),
+      ),
     )
     return JSON.stringify(objects, null, 2)
   }
@@ -135,8 +144,9 @@ const QueryCommand = cmd({
       .option("json", jsonOption)
       .option("format", {
         type: "string",
-        choices: ["json", "tsv"],
-        default: "tsv",
+        choices: ["json", "tsv"] as const,
+        default: "tsv" as const,
+        coerce: coerceSingleChoice(["json", "tsv"] as const, "--format"),
         describe: local("Output format", "输出格式"),
       })
   },

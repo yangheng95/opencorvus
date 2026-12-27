@@ -141,9 +141,11 @@ const MissionParam = z.object({
   missionID: MissionID,
 })
 
-const MissionTitleInput = z.object({
-  title: z.string().trim().min(1).max(200),
-})
+const MissionTitleInput = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+  })
+  .strict()
 
 const MissionArchiveInput = TaskArchiveRequestBody
 
@@ -568,6 +570,15 @@ export function MissionRoutes() {
       validator("json", ArchiveDeleteBody),
       async (c) => {
         const missionID = c.req.valid("param").missionID
+        const body = c.req.valid("json")
+        const query = c.req.valid("query")
+        if (
+          query.expectedArchivedAt !== undefined &&
+          body.expectedArchivedAt !== undefined &&
+          query.expectedArchivedAt !== body.expectedArchivedAt
+        ) {
+          return c.json(badRequestBody("Conflicting archive timestamps"), 400)
+        }
         const project = PersistedProjectContext.currentProject()
         const directory = PersistedProjectContext.currentDirectory()
         const existing = findMissionDeleteRetention({ missionID, projectID: project.id, directory })
@@ -583,15 +594,6 @@ export function MissionRoutes() {
         }
         const session = await getMissionSessionByDirectory({ projectID: project.id, missionID, directory })
         if (session.projectID !== project.id) throw new NotFoundError({ message: `Mission not found: ${missionID}` })
-        const body = c.req.valid("json")
-        const query = c.req.valid("query")
-        if (
-          query.expectedArchivedAt !== undefined &&
-          body.expectedArchivedAt !== undefined &&
-          query.expectedArchivedAt !== body.expectedArchivedAt
-        ) {
-          return c.json(badRequestBody("Conflicting archive timestamps"), 400)
-        }
         const expectedArchivedAt = query.expectedArchivedAt ?? body.expectedArchivedAt
         assertArchiveTarget(expectedArchivedAt, session.time.archived)
         const requestID = resolveRequestID(c)

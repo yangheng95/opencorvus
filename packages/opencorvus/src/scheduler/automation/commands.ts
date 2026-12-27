@@ -287,8 +287,14 @@ async function updateAutomation(
   if (observed.kind === "accepted") return observed.row
   const { next } = observed
   const { status: _status, ...merged } = next
+  const isPurePause =
+    next.status === "paused" &&
+    input.target === undefined &&
+    input.model === undefined &&
+    input.reasoningEffort === undefined
   const assertTargets = await assertPublicInput(CreateAutomationBody.parse(merged), {
     allowMissingTarget: next.status === "paused" && input.target === undefined,
+    skipTargetInit: isPurePause,
   })
   const recurrence = Recurrence.normalize(next.recurrence)
   const committedAt = Date.now()
@@ -466,11 +472,12 @@ function invalidEffort(message: string): never {
 
 async function assertPublicInput(
   input: CreateAutomationInput,
-  options?: { allowMissingTarget?: boolean },
+  options?: { allowMissingTarget?: boolean; skipTargetInit?: boolean },
 ) {
   Recurrence.parse(input.recurrence)
   const target = input.target
   const allowMissingTarget = options?.allowMissingTarget === true
+  const skipTargetInit = options?.skipTargetInit === true
   const readSession = (db: Database.TxOrDb) => {
     if (target.scope !== "session") return
     const session = db
@@ -521,7 +528,7 @@ async function assertPublicInput(
       )
     }
   }
-  if (input.target.scope !== "global") {
+  if (input.target.scope !== "global" && !skipTargetInit) {
     const modelInput = input.model
     for (const { directory } of projects) {
       await runInTargetProject({

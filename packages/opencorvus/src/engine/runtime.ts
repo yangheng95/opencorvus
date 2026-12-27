@@ -1,8 +1,11 @@
 import { Instance } from "@/project/instance"
+import { ProjectTable } from "@/project/project.sql"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionTable } from "@/session/session.sql"
 import { and, Database, eq, inArray } from "@/storage/db"
+import { Filesystem } from "@/util/filesystem"
 import { NamedError } from "@opencorvus-ai/util/error"
+import path from "node:path"
 import z from "zod"
 import { taskIDForSession } from "./task-session-lineage"
 
@@ -91,6 +94,53 @@ export function listOwnedPromptSessionsForTask(taskID: string) {
       },
     ]
   })
+}
+
+function ownedPromptSessionIDsForDirectory(directory: string): string[] {
+  const ownedPromptSessionIDs = SessionPromptState.ownedPromptSessionIDs()
+  if (ownedPromptSessionIDs.length === 0) return []
+  const targetKey = Filesystem.normalizeForCompare(path.resolve(directory))
+  return Database.use((db) => {
+    const sessions = db
+      .select({
+        id: SessionTable.id,
+        directory: SessionTable.directory,
+        projectID: SessionTable.project_id,
+      })
+      .from(SessionTable)
+      .where(inArray(SessionTable.id, ownedPromptSessionIDs))
+      .all()
+    if (sessions.length === 0) return []
+    const projectIDs = [...new Set(sessions.map((row) => row.projectID))]
+    const projectWorktrees = new Map(
+      db
+        .select({ id: ProjectTable.id, worktree: ProjectTable.worktree })
+        .from(ProjectTable)
+        .where(inArray(ProjectTable.id, projectIDs))
+        .all()
+        .map((row) => [row.id, Filesystem.normalizeForCompare(path.resolve(row.worktree))]),
+    )
+    return sessions
+      .filter((row) => {
+        const sessionDirKey = Filesystem.normalizeForCompare(path.resolve(row.directory))
+        if (sessionDirKey === targetKey) return true
+        const worktreeKey = projectWorktrees.get(row.projectID)
+        return worktreeKey === targetKey
+      })
+      .map((row) => row.id)
+  })
+}
+
+/** Check physical SessionPrompt ownership for a target directory without booting Instance. */
+export function hasProjectOwnedPromptControllersForDirectory(directory: string): boolean {
+  return ownedPromptSessionIDsForDirectory(directory).length > 0
+}
+
+/** Retire parked idle-standby prompt loops for a target directory without booting Instance. */
+export async function retireProjectIdleStandbyPromptControllersForDirectory(directory: string): Promise<void> {
+  const sessionIDs = ownedPromptSessionIDsForDirectory(directory)
+  if (sessionIDs.length === 0) return
+  await SessionPromptState.retireIdleStandbyPrompts(sessionIDs)
 }
 
 function andProjectSession(sessionIDs: string[], projectID: string) {

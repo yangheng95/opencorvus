@@ -107,9 +107,14 @@ export type TaskRootIngressFacts = {
   /** Committed terminal exhaustion receipt (for example, an unrecoverable
    * runtime/startup failure that exhausted this ingress before consuming its
    * full physical activation budget). */
-  exhaustedDisposition?: { evidenceIDs: readonly string[] }
+  exhaustedDisposition?: {
+    evidenceIDs: readonly string[]
+    reason?: TaskRootIngressExhaustedReason
+  }
   inputRejected?: { evidenceIDs: readonly string[] }
 }
+
+export type TaskRootIngressExhaustedReason = "semantic_limit" | "activation_limit" | "deadline" | "runtime_error"
 
 type TaskRootIngressHostFaultReason =
   /** An evidence reader raised `TaskRootIngressIntegrityError`. */
@@ -127,7 +132,7 @@ type TaskRootIngressHostFaultReason =
 
 export type TaskRootIngressProjection =
   | { state: "host_fault"; reason: TaskRootIngressHostFaultReason }
-  | { state: "exhausted"; reason: "semantic_limit" | "activation_limit" | "deadline" }
+  | { state: "exhausted"; reason: TaskRootIngressExhaustedReason }
   | { state: "terminal_inapplicable"; boundary: "stopped" | "deleted" }
   | { state: "resolved"; decisionIDs: readonly string[] }
   | { state: "operator_abandoned"; evidenceIDs: readonly string[] }
@@ -335,12 +340,13 @@ export function reduceTaskRootIngressFacts(facts: TaskRootIngressFacts, now: num
   if (finalReply) return { state: "resolved", decisionIDs: [finalReply.id] }
 
   if (facts.exhaustedDisposition) {
-    const reason =
-      facts.policy.absoluteDeadline !== undefined && now >= facts.policy.absoluteDeadline
+    const reason: TaskRootIngressExhaustedReason =
+      facts.exhaustedDisposition.reason ??
+      (facts.policy.absoluteDeadline !== undefined && now >= facts.policy.absoluteDeadline
         ? "deadline"
         : taskRootIngressSemanticTurnIDs(facts).length >= facts.policy.semanticTurnLimit
           ? "semantic_limit"
-          : "activation_limit"
+          : "activation_limit")
     return { state: "exhausted", reason }
   }
 

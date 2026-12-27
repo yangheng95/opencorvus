@@ -59,7 +59,7 @@ export async function runCli(args = process.argv.slice(2)) {
     if (args[0] === "--help" || args[0] === "-" + help.alias) return console.log(rootHelp())
   }
   const startedAt = Date.now()
-  const { executionInvocation, writeRunError } = await import("./run-error")
+  const { assertValidCliBooleanFlags, executionInvocation, writeRunError } = await import("./run-error")
   const invocation = executionInvocation(args)
   args = invocation.args
   const { default: yargs } = await import("yargs")
@@ -97,6 +97,7 @@ export async function runCli(args = process.argv.slice(2)) {
   })
 
   try {
+    assertValidCliBooleanFlags(args)
     await cli.parseAsync()
   } catch (error) {
     if (error && typeof error === "object" && "name" in error && error.name === "UICancelledError") return

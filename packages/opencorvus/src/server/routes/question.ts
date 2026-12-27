@@ -14,7 +14,7 @@ export const QuestionRoutes = lazy(() =>
       describeRoute({
         summary: "List pending questions",
         description:
-          "Get all pending question requests across all sessions in the current process. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
+          "Get all pending question requests across sessions in the selected project directory. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
         operationId: "question.list",
         responses: {
           200: {

@@ -8,10 +8,42 @@ export function parseCliPageLimit(raw: unknown, flag = "--limit", scope: "projec
   const project = scope === "project-task"
   const max = project ? 100 : 200
   const limit = (project ? HttpTaskListQuery.shape.limit.unwrap() : HttpQueryLimit).safeParse(raw)
-  if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || !limit.success) {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw) || !limit.success) {
     throw new TypeError(local(`${flag} must be an integer from 1 to ${max}`, `${flag} 必须是 1 到 ${max} 之间的整数`))
   }
   return limit.data
+}
+
+/** Reject repeated or invalid values for a single-choice CLI option. */
+export function coerceSingleChoice<const T extends readonly string[]>(
+  allowed: T,
+  flag: string,
+): (raw: unknown) => T[number] {
+  return (raw: unknown): T[number] => {
+    if (Array.isArray(raw)) {
+      throw new TypeError(local(`${flag} may only be specified once`, `${flag} 只能指定一次`))
+    }
+    if (typeof raw !== "string" || !allowed.includes(raw)) {
+      throw new TypeError(
+        local(
+          `Invalid ${flag} value: must be one of ${allowed.join(", ")}`,
+          `无效的 ${flag} 值：必须为 ${allowed.join("、")} 之一`,
+        ),
+      )
+    }
+    return raw as T[number]
+  }
+}
+
+/** Reject repeated or blank values for an optional singleton string CLI option. */
+export function coerceSingleString(flag: string): (raw: unknown) => string | undefined {
+  return (raw: unknown): string | undefined => {
+    if (raw === undefined) return undefined
+    if (Array.isArray(raw) || typeof raw !== "string" || !raw.trim()) {
+      throw new TypeError(local(`${flag} requires one non-empty value`, `${flag} 需要一个非空值`))
+    }
+    return raw
+  }
 }
 
 /** Parse a required strict literal boolean ("true" or "false") without implicit coercion. */
@@ -73,6 +105,7 @@ const options = {
   },
   dir: {
     type: "string" as const,
+    coerce: coerceSingleString("--dir"),
     describe: local(
       "project directory on the server for project-scoped routes (default: current directory)",
       "服务端项目目录（默认当前目录）",
@@ -82,6 +115,7 @@ const options = {
     type: "string" as const,
     choices: ["table", "json"] as const,
     default: "table" as const,
+    coerce: coerceSingleChoice(["table", "json"] as const, "--format"),
     describe: local("output format", "输出格式"),
   },
 } satisfies Record<string, unknown>

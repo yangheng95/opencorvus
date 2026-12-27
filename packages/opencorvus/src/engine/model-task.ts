@@ -550,7 +550,7 @@ const TaskRootIngressReducerProjection = z.union([
   }),
   z.object({
     state: z.literal("exhausted"),
-    reason: z.enum(["semantic_limit", "activation_limit", "deadline"]),
+    reason: z.enum(["semantic_limit", "activation_limit", "deadline", "runtime_error"]),
   }),
   z.object({
     state: z.literal("terminal_inapplicable"),

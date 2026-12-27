@@ -5,7 +5,7 @@ import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { builtinGuidance } from "@/skill/builtin-guidance"
-import { BrowserActParamsSchema, BrowserEvalParamsSchema, BrowserObserveParamsSchema, BrowserOperatorOpen, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorAttachTab, BrowserOperatorViewport, BrowserOperatorScreenshot, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult, BrowserSelectorProbeSchema, BrowserSessionParamsSchema, BrowserSnapshotObservationSchema, BrowserTextObservationSchema, BrowserUseError, browserCancellation, normalizeBrowserError, type BrowserActParams, type BrowserEvalParams, type BrowserObserveParams, type BrowserSessionParams, type BrowserUseConfig } from "./protocol"
+import { BrowserActParamsSchema, BrowserEvalParamsSchema, BrowserObserveParamsSchema, BrowserOperatorOpen, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorAttachTab, BrowserOperatorViewport, BrowserOperatorScreenshot, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult, BrowserSelectorProbeSchema, BrowserSessionParamsSchema, BrowserSnapshotObservationSchema, BrowserTextObservationSchema, BrowserUseError, browserCancellation, normalizeBrowserError, resolveBrowserConnection, type BrowserActParams, type BrowserEvalParams, type BrowserObserveParams, type BrowserSessionParams, type BrowserUseConfig } from "./protocol"
 import { BrowserExtensionRelay } from "./extension-relay"
 import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
@@ -106,10 +106,14 @@ export class BrowserUseService {
       const ticket = resolvedMode === "extension" ? BrowserExtensionRelay.connect(policy._networkPolicy) : undefined
       let result: Record<string, unknown>
       try {
+        const connection = resolveBrowserConnection({
+          mode: resolvedMode,
+          cdp_endpoint: ticket?.endpoint ?? config.cdp_endpoint,
+        })
         if (params.url && !browserTabId) assertBrowserUrlAllowed(params.url, { ...config, ...policy._networkPolicy })
         result = await this.host.request(ownerKey, "session", {
-          ...params, browser_tab_id: browserTabId, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
-          _cdpEndpoint: ticket?.endpoint ?? config.cdp_endpoint, _cdpHeaders: ticket?.headers,
+          ...params, browser_tab_id: browserTabId, _resolvedMode: connection.mode, _headless: options?.headless ?? config.headless,
+          _cdpEndpoint: connection.cdp_endpoint, _cdpHeaders: ticket?.headers,
           ...policy,
         }, signal, undefined, async (late) => {
           if (typeof late.session_id !== "string" || this.host.getOwnership(late.session_id)) return
@@ -242,7 +246,7 @@ export class BrowserUseService {
   }
 
   async operatorOpen(ownerSessionID: string, input: z.infer<typeof BrowserOperatorOpen>, signal?: AbortSignal) {
-    const { headless = true, ownership = "human", mode = "isolated", url, viewport, browserTabId } = BrowserOperatorOpen.parse(input)
+    const { headless, ownership = "human", mode = "isolated", url, viewport, browserTabId } = BrowserOperatorOpen.parse(input)
     const { result } = await this.openSession(ownerSessionID, { action: "open", mode, url, viewport, browser_tab_id: browserTabId }, {
       headless, ownership, signal, trustedLoopbackOrigins: operatorOrigins(url),
     })

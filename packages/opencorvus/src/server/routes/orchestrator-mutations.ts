@@ -278,12 +278,14 @@ export function orchestratorMutations() {
       validator("param", z.object({ taskID: Task.shape.id })),
       validator(
         "json",
-        z.object({
-          title: z
-            .string()
-            .regex(/^\s*\S(?:[\s\S]{0,198}\S)?\s*$/, "Title must be 1 to 200 non-blank trimmed characters")
-            .transform((value) => value.trim()),
-        }),
+        z
+          .object({
+            title: z
+              .string()
+              .regex(/^\s*\S(?:[\s\S]{0,198}\S)?\s*$/, "Title must be 1 to 200 non-blank trimmed characters")
+              .transform((value) => value.trim()),
+          })
+          .strict(),
       ),
       async (c) => {
         const { title } = c.req.valid("json")
