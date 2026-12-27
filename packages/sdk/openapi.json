@@ -41439,6 +41439,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "title": {
                     "maxLength": 200,
@@ -41446,10 +41447,14 @@
                     "type": "string"
                   }
                 },
+                "required": [
+                  "title"
+                ],
                 "type": "object"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -42889,6 +42894,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "title": {
                     "maxLength": 200,
@@ -42896,10 +42902,14 @@
                     "type": "string"
                   }
                 },
+                "required": [
+                  "title"
+                ],
                 "type": "object"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -97819,6 +97829,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "title": {
                     "maxLength": 200,
@@ -105945,7 +105956,7 @@
     },
     "/question": {
       "get": {
-        "description": "Get all pending question requests across all sessions in the current process. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
+        "description": "Get all pending question requests across sessions in the selected project directory. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
         "operationId": "question.list",
         "parameters": [
           {
@@ -152203,7 +152214,8 @@
                                         "enum": [
                                           "semantic_limit",
                                           "activation_limit",
-                                          "deadline"
+                                          "deadline",
+                                          "runtime_error"
                                         ],
                                         "type": "string"
                                       },
@@ -156411,6 +156423,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "title": {
                     "pattern": "^\\s*\\S(?:[\\s\\S]{0,198}\\S)?\\s*$",
