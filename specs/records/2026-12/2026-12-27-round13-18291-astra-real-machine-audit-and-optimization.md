@@ -130,6 +130,7 @@
 | `5aadf37d3` | `packages/opencorvus` | `AS-01..AS-17`, `AT-01..AT-13` (incl. OCV2 **v32** migration `engine-artifact-media-type-order-v32.ts`), `AU-01..AU-06` | 42 (40 modified + 2 new: v32 migration & `test/harness-round13-18291-remediation.test.ts`) |
 | `3028d01cb` | `packages/overlay` | `AV-01`, `AV-03..AV-07` (`AV-02` & `AV-08` already landed on `main` in `20398c910` and verified live below) | 5 (`BrowserDockLive.tsx`, `LogViewer.tsx`, `ProjectDeliveries.tsx`, `settings/BrowserComputerPanel.tsx`, `settings/scheduled-automations/controller.ts`) |
 | `1f55778cc` | `packages/opencorvus` | `AT-06` OpenAPI 3.1-safe `superRefine` finite JSON validator & `website-boundary` declarations (`browser-use/protocol.d.ts`, `computer-use/protocol.d.ts`) | 3 |
+| `47e5842c3` | `packages/opencorvus` | `AT-02` / `AT-03` TypeScript strict fixes (`override readonly name` on `UTF8ChunkBudgetError`, deterministic `stableJSON` & UTF-16 code-unit sort across all cross-task import paths) | 2 |
 
 ### Automated Contract Tests & Static Gates
 - `bun test packages/channel-config/test/` (5 files incl. `round13-18292-channel-config-remediation.test.ts`): **15 pass / 0 fail** (125 expects).
