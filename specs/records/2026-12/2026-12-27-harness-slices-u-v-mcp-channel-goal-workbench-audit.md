@@ -99,4 +99,48 @@
 
 ## Delivery Ledger
 
-_To be backfilled after verification, isolated commits, and push._
+### Commit History
+| Step | Commit SHA | Scope |
+| --- | --- | --- |
+| Spec & Index | `b3342db7a` | Audit record, horizontal shared-mechanism analysis, remediation plan, and index links (`specs/README.md`, `specs/records/2026-12/README.md`) |
+| Batch A (Backend / Channels / CLI) | `2ce3904d3` | `U-01`–`U-06` + horizontal Slack self-identity & 5-route decimal query limit hardening + 2 positive contract test suites (15 files) |
+| Batch B (Overlay UI Workbench) | `2b78ef3eb` | `V-01`–`V-07` + localized `en-US`/`zh-CN` keys + 1 pure-logic contract test suite (20 files) |
+| Delivery Ledger Backfill | _This commit_ | Final SHAs, remediation matrix, automated checks, and 13-screenshot visible GUI verification evidence |
+
+### Remediation Matrix (13/13 Confirmed Findings Fixed, 0 Deferred)
+| ID | Severity | Area | Root-Cause Fix & Horizontal Coverage |
+| --- | --- | --- | --- |
+| `U-01` | P2 | Channel identity | Validated non-empty trimmed `user_id` in `MatrixAdapter.whoami()` (`packages/channel-runtime/src/adapters/matrix.ts`) and horizontally in `SlackAdapter.connect()` (`packages/channel-runtime/src/adapters/slack.ts`) before sync/message admission or cursor skipping |
+| `U-02` | P2 | LSP cold symbols | Added `LspClient.ensureDocumentOpen(...)` inside per-URI `documentQueue` lock (`packages/opencorvus/src/lsp/client.ts`) and called it from `LspManager.workspaceSymbols` (`packages/opencorvus/src/lsp/manager.ts`) without clobbering already-open authoritative versions |
+| `U-03` | P3 | SSE cursor exclusivity | Rejected combining `after_event_sequence` with `after_live_sequence` or `after_live_epoch` in `HttpTaskSessionQuery` (`packages/opencorvus/src/server/query-schema.ts`) with explicit 400 validation error |
+| `U-04` | P3 | CLI MCP status | Added `--url` / `--attach` / `--dir` live `GET /mcp` query mode to `opencorvus mcp list` (`packages/opencorvus/src/cli/cmd/mcp.ts`); standalone mode reads config only and labels `configured (runtime state unobserved)` / `disabled by config` without calling `MCP.status()` |
+| `U-05` | P3 | HTTP query integer limits | Added `httpQueryLimitWithDefault(...)` preserving OpenAPI `"default"` (`packages/opencorvus/src/server/query-schema.ts`) and migrated all 6 clean `z.coerce.number()` route files (`file.ts`, `vcs.ts`, `squad-reads.ts`, `squad-route-contracts.ts`, `orchestrator-artifacts.ts`, `experimental.ts`) to strict decimal parsing |
+| `U-06` | P3 | Artifact Space cursor | Unified `space.ts` cursor parser (`packages/opencorvus/src/server/routes/space.ts`) to require all 4 compound cursor fields for `sort="name"` and reject stray `cursorName` outside `sort="name"` |
+| `V-01` | P1 | Goal composer draft retention | Guarded `clearComposerDraftRevision` in `goal-editor.tsx` via `shouldConsumeGoalComposerDraft` (`packages/overlay/src/utils/continuous-goal-submit.ts`) so rewritten modal objectives preserve the user's untouched chat draft |
+| `V-02` | P2 | Excel quote-bar clearance | Measured Excel `[data-xlsx-tab-nav]` tab bar (min 32px) and PPTX overview/notes via `computeDocumentSelectionBottomInset` (`packages/overlay/src/utils/document-selection.ts`, `OfficePreview.controller.ts`, `DocumentSelectionActions.tsx`, `DocumentTools.css`) so the floating selection toolbar clears bottom tabs |
+| `V-03` | P2 | Multi-match line dismiss label | Added `workspaceSearchDismissRowLabel` (`packages/overlay/src/utils/workspace-search-filter.ts`, `WorkspaceSearchPanel.tsx`) + localized `workspace_search.dismiss_line_matches` distinguishing single-match vs multi-match line exclusion |
+| `V-04` | P2 | Mission model provenance | Extended `resolveMissionModel` (`packages/overlay/src/services/composer-model.ts`, `mission-create-model.tsx`, `MissionCreateDialog.tsx`) with `source: "project_config" | "current_composer" | "remembered_selection"` (requiring `hasActiveSessionInDirectory` for `"current_composer"`) and localized provenance notes |
+| `V-05` | P3 | Synced draft receipt | Added `resolvePendingMissionDraftReceipt` (`packages/overlay/src/services/mission-board.ts`, `MissionBoard.tsx`) so receipt copy, `aria-label`, and open target stay live-synced with `missionBoardStore.records` after rename/refresh |
+| `V-06` | P3 | Search-history a11y | Added `searchHistoryAccessibleLabel` (`packages/overlay/src/components/WorkspaceSearchPanel.history.ts`, `WorkspaceSearchPanel.tsx`) + localized `aria-label`/`title` per mode combination while keeping decorative `Aa`/`ab`/`.*` pills `aria-hidden="true"` |
+| `V-07` | P3 | Channel save focus return | Added `resolveChannelEditReturnTarget` (`packages/overlay/src/components/settings/channel-focus.ts`, `ChannelsPanel.controller.tsx`, `ChannelsPanel.tsx`) resolving by `channelID` and preserving focus across reactive catalog replacement |
+
+### Automated & Visual Verification Results
+- **Positive Contract & Regression Tests**:
+  - `packages/channel-runtime`: `harness-slices-u-v-channel-remediation.test.ts` + `slack-adapter.test.ts` — **5/5 pass** (26 expects).
+  - `packages/opencorvus`: `harness-slices-u-v-backend-remediation.test.ts` + `server/artifact-space.test.ts` — **9/9 pass** (89 expects).
+  - `packages/overlay`: `harness-slices-u-v-ui-contracts.test.ts` (7/7 pass, 30 expects) + 5 regression suites — **35/35 pass** (175 expects).
+- **Static, Build & Contract Checks**:
+  - `packages/opencorvus`: `tsc --noEmit` **0 errors**; OpenAPI route parameter parity check across all 13 checked routes **`OUR_ROUTE_PARAM_DIFFS=0`**; `check:module-topology` **PASS** (0 cycles); `check:architecture-index` **PASS**.
+  - `packages/overlay`: `check:i18n` **PASS** (2 locales, 5,913 top-level keys); `DocumentTools.css` **0 CSS token errors**; `tsc --noEmit` **0 errors in touched files**; `build:vite` **PASS**.
+- **Visible GUI Chromium Verification (`headless: false`, isolated port `17995`, `pageErrors: []`, `consoleErrors: []`)**:
+  - All 13 full-viewport PNGs manually visually inspected via `read_file`:
+    - `uv01-zh-v01-draft-preserved.png` (`V-01`, `zh-CN` Light `1440×900`): chat draft + `Draft` badge preserved after rewritten continuous-goal submission & project round-trip.
+    - `uv02-zh-v02-xlsx-tabs-clear.png`, `uv03-zh-v02-xlsx-sheet-switched.png`, `uv04-en-v02-xlsx-110.png` (`V-02`, `zh-CN` Light `1440×900` + `en-US` Dark `1163×654` @ `110%` zoom): +15px / +12px clearance above Excel worksheet tabs; live click switches sheet to `海岸` (`Station 2`) cleanly with empty composer.
+    - `uv05-zh-v06-history.png`, `uv08-en-v06-history.png` (`V-06`, both locales): distinct localized accessible names across `BayKey`, `BayKey Aa`, `BayKey Aa ab`.
+    - `uv06-zh-v03-dismiss-line.png`, `uv07-en-v03-dismiss-line.png` (`V-03`, both locales): distinct single-match vs 2-match line exclusion labels (`Exclude this line (2 matches) from results & replace` / `从结果与批量替换中剔除此行（2 处匹配）`).
+    - `uv09-zh-v04-mission-provenance.png`, `uv10-en-v04-mission-provenance.png` (`V-04`, both locales): truthful remembered-selection provenance note in draft Mission create modal.
+    - `uv11-en-v05-mission-receipt-synced.png` (`V-05`, `en-US` Dark): receipt banner synced to `Saved draft “Cape V2”` + `aria-label="Open Mission: Cape V2"`.
+    - `uv12-en-v07-channel-focus.png`, `uv13-zh-v07-channel-focus.png` (`V-07`, both locales): saving Telegram keeps focus on connected `channel-edit-button[data-channel-id="telegram"]`, next Tab moves to Discord `Docs`/`文档`.
+- **Hygiene & Resource Cleanup**:
+  - Temporary `auth.json` copies deleted (`SCRATCH_ALL_AUTH_LEFT=0`).
+  - All isolated audit and verification ports freed (`PORT_17991_FREE=YES`, `PORT_17992_FREE=YES`, `PORT_17993_FREE=YES`, `PORT_17995_FREE=YES`).
