@@ -14,6 +14,7 @@ import {
   apiJson, ApiError, serverSettledRequest, ApiAuthorityChangedError, captureApiAuthority,
   isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority,
 } from "./api"
+import { workspaceAdmissionSequence } from "./workspace/selection"
 import { applyDirectory, ownsWorkspaceSelection } from "./workspace"
 import { AppLog } from "../utils/log"
 import { randomUUID } from "../utils/random-id"
@@ -500,10 +501,36 @@ export async function deleteConversationSession(target: ConversationSessionActio
   }
 }
 
+/** Snapshot the selection before dispatch, including navigation still in preflight. */
+export function captureArchiveSelection(target: {
+  kind: "conversation" | "mission"
+  sessionID: string
+  directory: string
+  authority: ApiAuthority
+  experience?: ConversationExperience
+}) {
+  const selectionEpoch = boardStore.selectEpoch
+  const admissionSequence = workspaceAdmissionSequence
+  const directory = projectDirectoryKey(target.directory)
+  const selected = () => {
+    const source = boardStore.selectedSource
+    return source?.kind === "session" && source.sessionKind === target.kind && source.id === target.sessionID.trim() &&
+      (target.kind === "mission" || source.experience === target.experience) && !!source.directory &&
+      projectDirectoryKey(source.directory) === directory
+  }
+  const wasSelected = selected()
+  return {
+    admissionSequence,
+    cleanupEpoch: () => wasSelected && isApiAuthorityCurrent(target.authority) && selected() &&
+      selectionEpoch === boardStore.selectEpoch && admissionSequence === workspaceAdmissionSequence
+      ? selectionEpoch + 1 : undefined,
+  }
+}
+
 export async function setConversationSessionArchived(
   target: ConversationSessionActionTarget,
   archived: boolean,
-): Promise<void> {
+): Promise<{ settled: boolean; admissionSequence: number; cleanupEpoch?: number }> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
@@ -511,8 +538,9 @@ export async function setConversationSessionArchived(
     throw new Error("setConversationSessionArchived: sessionID and directory are required")
   }
   const { owns, finish } = beginSessionAction(target, authority)
-  const selectionEpoch = boardStore.selectEpoch
-  const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
+  const selection = captureArchiveSelection({ ...target, kind: "conversation", authority })
+  const { admissionSequence } = selection
+  let cleanupEpoch: number | undefined
   try {
     const request = {
       authority,
@@ -534,13 +562,14 @@ export async function setConversationSessionArchived(
         archived,
       ),
     })
-    if (!owns()) return
+    if (!owns()) return { settled: false, admissionSequence }
     reconcileSessionAfterCommit(id, archived ? "archive" : "restore", () => {
       if (!archived) {
         setSessionRow(response.session)
         return
       }
-      if (wasSelected && selectionEpoch === boardStore.selectEpoch) {
+      const epoch = selection.cleanupEpoch()
+      if (epoch !== undefined) {
         abortChatRequest()
         retireConversationSource()
         stopSSE()
@@ -549,12 +578,14 @@ export async function setConversationSessionArchived(
           clearBoard()
           resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-archive" })
           setSelectedSource(null)
-          setBoardStore("selectEpoch", (value: number) => value + 1)
+          setBoardStore("selectEpoch", epoch)
           setBoardStore("taskSwitching", false)
+          cleanupEpoch = epoch
         })
       }
       removeSessionRow(id)
     })
+    return { settled: true, admissionSequence, cleanupEpoch }
   } catch (error) {
     if (owns()) console.error("[conversation-session] archive update failed", { sessionID: id, archived, error })
     throw error

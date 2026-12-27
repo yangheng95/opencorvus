@@ -70,6 +70,7 @@ function syncPopupLocale(popup: maplibregl.Popup | undefined, label: string): vo
 
 export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
   const renderer = createRenderer()
+  const ready = () => renderer.state().status === "ready" && !!map
   const [basemapUnavailable, setBasemapUnavailable] = createSignal<unknown>(undefined)
   let host: HTMLDivElement | undefined
   let map: maplibregl.Map | undefined
@@ -458,10 +459,10 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
           variant="outline"
           tone="neutral"
           size="sm"
-          disabled={!bounds || renderer.failed()}
-          onClick={fitMap}
+          disabled={!bounds || !ready()}
+          onClick={() => { if (ready()) fitMap() }}
         >
-          {t("artifact.map.fit_data")}
+          {t(renderer.failed() ? "artifact.map.load_failed" : ready() ? "artifact.map.fit_data" : "common.loading")}
         </Button>
         <div
           class="msg-artifact-map"
@@ -476,7 +477,8 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
                 type="button"
                 class="msg-artifact-map-legend-item"
                 aria-label={t("artifact.map.inspect_feature", { name: lineLabel(feature, index()) })}
-                onClick={(event) => openLineDetails(feature, event.currentTarget)}
+                disabled={!ready()}
+                onClick={(event) => { if (ready()) openLineDetails(feature, event.currentTarget) }}
               >
                 <span class="msg-artifact-map-legend-swatch" aria-hidden="true" />
                 <span>{lineLabel(feature, index())}</span>

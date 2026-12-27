@@ -1,4 +1,4 @@
-// ── Cited file locations (`path:line[:column]`, `path:line-end`, `path#Lline[-Lend]`) ──
+// ── Cited file locations (`path:line[:column]`, `path:line-end`, `path#Lline[-Lend]`, `path:Lline[-Lend]`) ──
 //
 // Agents cite source locations the way every terminal and compiler does:
 // `src/engine/pipeline.ts:42`. The renderer used to throw the location half
@@ -25,7 +25,7 @@ const FILE_REFERENCE_WORKBENCH_ONLY_ATTRIBUTE = "data-file-workbench-only"
 // (`C:\repo\a.ts`) is never mistaken for a location separator: the tail must
 // run to the end of the string as digits.
 // Numeric colon ranges also retain the EN DASH used in authored prose.
-const LOCATION_SUFFIX_RE = /^(.+?)(?::(\d+)(?::(\d+)|[-–](\d+))?|#L(\d+)(?:-L(\d+))?)$/
+const LOCATION_SUFFIX_RE = /^(.+?)(?::(\d+)(?::(\d+)|[-–](\d+))?|[:#]L(\d+)(?:-L(\d+))?)$/
 
 export interface FileReferenceLocation {
   line: number

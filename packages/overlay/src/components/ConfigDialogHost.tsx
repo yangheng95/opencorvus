@@ -638,7 +638,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
           />
           <div ref={contentPane} class="config-content" id="configContent">
             <h1 ref={pageTitle} tabIndex={-1} class="config-page-title">{activeConfigTitle()}</h1>
-            <For each={[...CONFIG_NAV_GROUPS.flatMap((group) => group.tabs), ...PRODUCT_INFO_TABS].filter(isConfigTabVisible)}>
+            <For each={[...CONFIG_NAV_GROUPS.flatMap((group) => group.tabs), ...PRODUCT_INFO_TABS]}>
               {(tab) =>
                 tab.id === "scheduled" ? (
                   <TabPanel

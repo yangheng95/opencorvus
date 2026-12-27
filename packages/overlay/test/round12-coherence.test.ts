@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   clearTerminalTabActiveCommands,
   setTerminalPaneActiveCommand,
-  shouldConfirmTerminalClose,
+  shouldConfirmTerminalClose, setTerminalTabState, clearTerminalTabState,
   terminalPaneActiveCommand,
   terminalTabActiveCommands,
 } from "../src/services/pty"
@@ -10,28 +10,21 @@ import { canResumeInteractionSelection } from "../src/services/interaction-reply
 import { validateChannelFieldValue } from "../src/services/config"
 
 describe("Round 12 coherence contracts (R12-01, R12-02, R12-04)", () => {
-  test("R12-01: running terminal close requires confirmation only when an active foreground command is running", () => {
+  test("R12-01: a running secondary command requires confirmation after the primary exits", () => {
     const tabID = "term-r12-test"
-    clearTerminalTabActiveCommands(tabID)
-
-    expect(shouldConfirmTerminalClose({ status: "running", activeCommands: terminalTabActiveCommands(tabID) })).toBe(false)
-
-    setTerminalPaneActiveCommand(tabID, 0, "node -e \"setTimeout(()=>{}, 90000)\"")
-    expect(terminalPaneActiveCommand(tabID, 0)).toBe("node -e \"setTimeout(()=>{}, 90000)\"")
-    expect(shouldConfirmTerminalClose({ status: "running", activeCommands: terminalTabActiveCommands(tabID) })).toBe(true)
-    expect(shouldConfirmTerminalClose({ status: "exited", activeCommands: terminalTabActiveCommands(tabID) })).toBe(false)
-
-    setTerminalPaneActiveCommand(tabID, 1, "Start-Sleep -Seconds 35")
-    expect(terminalTabActiveCommands(tabID)).toHaveLength(2)
-
-    setTerminalPaneActiveCommand(tabID, 0, undefined)
-    expect(terminalPaneActiveCommand(tabID, 0)).toBeUndefined()
-    expect(terminalTabActiveCommands(tabID)).toEqual(["Start-Sleep -Seconds 35"])
-    expect(shouldConfirmTerminalClose({ status: "running", activeCommands: terminalTabActiveCommands(tabID) })).toBe(true)
-
-    clearTerminalTabActiveCommands(tabID)
-    expect(terminalTabActiveCommands(tabID)).toEqual([])
-    expect(shouldConfirmTerminalClose({ status: "running", activeCommands: terminalTabActiveCommands(tabID) })).toBe(false)
+    try {
+      setTerminalPaneActiveCommand(tabID, 0, "node build.js")
+      setTerminalPaneActiveCommand(tabID, 1, "Start-Sleep -Seconds 35")
+      expect(terminalPaneActiveCommand(tabID, 0)).toBe("node build.js")
+      expect(terminalTabActiveCommands(tabID)).toEqual(["node build.js", "Start-Sleep -Seconds 35"])
+      setTerminalTabState(tabID, { status: "exited", exitCode: 0 })
+      setTerminalPaneActiveCommand(tabID, 0, undefined)
+      expect(terminalTabActiveCommands(tabID)).toEqual(["Start-Sleep -Seconds 35"])
+      expect(shouldConfirmTerminalClose(terminalTabActiveCommands(tabID))).toBe(true)
+    } finally {
+      clearTerminalTabActiveCommands(tabID)
+      clearTerminalTabState(tabID)
+    }
   })
 
   test("R12-02: inline interaction follow resumption tracks unchanged selection independently of card mount state", () => {

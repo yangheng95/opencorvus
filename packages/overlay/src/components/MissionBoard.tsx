@@ -301,14 +301,17 @@ export function MissionBoard(props: MissionBoardProps) {
   }
 
   createEffect(
-    on([layout, search, visibleMissions], ([currentLayout, query, missions]) => {
-      if (currentLayout !== "board" || !query.trim() || missions.length === 0) return
-      const firstMatchLane = MISSION_BOARD_LANES.find((lane) => laneMissions(lane).length > 0)
-      if (!firstMatchLane) return
+    on([layout, search, selectedProjectKey, visibleMissions], ([currentLayout, query, project, missions]) => {
       if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
+      searchRevealFrame = undefined
+      if (currentLayout !== "board" || !query.trim() || missions.length === 0) return
+      const firstLane = () => MISSION_BOARD_LANES.find(lane => laneMissions(lane).length > 0)
+      const firstMatchLane = firstLane()
+      if (!firstMatchLane) return
       searchRevealFrame = requestAnimationFrame(() => {
         searchRevealFrame = undefined
-        if (!mounted || !lanesElement?.isConnected || layout() !== "board") return
+        if (!mounted || !lanesElement?.isConnected || layout() !== currentLayout || search() !== query ||
+            selectedProjectKey() !== project || firstLane() !== firstMatchLane) return
         const active = lanesElement.ownerDocument.activeElement
         if (active instanceof HTMLElement && lanesElement.contains(active) && active.closest('[data-ui="mission-board-card"]')) {
           return

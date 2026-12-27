@@ -45,7 +45,8 @@ export interface TerminalTabRuntimeState {
 }
 
 const [terminalTabStates, setTerminalTabStates] = createSignal<Record<string, TerminalTabRuntimeState>>({})
-const [terminalPaneActiveCommands, setTerminalPaneActiveCommands] = createSignal<Record<string, string>>({})
+type PaneCommand = Readonly<{ tabID: string; paneIndex: number; command: string; blockID?: string }>
+const [terminalPaneActiveCommands, setTerminalPaneActiveCommands] = createSignal<Record<string, PaneCommand>>({})
 
 function terminalPaneKey(tabID: string, paneIndex: number): string {
   return `${tabID}:${paneIndex}`
@@ -68,7 +69,9 @@ export function clearTerminalTabState(tabID: string): void {
   })
 }
 
-export function setTerminalPaneActiveCommand(tabID: string, paneIndex: number, command: string | undefined): void {
+export function setTerminalPaneActiveCommand(
+  tabID: string, paneIndex: number, command: string | undefined, blockID?: string,
+): void {
   const key = terminalPaneKey(tabID, paneIndex)
   const trimmed = command?.trim() || ""
   setTerminalPaneActiveCommands((current) => {
@@ -78,42 +81,52 @@ export function setTerminalPaneActiveCommand(tabID: string, paneIndex: number, c
       delete next[key]
       return next
     }
-    if (current[key] === trimmed) return current
-    return { ...current, [key]: trimmed }
+    if (current[key]?.command === trimmed && current[key].blockID === blockID) return current
+    return { ...current, [key]: { tabID, paneIndex, command: trimmed, blockID } }
   })
 }
 
 export function terminalPaneActiveCommand(tabID: string, paneIndex: number): string | undefined {
-  return terminalPaneActiveCommands()[terminalPaneKey(tabID, paneIndex)]
+  return terminalPaneActiveCommands()[terminalPaneKey(tabID, paneIndex)]?.command
+}
+
+export function terminalCommandSnapshot(tabID: string, paneIndex?: number): readonly PaneCommand[] {
+  return Object.values(terminalPaneActiveCommands()).filter(item =>
+    item.tabID === tabID && (paneIndex === undefined || item.paneIndex === paneIndex))
 }
 
 export function terminalTabActiveCommands(tabID: string): string[] {
-  const prefix = `${tabID}:`
-  const active: string[] = []
-  for (const [key, command] of Object.entries(terminalPaneActiveCommands())) {
-    if (key.startsWith(prefix) && command) active.push(command)
-  }
-  return active
+  return terminalCommandSnapshot(tabID).map(item => item.command)
 }
 
 export function clearTerminalTabActiveCommands(tabID: string): void {
-  const prefix = `${tabID}:`
-  setTerminalPaneActiveCommands((current) => {
-    let changed = false
-    const next: Record<string, string> = {}
-    for (const [key, command] of Object.entries(current)) {
-      if (key.startsWith(prefix)) changed = true
-      else next[key] = command
-    }
-    return changed ? next : current
+  setTerminalPaneActiveCommands(current => {
+    const next = { ...current }
+    for (const [key, item] of Object.entries(current)) if (item.tabID === tabID) delete next[key]
+    return next
   })
 }
 
-export function shouldConfirmTerminalClose(input: {
-  status?: TerminalTabRuntimeState["status"]
-  activeCommands: readonly string[]
-}): boolean {
-  return input.status !== "exited" && input.activeCommands.some((command) => command.trim().length > 0)
+export function shouldConfirmTerminalClose(activeCommands: readonly string[]): boolean {
+  return activeCommands.some(command => command.trim().length > 0)
+}
+
+export function ownsTerminalCommands(tabID: string, snapshot: readonly PaneCommand[], paneIndex?: number): boolean {
+  const current = terminalCommandSnapshot(tabID, paneIndex)
+  return current.length === snapshot.length && current.every((item, index) => item === snapshot[index])
+}
+
+export function observeTerminalCommand(
+  tabID: string, paneIndex: number, status: TerminalTabRuntimeState["status"] | "idle",
+  latest?: { status: string; command: string; id?: string },
+) {
+  // Reconnecting replays output from an empty tracker. An empty replay says
+  // nothing about the previous command's completion.
+  if (status === "missing" || status === "exited" || status === "idle") {
+    setTerminalPaneActiveCommand(tabID, paneIndex, undefined)
+  } else if (status === "running" && latest) {
+    setTerminalPaneActiveCommand(tabID, paneIndex, latest.status === "running" ? latest.command : undefined, latest.id)
+  }
 }
 
 export function runningTerminalTabCount(): number {

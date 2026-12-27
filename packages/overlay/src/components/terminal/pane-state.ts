@@ -8,7 +8,7 @@ import type { captureTerminalCommands } from "../../services/terminal-command-ca
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
   clearTerminalTabState, type TerminalOutputRange, terminalReceipt, type TerminalOperation, removePtySession,
-  ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalPaneActiveCommand,
+  observeTerminalCommand, ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalPaneActiveCommand,
   setTerminalTabState, terminalProfileIconName, type PtySessionInfo, type TerminalProfileInfo,
 } from "../../services/pty"
 import type { StreamHandle } from "../../services/host-transport"
@@ -177,11 +177,7 @@ export function createPaneState(
       lastCommandBlockID = latest.id
       bumpDetectedPortPaneEpoch(props.tabID, props.paneIndex)
     }
-    setTerminalPaneActiveCommand(
-      props.tabID,
-      props.paneIndex,
-      latest?.status === "running" ? latest.command : undefined,
-    )
+    observeTerminalCommand(props.tabID, props.paneIndex, status(), latest)
   })
   onCleanup(() => setTerminalPaneActiveCommand(props.tabID, props.paneIndex, undefined))
 
@@ -313,6 +309,8 @@ export function createPaneState(
     setRenaming(false)
     startController?.abort()
     startController = undefined
+    setTerminalPaneActiveCommand(props.tabID, props.paneIndex, undefined)
+    lastCommandBlockID = undefined
     resetTerminalOutput()
     clearPorts()
     if (resizeTimer) {

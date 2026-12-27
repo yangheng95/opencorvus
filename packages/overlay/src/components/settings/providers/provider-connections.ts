@@ -1,31 +1,32 @@
-import { createEffect, on, onCleanup } from "solid-js"
+import { createEffect, createSignal, on, onCleanup } from "solid-js"
 import { formatNumber, t } from "../../../utils/i18n"
-import { dismissProviderAuth } from "../../../store/app"
 import { committedConfigFromError } from "../../../services/config"
-import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import { apiJson, isApiAuthorityCurrent } from "../../../services/api"
 import { onAuthChange } from "../../../services/api-state"
-import { settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSaveIssue } from "../../../services/provider-save"
+import {
+  settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSaveIssue,
+} from "../../../services/provider-save"
 import { publishProviderMutation } from "../../../services/provider-mutation"
 import {
   applyProviderForm, isProviderFormDirty, mergeDiscoveredProviderModelLimits, mergeDiscoveredProviderModels,
-  modelTestTarget, ProviderModelLimitError, ProviderFormApiError, ProviderFormConflictError, providerFormID, providerFormValues,
-  validateProviderFormApi, type ProviderFormValues,
+  ProviderModelLimitError, ProviderFormApiError, ProviderFormConflictError, providerFormID,
+  providerFormValues, validateProviderFormApi, type ProviderFormValues,
 } from "../../../services/provider-form"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { activeDirectory } from "../../../services/workspace"
-import { authenticateSelectedProvider, discoverProviderModels, disconnectProviderAuth, GOOGLE_AI_PLAN, providerAuthMethods, providerApiKeyConfigured, testProviderConnection, type AuthDialogCallbacks } from "../../../services/llm"
-import { nativeConfirm, nativeOpen, nativePrompt, nativeSelect } from "../../../utils/native"
-import { nativeMessage, showAppDialog } from "../../../services/app-dialog"
-import { getHostTransport } from "../../../services/host-transport-runtime"
+import { discoverProviderModels, GOOGLE_AI_PLAN, providerApiKeyConfigured } from "../../../services/llm"
+import { showAppDialog } from "../../../services/app-dialog"
 import { formatErrorDetails } from "../../../utils/error-details"
 import { feedback, describeProviderIssue, type AuthMutationResult, configProviders, providerDefaultProtocol } from "./model"
 import { removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
 import { createProviderFields, modelLimitMessageKey } from "./fields"
 import { createProviderScope } from "./provider-scope"
+import { createProviderConnectionActions } from "./provider-connection-actions"
 
 type EphemeralProviderFormDraft = {
   editing: string | null
-  showAdd: boolean
+  settled: () => boolean
+  settle: () => void
   formId: string
   formDirectory: string | null
   initialValues: ProviderFormValues | null
@@ -80,235 +81,19 @@ export function createProviderDraftGuard(
   return { request, retire }
 }
 
-function formatAuthMethodSelectLabel(item: { label: string; hint?: string }): string {
-  const rawLabel = item.label.trim()
-  const hint = item.hint?.trim()
-  const apiHint = t("llm.auth_type_api")
-  const oauthHint = t("llm.auth_type_oauth")
-  if (/^(?:manually enter api key|api key)$/i.test(rawLabel) && hint === apiHint) {
-    return apiHint
-  }
-  if (hint === oauthHint) {
-    if (/\(headless\b|headless\s*\//i.test(rawLabel)) {
-      return rawLabel
-    }
-    const signInBrand = rawLabel.match(/^(?:sign in with|login with)\s+(.+?)(?:\s*\((?:external\s+)?browser\))?$/i)
-    if (signInBrand) {
-      return `${signInBrand[1]!.trim()} · ${oauthHint}`
-    }
-    const browserSuffix = rawLabel.match(/^(.+?)\s*\((?:external\s+)?browser\)$/i)
-    if (browserSuffix) {
-      return `${browserSuffix[1]!.trim()} · ${oauthHint}`
-    }
-  }
-  return hint ? `${rawLabel} · ${hint}` : rawLabel
-}
-
 export function createProviderConnections() {
+  const scope = createProviderScope()
   const {
-    refs, saving, setSaving, editing, setEditing, showAdd, setShowAdd, testing, setTesting, testResults,
-    setTestResults, authing, setAuthing, disconnecting, setDisconnecting, savingKey, setSavingKey,
-    deletingProviders, setDeletingProviders, providerEdits, apiKeyInputs, setApiKeyInputs, formError,
-    setFormError, refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
-    providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
-    setExpandedCatalogProviderID, discoveringModels, setDiscoveringModels, discoveredModelCount,
-    setDiscoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
-    providerInfoFeedbackVisible, providerScope, providerLoadOptions, updateActiveProviderConfig, providerTests,
-    retireProviderTest, handleRefreshCatalog, refreshProviderDetails, retryProviderInfo, handleRefreshModels,
-    isDisposed,
-  } = createProviderScope()
-
-  async function handleTest(providerId: string, modelID?: string) {
-    if (modelID && editing() !== providerId) return
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-    const target = modelID ? modelTestTarget(currentFormValues(), modelID) : undefined
-    const directory = activeDirectory().trim()
-    const options = providerLoadOptions(directory)
-    retireProviderTest(providerId)
-    const request = new AbortController()
-    providerTests.set(providerId, request)
-    const ownsResult = () =>
-      request === providerTests.get(providerId) && options.isCurrentDirectory(directory)
-    setTesting((prev) => new Map(prev).set(providerId, modelID))
-    try {
-      const result = await testProviderConnection(providerId, target?.modelID, {
-        ...options, protocol: target?.protocol, signal: request.signal,
-      })
-      if (!ownsResult()) return
-      setTestResults((prev) => {
-        const next = new Map(prev)
-        next.set(providerId, { kind: "result", result, targetModelID: modelID })
-        return next
-      })
-    } catch (err) {
-      if (!ownsResult()) return
-      setTestResults((prev) => {
-        const next = new Map(prev)
-        next.set(providerId, { kind: "error", error: err, targetModelID: modelID })
-        return next
-      })
-    } finally {
-      if (!ownsResult()) return
-      providerTests.delete(providerId)
-      setTesting((prev) => {
-        const next = new Map(prev)
-        next.delete(providerId)
-        return next
-      })
-      if (opener?.isConnected) {
-        requestAnimationFrame(() => {
-          if (
-            isDisposed() ||
-            !options.isCurrentDirectory(directory) ||
-            testing().has(providerId) ||
-            !opener.isConnected ||
-            opener.matches(':disabled, [aria-disabled="true"]')
-          ) {
-            return
-          }
-          if (!document.activeElement || document.activeElement === document.body) {
-            opener.focus({ preventScroll: true })
-          }
-        })
-      }
-    }
-  }
-
-  const authCallbacks = (owns: () => boolean): AuthDialogCallbacks => ({
-    nativePrompt: (message, opts) => nativePrompt(message, opts),
-    nativeSelect: (message, opts) =>
-      nativeSelect(message, {
-        ...opts,
-        options: opts.options.map((item) => ({
-          value: item.value,
-          label: formatAuthMethodSelectLabel(item),
-        })),
-      }),
-    nativeConfirm: (message, opts) => nativeConfirm(message, { ...opts, openingGuard: owns }),
-    nativeOpen,
-    externalUrlNeedsUserGesture: getHostTransport().capabilities.ui.externalUrlNeedsUserGesture,
-    showLlmNotice: (message, tone = "info", _duration, link) => {
-      if (!owns()) return
-      void nativeMessage(message, { title: t("llm.title"), kind: tone, link, openingGuard: owns }).catch((error) => {
-        if (owns()) setFormError(feedback("provider.auth.failed", formatErrorDetails(error)))
-      })
-    },
-    onAuthCancelled: (providerID) => {
-      if (owns()) dismissProviderAuth(providerID)
-    },
-  })
-
-  async function handleAuth(providerId: string) {
-    if (!providerAuthMethods(providerId).length || providerMutationBusy(providerId)) return
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-    const directory = activeDirectory().trim()
-    const options = providerLoadOptions(directory)
-    const owns = () => options.isCurrentDirectory(directory)
-    setFormError(null)
-    setAuthing((prev) => new Set(prev).add(providerId))
-    try {
-      const ok = await authenticateSelectedProvider(providerId, authCallbacks(owns), options)
-      if (ok) publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: "all" })
-      if (ok && owns()) {
-        try {
-          await refreshProviderDetails(options)
-          if (!owns()) return
-          await nativeMessage(t("llm.status.connected"), {
-            title: t("llm.title"),
-            kind: "success",
-            openingGuard: owns,
-          })
-        } catch (error) {
-          if (owns()) setFormError(feedback("provider.auth.completed_with_issues", formatErrorDetails(error)))
-        }
-      }
-    } catch (e) {
-      if (!owns()) return
-      const body = e instanceof ApiError ? e.body : undefined
-      setFormError(
-        body && typeof body === "object" && "name" in body && body.name === "ProviderAuthOAuthExchangeActiveError"
-          ? feedback("provider.auth.in_progress", formatErrorDetails(e))
-          : feedback("provider.auth.failed", formatErrorDetails(e)),
-      )
-    } finally {
-      if (!owns()) return
-      setAuthing((prev) => {
-        const next = new Set(prev)
-        next.delete(providerId)
-        return next
-      })
-      if (opener?.isConnected) {
-        requestAnimationFrame(() => {
-          if (
-            isDisposed() ||
-            !owns() ||
-            authing().has(providerId) ||
-            !opener.isConnected ||
-            opener.matches(':disabled, [aria-disabled="true"]')
-          ) {
-            return
-          }
-          if (!document.activeElement || document.activeElement === document.body) {
-            opener.focus({ preventScroll: true })
-          }
-        })
-      }
-    }
-  }
-
-  function providerMutationBusy(id: string) {
-    return authing().has(id) || savingKey().has(id) || disconnecting().has(id) || deletingProviders().has(id) ||
-      (saving() && formProviderId() === id)
-  }
-
-  async function handleDisconnect(providerId: string) {
-    if (providerMutationBusy(providerId)) return
-    const submittedEdit = providerEdits.capture(providerId)
-    const directory = activeDirectory().trim()
-    const options = providerLoadOptions(directory)
-    const owns = () => options.isCurrentDirectory(directory)
-    setFormError(null)
-    setDisconnecting((prev) => new Set(prev).add(providerId))
-    try {
-      await disconnectProviderAuth(providerId, options)
-      publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: [providerId] })
-      if (!owns()) return
-      if (submittedEdit()) clearApiKeyInput(providerId)
-      try {
-        await refreshProviderDetails(options)
-        if (!owns()) return
-        await nativeMessage(t("llm.auth_disconnected"), {
-          title: t("llm.title"),
-          kind: "success",
-          openingGuard: owns,
-        })
-      } catch (error) {
-        if (owns()) setFormError(feedback("provider.form.error.reload_failed", formatErrorDetails(error)))
-      }
-    } catch (e) {
-      if (!owns()) return
-      setFormError(feedback("llm.auth_disconnect_failed", formatErrorDetails(e)))
-    } finally {
-      if (!owns()) return
-      setDisconnecting((prev) => {
-        const next = new Set(prev)
-        next.delete(providerId)
-        return next
-      })
-      requestAnimationFrame(() => {
-        if (isDisposed() || !owns() || disconnecting().has(providerId)) return
-        if (document.activeElement && document.activeElement !== document.body) return
-        const row =
-          document.querySelector<HTMLElement>(`[data-testid="provider-custom-row-${CSS.escape(providerId)}"]`) ??
-          document.querySelector<HTMLElement>(`[data-testid="provider-catalog-row-${CSS.escape(providerId)}"]`)
-        const target =
-          row?.querySelector<HTMLElement>('input[type="password"]:not(:disabled)') ??
-          row?.querySelector<HTMLElement>(`[data-testid="provider-auth-${CSS.escape(providerId)}"]:not(:disabled)`) ??
-          row?.querySelector<HTMLElement>("button:not(:disabled)")
-        if (target?.isConnected) target.focus({ preventScroll: true })
-      })
-    }
-  }
+    refs, saving, setSaving, editing, setEditing, showAdd, setShowAdd, testing, testResults, authing,
+    disconnecting, savingKey, setSavingKey, deletingProviders, setDeletingProviders, providerEdits,
+    apiKeyInputs, setApiKeyInputs, formError, setFormError, refreshingProviders, refreshingModels,
+    lastProvidersRefreshedAt, lastModelsRefreshedAt, providerRefreshError, modelRefreshError, providerSearch,
+    setProviderSearch, expandedCatalogProviderID, setExpandedCatalogProviderID, discoveringModels,
+    setDiscoveringModels, discoveredModelCount, setDiscoveredModelCount, loadingProviderInfo,
+    providerInfoRetry, providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope,
+    providerLoadOptions, updateActiveProviderConfig, retireProviderTest, handleRefreshCatalog,
+    refreshProviderDetails, retryProviderInfo, handleRefreshModels, isDisposed,
+  } = scope
 
   // Form state for add/edit
   const {
@@ -316,7 +101,10 @@ export function createProviderConnections() {
     setModelLimits, fields,
   } = createProviderFields(invalidateDiscovery)
   const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, formDirty, transportError, modelLimitError } = fields
-  const providerDraftScopeKey = () => `${activeDirectory().trim()}\0${captureApiAuthority().revision}`
+  type FormScope = ReturnType<typeof providerScope>
+  let binding: { scope: FormScope; key: string; token?: EphemeralProviderFormDraft } | undefined
+  const actions = createProviderConnectionActions(scope, currentFormValues, formProviderId, clearApiKeyInput)
+  const { handleTest, handleAuth, handleDisconnect, providerMutationBusy } = actions
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
@@ -348,38 +136,48 @@ export function createProviderConnections() {
     },
   )
 
-  // Restore any in-memory unsaved provider draft when returning to Providers Settings.
-  const restoredProviderDraft = ephemeralProviderFormDrafts.get(providerDraftScopeKey())
-  if (restoredProviderDraft && restoredProviderDraft.showAdd) {
-    setFormDirectory(restoredProviderDraft.formDirectory)
-    restoreFields(
-      restoredProviderDraft.formId,
-      restoredProviderDraft.initialValues ? cloneProviderFormValues(restoredProviderDraft.initialValues) : null,
-      cloneProviderFormValues(restoredProviderDraft.values),
-      restoredProviderDraft.apiKey,
-    )
-    setEditing(restoredProviderDraft.editing)
-    setShowAdd(true)
-  }
-
-  createEffect(() => {
-    const key = providerDraftScopeKey()
-    if (!showAdd()) {
-      ephemeralProviderFormDrafts.delete(key)
-      return
-    }
-    const current = currentFormValues()
+  function formSnapshot() {
+    if (!showAdd()) return
     const initial = formInitialValues()
-    ephemeralProviderFormDrafts.set(key, {
+    return {
       editing: editing(),
-      showAdd: true,
       formId: formId(),
       formDirectory: formDirectory(),
       initialValues: initial ? cloneProviderFormValues(initial) : null,
-      values: cloneProviderFormValues(current),
+      values: cloneProviderFormValues(currentFormValues()),
       apiKey: formApiKey(),
-    })
-  })
+    }
+  }
+
+  // Scope retirement detaches the editor. Only explicit discard or a matching
+  // write receipt can consume its memory-only record.
+  createEffect(on(providerScope, (scope) => {
+    binding = undefined
+    setShowAdd(false)
+    resetForm()
+    setEditing(null)
+    const key = JSON.stringify([scope[0], scope[1]])
+    const restored = ephemeralProviderFormDrafts.get(key)
+    binding = { scope, key, token: restored }
+    if (restored) {
+      setFormDirectory(restored.formDirectory)
+      restoreFields(restored.formId, restored.initialValues && cloneProviderFormValues(restored.initialValues),
+        cloneProviderFormValues(restored.values), restored.apiKey)
+      setEditing(restored.editing)
+      setShowAdd(true)
+      createEffect(on(restored.settled, (saved) => {
+        if (saved && binding?.scope === scope && binding.token === restored) closeProviderForm()
+      }))
+    }
+    // Register after restoration so remounting the same draft preserves its token.
+    createEffect(on(formSnapshot, (snapshot) => {
+      if (!snapshot || binding?.scope !== scope || providerScope() !== scope) return
+      const [settled, settle] = createSignal(false)
+      const token = { ...snapshot, settled, settle: () => settle(true) }
+      binding.token = token
+      ephemeralProviderFormDrafts.set(key, token)
+    }, { defer: true }))
+  }))
 
   function invalidateDiscovery() {
     draftGuard.retire()
@@ -398,13 +196,6 @@ export function createProviderConnections() {
     discoveryRequest?.abort()
     discoveryRevision += 1
   })
-  createEffect(
-    on(
-      providerScope,
-      () => closeProviderForm(),
-      { defer: true },
-    ),
-  )
 
   function providerMatchesSearch(parts: Array<unknown>): boolean {
     return matchesSearchTerms(providerSearch(), parts)
@@ -552,6 +343,9 @@ export function createProviderConnections() {
     const values = currentFormValues()
     const apiKey = enteredApiKey()
     const occurrence = formOccurrence
+    const submitted = binding?.token
+    if (!submitted || binding?.scope !== providerScope()) return
+    const key = binding.key
     const options = providerLoadOptions(directory)
     const ownsForm = () => occurrence === formOccurrence && options.isCurrentDirectory(directory)
     const hadFormFocus = refs.providerForm?.contains(document.activeElement)
@@ -575,8 +369,8 @@ export function createProviderConnections() {
         issues.push({ stage: "config.reconcile", message: formatErrorDetails(error) })
       }
       const followups: ProviderSaveFollowup[] = []
+      let credentialCommitted = !apiKey
       if (apiKey) {
-        let credentialCommitted = false
         followups.push(
           {
             phase: "auth.save",
@@ -605,8 +399,13 @@ export function createProviderConnections() {
       followups.push({ phase: "provider.reload", run: () => refreshProviderDetails(options) })
       issues.push(...(await settleProviderSaveFollowups(followups, () => isApiAuthorityCurrent(options.authority))))
 
-      if (!ownsForm()) return
-      closeProviderForm(hadFormFocus || refs.providerForm?.contains(document.activeElement))
+      if (credentialCommitted && ephemeralProviderFormDrafts.get(key) === submitted &&
+          isApiAuthorityCurrent(options.authority)) {
+        ephemeralProviderFormDrafts.delete(key)
+        if (!ownsForm()) submitted.settle()
+      }
+      if (!ownsForm() || binding?.token !== submitted) return
+      if (credentialCommitted) closeProviderForm(hadFormFocus || refs.providerForm?.contains(document.activeElement))
       if (issues.length > 0) {
         setFormError(feedback("provider.form.saved_with_issues", issues.map(describeProviderIssue).join("\n")))
       }
@@ -684,7 +483,10 @@ export function createProviderConnections() {
   function closeProviderForm(restoreFocus = false) {
     const trigger = providerFormTrigger
     const scope = providerScope()
-    ephemeralProviderFormDrafts.delete(providerDraftScopeKey())
+    if (binding?.token && ephemeralProviderFormDrafts.get(binding.key) === binding.token) {
+      ephemeralProviderFormDrafts.delete(binding.key)
+    }
+    if (binding) binding.token = undefined
     setShowAdd(false)
     resetForm()
     setEditing(null)

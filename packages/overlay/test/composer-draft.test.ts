@@ -1,3 +1,4 @@
+import { transferForkDraft } from "../src/services/composer-draft-records"
 import { useDraftRecord } from "./fixtures/draft-record"
 import { describe, expect, test } from "bun:test"
 import {
@@ -25,6 +26,31 @@ const seedDrafts = useDraftRecord()
 
 
 describe("composer draft records", () => {
+  test("one fork receipt transfers the captured command to its new session", async () => {
+    seedDrafts({ source: { text: "/fork next", draftEpoch: "one", updated: 1 } })
+    const revision = captureComposerDraftRevision("source")!
+    expect(await transferForkDraft(revision, "session:fork", " next ")).toBe(true)
+    expect(Object.keys(composerDraftStore.drafts)).toEqual(["session:fork"])
+    expect(composerDraftText("session:fork")).toBe("next")
+  })
+
+  test("a fork receipt preserves independent destination input and its source", async () => {
+    const records = { source: { text: "/fork next", updated: 1 }, fork: { text: "mine", updated: 2 } }
+    seedDrafts(records)
+    await transferForkDraft(captureComposerDraftRevision("source"), "fork", "next")
+    expect(composerDraftStore.drafts).toEqual(records)
+  })
+
+  test("a later author revision keeps ownership even for identical fork text", async () => {
+    const first = { text: "/fork next", draftEpoch: "one", updated: 1 }
+    seedDrafts({ source: first })
+    const revision = captureComposerDraftRevision("source")!
+    const newer = { source: { ...first, draftEpoch: "two" } }
+    seedDrafts(newer)
+    await transferForkDraft(revision, "fork", "next")
+    expect(composerDraftStore.drafts).toEqual(newer)
+  })
+
   test("Windows launcher drafts use the same project key for equivalent directory spellings", () => {
     const canonical = composerDraftKey("launcher", "new", "c:/projects/alpha", "page-a")
     expect([
@@ -152,7 +178,9 @@ describe("composer draft records", () => {
     const source = captureComposerDraftRevision("source")!
     setComposerDraft("side", "author question")
     expect(await clearComposerDraftRevision(source)).toBe(true)
-    expect(composerDraftStore.drafts).toEqual({ side: { text: "author question", updated: expect.any(Number) } })
+    expect(composerDraftStore.drafts).toEqual({
+      side: { text: "author question", updated: expect.any(Number), draftEpoch: expect.any(String) },
+    })
   })
 
   test("confirmed handoff retains both the original target question and newer source input", async () => {
@@ -161,7 +189,10 @@ describe("composer draft records", () => {
     setComposerDraft("source", "new independent input")
     setComposerDraft("side", "original question")
     await clearComposerDraftRevision(source)
-    expect(composerDraftStore.drafts).toEqual({ source: { text: "new independent input", updated: expect.any(Number) }, side: { text: "original question", updated: expect.any(Number) } })
+    expect(composerDraftStore.drafts).toEqual({
+      source: { text: "new independent input", updated: expect.any(Number), draftEpoch: expect.any(String) },
+      side: { text: "original question", updated: expect.any(Number), draftEpoch: expect.any(String) },
+    })
   })
 
   test("consumes the acknowledged revision while retaining independent input", async () => {

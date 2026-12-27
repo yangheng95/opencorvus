@@ -42,6 +42,15 @@ export interface AutomationEditDraftSnapshot {
   reasoningEffort: string
 }
 
+export function canonicalAutomationDraft(draft: AutomationEditDraftSnapshot): AutomationEditDraftSnapshot {
+  return {
+    ...draft,
+    sessionID: draft.scope === "session" ? draft.sessionID.trim() : "",
+    projectTargets: draft.scope === "project" ? draft.projectTargets : [],
+    executionMode: draft.scope === "project" ? draft.executionMode : "local",
+  }
+}
+
 function sameAutomationProjectTargets(
   savedProjectIDs: readonly string[],
   draftTargets: readonly AutomationProjectTarget[],
@@ -81,9 +90,7 @@ function isAutomationDraftDirty(
     if (baselineKeys.size !== draft.projectTargets.length) return true
     if (!draft.projectTargets.every((target) => baselineKeys.has(projectTargetKey(target)))) return true
   }
-  const effectiveDraftMode: AutomationExecutionMode = draft.scope === "session" ? "local" : draft.executionMode
-  const effectiveBaseMode: AutomationExecutionMode = baseline.scope === "session" ? "local" : baseline.executionMode
-  if (effectiveDraftMode !== effectiveBaseMode) return true
+  if (draft.executionMode !== baseline.executionMode) return true
   if ((draft.model?.providerID.trim() ?? "") !== (baseline.model?.providerID.trim() ?? "")) return true
   if ((draft.model?.modelID.trim() ?? "") !== (baseline.model?.modelID.trim() ?? "")) return true
   if (draft.reasoningEffort.trim() !== baseline.reasoningEffort.trim()) return true
@@ -116,10 +123,8 @@ export function isAutomationEditDirty(
     const savedProjectIDs = definition.target.scope === "project" ? definition.target.projectIds : []
     if (!sameAutomationProjectTargets(savedProjectIDs, draft.projectTargets)) return true
   }
-  const effectiveDraftMode: AutomationExecutionMode = draft.scope === "session" ? "local" : draft.executionMode
-  const effectiveSavedMode: AutomationExecutionMode =
-    definition.target.scope === "session" ? "local" : (definition.executionMode ?? "local")
-  if (effectiveDraftMode !== effectiveSavedMode) return true
+  const mode = definition.target.scope === "project" ? definition.executionMode ?? "local" : "local"
+  if (canonicalAutomationDraft(draft).executionMode !== mode) return true
   if ((draft.model?.providerID.trim() ?? "") !== (definition.model?.providerID.trim() ?? "")) return true
   if ((draft.model?.modelID.trim() ?? "") !== (definition.model?.modelID.trim() ?? "")) return true
   if (draft.reasoningEffort.trim() !== (definition.reasoningEffort?.trim() ?? "")) return true
@@ -254,7 +259,7 @@ export function createAutomationDraft(options: {
       automation?.target.scope === "project"
         ? automation.target.projectIds.map<AutomationProjectTarget>((projectID) => ({ kind: "project", projectID })) : [],
     )
-    setExecutionMode(automation?.target.scope === "session" ? "local" : (automation?.executionMode ?? "local"))
+    setExecutionMode(automation?.target.scope === "project" ? automation.executionMode ?? "local" : "local")
     setPreset(recurrence?.preset ?? "daily")
     setAdvancedRule({ text: recurrence?.customRule ?? "", authored: recurrence?.preset === "custom" })
     setTime(recurrence?.time ?? "09:00")
@@ -274,7 +279,7 @@ export function createAutomationDraft(options: {
       setDraftSessionID(activeSessionID() || rootTaskSessionID())
     }
     setScope(nextScope)
-    if (nextScope === "session") setExecutionMode("local")
+    if (nextScope !== "project") setExecutionMode("local")
   }
 
   function recurrenceDraft() {
@@ -334,7 +339,7 @@ export function createAutomationDraft(options: {
   }
 
   function snapshot(sessionID: string) {
-    return {
+    return canonicalAutomationDraft({
       name: name().trim(),
       prompt: prompt().trim(),
       scope: scope(),
@@ -344,7 +349,7 @@ export function createAutomationDraft(options: {
       recurrence: recurrenceDraft(),
       model: providerID() && modelID() ? { providerID: providerID().trim(), modelID: modelID().trim() } : undefined,
       reasoningEffort: reasoningEffort().trim(),
-    }
+    })
   }
 
   const editField = <T>(set: (value: T) => void) => (value: T) => {

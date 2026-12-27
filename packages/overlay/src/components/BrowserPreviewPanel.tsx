@@ -74,9 +74,11 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       refs.panelElement.contains(document.activeElement),
     )
     live.disconnect()
-    if (!ownedFocus) return
+    if (ownedFocus) recoverAddressFocus()
+  }
+  const recoverAddressFocus = () => {
     queueMicrotask(() => {
-      if (!panelActive()) return
+      if (!panelActive() || live.state() || live.opening()) return
       const active = document.activeElement
       if (active && active !== document.body && active !== document.documentElement) return
       const input = refs.addressInput
@@ -361,6 +363,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             viewportBarOpen={viewportBarOpen()}
             onToggleViewportBar={() => setViewportBarOpen((open) => !open)}
             onDisconnect={handleDisconnect}
+            onFinalClose={recoverAddressFocus}
           />
         </Show>
         <Show when={webEmbedHostMode() && embedFrameDiverged() && stageKind() === "web-iframe"}>

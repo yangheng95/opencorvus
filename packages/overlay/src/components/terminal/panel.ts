@@ -4,7 +4,7 @@ import { showAppDialog } from "../../services/app-dialog"
 import { copyText } from "../../services/clipboard"
 import { detectedPortsForTerminal } from "../../services/detected-ports"
 import { loadFileEntries } from "../../services/file-workbench"
-import { terminalPaneActiveCommand, terminalTabState } from "../../services/pty"
+import { ownsTerminalCommands, terminalCommandSnapshot, terminalTabState } from "../../services/pty"
 import { t } from "../../utils/i18n"
 import { parsePackageScripts, type TerminalPanelProps } from "./model"
 
@@ -61,32 +61,39 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
   let toolbar!: HTMLDivElement
   let panes: HTMLDivElement
 
+  let splitOccurrence = 0
   function toggleSplit() {
+    const occurrence = ++splitOccurrence
     if (!split()) {
       setFocused(1)
       setSplit(true)
       return
     }
-    const activeCommand = terminalPaneActiveCommand(props.tabID, 1)
-    if (!activeCommand) {
+    void closeSecondaryPane(occurrence)
+  }
+
+  async function closeSecondaryPane(occurrence: number) {
+    const current = () => !disposed && split() && occurrence === splitOccurrence
+    while (current()) {
+      const snapshot = terminalCommandSnapshot(props.tabID, 1)
+      if (snapshot.length) {
+        const title = `${terminalTabState(props.tabID)?.title || t("right_dock.tool.terminal")} 2`
+        const result = await showAppDialog({
+          kind: "warning",
+          title: t("terminal.close_running_title"),
+          message: snapshot.map(({ command }) => t("terminal.close_running_message", { title, command })).join("\n\n"),
+          cancel: true,
+          okLabel: t("terminal.close_running_confirm"),
+          okTone: "danger",
+          openingGuard: current,
+        })
+        if (!result.confirmed || !current()) return
+        if (!ownsTerminalCommands(props.tabID, snapshot, 1)) continue
+      }
       setFocused(0)
       setSplit(false)
       return
     }
-    const title = `${terminalTabState(props.tabID)?.title || t("right_dock.tool.terminal")} 2`
-    void showAppDialog({
-      kind: "warning",
-      title: t("terminal.close_running_title"),
-      message: t("terminal.close_running_message", { title, command: activeCommand }),
-      cancel: true,
-      okLabel: t("terminal.close_running_confirm"),
-      okTone: "danger",
-      openingGuard: () => !disposed && split(),
-    }).then((result) => {
-      if (!result.confirmed || disposed || !split()) return
-      setFocused(0)
-      setSplit(false)
-    })
   }
 
   function resize(percent: number) {

@@ -55,7 +55,7 @@ export interface BrowserUrlChatInput {
   title?: string
 }
 
-export interface FileLineReferenceInput {
+interface FileLineReferenceInput {
   path: string
   line?: number
   startLine?: number
@@ -183,14 +183,7 @@ export function formatFileContextForChat(input: FileChatContextInput): string {
 
   const selected = input.selectedText?.replace(/\r\n/g, "\n") ?? ""
   if (!selected.trim()) {
-    if (input.startLine && input.startLine > 0) {
-      const rangeSuffix =
-        input.endLine && input.endLine > input.startLine
-          ? `L${input.startLine}-L${input.endLine}`
-          : `L${input.startLine}`
-      return `\`${normalizedPath}:${rangeSuffix}\``
-    }
-    return `\`${normalizedPath}\``
+    return `\`${formatFileLineReference({ ...input, path: normalizedPath })}\``
   }
 
   const lineRef =

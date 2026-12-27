@@ -8,7 +8,7 @@ import { activeDirectory, ownsWorkspaceSelection } from "../services/workspace"
 import { settingsStore } from "../store/settings"
 import { captureApiAuthority, isApiAuthorityCurrent, configure as configureApi } from "../services/api"
 import {
-  primaryWorkspaceSurface, workLedgerSelectionRefreshToken, setWorkLedgerListRefreshToken, launcherHomeActive,
+  primaryWorkspaceSurface, refreshWorkLedgerViews, workLedgerSelectionRefreshToken, setWorkLedgerListRefreshToken, launcherHomeActive,
   composerIntent, settingsHydrated, setSideChatRequest, setMissionLauncherSubmitting,
   setExpertSquadLauncherSubmitting, setSelectedSubagentSessionID, primaryCenterPanel,
 } from "./composer-runtime"
@@ -26,11 +26,12 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { listenTurnFork } from "../services/session-fork"
+import { workspaceAdmissionSequence } from "../services/workspace/selection"
 import { listenSessionRewindForkOpen } from "../services/rewind"
 import { dialogStore } from "../store/dialog"
 import { focusComposerInput } from "./navigation"
 import { runMainAsync } from "./diagnostics"
-import { forkWorkLedgerChat, openRewoundForkConversation } from "./work-ledger-actions"
+import { forkCompletion, forkWorkLedgerChat, openRewoundForkConversation } from "./work-ledger-actions"
 import { t, setLocale } from "../utils/i18n"
 import { restoreArchivedWork } from "../services/restore-archived-work"
 import {
@@ -206,9 +207,16 @@ export function createOverlayState() {
     )
     onCleanup(
       listenSessionRewindForkOpen(async (request) => {
-        const item = readableSelectedItem()
-        const experience = item?.kind === "chat" ? item.experience : "work"
-        await openRewoundForkConversation(request, experience)
+        const { origin, forkedSession } = request
+        const completion = forkCompletion(forkedSession.id, origin.experience, origin, {
+          admissionSequence: workspaceAdmissionSequence, selectEpoch: boardStore.selectEpoch,
+          workspaceEpoch: settingsStore.workspaceEpoch,
+        })
+        refreshWorkLedgerViews(completion.change)
+        const source = boardStore.selectedSource
+        if (completion.navigation !== "open-fork" || source?.kind !== "session" || source.sessionKind !== "conversation" ||
+            source.directory?.trim() !== origin.directory || source.id !== request.parentSessionID) return
+        await openRewoundForkConversation(request, origin.experience)
       }),
     )
   })

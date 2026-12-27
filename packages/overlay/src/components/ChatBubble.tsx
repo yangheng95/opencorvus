@@ -527,6 +527,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                     if (applied?.forkedSession) {
                       await requestSessionRewindForkOpen({
                         parentSessionID: target.sessionID,
+                        origin: applied.origin,
                         forkedSession: applied.forkedSession,
                       })
                     }

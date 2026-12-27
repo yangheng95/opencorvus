@@ -200,6 +200,14 @@ test.each(["src/example.ts:0-2", "src/example.ts:20-0", "src/example.ts:22-20", 
   },
 )
 
+test("chat line suffixes resolve to the same inclusive ranges as anchored and numeric citations", () => {
+  const path = "C:\\workspace\\a.ts"
+  for (const suffix of [":L12-L17", "#L12-L17", ":12-17"]) {
+    expect(parseFileReference(path + suffix)).toEqual({ path, line: 12, endLine: 17 })
+  }
+  expect(parseFileReference(path + ":L12")).toEqual({ path, line: 12 })
+})
+
 test.each(["src/example.ts#section", "src/example.ts#L0", "src/example.ts#L30-L12", "src/example.ts#L9007199254740992"])(
   "an uninterpreted fragment retains the complete original reference: %s", (raw) => {
     expect(parseFileReference(raw)).toEqual({ path: raw })

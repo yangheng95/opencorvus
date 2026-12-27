@@ -230,7 +230,7 @@ export function createEditorCore(props: CodeEditorProps) {
     const main = state.selection.main
     const headLine = state.doc.lineAt(main.head)
     const fromLine = state.doc.lineAt(main.from)
-    const toLine = state.doc.lineAt(main.to)
+    const toLine = state.doc.lineAt(main.empty ? main.to : main.to - 1)
     const selectedChars = main.to - main.from
     const selectedLines = selectedChars > 0 ? toLine.number - fromLine.number + 1 : 0
     const selectedText = selectedChars > 0 ? state.doc.sliceString(main.from, Math.min(main.to, main.from + 16_000)) : ""

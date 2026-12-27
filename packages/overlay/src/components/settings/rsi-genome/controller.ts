@@ -107,7 +107,6 @@ export function createGenomeController() {
   let diffReturnFocus: HTMLElement | null = null
   let assetReturnFocus: HTMLElement | null = null
   let assetReturnPath: string | null = null
-  let pendingAssetFocusPath: string | null = null
 
   function restoreTriggerFocus(target: HTMLElement | null, fallbackSelector?: () => HTMLElement | null) {
     queueMicrotask(() => {
@@ -116,18 +115,6 @@ export function createGenomeController() {
       if (!element?.isConnected) return
       element.scrollIntoView({ block: "nearest" })
       element.focus({ preventScroll: true })
-    })
-  }
-
-  function focusRevealedAssetEditor(expectedPath: string) {
-    if (pendingAssetFocusPath !== expectedPath) return
-    pendingAssetFocusPath = null
-    queueMicrotask(() => {
-      if (genome.disposed || !refs.panelRoot?.isConnected) return
-      const editor = refs.panelRoot.querySelector<HTMLElement>('[data-ui="rsi-asset-editor"]')
-      if (!editor?.isConnected) return
-      editor.scrollIntoView({ block: "start" })
-      editor.focus({ preventScroll: true })
     })
   }
 
@@ -192,13 +179,27 @@ export function createGenomeController() {
       assetReturnPath = path
       assetReturnFocus =
         options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
-      pendingAssetFocusPath = path
     }
     genome.assetRead?.abort()
     const controller = (genome.assetRead = new AbortController())
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
     const request = view(++genome.assetRequestSeq)
+    const origin = options?.focus ? assetReturnFocus : null
+    const eligible = () => !document.activeElement || document.activeElement === document.body ||
+      document.activeElement === document.documentElement || document.activeElement === origin
+    const requestedFocus = options?.focus && eligible()
+    const focusEditor = () => {
+      if (!requestedFocus || !eligible()) return
+      queueMicrotask(() => {
+        if (controller.signal.aborted || !current(request, genome.assetRequestSeq) ||
+            !refs.panelRoot?.isConnected || !eligible()) return
+        const editor = refs.panelRoot.querySelector<HTMLElement>('[data-ui="rsi-asset-editor"]')
+        if (!editor?.isConnected || editor.closest("[hidden], [inert]")) return
+        editor.scrollIntoView({ block: "start" })
+        editor.focus({ preventScroll: true })
+      })
+    }
     setConflict()
     setSaving()
     setAssetState({ status: "loading", path })
@@ -227,12 +228,12 @@ export function createGenomeController() {
           )
             setConflict(asset)
         })
-        focusRevealedAssetEditor(path)
+        focusEditor()
       })
       .catch((error) => {
         if (controller.signal.aborted || !current(request, genome.assetRequestSeq)) return
         setAssetState({ status: "error", path, error })
-        focusRevealedAssetEditor(path)
+        focusEditor()
       })
   }
 
@@ -269,7 +270,6 @@ export function createGenomeController() {
     genome.assetRead?.abort()
     genome.assetRequestSeq++
     genome.editorView = undefined
-    pendingAssetFocusPath = null
     setSaving()
     setConflict()
     setAssetState({ status: "idle" })

@@ -496,7 +496,10 @@ export function createFileDraftActions(
             startLine: info.startLine,
             endLine: info.endLine,
           })
-        : formatFileContextForChat({ path: filePath })
+        : formatFileContextForChat({
+            path: filePath,
+            startLine: inPreview() || (textContent() && info) ? activeLineReference()?.line : undefined,
+          })
     selection.setError(sendContextToChat(formatted) ? "" : "document.unavailable")
   }
 

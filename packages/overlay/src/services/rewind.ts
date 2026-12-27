@@ -3,6 +3,8 @@ import { showAppDialog } from "./app-dialog"
 import { bumpFileWorkbenchRevision, requestOpenFileDiskCheck } from "./file-workbench"
 import { isTurnForkEnabled } from "./session-fork"
 import { directoryOwnedPath, directoryScopedPath } from "./task-path"
+import { workspaceAdmissionSequence } from "./workspace/selection"
+import { settingsStore } from "../store/settings"
 import { boardStore } from "../store/board"
 import type { CardNode } from "../store/card-tree"
 import { formatNumber, t } from "../utils/i18n"
@@ -39,7 +41,16 @@ export interface SessionTurnRewindTarget {
   directory: string
 }
 
+interface RewindOrigin {
+  admissionSequence: number
+  selectEpoch: number
+  workspaceEpoch: number
+  experience: "work" | "chat"
+  directory: string
+}
+
 export interface SessionRewindForkOpenRequest {
+  origin: RewindOrigin
   parentSessionID: string
   forkedSession: NonNullable<SessionRewindResult["forkedSession"]>
 }
@@ -72,7 +83,8 @@ export function listenSessionRewindForkOpen(
   const listener = (event: Event) => {
     const detail = (event as CustomEvent<SessionRewindForkOpenEventDetail>).detail
     if (!detail?.parentSessionID || !detail?.forkedSession?.id || typeof detail.handle !== "function") return
-    detail.handle(handler({ parentSessionID: detail.parentSessionID, forkedSession: detail.forkedSession }))
+    const { parentSessionID, forkedSession, origin } = detail
+    detail.handle(handler({ parentSessionID, forkedSession, origin }))
   }
   window.addEventListener(SESSION_REWIND_FORK_OPEN_EVENT, listener)
   return () => window.removeEventListener(SESSION_REWIND_FORK_OPEN_EVENT, listener)
@@ -187,7 +199,7 @@ export function resolveSessionTurnRewindTarget(
   }
 }
 
-export function formatSessionRewindPreviewMessage(
+function formatSessionRewindPreviewMessage(
   preview: Pick<
     SessionRewindResult,
     "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "completeness" | "evictedCount"
@@ -250,10 +262,16 @@ export function isRewindPreviewStaleError(error: unknown): boolean {
 
 let previewEpoch = 0
 
-export async function requestSessionTurnRewind(input: SessionTurnRewindTarget): Promise<SessionRewindResult | undefined> {
+export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
+  Promise<(SessionRewindResult & { origin: RewindOrigin }) | undefined> {
   const target = { ...input }
   const authority = captureApiAuthority()
-  const selectionEpoch = boardStore.selectEpoch
+  const source = boardStore.selectedSource
+  if (source?.kind !== "session") return
+  const origin: RewindOrigin = {
+    admissionSequence: workspaceAdmissionSequence, selectEpoch: boardStore.selectEpoch,
+    workspaceEpoch: settingsStore.workspaceEpoch, experience: source.experience ?? "work", directory: target.directory,
+  }
   const selected = () => {
     const source = boardStore.selectedSource
     return source?.kind === "session" && source.sessionKind === "conversation" &&
@@ -261,7 +279,8 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget): 
   }
   if (!selected()) return
   const epoch = ++previewEpoch
-  const current = () => epoch === previewEpoch && selectionEpoch === boardStore.selectEpoch &&
+  const current = () => epoch === previewEpoch && origin.selectEpoch === boardStore.selectEpoch &&
+    origin.admissionSequence === workspaceAdmissionSequence && origin.workspaceEpoch === settingsStore.workspaceEpoch &&
     isApiAuthorityCurrent(authority) && selected()
   const preview = await previewSessionRewind({ ...target, authority })
   if (!current()) return
@@ -323,5 +342,7 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget): 
       }
     },
   })
-  return current() ? applied : undefined
+  if (applied && isApiAuthorityCurrent(authority) && (applied.forkedSession || current())) {
+    return { ...applied, origin }
+  }
 }

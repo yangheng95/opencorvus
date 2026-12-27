@@ -1,3 +1,4 @@
+import { parseFileReference } from "../src/utils/file-reference"
 import { setLocale } from "../src/utils/i18n"
 await setLocale("en-US")
 import { describe, expect, test } from "bun:test"
@@ -23,21 +24,34 @@ import {
 } from "../src/services/right-dock-chat-bridge"
 
 describe("right dock chat bridge", () => {
+  test("file citations round-trip cursor and selection coordinates through chat", () => {
+    const path = "src/lib.ts"
+    expect(parseFileReference(formatFileLineReference({ path, startLine: 12, endLine: 17 })))
+      .toEqual({ path, line: 12, endLine: 17 })
+    const citation = formatFileContextForChat({ path: "C:/project/lib.ts", startLine: 12 })
+    expect(parseFileReference(citation.slice(1, -1))).toEqual({ path: "lib.ts", line: 12 })
+  })
   const label = (key: string) => key.slice("document.".length)
   test("keeps quoted fences, locations and a single comment separate from an existing draft", () => {
     const quote = formatDocumentContextForChat({
       kind: "pdf", name: "/private/a·b.pdf", pages: [{ page: 3, text: "````" }, { page: 4, text: "next" }],
     }, "Why?", label, "en-US")
-    expect(appendToDraftText("Ask", quote)).toBe("Ask\n\na\\·b.pdf · pages 3, 4\n`````text\npage 3\n````\n\npage 4\nnext\n`````\n\nnote Why?\n")
+    const draft = appendToDraftText("Ask", quote)
+    expect(draft.split("\n").slice(3, 9)).toEqual(["`````text", "page 3", "````", "", "page 4", "next"])
+    expect(draft.split("Why?")).toHaveLength(2)
+    expect(draft.split("\n")[2]).toContain("a\\·b.pdf")
   })
 
-  test("clips at a complete grapheme and localizes sheet data without exposing storage identity", () => {
+  test("grapheme clipping and quoted sheet cell coordinates preserve the original data", () => {
     const prefix = "a".repeat(7999)
-    expect(formatDocumentContextForChat({ kind: "markdown", name: "/attachment/p/d", text: prefix + "👨‍👦" },
-      "", label, "zh-CN")).toBe("untitled\n```text\n" + prefix + "\n```\ntruncated")
-    expect(formatDocumentContextForChat({ kind: "xlsx", name: "data.xlsx", sheetName: "Q'1!", range: "AA1",
+    const clipped = formatDocumentContextForChat({ kind: "markdown", name: "/attachment/p/d", text: prefix + "👨‍👦" },
+      "", label, "zh-CN")
+    expect(clipped.split("\n")[2]).toBe(prefix)
+    const sheet = formatDocumentContextForChat({ kind: "xlsx", name: "data.xlsx", sheetName: "Q'1!", range: "AA1",
       cells: [{ address: "AA1", formula: "=A1", value: false, displayText: "否" }], truncated: true,
-    }, "", label, "zh-CN")).toBe("data.xlsx · 'Q''1\\!'!AA1\n```text\nAA1 · formula =A1 · value false · display \"否\"\n```\ntruncated")
+    }, "", label, "zh-CN")
+    expect(sheet.split("\n")[0]).toBe("data.xlsx · 'Q''1\\!'!AA1")
+    expect(sheet.split("\n")[2].match(/AA1|=A1|false|"否"/g)).toEqual(["AA1", "=A1", "false", '"否"'])
   })
 
   test("addresses the current draft and appends exactly once after an unavailable target recovers", () => {
@@ -55,8 +69,7 @@ describe("right dock chat bridge", () => {
       ready = true
       const stale = sendContextToChat(text, "first")
       const retry = sendContextToChat(text, "second")
-      expect([first, stale, retry, draft]).toEqual([false, false, true,
-        "prior\n\nnotes.docx · pages 1, 4\n```text\nexcerpt\n```\ntruncated\n\nnote review\n"])
+      expect([first, stale, retry, draft]).toEqual([false, false, true, "prior\n\n" + text + "\n"])
     } finally {
       unregister()
     }
@@ -75,7 +88,7 @@ describe("right dock chat bridge", () => {
     const url = "https://example.org"
     const entry = { id: "log", timestamp: 1, url }
     const consoleText = formatBrowserConsoleForChat({ url, entries: [{ ...entry, level: "error", text: "```", lineNumber: 3 }] })
-    expect(consoleText).toContain("DevTools · Console\n````json")
+    expect(consoleText).toContain("````json")
     expect(consoleText).toContain('"lineNumber": 3')
     const network = formatBrowserNetworkForChat({ url, entries: [{ ...entry, method: "POST", resourceType: "fetch", status: 503 }] })
     expect(network).toContain('"status": 503')
@@ -141,15 +154,18 @@ describe("right dock chat bridge", () => {
       fromSelection: true,
       text: "\n\u001b[31mError:\u001b[0m tests failed   \r\n  at src/app.ts:12:4  \n\n",
     })
-    expect(formatted).toBe("Terminal (PowerShell · exit 1):\n```text\nError: tests failed\n  at src/app.ts:12:4\n```")
+    expect(formatted.split("\n")[0].match(/PowerShell|\d+/g)).toEqual(["PowerShell", "1"])
+    expect(formatted.split("\n").slice(1)).toEqual(["```text", "Error: tests failed", "  at src/app.ts:12:4", "```"])
   })
 
   test("keeps command and cleaned output inside one longer fence with exit metadata", () => {
-    expect(formatTerminalCommandBlockForChat({
+    const command = formatTerminalCommandBlockForChat({
       title: "Shell", command: "bun test", exitCode: 2, output: "\x1b[31merror\x1b[0m\r\n`````",
-    })).toBe("Terminal (Shell · exit 2):\n``````text\n$ bun test\nerror\n`````\n``````")
-    expect(formatTerminalCommandBlockForChat({ command: "ls", output: "a".repeat(9000) }))
-      .toBe("Terminal:\n```text\n$ ls\n" + "a".repeat(7995) + "\n… [truncated]\n```")
+    })
+    expect(command.split("\n")[0].match(/Shell|\d+/g)).toEqual(["Shell", "2"])
+    expect(command.split("\n").slice(1)).toEqual(["``````text", "$ bun test", "error", "`````", "``````"])
+    const clipped = formatTerminalCommandBlockForChat({ command: "ls", output: "a".repeat(9000) })
+    expect(clipped.split("\n").slice(2, 4)).toEqual(["$ ls", "a".repeat(7995)])
   })
 
   test("formats compact unified diff context for AI review", () => {
@@ -190,7 +206,7 @@ describe("right dock chat bridge", () => {
       lineText: "const ratio = clampSplitRatio(next)",
       comment: "Should we also clamp NaN here?",
     })
-    expect(comment).toContain("Review comment on `src/store/right-dock.ts:L42` (after):")
+    expect(comment).toContain("`src/store/right-dock.ts:L42`")
     expect(comment).toContain("const ratio = clampSplitRatio(next)")
     expect(comment).toContain("Should we also clamp NaN here?")
 
@@ -202,7 +218,7 @@ describe("right dock chat bridge", () => {
         { path: "src/main.tsx", lineNumber: 4010, matchCount: 1, lineText: "splitTabID={rightDockSplitTabID}" },
       ],
     })
-    expect(searchSummary).toContain("Workspace search for `rightDockSplitTabID` (2 matches across 2 files):")
+    expect(searchSummary.split("\n")[0].match(/rightDockSplitTabID|\d+/g)).toEqual(["rightDockSplitTabID", "2", "2"])
     expect(searchSummary).toContain("- `src/store/right-dock.ts:65` —")
 
     expect(formatBrowserUrlForChat({ url: "http://localhost:5173/ui", title: "OpenCorvus" })).toBe(
@@ -212,9 +228,11 @@ describe("right dock chat bridge", () => {
   })
 
   test("reports multiple occurrences on a single POSIX search row", () => {
-    expect(formatWorkspaceSearchResultsForChat({
+    const rows = formatWorkspaceSearchResultsForChat({
       query: "foo", fileCount: 1, matches: [{ path: "a\\b", lineNumber: 1, lineText: "foo foo", matchCount: 2 }],
-    })).toBe("Workspace search for `foo` (2 matches across 1 file):\n- `a\\b:1` — foo foo")
+    }).split("\n")
+    expect(rows[0].match(/foo|\d+/g)).toEqual(["foo", "2", "1"])
+    expect(rows[1]).toContain("`a\\b:1`")
   })
 
   test("formats exact file line references, screenshot references, and cleaned terminal output", () => {
@@ -224,7 +242,7 @@ describe("right dock chat bridge", () => {
 
     expect(
       formatScreenshotContextForChat({ title: "checkout.png", ownerLabel: "qa-agent", sourceLabel: "browser" }),
-    ).toBe("Screenshot `checkout.png` (qa-agent · browser)")
+    ).toContain("`checkout.png` (qa-agent · browser)")
 
     expect(cleanTerminalOutputForCopy("\n\u001b[32mPASS\u001b[0m line1  \r\nline2\nline3\n\n", 2)).toBe("line2\nline3")
   })

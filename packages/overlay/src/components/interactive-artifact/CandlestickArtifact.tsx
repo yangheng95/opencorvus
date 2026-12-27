@@ -66,8 +66,23 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
   let currentVolume: ISeriesApi<"Histogram"> | undefined
   let fitted = true
+  let gestureRange: { from: number; to: number } | undefined
+  let gestureFrame: number | undefined
+  function endGesture() {
+    if (gestureFrame !== undefined) cancelAnimationFrame(gestureFrame)
+    gestureFrame = undefined
+    gestureRange = undefined
+  }
+  function watchGesture(range: { from: number; to: number } | null) {
+    if (!fitted || !range) return
+    gestureRange ??= range
+    if (gestureFrame !== undefined) cancelAnimationFrame(gestureFrame)
+    // Range notifications can arrive on the chart's next paint.
+    gestureFrame = requestAnimationFrame(() => { gestureFrame = requestAnimationFrame(endGesture) })
+  }
   let steppingKeyboard = false
   const fitData = () => {
+    endGesture()
     fitted = true
     if (!currentChart) return
     const timeScale = currentChart.timeScale()
@@ -127,6 +142,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         const visibleRange = currentChart.timeScale().getVisibleLogicalRange()
         const nextRange = computeCandlestickKeyboardRange(visibleRange, nextIndex, props.series.length)
         if (nextRange) {
+          watchGesture(visibleRange)
           currentChart.timeScale().setVisibleLogicalRange(nextRange)
         }
         currentChart.setCrosshairPosition(target.close, target.time as UTCTimestamp, currentCandles)
@@ -261,17 +277,25 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
     })
     let initialViewPending = true
     fitted = !restoreCustomRange
-    const markUserViewport = () => {
-      if (!initialViewPending) fitted = false
+    const scale = chart.timeScale()
+    const startGesture = (event: Event) => {
+      if (!fitted || initialViewPending || (event instanceof PointerEvent && !event.buttons)) return
+      watchGesture(scale.getVisibleLogicalRange())
     }
-    container.addEventListener("pointerdown", markUserViewport, { passive: true })
-    container.addEventListener("wheel", markUserViewport, { passive: true })
-    container.addEventListener("touchstart", markUserViewport, { passive: true })
+    const onRange = (range: { from: number; to: number } | null) => {
+      if (!gestureRange || !range || (range.from === gestureRange.from && range.to === gestureRange.to)) return
+      fitted = false
+      endGesture()
+    }
+    scale.subscribeVisibleLogicalRangeChange(onRange)
+    const gestures = ["pointermove", "wheel", "touchmove"] as const
+    for (const type of gestures) container.addEventListener(type, startGesture, { capture: true, passive: true })
     const resizeObserver = new ResizeObserver(([entry]) => {
       const width = Math.floor(entry.contentRect.width)
       const height = Math.floor(entry.contentRect.height)
       if (width <= 0 || height <= 0) return
       // Resize synchronously so timeScale width settles before fitContent computes barSpacing.
+      endGesture()
       chart.resize(width, height, true)
       if (initialViewPending) {
         if (restoreCustomRange) {
@@ -302,9 +326,9 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       stopWheelGuard()
       stopThemeObserver()
       resizeObserver.disconnect()
-      container.removeEventListener("pointerdown", markUserViewport)
-      container.removeEventListener("wheel", markUserViewport)
-      container.removeEventListener("touchstart", markUserViewport)
+      endGesture()
+      scale.unsubscribeVisibleLogicalRangeChange(onRange)
+      for (const type of gestures) container.removeEventListener(type, startGesture, true)
       chart.unsubscribeCrosshairMove(readCrosshair)
       try {
         const range = initialViewPending ? null : chart.timeScale().getVisibleLogicalRange()

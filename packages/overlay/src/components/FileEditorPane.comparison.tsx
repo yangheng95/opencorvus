@@ -1,4 +1,5 @@
 import { Match, Show, Switch } from "solid-js"
+import { isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { projectFileLocation } from "../utils/server-path"
@@ -15,7 +16,7 @@ import type { FileEditorPaneController } from "./FileEditorPane.controller"
 
 export function renderFileEditorComparison(controller: FileEditorPaneController) {
   const {
-    editor: { draft, path, fileTitleLabel },
+    editor: { draft, path, fileTitleLabel, target },
     navigation: { savedBaseline },
     review: {
       comparison,
@@ -43,6 +44,7 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
     actions: { error, leaveDialogOpen, unsavedDialogID },
     refs,
   } = controller
+  let opening: FileComparison | undefined
   return (
     <Dialog
       id={comparisonDialogID}
@@ -51,8 +53,20 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
       wide
       formClass="file-comparison-frame"
       onClose={retireComparison}
+      onOpenAutoFocus={() => { opening = comparison() ?? undefined }}
       onCloseAutoFocus={(event) => {
+        const owner = opening
+        opening = undefined
+        const adopted = refs.adoptedComparisonGeneration
         refs.adoptedComparisonGeneration = undefined
+        const active = document.activeElement
+        const dialog = document.getElementById(comparisonDialogID)
+        if (!owner || owner.target !== target() || owner.generation !== refs.loadGeneration ||
+            (adopted !== undefined && adopted !== owner.generation) || !isApiAuthorityCurrent(owner.authority) ||
+            (active && active !== document.body && active !== document.documentElement && !dialog?.contains(active))) {
+          event.preventDefault()
+          return
+        }
         if (error()) return
         const action = leaveDialogOpen()
           ? document.getElementById(unsavedDialogID)?.querySelector<HTMLButtonElement>('[data-ui="file-editor-leave-cancel"]')

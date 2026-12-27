@@ -27,6 +27,7 @@ import {
 } from "../services/mission"
 import { runPostCommitUiEffect, formatErrorDetails, reportWarning, reportSuccess } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
+import { captureArchiveSelection } from "../services/conversation-session"
 import { boardStore } from "../store/board"
 import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
@@ -250,6 +251,9 @@ export async function renameWorkLedgerMission(
 
 export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
   const authority = captureApiAuthority()
+  const selection = captureArchiveSelection({
+    kind: "mission", sessionID: row.sessionID, directory: row.directory, authority,
+  })
   await setMissionArchived(
     { missionID: row.missionID, sessionID: row.sessionID, directory: row.directory, authority },
     true,
@@ -259,8 +263,8 @@ export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promi
     },
   )
   if (!isApiAuthorityCurrent(authority)) return
-  if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === row.sessionID) {
-    void selectTask("", { selectionEpoch: beginWorkspaceSelection() }).catch((error) => {
+  if (selection.cleanupEpoch() !== undefined) {
+    void selectTask("", { selectionEpoch: beginWorkspaceSelection(), authority }).catch((error) => {
       runPostCommitUiEffect(
         { id: `mission:archive-selection-cleanup:${row.missionID}`, title: t("committed.archive_mission") },
         () =>

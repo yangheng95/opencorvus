@@ -269,14 +269,16 @@ export function createFilePersistence(
     } finally {
       if (!read.controller.signal.aborted) setAdopting(false)
     }
-    if (reviewUnavailable() || current !== snapshot() || disk !== comparedDiskForBase()) return
+    if (read.generation !== preview.refs.loadGeneration || !ownsFileTarget(read.target) ||
+        !isApiAuthorityCurrent(read.authority) || reviewUnavailable() || current !== snapshot() ||
+        disk !== comparedDiskForBase()) return
     batch(() => {
       setAcceptedContent({ value: disk, target: read.target, readerAuthority: read.authority })
       setSavedBaseline({ content: disk.content, revision: disk.revision, resourceID: disk.resourceID })
       setLoadedObservationKey(read.observationKey)
       // The adopted snapshot replaces the base that produced this conflict.
       if (needsDiskComparison()) setError(null)
-      adoptedComparisonGeneration = preview.refs.loadGeneration
+      adoptedComparisonGeneration = read.generation
       retireComparison()
     })
   }

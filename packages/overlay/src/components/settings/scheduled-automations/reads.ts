@@ -17,10 +17,12 @@ import { createAutomationListProjection } from "./list-projection"
 type ManualRunWait = {
   readonly owner: { readonly kind: "action"; readonly operation: "run"; readonly id: string }
   readonly authority: ApiAuthority
+  readonly sequence: number
   readonly controller: AbortController
 }
 
 export function createManualRunWaits(active: () => boolean, release: (owner: ManualRunWait["owner"]) => void) {
+  let sequence = 0
   const [current, setCurrent] = createSignal<ManualRunWait>()
   function finish(wait: ManualRunWait, abort = false) {
     if (current() !== wait) return
@@ -35,6 +37,7 @@ export function createManualRunWaits(active: () => boolean, release: (owner: Man
   function start(id: string) {
     stop()
     const wait: ManualRunWait = {
+      sequence: ++sequence,
       owner: { kind: "action", operation: "run", id },
       authority: captureApiAuthority(),
       controller: new AbortController(),
@@ -48,7 +51,7 @@ export function createManualRunWaits(active: () => boolean, release: (owner: Man
     if (wait && (!active() || !isApiAuthorityCurrent(wait.authority))) untrack(() => finish(wait, true))
   })
   onCleanup(stop)
-  return { start, current, finish, stop }
+  return { start, current, finish, stop, isLatest: (wait: ManualRunWait) => wait.sequence === sequence && !wait.controller.signal.aborted }
 }
 
 export function createAutomationReads(

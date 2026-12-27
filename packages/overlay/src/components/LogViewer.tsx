@@ -276,7 +276,7 @@ export function LogViewer(props: LogViewerProps) {
 
   const ownsOpenConnection = (authority: ApiAuthority) => !disposed && props.open === true && isApiAuthorityCurrent(authority)
 
-  const refreshServerLogs = async () => {
+  const refreshServerLogs = async (retry?: HTMLButtonElement) => {
     const authority = captureApiAuthority()
     refreshController?.abort()
     const controller = new AbortController()
@@ -285,6 +285,9 @@ export function LogViewer(props: LogViewerProps) {
     invalidateReveal()
     const ownsRefresh = () =>
       generation === refreshGeneration && !controller.signal.aborted && ownsOpenConnection(authority)
+    if (retry && document.activeElement === retry && refreshButtonRef?.isConnected && !refreshButtonRef.disabled) {
+      refreshButtonRef.focus({ preventScroll: true })
+    }
     setLogIssue(null)
     setRefreshPending(true)
     try {
@@ -581,8 +584,8 @@ export function LogViewer(props: LogViewerProps) {
                   data-ui="log-refresh-retry"
                   aria-disabled={refreshPending() || undefined}
                   aria-busy={refreshPending() || undefined}
-                  onClick={() => {
-                    if (!refreshPending()) void refreshServerLogs()
+                  onClick={(event) => {
+                    if (!refreshPending()) void refreshServerLogs(event.currentTarget)
                   }}
                 >
                   {t(refreshPending() ? "common.retrying" : "common.retry")}

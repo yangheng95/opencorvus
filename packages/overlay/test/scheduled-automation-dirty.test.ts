@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { parseAutomationRecurrence } from "../src/services/automation-recurrence"
 import {
+  canonicalAutomationDraft,
   canSubmitAutomationDraft,
   isAutomationEditDirty,
   type AutomationEditDraftSnapshot,
@@ -32,6 +33,15 @@ function unchangedDraft(def = baseDefinition): AutomationEditDraftSnapshot {
 }
 
 describe("scheduled automation edit dirty tracking", () => {
+  test("global drafts share one submission identity across inactive project and session fields", () => {
+    const global = { ...unchangedDraft(), scope: "global" as const, projectTargets: [] }
+    const stale = { ...global, sessionID: "session", projectTargets: unchangedDraft().projectTargets, executionMode: "worktree" as const }
+    expect(canonicalAutomationDraft(stale)).toEqual(global)
+    const definition = { ...baseDefinition, target: { scope: "global" as const } }
+    expect([stale, { ...stale, name: "edited" }].map(draft => isAutomationEditDirty(definition, draft)))
+      .toEqual([false, true])
+  })
+
   test("a changed prompt survives normalization of whitespace and project order", () => {
     const draft = unchangedDraft()
     const reordered = {

@@ -128,13 +128,17 @@ export function createDockBrowser(props: {
   }
 
   // Stream-driven reads only refresh this session. Tab actions also update the shared extension monitor.
-  function tabs(operation?: (target: Connection) => Promise<BrowserTabs | { closed: true }>) {
+  function tabs(operation?: (target: Connection) => Promise<BrowserTabs | { closed: true }>, onFinalClose?: () => void) {
     return enqueue(async (valid) => {
       const target = connection()
       if (!target) return
       const result = await (operation ?? listBrowserTabs)(target)
       if (!valid()) return
-      if ("closed" in result) return disconnect(false)
+      if ("closed" in result) {
+        disconnect(false)
+        onFinalClose?.()
+        return
+      }
       update(result)
       if (operation && target.mode === "extension") props.onExtensionActivity?.()
     })
@@ -189,13 +193,19 @@ export function createDockBrowser(props: {
     return tabs((target) => attachBrowserTab(target, { browserTabId }))
   }
 
-  function input(action: BrowserOperatorInputAction, tabId = state()?.tabId) {
+  function input(action: BrowserOperatorInputAction, tabId = state()?.tabId, owner?: ReturnType<typeof frameDocument>) {
+    const navigation = action.kind === "navigate" || action.kind === "back" ||
+      action.kind === "forward" || action.kind === "reload"
+    if (navigation) retireFrame()
     return enqueue(async (valid) => {
       const target = connection()
       const active = state()
-      if (!target || !active || (tabId && active.tabId !== tabId)) return
+      if (!target || !active || (tabId && active.tabId !== tabId) || (owner && owner !== frameDocument())) return
       if (action.kind === "move" && active.ownership === "agent") return
-      const result = await sendBrowserInput(target, action, active.tabId)
+      if (navigation) setNavigating(true)
+      const result = await sendBrowserInput(target, action, active.tabId).finally(() => {
+        if (navigation) setNavigating(false)
+      })
       if (!valid() || state()?.tabId !== result.tabId) return
       const { canGoBack, canGoForward, ownership, url, title } = result
       if (current()?.url === url && current()?.title === title && active.ownership === ownership &&
@@ -308,8 +318,24 @@ export function createDockBrowser(props: {
     },
   })
 
+  // Frames of the same document share an occurrence. Leaving it, even for
+  // another tab with the same URL, retires every queued pointer operation.
+  const [retiredFrame, setRetiredFrame] = createSignal<ReturnType<typeof frame>>()
+  const [navigating, setNavigating] = createSignal(false)
+  function retireFrame() {
+    setRetiredFrame(frame())
+  }
+  const frameDocument = createMemo<{ target: Connection; tabId: string; url: string } | undefined>(previous => {
+    const target = connection()
+    const image = frame()
+    if (navigating() || !target || !image || image === retiredFrame() || image.sessionId !== target.browserSessionID ||
+        image.tabId !== state()?.tabId || image.url !== current()?.url || !props.active()) return
+    if (previous?.target === target && previous.tabId === image.tabId && previous.url === image.url) return previous
+    return { target, tabId: image.tabId, url: image.url }
+  })
+
   return {
-    activeMode, state, current, frame, agent, opening, switchingOwnership, error, capture, attach, navigate, openRealBrowser, attachRealTab,
+    activeMode, state, current, frame, frameDocument, agent, opening, switchingOwnership, error, capture, attach, navigate, openRealBrowser, attachRealTab,
     disconnect, input, ownership, screenshot, devtools,
     refreshRealTabs: props.onExtensionActivity,
     resize: (viewport: Viewport) => changeViewport(viewport),
@@ -327,7 +353,7 @@ export function createDockBrowser(props: {
       setRetry((value) => value + 1)
     },
     select: (id: string) => tabs((target) => selectBrowserTab(target, id)),
-    closeTab: (id: string) => tabs((target) => closeBrowserTab(target, id)),
+    closeTab: (id: string, onFinalClose?: () => void) => tabs(target => closeBrowserTab(target, id), onFinalClose),
     newTab: () => tabs((target) => createBrowserTab(target)),
   }
 }
@@ -366,23 +392,34 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   let down: { x: number; y: number } | undefined
   let dragging = false
   let pointerEpoch = 0
+  type DocumentOwner = ReturnType<typeof live.frameDocument>
+  let displayed: DocumentOwner
+  let loadedFrame: ReturnType<typeof live.frame>
+  let press: DocumentOwner
+  let pointerOwner: DocumentOwner
+  function sendPointer(action: BrowserOperatorInputAction) {
+    const owner = pointerOwner
+    if (owner && owner === live.frameDocument()) return live.input(action, owner.tabId, owner)
+  }
   function clearPointer() {
     pointerEpoch++
     clearTimeout(clickTimer)
     clearTimeout(wheelTimer)
     pendingClick = clickTimer = wheelTimer = wheel = move = down = undefined
-    dragging = false
+    pointerOwner = press = undefined
+    dragging = moving = false
   }
-  const activeTab = createMemo(() => live.state()?.tabId)
   createEffect(() => {
-    activeTab()
+    live.frameDocument()
     tools.inspectMode()
     onCleanup(clearPointer)
   })
 
   function point(event: MouseEvent) {
     const frame = live.frame()
-    if (!image || !frame || frame.tabId !== live.state()?.tabId || (tools.inspectMode() && frame.url !== live.current()?.url)) return
+    const owner = live.frameDocument()
+    if (!image || !frame || !owner || (owner !== displayed && frame !== loadedFrame)) return
+    displayed = pointerOwner = owner
     return mapLiveCanvasPointToViewport({
       clientX: event.clientX, clientY: event.clientY, imageRect: image.getBoundingClientRect(),
       viewportWidth: frame.width, viewportHeight: frame.height,
@@ -390,7 +427,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   }
   function flushClick() {
     clearTimeout(clickTimer)
-    if (pendingClick) void live.input(pendingClick)
+    if (pendingClick) void sendPointer(pendingClick)
     pendingClick = undefined
   }
   function click(event: MouseEvent) {
@@ -403,7 +440,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     if (event.detail === 2 && pendingClick) {
       clearTimeout(clickTimer)
       pendingClick = undefined
-      void live.input({ kind: "dblclick", ...at })
+      void sendPointer({ kind: "dblclick", ...at })
       return
     }
     flushClick()
@@ -414,7 +451,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     const epoch = pointerEpoch
     const action = wheel
     wheel = undefined
-    if (action) await live.input(action)
+    if (action) await sendPointer(action)
     if (pointerEpoch !== epoch) return
     wheelTimer = wheel ? setTimeout(flushWheel, 50) : undefined
   }
@@ -451,10 +488,10 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       while (move && pointerEpoch === epoch) {
         const at = move
         move = undefined
-        await live.input({ kind: "move", ...at })
+        await sendPointer({ kind: "move", ...at })
       }
     } finally {
-      moving = false
+      if (epoch === pointerEpoch) moving = false
     }
   }
   return (
@@ -465,9 +502,11 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       onPointerDown={(event) => {
         event.preventDefault()
         event.currentTarget.focus({ preventScroll: true })
-        if (tools.inspectMode()) return
+        const at = point(event)
+        press = at ? pointerOwner : undefined
+        if (!at || tools.inspectMode()) return
         if (event.button === 0) {
-          down = point(event)
+          down = at
           dragging = false
           event.currentTarget.setPointerCapture(event.pointerId)
         }
@@ -478,7 +517,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         if (!at || pendingClick) return
         if (down && !dragging && Math.hypot(at.x - down.x, at.y - down.y) > 4) {
           dragging = true
-          void live.input({ kind: "mousedown", ...down })
+          void sendPointer({ kind: "mousedown", ...down })
         }
         if (!dragging && (down || live.state()?.ownership !== "human")) return
         move = at
@@ -488,26 +527,31 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         if (tools.inspectMode()) return
         const at = point(event)
         down = move = undefined
-        if (at && dragging) void live.input({ kind: "mouseup", ...at })
-        else if (at && event.button === 1) void live.input({ kind: "click", button: "middle", ...at })
+        if (at && dragging) void sendPointer({ kind: "mouseup", ...at })
+        else if (at && event.button === 1 && press === pointerOwner) void sendPointer({ kind: "click", button: "middle", ...at })
       }}
       onPointerCancel={() => {
-        if (dragging && down) void live.input({ kind: "mouseup", ...down })
+        if (dragging && down) void sendPointer({ kind: "mouseup", ...down })
         clearPointer()
       }}
       onClick={(event) => {
-        if (!dragging) click(event)
+        if (!dragging && press && press === live.frameDocument()) click(event)
+        press = undefined
         dragging = false
       }}
       onContextMenu={(event) => {
         event.preventDefault()
         if (tools.inspectMode()) return
         const at = point(event)
-        if (at) void live.input({ kind: "click", button: "right", ...at })
+        if (at) void sendPointer({ kind: "click", button: "right", ...at })
       }}
     >
       <Show when={live.frame()} fallback={<span>{t(live.error() ? "browser.live.unavailable" : "browser.live.connecting")}</span>}>
         {(frame) => <img ref={image} data-ui="browser-live-frame" draggable={false}
+          onLoad={() => {
+            loadedFrame = frame()
+            displayed = live.frameDocument()
+          }}
           alt={t("browser.live.frame_alt", { url: frame().url })}
           src={`data:${frame().mimeType};base64,${frame().dataBase64}`} />}
       </Show>
@@ -529,6 +573,7 @@ export function BrowserLiveChrome(props: {
   viewportBarOpen?: boolean
   onToggleViewportBar?: () => void
   onDisconnect?: () => void
+  onFinalClose?: () => void
 }) {
   const live = props.live
   const tools = live.devtools
@@ -538,7 +583,8 @@ export function BrowserLiveChrome(props: {
     const ownedFocus =
       document.activeElement === origin ||
       Boolean(tabsRowRef?.contains(document.activeElement) && origin.closest('[data-ui="browser-live-tab"]')?.contains(document.activeElement))
-    void live.closeTab(tabId).then(() => {
+    const finalClose = ownedFocus ? props.onFinalClose : undefined
+    void live.closeTab(tabId, finalClose).then(() => {
       if (!ownedFocus) return
       queueMicrotask(() => {
         if (!tabsRowRef?.isConnected) return
