@@ -3879,6 +3879,9 @@ export type InteractiveArtifactPayload =
     }
   | {
       columns: Array<{
+        /**
+         * Presentation and sorting hint for this column. Row cells may hold any JsonScalar value, including mixed scalar types or null, and are preserved verbatim.
+         */
         dataType: "string" | "number" | "boolean" | "date"
         id: string
         label: string
@@ -3887,6 +3890,9 @@ export type InteractiveArtifactPayload =
         height?: number
       }
       renderer: "table@1"
+      /**
+       * Table rows keyed by declared column IDs. Cell values accept any JsonScalar, including mixed scalar types and null.
+       */
       rows: Array<{
         [key: string]: string | number | boolean | null
       }>
@@ -9329,11 +9335,24 @@ export type WorkspaceProblems = {
   files: Array<{
     diagnostics: Array<EditorDiagnostic>
     errors: number
+    /**
+     * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+     */
     path: string
+    truncated?: boolean
     warnings: number
+  }>
+  incomplete?: boolean
+  skippedFiles?: Array<{
+    /**
+     * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+     */
+    path: string
+    reason: "unavailable" | "disabled"
   }>
   totalErrors: number
   totalWarnings: number
+  truncated?: boolean
 }
 
 export type Worktree = {
@@ -9819,11 +9838,21 @@ export type AttachmentCreateDirectoryReferenceResponse =
 
 export type AttachmentGetData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     projectID: string
     name: string
   }
   query?: {
+    /**
+     * Optional project directory boundary selector. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.
+     */
+    directory?: string
     /**
      * Download the verified original bytes using this caller-owned filename. Cannot be combined with variant.
      */
@@ -9880,11 +9909,22 @@ export type AttachmentGetResponse = AttachmentGetResponses[keyof AttachmentGetRe
 
 export type AttachmentReferenceData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     projectID: string
     name: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project directory boundary selector. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.
+     */
+    directory?: string
+  }
   url: "/attachment/{projectID}/{name}/reference"
 }
 
@@ -10023,13 +10063,10 @@ export type BrowserSessionsData = {
   path?: never
   query?: {
     /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
-    directory?: string
-    /**
      * Conversation owning the browser, including on another local service. Omit for this instance only.
      */
     sessionID?: string
+    directory?: string
   }
   url: "/browser/sessions"
 }
@@ -10665,13 +10702,10 @@ export type BrowserReturnData = {
   }
   query?: {
     /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
-    directory?: string
-    /**
      * Conversation owning the browser, including on another local service. Omit for this instance only.
      */
     sessionID?: string
+    directory?: string
   }
   url: "/browser/{browserSessionID}/return"
 }
@@ -10795,13 +10829,10 @@ export type BrowserStreamData = {
   }
   query?: {
     /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
-    directory?: string
-    /**
      * Conversation owning the browser, including on another local service. Omit for this instance only.
      */
     sessionID?: string
+    directory?: string
   }
   url: "/browser/{browserSessionID}/stream"
 }
@@ -11245,13 +11276,10 @@ export type BrowserTakeoverData = {
   }
   query?: {
     /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
-    directory?: string
-    /**
      * Conversation owning the browser, including on another local service. Omit for this instance only.
      */
     sessionID?: string
+    directory?: string
   }
   url: "/browser/{browserSessionID}/takeover"
 }
@@ -28336,6 +28364,9 @@ export type LspDefinitionData = {
     character: number
     content?: string
     line: number
+    /**
+     * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+     */
     path: string
   }
   headers?: {
@@ -28381,6 +28412,9 @@ export type LspDefinitionResponses = {
       endCharacter: number
       endLine: number
       line: number
+      /**
+       * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+       */
       path: string
     }>
   }
@@ -28391,6 +28425,9 @@ export type LspDefinitionResponse = LspDefinitionResponses[keyof LspDefinitionRe
 export type LspDiagnosticsData = {
   body: {
     content?: string
+    /**
+     * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+     */
     path: string
   }
   headers?: {
@@ -28433,8 +28470,15 @@ export type LspDiagnosticsResponses = {
   200: {
     diagnosticStatus?: "received" | "unversioned" | "timeout" | "superseded" | "closed"
     diagnostics: Array<EditorDiagnostic>
+    /**
+     * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+     */
     file: string
     server?: string
+    status?: "ok" | "unavailable" | "disabled"
+    totalErrors?: number
+    totalWarnings?: number
+    truncated?: boolean
     version?: number
   }
 }
@@ -28446,6 +28490,9 @@ export type LspHoverData = {
     character: number
     content?: string
     line: number
+    /**
+     * Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).
+     */
     path: string
   }
   headers?: {
@@ -31416,7 +31463,8 @@ export type PanelKnowledgeMemoryListResponses = {
     importance: number
     key?: string
     kind: string
-    scope: string
+    projectId: string
+    scope: "project"
     source: string
     timeCreated: number
     timeUpdated: number
@@ -31474,7 +31522,7 @@ export type PanelKnowledgeMemorySearchResponses = {
     confidence: number
     content: string
     /**
-     * Original text around the match in file results.
+     * Original text around the match.
      */
     excerpt?: string
     fileId: string
@@ -31482,9 +31530,14 @@ export type PanelKnowledgeMemorySearchResponses = {
     importance: number
     key?: string
     kind: string
-    scope: string
+    scope: "project"
     score: number
     source: string
+    /**
+     * Whether content represents the full file or a bounded excerpt.
+     */
+    textCoverage?: "full_file" | "excerpt"
+    timeCreated: number
   }>
 }
 
@@ -31599,7 +31652,8 @@ export type PanelKnowledgeMemoryGetResponses = {
       importance: number
       key?: string
       kind: string
-      scope: string
+      projectId: string
+      scope: "project"
       source: string
       timeCreated: number
       timeUpdated: number
@@ -32802,7 +32856,7 @@ export type ProjectWorktreeRemoveErrors = {
     name: "NotFoundError"
   }
   /**
-   * Selected worktree changed or contains uncommitted changes
+   * Selected worktree changed, is owned by a Workspace lifecycle, or contains uncommitted changes
    */
   409:
     | {
@@ -32816,6 +32870,12 @@ export type ProjectWorktreeRemoveErrors = {
           [key: string]: unknown
         }
         name: "WorktreeDirtyError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleIdentityConflictError"
       }
   /**
    * Worktrees require a Git project

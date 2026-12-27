@@ -14080,6 +14080,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "dataType": {
+                      "description": "Presentation and sorting hint for this column. Row cells may hold any JsonScalar value, including mixed scalar types or null, and are preserved verbatim.",
                       "enum": [
                         "string",
                         "number",
@@ -14126,6 +14127,7 @@
                 "type": "string"
               },
               "rows": {
+                "description": "Table rows keyed by declared column IDs. Cell values accept any JsonScalar, including mixed scalar types and null.",
                 "items": {
                   "additionalProperties": {
                     "type": [
@@ -33648,8 +33650,12 @@
                   "type": "integer"
                 },
                 "path": {
+                  "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                   "minLength": 1,
                   "type": "string"
+                },
+                "truncated": {
+                  "type": "boolean"
                 },
                 "warnings": {
                   "maximum": 9007199254740991,
@@ -33667,6 +33673,34 @@
             },
             "type": "array"
           },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "skippedFiles": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "reason": {
+                  "enum": [
+                    "unavailable",
+                    "disabled"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "totalErrors": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -33676,6 +33710,9 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -34834,6 +34871,14 @@
         "operationId": "attachment.get",
         "parameters": [
           {
+            "description": "Optional project directory boundary selector. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.",
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Download the verified original bytes using this caller-owned filename. Cannot be combined with variant.",
             "in": "query",
             "name": "download",
@@ -34853,6 +34898,14 @@
                 "image-preview",
                 "screenshot-browser-thumbnail"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           },
@@ -35012,6 +35065,22 @@
         "description": "Return the canonical original's published media, filename and byte identity for authorized previews.",
         "operationId": "attachment.reference",
         "parameters": [
+          {
+            "description": "Optional project directory boundary selector. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.",
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "projectID",
@@ -35350,15 +35419,6 @@
         "operationId": "browser.sessions",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -35373,6 +35433,13 @@
             "name": "sessionID",
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -37279,15 +37346,6 @@
         "operationId": "browser.return",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -37302,6 +37360,13 @@
             "name": "sessionID",
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           },
@@ -37599,15 +37664,6 @@
         "operationId": "browser.stream",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -37622,6 +37678,13 @@
             "name": "sessionID",
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           },
@@ -38920,15 +38983,6 @@
         "operationId": "browser.takeover",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -38943,6 +38997,13 @@
             "name": "sessionID",
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           },
@@ -45480,7 +45541,9 @@
             "name": "ownerID",
             "required": true,
             "schema": {
+              "maxLength": 200,
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -45742,7 +45805,9 @@
             "name": "ownerID",
             "required": true,
             "schema": {
+              "maxLength": 200,
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -46067,7 +46132,9 @@
             "name": "ownerID",
             "required": true,
             "schema": {
+              "maxLength": 200,
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -50637,7 +50704,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "id": {
+                    "maxLength": 64,
                     "minLength": 1,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                     "type": "string"
                   },
                   "installationScope": {
@@ -52703,7 +52772,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "id": {
+                    "maxLength": 64,
                     "minLength": 1,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                     "type": "string"
                   },
                   "installationScope": {
@@ -56774,7 +56845,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "id": {
+                    "maxLength": 64,
                     "minLength": 1,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                     "type": "string"
                   },
                   "installationScope": {
@@ -56976,7 +57049,9 @@
                     "type": "string"
                   },
                   "id": {
+                    "maxLength": 64,
                     "minLength": 1,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                     "type": "string"
                   },
                   "installationScope": {
@@ -88485,6 +88560,7 @@
                     "type": "integer"
                   },
                   "path": {
+                    "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                     "minLength": 1,
                     "type": "string"
                   }
@@ -88532,6 +88608,7 @@
                             "type": "integer"
                           },
                           "path": {
+                            "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                             "minLength": 1,
                             "type": "string"
                           }
@@ -88644,6 +88721,7 @@
                     "type": "string"
                   },
                   "path": {
+                    "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                     "minLength": 1,
                     "type": "string"
                   }
@@ -88681,11 +88759,33 @@
                       "type": "array"
                     },
                     "file": {
+                      "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                       "minLength": 1,
                       "type": "string"
                     },
                     "server": {
                       "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "ok",
+                        "unavailable",
+                        "disabled"
+                      ],
+                      "type": "string"
+                    },
+                    "totalErrors": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "totalWarnings": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     },
                     "version": {
                       "maximum": 9007199254740991,
@@ -88800,6 +88900,7 @@
                     "type": "integer"
                   },
                   "path": {
+                    "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                     "minLength": 1,
                     "type": "string"
                   }
@@ -88960,6 +89061,7 @@
                   },
                   "paths": {
                     "items": {
+                      "description": "Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).",
                       "minLength": 1,
                       "type": "string"
                     },
@@ -97216,7 +97318,11 @@
                       "kind": {
                         "type": "string"
                       },
+                      "projectId": {
+                        "type": "string"
+                      },
                       "scope": {
+                        "const": "project",
                         "type": "string"
                       },
                       "source": {
@@ -97234,8 +97340,9 @@
                     },
                     "required": [
                       "id",
-                      "title",
+                      "projectId",
                       "scope",
+                      "title",
                       "source",
                       "kind",
                       "importance",
@@ -97364,7 +97471,7 @@
                         "type": "string"
                       },
                       "excerpt": {
-                        "description": "Original text around the match in file results.",
+                        "description": "Original text around the match.",
                         "type": "string"
                       },
                       "fileId": {
@@ -97383,6 +97490,7 @@
                         "type": "string"
                       },
                       "scope": {
+                        "const": "project",
                         "type": "string"
                       },
                       "score": {
@@ -97390,6 +97498,17 @@
                       },
                       "source": {
                         "type": "string"
+                      },
+                      "textCoverage": {
+                        "description": "Whether content represents the full file or a bounded excerpt.",
+                        "enum": [
+                          "full_file",
+                          "excerpt"
+                        ],
+                        "type": "string"
+                      },
+                      "timeCreated": {
+                        "type": "number"
                       }
                     },
                     "required": [
@@ -97402,7 +97521,8 @@
                       "kind",
                       "importance",
                       "confidence",
-                      "score"
+                      "score",
+                      "timeCreated"
                     ],
                     "type": "object"
                   },
@@ -97630,7 +97750,11 @@
                         "kind": {
                           "type": "string"
                         },
+                        "projectId": {
+                          "type": "string"
+                        },
                         "scope": {
+                          "const": "project",
                           "type": "string"
                         },
                         "source": {
@@ -97648,8 +97772,9 @@
                       },
                       "required": [
                         "id",
-                        "title",
+                        "projectId",
                         "scope",
+                        "title",
                         "source",
                         "kind",
                         "importance",
@@ -101087,12 +101212,32 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecycleIdentityConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Selected worktree changed or contains uncommitted changes"
+            "description": "Selected worktree changed, is owned by a Workspace lifecycle, or contains uncommitted changes"
           },
           "412": {
             "content": {

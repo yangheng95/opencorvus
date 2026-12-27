@@ -1420,8 +1420,10 @@ export class Attachment extends HeyApiClient {
    */
   public get<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-directory"?: string
       projectID: string
       name: string
+      directory?: string
       download?: string
       variant?: "image-display" | "image-preview" | "screenshot-browser-thumbnail"
     },
@@ -1432,8 +1434,10 @@ export class Attachment extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "projectID" },
             { in: "path", key: "name" },
+            { in: "query", key: "directory" },
             { in: "query", key: "download" },
             { in: "query", key: "variant" },
           ],
@@ -1454,8 +1458,10 @@ export class Attachment extends HeyApiClient {
    */
   public reference<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-directory"?: string
       projectID: string
       name: string
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1464,8 +1470,10 @@ export class Attachment extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "projectID" },
             { in: "path", key: "name" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
@@ -1541,8 +1549,8 @@ export class Browser extends HeyApiClient {
   public sessions<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
-      directory?: string
       sessionID?: string
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1552,8 +1560,8 @@ export class Browser extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
-            { in: "query", key: "directory" },
             { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
@@ -1919,8 +1927,8 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      directory?: string
       sessionID?: string
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1931,8 +1939,8 @@ export class Browser extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "browserSessionID" },
-            { in: "query", key: "directory" },
             { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
@@ -1992,8 +2000,8 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      directory?: string
       sessionID?: string
+      directory?: string
     },
     options?: Options<never, ThrowOnError, BrowserStreamResponse>,
   ) {
@@ -2004,8 +2012,8 @@ export class Browser extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "browserSessionID" },
-            { in: "query", key: "directory" },
             { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
@@ -2202,8 +2210,8 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      directory?: string
       sessionID?: string
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2214,8 +2222,8 @@ export class Browser extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "browserSessionID" },
-            { in: "query", key: "directory" },
             { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
