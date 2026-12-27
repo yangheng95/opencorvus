@@ -447,7 +447,7 @@ function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
       const rawOperation = operations[method]
       if (!rawOperation || typeof rawOperation !== "object") continue
       const operation = rawOperation as OpenAPIOperation
-      if ((operation.parameters ?? []).some((parameter) => parameter.in === "path")) {
+      if ((operation.parameters ?? []).some((parameter) => parameter.in === "path" || parameter.in === "query")) {
         mergeBadRequestSchemaBranch(operation, spec, {
           name: BAD_REQUEST_ERROR_NAME,
           ref: BAD_REQUEST_ERROR_REF,

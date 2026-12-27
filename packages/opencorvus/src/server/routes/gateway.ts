@@ -157,6 +157,7 @@ export function GatewayRoutes() {
             description: "Gateway stats",
             content: { "application/json": { schema: resolver(GatewayStats) } },
           },
+          ...errors(400),
           404: namedErrorResponse("Project not found", "NotFoundError"),
         },
       }),
@@ -265,11 +266,13 @@ export function GatewayRoutes() {
         const { platform } = c.req.valid("param")
         const input = c.req.valid("json")
         return c.json(
-          await ChannelIngress.message({
-            ...input,
-            platform,
-            source: input.source ?? `gateway:${platform}`,
-          }),
+          await ChannelIngress.message(
+            {
+              ...input,
+              platform,
+            },
+            { defaultSource: `gateway:${platform}` },
+          ),
         )
       },
     )

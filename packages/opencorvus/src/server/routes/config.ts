@@ -231,6 +231,7 @@ export const ConfigRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400, 404),
           503: AuthReadUnavailableResponse,
         },
       }),

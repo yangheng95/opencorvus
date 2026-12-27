@@ -13,7 +13,11 @@ import {
 } from "./schema"
 import { permissionDecision, questionAnswers } from "./interaction"
 
-export async function executeMessage(input: z.output<typeof ChannelIngressInput>, effect: ChannelIngressEffect) {
+export async function executeMessage(
+  input: z.output<typeof ChannelIngressInput>,
+  effect: ChannelIngressEffect,
+  defaultSource?: string,
+) {
   if (effect.kind === "interaction") return ChannelIngressResult.parse(await replyInteraction(effect, input.text))
 
   const result = await ControlMessage.handle(
@@ -26,7 +30,7 @@ export async function executeMessage(input: z.output<typeof ChannelIngressInput>
       thread: input.thread,
       user_id: input.user_id,
       request_id: input.request_id,
-      source: input.source,
+      source: input.source ?? defaultSource,
       allow_create: input.allow_create,
       // Forward channel attachments — without this, slack/feishu/etc.
       // file uploads disappear at the control-plane boundary before

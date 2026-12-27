@@ -408,6 +408,7 @@ const chinese: Record<string, string> = {
   status: "查看工作区与服务状态",
   auth: "管理凭据",
   models: "列出可用模型",
+  agent: "列出主助手",
   mcp: "管理模型上下文协议服务器",
   doctor: "诊断命令行、服务端与桌面功能",
   sandbox: "检查操作系统沙箱隔离",

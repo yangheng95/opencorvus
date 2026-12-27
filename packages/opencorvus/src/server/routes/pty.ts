@@ -6,8 +6,9 @@ import { decimalCursor } from "../query-schema"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Pty } from "@/pty"
+import { TerminalProfile } from "@/system-terminal/profile"
 import { NotFoundError } from "../../storage/db"
-import { errors, namedErrorResponse } from "../error"
+import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
 import { Log } from "../../util/log"
@@ -118,7 +119,10 @@ export const PtyRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid PTY input, project directory mismatch, or unknown terminal profile",
+            TerminalProfile.ConfigError.Schema,
+          ),
           409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
         },
       }),

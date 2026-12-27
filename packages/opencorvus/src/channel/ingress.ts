@@ -77,9 +77,13 @@ export namespace ChannelIngress {
   let afterEffectBeforeOutcome: (() => void) | undefined
   let beforeEffect: (() => void | Promise<void>) | undefined
 
-  export async function message(raw: z.input<typeof ChannelIngressInput>) {
+  export interface MessageOptions {
+    defaultSource?: string
+  }
+
+  export async function message(raw: z.input<typeof ChannelIngressInput>, options?: MessageOptions) {
     const input = ChannelIngressInput.parse(raw)
-    return executeOwnedMessage(input)
+    return executeOwnedMessage(input, options)
   }
 
   function payload(input: z.output<typeof ChannelIngressInput>): Record<string, unknown> {
@@ -95,7 +99,7 @@ export namespace ChannelIngress {
     }),
   )
 
-  async function executeOwnedMessage(input: z.output<typeof ChannelIngressInput>) {
+  async function executeOwnedMessage(input: z.output<typeof ChannelIngressInput>, options?: MessageOptions) {
     const acceptedID = Identifier.deterministic(
       "call",
       `channel-ingress\0${Instance.project.id}\0${input.platform}\0${input.request_id}`,
@@ -180,7 +184,7 @@ export namespace ChannelIngress {
         assertCurrentOwner(accepted.row)
         const result = await Bus.withCausation(
           { source: CHANNEL_CAUSATION_SOURCE, occurrenceID: accepted.row.id },
-          () => executeMessage(input, accepted.row.effect!),
+          () => executeMessage(input, accepted.row.effect!, options?.defaultSource),
         )
         afterEffectBeforeOutcome?.()
         return settleOutcome(accepted.row, result, lease, processOwner.occurrenceID)

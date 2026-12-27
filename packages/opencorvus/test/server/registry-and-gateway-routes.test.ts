@@ -63,9 +63,9 @@ test("tool.list projects real Glob inputs and dynamically registered union decla
 test("gateway uses the validated channel path for ingress and returns request issues for invalid platforms", async () => {
   const app = GatewayRoutes()
   const input = { request_id: "gateway-test", channel: "general", thread: "123", text: "hello" }
-  const message = spyOn(ChannelIngress, "message").mockImplementation(async (payload) => ({
+  const message = spyOn(ChannelIngress, "message").mockImplementation(async (payload, options) => ({
     kind: "panel_response" as const,
-    message: [payload.platform, payload.source, payload.text].join(" "),
+    message: [payload.platform, payload.source ?? "none", options?.defaultSource ?? "none", payload.text].join(" "),
   }))
   const post = (platform: string, body = input) =>
     app.request("/channel/" + platform + "/message", {
@@ -77,7 +77,7 @@ test("gateway uses the validated channel path for ingress and returns request is
     const delivered = await post("slack")
     expect({ status: delivered.status, body: await delivered.json() }).toEqual({
       status: 200,
-      body: { kind: "panel_response", message: "slack gateway:slack hello" },
+      body: { kind: "panel_response", message: "slack none gateway:slack hello" },
     })
     const invalid = await post("unknown-channel")
     expect({ status: invalid.status, body: await invalid.json() }).toMatchObject({

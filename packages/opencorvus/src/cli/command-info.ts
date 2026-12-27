@@ -15,6 +15,7 @@ export const commands = {
   stats: { command: "stats", describe: "show recorded usage and costs for existing sessions" },
   auth: { command: "auth", describe: "manage credentials" },
   models: { command: "models [provider]", describe: "list all available models" },
+  agent: { command: "agent", describe: "list primary assistants" },
   mcp: { command: "mcp", describe: "manage MCP (Model Context Protocol) servers" },
   doctor: { command: "doctor", describe: "diagnose CLI, server and desktop capabilities" },
   serve: { command: "serve", describe: "starts a headless opencorvus server" },
