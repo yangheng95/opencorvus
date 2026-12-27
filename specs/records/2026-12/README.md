@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Harness Slices AW–AX Astra 实机深度审计与源码根因修复记录（15/15 项零冲突根治，含 1 P1 与 11 图可见 Chrome 视觉验收）](2026-12-27-harness-slices-aw-ax-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 第十二轮 Astra 实机深度审计（Slices AS–AV，端口 18011–18024，23 项确证缺陷 / 17 项零冲突根治与 9 项可见 Chromium 视觉复核）与源码优化方案](2026-12-27-round12-harness-slices-as-av-ports-18011-18024-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AS–AT，12/12 项确证缺陷全量零冲突根治含可见有头 Chrome 13 图视觉复核）源码优化与复验方案](2026-12-27-harness-slices-as-at-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（Provider Auth Prompts & Execute / Archived Session Error Contracts / Attachment Variant Vocabulary / Canonical SessionID Boundaries / Session Update Title Schema / Terminal Clear Focus / Provider Discovery Inventory / SideChat & Main Scroll Overflow / Empty Squad ZIP Localization / Squad Market & Mailbox Focus / Mailbox Markdown Preview，Slices AQ–AR 13 项确认缺陷 + 横向根治）源码优化与实机复验方案](2026-12-27-harness-slices-aq-ar-provider-session-scroll-focus-audit.md)
