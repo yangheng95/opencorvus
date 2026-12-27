@@ -250,7 +250,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/work-ledger/events` | Subscribe to Work Ledger change notifications Errors: `UnauthorizedError`, `UnknownError`. | `workLedger.events` |
 | PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | Pin or unpin a Work Ledger item Body: `pinned`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskGlobalProjectBindingError`, `UnauthorizedError`. | `workLedger.setItemPinned` |
 | PATCH | `/work-ledger/project/{projectID}/pin` | Pin or unpin a Work Ledger project Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `workLedger.setProjectPinned` |
-| GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item Required query parameters `directory`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `workLedger.selection` |
+| GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `workLedger.selection` |
 
 ### Session
 
@@ -588,14 +588,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/pty` | List PTY sessions Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
-| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.create` |
+| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | Remove PTY session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | Get PTY session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | Update PTY session Body: `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | Write PTY input Body: `data`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.input` |
 | GET | `/pty/{ptyID}/output` | Stream PTY output Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | Open system terminal Body: `cwd`, `profileID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.open` |
-| GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
+| GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
 
 ### File / Search
 

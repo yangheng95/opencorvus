@@ -34417,6 +34417,15 @@ export type PtyCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Non-canonical configuration file
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NonCanonicalConfigFileError"
+  }
 }
 
 export type PtyCreateError = PtyCreateErrors[keyof PtyCreateErrors]
@@ -50377,6 +50386,15 @@ export type TerminalProfilesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Non-canonical configuration file
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NonCanonicalConfigFileError"
+  }
 }
 
 export type TerminalProfilesError = TerminalProfilesErrors[keyof TerminalProfilesErrors]
@@ -51979,8 +51997,11 @@ export type WorkLedgerSelectionData = {
     kind: "task" | "session"
     id: string
   }
-  query: {
-    directory: string
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
+     */
+    directory?: string
   }
   url: "/work-ledger/selection/{kind}/{id}"
 }

@@ -5346,7 +5346,7 @@ export class ExpertSquad extends HeyApiClient {
   /**
    * Install one bundled expert squad
    *
-   * Installs the selected bundled expert-squad payload package into the explicitly selected project or user-global catalog without activating or overwriting it. If that scope already contains the package, installed is false and version/packageDigest describe the existing bytes at targetRoot.
+   * Installs the selected bundled expert-squad payload package into the explicitly selected project or user-global catalog without activating or overwriting it. If that scope already contains the package, operation is unchanged and before/after describe the existing bytes at targetRoot.
    */
   public installPayload<ThrowOnError extends boolean = false>(
     parameters: {
@@ -21616,7 +21616,7 @@ export class WorkLedger extends HeyApiClient {
       "x-opencorvus-directory"?: string
       kind: "task" | "session"
       id: string
-      directory: string
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {

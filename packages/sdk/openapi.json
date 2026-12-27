@@ -11858,6 +11858,7 @@
             "type": "object"
           },
           "methodID": {
+            "minLength": 1,
             "type": "string"
           },
           "type": {
@@ -32768,9 +32769,11 @@
       "WellKnownAuth": {
         "properties": {
           "key": {
+            "minLength": 1,
             "type": "string"
           },
           "token": {
+            "minLength": 1,
             "type": "string"
           },
           "type": {
@@ -33640,7 +33643,7 @@
   "info": {
     "description": "opencorvus api",
     "title": "opencorvus",
-    "version": "0.0.1-alpha"
+    "version": "0.3.12"
   },
   "openapi": "3.1.1",
   "paths": {
@@ -45150,7 +45153,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45168,7 +45173,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45186,7 +45193,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45386,11 +45395,15 @@
                 "additionalProperties": false,
                 "properties": {
                   "expectedRevision": {
+                    "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "goalID": {
+                    "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "reason": {
@@ -45402,6 +45415,7 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "status": {
@@ -45464,7 +45478,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45482,7 +45498,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45500,7 +45518,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45708,6 +45728,7 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "tokenBudget": {
@@ -45758,7 +45779,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45776,7 +45799,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -45794,7 +45819,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "id": {
+                                  "maxLength": 200,
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "kind": {
@@ -52288,7 +52315,7 @@
     },
     "/expert-squad/install-payload": {
       "post": {
-        "description": "Installs the selected bundled expert-squad payload package into the explicitly selected project or user-global catalog without activating or overwriting it. If that scope already contains the package, installed is false and version/packageDigest describe the existing bytes at targetRoot.",
+        "description": "Installs the selected bundled expert-squad payload package into the explicitly selected project or user-global catalog without activating or overwriting it. If that scope already contains the package, operation is unchanged and before/after describe the existing bytes at targetRoot.",
         "operationId": "expertSquad.installPayload",
         "parameters": [
           {
@@ -105452,6 +105479,33 @@
               }
             },
             "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NonCanonicalConfigFileError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Non-canonical configuration file"
           }
         },
         "summary": "Create PTY session",
@@ -105870,6 +105924,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "data": {
                     "maxLength": 65536,
@@ -159288,6 +159343,33 @@
               }
             },
             "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NonCanonicalConfigFileError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Non-canonical configuration file"
           }
         },
         "summary": "List system terminal profiles",
@@ -163924,6 +164006,15 @@
         "operationId": "workLedger.selection",
         "parameters": [
           {
+            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -163947,15 +164038,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "directory",
             "required": true,
             "schema": {
               "minLength": 1,

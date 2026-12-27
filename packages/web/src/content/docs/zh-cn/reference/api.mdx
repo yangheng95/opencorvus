@@ -250,7 +250,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/work-ledger/events` | 订阅工作台账变更通知 错误: `UnauthorizedError`, `UnknownError`. | `workLedger.events` |
 | PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | 置顶或取消置顶台账条目 请求体: `pinned`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskGlobalProjectBindingError`, `UnauthorizedError`. | `workLedger.setItemPinned` |
 | PATCH | `/work-ledger/project/{projectID}/pin` | 置顶或取消置顶台账项目 请求体: `pinned`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `workLedger.setProjectPinned` |
-| GET | `/work-ledger/selection/{kind}/{id}` | 读取工作台账中选定的条目 必填查询参数 `directory`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `workLedger.selection` |
+| GET | `/work-ledger/selection/{kind}/{id}` | 读取工作台账中选定的条目 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `workLedger.selection` |
 
 ### 会话
 
@@ -588,14 +588,14 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/pty` | 列出伪终端会话 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
-| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.create` |
+| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | 移除伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | 更新伪终端会话 请求体: `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | 写入伪终端输入 请求体: `data`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.input` |
 | GET | `/pty/{ptyID}/output` | 流式读取伪终端输出 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | 打开系统终端 请求体: `cwd`, `profileID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.open` |
-| GET | `/terminal/profiles` | 列出系统终端配置 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
+| GET | `/terminal/profiles` | 列出系统终端配置 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
 
 ### 文件与搜索
 
