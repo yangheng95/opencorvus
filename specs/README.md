@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus Harness 第十二轮 Astra 实机深度审计（Slices AS–AV，端口 18011–18024，23 项确证缺陷 / 17 项零冲突根治与 9 项可见 Chromium 视觉复核）与源码优化方案](records/2026-12/2026-12-27-round12-harness-slices-as-av-ports-18011-18024-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AS–AT，12/12 项确证缺陷全量零冲突根治含可见有头 Chrome 13 图视觉复核）源码优化与复验方案](records/2026-12/2026-12-27-harness-slices-as-at-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（Panel Task Binding / ACP Protocol / Expert Squad Namespace / RSI Workspace Verifier / Trace Focus / Worktree Actions / SideChat Scroll / Rollout Focus / Git Drawers / Gateway Notes / Document Find，Slices AO–AP 15 项确认缺陷 + 横向根治）源码优化与实机复验方案](records/2026-12/2026-12-27-harness-slices-ao-ap-acp-panel-rsi-workbench-audit.md)
 - [OpenCorvus 第二十四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 128–132）](records/2026-12/2026-12-27-round24-systemic-coherence-audit-and-consolidation.md)
