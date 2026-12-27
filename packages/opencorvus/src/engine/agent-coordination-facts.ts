@@ -271,7 +271,7 @@ function factOrder(left: { created_at: number; outcome_id: string }, right: { cr
   return left.created_at - right.created_at || (left.outcome_id < right.outcome_id ? -1 : left.outcome_id > right.outcome_id ? 1 : 0)
 }
 
-export type AgentCoordinationActionProjection = {
+type AgentCoordinationActionProjection = {
   status: "pending" | "completed" | "failed" | "superseded"
   result: Record<string, unknown>
   terminalOutcome?: AgentCoordinationActionOutcomeFact

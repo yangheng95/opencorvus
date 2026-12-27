@@ -473,10 +473,11 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
   test("BB-02, BB-03, BB-07, BB-08: whitespace hook command rejected, blank Space selectors return 400, RSI events query is strict, Usage rejects numeric offsets", async () => {
     // BB-02: whitespace-only fail_closed hook command rejected by schema
     const blankHook = DeclarativeHookEntrySchema.safeParse({ command: "   ", fail_closed: true })
-    expect(blankHook.success).toBe(false)
-    const validHook = DeclarativeHookEntrySchema.safeParse({ command: "  echo ok", fail_closed: true })
-    expect(validHook.success).toBe(true)
-    if (validHook.success) expect(validHook.data.command).toBe("  echo ok")
+    expect(blankHook.error?.issues).toContainEqual({
+      code: "custom", path: ["command"], message: "command hook requires a non-empty 'command' field",
+    })
+    const validHook = DeclarativeHookEntrySchema.parse({ command: "  echo ok", fail_closed: true })
+    expect(validHook.command).toBe("  echo ok")
 
     // BB-03: blank Artifact Space scope selectors return 400 on both list and detail routes
     const app = Server.App()

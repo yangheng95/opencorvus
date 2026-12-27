@@ -49,7 +49,20 @@ const response = (body: unknown, status = 200): TransportResponse => ({
 })
 const failure = response({ name: "Unavailable" }, 503)
 const saved = response({ config: selection, origin: { model: "session", variant: "session" } })
-const created = { missionID: "mis_db", sessionID, directory, status: "draft" }
+const created: Awaited<ReturnType<typeof createMissionDraft>> = {
+  missionID: "mis_db",
+  sessionID,
+  directory,
+  boardLane: "backlog",
+  created: 1,
+  updated: 1,
+  interruptible: false,
+  pendingInteractions: 0,
+  productPillar: "work",
+  taskStats: { inactive: 0, running: 0, total: 0 },
+  tasks: [],
+  title: "DB",
+}
 function modelResponse(request: TransportRequest) {
   const path = request.path.split("?")[0]
   if (path === "provider") return response(catalog)

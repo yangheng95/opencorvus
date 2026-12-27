@@ -95,7 +95,9 @@ describe("config dependency readiness is a receipt, not a directory", () => {
         await writeKilledInstallTree(dir, version)
 
         await publishReceipt(dir, version)
-
+        const installed = JSON.parse(await fs.readFile(path.join(dir, "node_modules", PLUGIN, "package.json"), "utf8"))
+        expect(await PackageInstallReceipt.isPublished({ root: dir, package: PLUGIN, version })).toBe(true)
+        expect(installed).toEqual({ name: PLUGIN, version })
         expect(await Config.needsInstall(dir)).toBe(false)
       },
     })

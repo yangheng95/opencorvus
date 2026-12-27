@@ -100,9 +100,11 @@ describe("Round 10 Astra Slices AI & AJ positive contract suite", () => {
       path: "sub",
       content: "dropped",
     })
-    expect(dirWithContent.success).toBe(false)
-    expect(File.CreateRequest.safeParse({ type: "directory", path: "sub" }).success).toBe(true)
-    expect(File.CreateRequest.safeParse({ type: "file", path: "a.txt", content: "ok" }).success).toBe(true)
+    expect(dirWithContent.error?.issues).toMatchObject([{ code: "unrecognized_keys", keys: ["content"], path: [] }])
+    const directory = { type: "directory", path: "sub" } as const
+    const file = { type: "file", path: "a.txt", content: "ok" } as const
+    expect(File.CreateRequest.parse(directory)).toEqual(directory)
+    expect(File.CreateRequest.parse(file)).toEqual(file)
 
     const automation = {
       name: "Two projects",

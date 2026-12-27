@@ -294,6 +294,7 @@ test("automation service sends the full lifecycle through global target-aware HT
     id: "run_accepted",
     automationId: "atm_1",
     fireId: "atm_fire_accepted",
+    fireStartedAt: 1000,
     origin: "manual_api",
     disposition: null,
     closureEventID: null,

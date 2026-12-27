@@ -5,7 +5,7 @@ import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
 import { type BrowserNodeSidecarRuntime, resolveBrowserNodeSidecarRuntime } from "./node-sidecar"
 import { resolveTaskProcessExecution } from "@/engine/task-execution-capsule-binding"
 
-export interface BrowserNodeSidecarRunResult<TResult> {
+interface BrowserNodeSidecarRunResult<TResult> {
   result: TResult
   stderr: string
   exitCode: number | null

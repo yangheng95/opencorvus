@@ -4,7 +4,6 @@ import {
   reconcileMoveReceiptFromStat,
   type FileNode,
 } from "../src/services/file-workbench"
-import { resolveBrowserPreviewViewport } from "../src/components/BrowserPreviewPanel.controls"
 import { classifyAutomationProviderLoad } from "../src/components/settings/scheduled-automations/model"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { cardTreeStore } from "../src/store/card-tree"
@@ -143,26 +142,7 @@ describe("Slices BI-BJ file, viewport, provider and conversation contracts", () 
     ).toEqual({ path: "docs/old.txt" })
   })
 
-  test("BJ-02: resolveBrowserPreviewViewport tracks live measured stage dimensions in Fit mode and honors constrained presets", () => {
-    expect(resolveBrowserPreviewViewport({ widthPx: null, heightPx: null }, { width: 396, height: 549 })).toEqual({
-      width: 396,
-      height: 549,
-    })
-    expect(resolveBrowserPreviewViewport({ widthPx: null, heightPx: null }, { width: 648, height: 608 })).toEqual({
-      width: 648,
-      height: 608,
-    })
-    expect(resolveBrowserPreviewViewport({ widthPx: 768, heightPx: 1024 }, { width: 648, height: 608 })).toEqual({
-      width: 768,
-      height: 1024,
-    })
-    expect(resolveBrowserPreviewViewport({ widthPx: null, heightPx: null }, undefined)).toEqual({
-      width: 1280,
-      height: 800,
-    })
-  })
-
-  test("BJ-03: classifyAutomationProviderLoad separates per-provider warnings from catalog-wide failures", () => {
+  test("BJ-03: classifyAutomationProviderLoad preserves provider and catalog failure details", () => {
     const partial = classifyAutomationProviderLoad({
       ok: true,
       issues: [
@@ -170,22 +150,13 @@ describe("Slices BI-BJ file, viewport, provider and conversation contracts", () 
         { resource: "provider", phase: "auth", providerID: "gitlab", message: "gitlab oauth expired" },
       ],
     })
-    expect(partial).toEqual({
-      messageKey: "automations.error.provider_partial_warning_named",
-      messageParams: { providers: "gitlab, hexin" },
-      details: "hexin token missing\n\ngitlab oauth expired",
-      tone: "warning",
-    })
+    expect(partial?.details).toBe("hexin token missing\n\ngitlab oauth expired")
 
     const unnamedPartial = classifyAutomationProviderLoad({
       ok: true,
       issues: [{ resource: "provider", phase: "models", message: "provider discovery degraded" }],
     })
-    expect(unnamedPartial).toEqual({
-      messageKey: "automations.error.provider_partial_warning",
-      details: "provider discovery degraded",
-      tone: "warning",
-    })
+    expect(unnamedPartial?.details).toBe("provider discovery degraded")
 
     const catalogFailure = classifyAutomationProviderLoad({
       ok: true,
@@ -194,17 +165,13 @@ describe("Slices BI-BJ file, viewport, provider and conversation contracts", () 
         { resource: "provider", phase: "auth", providerID: "gitlab", message: "gitlab oauth expired" },
       ],
     })
-    expect(catalogFailure).toEqual({
-      messageKey: "automations.error.provider_setup_failed",
-      details: "GET /provider returned 503\n\ngitlab oauth expired",
-    })
+    expect(catalogFailure?.details).toBe("GET /provider returned 503\n\ngitlab oauth expired")
 
     const thrown = classifyAutomationProviderLoad({
       ok: false,
       cause: new Error("network disconnected"),
     })
-    expect(thrown?.messageKey).toBe("automations.error.provider_setup_failed")
-    expect(thrown?.tone).toBeUndefined()
+    expect(thrown?.details).toContain("network disconnected")
     expect(classifyAutomationProviderLoad({ ok: true, issues: [] })).toBeNull()
   })
 

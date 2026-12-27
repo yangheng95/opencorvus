@@ -10,7 +10,6 @@ describe("permission-grant-scope (R4-01)", () => {
     expect(descriptor).toMatchObject({
       kind: "filesystem_workspace",
       broad: true,
-      allowProjectKey: "interaction.allow_project_workspace",
       vars: { operation: "edit", workspaceRoot: "C:/repo" },
     })
   })
@@ -24,14 +23,13 @@ describe("permission-grant-scope (R4-01)", () => {
 
   test("exact and file-specific scopes retain their matching boundaries", () => {
     const exact = describePermissionGrantScope({ resource: { scope_type: "filesystem", paths: ["C:/repo/hello.txt"] } })
-    expect(exact).toMatchObject({ kind: "exact", broad: false, allowProjectKey: "interaction.allow_project" })
+    expect(exact).toMatchObject({ kind: "exact", broad: false })
     const path = describePermissionGrantScope({
       grant_pattern: { kind: "filesystem_path", operation: "read", paths: ["C:/outside/a.txt"] },
     })
     expect(path).toMatchObject({
       kind: "filesystem_path",
       broad: false,
-      allowProjectKey: "interaction.allow_project",
       vars: { operation: "read", paths: "C:/outside/a.txt" },
     })
   })

@@ -2,7 +2,7 @@ import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { HostAgentRegistry } from "@/agent/host-agent-registry"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 
-export type NativeAgentRegistryLifecycleReceipt = Readonly<{
+type NativeAgentRegistryLifecycleReceipt = Readonly<{
   explicit_entries_detached: number
   default_project_states_detached: number
   registries: readonly Awaited<ReturnType<typeof PrimaryAssistantRegistry.reset>>[]

@@ -16,7 +16,7 @@ type StageToolMaterializerBindingInput = {
 const bindingSymbol = Symbol("opencorvus.stage-tool-materializer-binding")
 const internalSymbol = Symbol("opencorvus.internal-stage-tool-binding")
 
-export type InternalStageToolBinding = Readonly<{ adapterID: AgentDispatchAdapterID; toolName: string }>
+type InternalStageToolBinding = Readonly<{ adapterID: AgentDispatchAdapterID; toolName: string }>
 
 export function bindInternalStageTool<T extends object>(tool: T, binding: InternalStageToolBinding): T {
   Object.defineProperty(tool, internalSymbol, {

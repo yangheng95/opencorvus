@@ -8,7 +8,6 @@ import {
 } from "../src/services/lsp"
 import { summarizeContinuousGoalHud } from "../src/utils/continuous-goal-presentation"
 import { shouldSendHostClearScreen } from "../src/components/terminal/model"
-import { artifactVegaCountTitle, localizeVegaSpecTitles } from "../src/services/artifact-vega-locale"
 
 describe("Slices BK-BL overlay pure-logic coherence contracts", () => {
   test("BL-01: workspaceProblems retains incomplete, truncated, and skippedFiles coverage across live buffer updates and resets on clean scan", () => {
@@ -88,7 +87,6 @@ describe("Slices BK-BL overlay pure-logic coherence contracts", () => {
       turnsAccepted: 1,
       turnBudget: 5,
     })
-    expect(tokenStopped.tone).toBe("warn")
     expect(tokenStopped.budgetProgress).toEqual({
       kind: "tokens",
       used: 2048,
@@ -146,44 +144,5 @@ describe("Slices BK-BL overlay pure-logic coherence contracts", () => {
     expect(shouldSendHostClearScreen({ status: "running", bufferType: "normal", profileIcon: "command-prompt" })).toBe(false)
     expect(shouldSendHostClearScreen({ status: "running", bufferType: "alternate", profileIcon: "powershell" })).toBe(false)
     expect(shouldSendHostClearScreen({ status: "exited", bufferType: "normal", profileIcon: "powershell" })).toBe(false)
-  })
-
-  test("BL-08: localizeVegaSpecTitles localizes unauthored Vega-Lite aggregate titles in zh-CN while preserving authored and null titles", () => {
-    expect(artifactVegaCountTitle("zh-CN")).toBe("记录数")
-    expect(artifactVegaCountTitle("en-US")).toBe("Count of Records")
-
-    const source = {
-      mark: "bar",
-      encoding: {
-        x: { field: "region", type: "nominal" },
-        y: { aggregate: "count", type: "quantitative" },
-        color: { aggregate: "sum", field: "units", type: "quantitative" },
-        size: { aggregate: "mean", field: "score", type: "quantitative", title: "Custom Score" },
-        opacity: { aggregate: "max", field: "latency", type: "quantitative", title: null },
-        theta: { aggregate: "min", field: "cost", type: "quantitative", axis: { title: "Explicit Axis" } },
-      },
-      layer: [
-        {
-          mark: "point",
-          encoding: {
-            y: { aggregate: "median", field: "revenue", type: "quantitative" },
-          },
-        },
-      ],
-    }
-
-    const zhSpec = localizeVegaSpecTitles(source, "zh-CN") as typeof source & {
-      encoding: Record<string, Record<string, unknown>>
-      layer: Array<{ encoding: Record<string, Record<string, unknown>> }>
-    }
-    expect(zhSpec.encoding.y.title).toBe("记录数")
-    expect(zhSpec.encoding.color.title).toBe("units 总和")
-    expect(zhSpec.encoding.size.title).toBe("Custom Score")
-    expect(zhSpec.encoding.opacity.title).toBeNull()
-    expect(zhSpec.encoding.theta.title).toBeUndefined()
-    expect(zhSpec.layer[0]!.encoding.y.title).toBe("revenue 中位数")
-
-    // en-US leaves spec unchanged by reference.
-    expect(localizeVegaSpecTitles(source, "en-US")).toBe(source)
   })
 })

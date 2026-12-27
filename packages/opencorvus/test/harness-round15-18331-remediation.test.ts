@@ -12,7 +12,7 @@ import { LspManager } from "@/lsp/manager"
 import { Memory } from "@/memory"
 import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { Project } from "@/project/project"
-import { QuickNoteContent, validateContent } from "@/quicknote/text-processor"
+import { QuickNoteContent } from "@/quicknote/text-processor"
 import { InvalidAutomationRecurrenceError, Recurrence } from "@/scheduler/recurrence"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
@@ -117,25 +117,34 @@ describe("Round 15 Astra real-machine remediation (BI-01..BK-11)", () => {
       ?.time_archived
     expect(ts2).toBe(ts1)
 
-    // BI-08: rolled-back transaction drops deferred Database.effect from Session.persistPreparedNextInTransaction
+    // BI-08: retry the same prepared Session after rollback and observe only the committed effect.
     await Instance.provide({
       directory: dir,
       fn: async () => {
         const prepared = await Session.prepareNext({ kind: "root", directory: dir, title: "r15 rollback check" })
-        let ran = false
-        try {
-          Database.immediateTransaction((db) => {
-            Session.persistPreparedNextInTransaction(db, prepared)
-            Database.effect(() => {
-              ran = true
-            })
-            throw new Error("intentional rollback")
+        const rollback = new Error("intentional rollback")
+        const receipts: { attempt: string; sessionID: string }[] = []
+        const persist = (db: Database.TxOrDb, attempt: string) => {
+          const session = Session.persistPreparedNextInTransaction(db, prepared)
+          Database.effect(() => {
+            receipts.push({ attempt, sessionID: session.id })
           })
-        } catch {
-          // expected rollback
         }
+        let caught: unknown
+        try {
+          Database.immediateTransaction<void>((db) => {
+            persist(db, "first")
+            throw rollback
+          })
+        } catch (error) {
+          caught = error
+        }
+        expect(caught).toBe(rollback)
+        expect(caught).toMatchObject({ message: "intentional rollback" })
+
+        Database.immediateTransaction((db) => persist(db, "retry"))
         await Database.awaitEffectIdle(5_000)
-        expect(ran).toBe(false)
+        expect(receipts).toEqual([{ attempt: "retry", sessionID: prepared.id }])
       },
     })
   }, 60_000)
@@ -367,14 +376,19 @@ describe("Round 15 Astra real-machine remediation (BI-01..BK-11)", () => {
       command: "echo hi",
       url: "https://example.com/hook",
     })
-    expect(dual.success).toBe(false)
+    expect(dual.error?.issues).toMatchObject([
+      { code: "custom", path: ["url"], message: "hook entry must specify either 'command' or 'url', not both" },
+    ])
     expect(resolveDeclarativeHookKind({ command: "echo hi" })).toBe("command")
     expect(resolveDeclarativeHookKind({ url: "https://example.com/hook" })).toBe("http")
 
     // BJ-08: QuickNote rejects embedded NUL byte
-    expect(QuickNoteContent.safeParse("before\u0000after").success).toBe(false)
-    expect(validateContent("before\u0000after")).toBe(false)
-    expect(validateContent("a".repeat(2_000))).toBe(true)
+    const invalidNote = QuickNoteContent.safeParse("before\u0000after")
+    expect(invalidNote.error?.issues).toMatchObject([
+      { code: "custom", path: [], message: "Content must not contain NUL bytes" },
+    ])
+    const fullNote = "a".repeat(2_000)
+    expect(QuickNoteContent.parse(fullNote)).toBe(fullNote)
 
     // BJ-10: table dataType schema documents presentation hint while accepting mixed/null scalars
     const parsedTable = InteractiveArtifactTable.safeParse({

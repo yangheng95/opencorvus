@@ -24,7 +24,7 @@ import { McpOAuthCallback } from "./oauth-callback"
 
 const nonblankConfigureName = /\S/
 
-export const McpServerNameSchema = z
+const McpServerNameSchema = z
   .string()
   .superRefine((name, context) => {
     if (!nonblankConfigureName.test(name)) {

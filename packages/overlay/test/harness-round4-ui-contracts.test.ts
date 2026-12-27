@@ -161,7 +161,7 @@ test("L-07: reconcilePendingAutomationRun clears a settled manual run receipt af
   }))
 
   const run: AutomationRunView = {
-    id: "run_l07", automationId: "atm_l07", fireId: "fire_l07",
+    id: "run_l07", automationId: "atm_l07", fireId: "fire_l07", fireStartedAt: 1,
     origin: "manual_api", targetScope: "global", targetProjectId: null, session: null,
     outcome: "succeeded", startedAt: 1, completedAt: 2, error: null, closureEventID: null, disposition: null,
   }

@@ -55,11 +55,13 @@ describe("Round 16 (18341) Astra remediation contracts (BM-01..BO-13)", () => {
   })
 
   afterAll(async () => {
-    resetMemoryDatabase()
-    if (prevTaskProcessMode === undefined) delete process.env.OPENCORVUS_TASK_PROCESS_MODE
-    else process.env.OPENCORVUS_TASK_PROCESS_MODE = prevTaskProcessMode
-    await Instance.disposeAll().catch(() => undefined)
-    if (repoDir) await fs.rm(repoDir, { recursive: true, force: true }).catch(() => undefined)
+    try {
+      await resetMemoryDatabase()
+    } finally {
+      if (prevTaskProcessMode === undefined) delete process.env.OPENCORVUS_TASK_PROCESS_MODE
+      else process.env.OPENCORVUS_TASK_PROCESS_MODE = prevTaskProcessMode
+      if (repoDir) await fs.rm(repoDir, { recursive: true, force: true })
+    }
   })
 
   test("BM-01: enqueueTaskRetention delivers typed rejection cleanly without unhandledRejection and drains queued work", async () => {
@@ -94,11 +96,10 @@ describe("Round 16 (18341) Astra remediation contracts (BM-01..BO-13)", () => {
     await Instance.provide({
       directory: repoDir,
       fn: async () => {
-        await Memory.createFile({
+        Memory.writeFile({
           projectId: Instance.project.id,
           title: "Ready check memory",
           content: "Always return ready. when verified.",
-          scope: "project",
           source: "user",
           kind: "fact",
         })
@@ -331,19 +332,39 @@ describe("Round 16 (18341) Astra remediation contracts (BM-01..BO-13)", () => {
       expect(res.status).toBe(200)
     }
 
-    // BO-03: ambiguous Skill import combining content + files or content + contentBase64 returns 400
-    expect(
-      ImportFileInput.safeParse({
-        filename: "SKILL.md",
-        content: "a",
-        files: [{ path: "SKILL.md", content: "b" }],
-      }).success,
-    ).toBe(false)
-    expect(
-      ImportFileInput.safeParse({
-        files: [{ path: "SKILL.md", content: "a", contentBase64: Buffer.from("b").toString("base64") }],
-      }).success,
-    ).toBe(false)
+    // BO-03: single-file and bundle inputs are exclusive, as are the two bundle encodings.
+    const filename = "SKILL.md"
+    const content = "a"
+    const contentBase64 = Buffer.from("b").toString("base64")
+    const textBundle = { files: [{ path: filename, content }] }
+    const encodedBundle = { files: [{ path: filename, contentBase64 }] }
+    expect(ImportFileInput.parse({ filename, content })).toEqual({ filename, content })
+    expect(ImportFileInput.parse(textBundle)).toEqual(textBundle)
+    expect(ImportFileInput.parse(encodedBundle)).toEqual(encodedBundle)
+
+    const mixed = ImportFileInput.safeParse({ filename, content, ...textBundle })
+    expect(mixed.error?.issues[0]).toMatchObject({
+      code: "invalid_union",
+      path: [],
+      errors: [
+        [{ code: "unrecognized_keys", path: [], keys: ["files"] }],
+        [{ code: "unrecognized_keys", path: [], keys: ["content"] }],
+        [{ code: "invalid_type", path: ["archiveBase64"] }, { code: "unrecognized_keys", keys: ["content", "files"] }],
+      ],
+    })
+    const mixedEncoding = ImportFileInput.safeParse({ files: [{ path: filename, content, contentBase64 }] })
+    const issue = mixedEncoding.error?.issues[0]
+    expect(issue).toMatchObject({ code: "invalid_union", path: [] })
+    if (issue?.code === "invalid_union") {
+      expect(issue.errors[1]).toMatchObject([{
+        code: "invalid_union",
+        path: ["files", 0],
+        errors: [
+          [{ code: "unrecognized_keys", path: [], keys: ["contentBase64"] }],
+          [{ code: "unrecognized_keys", path: [], keys: ["content"] }],
+        ],
+      }])
+    }
 
     // BO-04: GET /skill/mounts rejects malformed sessionID with 400 and unknown sessionID with 404
     const badMountSession = await app.request("/skill/mounts?sessionID=%20", { headers })

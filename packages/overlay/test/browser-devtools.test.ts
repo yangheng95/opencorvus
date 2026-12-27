@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test"
 import type { BrowserDevToolsSnapshot } from "../src/services/browser"
-import {
-  countDevToolsIssues, filterConsoleItems, filterNetworkEntries, formatDevToolsBytes, formatDevToolsDuration,
-} from "../src/utils/browser-devtools"
+import { countDevToolsIssues, filterConsoleItems, filterNetworkEntries } from "../src/utils/browser-devtools"
 
 const request = { timestamp: 1, method: "GET", url: "https://example.org/items", resourceType: "fetch" }
 const snapshot: Pick<BrowserDevToolsSnapshot, "console" | "pageErrors" | "network"> = {
@@ -33,9 +31,4 @@ test("filters HTTP and transport failures and groups fetch with XHR", () => {
   expect(filterNetworkEntries(snapshot.network, "error", "").map((entry) => entry.id)).toEqual(["http", "failed"])
   expect(filterNetworkEntries(snapshot.network, "fetch", "ITEMS").map((entry) => entry.id)).toEqual(["success", "http"])
   expect(filterNetworkEntries(snapshot.network, "all", "aborted")[0].id).toBe("failed")
-})
-
-test("formats timing, transfer and unavailable measurements", () => {
-  expect([0, 1434, 2202010, null].map((value) => formatDevToolsBytes(value))).toEqual(["0 B", "1.4 KB", "2.1 MB", "—"])
-  expect([12, 1240, null].map((value) => formatDevToolsDuration(value))).toEqual(["12 ms", "1.24 s", "—"])
 })

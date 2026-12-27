@@ -1,10 +1,10 @@
 import { renderPromptSections } from "@/agent/prompt-projection"
 
-export interface BuildPromptOverlayContext {
+interface BuildPromptOverlayContext {
   contextSections?: readonly string[]
 }
 
-export interface BuildPromptOverlayResult {
+interface BuildPromptOverlayResult {
   sections: string[]
 }
 

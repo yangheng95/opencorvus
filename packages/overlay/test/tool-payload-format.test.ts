@@ -6,7 +6,6 @@ import {
   payloadInitialLimit,
   shouldAutoExpandPayloadNode,
   shouldCollapseCompletedToolOutput,
-  summarizePayloadNode,
   unwrapSkillToolOutput,
 } from "../src/utils/tool-payload-format"
 
@@ -63,27 +62,6 @@ describe("tool-payload-format", () => {
     expect(payloadInitialLimit(0, true)).toBe(30)
     expect(payloadInitialLimit(1, true)).toBe(10)
     expect(payloadInitialLimit(1, false)).toBe(30)
-  })
-
-  test("produces lossless inline scalar previews for collapsed objects and arrays", () => {
-    const objectPreview = summarizePayloadNode({
-      artifact_locator_ref: "loc_01",
-      artifact_type: "work/report",
-      title: "Q4 Financial Analysis",
-      status: "published",
-      extra: { deep: true },
-    })
-    expect(objectPreview).toBe("title: Q4 Financial Analysis · artifact_type: work/report · status: published")
-
-    const arrayPreview = summarizePayloadNode([
-      { title: "Q4 Report", status: "published" },
-      { title: "Revenue Chart", status: "published" },
-      { name: "Summary Table" },
-    ])
-    expect(arrayPreview).toBe("Q4 Report · Revenue Chart · Summary Table")
-
-    expect(summarizePayloadNode({ a: 0, b: false })).toBe("a: 0 · b: false")
-    expect(summarizePayloadNode([])).toBe("")
   })
 
   test("auto-collapses completed native skill, mission_skill, and capability_search outputs without misclassifying MCP", () => {

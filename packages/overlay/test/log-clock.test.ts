@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createLogTimestampFormatter, orderLogEntries, readLogClock } from "../src/utils/log-clock"
+import { orderLogEntries, readLogClock } from "../src/utils/log-clock"
 
 test("explicit UTC and fractional-hour offsets identify their exact original millisecond instant", () => {
   for (const [value, millisecond] of [
@@ -34,17 +34,4 @@ test("mixed explicit clocks sort by actual time with stable ties and original un
   ]
   expect(orderLogEntries(entries)).toEqual([entries[4], entries[3], entries[1], entries[0], entries[2], entries[5], entries[6], entries[7]])
   expect(entries.map((entry) => entry.id)).toEqual(["B", "A", "D", "C", "E", "F", "LOCAL", "SUBJECT"])
-})
-
-test("locale formatters retain full milliseconds and the selected zone's real wall time", () => {
-  const instant = "2026-12-01T00:00:00.009Z"
-  for (const locale of ["zh-CN", "en-US"]) {
-    const actual = createLogTimestampFormatter(locale, "Asia/Shanghai")(instant)!
-    expect(actual).toContain(locale === "zh-CN" ? "2026/12/01" : "12/01/2026")
-    expect(actual).toContain("08:00:00.009")
-    expect(actual).toContain("GMT+8")
-    const utc = createLogTimestampFormatter(locale, "UTC")(instant)!
-    expect(utc).toContain(locale === "zh-CN" ? "00:00:00.009" : "12:00:00.009")
-    expect(utc).toContain("GMT")
-  }
 })

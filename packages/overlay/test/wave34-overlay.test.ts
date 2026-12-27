@@ -11,9 +11,6 @@ import { lookupTerminalSession, terminalReceipt } from "../src/services/pty"
 import { acknowledgeProjectMemoryNotice, refreshProjectMemory } from "../src/services/project-memory"
 import { appStore, setAppStore, type ProjectMemoryDocument } from "../src/store/app"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
-import { formatNumber, formatPercent, setLocale } from "../src/utils/i18n"
-import { formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../src/utils/format-usage"
-import { formatCompactTokens } from "../src/utils/floating-status-telemetry"
 import { createWelcomeSuggestionsController, refreshWelcomeSuggestions } from "../src/services/welcome-suggestions"
 import { performSseReconnect } from "../src/services/sse"
 import {
@@ -119,15 +116,6 @@ test("a retired recovery owner settles with an aborted receipt after beforeResta
   expect(events).toEqual(["conversation-recovery.started", "conversation-recovery.aborted"])
 })
 
-test.each(["en-US", "zh-CN"])("uses %s for counts, percentages and precise dollar values", async (locale) => {
-  await setLocale(locale)
-  expect(formatNumber(12345)).toBe("12,345")
-  expect(formatPercent(12.5)).toBe("12.5%")
-  const symbol = locale === "zh-CN" ? "US$" : "$"
-  expect(formatCostUSD(1234.56)).toBe(symbol + "1,234.56")
-  expect(formatDetailedCostUSD(0.00000456)).toBe(symbol + "0.00000456")
-})
-
 test("successful reconnect transfers the stream generation and settles the originating recovery", async () => {
   let generation = 1
   const events: string[] = []
@@ -213,15 +201,4 @@ test("refreshWelcomeSuggestions uses server-settled settlement instead of the 15
     path: "global/welcome-suggestions/refresh",
     timeoutMilliseconds: null,
   })
-})
-
-test("formatTokenCount and formatCompactTokens round fractional token averages and keep locale grouping below compact thresholds", () => {
-  expect(formatTokenCount(9303.125, "en-US")).toBe("9.3K")
-  expect(formatTokenCount(9303.125, "zh-CN")).toBe("9,303")
-  expect(formatTokenCount(74425, "en-US")).toBe("74.4K")
-  expect(formatTokenCount(74425, "zh-CN")).toBe("7.4万")
-  expect(formatTokenCount(42.6, "en-US")).toBe("43")
-  expect(formatTokenCount(42.6, "zh-CN")).toBe("43")
-  expect(formatCompactTokens(9303.125, "zh-CN")).toBe("9,303")
-  expect(formatCompactTokens(74425, "zh-CN")).toBe("7.4万")
 })

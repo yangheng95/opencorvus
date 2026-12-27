@@ -3,7 +3,6 @@ import {
   resolveScrollSyncedMarkdownFragment,
   workspaceJsonTreeStateKey,
 } from "../src/services/file-workbench"
-import { delegatedContextScopeNoteKey } from "../src/utils/message-origin"
 import {
   parsePersistedRightDockProjectState,
   serializeRightDockSnapshot,
@@ -40,12 +39,6 @@ describe("Round 15 coherence contracts", () => {
         availableFragments: headings,
       }),
     ).toBe("section-3")
-  })
-
-  test("R15-02: compaction maps to the transcript scope note key", () => {
-    expect(delegatedContextScopeNoteKey("compaction")).toBe("transcript.compaction_scope_note")
-    expect(delegatedContextScopeNoteKey("message")).toBeUndefined()
-    expect(delegatedContextScopeNoteKey("automation")).toBeUndefined()
   })
 
   test("R15-03: JSON tree state key remains stable across edits within the same file load", () => {

@@ -1,6 +1,6 @@
 import type { Tool as AITool } from "ai"
 
-export type ExactToolFactories = Readonly<Record<string, () => AITool>>
+type ExactToolFactories = Readonly<Record<string, () => AITool>>
 
 export function materializeExactTool<Factories extends ExactToolFactories>(
   factories: Factories,

@@ -490,7 +490,7 @@ test("DA-15 only actual protected revisions preempt the independent streaming cr
   await using project = await memoryDirectory()
   const { providerID, id: modelID } = streamingModelMetadata
   await writeControlledProject(project.path, { providerID, modelID }, "http://127.0.0.1:9/v1")
-  const decision = { verdict: "inconclusive", notes: "Need independent evidence for the glossary revision." }
+  const decision = { verdict: "inconclusive", notes: "Need independent evidence for the glossary revision." } as const
   using provider = await serveModel(streamingModelMetadata, () => JSON.stringify(decision))
   await Instance.provide({ directory: project.path, fn: async () => {
     const content = "Document cap_temperature and fake_benchmark_answer. Other revision " + crypto.randomUUID()

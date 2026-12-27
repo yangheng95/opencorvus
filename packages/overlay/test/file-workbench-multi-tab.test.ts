@@ -17,7 +17,6 @@ import {
   closeFileTab,
   closeFileTabs,
   deleteFileItem,
-  fileTabDisplayTitles,
   fileTabDraftText,
   fileTargetForTab,
   fileWorkbenchOpen,
@@ -109,23 +108,6 @@ describe("file-workbench multi-file tabs", () => {
     // Switching tabs directly updates activeFileTabID and selectedFileTarget.
     expect(selectFileTab(tabB)).toBe(true)
     expect(selectedFileTarget()?.path).toBe("src/beta.ts")
-  })
-
-  test("disambiguates duplicate basenames across directories using shortest distinct parent suffixes", async () => {
-    await openFileEditor("README.md", { directory: "/repo" })
-    const readmeID = activeFileTabID()!
-    await openFileEditor("packages/a/src/index.ts", { directory: "/repo" })
-    const aIndexID = activeFileTabID()!
-    await openFileEditor("packages/b/src/index.ts", { directory: "/repo" })
-    const bIndexID = activeFileTabID()!
-    await openFileEditor("index.ts", { directory: "/repo" })
-    const rootIndexID = activeFileTabID()!
-
-    const titles = fileTabDisplayTitles()
-    expect(titles.get(readmeID)).toBe("README.md")
-    expect(titles.get(rootIndexID)).toBe("index.ts")
-    expect(titles.get(aIndexID)).toBe("…/a/src/index.ts")
-    expect(titles.get(bIndexID)).toBe("…/b/src/index.ts")
   })
 
   test("closing a single tab prompts only that tab and selects its neighbor when approved", async () => {

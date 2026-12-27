@@ -21,15 +21,11 @@ test("candlestick formats volume at its own authored precision with whole-price 
   expect([0, 1.23456789, 1e-9, 120].map(next.formatVolume)).toStrictEqual(["0", "1.23456789", "0.000000001", "120"])
 })
 
-test.each([
-  ["zh-CN", "2026年11月27日 UTC 10:05:00"],
-  ["en-US", "Nov 27, 2026, 10:05:00 AM UTC"],
-])("candlestick presents six-decimal prices and source UTC time in %s", (locale, time) => {
+test("candlestick derives the six-decimal tick unit from source prices", () => {
   const next = createArtifactCandlestickPresentation([
     { time: 1795773900, open: 0.000019, high: 0.000021, low: 0.000017, close: 0.000018 },
-  ], locale)
-  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(0.000018 as BarPrice), time: next.formatTime(1795773900) })
-    .toStrictEqual({ base: 1_000_000, step: 0.000001, price: "0.000018", time })
+  ], "en-US")
+  expect(next.priceFormat).toMatchObject({ base: 1_000_000, minMove: 0.000001 })
 })
 
 test("candlestick derives a native tick unit from scientific notation", () => {

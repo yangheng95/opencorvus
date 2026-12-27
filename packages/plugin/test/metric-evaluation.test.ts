@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { MetricScorerAuthoringSpecSchema, ShellMetricEvaluatorConfigSchema } from "../src/metric-evaluation"
+import { MetricScorerAuthoringSpecSchema, ShellMetricEvaluatorConfigSchema } from "../src/metric-evaluation.js"
 
 const config = {
   workspace_digest: "b".repeat(64),
@@ -13,7 +13,7 @@ const author = {
 }
 
 test("shell scorers parse exit, numeric and capture strategies at both boundaries", async () => {
-  for (const parse of ["exit_code", "stdout_number", "stdout_pattern"]) {
+  for (const parse of ["exit_code", "stdout_number", "stdout_pattern"] as const) {
     const input = { ...config, parse, ...(parse === "stdout_pattern" ? { pattern: "score=(\\d+)" } : {}) }
     const frozen = { ...input, scorer_revision: "a".repeat(64) }
     expect(ShellMetricEvaluatorConfigSchema.parse(frozen)).toEqual(frozen)

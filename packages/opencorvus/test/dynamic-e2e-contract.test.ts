@@ -76,14 +76,8 @@ describe("Dynamic real-provider evidence contract", () => {
     ).toThrow("did not settle as completed")
   })
 
-  test("accepts only one-attempt Provider activities", () => {
+  test("reports the exact attempt count for a retried Provider activity", () => {
     const request = { id: "act-1", assistant_message_id: "msg-1", time_created: 10 }
-    expect(() =>
-      requireSingleAttemptProviderActivities({
-        requests: [request],
-        outcomes: [{ request_id: "act-1", time_created: 20, data: { outcome: "done", attempt_count: 1 } }],
-      }),
-    ).not.toThrow()
     expect(() =>
       requireSingleAttemptProviderActivities({
         requests: [request],
@@ -92,7 +86,7 @@ describe("Dynamic real-provider evidence contract", () => {
     ).toThrow("Provider activity act-1 used 2 attempts; exactly one is required.")
   })
 
-  test("requires strict overlap between real Provider execution intervals", () => {
+  test("projects single-attempt Provider receipts into strictly overlapping execution intervals", () => {
     const messages = [
       { id: "msg-a", sessionID: "session-a" },
       { id: "msg-b", sessionID: "session-b" },
@@ -101,25 +95,25 @@ describe("Dynamic real-provider evidence contract", () => {
       { request_id: "act-a", time_created: 40, data: { outcome: "done", attempt_count: 1 } },
       { request_id: "act-b", time_created: 50, data: { outcome: "done", attempt_count: 1 } },
     ]
-    expect(
-      requireCrossSessionProviderExecutionOverlap({
-        sessionIDs: ["session-a", "session-b"],
-        messages,
-        requests: [
-          { id: "act-a", assistant_message_id: "msg-a", time_created: 10 },
-          { id: "act-b", assistant_message_id: "msg-b", time_created: 20 },
-        ],
-        outcomes,
-      }),
-    ).toMatchObject({ overlapMs: 20 })
+    const requests = [
+      { id: "act-a", assistant_message_id: "msg-a", time_created: 10 },
+      { id: "act-b", assistant_message_id: "msg-b", time_created: 20 },
+    ]
+    requireSingleAttemptProviderActivities({ requests, outcomes })
+    expect(requireCrossSessionProviderExecutionOverlap({
+      sessionIDs: ["session-a", "session-b"], messages, requests, outcomes,
+    })).toEqual({
+      activities: [
+        { requestID: "act-a", sessionID: "session-a", startedAt: 10, completedAt: 40 },
+        { requestID: "act-b", sessionID: "session-b", startedAt: 20, completedAt: 50 },
+      ],
+      overlapMs: 20,
+    })
     expect(() =>
       requireCrossSessionProviderExecutionOverlap({
         sessionIDs: ["session-a", "session-b"],
         messages,
-        requests: [
-          { id: "act-a", assistant_message_id: "msg-a", time_created: 10 },
-          { id: "act-b", assistant_message_id: "msg-b", time_created: 40 },
-        ],
+        requests: [requests[0], { ...requests[1], time_created: 40 }],
         outcomes,
       }),
     ).toThrow("Worker Provider executions did not overlap")

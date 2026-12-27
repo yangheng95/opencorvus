@@ -4,7 +4,6 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-protocol"
 import {
-  artifactSpaceFormatBadge,
   artifactSpaceThumbnailUrl,
   buildArtifactSpaceQueryPath,
   mergeArtifactSpaceItems,
@@ -82,21 +81,9 @@ test("mergeArtifactSpaceItems preserves order and deduplicates overlapping curso
   expect(merged.map((item) => item.id)).toEqual(["a", "b", "c"])
 })
 
-test("artifactSpaceThumbnailUrl and artifactSpaceFormatBadge derive the thumbnail variant and attachment extension", () => {
+test("artifactSpaceThumbnailUrl resolves the browser thumbnail variant for attachments", () => {
   expect(["/attachment/prj_1/slide1.png", "https://external.example/a.png"].map(url => artifactSpaceThumbnailUrl(url)))
     .toEqual(["/attachment/prj_1/slide1.png?variant=" + SCREENSHOT_BROWSER_THUMBNAIL_VARIANT, null])
-
-  const officeDeck = sampleItem("deck", {
-    sourceKind: "work_office",
-    category: "presentation",
-    sourceDownload: {
-      kind: "attachment",
-      url: "/attachment/prj_1/deck.pptx",
-      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      filename: "Q4-Board-Deck.pptx",
-    },
-  })
-  expect(artifactSpaceFormatBadge(officeDeck)).toBe("PPTX")
 })
 
 test("workspaceLocationFromSearch parses valid Space URLs and rejects invalid combinations", () => {

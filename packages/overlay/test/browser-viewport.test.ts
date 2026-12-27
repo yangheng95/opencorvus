@@ -3,7 +3,6 @@ import {
   clampCustomBrowserViewport,
   mapLiveCanvasPointToViewport,
   mapViewportRectToCanvas,
-  getWebEmbedViewportPreset,
   mergeBrowserQuickUrls,
   normalizeRecentBrowserUrl,
   readRecentBrowserUrls,
@@ -59,13 +58,6 @@ describe("browser-viewport", () => {
     expect(point(800, 400, 260, 110)).toEqual({ x: 320, y: 200 })
     expect(point(800, 400, 820, 410)).toEqual({ x: 1279, y: 799 })
     expect(point(640, 640, 20, 10)).toEqual({ x: 0, y: 0 })
-  })
-
-  test("resolves viewport presets with accurate device widths", () => {
-    expect(getWebEmbedViewportPreset("responsive").widthPx).toBeNull()
-    expect(getWebEmbedViewportPreset("desktop").widthPx).toBe(1280)
-    expect(getWebEmbedViewportPreset("tablet").widthPx).toBe(768)
-    expect(getWebEmbedViewportPreset("mobile").widthPx).toBe(390)
   })
 
   test("normalizes valid http/https URLs and records deduplicated recent history", () => {

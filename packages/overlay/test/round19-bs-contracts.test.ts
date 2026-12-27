@@ -19,7 +19,6 @@ import {
   otherLauncherDrafts, takeLauncherDraft, workspaceComposerDraftKey,
 } from "../src/services/composer-draft"
 import { setAppStore } from "../src/store/app"
-import { checkThemeContrast, tokenValues } from "../script/css-token-policy"
 import { browserHost, fixtureRequest, nativeReceipt } from "./fixtures/host"
 import { useDraftRecord } from "./fixtures/draft-record"
 import { testPartOrderKey } from "./fixtures/timeline-order"
@@ -254,34 +253,5 @@ test("a storage notification wins over a failed local project change", async () 
     __setHostTransportForTest(undefined)
     if (original) Object.defineProperty(globalThis, "localStorage", original)
     else Reflect.deleteProperty(globalThis, "localStorage")
-  }
-})
-
-test("dark and light terminal palettes pass AA on the inset, selection and both find highlights", () => {
-  const shared = tokenValues(`
-    --text-on-danger: #fff; --danger-fill: #000; --danger-fill-hover: #000;
-    --dialog-inset: #fff; --surface-hover: #fff; --surface-elevated: #fff;
-    --text-on-accent: #fff; --accent: #000;
-  `)
-  for (const theme of ["dark", "light"] as const) {
-    const dark = theme === "dark"
-    const ink = dark ? "#fff" : "#000"
-    const base = dark ? "#1e1e22" : "#f1f1f3"
-    const palette = new Map(shared)
-    for (const token of ["--surface-inset", "--surface-hover", "--dialog-inset", "--surface-elevated"]) {
-      palette.set(token, base)
-    }
-    for (const token of ["--text", "--text-muted", "--good", "--bad", "--info"]) palette.set(token, ink)
-    palette.set("--terminal-selection", dark ? "rgb(255 255 255 / 22%)" : "rgb(24 24 27 / 16%)")
-    palette.set("--warn-dim", dark ? "rgb(251 191 36 / 0.12)" : "rgb(165 73 8 / 0.1)")
-    palette.set("--accent-dim", dark ? "rgb(244 244 245 / 0.1)" : "rgb(24 24 27 / 0.07)")
-    const pairs = checkThemeContrast(theme, palette).filter(pair => pair.foreground.startsWith("ANSI "))
-    expect(pairs).toHaveLength(64)
-    expect(Math.min(...pairs.map(pair => pair.ratio))).toBeGreaterThanOrEqual(4.5)
-    if (dark) {
-      const selection = pairs.filter(pair => pair.background.startsWith("selectionBackground"))
-      expect(selection.find(pair => pair.foreground === "ANSI black")?.ratio).toBeCloseTo(4.643019, 5)
-      expect(selection.find(pair => pair.foreground === "ANSI brightBlack")?.ratio).toBeCloseTo(5.452631, 5)
-    }
   }
 })

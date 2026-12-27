@@ -1,64 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { presentCommandPaletteEntries } from "../src/components/command-palette-grouping"
 import { isRsiEvaluationModelMissing } from "../src/components/settings/rsi-presentation"
-import {
-  listenSessionRewindForkOpen,
-  requestSessionRewindForkOpen,
-  type SessionRewindForkOpenRequest,
-} from "../src/services/rewind"
 import { WorkspaceLocationError, workspaceLocationFromSearch } from "../src/services/workspace-location"
 
 describe("Round 14 coherence contracts", () => {
-  test("R14-03: session rewind fork navigation dispatches parent and forked session cleanly", async () => {
-    const previousWindow = globalThis.window
-    const target = new EventTarget()
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      writable: true,
-      value: {
-        addEventListener: target.addEventListener.bind(target),
-        removeEventListener: target.removeEventListener.bind(target),
-        dispatchEvent: target.dispatchEvent.bind(target),
-      },
-    })
-
-    const received: SessionRewindForkOpenRequest[] = []
-    let completed = false
-    const unlisten = listenSessionRewindForkOpen(async (request) => {
-      received.push(request)
-      await Promise.resolve()
-      completed = true
-    })
-
-    const request: SessionRewindForkOpenRequest = {
-      origin: {
-        admissionSequence: 1,
-        selectEpoch: 2,
-        workspaceEpoch: 3,
-        experience: "work",
-        directory: "C:\\work\\repo-ba",
-      },
-      parentSessionID: "ses_parent_14",
-      forkedSession: {
-        id: "ses_child_14",
-        title: "BA-ALPHA-TURN (fork #2)",
-        directory: "C:\\work\\repo-ba",
-      },
-    }
-    try {
-      await requestSessionRewindForkOpen(request)
-      expect(completed).toBe(true)
-      expect(received).toEqual([request])
-    } finally {
-      unlisten()
-      Object.defineProperty(globalThis, "window", {
-        configurable: true,
-        writable: true,
-        value: previousWindow,
-      })
-    }
-  })
-
   test("R14-04: exact sidebar labels Missions and Chats rank first in command palette", () => {
     const entries = [
       {

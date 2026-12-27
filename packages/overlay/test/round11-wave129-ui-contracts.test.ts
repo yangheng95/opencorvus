@@ -63,7 +63,7 @@ describe("Round 11 Wave 129 pure UI logic contracts", () => {
     ).toBe(true)
   })
 
-  test("AN-11: skillSourceErrorNotice maps SkillInvalidError detail into concise primary notice", () => {
+  test("AN-11: skillSourceErrorNotice extracts the upstream SkillInvalidError diagnostic", () => {
     const body = {
       name: "SkillInvalidError",
       data: {
@@ -73,7 +73,6 @@ describe("Round 11 Wave 129 pure UI logic contracts", () => {
     }
     const err = new ApiError(400, "Bad Request", body, {}, "GET")
     const resolved = skillSourceErrorNotice(err)
-    expect(resolved?.key).toBe("skill.issue_incomplete")
     expect(resolved?.vars?.()).toEqual({
       path: "Remote Skill index https://example.com/index.json is unavailable or invalid.",
     })

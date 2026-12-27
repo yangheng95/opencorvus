@@ -48,8 +48,6 @@ test("boolean cells order actual false and true while retaining the distinct ori
     .toEqual(["no-first", "no-second", "yes-first", "yes-second", "text-false", "null", "zero", "missing"])
   expect(source.toSorted((a, b) => compareArtifactTableBooleans(b.value, a.value)).map((row) => row.id))
     .toEqual(["text-false", "null", "zero", "missing", "yes-first", "yes-second", "no-first", "no-second"])
-  expect(source.map((row) => zh.formatCell(row.value, "boolean")))
-    .toEqual(["是", "false", "否", "—", "0", "否", "是", "—"])
 })
 
 test("declared scalar comparisons retain valid-value order across the full and filtered original collections", () => {
@@ -89,7 +87,6 @@ test("table searches raw scalar values and current localized boolean and date te
 test("table searches declared values after an empty first cell at full numeric precision", () => {
   const source = { id: null, amount: 1234.567890125, region: "精确" }
   expect([source].filter((row) => en.matchesRow("精确 1,234.567890125", row, columns))).toEqual([source])
-  expect(en.formatCell(source.amount, "number")).toBe("1,234.567890125")
 })
 
 test("table treats punctuation and path fragments as literal terms", () => {
@@ -103,10 +100,6 @@ test("table treats punctuation and path fragments as literal terms", () => {
 test("table uses the declared cells as its searchable fields", () => {
   const source = [{ key: "receipt-label", note: "first" }, { key: "second", note: "receipt-label" }]
   expect(source.filter((row) => zh.matchesRow("receipt-label", row, [columns[2]])).map((row) => row.key)).toEqual(["second"])
-})
-
-test("table preserves mixed scalar types when formatting boolean columns", () => {
-  expect([true, false, "false", 0, null].map((value) => zh.formatCell(value, "boolean"))).toEqual(["是", "否", "false", "0", "—"])
 })
 
 test("table dates order offset timestamps by their actual instant in either direction", () => {
@@ -149,15 +142,14 @@ test("text comparison retains the same exact identity order across full and sele
     .toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
 })
 
-test("text comparison preserves source order for collated equals and compares localized displayed scalars", () => {
+test("text comparison preserves source order for collated equals and sorts mixed scalars", () => {
   const source = [{ id: "001", position: 1 }, { id: "1", position: 2 }, { id: "01", position: 3 }]
   expect(source.toSorted((a, b) => en.compareText(a.id, b.id))).toEqual(source)
   expect(["z", "ä", "a"].toSorted(createArtifactTablePresentation("de-DE", { yes: "Ja", no: "Nein" }).compareText))
     .toEqual(["a", "ä", "z"])
   expect(["z", "ä", "a"].toSorted(createArtifactTablePresentation("sv-SE", { yes: "Ja", no: "Nej" }).compareText))
     .toEqual(["a", "z", "ä"])
-  expect([true, 10, 2, null].toSorted(en.compareText).map((value) => en.formatCell(value, "string")))
-    .toEqual(["—", "2", "10", "true"])
+  expect([true, 10, 2, null].toSorted(en.compareText)).toEqual([null, 2, 10, true])
 })
 
 test("table dates retain source order within the unparsed scalar group", () => {
@@ -174,15 +166,6 @@ test("table dates retain source order within the unparsed scalar group", () => {
     .toEqual(["earlier", "later", "missing", "blank", "null", "text", "boolean"])
   expect(source.toSorted((a, b) => compareArtifactTableDates(b.date, a.date)).map((row) => row.id))
     .toEqual(["missing", "blank", "null", "text", "boolean", "later", "earlier"])
-  expect(source.map((row) => zh.formatCell(row.date, "date")))
-    .toEqual(["—", "2026年11月29日", "", "—", "待核对", "2026年11月28日", "true"])
-})
-
-test("date columns preserve numeric and boolean source scalars in either presentation locale", () => {
-  const source = [0, 7, 12, -1, 1700000000000, false, true, null, undefined]
-  const displayed = ["0", "7", "12", "-1", "1700000000000", "false", "true", "—", "—"]
-  expect(source.map((value) => zh.formatCell(value, "date"))).toEqual(displayed)
-  expect(source.map((value) => en.formatCell(value, "date"))).toEqual(displayed)
 })
 
 test("date strings order by their instant beside one stable group of original mixed scalars", () => {

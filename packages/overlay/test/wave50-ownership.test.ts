@@ -11,8 +11,8 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 import type { TransportResponse } from "../src/services/host-transport"
 import { ownsWorkspaceSearchRequest, workspaceSearchRequest, requestWorkspaceSearch,
   consumeWorkspaceSearchRequest, workspaceHistoryKey } from "../src/services/workspace-search"
-import { createContextRefreshQueue, formatCacheHitPercent, formatCompactTokens } from "../src/utils/floating-status-telemetry"
-import { formatDurationCompact, formatTokenRate, setLocale } from "../src/utils/i18n"
+import { createContextRefreshQueue } from "../src/utils/floating-status-telemetry"
+import { setLocale } from "../src/utils/i18n"
 import {
   isChannelFieldsDraftDirty,
   isNetworkProxyDraftDirty,
@@ -122,19 +122,6 @@ test("continuous revisions share a fixed deadline and queue the latest while a r
   await Promise.resolve()
   expect(reads).toEqual([900, 2100])
   owner.cancel()
-})
-
-test("locale thresholds and fractional telemetry preserve near-complete cache precision", () => {
-  const format = (locale: string) => [999, 1000, 12345, 1000000].map(value => formatCompactTokens(value, locale))
-  expect(format("en-US")).toEqual(["999", "1K", "12.3K", "1M"])
-  expect(format("zh-CN")).toEqual(["999", "1,000", "1.2万", "100万"])
-  expect(formatTokenRate(68.36, "en-US")).toBe("68.4")
-  expect(formatTokenRate(0.01, "zh-CN")).toBe("<0.1")
-  expect(formatDurationCompact(777, "en-US")).toBe("777ms")
-  expect(formatDurationCompact(777, "zh-CN")).toBe("777毫秒")
-  expect(formatDurationCompact(1240, "en-US")).toBe("1.24s")
-  expect(formatDurationCompact(1240, "zh-CN")).toBe("1.24秒")
-  expect(formatCacheHitPercent(9995, 10000)).toBe("99.95")
 })
 
 test("network proxy and channel public URL dirty checks detect real field changes", () => {

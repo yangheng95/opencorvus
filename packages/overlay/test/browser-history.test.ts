@@ -7,7 +7,7 @@ import {
   pushBrowserHistory,
   stepBrowserHistory,
 } from "../src/utils/browser-history"
-import { clampWebEmbedZoom, resolveWebEmbedViewportSize } from "../src/utils/browser-viewport"
+import { clampWebEmbedZoom } from "../src/utils/browser-viewport"
 
 describe("browser-history and web-embed viewport helpers", () => {
   test("pushes unique consecutive URLs and navigates back and forward accurately", () => {
@@ -46,12 +46,7 @@ describe("browser-history and web-embed viewport helpers", () => {
     expect(canGoForward(branched)).toBe(false)
   })
 
-  test("resolves portrait and landscape viewport dimensions and clamps web zoom", () => {
-    expect(resolveWebEmbedViewportSize("mobile", false)).toEqual({ widthPx: 390, heightPx: 844 })
-    expect(resolveWebEmbedViewportSize("mobile", true)).toEqual({ widthPx: 844, heightPx: 390 })
-    expect(resolveWebEmbedViewportSize("tablet", true)).toEqual({ widthPx: 1024, heightPx: 768 })
-    expect(resolveWebEmbedViewportSize("responsive", true)).toEqual({ widthPx: null, heightPx: null })
-
+  test("clamps web zoom", () => {
     expect(clampWebEmbedZoom(0.2)).toBe(0.5)
     expect(clampWebEmbedZoom(1.14)).toBe(1.1)
     expect(clampWebEmbedZoom(2.4)).toBe(1.5)

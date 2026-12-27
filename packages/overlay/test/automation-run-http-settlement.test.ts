@@ -15,6 +15,7 @@ for (const kind of ["browser", "tauri"] as const) {
       id: "atr_completed",
       automationId: "atm_long",
       fireId: "atm_fire",
+      fireStartedAt: startedAt,
       origin: "manual_api",
       targetScope: "global",
       targetProjectId: "prj_result",

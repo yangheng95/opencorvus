@@ -255,7 +255,7 @@ describe("Round 15 Phase A — Slices BI/BJ/BK positive remediation contracts", 
         await fs.writeFile(path.join(project.path, "cap.txt"), body, "utf8")
         await fs.writeFile(path.join(project.path, "capB.txt"), body, "utf8")
 
-        const read = await ToolRegistry.initialize(ReadTool)
+        const read = await ToolRegistry.initialize(ReadTool, { agentID: "chat" })
         const executionSurface = createToolExecutionSurface({ toolIDs: ["read"], permission: [] })
         const sessionID = Identifier.ascending("session")
         const ctx = {

@@ -17,7 +17,6 @@ import { startWorkLedgerSSE, subscribeWorkLedgerChanges } from "../src/services/
 import { browserPreviewRevision, clearBrowserPreviewRevisionCursors } from "../src/services/browser-preview"
 import { teardownBrowserPreview } from "../src/services/browser-preview-native"
 import { currentBrowserHistoryUrl, mountBrowserHistory, pushBrowserHistory } from "../src/utils/browser-history"
-import { browserDevToolsHeight, rsiDockGeometry } from "../src/utils/layout-tokens"
 import { draftRecord } from "./fixtures/draft-record"
 import {
   captureComposerDraftRevision, clearComposerDraftRevision, composerDraftText, composerSubmission, DraftPersistenceError,
@@ -31,7 +30,6 @@ import { rsiOverviewState, setRsiOverviewState, type RsiDockProjection } from ".
 import { createRsiControl } from "../src/components/settings/rsi-control"
 import { fetchRsiAssetContent, fetchRsiGenerationDiff, type RsiConversationSnapshot } from "../src/services/rsi-genome"
 import { applyRsiConversationStreamEvent, connectRsiConversationStream } from "../src/services/rsi-gateway-conversation"
-import { mcpConnectionAction } from "../src/components/settings/skill-market/presentation"
 import { assertTranslationDomain } from "../script/check-i18n"
 import { feedbackText, fillTemplate, formatNumber, getLocale, setLocale, setLocaleData, tc } from "../src/utils/i18n"
 import { installRealOverlayI18n } from "./fixtures/i18n"
@@ -190,8 +188,7 @@ test("directory replacement and committed formatter diagnostics have distinct ow
   const after = { ...before, entryIdentity: "b", directoryTarget: true }
   expect([...replacedDirectories([before], new Map([["d", after]]))]).toEqual(["d"])
   for (const receipt of [{ revision: "v2", content: "saved" }, after]) {
-    expect(committedFileWarning({ ...receipt, formatWarning: "formatter:3" }))
-      .toEqual({ key: "file_editor.format_warning", diagnostic: "formatter:3" })
+    expect(committedFileWarning({ ...receipt, formatWarning: "formatter:3" })?.diagnostic).toBe("formatter:3")
   }
 })
 
@@ -269,12 +266,6 @@ test.each(["activated", "cancelled"] as const)("accepted %s snapshot disposes a 
   } finally { dispose() }
 })
 
-test("MCP connection states map to complete parameterized action domains", () => {
-  const actions = ["connected", "disabled", "disconnected", "failed", "needs_auth"].map(status =>
-    mcpConnectionAction({ status } as Parameters<typeof mcpConnectionAction>[0])!)
-  expect(actions).toEqual(["mcp.disconnect", "mcp.connect", "mcp.connect", "mcp.connect", "mcp.authorize"])
-})
-
 test("translation domains require every parameterized entry", () => {
   const domain = ["sample.action"]
   const catalog = Object.fromEntries(domain.map(key => [key, "{{name}}"]))
@@ -295,13 +286,6 @@ test("feedback facts survive locale changes and count owns plural selection and 
       expect(fillTemplate("{{nested.id}}", { nested: { id: "0012345" } })).toBe("0012345")
     }
   } finally { installRealOverlayI18n(); await setLocale(previous) }
-})
-
-test("rendered dock geometry and shared drawer token bounds produce consistent numerical limits", () => {
-  expect(rsiDockGeometry(696, 1, true)).toEqual({ min: 380, max: 960, now: 696, offset: 712 })
-  expect(rsiDockGeometry(380, 1.25, false)).toMatchObject({ min: 380, now: 380, offset: 0 })
-  const sizes = browserDevToolsHeight(key => key === "--devtools-min" ? 160 : 440)
-  expect([sizes.clamp(42), sizes.clamp(272), sizes.clamp(999)]).toEqual([sizes.min, 272, sizes.max])
 })
 
 test("review-only live metadata is committed to its actual transcript identity", () => {

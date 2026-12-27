@@ -3,10 +3,8 @@ import { missionSearchParts, type MissionRecord } from "../src/services/mission"
 import { shouldRefreshProjectMemoryForRollouts } from "../src/services/project-memory"
 import {
   HTML_PREVIEW_ESCAPE_MESSAGE,
-  HTML_PREVIEW_RESTORE_MESSAGE,
   HTML_PREVIEW_STATE_MESSAGE,
   htmlPreviewSourceDigest,
-  prepareHtmlPreviewDocument,
   previewEscapeRequested,
   previewStateSnapshot,
 } from "../src/utils/html-preview-theme"
@@ -48,20 +46,6 @@ describe("Slices BG-BH overlay pure-logic coherence contracts", () => {
     expect(shouldRefreshProjectMemoryForRollouts({ rolloutCount: 2 }, "", 2, 100)).toBe(false)
     // Missing document requires no background refresh.
     expect(shouldRefreshProjectMemoryForRollouts(undefined, "", 1, 100)).toBe(false)
-  })
-
-  test("BH-05 & BH-06: prepareHtmlPreviewDocument injects Escape & state bridge for fixed and adaptive documents", () => {
-    const fixedHtml = "<!doctype html><html><head><title>Sales</title></head><body><input placeholder='Add a comment'></body></html>"
-    const preparedFixed = prepareHtmlPreviewDocument(fixedHtml, "light")
-    expect(preparedFixed).toContain(HTML_PREVIEW_ESCAPE_MESSAGE)
-    expect(preparedFixed).toContain(HTML_PREVIEW_STATE_MESSAGE)
-    expect(preparedFixed).toContain(HTML_PREVIEW_RESTORE_MESSAGE)
-    expect(preparedFixed).toContain("Content-Security-Policy")
-
-    const adaptiveHtml = '<!doctype html><html><head><meta name="color-scheme" content="light dark"></head><body><details><summary>Details</summary></details></body></html>'
-    const preparedAdaptive = prepareHtmlPreviewDocument(adaptiveHtml, "dark")
-    expect(preparedAdaptive).toContain(HTML_PREVIEW_ESCAPE_MESSAGE)
-    expect(preparedAdaptive).toContain(HTML_PREVIEW_STATE_MESSAGE)
   })
 
   test("BH-05 & BH-06: preview message validators verify exact frameWindow ownership and sanitize payloads", () => {

@@ -116,25 +116,26 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
+          const descriptor = { providerKind: "builtin", toolName: "webfetch" } as const
+          const targetUrl = "http://127.0.0.1:18126/sample"
+          const readOnly = { security_preset: "read-only", permission_mode: "ask", prompt_profile: { active: "base" } } as const
+          expect(Sandbox.resolvePolicy(Instance.directory, { securityPreset: readOnly.security_preset }))
+            .toMatchObject({ mode: "read-only", allowNetwork: false })
           let caught: unknown
           try {
-            assertSandboxAllowsPermissionDescriptor(
-              { providerKind: "builtin", toolName: "webfetch" },
-              { url: "http://127.0.0.1:18126/sample" },
-              { security_preset: "read-only", permission_mode: "ask", prompt_profile: { active: "base" } },
-            )
+            assertSandboxAllowsPermissionDescriptor(descriptor, { url: targetUrl }, readOnly)
           } catch (error) {
             caught = error
           }
           expect(caught).toBeInstanceOf(Sandbox.SandboxNetworkDeniedError)
+          expect(caught).toMatchObject({
+            code: "SANDBOX_NETWORK_DENIED", mode: "read-only", hostname: "127.0.0.1", targetUrl,
+          })
 
-          expect(() =>
-            assertSandboxAllowsPermissionDescriptor(
-              { providerKind: "builtin", toolName: "webfetch" },
-              { url: "https://example.com/docs" },
-              { security_preset: "full-access", permission_mode: "ask", prompt_profile: { active: "base" } },
-            ),
-          ).not.toThrow()
+          const fullAccess = { ...readOnly, security_preset: "full-access" } as const
+          assertSandboxAllowsPermissionDescriptor(descriptor, { url: "https://example.com/docs" }, fullAccess)
+          expect(Sandbox.resolvePolicy(Instance.directory, { securityPreset: fullAccess.security_preset }))
+            .toMatchObject({ mode: "full-access", allowNetwork: true })
         },
       })
     },
@@ -579,11 +580,11 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
     expectRejected({ mcp: { local: { environment: displayed.mcp.local.environment } } }, "mcp.local.environment.PGPASSWORD")
 
     // Clearing via null, preserving env templates, and saving clean URLs succeed.
-    expect(() =>
-      assertNoRedactedSecretsInPatch({
-        network: { proxy: { url: "http://127.0.0.1:8877/?region=west", password: null } },
-        mcp: { local: { environment: { PGPASSWORD: "{env:PGPASSWORD}" }, command: ["node", "srv.js", "--api-key", "{env:KEY}"] } },
-      }),
-    ).not.toThrow()
+    const clean = {
+      network: { proxy: { url: "http://127.0.0.1:8877/?region=west", password: null } },
+      mcp: { local: { environment: { PGPASSWORD: "{env:PGPASSWORD}" }, command: ["node", "srv.js", "--api-key", "{env:KEY}"] } },
+    }
+    assertNoRedactedSecretsInPatch(clean)
+    expect(redactConfigForDiagnostics(clean)).toStrictEqual(clean)
   })
 })

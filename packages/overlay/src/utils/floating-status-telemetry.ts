@@ -204,7 +204,7 @@ export function latestPromptForSessionCards(
   return latest
 }
 
-export function disambiguateSubagentCompositionRows(
+function disambiguateSubagentCompositionRows(
   subagents: readonly SubagentContextBreakdown[],
 ): DisambiguatedSubagentContextRow[] {
   return subagents.map((entry) => {

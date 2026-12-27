@@ -4,7 +4,7 @@ import { createEffect, createMemo } from "solid-js"
 import { t } from "../../utils/i18n"
 
 /** Reconfigure editor phrases without allowing re-mounted search panels to steal outside focus. */
-export function reconfigureCodeEditorLocaleViews(
+function reconfigureCodeEditorLocaleViews(
   views: readonly EditorView[],
   compartment: Compartment,
   extension: Extension,

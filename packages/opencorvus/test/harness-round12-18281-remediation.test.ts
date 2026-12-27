@@ -125,7 +125,9 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
       unresolved: [],
       overall_verdict: "clean",
     })
-    expect(blankClaim.success).toBe(false)
+    expect(blankClaim.error?.issues).toMatchObject([
+      { code: "too_small", path: ["verified", 0, "claim"], minimum: 1 },
+    ])
 
     const duplicateClaimReview = FactCheckReviewSchema.parse({
       scope: { ...scope, items_total: 2, items_inspected: 2 },
@@ -790,13 +792,13 @@ describe("Round 12 Phase 3 — Cross-package primitive contracts (AQ-06, AQ-09, 
   })
 
   test("AQ-09: AttachmentDownloadFilenameSchema rejects lone UTF-16 surrogates while preserving valid Unicode filenames", () => {
-    expect(AttachmentDownloadFilenameSchema.safeParse("\ud800.txt").success).toBe(false)
-    expect(AttachmentDownloadFilenameSchema.safeParse("资料 +&?#%.🪶.txt").success).toBe(true)
-    const url = attachmentDownloadUrl({
-      url: `/attachment/p/${"a".repeat(64)}.txt`,
-      filename: "资料 +&?#%.🪶.txt",
-    })
-    expect(url).toContain("download=")
+    const malformed = AttachmentDownloadFilenameSchema.safeParse("\ud800.txt")
+    expect(malformed.error?.issues).toMatchObject([
+      { code: "custom", path: [], message: "Attachment download filename must be well-formed Unicode" },
+    ])
+    const filename = "资料 +&?#%.🪶.txt"
+    const url = attachmentDownloadUrl({ url: `/attachment/p/${"a".repeat(64)}.txt`, filename })
+    expect(new URL(url, "http://localhost").searchParams.get("download")).toBe(filename)
   })
 
   test("AQ-10: execution-capsule canonicalPathOrder and plugin compareWorkspaceTreePaths share one UTF-16 code-unit contract", () => {

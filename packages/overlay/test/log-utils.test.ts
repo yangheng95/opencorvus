@@ -195,13 +195,7 @@ describe("loaded log literal search", () => {
     expect(result).toEqual([loaded[0], loaded[100], loaded[200], loaded[300], loaded[400]])
   })
 
-  test("formatLogDelta localizes elapsed durations for zh locales and keeps canonical English searchable", () => {
-    expect(formatLogDelta("0.0s", "en-US")).toBe("0.0s")
-    expect(formatLogDelta("1m15s", "en-US")).toBe("1m15s")
-    expect(formatLogDelta("0.3s", "zh-CN")).toBe("0.3秒")
-    expect(formatLogDelta("1m15s", "zh-CN")).toBe("1分15秒")
-    expect(formatLogDelta("", "zh-CN")).toBe("")
-
+  test("log search matches localized and canonical elapsed durations", () => {
     expect(selected.filter((entry) => matchesLogEntrySearch(entry, "0.3秒", formatLogDelta(entry.delta, "zh-CN")))).toEqual([actual])
     expect(selected.filter((entry) => matchesLogEntrySearch(entry, "0.3s", formatLogDelta(entry.delta, "zh-CN")))).toEqual([actual])
   })

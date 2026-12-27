@@ -2,7 +2,11 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { assertTaskProcessBindingCreation, prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
+import {
+  assertTaskProcessBindingCreation,
+  prepareTaskProcessBinding,
+  TASK_NATIVE_PROCESS_BINDING_PROTOCOL,
+} from "../src/engine/task-execution-capsule-binding"
 
 const packageRoot = path.resolve(import.meta.dir, "..")
 
@@ -59,26 +63,25 @@ test("native Task creation recognizes a platform alias of the same physical root
       expect(result.exitCode, result.stderr.toString()).toBe(0)
     }
     await fs.symlink(physical, alias, process.platform === "win32" ? "junction" : "dir")
-    const timeCreated = Date.now()
-    const payload = await prepareTaskProcessBinding({
-      mode: "native",
+    const creation = {
       taskID: "task-root-alias",
       projectID: "project-root-alias",
       rootDirectory: alias,
       packageRevisionSHA256: "a".repeat(64),
-      timeCreated,
+      timeCreated: Date.now(),
+    }
+    const payload = await prepareTaskProcessBinding({ ...creation, mode: "native" })
+    assertTaskProcessBindingCreation({ ...creation, payload })
+    expect(payload).toMatchObject({
+      protocol: TASK_NATIVE_PROCESS_BINDING_PROTOCOL,
+      mode: "native",
+      task_id: creation.taskID,
+      project_id: creation.projectID,
+      logical_workspace_root: alias,
+      workspace_root: await fs.realpath(physical),
+      time_created: creation.timeCreated,
+      package_revision_sha256: creation.packageRevisionSHA256,
     })
-    expect(() =>
-      assertTaskProcessBindingCreation({
-        payload,
-        taskID: "task-root-alias",
-        projectID: "project-root-alias",
-        rootDirectory: alias,
-        packageRevisionSHA256: "a".repeat(64),
-        timeCreated,
-      }),
-    ).not.toThrow()
-    expect(payload).toMatchObject({ workspace_root: await fs.realpath(physical) })
   } finally {
     await fs.rm(fixture, { recursive: true, force: true })
   }

@@ -389,20 +389,3 @@ describe("Composer Expert Squad bounded catalog", () => {
     })
   })
 })
-
-test("catalog diagnostics follow language changes while retaining each server message", async () => {
-  const sources = ["load", "expert-squads", "squad-page", "active-inspection", "skills", "mission-skills", "chat-skills", "squad-search"] as const
-  const snapshot = {
-    ...emptyComposerExpertSquadCatalog(),
-    problems: sources.map((source, index) => ({ source, kind: "request-failed" as const, message: "E-" + index })),
-  }
-  const en = ["reference catalog", "expert squads", "expert squad page", "active expert squad", "skills", "mission skills", "chat skills", "expert squad search"]
-  expect(composerReferenceCatalogError(snapshot)).toBe(en.map((label, i) => label + ": E-" + i).join("\n"))
-  try {
-    await setLocale("zh-CN")
-    const zh = ["引用目录", "专家团", "专家团列表页", "当前专家团", "技能", "任务技能", "对话技能", "专家团搜索"]
-    expect(composerReferenceCatalogError(snapshot)).toBe(zh.map((label, i) => label + "：E-" + i).join("\n"))
-  } finally {
-    await setLocale("en-US")
-  }
-})

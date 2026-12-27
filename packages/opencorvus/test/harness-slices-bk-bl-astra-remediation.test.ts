@@ -11,6 +11,8 @@ import { ProjectTable } from "../src/project/project.sql"
 import { SessionTable } from "../src/session/session.sql"
 import { Filesystem } from "../src/util/filesystem"
 import { ControlMessage } from "../src/control/message"
+import { Identifier } from "../src/id/id"
+import { Session } from "../src/session"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
 
 async function cleanupInstances() {
@@ -56,6 +58,7 @@ function compileResponseValidator(openapi: OpenAPIDocument, routePath: string, m
 describe("Harness Slices BK-BL Astra remediation positive contracts", () => {
   test("BK-01: direct and gateway channel ingress bridges replay identical caller payloads with 200 while preserving gateway provenance and 409 conflict checks", async () => {
     await using tmp = await tmpdir({ git: true })
+    const sessionID = "ses_bk01"
     const observedCalls: Array<{ request_id?: string; source?: string; text: string }> = []
     const handleSpy = spyOn(ControlMessage, "handle").mockImplementation(async (raw) => {
       observedCalls.push({
@@ -63,12 +66,39 @@ describe("Harness Slices BK-BL Astra remediation positive contracts", () => {
         source: raw.source,
         text: raw.text,
       })
+      // Settlement reads the reply text from the message named by the receipt.
+      const parentID = Identifier.ascending("message")
+      const messageID = "msg_" + raw.request_id
+      const model = { providerID: "test", modelID: "channel-ingress" }
+      const now = Date.now()
+      await Session.persistClaimedMessagePair({
+        claim: {
+          info: {
+            id: parentID, sessionID, role: "user", author: "user", agent: "control", model, time: { created: now },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID: parentID, type: "text", text: raw.text }],
+        },
+        dependent: {
+          info: {
+            id: messageID, sessionID, parentID, role: "assistant", author: "control", agent: "control", ...model,
+            time: { created: now, completed: now }, finish: "stop", path: { cwd: tmp.path, root: tmp.path },
+            cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Handled " + raw.text }],
+        },
+      })
       return {
         kind: "panel_response" as const,
-        message: `handled:${raw.request_id}:${raw.source ?? "direct"}:${raw.text}`,
+        message_id: messageID,
+        control_session_id: sessionID,
+        tool_result_refs: [],
       }
     })
     try {
+      await Instance.provide({
+        directory: tmp.path,
+        fn: () => Session.createNext({ id: sessionID, kind: "assistant", directory: tmp.path }),
+      })
       const app = Server.App()
       const headers = {
         "content-type": "application/json",
@@ -92,7 +122,9 @@ describe("Harness Slices BK-BL Astra remediation positive contracts", () => {
       const directFirstBody = await directFirst.json()
       expect(directFirstBody).toEqual({
         kind: "panel_response",
-        message: "handled:bk01-direct-then-gateway:direct:check status",
+        message_id: "msg_bk01-direct-then-gateway",
+        control_session_id: "ses_bk01",
+        tool_result_refs: [],
       })
 
       const gatewayRetry = await app.request("/gateway/channel/slack/message", {
@@ -107,7 +139,7 @@ describe("Harness Slices BK-BL Astra remediation positive contracts", () => {
       })
       expect(gatewayRetry.status).toBe(200)
       expect(await gatewayRetry.json()).toEqual(directFirstBody)
-      expect(observedCalls).toHaveLength(1)
+      expect(observedCalls).toEqual([{ request_id: directPayload.request_id, source: undefined, text: directPayload.text }])
 
       // 2. Gateway -> Direct retry forwards "gateway:slack" provenance on first execution and replays 200 via direct bridge.
       const gwFirst = await app.request("/gateway/channel/slack/message", {
@@ -124,7 +156,9 @@ describe("Harness Slices BK-BL Astra remediation positive contracts", () => {
       const gwFirstBody = await gwFirst.json()
       expect(gwFirstBody).toEqual({
         kind: "panel_response",
-        message: "handled:bk01-gateway-then-direct:gateway:slack:deploy summary",
+        message_id: "msg_bk01-gateway-then-direct",
+        control_session_id: "ses_bk01",
+        tool_result_refs: [],
       })
       expect(observedCalls[1]).toEqual({
         request_id: "bk01-gateway-then-direct",

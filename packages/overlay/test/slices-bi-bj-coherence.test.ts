@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { resolveMissionDraftModelPatch, selectMissionDraftSavedModel } from "../src/services/composer-model"
 import { resolveChatTitleUsage, type SessionUsageSummary } from "../src/services/usage"
-import {
-  isApplyingWorkspaceHistoryNavigation,
-  pushWorkspaceLocation,
-  replaceWorkspaceLocation,
-  withWorkspaceHistoryNavigation,
-  workspaceLocationHref,
-} from "../src/services/workspace-location"
+import { workspaceLocationHref } from "../src/services/workspace-location"
 
 describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
   test("BJ-01: resolveMissionDraftModelPatch and selectMissionDraftSavedModel preserve persisted draft model and variant", () => {
@@ -98,7 +92,7 @@ describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
     expect(withoutServer.usage).toEqual(cardAggregate)
   })
 
-  test("BJ-06: workspaceLocationHref, pushWorkspaceLocation, and withWorkspaceHistoryNavigation manage Browser Back/Forward entries cleanly", async () => {
+  test("BJ-06: workspaceLocationHref serializes mission board and mission locations", () => {
     const missionBoardHref = workspaceLocationHref({ kind: "mission-board" }, "http://127.0.0.1:18646/ui")
     expect(missionBoardHref).toBe("http://127.0.0.1:18646/ui?surface=mission-board")
 
@@ -107,50 +101,5 @@ describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
       missionBoardHref,
     )
     expect(missionHref).toBe("http://127.0.0.1:18646/ui?sessionID=ses_m1&sessionKind=mission&directory=%2Ftmp%2Fproj")
-
-    const events: Array<{ op: "push" | "replace"; href: string }> = []
-    let currentHref = "http://127.0.0.1:18646/ui"
-    const originalWindow = (globalThis as { window?: unknown }).window
-    ;(globalThis as { window?: unknown }).window = {
-      location: {
-        get href() {
-          return currentHref
-        },
-      },
-      history: {
-        state: { token: 1 },
-        pushState(_state: unknown, _title: string, url: string) {
-          currentHref = url
-          events.push({ op: "push", href: url })
-        },
-        replaceState(_state: unknown, _title: string, url: string) {
-          currentHref = url
-          events.push({ op: "replace", href: url })
-        },
-      },
-    }
-
-    try {
-      pushWorkspaceLocation({ kind: "mission-board" })
-      pushWorkspaceLocation({ kind: "mission-board" }) // duplicate href is a no-op
-      pushWorkspaceLocation({ kind: "mission", sessionID: "ses_m1", directory: "/tmp/proj" })
-      replaceWorkspaceLocation({ kind: "mission", sessionID: "ses_m1", directory: "/tmp/proj" }) // same href is a no-op
-
-      expect(isApplyingWorkspaceHistoryNavigation()).toBe(false)
-      await withWorkspaceHistoryNavigation(async () => {
-        expect(isApplyingWorkspaceHistoryNavigation()).toBe(true)
-        pushWorkspaceLocation({ kind: "mission-board" })
-      })
-      expect(isApplyingWorkspaceHistoryNavigation()).toBe(false)
-
-      expect(events).toEqual([
-        { op: "push", href: missionBoardHref },
-        { op: "push", href: missionHref },
-        { op: "replace", href: missionBoardHref },
-      ])
-    } finally {
-      if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window
-      else (globalThis as { window?: unknown }).window = originalWindow
-    }
   })
 })

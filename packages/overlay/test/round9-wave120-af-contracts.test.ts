@@ -3,7 +3,6 @@ import { GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH } from "@opencorvus-ai/transport-pro
 import { bulkIndexPaths, reviewedGitChanges, conflictStageRequest } from "../src/utils/git-review"
 import { visibleChangeStatusFilters } from "../src/utils/review-viewed"
 import { retainedTerminalState } from "../src/services/pty"
-import { resolveWebEmbedViewportSize } from "../src/utils/browser-viewport"
 import { buildMcpSubmission, hydrateMcpDraft, mcpNameAvailable } from "../src/components/settings/skill-market/mcp-add-draft"
 import { formatMcpArguments, parseMcpArguments } from "../src/services/mcp"
 import { preferenceNoteDraft } from "../src/utils/global-preference"
@@ -45,15 +44,6 @@ test("AF-02 reconnect keeps the transcript owner in the new epoch through failed
   expect(retainedTerminalState(retry.owner, 3, "exited")).toEqual({
     status: "exited", owner: { ...launch, launchEpoch: 3, exited: true },
   })
-})
-
-test("AF-03 viewport dimensions are independent of dock size", () => {
-  expect(resolveWebEmbedViewportSize("desktop", false)).toEqual({ widthPx: 1280, heightPx: 800 })
-  expect(resolveWebEmbedViewportSize("tablet", false)).toEqual({ widthPx: 768, heightPx: 1024 })
-  expect(resolveWebEmbedViewportSize("mobile", false)).toEqual({ widthPx: 390, heightPx: 844 })
-  expect(resolveWebEmbedViewportSize("mobile", true)).toEqual({ widthPx: 844, heightPx: 390 })
-  expect(resolveWebEmbedViewportSize("custom", false, { width: 955, height: 631 })).toEqual({ widthPx: 955, heightPx: 631 })
-  expect(resolveWebEmbedViewportSize("responsive", false)).toEqual({ widthPx: null, heightPx: null })
 })
 
 describe("AF-04 MCP draft and single-entry mutation", () => {

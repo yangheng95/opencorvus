@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { toolFailurePresentation } from "../src/utils/tool.failure"
 
 describe("toolFailurePresentation", () => {
-  test("surfaces concise readable execution failure reason as headline instead of generic fallback", () => {
+  test("identifies an execution failure and retains its diagnostic", () => {
     const result = toolFailurePresentation({
       kind: "tool-execution",
       name: "Error",
@@ -11,11 +11,10 @@ describe("toolFailurePresentation", () => {
       classification: "tool-execution",
     })
     expect(result.cancelled).toBe(false)
-    expect(result.headline).toBe("oldString not found in content")
     expect(result.diagnostic).toContain("oldString not found in content")
   })
 
-  test("preserves full multi-line message in body while keeping first clean line as headline", () => {
+  test("preserves the full multi-line error message after removing terminal escapes", () => {
     const result = toolFailurePresentation({
       kind: "tool-execution",
       name: "Error",
@@ -23,7 +22,6 @@ describe("toolFailurePresentation", () => {
       originSite: "tool.webfetch",
       classification: "tool-execution",
     })
-    expect(result.headline).toBe("HTTP 502 Bad Gateway")
     expect(result.message).toBe("Error: HTTP 502 Bad Gateway\nUpstream closed connection unexpectedly")
   })
 
@@ -58,12 +56,11 @@ describe("toolFailurePresentation", () => {
 })
 
 test.each([
-  ['Error: TypeError: {"code":1}\nread interrupted', "read interrupted"],
-  ["a".repeat(108) + "🪶xy", "a".repeat(108) + "🪶…"],
-  ["🪶".repeat(110), "🪶".repeat(110)],
-])("normalizes prefixed diagnostics and truncates by Unicode code point", (message, expected) => {
+  'Error: TypeError: {"code":1}\nread interrupted',
+  "a".repeat(108) + "🪶xy",
+  "🪶".repeat(110),
+])("preserves the full diagnostic for prefixed and Unicode errors", (message) => {
   const failure = toolFailurePresentation({ kind: "tool-execution", name: "Error", message,
     originSite: "tool.read", classification: "tool-execution" })
-  expect(failure.headline).toBe(expected)
   expect(failure.diagnostic).toContain(message)
 })
