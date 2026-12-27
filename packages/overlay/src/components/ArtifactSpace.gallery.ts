@@ -412,8 +412,10 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setInspectorExpanded(false)
   }
 
-  createEffect(on(() => selectedItem()?.id, id => {
-    if (!id) return
+  const selectedItemID = createMemo(() => selectedItem()?.id ?? null)
+
+  createEffect(on(selectedItemID, (id, previousID) => {
+    if (!id || id === previousID) return
     const owner = queryOwner
     queueMicrotask(() => {
       if (owns(owner) && selectedID() === id)

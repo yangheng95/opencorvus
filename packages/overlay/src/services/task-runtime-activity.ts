@@ -35,12 +35,65 @@ function selectedTaskSseActivityStatus(event: ConversationEvent): "" | "running"
   const status = properties.status
   if (status === "running" || status === "inactive") return status
   const type = String(event?.type || "")
+  if (type === "task.created" || type === "task.message") return "running"
   if (type === "agent.execution.lifecycle") {
     const lifecycleType = typeof status === "object" && status ? String(status.type || "") : ""
     if (lifecycleType === "streaming" || lifecycleType === "retry") return "running"
   }
   if (type === "task.settled" || type === "task.stop.settled") return "inactive"
   return ""
+}
+
+export function accumulateTaskActiveElapsedFromEvents(input: {
+  taskID: string
+  events: readonly ConversationEvent[]
+}): { elapsedMs: number; observedAt?: number; active: boolean } {
+  const taskID = String(input.taskID || "").trim()
+  if (!taskID || input.events.length === 0) return { elapsedMs: 0, active: false }
+  const ordered = input.events
+    .map((event, index) => {
+      const owner = eventTaskID(event)
+      if (owner && owner !== taskID) return null
+      const ts = Number(event?.emittedAt || event?.emitted_at || event?.timestamp || 0)
+      if (!Number.isFinite(ts) || ts <= 0) return null
+      return { event, ts, index }
+    })
+    .filter((entry): entry is { event: ConversationEvent; ts: number; index: number } => entry !== null)
+    .sort((left, right) => (left.ts !== right.ts ? left.ts - right.ts : left.index - right.index))
+
+  let elapsedMs = 0
+  let inActiveRun = false
+  let segmentAnchorAt: number | undefined
+  let observedAt: number | undefined
+
+  for (const { event, ts } of ordered) {
+    observedAt = observedAt === undefined ? ts : Math.max(observedAt, ts)
+    const status = selectedTaskSseActivityStatus(event)
+    if (status === "running") {
+      if (inActiveRun && segmentAnchorAt !== undefined) {
+        elapsedMs += Math.max(0, ts - segmentAnchorAt)
+        segmentAnchorAt = Math.max(segmentAnchorAt, ts)
+      } else {
+        inActiveRun = true
+        segmentAnchorAt = ts
+      }
+      continue
+    }
+    if (status === "inactive") {
+      if (inActiveRun && segmentAnchorAt !== undefined) {
+        elapsedMs += Math.max(0, ts - segmentAnchorAt)
+      }
+      inActiveRun = false
+      segmentAnchorAt = undefined
+      continue
+    }
+    if (inActiveRun && segmentAnchorAt !== undefined) {
+      elapsedMs += Math.max(0, ts - segmentAnchorAt)
+      segmentAnchorAt = Math.max(segmentAnchorAt, ts)
+    }
+  }
+
+  return { elapsedMs, observedAt, active: inActiveRun }
 }
 
 function recordSelectedTaskSseActivity(input: {
@@ -76,17 +129,33 @@ export function recordSelectedTaskSseEventActivity(input: {
   if (owner && owner !== taskID) return
   const startedAt = Number(input.task?.time?.started)
   const status = selectedTaskSseActivityStatus(input.event)
-  const active = input.active ?? (input.task.status === "running" || status === "running")
-  if ((!Number.isFinite(startedAt) || startedAt <= 0) && !active) return
+  const hasStarted = Number.isFinite(startedAt) && startedAt > 0
+  if (!hasStarted && status !== "running" && input.active !== true && input.task.status !== "running") return
   const key = taskRuntimeActivityKey({ taskID, startedAt })
+  const previous = elapsedByKey.get(key)
+  const activityAt = selectedTaskSseActivityAt(input.event)
+  if (status === "inactive") {
+    if (previous?.segmentAnchorAt !== undefined) {
+      recordSelectedTaskSseActivity({
+        key,
+        active: true,
+        startedAt,
+        runStartedAt: input.runStartedAt,
+        activityAt,
+      })
+    }
+    pauseSelectedTaskSseActivity(key)
+    return
+  }
+  const active =
+    input.active ?? (status === "running" || input.task.status === "running" || previous?.segmentAnchorAt !== undefined)
   recordSelectedTaskSseActivity({
     key,
     active,
     startedAt,
     runStartedAt: input.runStartedAt,
-    activityAt: selectedTaskSseActivityAt(input.event),
+    activityAt,
   })
-  if (status === "inactive") pauseSelectedTaskSseActivity(key)
 }
 
 export function recordSelectedTaskSseSnapshot(input: {
@@ -94,6 +163,7 @@ export function recordSelectedTaskSseSnapshot(input: {
   activityAt: number
   task: RuntimeTask
   taskID: string
+  events?: readonly ConversationEvent[]
   runStartedAt?: number
   settledDurationMs?: number
 }): void {
@@ -102,22 +172,42 @@ export function recordSelectedTaskSseSnapshot(input: {
   const startedAt = Number(input.task?.time?.started)
   if (!Number.isFinite(startedAt) || startedAt <= 0) return
   const key = taskRuntimeActivityKey({ taskID, startedAt })
+  const fromEvents =
+    input.events && input.events.length > 0
+      ? accumulateTaskActiveElapsedFromEvents({ taskID, events: input.events })
+      : undefined
+  const hydratedDuration =
+    fromEvents && fromEvents.elapsedMs > 0
+      ? fromEvents.elapsedMs
+      : input.settledDurationMs !== undefined && Number.isFinite(input.settledDurationMs) && input.settledDurationMs > 0
+        ? input.settledDurationMs
+        : 0
+  const observedAt = Math.max(fromEvents?.observedAt ?? 0, input.activityAt > 0 ? input.activityAt : 0) || undefined
+  const previous = elapsedByKey.get(key)
   if (!input.active) {
-    const duration = input.settledDurationMs
-    if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
-      const previous = elapsedByKey.get(key)
-      if (!previous || previous.elapsedMs === 0) {
-        elapsedByKey.set(key, {
-          key,
-          elapsedMs: Math.max(0, duration),
-          startedAt,
-          observedAt: input.activityAt > 0 ? input.activityAt : undefined,
-          segmentAnchorAt: undefined,
-          runStartedAt: input.runStartedAt,
-        })
-        setActivityRevision((revision) => revision + 1)
-      }
+    if (hydratedDuration > 0 && (!previous || hydratedDuration > previous.elapsedMs || previous.elapsedMs === 0)) {
+      elapsedByKey.set(key, {
+        key,
+        elapsedMs: Math.max(0, hydratedDuration),
+        startedAt,
+        observedAt,
+        segmentAnchorAt: undefined,
+        runStartedAt: input.runStartedAt,
+      })
+      setActivityRevision((revision) => revision + 1)
     }
+    return
+  }
+  if (fromEvents && fromEvents.elapsedMs > 0 && (!previous || fromEvents.elapsedMs > previous.elapsedMs)) {
+    elapsedByKey.set(key, {
+      key,
+      elapsedMs: fromEvents.elapsedMs,
+      startedAt,
+      observedAt,
+      segmentAnchorAt: observedAt,
+      runStartedAt: input.runStartedAt,
+    })
+    setActivityRevision((revision) => revision + 1)
     return
   }
   if (!Number.isFinite(input.activityAt) || input.activityAt <= 0) return

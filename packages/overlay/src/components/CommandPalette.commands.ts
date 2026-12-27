@@ -451,6 +451,7 @@ export function createPaletteCommands(
     return presentCommandPaletteEntries(visible, {
       groupOrder: [t("cmdk.group.work"), t("cmdk.group.suggested"), t("cmdk.group.commands")],
       recentLimit: RECENT_COMMAND_LIMIT,
+      query: term,
     })
   })
 

@@ -190,12 +190,17 @@ export function describePermissionGrantScope(
     case "provider_tool": {
       const tool = nonEmptyString(pattern.tool_name) ?? ""
       const provider = providerDisplayName(nonEmptyString(pattern.provider_kind), nonEmptyString(pattern.provider_id))
+      const redundantProvider = !provider || (Boolean(tool) && provider.toLowerCase() === tool.toLowerCase())
       return {
         kind: "provider_tool",
         broad: true,
         allowProjectKey: "interaction.allow_project_matching",
-        hintKey: "permission.grant_scope_hint.provider_tool",
-        summaryKey: "permissions.grant_pattern.provider_tool",
+        hintKey: redundantProvider
+          ? "permission.grant_scope_hint.provider_tool_builtin"
+          : "permission.grant_scope_hint.provider_tool",
+        summaryKey: redundantProvider
+          ? "permissions.grant_pattern.provider_tool_builtin"
+          : "permissions.grant_pattern.provider_tool",
         vars: { tool, provider },
       }
     }

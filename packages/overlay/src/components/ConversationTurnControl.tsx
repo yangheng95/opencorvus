@@ -30,6 +30,7 @@ export interface ConversationTurnControlProps {
   onAgentSteerToggle?: () => void
   forkTurnMode?: "before_message" | "through_message"
   onForkTurn?: () => Promise<void>
+  rewindLabel?: string
   onRewindTurn?: () => Promise<void>
 }
 
@@ -199,8 +200,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-ui="conversation-turn-rewind"
             aria-disabled={rewinding() || undefined}
             aria-busy={rewinding() || undefined}
-            aria-label={t("rewind.turn.action")}
-            title={t("rewind.turn.action")}
+            aria-label={props.rewindLabel ?? t("rewind.turn.action")}
+            title={props.rewindLabel ?? t("rewind.turn.action")}
             onClick={() => void rewindTurn()}
           >
             <Icon name={rewinding() ? "loading" : "rewind"} />

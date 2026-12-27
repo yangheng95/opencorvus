@@ -1,7 +1,10 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 
 import type { CardNode } from "../store/card-tree"
-import { rootTaskSessionID, activeTaskID } from "../store/board"
+import { rootTaskSessionID, activeTaskID, boardStore } from "../store/board"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api-state"
+import { showAppDialog } from "../services/app-dialog"
+import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import {
   collapsedActivityPreviewText,
@@ -32,7 +35,7 @@ import { ConversationTurnControl } from "./ConversationTurnControl"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { HabitGuardNotice } from "./HabitGuardNotice"
 import { requestTurnFork, resolveTurnForkBoundary } from "../services/session-fork"
-import { requestSessionTurnRewind, resolveSessionTurnRewindTarget } from "../services/rewind"
+import { requestSessionTurnRewind, resolveSessionTurnRewindTarget, submitTaskRewind } from "../services/rewind"
 
 function UnsupportedChatBubbleChild(props: { child: CardNode; parentID: string }): null {
   throw new Error(`ChatBubble: unsupported child kind "${props.child.kind}" for ${props.parentID}`)
@@ -249,6 +252,48 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
   })
   const turnForkBoundary = createMemo(() => resolveTurnForkBoundary(props.node, isUser(), answerText()))
   const turnRewindTarget = createMemo(() => resolveSessionTurnRewindTarget(props.node, isUser()))
+  const canTaskRewind = createMemo(
+    () =>
+      Boolean(activeTaskID()) &&
+      props.node.kind === "agent" &&
+      props.node.status !== "pending" &&
+      props.node.status !== "running" &&
+      typeof props.node.time === "number" &&
+      props.node.time > 0,
+  )
+
+  const requestTaskTurnRewind = async (): Promise<void> => {
+    const authority = captureApiAuthority()
+    const epoch = boardStore.selectEpoch
+    const taskID = activeTaskID()
+    const { time, id } = props.node
+    if (!taskID || typeof time !== "number" || time <= 0) return
+    const choice = await showAppDialog({
+      title: t("card.rewind_confirm.title"),
+      message: t("card.rewind_confirm.message"),
+      okLabel: t("card.rewind_confirm.apply"),
+      cancel: true,
+      cancelLabel: t("common.cancel"),
+    })
+    if (
+      !choice.confirmed ||
+      !isApiAuthorityCurrent(authority) ||
+      epoch !== boardStore.selectEpoch ||
+      taskID !== activeTaskID()
+    ) {
+      return
+    }
+    try {
+      await submitTaskRewind({ taskID, cursorTime: time, anchorID: id })
+    } catch (error) {
+      reportError({
+        id: `card-rewind:${id}`,
+        title: t("card.rewind_failed_title"),
+        message: t("card.rewind_failed_message"),
+        details: formatErrorDetails(error),
+      })
+    }
+  }
 
   const setExpanded = (value: boolean) => {
     if (!collapsible()) return
@@ -445,7 +490,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             </div>
           </Show>
         </div>
-        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary()) || Boolean(turnRewindTarget())}>
+        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary()) || Boolean(turnRewindTarget()) || canTaskRewind()}>
           <ConversationTurnControl
             node={props.node}
             copyText={hasFinalTurnOutput() ? answerText() : undefined}
@@ -455,7 +500,14 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             onAgentSteerToggle={steerTargetSessionID() ? onAgentSteerToggle : undefined}
             forkTurnMode={turnForkBoundary()?.mode}
             onForkTurn={turnForkBoundary() ? () => requestTurnFork(turnForkBoundary()!) : undefined}
-            onRewindTurn={turnRewindTarget() ? async () => { await requestSessionTurnRewind(turnRewindTarget()!) } : undefined}
+            rewindLabel={canTaskRewind() ? t("card.rewind") : undefined}
+            onRewindTurn={
+              turnRewindTarget()
+                ? async () => { await requestSessionTurnRewind(turnRewindTarget()!) }
+                : canTaskRewind()
+                  ? requestTaskTurnRewind
+                  : undefined
+            }
           />
         </Show>
       </div>

@@ -16,7 +16,7 @@ import {
   replaceStandaloneInteractions, resetWriter, validateConversationBoardInteractions,
 } from "./tree-writer"
 import {
-  boardStore, setBoardStore, setBoardData, setTaskSequence, activeTaskID, type BoardSource,
+  boardStore, setBoardStore, setBoardData, setTaskSequence, activeTaskID, type BoardSource, type TaskBoard,
   validateBoardData,
 } from "../store/board"
 import { cardTreeStore, publishedCardTreeVersion, setHydratedRewindCursor } from "../store/card-tree"
@@ -260,8 +260,10 @@ async function continueConversationReplay(
   assertActive: () => void,
   signal: AbortSignal,
   authority: ApiAuthority,
+  activityContext?: { board: TaskBoard; transcript: VisibleMessageWithParts[]; events: ConversationEvent[] },
 ): Promise<EventReplay> {
   let replay = initialReplay
+  const replayedEvents = activityContext ? [...activityContext.events] : undefined
   while (!replay.complete) {
     assertActive()
     await waitForReplayTurn(signal)
@@ -286,10 +288,20 @@ async function continueConversationReplay(
     commitConversationEvents({
       events,
       taskID,
+      replayActivity: !activityContext,
       cause: "conversation-protocol-replay",
       assertActive,
     })
     assertActive()
+    if (activityContext && replayedEvents && events.length > 0) {
+      replayedEvents.push(...events)
+      recordHydratedSelectedTaskActivity({
+        board: activityContext.board,
+        transcript: activityContext.transcript,
+        events: replayedEvents,
+        taskID,
+      })
+    }
     setTaskSequence(nextReplay.cursor)
     replay = nextReplay
   }
@@ -399,7 +411,7 @@ export async function hydrateConversation(
           setHydratedRewindCursor(rewindCursor)
           commitConversationEvents({
             events,
-            ...(source.kind === "task" ? { taskID: source.id } : {}),
+            ...(source.kind === "task" ? { taskID: source.id, replayActivity: false } : {}),
             cause: "conversation-hydrate-events",
             assertActive,
           })
@@ -422,13 +434,18 @@ export async function hydrateConversation(
       recordHydratedSelectedTaskActivity({
         board: taskBoard,
         transcript,
+        events,
         taskID: source.id,
       })
     }
 
     const finalReplay =
       source.kind === "task"
-        ? await continueConversationReplay(source.id, directory, replay, assertActive, signal, authority)
+        ? await continueConversationReplay(source.id, directory, replay, assertActive, signal, authority, {
+            board: taskBoard,
+            transcript,
+            events,
+          })
         : replay
     assertActive()
     if (watermark) commitSelectedLiveCursor(watermark)
@@ -508,6 +525,7 @@ export async function mergeLatestConversationTail(
           commitConversationEvents({
             events,
             taskID: selectedTaskID,
+            replayActivity: false,
             cause: "conversation-tail-merge-events",
             assertActive,
           })
@@ -529,10 +547,15 @@ export async function mergeLatestConversationTail(
     recordHydratedSelectedTaskActivity({
       board,
       transcript,
+      events,
       taskID: selectedTaskID,
     })
     publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID }, watermark })
-    await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority)
+    await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority, {
+      board,
+      transcript,
+      events,
+    })
     assertActive()
     commitSelectedLiveCursor(watermark)
   } finally {

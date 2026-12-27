@@ -41,42 +41,77 @@ export function resetConversationProjection(options: { scrollIntent?: "preserve"
   })
 }
 
-function latestTranscriptRunTiming(transcript: VisibleMessageWithParts[]): {
+export function latestTranscriptRunTiming(
+  transcript: VisibleMessageWithParts[],
+  rootSessionID?: string,
+): {
   runStartedAt?: number
   settledDurationMs?: number
 } {
-  let latestUserCreated = 0
-  let latestAssistantEnd = 0
+  let latestRootUserCreated = 0
+  let latestAnyUserCreated = 0
+  const assistantIntervals: Array<[number, number]> = []
   for (const item of transcript) {
     const info = item.info
     const created = Number(info.time?.created || 0)
-    if (info.role === "user" && created > latestUserCreated) {
-      latestUserCreated = created
+    if (info.role === "user" && created > 0) {
+      if (created > latestAnyUserCreated) latestAnyUserCreated = created
+      const sessionID = typeof (info as { sessionID?: unknown }).sessionID === "string"
+        ? (info as { sessionID: string }).sessionID
+        : undefined
+      if (!rootSessionID || !sessionID || sessionID === rootSessionID) {
+        if (created > latestRootUserCreated) latestRootUserCreated = created
+      }
     }
-    if (info.role === "assistant") {
+    if (info.role === "assistant" && created > 0) {
       const completed = Number((info.time as { completed?: number } | undefined)?.completed || 0)
-      const end = completed > 0 ? completed : created
-      if (end > latestAssistantEnd) latestAssistantEnd = end
+      const end = completed >= created ? completed : created
+      if (end > created) assistantIntervals.push([created, end])
     }
   }
-  const runStartedAt = latestUserCreated > 0 ? latestUserCreated : undefined
-  const settledDurationMs =
+  const runStartedAt =
+    latestRootUserCreated > 0
+      ? latestRootUserCreated
+      : latestAnyUserCreated > 0
+        ? latestAnyUserCreated
+        : undefined
+  let mergedActiveMs = 0
+  if (assistantIntervals.length > 0) {
+    assistantIntervals.sort((left, right) => left[0] - right[0])
+    let [curStart, curEnd] = assistantIntervals[0]!
+    for (let i = 1; i < assistantIntervals.length; i++) {
+      const [start, end] = assistantIntervals[i]!
+      if (start <= curEnd) {
+        if (end > curEnd) curEnd = end
+      } else {
+        mergedActiveMs += curEnd - curStart
+        curStart = start
+        curEnd = end
+      }
+    }
+    mergedActiveMs += curEnd - curStart
+  }
+  const latestAssistantEnd = assistantIntervals.reduce((max, [, end]) => Math.max(max, end), 0)
+  const latestRunSpan =
     runStartedAt !== undefined && latestAssistantEnd >= runStartedAt
       ? latestAssistantEnd - runStartedAt
-      : undefined
+      : 0
+  const settledDurationMs = Math.max(mergedActiveMs, latestRunSpan) || undefined
   return { runStartedAt, settledDurationMs }
 }
 
 export function recordHydratedSelectedTaskActivity(input: {
   board: TaskBoard
   transcript: VisibleMessageWithParts[]
+  events?: readonly ConversationEvent[]
   taskID: string
 }): void {
   const task = input.board.task
-  const timing = latestTranscriptRunTiming(input.transcript)
+  const timing = latestTranscriptRunTiming(input.transcript, task.sessionID)
   recordSelectedTaskSseSnapshot({
     task,
     taskID: input.taskID,
+    events: input.events,
     active: task.status === "running",
     activityAt: transcriptActivityTimestamp(input.transcript),
     runStartedAt: timing.runStartedAt,
@@ -94,6 +129,7 @@ export function commitConversationEvents(input: {
   events: ConversationEvent[]
   cause: string
   taskID?: string
+  replayActivity?: boolean
   assertActive?: () => void
 }): void {
   const accepted: ConversationEvent[] = []
@@ -110,7 +146,7 @@ export function commitConversationEvents(input: {
       })
       input.assertActive?.()
       const task = boardStore.board?.task
-      if (task?.time?.started && input.taskID) {
+      if (input.replayActivity !== false && task?.time?.started && input.taskID) {
         for (const event of accepted) recordSelectedTaskSseEventActivity({
           event, task, taskID: input.taskID,
         })
