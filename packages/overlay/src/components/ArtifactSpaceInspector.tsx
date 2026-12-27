@@ -6,7 +6,9 @@ import {
   taskResourceLocator,
   artifactSpaceCategoryLabelKey,
   artifactSpaceFormatBadge,
+  artifactSpaceFormatBadgeRedundant,
   artifactSpaceOwnerKindLabelKey,
+  artifactSpaceProjectDisplayName,
 } from "../services/artifact-space"
 import { captureApiAuthority, fetchResourceAsBlob, fetchResourceAsObjectUrl } from "../services/api"
 import { attachmentNameFromUrl, type ArtifactSpaceSort } from "@opencorvus-ai/transport-protocol"
@@ -182,7 +184,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   const metaSummary = () => {
     const parts = [
       artifactSpaceSubtitle(props.item),
-      props.item.projectName,
+      artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName),
       t(artifactSpaceOwnerKindLabelKey(props.item.ownerKind)),
       formatLocalizedSessionTitle(props.item.ownerTitle),
       props.item.byteSize !== null ? artifactByteCount(props.item.byteSize) : "",
@@ -192,6 +194,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
 
   const categoryLabel = () => t(artifactSpaceCategoryLabelKey(props.item.category))
   const formatBadge = () => artifactSpaceFormatBadge(props.item)
+  const showFormatBadge = () => !artifactSpaceFormatBadgeRedundant(props.item) && formatBadge() !== categoryLabel()
 
   return (
     <aside
@@ -203,7 +206,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
       <div class="artifact-space-inspector__window-bar">
         <div class="artifact-space-inspector__window-badges">
           <span class="artifact-space-badge">{categoryLabel()}</span>
-          <Show when={formatBadge() !== categoryLabel()}>
+          <Show when={showFormatBadge()}>
             <span class="artifact-space-badge artifact-space-badge--muted">{formatBadge()}</span>
           </Show>
           <Show when={props.item.archived !== null}>

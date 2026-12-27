@@ -280,10 +280,24 @@ export async function openMissionWithUILifecycle(
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(admission.epoch)
   resetCenterWorkbenchToPrimaryPanel("mission", false, directory)
+  let handoffOrigin: Element | null = focusOrigin
+  const activeBeforeLoad = document.activeElement
+  if (
+    !activeBeforeLoad ||
+    activeBeforeLoad === focusOrigin ||
+    activeBeforeLoad === document.body ||
+    !activeBeforeLoad.isConnected
+  ) {
+    const viewport = document.getElementById("chatScroll")
+    if (viewport?.getClientRects().length && !viewport.closest('[inert], [hidden], [aria-hidden="true"]')) {
+      viewport.focus({ preventScroll: true })
+      handoffOrigin = viewport
+    }
+  }
   await openMissionSession(result, directory, admission.epoch, authority)
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
-  focusReadyComposerForSelection(admission.epoch, authority, focusOrigin)
+  focusReadyComposerForSelection(admission.epoch, authority, handoffOrigin)
 }
 
 export async function openMissionSession(

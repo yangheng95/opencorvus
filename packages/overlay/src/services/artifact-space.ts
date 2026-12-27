@@ -432,6 +432,26 @@ const KNOWN_INTERACTIVE_RENDERERS = new Set([
   "mcp-app@1",
 ])
 
+const REDUNDANT_CATEGORY_RENDERERS: Readonly<Partial<Record<ArtifactSpaceCategory, ReadonlySet<string>>>> = {
+  document: new Set(["document@1"]),
+  presentation: new Set(["presentation@1"]),
+  spreadsheet: new Set(["spreadsheet@1"]),
+  media: new Set(["media@1"]),
+}
+
+/** Decide whether the format badge only repeats the primary category semantically,
+ *  independently of locale string coincidences (e.g. English "Documents" vs "Document"). */
+export function artifactSpaceFormatBadgeRedundant(item: ArtifactSpaceItem): boolean {
+  if (item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename) {
+    const ext = item.sourceDownload.filename.split(".").pop()?.trim().toUpperCase()
+    if (ext && ext.length <= 5 && ext !== item.sourceDownload.filename.toUpperCase()) return false
+  }
+  if (item.locator.kind === "interactive") {
+    return Boolean(REDUNDANT_CATEGORY_RENDERERS[item.category]?.has(item.locator.renderer))
+  }
+  return false
+}
+
 export function artifactSpaceFormatBadge(item: ArtifactSpaceItem): string {
   if (item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename) {
     const ext = item.sourceDownload.filename.split(".").pop()?.trim().toUpperCase()

@@ -8,7 +8,7 @@ import {
 } from "../../../services/project-memory"
 import { loadWorkLedger, type WorkLedgerCursor } from "../../../services/work-ledger"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
-import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../../../utils/project-directory"
+import { projectDirectoryHints, projectDirectoryKey, projectLedgerDisplayName } from "../../../utils/project-directory"
 import { localeTag, t } from "../../../utils/i18n"
 import { createSearchResultNavigation } from "../../ui/SearchField"
 
@@ -35,7 +35,7 @@ type RolloutDetailState =
   | { status: "ready"; detail: ProjectRolloutDetail }
 
 export function projectName(project: MemoryProjectOption): string {
-  return projectDisplayName({
+  return projectLedgerDisplayName({
     directory: project.directory,
     customName: project.customName,
     unknownName: t("task.project.unknown"),

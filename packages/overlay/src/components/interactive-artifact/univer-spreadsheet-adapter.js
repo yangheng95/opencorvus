@@ -92,6 +92,15 @@ function spreadsheetLocale(language) {
   return language === "zh-CN" ? LocaleType.ZH_CN : LocaleType.EN_US
 }
 
+const activeSpreadsheetHosts = new Set()
+
+function isUniverInternalEditorElement(element) {
+  return (
+    element.id?.includes("__INTERNAL_EDITOR__") ||
+    Boolean(element.closest("[data-u-comp='editor']"))
+  )
+}
+
 export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot, initialSheetId, closeLabel = "Close") {
   const locale = spreadsheetLocale(language)
   const data = snapshot === undefined ? workbookSnapshot(payload, locale) : JSON.parse(snapshot)
@@ -102,6 +111,58 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   let userActivated = false
   let univer
   const initialFocus = doc.activeElement
+  let lastOutsideFocus =
+    initialFocus instanceof HTMLElement &&
+    initialFocus !== doc.body &&
+    !host.contains(initialFocus) &&
+    !isUniverInternalEditorElement(initialFocus)
+      ? initialFocus
+      : null
+  let keyboardNavPending = false
+  const trackOutsideFocus = (event) => {
+    const target = event.target
+    if (
+      retired ||
+      !(target instanceof HTMLElement) ||
+      target === doc.body ||
+      host.contains(target) ||
+      isUniverInternalEditorElement(target)
+    ) {
+      return
+    }
+    lastOutsideFocus = target
+  }
+  const trackKeyboardNavigation = (event) => {
+    if (retired || event.key !== "Tab") return
+    keyboardNavPending = true
+    queueMicrotask(() => {
+      keyboardNavPending = false
+    })
+  }
+  const restoreOutsideFocus = (candidate) => {
+    const target =
+      candidate instanceof HTMLElement &&
+      candidate.isConnected &&
+      candidate !== doc.body &&
+      !host.contains(candidate) &&
+      !isUniverInternalEditorElement(candidate)
+        ? candidate
+        : lastOutsideFocus && lastOutsideFocus.isConnected && !host.contains(lastOutsideFocus)
+          ? lastOutsideFocus
+          : initialFocus
+    const active = doc.activeElement
+    if (
+      target instanceof HTMLElement &&
+      target.isConnected &&
+      target !== doc.body &&
+      !host.contains(target) &&
+      !isUniverInternalEditorElement(target) &&
+      (active === doc.body ||
+        (active instanceof HTMLElement && (host.contains(active) || isUniverInternalEditorElement(active))))
+    ) {
+      target.focus({ preventScroll: true })
+    }
+  }
   let accessoryObserver
   let savedAncestorScroll = null
   let scrollRestoreFrame = 0
@@ -176,7 +237,10 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         if (!sidebar.inert) sidebar.inert = true
         if (sidebar.getAttribute("aria-hidden") !== "true") sidebar.setAttribute("aria-hidden", "true")
         const active = host.ownerDocument.activeElement
-        if (active instanceof HTMLElement && sidebar.contains(active)) active.blur()
+        if (active instanceof HTMLElement && sidebar.contains(active)) {
+          active.blur()
+          if (!userActivated) restoreOutsideFocus(null)
+        }
       } else {
         if (sidebar.inert) sidebar.inert = false
         if (sidebar.getAttribute("aria-hidden") === "true") sidebar.removeAttribute("aria-hidden")
@@ -202,7 +266,10 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         if (!node.inert) node.inert = true
         if (node.getAttribute("aria-hidden") !== "true") node.setAttribute("aria-hidden", "true")
         const active = host.ownerDocument.activeElement
-        if (active instanceof HTMLElement && node.contains(active)) active.blur()
+        if (active instanceof HTMLElement && node.contains(active)) {
+          active.blur()
+          if (!userActivated) restoreOutsideFocus(null)
+        }
       } else {
         if (node.dataset.ocHiddenAccessory === "true") delete node.dataset.ocHiddenAccessory
         if (node.inert) node.inert = false
@@ -216,16 +283,17 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     }
   }
   const isUniverInternalEditor = (element) =>
-    element.isContentEditable ||
-    element.id?.includes("__INTERNAL_EDITOR__") ||
-    Boolean(element.closest("[data-u-comp='editor']"))
-  // Another sheet may use an identical internal editor ID. Only this host owns its descendants.
+    (host.contains(element) && element.isContentEditable) || isUniverInternalEditorElement(element)
+  // Another sheet may use an identical internal editor ID. Track active spreadsheet hosts globally
+  // because Univer may portal its hidden internal editor directly onto document.body before layout mounts.
   const activate = () => {
     userActivated = true
+    activeSpreadsheetHosts.add(host)
     snapshotAncestorScroll()
   }
   const handleKeydownActivate = (event) => {
     userActivated = true
+    activeSpreadsheetHosts.add(host)
     if (!savedAncestorScroll?.length) snapshotAncestorScroll()
     const target = event.target
     if (
@@ -244,28 +312,60 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   const guardPassiveFocus = (event) => {
     const target = event.target
     if (retired || !(target instanceof HTMLElement) || target === host) return
-    if (!isUniverInternalEditor(target)) return
-    if (!initializing || userActivated) {
-      preserveAncestorScrollOnInternalFocus(event)
+    const insideHost = host.contains(target)
+    const internalEditor = isUniverInternalEditor(target)
+    if (!insideHost && !internalEditor) return
+    if (insideHost && userActivated) {
+      if (internalEditor) preserveAncestorScrollOnInternalFocus(event)
+      return
+    }
+    if (!insideHost && activeSpreadsheetHosts.size > 0) return
+    if (insideHost && keyboardNavPending && !internalEditor) {
+      userActivated = true
+      activeSpreadsheetHosts.add(host)
       return
     }
     const passiveSnapshot = savedAncestorScroll ?? captureAncestorScroll()
-    const previous = event.relatedTarget ?? initialFocus
+    const previous =
+      event.relatedTarget instanceof HTMLElement &&
+      event.relatedTarget.isConnected &&
+      event.relatedTarget !== doc.body &&
+      !host.contains(event.relatedTarget) &&
+      !isUniverInternalEditor(event.relatedTarget)
+        ? event.relatedTarget
+        : null
     target.blur()
-    if (previous instanceof HTMLElement && previous.isConnected && previous !== doc.body &&
-        !host.contains(previous) && doc.activeElement === doc.body) {
-      previous.focus({ preventScroll: true })
+    restoreOutsideFocus(previous)
+    const recheck = () => {
+      if (retired || userActivated || activeSpreadsheetHosts.size > 0) return
+      const active = doc.activeElement
+      if (
+        active === doc.body ||
+        (active instanceof HTMLElement && (host.contains(active) || isUniverInternalEditor(active)))
+      ) {
+        if (active instanceof HTMLElement && active !== doc.body) active.blur()
+        restoreOutsideFocus(previous)
+      }
     }
+    queueMicrotask(recheck)
+    window.requestAnimationFrame(recheck)
     restoreAncestorScroll(passiveSnapshot)
   }
   const releaseFocusScope = (event) => {
-    if (!(event.relatedTarget instanceof Node) || !host.contains(event.relatedTarget)) userActivated = false
+    const next = event.relatedTarget
+    if (next instanceof HTMLElement && (host.contains(next) || isUniverInternalEditor(next))) return
+    userActivated = false
+    activeSpreadsheetHosts.delete(host)
   }
   const handleEscape = (event) => {
     if (event.key !== "Escape") return
     const active = doc.activeElement
-    if (active instanceof HTMLElement && host.contains(active) && active !== host) {
+    if (
+      active instanceof HTMLElement &&
+      ((host.contains(active) && active !== host) || (userActivated && isUniverInternalEditor(active)))
+    ) {
       userActivated = false
+      activeSpreadsheetHosts.delete(host)
       active.blur()
       host.focus({ preventScroll: true })
     }
@@ -273,6 +373,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   const dispose = () => {
     if (retired) return
     retired = true
+    activeSpreadsheetHosts.delete(host)
     clearSavedScroll()
     accessoryObserver?.disconnect()
     host.removeEventListener("pointerdown", activate, true)
@@ -280,9 +381,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     host.removeEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
     host.removeEventListener("input", preserveAncestorScrollOnEditorInput, true)
     doc.removeEventListener("wheel", clearSavedScroll, true)
-    host.removeEventListener("focusin", guardPassiveFocus, true)
+    doc.removeEventListener("focusin", trackOutsideFocus, true)
+    doc.removeEventListener("keydown", trackKeyboardNavigation, true)
+    doc.removeEventListener("focusin", guardPassiveFocus, true)
     host.removeEventListener("focusout", releaseFocusScope, true)
-    host.removeEventListener("keydown", handleEscape, true)
+    doc.removeEventListener("keydown", handleEscape, true)
     univer?.dispose()
   }
   try {
@@ -291,9 +394,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     host.addEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
     host.addEventListener("input", preserveAncestorScrollOnEditorInput, true)
     doc.addEventListener("wheel", clearSavedScroll, true)
-    host.addEventListener("focusin", guardPassiveFocus, true)
+    doc.addEventListener("focusin", trackOutsideFocus, true)
+    doc.addEventListener("keydown", trackKeyboardNavigation, true)
+    doc.addEventListener("focusin", guardPassiveFocus, true)
     host.addEventListener("focusout", releaseFocusScope, true)
-    host.addEventListener("keydown", handleEscape, true)
+    doc.addEventListener("keydown", handleEscape, true)
     const runtime = createUniver({
       locale,
       darkMode,

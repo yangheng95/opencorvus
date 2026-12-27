@@ -1,4 +1,5 @@
 .file-editor-code {
+  container: code-editor-shell / inline-size;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -145,7 +146,7 @@
   color: var(--text-strong);
 }
 
-@container file-editor-pane (width < 480px) {
+@container code-editor-shell (width < 480px) {
   .file-editor-language {
     flex-wrap: wrap;
     row-gap: var(--ui-gap-3xs);
@@ -170,7 +171,7 @@
   }
 }
 
-@container file-editor-pane (width < 360px) {
+@container code-editor-shell (width < 360px) {
   .file-editor-language {
     flex-wrap: wrap;
     row-gap: var(--ui-gap-3xs);

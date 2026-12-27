@@ -312,9 +312,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows:
-    minmax(min(calc(128px * var(--ui-scale)), 50%), 1fr)
-    minmax(min(calc(96px * var(--ui-scale)), 50%), 1fr);
-  overflow: hidden;
+    minmax(calc(168px * var(--ui-scale)), 1fr)
+    minmax(calc(112px * var(--ui-scale)), 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .file-editor-body[data-md-split="true"] > * {
@@ -323,8 +324,8 @@
 
 .file-editor-body[data-md-split="true"]:has(.cm-search) {
   grid-template-rows:
-    minmax(min(calc(210px * var(--ui-scale)), 65%), 2fr)
-    minmax(min(calc(96px * var(--ui-scale)), 35%), 1fr);
+    minmax(calc(220px * var(--ui-scale)), 2fr)
+    minmax(calc(112px * var(--ui-scale)), 1fr);
 }
 
 .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {

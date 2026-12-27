@@ -28,6 +28,12 @@ import {
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { t } from "../utils/i18n"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
+
+export const COMMAND_PALETTE_SHORTCUT = {
+  key: "k",
+  cmdOrCtrl: true,
+  display: "Ctrl+K",
+} as const
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { useDisclosure } from "../solid/disclosure"
 import { useHotkey } from "../solid/hotkey"
@@ -313,8 +319,8 @@ export function CommandPalette(props: CommandPaletteProps) {
   // phase so we trump an open <textarea> default behavior. Skip when a
   // shared dialog content node is mounted — those modals own Esc/Enter.
   useHotkey({
-    key: "k",
-    cmdOrCtrl: true,
+    key: COMMAND_PALETTE_SHORTCUT.key,
+    cmdOrCtrl: COMMAND_PALETTE_SHORTCUT.cmdOrCtrl,
     alt: false,
     shift: false,
     target: "window",

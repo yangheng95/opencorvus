@@ -50,6 +50,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   })
   let searchInputRef: HTMLInputElement | undefined
   let includeArchivedRef: HTMLButtonElement | undefined
+  let refreshButtonRef: HTMLButtonElement | undefined
   type OwnerFilterOption = ReturnType<typeof ownerOptions>[number]
   type SortFilterOption = ReturnType<typeof sortOptions>[number]
 
@@ -71,6 +72,14 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
           return
         }
         event.preventDefault()
+        if (inspectorExpanded()) {
+          setInspectorExpanded(false)
+          queueMicrotask(() => {
+            const expandButton = document.querySelector<HTMLElement>('[data-ui="space-inspector-expand"]')
+            if (expandButton?.isConnected) expandButton.focus({ preventScroll: true })
+          })
+          return
+        }
         handleCloseInspector()
       }}
     >
@@ -98,6 +107,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             onChange={setLayout}
           />
           <Button
+            ref={refreshButtonRef}
             type="button"
             variant="ghost"
             size="icon"
@@ -279,7 +289,19 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                   title={t("space.error.load_failed")}
                   details={formatErrorDetails(err())}
                   actions={
-                    <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void reload(true)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      onClick={(event) => {
+                        const active = document.activeElement
+                        if (active === event.currentTarget || active?.closest(".artifact-space__feedback")) {
+                          refreshButtonRef?.focus({ preventScroll: true })
+                        }
+                        void reload(true)
+                      }}
+                    >
                       {t("common.retry")}
                     </Button>
                   }

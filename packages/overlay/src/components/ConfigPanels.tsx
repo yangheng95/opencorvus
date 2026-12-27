@@ -13,6 +13,7 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { type ConfigDialogTab } from "../store/dialog"
 import { usesNativeMacosMenu } from "../services/native-menu"
 import { FILE_SHORTCUTS, MACOS_FILE_SHORTCUTS } from "./titlebar/TitlebarMenubar.items"
+import { COMMAND_PALETTE_SHORTCUT } from "./CommandPalette"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
@@ -211,7 +212,8 @@ export function createConfigPanels(props: {
         return <ReleaseNotesPanel />
       case "about": {
         const { capabilities, kind } = getHostTransport()
-        const fileShortcuts = usesNativeMacosMenu(__OPENCORVUS_BUILD_PLATFORM__, kind) ? MACOS_FILE_SHORTCUTS : FILE_SHORTCUTS
+        const isMacosNativeMenu = usesNativeMacosMenu(__OPENCORVUS_BUILD_PLATFORM__, kind)
+        const fileShortcuts = isMacosNativeMenu ? MACOS_FILE_SHORTCUTS : FILE_SHORTCUTS
         return (
           <SettingsPanel class="about-panel">
             <section class="about-hero">
@@ -312,6 +314,7 @@ export function createConfigPanels(props: {
                     <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>Ctrl 0</kbd>} />
                   </Show>
                   <SettingsRow align="center" title={t("titlebar.file.new_chat")} actions={<kbd>{fileShortcuts["new-chat"].display}</kbd>} />
+                  <SettingsRow align="center" title={t("command_palette.label")} actions={<kbd>{isMacosNativeMenu ? "⌘K" : COMMAND_PALETTE_SHORTCUT.display}</kbd>} />
                   <SettingsRow align="center" title={t("quick_open.title")} actions={<kbd>Ctrl+P</kbd>} />
                   <SettingsRow align="center" title={t("explorer.browse_project_files")} actions={<kbd>Ctrl+Shift+E</kbd>} />
                   <SettingsRow align="center" title={t("cmdk.right_dock.search")} actions={<kbd>Ctrl+Shift+F</kbd>} />

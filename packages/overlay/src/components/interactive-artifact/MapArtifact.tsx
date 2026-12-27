@@ -98,13 +98,38 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
       rect.width > 0 && rect.height > 0
         ? Math.min(36, Math.max(16, Math.floor(Math.min(rect.width, rect.height) * 0.1)))
         : 36
-    const maxVertical = rect.height > 0 ? Math.floor(rect.height * 0.35) : 72
-    const maxHorizontal = rect.width > 0 ? Math.floor(rect.width * 0.35) : 48
+    const shell = host.closest<HTMLElement>(".msg-artifact-map-shell") ?? host.parentElement
+    const topOverlays = [
+      ...(shell ? Array.from(shell.querySelectorAll<HTMLElement>(".msg-artifact-map-fit")) : []),
+      ...Array.from(host.querySelectorAll<HTMLElement>(".maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right")),
+    ]
+    const bottomOverlays = [
+      ...(shell ? Array.from(shell.querySelectorAll<HTMLElement>(".msg-artifact-map-legend")) : []),
+      ...Array.from(host.querySelectorAll<HTMLElement>(".maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right")),
+    ]
+    let topOverlayClearance = 0
+    for (const el of topOverlays) {
+      const er = el.getBoundingClientRect()
+      if (er.width > 0 && er.height > 0 && er.bottom > rect.top) {
+        topOverlayClearance = Math.max(topOverlayClearance, Math.ceil(er.bottom - rect.top))
+      }
+    }
+    let bottomOverlayClearance = 0
+    for (const el of bottomOverlays) {
+      const er = el.getBoundingClientRect()
+      if (er.width > 0 && er.height > 0 && er.top < rect.bottom) {
+        bottomOverlayClearance = Math.max(bottomOverlayClearance, Math.ceil(rect.bottom - er.top))
+      }
+    }
+    const maxTop = rect.height > 0 ? Math.floor(rect.height * 0.44) : 112
+    const maxBottom = rect.height > 0 ? Math.floor(rect.height * 0.36) : 88
+    const maxHorizontal = rect.width > 0 ? Math.floor(rect.width * 0.32) : 48
     // Default MapLibre teardrop pins extend ~41px upward from their anchor coordinate;
-    // asymmetric padding keeps northernmost markers unclipped and clears bottom attribution.
+    // measure real floating controls (Fit button, zoom controls, legend, wrapped attribution)
+    // so diagonal end pins never sit underneath overlays at narrow dock widths.
     const padding = {
-      top: Math.min(maxVertical, Math.max(52, base + 24)),
-      bottom: Math.min(maxVertical, Math.max(usingLocalBasemap ? 38 : 44, base + 14)),
+      top: Math.min(maxTop, Math.max(52, base + 24, topOverlayClearance + 46)),
+      bottom: Math.min(maxBottom, Math.max(usingLocalBasemap ? 38 : 44, base + 14, bottomOverlayClearance + 14)),
       left: Math.min(maxHorizontal, Math.max(24, base)),
       right: Math.min(maxHorizontal, Math.max(24, base)),
     }
@@ -408,6 +433,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
               ;(currentMap.getSource("artifact") as GeoJSONSource | undefined)?.setData(themedGeoJson(theme.palette))
               currentMap.setPaintProperty("artifact-line-casing", "line-color", theme.casing)
               renderMarkers(theme.marker)
+              if (initialized && fitted) fitMap()
             })
             if (position && !position.fitted) {
               fitted = false
@@ -428,6 +454,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
             initialized = true
             currentMap.once("idle", () => {
               if (disposed || map !== currentMap) return
+              if (fitted) fitMap()
               renderer.ready()
               if (host && !renderer.failed()) host.dataset.ready = "true"
             })

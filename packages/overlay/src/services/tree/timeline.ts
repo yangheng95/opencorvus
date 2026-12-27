@@ -431,6 +431,16 @@ export function regroupTimelineSegments(
     }
   }
 
+  const inputsWithAssistant = new Set<string>()
+  for (const segment of segments) {
+    if (isUserStage(segment.stage)) continue
+    for (const message of segment.messages) {
+      if (message.role === "assistant" && message.parentMessageID && (!message.metadataOnly || !!message.settlement?.errorReason)) {
+        inputsWithAssistant.add(message.parentMessageID)
+      }
+    }
+  }
+
   const updatedCardID = opts.updatedMessageID && desiredCardByMessage.get(opts.updatedMessageID)
   for (const segment of segments) {
     segment.messages.sort(messageTimeOrder)
@@ -441,14 +451,25 @@ export function regroupTimelineSegments(
     if (!first) continue
     const existing = cardTreeStore.cards[segment.cardID]
     const latest = segment.messages.at(-1)!
+    const userHasAssistantSettlement =
+      isUserStage(segment.stage) && segment.messages.some((message) => inputsWithAssistant.has(message.id))
     const occurrenceInput = latest.role === "user" ? latest.id : latest.parentMessageID
     const lifecycle =
-      segment.session.occurrenceCardIDs.get(occurrenceInput) === segment.cardID
+      !userHasAssistantSettlement && segment.session.occurrenceCardIDs.get(occurrenceInput) === segment.cardID
         ? segment.session.occurrenceIdentities.get(occurrenceInput)?.lifecycle
         : undefined
-    const settlement = lifecycle?.terminalReason ? lifecycle : (latest.settlement ?? lifecycle)
-    const failure = latest.settlement?.errorReason ? latest.settlement : settlement
+    const settlement = userHasAssistantSettlement
+      ? undefined
+      : lifecycle?.terminalReason
+        ? lifecycle
+        : (latest.settlement ?? lifecycle)
+    const failure = userHasAssistantSettlement
+      ? undefined
+      : latest.settlement?.errorReason
+        ? latest.settlement
+        : settlement
     const hasCurrentAssistant = latest.role === "assistant" && latest.serverTimeConfirmed
+    const clearLiveFailure = hasCurrentAssistant || userHasAssistantSettlement
     const active = activeBySession.get(first.sessionID)?.cardID === segment.cardID
     const status: CardStatus = (() => {
       if (isUserStage(segment.stage)) return "completed"
@@ -473,10 +494,10 @@ export function regroupTimelineSegments(
       orderKey: first.orderKey,
       time: segment.messages[0].time,
       status,
-      timeCompleted: settlement?.timeCompleted ?? (hasCurrentAssistant ? undefined : existing?.timeCompleted),
-      terminalReason: settlement?.terminalReason ?? (hasCurrentAssistant ? undefined : existing?.terminalReason),
-      errorReason: failure?.errorReason ?? (hasCurrentAssistant ? undefined : existing?.errorReason),
-      errorDetails: failure ? failure.errorDetails : hasCurrentAssistant ? undefined : existing?.errorDetails,
+      timeCompleted: settlement?.timeCompleted ?? (clearLiveFailure ? undefined : existing?.timeCompleted),
+      terminalReason: settlement?.terminalReason ?? (clearLiveFailure ? undefined : existing?.terminalReason),
+      errorReason: failure?.errorReason ?? (clearLiveFailure ? undefined : existing?.errorReason),
+      errorDetails: failure ? failure.errorDetails : clearLiveFailure ? undefined : existing?.errorDetails,
       ...habitGuardCardFields(displayMessages),
       collapsedContexts: displayMessages.flatMap(({ id, contextKind }) =>
         contextKind ? [{ messageID: id, kind: contextKind }] : [],

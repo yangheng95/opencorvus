@@ -146,7 +146,11 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
     const attemptReturnFocus = (remaining: number) => {
       returnFocusFrame = undefined
       const active = document.activeElement
-      if (active && active !== document.body) return
+      const hijackedByPassiveEditor = Boolean(
+        active instanceof HTMLElement &&
+          (active.id?.includes("__INTERNAL_EDITOR__") || active.closest("[data-u-comp='editor']")),
+      )
+      if (active && active !== document.body && !hijackedByPassiveEditor) return
       const anchor = document.querySelector<HTMLElement>(
         `.msg-artifact-anchor[data-artifact-anchor="${CSS.escape(artifactID)}"]`,
       )

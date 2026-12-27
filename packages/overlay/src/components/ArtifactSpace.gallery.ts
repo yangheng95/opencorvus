@@ -60,6 +60,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   let searchTimer: number | undefined
   let activeFetchController: AbortController | undefined
   let activeMoreController: AbortController | undefined
+  let pendingCanvasFocus: { entryID: string; index: number } | null = null
   let fetchSequence = 0
   let disposed = false
   const background = createArtifactSpaceRefresh(
@@ -84,19 +85,24 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     }, 180)
   })
 
+  const resetFilterSignals = (includeDirectory: boolean) => {
+    setSearchInput("")
+    setDebouncedSearch("")
+    if (includeDirectory) setDirectory("")
+    setCategory("all")
+    setOwnerKind("all")
+    setPinnedOnly(false)
+    setIncludeArchived(false)
+    setIncludeForkCopies(false)
+  }
+
   // Apply deep-link / incoming navigation intent (e.g. URL `?surface=space` or Right Dock "View all in Space").
   createEffect(() => {
     const intent = pendingArtifactSpaceIntent()
     if (!intent || !props.active()) return
     setPendingArtifactSpaceIntent(null)
     if (intent.resetFilters) {
-      setSearchInput("")
-      setDebouncedSearch("")
-      setPinnedOnly(false)
-      setIncludeArchived(false)
-      setIncludeForkCopies(false)
-      setCategory("all")
-      setOwnerKind("all")
+      resetFilterSignals(false)
       if (!intent.entryID) {
         setSelectedID(null)
         setDirectSelectedItem(null)
@@ -158,9 +164,18 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setError(null)
     const baseParams = queryParams()
     const goal = preserveItems ? Math.max(baseParams.limit, items().length) : baseParams.limit
+    let recoveredFocusPlan: { entryID: string; index: number } | null = null
     try {
       const page = await readArtifactSpaceWindow(baseParams, goal, { authority, signal: controller.signal })
       if (!current()) return
+      const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const activeEntryEl = activeEl && canvas?.contains(activeEl) ? activeEl.closest<HTMLElement>("[data-entry-id]") : null
+      const activeEntryID = activeEntryEl?.getAttribute("data-entry-id") ?? null
+      recoveredFocusPlan =
+        pendingCanvasFocus ??
+        (activeEntryID
+          ? { entryID: activeEntryID, index: Math.max(0, items().findIndex((row) => row.id === activeEntryID)) }
+          : null)
       const top = canvas?.scrollTop
       batch(() => {
         setItems(page.items)
@@ -173,7 +188,33 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     } finally {
       if (activeFetchController === controller) {
         activeFetchController = undefined
-        if (current()) setLoading(false)
+        if (current()) {
+          setLoading(false)
+          if (recoveredFocusPlan) {
+            const plan = recoveredFocusPlan
+            window.requestAnimationFrame(() => {
+              if (!owns(owner)) return
+              const active = document.activeElement
+              if (active && active !== document.body && active !== document.documentElement && active.isConnected) {
+                pendingCanvasFocus = null
+                return
+              }
+              if (activeFetchController) return
+              pendingCanvasFocus = null
+              const surviving = items()
+              const sameEntry = canvas?.querySelector<HTMLElement>(
+                `[data-entry-id="${CSS.escape(plan.entryID)}"] :is(.artifact-space-card__trigger, .artifact-space-row__main, button:not([disabled]))`,
+              )
+              const adjacentEntry =
+                surviving.length > 0
+                  ? triggerFor(surviving[Math.min(plan.index, surviving.length - 1)]!.id)
+                  : undefined
+              const emptyAction = canvas?.querySelector<HTMLElement>('[data-ui="artifact-space-empty"] button:not([disabled])')
+              const fallbackTarget = sameEntry ?? adjacentEntry ?? emptyAction ?? document.getElementById("artifactSpaceTitle")
+              if (fallbackTarget?.isConnected) fallbackTarget.focus({ preventScroll: true })
+            })
+          }
+        }
         background.settle()
       }
     }
@@ -253,6 +294,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setDirectSelectedItem(null)
     setInspectorExpanded(false)
     opener = undefined
+    pendingCanvasFocus = null
     const entry = intent && intent !== consumedIntent ? intent.id : null
     consumedIntent = intent
     setSelectedID(entry)
@@ -349,17 +391,17 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   const readState = () => artifactSpaceReadState(items().length, loading(), error())
 
   const clearAllFilters = () => {
-    setSearchInput("")
-    setDebouncedSearch("")
-    setDirectory("")
-    setCategory("all")
-    setOwnerKind("all")
-    setPinnedOnly(false)
+    resetFilterSignals(true)
   }
 
   async function handleTogglePin(item: ArtifactSpaceItem): Promise<void> {
     const owner = queryOwner
     if (!owns(owner) || pinBusy()) return
+    const previousIndex = Math.max(0, items().findIndex((row) => row.id === item.id))
+    const activeBefore = document.activeElement
+    if (activeBefore && canvas?.contains(activeBefore)) {
+      pendingCanvasFocus = { entryID: item.id, index: previousIndex }
+    }
     setPinBusy(true)
     const nextPinned = !item.pinned
     try {
@@ -378,8 +420,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       if (directSelectedItem()?.id === item.id) {
         setDirectSelectedItem((prev) => (prev ? { ...prev, pinned: result.pinned, pinnedAt: result.pinnedAt } : null))
       }
-      void reload(true)
+      await reload(true)
     } catch (cause) {
+      pendingCanvasFocus = null
       if (!owns(owner)) return
       reportError({
         id: "artifact-space-pin",
