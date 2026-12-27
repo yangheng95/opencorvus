@@ -5,6 +5,7 @@ import { MulticaOpenCorvusMappingSchema } from "@/expert-squad/multica-import"
 import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { PackageUpdateClient } from "@/package-update/client"
 import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "@/expert-squad/id"
+import { decimalCursor } from "../query-schema"
 
 export const ExpertSquadPackageError = NamedError.create(
   "ExpertSquadPackageError",
@@ -18,7 +19,7 @@ export const MutationRecoveryQuery = z.object({
   installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
   occurrenceID: z.string().uuid().optional(),
   cursor: z.string().uuid().optional(),
-  byteOffset: z.coerce.number().int().min(0).default(0),
+  byteOffset: decimalCursor(z.number().int().min(0).default(0)),
 })
 export const MutationRecoveryResponse = z.union([
   z.object({

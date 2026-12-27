@@ -58,7 +58,9 @@ export class SlackAdapter implements ChannelAdapter {
       this.startTimeSec = Date.now() / 1000
       const auth = await app.client.auth.test()
       signal?.throwIfAborted()
-      this.botUserId = auth.user_id
+      const botUserId = typeof auth?.user_id === "string" ? auth.user_id.trim() : ""
+      if (!botUserId) throw new Error("Slack auth.test failed: missing user_id")
+      this.botUserId = botUserId
       console.log(`[Slack] Bot user ID: ${this.botUserId}`)
 
       if (!this.handlersRegistered) {

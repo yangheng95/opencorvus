@@ -9,6 +9,7 @@ import { ReplacePlan, ReplaceRequest, planReplace } from "../../file/replace-pla
 import { Ripgrep } from "../../file/ripgrep"
 import { Instance } from "../../project/instance"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
+import { httpQueryLimit } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Plugin } from "../../plugin"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -88,7 +89,7 @@ export const FileRoutes = lazy(() =>
         "query",
         z.object({
           pattern: z.string(),
-          limit: z.coerce.number().int().min(1).max(500).optional(),
+          limit: httpQueryLimit(500).optional(),
           caseSensitive: z.enum(["true", "false"]).optional(),
           fixedStrings: z.enum(["true", "false"]).optional(),
           wholeWord: z.enum(["true", "false"]).optional(),
@@ -146,7 +147,7 @@ export const FileRoutes = lazy(() =>
           query: z.string(),
           dirs: z.enum(["true", "false"]).optional(),
           type: z.enum(["file", "directory"]).optional(),
-          limit: z.coerce.number().int().min(1).max(200).optional(),
+          limit: httpQueryLimit(200).optional(),
         }),
       ),
       async (c) => {

@@ -15,7 +15,7 @@ import { ArtifactSpace } from "@/artifact-space"
 import { Instance } from "@/project/instance"
 import { validator } from "@/server/validator"
 import { errors } from "../error"
-import { compoundCursor, HttpCursorTime, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
+import { HttpCursorTime, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 
 const ArtifactSpaceListQuerySchema = z
   .object({
@@ -39,15 +39,51 @@ const ArtifactSpaceListQuerySchema = z
       .refine((id) => id.trim().length > 0, "Expected an Artifact Space cursor ID")
       .optional(),
   })
-  .superRefine(compoundCursor("cursorPinned", "cursorTime", "cursorID"))
-  .superRefine((value, ctx) => {
-    const hasCursor = value.cursorPinned !== undefined || value.cursorTime !== undefined || value.cursorID !== undefined
-    if (hasCursor && value.sort === "name" && value.cursorName === undefined) {
+  .transform((value, ctx) => {
+    const hasCursor =
+      value.cursorPinned !== undefined ||
+      value.cursorTime !== undefined ||
+      value.cursorName !== undefined ||
+      value.cursorID !== undefined
+    if (!hasCursor) {
+      return { ...value, cursor: undefined }
+    }
+    if (value.sort !== "name" && value.cursorName !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["cursorName"],
-        message: 'Pagination with sort="name" requires cursorName',
+        message: 'cursorName is only supported with sort="name"',
       })
+    }
+    const requiredKeys =
+      value.sort === "name"
+        ? (["cursorPinned", "cursorTime", "cursorName", "cursorID"] as const)
+        : (["cursorPinned", "cursorTime", "cursorID"] as const)
+    let missingAny = false
+    for (const key of requiredKeys) {
+      if (value[key] === undefined) {
+        missingAny = true
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message:
+            key === "cursorName"
+              ? 'Pagination with sort="name" requires cursorName'
+              : `${requiredKeys.join(", ")} must be supplied together`,
+        })
+      }
+    }
+    if (missingAny || (value.sort !== "name" && value.cursorName !== undefined)) {
+      return z.NEVER
+    }
+    return {
+      ...value,
+      cursor: {
+        pinned: value.cursorPinned!,
+        time: value.cursorTime!,
+        ...(value.sort === "name" ? { name: value.cursorName! } : {}),
+        id: value.cursorID!,
+      },
     }
   })
 
@@ -75,15 +111,6 @@ export function ArtifactSpaceRoutes() {
       validator("query", ArtifactSpaceListQuerySchema),
       (c) => {
         const query = c.req.valid("query")
-        const cursor =
-          query.cursorPinned !== undefined && query.cursorTime !== undefined && query.cursorID !== undefined
-            ? {
-                pinned: query.cursorPinned,
-                time: query.cursorTime,
-                ...(query.cursorName !== undefined ? { name: query.cursorName } : {}),
-                id: query.cursorID,
-              }
-            : undefined
         c.header("Cache-Control", "no-store")
         return c.json(
           ArtifactSpace.list({
@@ -99,7 +126,7 @@ export function ArtifactSpaceRoutes() {
             search: query.search,
             sort: query.sort,
             limit: query.limit,
-            cursor,
+            cursor: query.cursor,
           }),
         )
       },

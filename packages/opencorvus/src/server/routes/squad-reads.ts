@@ -27,6 +27,7 @@ import {
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { NotFoundError } from "@/storage/db"
 import { ExpertSquadPackageError, CatalogQuery, PayloadMarketPage, PayloadMarketItem } from "./squad-route-contracts"
+import { httpQueryLimitWithDefault } from "../query-schema"
 import { resolvedCatalog, packageRoute } from "./squad-route-operations"
 
 export function squadReads() {
@@ -153,7 +154,7 @@ export function squadReads() {
       }),
       validator(
         "query",
-        z.object({ cursor: z.string().min(1).optional(), limit: z.coerce.number().int().min(1).max(20).default(20) }),
+        z.object({ cursor: z.string().min(1).optional(), limit: httpQueryLimitWithDefault(20, 20) }),
       ),
       async (c) => {
         const query = c.req.valid("query")
@@ -231,7 +232,7 @@ export function squadReads() {
           availability: z.enum(["all", "available", "installed"]).default("all"),
           productPillar: z.enum(["code", "work"]).optional(),
           cursor: z.string().min(1).optional(),
-          limit: z.coerce.number().int().min(1).max(20).default(20),
+          limit: httpQueryLimitWithDefault(20, 20),
         }),
       ),
       async (c) => {

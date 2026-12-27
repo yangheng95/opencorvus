@@ -9,6 +9,7 @@ import { validator } from "@/server/validator"
 import { sseEncodingResponses, streamAbortSignal, streamProjectSSE } from "../sse"
 import { VcsCommitMessageStreamEvent } from "@opencorvus-ai/transport-protocol"
 import { errors, namedErrorResponse, badRequestOrNamedErrorResponse } from "../error"
+import { decimalCursor, httpQueryLimit } from "../query-schema"
 import { requestID } from "../error-handler"
 import { writeVcsCommitMessageStreamError } from "../vcs-stream-error"
 
@@ -83,13 +84,14 @@ export function VcsRoutes(log: Log.Logger) {
         summary: "Stage literal files or one unified patch",
         operationId: "vcs.stage",
         responses: {
+          409: reviewConflictResponse,
           200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
           412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
           ...errors(400, 500),
         },
       }),
-      validator("json", Vcs.IndexInput),
-      async (c) => c.json(await Vcs.stage(c.req.valid("json"))),
+      validator("json", Vcs.StageInput),
+      (c) => reviewedGitWrite(c, Vcs.stage(c.req.valid("json"))),
     )
     .post(
       "/vcs/unstage",
@@ -145,7 +147,7 @@ export function VcsRoutes(log: Log.Logger) {
           ...errors(400, 500),
         },
       }),
-      validator("query", z.strictObject({ limit: z.coerce.number().int().min(1).max(100).optional(), directory: z.string().optional() })),
+      validator("query", z.strictObject({ limit: httpQueryLimit(100).optional(), directory: z.string().optional() })),
       async (c) => c.json(await Vcs.log(c.req.valid("query"))),
     )
     .get(
@@ -413,7 +415,7 @@ export function VcsRoutes(log: Log.Logger) {
         "query",
         z.object({
           mode: Vcs.Mode.default("git"),
-          context: z.coerce.number().int().nonnegative().optional(),
+          context: decimalCursor(z.number().int().nonnegative()).optional(),
           directory: z.string().optional(),
         }),
       ),

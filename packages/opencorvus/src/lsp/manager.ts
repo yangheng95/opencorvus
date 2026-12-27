@@ -398,9 +398,14 @@ async function queryCodeIntelligence(input: {
 }): Promise<{ serverID?: string; localChecks?: string[]; result: unknown }> {
   input.signal?.throwIfAborted()
   if (input.action === "workspace_symbols") {
-    const client = input.filePath
+    const absPath = input.filePath
+      ? path.isAbsolute(input.filePath)
+        ? path.resolve(input.filePath)
+        : path.resolve(input.workspaceRoot, input.filePath)
+      : undefined
+    const client = absPath
       ? await getOrStartClient({
-          workspaceRoot: input.workspaceRoot, filePath: input.filePath, config: input.config, signal: input.signal,
+          workspaceRoot: input.workspaceRoot, filePath: absPath, config: input.config, signal: input.signal,
         })
       : await awaitWithAbort(workspaceClient(input.workspaceRoot, input.config), input.signal)
     input.signal?.throwIfAborted()
@@ -408,6 +413,14 @@ async function queryCodeIntelligence(input: {
       throw new Error(
         "No active LSP server for workspace_symbols. Pass a representative filePath (e.g. a .ts/.py/.rs/.go file) or configure config.lsp.servers.",
       )
+    }
+    if (absPath) {
+      await client.ensureDocumentOpen(
+        absPath,
+        () => readFile(absPath, { encoding: "utf8", signal: input.signal }),
+        input.signal,
+      )
+      input.signal?.throwIfAborted()
     }
     const raw = await client.workspaceSymbols(input.query ?? "", input.signal)
     return { serverID: client.id, result: raw }

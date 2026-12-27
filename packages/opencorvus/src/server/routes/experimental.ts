@@ -19,6 +19,7 @@ import { SessionRolloutMemory } from "../../memory/rollout-summary"
 import { EventService } from "../../scheduler/event-service"
 import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { errors, namedErrorResponse, WorktreeNotGitResponse } from "../error"
+import { decimalCursor, httpQueryLimit } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
 import { assertActiveProjectSession } from "../active-project-session"
@@ -26,6 +27,14 @@ import { ProjectWorktreeDeleteReceipt } from "@opencorvus-ai/transport-protocol"
 
 const WorkspaceConflict = namedErrorResponse(
   "Workspace identity or lifecycle conflict",
+  "WorkspaceLifecycleIdentityConflictError",
+  "WorkspaceLifecycleAdmissionConflictError",
+  "WorkspaceLifecyclePendingError",
+)
+
+const WorkspaceRemovalConflict = namedErrorResponse(
+  "Workspace identity, lifecycle, or uncommitted worktree conflict",
+  "WorktreeDirtyError",
   "WorkspaceLifecycleIdentityConflictError",
   "WorkspaceLifecycleAdmissionConflictError",
   "WorkspaceLifecyclePendingError",
@@ -94,7 +103,7 @@ const WorkspaceRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(Workspace.Info) } },
           },
           ...errors(400, 404, 503),
-          409: WorkspaceConflict,
+          409: WorkspaceRemovalConflict,
         },
       }),
       validator(
@@ -103,9 +112,17 @@ const WorkspaceRoutes = lazy(() =>
           id: Workspace.Info.shape.id,
         }),
       ),
+      validator(
+        "query",
+        z.object({
+          directory: z.string().optional(),
+          forceDirtyDigest: Worktree.RemoveInput.shape.forceDirtyDigest,
+        }),
+      ),
       async (c) => {
         const { id } = c.req.valid("param")
-        return c.json(await Workspace.remove({ id, projectID: Instance.project.id }))
+        const { forceDirtyDigest } = c.req.valid("query")
+        return c.json(await Workspace.remove({ id, projectID: Instance.project.id, forceDirtyDigest }))
       },
     ),
 )
@@ -495,7 +512,7 @@ export const ExperimentalRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", z.object({ unresolvedOffset: z.coerce.number().int().nonnegative().optional() })),
+      validator("query", z.object({ unresolvedOffset: decimalCursor(z.number().int().nonnegative()).optional() })),
       async (c) =>
         c.json({
           ...ProjectMemory.read(Instance.project.id, c.req.valid("query")),
@@ -587,7 +604,7 @@ export const ExperimentalRoutes = lazy(() =>
         "query",
         z.object({
           query: z.string().optional(),
-          limit: z.coerce.number().int().min(1).max(200).optional(),
+          limit: httpQueryLimit(200).optional(),
         }),
       ),
       async (c) => {
@@ -647,8 +664,8 @@ export const ExperimentalRoutes = lazy(() =>
       validator(
         "query",
         z.object({
-          offset: z.coerce.number().int().nonnegative().optional(),
-          limit: z.coerce.number().int().min(200).max(20000).optional(),
+          offset: decimalCursor(z.number().int().nonnegative()).optional(),
+          limit: decimalCursor(z.number().int().min(200).max(20000)).optional(),
         }),
       ),
       async (c) => {

@@ -8,6 +8,8 @@ import { ExitCode } from "../exit"
 import { local, number, language, stateLabel, t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
+import { serverAddress } from "./attach-options"
+import { attachDirectory } from "./attach"
 import { UI } from "../ui"
 import type { MCP } from "../../mcp"
 import type { McpAuth } from "../../mcp/auth"
@@ -72,90 +74,195 @@ export const McpCommand = cmd({
   async handler() {},
 })
 
+export interface McpListEntry {
+  name: string
+  statusIcon: string
+  statusText: string
+  hint: string
+  typeHint: string
+}
+
+export interface McpListView {
+  scope: "server" | "local_config"
+  serverUrl?: string
+  directory: string
+  entries: McpListEntry[]
+}
+
+function formatMcpServerTypeHint(serverConfig: McpConfigured | McpDisabled | undefined): string {
+  if (!serverConfig) return local("runtime only", "仅运行中状态")
+  if (isMcpDisabledOverride(serverConfig)) return local("disabled by config", "配置已禁用")
+  return serverConfig.type === "remote"
+    ? redactRemoteUrlSummary(serverConfig.url)
+    : redactCommandPreview(serverConfig.command)
+}
+
+function formatLiveMcpStatus(status: MCP.Status | undefined): { statusIcon: string; statusText: string } {
+  if (!status) {
+    return { statusIcon: "○", statusText: local("not initialized", "尚未初始化") }
+  }
+  if (status.status === "connected") {
+    return { statusIcon: "✓", statusText: stateLabel(status.status) }
+  }
+  if (status.status === "disabled") {
+    return {
+      statusIcon: "○",
+      statusText:
+        status.reason === "manual_disconnect"
+          ? local("disconnected manually", "已手动断开")
+          : stateLabel(status.status),
+    }
+  }
+  if (status.status === "disconnected") {
+    return { statusIcon: "○", statusText: stateLabel(status.status) }
+  }
+  if (status.status === "connecting") {
+    return { statusIcon: "◌", statusText: stateLabel(status.status) }
+  }
+  if (status.status === "needs_auth") {
+    return { statusIcon: "⚠", statusText: stateLabel(status.status) }
+  }
+  return { statusIcon: "✗", statusText: stateLabel(status.status) }
+}
+
+/**
+ * Resolve MCP servers for `opencorvus mcp list`.
+ * When `url` (or `OPENCORVUS_URL`) is provided, queries the target running
+ * server's authoritative `GET /mcp` status projection. Otherwise enumerates
+ * local configuration without initializing MCP runtime maps or claiming live
+ * connection state.
+ */
+export async function loadMcpListView(options: {
+  url?: string
+  dir?: string
+  envUrl?: string
+} = {}): Promise<McpListView> {
+  const configuredUrl = options.url ?? (options.envUrl !== undefined ? options.envUrl : process.env.OPENCORVUS_URL)?.trim()
+  const directory = attachDirectory(options.dir)
+
+  if (configuredUrl) {
+    const { attach } = await import("./attach")
+    const server = attach({ url: configuredUrl, dir: directory })
+    const [config, statuses] = await Promise.all([
+      server.result("config.get", server.client.config.get()),
+      server.result("mcp.status", server.client.mcp.status()),
+    ])
+    const mcpServers = (config?.mcp ?? {}) as Record<string, McpEntry>
+    const statusMap = (statuses ?? {}) as Record<string, MCP.Status>
+    const names = new Set<string>()
+    for (const [name, entry] of Object.entries(mcpServers)) {
+      if (isMcpConfigured(entry) || isMcpDisabledOverride(entry)) names.add(name)
+    }
+    for (const name of Object.keys(statusMap)) names.add(name)
+
+    const entries: McpListEntry[] = []
+    for (const name of names) {
+      const rawConfig = mcpServers[name]
+      const serverConfig =
+        rawConfig && (isMcpConfigured(rawConfig) || isMcpDisabledOverride(rawConfig)) ? rawConfig : undefined
+      const { statusIcon, statusText } = formatLiveMcpStatus(statusMap[name])
+      entries.push({
+        name,
+        statusIcon,
+        statusText,
+        hint: "",
+        typeHint: formatMcpServerTypeHint(serverConfig),
+      })
+    }
+    return {
+      scope: "server",
+      serverUrl: server.baseUrl,
+      directory: server.directory,
+      entries,
+    }
+  }
+
+  const { MCP } = await import("../../mcp")
+  const { Config } = await import("../../config/config")
+  const { Instance } = await import("../../project/instance")
+  return Instance.provide({
+    directory,
+    async fn() {
+      const config = await Config.get()
+      const mcpServers = config.mcp ?? {}
+      const servers = Object.entries(mcpServers).filter(
+        (entry): entry is [string, McpConfigured | McpDisabled] =>
+          isMcpConfigured(entry[1]) || isMcpDisabledOverride(entry[1]),
+      )
+
+      const entries: McpListEntry[] = []
+      for (const [name, serverConfig] of servers) {
+        const disabled = isMcpDisabledOverride(serverConfig) || serverConfig.enabled === false
+        const hasOAuth = isMcpRemote(serverConfig) && serverConfig.oauth !== false
+        const hasStoredTokens = hasOAuth ? await MCP.hasStoredTokens(name) : false
+        entries.push({
+          name,
+          statusIcon: "○",
+          statusText: disabled
+            ? local("disabled by config", "配置已禁用")
+            : local("configured (runtime state unobserved)", "已配置（未查询实时状态）"),
+          hint: !disabled && hasOAuth && hasStoredTokens ? " (OAuth)" : "",
+          typeHint: formatMcpServerTypeHint(serverConfig),
+        })
+      }
+      return {
+        scope: "local_config",
+        directory,
+        entries,
+      }
+    },
+  })
+}
+
 const McpListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: local("list MCP servers and their status", "列出 MCP 服务器及状态"),
-  async handler() {
+  builder: (yargs) =>
+    yargs
+      .option("url", {
+        alias: ["attach"],
+        coerce: serverAddress,
+        type: "string",
+        describe: local(
+          "base URL of a running opencorvus server to inspect live MCP status (default: local configuration unless OPENCORVUS_URL is set)",
+          "运行中服务的地址，用于查询实时 MCP 状态（未设置 OPENCORVUS_URL 时默认仅读取本地配置）",
+        ),
+      })
+      .option("dir", {
+        type: "string",
+        describe: local("project directory to inspect (default: current directory)", "要检查的项目目录（默认当前目录）"),
+      }),
+  async handler(args) {
     const prompts = await import("@clack/prompts")
-    const { MCP } = await import("../../mcp")
-    const { Config } = await import("../../config/config")
-    const { Instance } = await import("../../project/instance")
-    await Instance.provide({
-      directory: process.cwd(),
-      async fn() {
-        UI.empty()
-        prompts.intro(local("MCP Servers", "MCP 服务器"))
+    UI.empty()
+    const view = await loadMcpListView({ url: args.url, dir: args.dir })
+    prompts.intro(
+      view.scope === "server"
+        ? local(`MCP Servers · live server (${view.serverUrl})`, `MCP 服务器 · 运行中服务（${view.serverUrl}）`)
+        : local(
+            "MCP Servers · local configuration (live runtime state not queried)",
+            "MCP 服务器 · 本地配置（未查询运行中服务实时状态）",
+          ),
+    )
 
-        const config = await Config.get()
-        const mcpServers = config.mcp ?? {}
-        const statuses = await MCP.status()
+    if (view.entries.length === 0) {
+      prompts.log.warn(local("No MCP servers configured", "尚未配置 MCP 服务器"))
+      prompts.outro(local("Add servers with: opencorvus mcp add", "使用 opencorvus mcp add 添加服务器"))
+      return
+    }
 
-        const servers = Object.entries(mcpServers).filter(
-          (entry): entry is [string, McpConfigured | McpDisabled] =>
-            isMcpConfigured(entry[1]) || isMcpDisabledOverride(entry[1]),
-        )
+    for (const entry of view.entries) {
+      prompts.log.info(
+        `${entry.statusIcon} ${entry.name} ${UI.Style.TEXT_DIM}${entry.statusText}${entry.hint}\n    ${UI.Style.TEXT_DIM}${entry.typeHint}`,
+      )
+    }
 
-        if (servers.length === 0) {
-          prompts.log.warn(local("No MCP servers configured", "尚未配置 MCP 服务器"))
-          prompts.outro(local("Add servers with: opencorvus mcp add", "使用 opencorvus mcp add 添加服务器"))
-          return
-        }
-
-        for (const [name, serverConfig] of servers) {
-          const status = statuses[name]
-          const hasOAuth = isMcpRemote(serverConfig) && serverConfig.oauth !== false
-          const hasStoredTokens = await MCP.hasStoredTokens(name)
-
-          let statusIcon: string
-          let statusText: string
-          let hint = ""
-
-          if (!status) {
-            statusIcon = "○"
-            statusText = local("not initialized", "尚未初始化")
-          } else if (status.status === "connected") {
-            statusIcon = "✓"
-            statusText = stateLabel(status.status)
-            if (hasOAuth && hasStoredTokens) {
-              hint = " (OAuth)"
-            }
-          } else if (status.status === "disabled") {
-            statusIcon = "○"
-            statusText =
-              status.reason === "manual_disconnect"
-                ? local("disconnected manually", "已手动断开")
-                : stateLabel(status.status)
-          } else if (status.status === "disconnected") {
-            statusIcon = "○"
-            statusText = stateLabel(status.status)
-          } else if (status.status === "connecting") {
-            statusIcon = "◌"
-            statusText = stateLabel(status.status)
-          } else if (status.status === "needs_auth") {
-            statusIcon = "⚠"
-            statusText = stateLabel(status.status)
-          } else if (status.status === "needs_client_registration") {
-            statusIcon = "✗"
-            statusText = stateLabel(status.status)
-          } else {
-            statusIcon = "✗"
-            statusText = stateLabel(status.status)
-          }
-
-          const typeHint = isMcpDisabledOverride(serverConfig)
-            ? local("disabled by config", "配置已禁用")
-            : serverConfig.type === "remote"
-              ? redactRemoteUrlSummary(serverConfig.url)
-              : redactCommandPreview(serverConfig.command)
-          prompts.log.info(
-            `${statusIcon} ${name} ${UI.Style.TEXT_DIM}${statusText}${hint}\n    ${UI.Style.TEXT_DIM}${typeHint}`,
-          )
-        }
-
-        prompts.outro(number(servers.length) + local(" server(s)", " 台服务器"))
-      },
-    })
+    const scopeHint =
+      view.scope === "local_config"
+        ? local(" · pass --url <server> for live runtime status", " · 传入 --url <服务地址> 可查询实时状态")
+        : ""
+    prompts.outro(number(view.entries.length) + local(" server(s)", " 台服务器") + scopeHint)
   },
 })
 

@@ -15,12 +15,16 @@ export const HttpQueryBoolean = z
 
 // Sequences, page limits, and timestamps use decimal integers. Hex, scientific
 // notation, empty values, and prefixes must not silently coerce query params.
-export function decimalCursor(schema: z.ZodNumber) {
+export function decimalCursor<T extends z.ZodNumber | z.ZodDefault<z.ZodNumber>>(schema: T) {
   return z.preprocess((value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value), schema)
 }
 
 export function httpQueryLimit(max = 200) {
   return decimalCursor(z.number().int().min(1).max(max))
+}
+
+export function httpQueryLimitWithDefault(max: number, fallback: number) {
+  return decimalCursor(z.number().int().min(1).max(max).default(fallback))
 }
 
 export const HttpQueryLimit = httpQueryLimit(200)
@@ -117,4 +121,16 @@ export const HttpTaskSessionQuery = HttpHistoryFields.extend({
   }),
 })
   .superRefine(compoundCursor("after_live_sequence", "after_live_epoch"))
+  .superRefine((value, ctx) => {
+    if (
+      value.after_event_sequence !== undefined &&
+      (value.after_live_sequence !== undefined || value.after_live_epoch !== undefined)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["after_event_sequence"],
+        message: "after_event_sequence cannot be combined with after_live_sequence or after_live_epoch",
+      })
+    }
+  })
   .transform((query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) }))

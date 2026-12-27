@@ -27,6 +27,7 @@ import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
 import { errors, namedErrorResponse, TaskProjectConflict } from "../error"
+import { decimalCursor } from "../query-schema"
 import {
   BUILD_OBSERVATION_CONTENT_CHUNK_BYTES,
   BuildObservationContentError,
@@ -69,8 +70,8 @@ export function orchestratorArtifacts() {
         z.object({
           file: z.string().min(1),
           side: z.enum(["before", "after"]),
-          offset: z.coerce.number().int().nonnegative().default(0),
-          length: z.coerce.number().int().positive().max(BUILD_OBSERVATION_CONTENT_CHUNK_BYTES),
+          offset: decimalCursor(z.number().int().nonnegative().default(0)),
+          length: decimalCursor(z.number().int().positive().max(BUILD_OBSERVATION_CONTENT_CHUNK_BYTES)),
         }),
       ),
       async (c) => {

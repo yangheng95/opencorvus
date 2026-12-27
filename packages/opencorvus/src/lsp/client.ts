@@ -437,6 +437,24 @@ export class LspClient {
     return this.withDocument(filePath, text, saved, signal, async document => document)
   }
 
+  /**
+   * Ensure a representative document has been opened on a cold server (e.g.
+   * typescript-language-server before `workspace/symbol`) without clobbering
+   * an authoritative in-memory version already synchronized for that URI.
+   */
+  ensureDocumentOpen(filePath: string, readText: () => Promise<string>, signal?: AbortSignal): Promise<void> {
+    const uri = filePathToUri(filePath)
+    return withKeyedLock(this.documentQueue, uri, async () => {
+      signal?.throwIfAborted()
+      await this.ready(signal)
+      signal?.throwIfAborted()
+      if (this.documentVersions.has(uri)) return
+      const text = await readText()
+      signal?.throwIfAborted()
+      await this.synchronize(filePath, text, true, signal)
+    }, this.requestTimeoutMs, signal)
+  }
+
   documentDiagnostics(filePath: string, text: string, saved: boolean, timeout: number, signal?: AbortSignal) {
     return this.withDocument(filePath, text, saved, signal, async document => ({
       uri: document.uri, ...await this.waitForDiagnostics(document, timeout, signal),

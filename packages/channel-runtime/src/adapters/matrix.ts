@@ -1,10 +1,11 @@
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { PollFailure, PollRetry } from "./poll-retry"
 import { admitConversations } from "../adapter-lifecycle"
 import { providerReceipt, providerFailure } from "../adapter"
 import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { base, deadline } from "./http"
 
 type SyncResponse = {
@@ -41,6 +42,7 @@ export class MatrixAdapter implements ChannelAdapter {
   private handler?: MessageHandler
   private homeserver: string
   private token: string
+  private readonly initialSince?: string
   private since?: string
   private readonly stateFile?: string
   private userId?: string
@@ -58,14 +60,21 @@ export class MatrixAdapter implements ChannelAdapter {
   constructor(opts: { homeserver: string; token: string; since?: string; stateFile?: string }) {
     this.homeserver = base(opts.homeserver)
     this.token = opts.token
+    this.initialSince = opts.since
     this.since = opts.since
     this.stateFile = opts.stateFile
   }
 
-  private async loadPersistedCursor(userId: string | undefined): Promise<string | undefined> {
-    if (!this.stateFile || !userId) return undefined
+  private accountStateFile(userId: string): string | undefined {
+    if (!this.stateFile) return undefined
+    const parsed = path.parse(this.stateFile)
+    const ownerHash = createHash("sha256").update(`${this.homeserver}\0${userId}`).digest("hex").slice(0, 24)
+    return path.join(parsed.dir, `${parsed.name}.${ownerHash}${parsed.ext || ".json"}`)
+  }
+
+  private async readCursorFile(file: string, userId: string): Promise<string | undefined> {
     try {
-      const raw = await readFile(this.stateFile, "utf8")
+      const raw = await readFile(file, "utf8")
       const parsed = JSON.parse(raw) as { homeserver?: unknown; userId?: unknown; next_batch?: unknown }
       if (
         parsed.homeserver === this.homeserver &&
@@ -81,18 +90,33 @@ export class MatrixAdapter implements ChannelAdapter {
     return undefined
   }
 
-  private async persistCursor(nextBatch: string): Promise<void> {
-    if (!this.stateFile || !this.userId) return
-    const dir = path.dirname(this.stateFile)
-    const temp = `${this.stateFile}.${randomUUID()}.tmp`
+  private async loadPersistedCursor(userId: string): Promise<string | undefined> {
+    if (!this.stateFile) return undefined
+    const accountFile = this.accountStateFile(userId)
+    if (accountFile) {
+      const owned = await this.readCursorFile(accountFile, userId)
+      if (owned) return owned
+    }
+    return this.readCursorFile(this.stateFile, userId)
+  }
+
+  private async persistCursor(userId: string, nextBatch: string, stopSignal: AbortSignal): Promise<void> {
+    const targetFile = this.accountStateFile(userId)
+    if (!targetFile || stopSignal.aborted || this.lifetime !== stopSignal || this.userId !== userId) return
+    const dir = path.dirname(targetFile)
+    const temp = `${targetFile}.${randomUUID()}.tmp`
     await mkdir(dir, { recursive: true })
     try {
       await writeFile(
         temp,
-        JSON.stringify({ homeserver: this.homeserver, userId: this.userId, next_batch: nextBatch }),
+        JSON.stringify({ homeserver: this.homeserver, userId, next_batch: nextBatch }),
         "utf8",
       )
-      await rename(temp, this.stateFile)
+      if (stopSignal.aborted || this.lifetime !== stopSignal || this.userId !== userId) {
+        await unlink(temp).catch(() => undefined)
+        return
+      }
+      await rename(temp, targetFile)
     } catch (error) {
       await unlink(temp).catch(() => undefined)
       throw error
@@ -113,14 +137,16 @@ export class MatrixAdapter implements ChannelAdapter {
     let startup!: Promise<void>
     startup = (async () => {
       try {
-        const userId = await this.whoami(signal)
+        const rawUserId = await this.whoami(signal)
+        const userId = typeof rawUserId === "string" ? rawUserId.trim() : ""
+        if (!userId) throw new Error("Matrix whoami failed: missing user_id")
         if (signal.aborted || this.abortController !== controller) return
-        this.userId = userId
         const persisted = await this.loadPersistedCursor(userId)
         if (signal.aborted || this.abortController !== controller) return
-        if (persisted) this.since = persisted
+        this.userId = userId
+        this.since = persisted ?? this.initialSince
         this.running = true
-        this.loop = this.syncLoop(signal).catch((error) => {
+        this.loop = this.syncLoop(userId, signal).catch((error) => {
           if (!signal.aborted) {
             this.running = false
             this.failure?.(error)
@@ -142,6 +168,9 @@ export class MatrixAdapter implements ChannelAdapter {
     this.running = false
     this.abortController?.abort()
     this.abortController = undefined
+    this.lifetime = undefined
+    this.since = this.initialSince
+    this.userId = undefined
     const startup = this.startPromise
     if (startup) await startup.catch(() => undefined)
     const loop = this.loop
@@ -234,7 +263,7 @@ export class MatrixAdapter implements ChannelAdapter {
     return (await res.json()) as { event_id?: string }
   }
 
-  private async syncLoop(stopSignal: AbortSignal) {
+  private async syncLoop(userId: string, stopSignal: AbortSignal) {
     const retry = new PollRetry(stopSignal)
     while (this.running && !stopSignal.aborted) {
       const params = new URLSearchParams()
@@ -312,14 +341,14 @@ export class MatrixAdapter implements ChannelAdapter {
       retry.reset()
       if (data.next_batch && data.next_batch !== this.since) {
         this.since = data.next_batch
-        await this.persistCursor(data.next_batch).catch((error) => {
+        await this.persistCursor(userId, data.next_batch, stopSignal).catch((error) => {
           console.warn("[Matrix] Failed to persist sync cursor:", error)
         })
       }
     }
   }
 
-  private async whoami(stopSignal?: AbortSignal) {
+  private async whoami(stopSignal?: AbortSignal): Promise<string> {
     const timeout = AbortSignal.timeout(15_000)
     const signal = stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout
     const res = await fetch(`${this.homeserver}/_matrix/client/v3/account/whoami`, {
@@ -332,7 +361,11 @@ export class MatrixAdapter implements ChannelAdapter {
       await res.body?.cancel?.().catch(() => undefined)
       throw new Error(`Matrix whoami failed: ${res.status}`)
     }
-    const data = (await res.json()) as { user_id?: string }
-    return data.user_id
+    const data: unknown = await res.json().catch(() => undefined)
+    const userId = isRecord(data) && typeof data.user_id === "string" ? data.user_id.trim() : ""
+    if (!userId) {
+      throw new Error("Matrix whoami failed: missing user_id")
+    }
+    return userId
   }
 }
