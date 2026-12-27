@@ -20,6 +20,7 @@ import {
   loadSessionUsage,
   refreshSharedDailyUsage,
   sessionUsageInvalidationVersion,
+  setCurrentSessionUsageReading,
   type SessionUsageSummary,
 } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
@@ -215,6 +216,7 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     if (!appStore.connected || !target) {
       setSessionContext(null)
       setSessionUsage(null)
+      setCurrentSessionUsageReading(null)
       lastContextLoadedKey = ""
       lastContextLoadedAt = 0
       return
@@ -247,8 +249,14 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     }
     if (usageResult.status === "fulfilled") {
       setSessionUsage({ sessionID: target.sessionID, summary: usageResult.value })
+      setCurrentSessionUsageReading({
+        authorityRevision: authority.revision,
+        sessionID: target.sessionID,
+        summary: usageResult.value,
+      })
     } else if (sessionUsage()?.sessionID !== target.sessionID) {
       setSessionUsage(null)
+      setCurrentSessionUsageReading(null)
     }
   }
 

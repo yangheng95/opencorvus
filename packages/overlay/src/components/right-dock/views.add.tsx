@@ -10,12 +10,16 @@ type DockController = ReturnType<typeof createRightDockController>
 
 export function renderDockAdd(controller: DockController, props: RightDockProps) {
   const { launchCatalogTool, toolGroups } = controller
+  let launchingTool = false
   return (
     <div class="right-dock-add-wrap">
       <DropdownMenu.Root
         open={props.addMenuOpen()}
         onOpenChange={(open) => {
-          if (open) props.onOverflowMenuOpenChange(false)
+          if (open) {
+            launchingTool = false
+            props.onOverflowMenuOpenChange(false)
+          }
           props.onAddMenuOpenChange(open)
         }}
         placement="bottom-end"
@@ -36,7 +40,15 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
           <Icon name="plus" size="medium" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content class="right-dock-menu right-dock-add-menu" data-ui="right-dock-add-menu">
+          <DropdownMenu.Content
+            class="right-dock-menu right-dock-add-menu"
+            data-ui="right-dock-add-menu"
+            onCloseAutoFocus={(event) => {
+              if (!launchingTool) return
+              launchingTool = false
+              event.preventDefault()
+            }}
+          >
             <Show when={props.onQuickOpenFile}>
               {(quickOpen) => (
                 <>
@@ -45,7 +57,10 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
                     type="button"
                     class="right-dock-menu-item"
                     data-ui="right-dock-add-quick-open"
-                    onSelect={() => quickOpen()()}
+                    onSelect={() => {
+                      launchingTool = true
+                      quickOpen()()
+                    }}
                   >
                     <Icon name="file-code" size="compact" />
                     <span class="right-dock-add-item__label">{t("quick_open.title")}</span>
@@ -73,7 +88,10 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
                           class="right-dock-menu-item right-dock-add-item"
                           data-ui={`right-dock-add-${item.id}`}
                           data-open={alreadyOpen() ? "true" : undefined}
-                          onSelect={() => launchCatalogTool(item)}
+                          onSelect={() => {
+                            launchingTool = true
+                            launchCatalogTool(item)
+                          }}
                         >
                           <Icon name={item.icon} size="compact" />
                           <span class="right-dock-add-item__label">{t(item.labelKey)}</span>
@@ -101,7 +119,10 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
                 type="button"
                 class="right-dock-menu-item"
                 data-ui="right-dock-add-reopen"
-                onSelect={() => props.onReopenClosedTab()}
+                onSelect={() => {
+                  launchingTool = true
+                  props.onReopenClosedTab()
+                }}
               >
                 <Icon name="rewind" size="compact" />
                 <span class="right-dock-add-item__label">{t("right_dock.tab.reopen_closed")}</span>

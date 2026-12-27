@@ -8,6 +8,7 @@ import {
   setSelectedSubagentSessionID, primaryWorkspaceSurface, browserPreviewTabUrls,
 } from "./composer-runtime"
 import { isImeKeyboardEvent } from "../utils/keyboard"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { openTaskArtifactInRightDock, openInteractiveArtifactInRightDock } from "../services/right-dock-artifact"
 import { activeDirectory, ownsWorkspaceSelection } from "../services/workspace"
 import {
@@ -170,38 +171,60 @@ export function handleRightDockTextShortcut(
   event.stopPropagation()
 }
 
-export function openProjectFiles(): void {
+let panelFieldFocusGeneration = 0
+
+function canClaimPanelLaunchFocus(origin: Element | null, view: HTMLElement): boolean {
+  const current = document.activeElement
+  if (!current || current === document.body || current === document.documentElement || current === origin) return true
+  if (view.contains(current)) return true
+  if (
+    origin instanceof Element &&
+    !origin.isConnected &&
+    Boolean(current.closest(".right-dock-add, .right-dock-tabs, .right-dock-tab"))
+  ) {
+    return true
+  }
+  return false
+}
+
+function scheduleDockPanelFieldFocus(
+  tabID: "explorer" | "search",
+  focusField: (view: HTMLElement) => boolean,
+): void {
+  const generation = ++panelFieldFocusGeneration
   const origin = document.activeElement
   const authority = captureApiAuthority()
   const selectionEpoch = boardStore.selectEpoch
   const directory = activeDirectory()
-  openRightDockPanel("explorer", (view) => {
+  const attempt = (remaining: number) => {
     if (
+      generation !== panelFieldFocusGeneration ||
       !isApiAuthorityCurrent(authority) ||
       !ownsWorkspaceSelection(selectionEpoch) ||
       activeDirectory() !== directory ||
       !rightDockOpen() ||
-      rightDockActiveTabID() !== "explorer" ||
-      (document.activeElement !== origin && document.activeElement !== document.body)
-    )
+      rightDockActiveTabID() !== tabID
+    ) {
       return
-    focusExplorerSearchField(view)
-  })
+    }
+    const view = rightDockViewElement(tabID)
+    if (!view || hasBlockingModalLayer(document)) {
+      if (remaining > 0) requestAnimationFrame(() => attempt(remaining - 1))
+      return
+    }
+    if (!canClaimPanelLaunchFocus(origin, view)) return
+    if (focusField(view)) return
+    if (remaining > 0) requestAnimationFrame(() => attempt(remaining - 1))
+  }
+  openRightDockPanel(tabID, () => attempt(24))
 }
 
-let searchFocusGeneration = 0
+export function openProjectFiles(): void {
+  scheduleDockPanelFieldFocus("explorer", (view) => focusExplorerSearchField(view))
+}
+
 export function openWorkspaceSearchPanel(): void {
-  const generation = ++searchFocusGeneration
-  const origin = document.activeElement
-  const authority = captureApiAuthority()
-  const epoch = boardStore.selectEpoch
-  const directory = activeDirectory()
-  openRightDockPanel("search", (view) => {
-    if (generation !== searchFocusGeneration || !isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(epoch) ||
-        activeDirectory() !== directory || !rightDockOpen() || rightDockActiveTabID() !== "search" ||
-        (document.activeElement !== origin && document.activeElement !== document.body)) return
-    focusWorkspaceSearchField(view, true)
-  })
+  scheduleDockPanelFieldFocus("search", (view) => focusWorkspaceSearchField(view, true))
 }
 
 export function handleToggleRightDockSplit(): void {

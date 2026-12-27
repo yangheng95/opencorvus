@@ -300,6 +300,7 @@
 }
 
 .file-editor-body {
+  container: file-editor-body / size;
   position: relative;
   flex: 1 1 0;
   min-height: calc(120px * var(--ui-scale));

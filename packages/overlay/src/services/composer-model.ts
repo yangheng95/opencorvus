@@ -210,6 +210,84 @@ export async function resolveMissionModel(directory: string, authority: ApiAutho
   }
 }
 
+export function resolveMissionDraftModelPatch(input: {
+  model: string
+  variant?: string
+}): { model: string; variant?: string } {
+  const model = normalizedModel(input.model)
+  const variant = normalizedVariant(input.variant)
+  return variant ? { model, variant } : { model }
+}
+
+/** Persist the previewed execution model onto a newly created Mission draft's canonical Session Config. */
+export async function persistMissionDraftModelSelection(input: {
+  sessionID: string
+  directory: string
+  model: string
+  variant?: string
+  authority: ApiAuthority
+}): Promise<void> {
+  const diff = resolveMissionDraftModelPatch(input)
+  if (!diff.model) return
+  await patchSessionConfig({
+    sessionID: input.sessionID,
+    directory: input.directory,
+    authority: input.authority,
+    diff,
+  })
+}
+
+export function selectMissionDraftSavedModel(
+  saved: { config: { model?: unknown; variant?: unknown }; origin?: Record<string, unknown> } | undefined,
+):
+  | {
+      model: string
+      variant: string
+      inheritedVariant: string
+    }
+  | undefined {
+  if (!saved) return undefined
+  const model = normalizedModel(saved.config.model)
+  if (!model) return undefined
+  const projected = projectSessionVariant(saved)
+  return { model, variant: projected.explicit, inheritedVariant: projected.inherited }
+}
+
+/** Resolve a Mission draft's dispatch model from its canonical persisted Session Config first. */
+export async function resolveMissionDraftDispatchModel(input: {
+  sessionID: string
+  directory: string
+  authority: ApiAuthority
+}): Promise<{ model: string; variant?: string }> {
+  const [saved, catalog, config] = await Promise.all([
+    getSessionConfig({
+      sessionID: input.sessionID,
+      directory: input.directory,
+      authority: input.authority,
+    }).catch(() => undefined),
+    apiJson<ProviderListResponse>(directoryScopedPath("provider", input.directory), { authority: input.authority }),
+    apiJson<ProjectModelConfig>(directoryScopedPath("config", input.directory), { authority: input.authority }),
+  ])
+  assertApiAuthorityCurrent(input.authority)
+  const draftModel = selectMissionDraftSavedModel(saved)
+  if (!draftModel) {
+    const resolved = await resolveMissionModel(input.directory, input.authority)
+    return { model: resolved.model, variant: resolved.variant }
+  }
+  const selection = resolveTargetModel({
+    directory: input.directory,
+    model: draftModel.model,
+    variant: draftModel.variant,
+    inheritedVariant: draftModel.inheritedVariant,
+    catalog: projectModels(input.directory, catalog, config),
+  })
+  if (!selection.model) throw new Error(t("provider.test.model_not_projected"))
+  return {
+    model: selection.model,
+    variant: selection.explicit ? selection.effectiveVariant : undefined,
+  }
+}
+
 /**
  * Single source of truth for composer model readiness and picker prompts.
  * On a new draft (`!selectedSource`), once server config has loaded without a

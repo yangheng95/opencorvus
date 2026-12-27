@@ -26,7 +26,11 @@ import { installClipboardApiKeyPrompt } from "./services/clipboard-api-key-promp
 import { installShortcuts } from "./app/shortcuts"
 import { startDesktopUpdateMonitor, stopDesktopUpdateMonitor } from "./services/desktop-update"
 import { initApp } from "./services/init"
-import { restoreClientLocation, focusInitialRestoredTaskWorkspace } from "./app/navigation"
+import {
+  restoreClientLocation,
+  focusInitialRestoredTaskWorkspace,
+  installWorkspaceHistoryNavigation,
+} from "./app/navigation"
 import { waitForLogDrain } from "./utils/log"
 
 import { installHostBindings, installWorkspaceBindings, firstPaintedFrame } from "./app/bindings"
@@ -52,6 +56,8 @@ await setLocale(settingsStore.locale)
 
 applyTheme(settingsStore.theme)
 
+delete document.documentElement.dataset.startupHydrating
+
 applyZoom(settingsStore.zoom)
 
 const overlayAppHost = document.getElementById("overlayAppHost")
@@ -66,6 +72,7 @@ if (!startupSurface) throw new Error("Overlay startup surface is missing before 
 
 try {
   disposers.push(startComposerDraftStorage())
+  disposers.push(installWorkspaceHistoryNavigation())
   overlayAppHost.replaceChildren()
   // Register ownership before constructing components: render() cannot return
   // its disposer when the initial component tree throws.

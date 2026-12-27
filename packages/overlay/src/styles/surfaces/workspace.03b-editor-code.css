@@ -249,6 +249,24 @@
   overflow-y: auto;
 }
 
+@container file-editor-body (height < 240px) {
+  .file-editor-code {
+    overflow-y: auto;
+  }
+
+  .file-editor-code .cm-editor {
+    flex: 1 0 auto;
+    height: auto;
+    min-height: 100%;
+  }
+
+  .file-editor-code .cm-panels:has(.cm-search) {
+    flex: 0 0 auto;
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 .file-editor-code .cm-content {
   padding: var(--ui-gap-lg) var(--ui-gap-lg);
   min-height: 100%;

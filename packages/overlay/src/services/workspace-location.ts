@@ -135,10 +135,23 @@ export function initialSelectionWorkspaceLocation(source: {
   return null
 }
 
-/** The URL is the refresh input; History state is retained, never a selection cache. */
-export function replaceWorkspaceLocation(location: WorkspaceLocation | null): void {
-  if (typeof window === "undefined") return
-  const url = new URL(window.location.href)
+let historyNavigationDepth = 0
+
+export function isApplyingWorkspaceHistoryNavigation(): boolean {
+  return historyNavigationDepth > 0
+}
+
+export async function withWorkspaceHistoryNavigation<T>(fn: () => Promise<T> | T): Promise<T> {
+  historyNavigationDepth += 1
+  try {
+    return await fn()
+  } finally {
+    historyNavigationDepth = Math.max(0, historyNavigationDepth - 1)
+  }
+}
+
+export function workspaceLocationHref(location: WorkspaceLocation | null, baseHref: string): string {
+  const url = new URL(baseHref)
   for (const name of [...LOCATION_PARAMS, ...UNSUPPORTED_TASK_PARAMS]) url.searchParams.delete(name)
   if (location?.kind === "task") url.searchParams.set("taskID", location.taskID)
   else if (location?.kind === "mission-board") {
@@ -152,12 +165,30 @@ export function replaceWorkspaceLocation(location: WorkspaceLocation | null): vo
   } else if (location?.kind === "launcher") {
     url.searchParams.set("launcher", location.conversationTarget)
     url.searchParams.set("productPillar", location.productPillar)
-  }
-  else if (location) {
+  } else if (location) {
     url.searchParams.set("sessionID", location.sessionID)
     url.searchParams.set("sessionKind", location.kind)
     url.searchParams.set("directory", location.directory)
     if (location.kind === "conversation") url.searchParams.set("experience", location.experience)
   }
-  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href)
+  return url.href
+}
+
+/** The URL is the refresh input; History state is retained, never a selection cache. */
+export function replaceWorkspaceLocation(location: WorkspaceLocation | null): void {
+  if (typeof window === "undefined") return
+  const href = workspaceLocationHref(location, window.location.href)
+  if (href !== window.location.href) window.history.replaceState(window.history.state, "", href)
+}
+
+/** Push a distinct user-initiated surface or workspace navigation entry for Browser Back/Forward. */
+export function pushWorkspaceLocation(location: WorkspaceLocation | null): void {
+  if (typeof window === "undefined") return
+  const href = workspaceLocationHref(location, window.location.href)
+  if (href === window.location.href) return
+  if (historyNavigationDepth > 0) {
+    window.history.replaceState(window.history.state, "", href)
+    return
+  }
+  window.history.pushState(window.history.state, "", href)
 }

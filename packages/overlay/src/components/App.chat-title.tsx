@@ -20,7 +20,8 @@ import { useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { debugCopyFailureMessage } from "../utils/debug-info"
 import { formatUsageStrip } from "../utils/format-usage"
-import { boardStore } from "../store/board"
+import { currentSessionUsageReading, resolveChatTitleUsage } from "../services/usage"
+import { boardStore, rootTaskSessionID } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import {
   workLedgerActionFailureText,
@@ -49,8 +50,21 @@ export function ChatViewTitle(props: {
   onArchive: (row: WorkLedgerItemRow) => void | Promise<void>
   onForkChat?: (row: WorkLedgerChatRow, isolation: SessionForkIsolation) => void | Promise<void>
 }) {
+  const activeUsageSessionID = createMemo(() => {
+    const source = boardStore.selectedSource
+    if (source?.kind === "session") return source.id
+    if (source?.kind === "task") return rootTaskSessionID() || boardStore.board?.task?.sessionID
+    return undefined
+  })
+  const titleUsage = createMemo(() =>
+    resolveChatTitleUsage({
+      authoritativeSummary: currentSessionUsageReading(activeUsageSessionID()),
+      cardAggregate: cardTreeStore.usageAggregate,
+      hasOlderHistory: hasOlderConversationHistory(),
+    }),
+  )
   const usageText = createMemo(() =>
-    formatUsageStrip(cardTreeStore.usageAggregate, localeTag(), t("usage.table_tokens")),
+    formatUsageStrip(titleUsage().usage, localeTag(), t("usage.table_tokens")),
   )
   const [exportState, setExportState] = createSignal<ChatExportState>()
   const exporting = () => exportState()?.kind === "reading"
@@ -293,7 +307,7 @@ export function ChatViewTitle(props: {
             </Show>
             <Show when={usageText()}>
               <span class="chat-title-usage-tooltip__label">
-                {t(hasOlderConversationHistory() ? "floating_hud.usage_title_loaded" : "chat.usage_aria")}
+                {t(titleUsage().labelKey)}
               </span>
               <strong class="chat-title-usage-tooltip__value" id="chatTitleUsage">
                 {usageText()}

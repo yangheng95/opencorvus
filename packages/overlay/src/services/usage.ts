@@ -15,7 +15,14 @@ export interface SharedDailyUsageReading {
   stats: UsageStatistics
 }
 
+export interface SharedSessionUsageReading {
+  authorityRevision: number
+  sessionID: string
+  summary: SessionUsageSummary
+}
+
 const [sharedDailyUsage, setSharedDailyUsage] = createSignal<SharedDailyUsageReading>()
+const [sharedSessionUsage, setSharedSessionUsage] = createSignal<SharedSessionUsageReading | null>(null)
 const [dailyUsageInvalidation, setDailyUsageInvalidation] = createSignal(0)
 const MAX_TRACKED_SESSION_USAGE_INVALIDATIONS = 128
 const [sessionUsageInvalidations, setSessionUsageInvalidations] = createSignal<ReadonlyMap<string, number>>(new Map())
@@ -28,6 +35,61 @@ export function currentDailyUsageReading(timeZone = userTimeZone()): SharedDaily
   const reading = sharedDailyUsage()
   return reading?.authorityRevision === captureApiAuthority().revision && reading.timeZone === timeZone
     ? reading : undefined
+}
+
+export function currentSessionUsageReading(sessionID?: string): SessionUsageSummary | undefined {
+  const id = sessionID?.trim()
+  if (!id) return undefined
+  const reading = sharedSessionUsage()
+  return reading?.authorityRevision === captureApiAuthority().revision && reading.sessionID === id
+    ? reading.summary
+    : undefined
+}
+
+export function setCurrentSessionUsageReading(reading: SharedSessionUsageReading | null): void {
+  setSharedSessionUsage(reading)
+}
+
+export interface ChatTitleUsageReading {
+  tokens: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  costUSD: number
+  estimated?: boolean
+}
+
+export function resolveChatTitleUsage(input: {
+  authoritativeSummary?: SessionUsageSummary
+  cardAggregate: ChatTitleUsageReading
+  hasOlderHistory: boolean
+}): {
+  usage: ChatTitleUsageReading
+  labelKey: "chat.usage_aria" | "floating_hud.usage_title_loaded"
+} {
+  const authoritative = input.authoritativeSummary
+  if (authoritative) {
+    const total = Number.isFinite(authoritative.tokens.total) ? Math.max(0, authoritative.tokens.total) : 0
+    const calls = Number.isFinite(authoritative.calls) ? Math.max(0, authoritative.calls) : 0
+    if (total > 0 || calls > 0) {
+      return {
+        usage: {
+          tokens: total,
+          inputTokens: Number.isFinite(authoritative.tokens.input) ? Math.max(0, authoritative.tokens.input) : 0,
+          outputTokens: Number.isFinite(authoritative.tokens.output) ? Math.max(0, authoritative.tokens.output) : 0,
+          cacheReadTokens: Number.isFinite(authoritative.tokens.cacheRead) ? Math.max(0, authoritative.tokens.cacheRead) : 0,
+          cacheWriteTokens: Number.isFinite(authoritative.tokens.cacheWrite) ? Math.max(0, authoritative.tokens.cacheWrite) : 0,
+          costUSD: Number.isFinite(authoritative.costUSD) ? Math.max(0, authoritative.costUSD) : 0,
+        },
+        labelKey: "chat.usage_aria",
+      }
+    }
+  }
+  return {
+    usage: input.cardAggregate,
+    labelKey: "floating_hud.usage_title_loaded",
+  }
 }
 
 export function dailyUsageInvalidationVersion(): number {

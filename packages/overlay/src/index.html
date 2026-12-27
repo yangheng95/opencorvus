@@ -17,12 +17,19 @@
             ? "light"
             : "dark"
           : ocRequestedStartupTheme
+      if (!ocNativeStartupTheme && !globalThis.__TAURI_INTERNALS__) {
+        document.documentElement.dataset.startupHydrating = "true"
+      }
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OpenCorvus</title>
     <link rel="icon" type="image/svg+xml" href="./opencorvus-logo-light.svg" />
     <style>
+      :root[data-startup-hydrating="true"] body {
+        opacity: 0;
+      }
+
       .oc-startup-surface {
         --oc-startup-progress-width: min(calc(760px * var(--ui-scale)), calc(100vw - calc(96px * var(--ui-scale))));
         align-items: center;
@@ -315,7 +322,11 @@
       }
 
       @media (max-height: 640px) {
-        .oc-startup-surface {
+        :root[data-startup-hydrating="true"] body {
+        opacity: 0;
+      }
+
+      .oc-startup-surface {
           padding-block: calc(28px * var(--ui-scale));
         }
 
@@ -722,6 +733,7 @@
         let frontendFailed = false
         const failFrontend = (error) => {
           frontendFailed = true
+          delete document.documentElement.dataset.startupHydrating
           update({ payload: { phase: "failed", message: error instanceof Error ? error.message : String(error) } })
         }
         const onError = (event) => failFrontend(event.error ?? event.message)
@@ -843,6 +855,81 @@
           restart()
         })
         if (!tauri) {
+          const revealBrowserStartup = () => {
+            delete document.documentElement.dataset.startupHydrating
+          }
+          const applyBrowserSavedPresentation = (saved) => {
+            const savedTheme = saved && typeof saved === "object" && ocThemeIDs.includes(saved.theme) ? saved.theme : undefined
+            if (savedTheme) {
+              startupThemeOwner = savedTheme
+              document.documentElement.dataset.opencorvusStartupTheme = savedTheme
+              document.documentElement.dataset.theme =
+                savedTheme === "system" ? (startupThemeQuery.matches ? "light" : "dark") : savedTheme
+            }
+            const rawLocale =
+              saved && typeof saved === "object" && typeof saved.locale === "string" && saved.locale.trim()
+                ? saved.locale.trim()
+                : navigator.language || ""
+            const targetLocale = /^zh(?:[-_]|$)/i.test(rawLocale) ? "zh-CN" : "en-US"
+            if (Object.hasOwn(copyByLocale, targetLocale) && targetLocale !== locale) {
+              locale = targetLocale
+              copy = copyByLocale[locale]
+              document.documentElement.lang = locale
+              renderProgress()
+            }
+          }
+          const readBrowserSettings = () =>
+            new Promise((resolve) => {
+              if (typeof indexedDB === "undefined") {
+                resolve(null)
+                return
+              }
+              try {
+                const req = indexedDB.open("opencorvus-settings")
+                req.onupgradeneeded = () => {
+                  try {
+                    req.transaction?.abort()
+                  } catch {}
+                }
+                req.onerror = () => resolve(null)
+                req.onsuccess = () => {
+                  const db = req.result
+                  db.onversionchange = () => {
+                    try {
+                      db.close()
+                    } catch {}
+                  }
+                  try {
+                    if (!db.objectStoreNames.contains("settings")) {
+                      db.close()
+                      resolve(null)
+                      return
+                    }
+                    const tx = db.transaction("settings", "readonly")
+                    const get = tx.objectStore("settings").get("overlay")
+                    get.onsuccess = () => {
+                      db.close()
+                      resolve(get.result ?? null)
+                    }
+                    get.onerror = () => {
+                      db.close()
+                      resolve(null)
+                    }
+                  } catch {
+                    db.close()
+                    resolve(null)
+                  }
+                }
+              } catch {
+                resolve(null)
+              }
+            })
+          const hydrateTimer = setTimeout(revealBrowserStartup, 180)
+          void readBrowserSettings().then((saved) => {
+            clearTimeout(hydrateTimer)
+            applyBrowserSavedPresentation(saved)
+            revealBrowserStartup()
+          })
           loadApplication()
           return
         }

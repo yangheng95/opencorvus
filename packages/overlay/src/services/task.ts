@@ -63,7 +63,11 @@ import {
   restoreDraftComposerModel,
 } from "./composer-model"
 import { verifyWorkLedgerArchiveState, workLedgerTaskExecution } from "./work-ledger"
-import { initialSelectionWorkspaceLocation, replaceWorkspaceLocation } from "./workspace-location"
+import {
+  initialSelectionWorkspaceLocation,
+  pushWorkspaceLocation,
+  replaceWorkspaceLocation,
+} from "./workspace-location"
 
 // ── Types ──
 
@@ -202,7 +206,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   })
   if (nextTaskID) {
     const immediateLocation = initialSelectionWorkspaceLocation({ kind: "task", id: nextTaskID })
-    if (immediateLocation) replaceWorkspaceLocation(immediateLocation)
+    if (immediateLocation) pushWorkspaceLocation(immediateLocation)
   }
 
   if (!nextTaskID) {

@@ -32,7 +32,14 @@ import { type AutomationRunSession } from "../services/automations"
 import { composerDraftText, setComposerDraft } from "../services/composer-draft"
 import { runMainAsync } from "./diagnostics"
 import { rememberProjectComposerIntent } from "../services/project-composer-preferences"
-import { replaceWorkspaceLocation, type ClientWorkspaceLocation, type WorkspaceLocation } from "../services/workspace-location"
+import {
+  pushWorkspaceLocation,
+  replaceWorkspaceLocation,
+  withWorkspaceHistoryNavigation,
+  workspaceLocationFromSearch,
+  type ClientWorkspaceLocation,
+  type WorkspaceLocation,
+} from "../services/workspace-location"
 import { stopSSE, startSSE } from "../services/sse"
 import { retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import { clearComposerModelProjection, projectComposerModelFromSession } from "../services/composer-model"
@@ -61,7 +68,7 @@ async function revealCurrentConversationFromBoard(
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(selectionEpoch)
   if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
-  replaceWorkspaceLocation(location)
+  pushWorkspaceLocation(location)
 }
 
 export async function selectTaskWithUILifecycle(
@@ -358,7 +365,7 @@ export async function openMissionSession(
     if (!ownsSource()) return false
     startSSE(source, 0, { directory: missionDirectory, authority, refreshComposerModelOnConnect: false })
     setPrimaryCenterPanel("mission")
-    replaceWorkspaceLocation({ kind: "mission", sessionID: result.sessionID, directory: missionDirectory })
+    pushWorkspaceLocation({ kind: "mission", sessionID: result.sessionID, directory: missionDirectory })
     return true
   } catch (error) {
     if (!owns()) return false
@@ -434,4 +441,33 @@ export async function restoreClientLocation(location: ClientWorkspaceLocation, a
     throw error
   }
   await openMissionWithUILifecycle(mission, mission.directory)
+}
+
+export function installWorkspaceHistoryNavigation(): () => void {
+  if (typeof window === "undefined") return () => {}
+  const onPopState = () => {
+    let location: WorkspaceLocation | null
+    try {
+      location = workspaceLocationFromSearch(window.location.search)
+    } catch {
+      return
+    }
+    const authority = captureApiAuthority()
+    runMainAsync("workspace-history.popstate", () =>
+      withWorkspaceHistoryNavigation(async () => {
+        if (!location) {
+          setPrimaryWorkspaceSurface("conversation")
+          return
+        }
+        if (location.kind === "task") {
+          const directory = activeDirectory().trim()
+          await selectTaskWithUILifecycle(location.taskID, directory)
+          return
+        }
+        await restoreClientLocation(location, authority)
+      }),
+    )
+  }
+  window.addEventListener("popstate", onPopState)
+  return () => window.removeEventListener("popstate", onPopState)
 }

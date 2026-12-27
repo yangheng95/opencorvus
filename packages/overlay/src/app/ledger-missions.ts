@@ -13,7 +13,7 @@ import {
 } from "../services/workspace"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { composerIntent, refreshWorkLedgerViews, setPrimaryWorkspaceSurface } from "./composer-runtime"
-import { initialSelectionWorkspaceLocation, replaceWorkspaceLocation } from "../services/workspace-location"
+import { initialSelectionWorkspaceLocation, pushWorkspaceLocation } from "../services/workspace-location"
 import {
   wakeMission,
   type MissionRecord,
@@ -33,7 +33,11 @@ import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
 import type { MissionManualCreateRequest, MissionCreateRequest } from "../components/MissionCreateDialog"
 import { selectTask } from "../services/task"
-import { resolveMissionModel } from "../services/composer-model"
+import {
+  persistMissionDraftModelSelection,
+  resolveMissionDraftDispatchModel,
+  resolveMissionModel,
+} from "../services/composer-model"
 import { reportOverlayRuntimeError } from "./diagnostics"
 import type { WorkLedgerRenamePresentation } from "../components/WorkLedger"
 
@@ -63,7 +67,7 @@ export function openConversationsSurface(): void {
       productPillar: composerIntent().productPillar,
       conversationTarget: composerIntent().conversationTarget,
     }
-  replaceWorkspaceLocation(location)
+  pushWorkspaceLocation(location)
 }
 
 export function openMissionBoard(): void {
@@ -72,7 +76,7 @@ export function openMissionBoard(): void {
     setRightDockVisible(false)
     setPrimaryWorkspaceSurface("mission-board")
   })
-  replaceWorkspaceLocation({ kind: "mission-board" })
+  pushWorkspaceLocation({ kind: "mission-board" })
   queueMicrotask(() => document.getElementById("missionBoardTitle")?.focus())
 }
 
@@ -84,8 +88,20 @@ export function missionBoardProjectDirectories(): string[] {
 
 export async function createMissionBoardDraft(input: MissionManualCreateRequest): Promise<MissionRecord> {
   const authority = captureApiAuthority()
+  const resolved = await resolveMissionModel(input.directory, authority).catch(() => undefined)
+  assertApiAuthorityCurrent(authority)
   const created = await createMissionDraft({ ...input, authority })
   assertApiAuthorityCurrent(authority)
+  if (resolved) {
+    await persistMissionDraftModelSelection({
+      sessionID: created.sessionID,
+      directory: input.directory,
+      model: resolved.model,
+      variant: resolved.variant,
+      authority,
+    })
+    assertApiAuthorityCurrent(authority)
+  }
   refreshWorkLedgerViews({ sessionID: created.sessionID })
   return created
 }
@@ -124,7 +140,11 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const opening = boardStore.selectEpoch
-  const { model, variant } = await resolveMissionModel(mission.directory, authority)
+  const { model, variant } = await resolveMissionDraftDispatchModel({
+    sessionID: mission.sessionID,
+    directory: mission.directory,
+    authority,
+  })
   assertUserNavigationCurrent(opening)
   const admission = await requestWorkspaceSelection()
   assertApiAuthorityCurrent(authority)

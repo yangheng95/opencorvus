@@ -1,5 +1,6 @@
 /* Workspace Full-Text Search Panel */
 .workspace-search-activity {
+  container: workspace-search / size;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -173,6 +174,18 @@
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
+}
+
+@container workspace-search (height < 300px) {
+  .workspace-search-panel {
+    overflow-y: auto;
+  }
+
+  .workspace-search-panel__body {
+    flex: 0 0 auto;
+    min-height: calc(96px * var(--ui-scale));
+    overflow-y: visible;
+  }
 }
 
 .workspace-search-panel__feedback {

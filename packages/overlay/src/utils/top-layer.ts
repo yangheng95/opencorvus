@@ -81,14 +81,21 @@ function swallowBackdropClickSequence(doc: Document): void {
 const BLOCKING_MODAL_LAYER_SELECTOR =
   '.dialog, [role="alertdialog"], .oc-menu[role="menu"][data-expanded], .oc-select-content[data-expanded]'
 
-/** Single source of truth for whether a modal dialog or Kobalte modal menu/select currently owns focus/pointer events. */
+const ARTIFACT_WORKSPACE_LAYER_SELECTOR = "[data-artifact-workspace]:popover-open"
+
+/** Single source of truth for whether a modal dialog, Kobalte modal menu/select, or expanded artifact workspace currently owns focus/pointer events. */
 export function hasBlockingModalLayer(
-  doc: Pick<Document, "querySelector"> & { body?: { style?: { pointerEvents?: string } } | null } = document,
+  doc: Pick<Document, "querySelector" | "querySelectorAll"> & { body?: { style?: { pointerEvents?: string } } | null } = document,
+  excludeWorkspace?: Element | null,
 ): boolean {
-  return Boolean(
-    doc.querySelector(BLOCKING_MODAL_LAYER_SELECTOR) ||
-    doc.body?.style?.pointerEvents === "none",
-  )
+  if (doc.querySelector(BLOCKING_MODAL_LAYER_SELECTOR) || doc.body?.style?.pointerEvents === "none") {
+    return true
+  }
+  if (!excludeWorkspace) return Boolean(doc.querySelector(ARTIFACT_WORKSPACE_LAYER_SELECTOR))
+  for (const workspace of doc.querySelectorAll(ARTIFACT_WORKSPACE_LAYER_SELECTOR)) {
+    if (workspace !== excludeWorkspace) return true
+  }
+  return false
 }
 
 /** Keep floating controls in their nearest dialog or page-owned top layer. */
@@ -128,7 +135,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       initialFocus.focus({ preventScroll: true })
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (hasBlockingModalLayer(doc) || !element.matches(":popover-open")) return
+      if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
       if (event.key === "Escape") {
         if (event.defaultPrevented) return
         event.preventDefault()
@@ -162,7 +169,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       }
     }
     const onPointerDown = (event: PointerEvent) => {
-      if (event.defaultPrevented || hasBlockingModalLayer(doc)) return
+      if (event.defaultPrevented || hasBlockingModalLayer(doc, element)) return
       if (!element.matches(":popover-open")) return
       const target = event.target
       const insideElement = target instanceof Node && element.contains(target)

@@ -33,7 +33,9 @@ import {
   handleToggleRightDockSplit,
   handleSwapRightDockSplit,
   activateRightDockTab,
+  openProjectFiles,
   openRightDockPanel,
+  openWorkspaceSearchPanel,
   openBlankBrowserTab,
   openNewTerminalTab,
   closeRightDockTab,
@@ -140,7 +142,17 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
       dirtyFileCount={dirtyFileTabCount}
       onSaveAllDirty={saveAllDirtyFileTabs}
       onSelect={activateRightDockTab}
-      onOpen={openRightDockPanel}
+      onOpen={(panel) => {
+        if (panel === "search") {
+          openWorkspaceSearchPanel()
+          return
+        }
+        if (panel === "explorer") {
+          openProjectFiles()
+          return
+        }
+        openRightDockPanel(panel)
+      }}
       onNewBrowserTab={openBlankBrowserTab}
       onNewTerminalTab={(tabID) => openNewTerminalTab(tabID)}
       onClose={closeRightDockTab}
