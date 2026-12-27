@@ -32,14 +32,6 @@ const WorkspaceConflict = namedErrorResponse(
   "WorkspaceLifecyclePendingError",
 )
 
-const WorkspaceRemovalConflict = namedErrorResponse(
-  "Workspace identity, lifecycle, or uncommitted worktree conflict",
-  "WorktreeDirtyError",
-  "WorkspaceLifecycleIdentityConflictError",
-  "WorkspaceLifecycleAdmissionConflictError",
-  "WorkspaceLifecyclePendingError",
-)
-
 // Workspace shape for the workspace sub-tree (mounted at /workspace)
 const WorkspaceRoutes = lazy(() =>
   new Hono()
@@ -103,7 +95,7 @@ const WorkspaceRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(Workspace.Info) } },
           },
           ...errors(400, 404, 503),
-          409: WorkspaceRemovalConflict,
+          409: WorkspaceConflict,
         },
       }),
       validator(
@@ -112,17 +104,9 @@ const WorkspaceRoutes = lazy(() =>
           id: Workspace.Info.shape.id,
         }),
       ),
-      validator(
-        "query",
-        z.object({
-          directory: z.string().optional(),
-          forceDirtyDigest: Worktree.RemoveInput.shape.forceDirtyDigest,
-        }),
-      ),
       async (c) => {
         const { id } = c.req.valid("param")
-        const { forceDirtyDigest } = c.req.valid("query")
-        return c.json(await Workspace.remove({ id, projectID: Instance.project.id, forceDirtyDigest }))
+        return c.json(await Workspace.remove({ id, projectID: Instance.project.id }))
       },
     ),
 )

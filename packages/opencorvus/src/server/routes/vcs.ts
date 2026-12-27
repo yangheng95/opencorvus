@@ -84,14 +84,13 @@ export function VcsRoutes(log: Log.Logger) {
         summary: "Stage literal files or one unified patch",
         operationId: "vcs.stage",
         responses: {
-          409: reviewConflictResponse,
           200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
           412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
           ...errors(400, 500),
         },
       }),
-      validator("json", Vcs.StageInput),
-      (c) => reviewedGitWrite(c, Vcs.stage(c.req.valid("json"))),
+      validator("json", Vcs.IndexInput),
+      async (c) => c.json(await Vcs.stage(c.req.valid("json"))),
     )
     .post(
       "/vcs/unstage",
