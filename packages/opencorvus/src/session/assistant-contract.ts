@@ -52,6 +52,7 @@ export const AbortedError = NamedError.create(
   "MessageAbortedError",
   z.object({
     message: z.string(),
+    diagnostic: z.string().optional(),
     cancellation: ExecutionCancellationOrigin.optional(),
   }),
 )

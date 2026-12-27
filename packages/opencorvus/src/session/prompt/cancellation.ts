@@ -84,6 +84,7 @@ export function createExecutionCancellationOrigin(
 export class ExecutionCancellationError extends Error {
   readonly source: ExecutionCancellationSource
   readonly sessionID?: string
+  readonly diagnostic?: string
   readonly origin: ExecutionCancellationOrigin
 
   constructor(input: {
@@ -91,12 +92,14 @@ export class ExecutionCancellationError extends Error {
     message: string
     origin: ExecutionCancellationOrigin
     sessionID?: string
+    diagnostic?: string
     cause?: unknown
   }) {
     super(input.message, input.cause === undefined ? undefined : { cause: input.cause })
     this.name = "ExecutionCancellationError"
     this.source = input.source
     this.sessionID = input.sessionID
+    this.diagnostic = input.diagnostic
     this.origin = ExecutionCancellationOrigin.parse(input.origin)
   }
 }
@@ -109,6 +112,7 @@ export function isExecutionCancellationError(value: unknown): value is Execution
     message?: unknown
     source?: unknown
     sessionID?: unknown
+    diagnostic?: unknown
     origin?: unknown
   }
   return Boolean(
@@ -116,8 +120,48 @@ export function isExecutionCancellationError(value: unknown): value is Execution
       typeof candidate.message === "string" &&
       ExecutionCancellationSource.safeParse(candidate.source).success &&
       (candidate.sessionID === undefined || typeof candidate.sessionID === "string") &&
+      (candidate.diagnostic === undefined || typeof candidate.diagnostic === "string") &&
       ExecutionCancellationOrigin.safeParse(candidate.origin).success,
   )
+}
+
+const OPERATOR_CANCELLATION_SOURCES = new Set<ExecutionCancellationOrigin["source"]>([
+  "mission.abort",
+  "mission.archive",
+  "mission.delete",
+  "session.abort",
+  "session.delete",
+  "right_sidebar.abort",
+  "right_sidebar.archive",
+  "project.delete",
+  "task.cancel",
+  "task.delete",
+  "task.archive",
+  "panel.cancel_task",
+  "task.stop",
+])
+
+/** True when a typed cancellation originated from an intentional operator stop
+ *  or lifecycle command rather than an unexpected runtime failure. */
+export function isOperatorInitiatedCancellation(origin: ExecutionCancellationOrigin | undefined): boolean {
+  if (!origin) return false
+  if (origin.actor === "user") return true
+  if (origin.actor === "right_sidebar_conversation") {
+    return origin.source === "right_sidebar.abort" || origin.source === "right_sidebar.archive"
+  }
+  return (origin.actor === "mission" || origin.actor === "control_agent") && OPERATOR_CANCELLATION_SOURCES.has(origin.source)
+}
+
+/** Single user-facing summary for a typed cancellation, preferring the canonical
+ *  origin reason over internal lease or fence diagnostics. */
+export function cancellationSummaryText(input: {
+  message?: string
+  origin?: Pick<ExecutionCancellationOrigin, "reason">
+}): string | undefined {
+  const reason = input.origin?.reason?.trim()
+  if (reason) return reason
+  const message = input.message?.trim()
+  return message || undefined
 }
 
 /** A direct stop supersedes the addressed Session's current automatic wake.

@@ -168,6 +168,10 @@ function evidenceLocatorList(payload: Record<string, unknown>, key: string): Evi
 function structuredErrorMessage(payload: Record<string, unknown>): string | undefined {
   const error = payloadRecord(payload.error)
   const data = payloadRecord(error.data)
+  if (error.name === "MessageAbortedError") {
+    const reason = textField(payloadRecord(data.cancellation), "reason")
+    if (reason) return reason
+  }
   const message = textField(data, "message")
   if (message) return message
   if (error.name === "MessageOutputLengthError") return "The model response exceeded its output limit."

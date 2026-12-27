@@ -593,6 +593,39 @@ export namespace BuildAgent {
       }
 
       observationOwner.signal.throwIfAborted()
+      if (runError) {
+        clearInterval(cleanupRenewal)
+        if (observationErrors.length > 0) {
+          const failurePublication = publishBuildTerminalFact(
+            {
+              observation: {
+                id: observationID,
+                taskID: task.id,
+                sessionID: buildSessionID,
+                executionMode: ownsWorktree ? "managed_worktree" : "current_project",
+                primaryBaseCommitRef: callerOwnedBaselineHead,
+                observedArtifactLocators: [],
+                sourceArtifactLocators: [],
+                cleanupActivation,
+              },
+              observationErrors,
+            },
+            { write: input.terminalFactWriter },
+          )
+          if (failurePublication.kind === "publication_failed") {
+            log.error("build agent: required terminal fact publication failed", {
+              taskID: task.id,
+              sessionID: buildSessionID,
+              observationID,
+              operation: failurePublication.operation,
+              error: failurePublication.message,
+            })
+          }
+        }
+        const cleanup = input.terminalFactCleanup ?? settleBuildObservationCleanup
+        await cleanup({ observationID, activation: cleanupActivation })
+        throw runError
+      }
       if (worktreeDir) {
         try {
           callerOwnedTerminalSnapshot = await pinBuildObservationTree({
@@ -660,9 +693,6 @@ export namespace BuildAgent {
 
       const sessionID = out?.session.id ?? buildSessionID
       const finalMessageID = out?.finalMessage.info.id
-      if (runError) {
-        observationErrors.push(`Build Turn failed: ${runError instanceof Error ? runError.message : String(runError)}`)
-      }
       const coordinationHandoff = out ? agentCoordinationHandoffResult(out) : undefined
       let provenance = { observedArtifactLocators: [], sourceArtifactLocators: [], selections: [] } as ReturnType<
         typeof artifactProvenanceForSession
@@ -724,7 +754,6 @@ export namespace BuildAgent {
         })
       }
 
-      if (runError) throw runError
       if (!out) throw new Error("Build Session ended without a physical Turn result")
       log.info("build agent finished", {
         taskID: task.id,

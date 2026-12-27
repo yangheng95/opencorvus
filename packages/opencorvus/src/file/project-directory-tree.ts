@@ -3,6 +3,9 @@ import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { readProjectIndex } from "./project-index"
 
 export async function readProjectDirectoryTree(input: { cwd: string; limit?: number }): Promise<string> {
+  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 0)) {
+    throw new RangeError(`Directory tree limit must be a non-negative integer, got ${input.limit}`)
+  }
   const { dirs } = await readProjectIndex(input.cwd)
   const configDirectory = path.basename(ProjectRuntimePaths.projectConfigRoot(input.cwd))
   const children = new Map<string, string[]>()

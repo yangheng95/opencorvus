@@ -1,4 +1,3 @@
-import { HTTPException } from "hono/http-exception"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Project } from "../project/project"
 import {
@@ -10,6 +9,7 @@ import z from "zod"
 import { mkdir } from "node:fs/promises"
 import { Worktree } from "@/worktree"
 import { CreateTaskInput } from "@/engine/model"
+import { validateJsonRequestBody } from "./validator"
 
 export const InvalidInitGitParameterError = NamedError.create(
   "InvalidInitGitParameterError",
@@ -49,16 +49,5 @@ export async function prepareTaskCreateDirectory(input: { directory: string; ini
 }
 
 export async function validateTaskCreateBodyBeforeDirectoryPrepare(request: Request) {
-  let body: unknown
-  try {
-    body = await request.clone().json()
-  } catch (error) {
-    throw new HTTPException(400, {
-      message: error instanceof Error ? error.message : String(error),
-    })
-  }
-  const parsed = CreateTaskInput.safeParse(body)
-  if (!parsed.success) {
-    throw new HTTPException(400, { message: parsed.error.message })
-  }
+  return await validateJsonRequestBody(request.clone(), CreateTaskInput)
 }

@@ -9,6 +9,7 @@ import type { SessionStatus } from "@/session/status"
 import { publishSessionStatus } from "@/session/status-publication"
 import {
   ExecutionCancellationError,
+  cancellationSummaryText,
   createExecutionCancellationOrigin,
   isExecutionCancellationError,
 } from "@/session/prompt/cancellation"
@@ -375,8 +376,9 @@ export async function failProjectedWorkerTurn<C>(input: {
   const cancellation = cancellationCause
     ? new ExecutionCancellationError({
         source: cancellationCause.source,
-        message: cancellationCause.message,
+        message: cancellationSummaryText(cancellationCause) ?? cancellationCause.message,
         sessionID: input.session.id,
+        ...(cancellationCause.diagnostic ? { diagnostic: cancellationCause.diagnostic } : {}),
         origin: { ...cancellationCause.origin, targetSessionID: input.session.id },
         cause: cancellationCause,
       })

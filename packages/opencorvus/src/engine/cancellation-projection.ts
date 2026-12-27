@@ -31,7 +31,8 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
   const origin = request.origin
   return new ExecutionCancellationError({
     source: "dispatch_preparation",
-    message: `${operation} is inapplicable under Task ${taskID} stop ${pending.requestEventID}`,
+    message: origin.reason,
+    diagnostic: `${operation} is inapplicable under Task ${taskID} stop ${pending.requestEventID}`,
     origin: createExecutionCancellationOrigin({
       actor: origin.actor,
       source: origin.source,

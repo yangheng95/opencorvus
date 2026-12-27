@@ -1,6 +1,8 @@
 import type { Context, MiddlewareHandler } from "hono"
+import { HTTPException } from "hono/http-exception"
 import { validator as openapiValidator } from "hono-openapi"
 import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import type z from "zod"
 import { badRequestBody } from "./error"
 
 function schemaDeclaresDirectory(schema: unknown): boolean {
@@ -59,6 +61,36 @@ function contextWithoutDirectoryQuery(c: Context): Context {
 }
 
 const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
+
+export async function validateJsonRequestBody<S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S>> {
+  let text: string
+  try {
+    const bytes = await request.arrayBuffer()
+    text = fatalUtf8Decoder.decode(bytes)
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody("Request body must be valid UTF-8 JSON"), { status: 400 }),
+      })
+    }
+    throw error
+  }
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    throw new HTTPException(400, {
+      res: Response.json(badRequestBody("Malformed JSON in request body"), { status: 400 }),
+    })
+  }
+  const parsed = schema.safeParse(body)
+  if (!parsed.success) {
+    throw new HTTPException(400, {
+      res: Response.json(badRequestBody("Request validation failed", parsed.error.issues), { status: 400 }),
+    })
+  }
+  return parsed.data
+}
 
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],

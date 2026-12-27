@@ -11,6 +11,24 @@ export namespace BusEvent {
     payload: z.infer<Properties>,
   ) => NotifyDescriptor | undefined
 
+  export interface ScopedNotifyResolver {
+    readonly resolve: (payload: Record<string, unknown>) => NotifyDescriptor | undefined
+  }
+
+  export type NotifyRule<Properties extends ZodType> =
+    | NotifyDescriptor
+    | NotifyResolver<Properties>
+    | ScopedNotifyResolver
+
+  export function notifyResolver<S extends ZodType>(
+    schema: S,
+    resolve: (payload: z.output<S>) => NotifyDescriptor | undefined,
+  ): ScopedNotifyResolver {
+    return {
+      resolve: (payload) => resolve(schema.parse(payload)),
+    }
+  }
+
   export type Projection = {
     rebuildable: boolean
     peer?: { sessionID: string; lane: "assistant" | "tool" | "refresh"; messageID?: string }
@@ -19,7 +37,7 @@ export namespace BusEvent {
   export interface Definition<Type extends string = string, Properties extends ZodType = ZodType> {
     type: Type
     properties: Properties
-    notify?: NotifyDescriptor | NotifyResolver<Properties>
+    notify?: NotifyRule<Properties>
     projection?(properties: z.output<Properties>): Projection
   }
 
@@ -28,7 +46,7 @@ export namespace BusEvent {
   export function define<Type extends string, Properties extends ZodType>(
     type: Type,
     properties: Properties,
-    notify?: NotifyDescriptor | NotifyResolver<Properties>,
+    notify?: NotifyRule<Properties>,
     projection?: (properties: z.output<Properties>) => Projection,
   ) {
     if (registry.has(type)) {
@@ -47,9 +65,15 @@ export namespace BusEvent {
   export function resolveNotify(type: string, payload: Record<string, unknown>): NotifyDescriptor | undefined {
     const def = registry.get(type)
     if (!def?.notify) return undefined
-    if (typeof def.notify !== "function") return NotifyDescriptorSchema.parse(def.notify)
-    const descriptor = def.notify(def.properties.parse(payload))
-    return descriptor ? NotifyDescriptorSchema.parse(descriptor) : undefined
+    if (typeof def.notify === "function") {
+      const descriptor = def.notify(def.properties.parse(payload))
+      return descriptor ? NotifyDescriptorSchema.parse(descriptor) : undefined
+    }
+    if ("resolve" in def.notify) {
+      const descriptor = def.notify.resolve(payload)
+      return descriptor ? NotifyDescriptorSchema.parse(descriptor) : undefined
+    }
+    return NotifyDescriptorSchema.parse(def.notify)
   }
 
   function compareEventTypes(left: string, right: string): number {

@@ -236,7 +236,13 @@ async function persistPublishedSessionLifecycle(type: string, properties: Record
 }
 
 function sessionErrorSummary(properties: Record<string, unknown>): string {
-  const error = properties.error as { data?: { message?: unknown }; message?: unknown; name?: unknown } | undefined
+  const error = properties.error as
+    | { data?: { message?: unknown; cancellation?: { reason?: unknown } }; message?: unknown; name?: unknown }
+    | undefined
+  if (error?.name === "MessageAbortedError") {
+    const reason = error.data?.cancellation?.reason
+    if (typeof reason === "string" && reason.trim().length > 0) return reason.trim()
+  }
   const dataMessage = error?.data?.message
   if (typeof dataMessage === "string" && dataMessage.length > 0) return dataMessage
   const message = error?.message

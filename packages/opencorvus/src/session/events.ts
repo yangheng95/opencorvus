@@ -3,12 +3,26 @@ import z from "zod"
 import { SessionStatus } from "./status"
 import { Message } from "./message"
 import { StreamRequestIdentity } from "./stream-request"
+import { isOperatorInitiatedCancellation } from "./prompt/cancellation"
 import {
   FailureOccurrenceAnchor,
   ProcessorObservationFailure,
   ToolPersistenceConvergenceFailure,
   sameFailureOccurrence,
 } from "./tool-failure-cause"
+
+const SessionErrorNotifyPayload = z.object({
+  error: z.lazy(() => Message.Assistant.shape.error.unwrap()),
+})
+
+export function sessionErrorNotify(
+  error: z.output<typeof SessionErrorNotifyPayload>["error"],
+): BusEvent.NotifyDescriptor {
+  if (error.name === "MessageAbortedError" && isOperatorInitiatedCancellation(error.data.cancellation)) {
+    return { tier: 3 }
+  }
+  return { tier: 1 }
+}
 
 export namespace SessionEvents {
   export const Error = BusEvent.define(
@@ -58,6 +72,6 @@ export namespace SessionEvents {
           })
         }
       }),
-    { tier: 1 },
+    BusEvent.notifyResolver(SessionErrorNotifyPayload, ({ error }) => sessionErrorNotify(error)),
   )
 }

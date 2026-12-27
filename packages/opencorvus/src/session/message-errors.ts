@@ -11,7 +11,7 @@ import {
 } from "@/provider/auth-required-error"
 import { safeStringify } from "@/util/log-safety"
 import { transportErrorFacts } from "@/util/stream-activity"
-import { ExecutionCancellationError } from "./prompt/cancellation"
+import { ExecutionCancellationError, cancellationSummaryText } from "./prompt/cancellation"
 import {
   Assistant,
   APIError,
@@ -38,7 +38,11 @@ export function fromError(error: unknown, ctx: { providerID: string }) {
   switch (true) {
     case e instanceof ExecutionCancellationError:
       return new AbortedError(
-        { message: e.message, cancellation: e.origin },
+        {
+          message: cancellationSummaryText({ message: e.message, origin: e.origin }) ?? e.message,
+          ...(e.diagnostic ? { diagnostic: e.diagnostic } : {}),
+          cancellation: e.origin,
+        },
         {
           cause: e,
         },

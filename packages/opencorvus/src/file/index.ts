@@ -10,7 +10,7 @@ import { withKeyedLock } from "../util/lock"
 import { FileTime } from "./time"
 import { Format } from "../format"
 import { log } from "./contracts"
-import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64 } from "./paths"
+import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64, relativePathFor } from "./paths"
 import { assertLosslessEditableText, readResolvedContent, readOnlyFile } from "./read"
 import * as Contracts from "./contracts"
 import * as Read from "./read"
@@ -145,7 +145,8 @@ export namespace File {
           log.warn("editor observation failed", { reason: error instanceof Error ? error.name : "UnknownError" })
         }
       }
-      await notifyEdited([{ file, resourceID: committed.resourceID }])
+      const wirePath = relativePathFor(full)
+      await notifyEdited([{ file: wirePath, resourceID: committed.resourceID }])
       // Describe this commit even when an external writer changes the file during notification.
       return typeof formatting === "object" ? { ...committed, formatWarning: formatting.warning } : committed
     })
@@ -192,8 +193,8 @@ export namespace File {
       if (typeof formatting === "object") formatWarning = formatting.warning
     }
 
-    await notifyEdited([{ file }])
     const node = await nodeForPath(full)
+    await notifyEdited([{ file: node.path }])
     return formatWarning ? { ...node, formatWarning } : node
   }
 
@@ -251,7 +252,7 @@ export namespace File {
       throw error
     }
     const node = await nodeForPath(targetFull)
-    const previousPath = path.relative(Instance.directory, sourceFull)
+    const previousPath = relativePathFor(sourceFull)
     await notifyEdited([{ file: previousPath }, { file: node.path }])
     return {
       previousPath,
@@ -357,7 +358,7 @@ export namespace File {
       throw error
     }
     const node = await nodeForPath(targetFull)
-    const sourcePath = path.relative(Instance.directory, sourceFull)
+    const sourcePath = relativePathFor(sourceFull)
     await notifyEdited([{ file: node.path }])
     return {
       sourcePath,
@@ -379,8 +380,9 @@ export namespace File {
     } else {
       await fs.promises.unlink(full)
     }
-    await notifyEdited([{ file }])
-    return { path: file }
+    const wirePath = relativePathFor(full)
+    await notifyEdited([{ file: wirePath }])
+    return { path: wirePath }
   }
 
   export async function upload(input: UploadRequest): Promise<UploadResult[]> {
@@ -408,15 +410,16 @@ export namespace File {
     for (const file of input.files) {
       const name = assertUploadFileName(file.name)
       const key = entryNameKey(name)
+      const fullPath = path.join(fullTargetDir, name)
+      const relativePath = relativePathFor(fullPath)
       if (seenNames.has(key)) {
         throw new UploadConflictError({
-          path: path.join(targetDir, name),
+          path: relativePath,
           message: `Duplicate uploaded file name: ${name}`,
         })
       }
       seenNames.add(key)
 
-      const fullPath = path.join(fullTargetDir, name)
       if (!(await isPathAllowed(fullPath))) {
         throw new UploadInvalidNameError({
           name,
@@ -424,11 +427,11 @@ export namespace File {
         })
       }
       if (await Filesystem.exists(fullPath)) {
-        throw writeFileConflict({ path: path.relative(Instance.directory, fullPath) })
+        throw writeFileConflict({ path: relativePath })
       }
       writes.push({
         name,
-        relativePath: path.relative(Instance.directory, fullPath),
+        relativePath,
         fullPath,
         bytes: decodeUploadedBase64(file),
       })
@@ -497,14 +500,7 @@ export namespace File {
         path: item.relativePath,
         bytes: item.bytes.byteLength,
       }))
-      await Promise.allSettled(
-        results.map((item) =>
-          Bus.publishOwned(Event.Edited, {
-            file: item.path,
-            processAuthority: { kind: "host", cwd: Instance.directory },
-          }),
-        ),
-      )
+      await notifyEdited(results.map((item) => ({ file: item.path })))
       return results
     })
   }

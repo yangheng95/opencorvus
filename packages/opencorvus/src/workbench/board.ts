@@ -346,7 +346,9 @@ function taskProcessIncidents(
     const occurrence = artifactPayloadRecord(payload.failureOccurrence)
     const errorName = typeof error.name === "string" ? error.name.trim() : ""
     if (!errorName) throw new Error(`Task ${taskID} process incident ${row.eventID} has no canonical error name`)
-    const message = [payload.summary, error.message, errorData.message].find(
+    const cancellationReason =
+      errorName === "MessageAbortedError" ? artifactPayloadRecord(errorData.cancellation).reason : undefined
+    const message = [cancellationReason, payload.summary, error.message, errorData.message].find(
       (value): value is string => typeof value === "string" && value.trim().length > 0,
     )
     const assistantMessageID =

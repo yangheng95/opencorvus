@@ -48,11 +48,21 @@ export function validateContent(content: string): boolean {
 
 export const QuickNoteContent = z
   .string()
-  .min(1)
   .regex(/\S/, {
-    message: `Content must be well-formed Unicode with non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+    message: "Content must contain non-whitespace text",
   })
-  .refine(validateContent, {
-    message: `Content must be well-formed Unicode with non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+  .superRefine((content, ctx) => {
+    if (!isWellFormedUnicode(content)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Content must be well-formed Unicode",
+      })
+    }
+    if (codePointLength(content) > MAX_CONTENT_LENGTH) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Content must be at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+      })
+    }
   })
   .meta({ maxLength: MAX_CONTENT_LENGTH })
