@@ -19,7 +19,7 @@ import {
 import { Instance } from "../project/instance"
 import { occurrenceChanged, RemoveFailedError, NotGitError, RemoveInput, WorktreeDirtyError } from "./contracts"
 import { Ownership } from "@/engine/ownership"
-import { listRegisteredWorktrees, type RegisteredWorktreeEntry, readRegistry, findWorktreeEntry } from "./registry"
+import { listRegisteredWorktrees, type RegisteredWorktreeEntry, readRegistry, findWorktreeEntry, worktreeOccurrenceID } from "./registry"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import {
   assertProjectDeletionRegistryAdmission,
@@ -269,6 +269,50 @@ async function inspectDirtyWorktree(directory: string, occurrenceID: string): Pr
   }
 }
 
+/** Bind discard consent to this physical checkout and its exact reviewed contents.
+ * Frozen removal plans predate the public occurrence selector. Derive it from
+ * the verified registration without changing the durable plan format. */
+export async function assertRemovalAuthorized(input: {
+  directory: string
+  branch?: string
+  projectGeneration: string
+  occurrenceID?: string
+  forceDirtyDigest?: string
+}) {
+  const occurrenceID = input.occurrenceID ??
+    await worktreeOccurrenceID(input.directory, input.branch, input.projectGeneration)
+  const dirty = await inspectDirtyWorktree(input.directory, occurrenceID)
+  if (!dirty.dirty || input.forceDirtyDigest === dirty.dirtyDigest) return
+  throw new WorktreeDirtyError({
+    directory: input.directory,
+    dirtyDigest: dirty.dirtyDigest,
+    dirtyPaths: dirty.dirtyPaths,
+    truncated: dirty.truncated,
+    message:
+      `Refusing to remove worktree with uncommitted or untracked changes (${dirty.dirtyPaths.length}${dirty.truncated ? "+" : ""} path(s)). ` +
+      `Commit, stash, or confirm discard with forceDirtyDigest=${dirty.dirtyDigest}.`,
+  })
+}
+
+export async function preflightManagedRemoval(input: {
+  primaryDirectory: string
+  projectGeneration: string
+  directories: readonly string[]
+  digestFor: (directory: string) => string | undefined
+}) {
+  let registry: RegisteredWorktreeEntry[] | undefined
+  for (const directory of input.directories) {
+    if (await directoryNamespaceMissing(directory)) continue
+    registry ??= await readRegistry(input.primaryDirectory)
+    const entry = await findWorktreeEntry(registry, directory)
+    if (!entry) throw new RemoveFailedError({ message: `Managed worktree has no exact Git registration: ${directory}` })
+    await assertRemovalAuthorized({
+      directory: entry.path, branch: entry.branch, projectGeneration: input.projectGeneration,
+      forceDirtyDigest: input.digestFor(entry.path),
+    })
+  }
+}
+
 export async function removeManagedProjectWorktreeDirectory(input: {
   occurrenceID?: string
   projectID?: string
@@ -466,20 +510,15 @@ export async function removeManagedProjectWorktreeDirectory(input: {
           }
           await removePhysical({
             verifyOccurrence: async () => {
-              if (input.occurrenceID && !projectDelete && directoryIdentity.status === "present") {
-                await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)
-                const dirty = await inspectDirtyWorktree(directoryIdentity.requested, input.occurrenceID)
-                if (dirty.dirty && input.forceDirtyDigest !== dirty.dirtyDigest) {
-                  throw new WorktreeDirtyError({
-                    directory: input.directory,
-                    dirtyDigest: dirty.dirtyDigest,
-                    dirtyPaths: dirty.dirtyPaths,
-                    truncated: dirty.truncated,
-                    message:
-                      `Refusing to remove worktree with uncommitted or untracked changes (${dirty.dirtyPaths.length}${dirty.truncated ? "+" : ""} path(s)). ` +
-                      `Commit, stash, or confirm discard with forceDirtyDigest=${dirty.dirtyDigest}.`,
-                  })
-                }
+              if (directoryIdentity.status === "present") {
+                if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)
+                await assertRemovalAuthorized({
+                  directory: directoryIdentity.requested,
+                  branch: immutableRemoval.registration.branch,
+                  projectGeneration: immutableRemoval.projectGeneration,
+                  occurrenceID: input.occurrenceID,
+                  forceDirtyDigest: input.forceDirtyDigest,
+                })
               }
               lease.assertOwned()
               ProjectDirectoryAdmission.assertOwnedNow(admission)

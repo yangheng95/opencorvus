@@ -11,7 +11,7 @@ function createServeStub() {
     return {
       hostname: options.hostname,
       port: options.port || 8080,
-      stop() {},
+      async stop() {},
     }
   }
   return {

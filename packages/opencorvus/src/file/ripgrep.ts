@@ -1,5 +1,6 @@
 import z from "zod"
 import crypto from "node:crypto"
+import path from "node:path"
 import fs from "node:fs/promises"
 import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
@@ -488,6 +489,9 @@ export namespace Ripgrep {
     if (input.fixedStrings === true) args.push("--fixed-strings")
     if (input.wholeWord === true) args.push("--word-regexp")
     for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
+    if (FileIgnore.shouldExcludeInternalRuntimePaths(path.resolve(input.cwd, input.path ?? "."), input.glob)) {
+      for (const glob of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) args.push(`--glob=${glob}`)
+    }
     return args
   }
 

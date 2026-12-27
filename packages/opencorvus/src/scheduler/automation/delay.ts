@@ -11,11 +11,9 @@ import { appendAutomationTombstoneInTransaction } from "./tombstone"
 import { Identifier } from "@/id/id"
 import { schedulerMissionReservationInTransaction } from "../mission-reservation"
 import { ProjectTable } from "@/project/project.sql"
-import { missionDispositionForAutomationRun, settleDelayedDisposition } from "./dispositions"
-import { schedulerProjectDisposition } from "../project-owner"
+import { reservedTargetDisposition, settleDelayedDisposition } from "./dispositions"
 import { executeDelayedWake, operatorStoppedTarget, assertAutomationRunProjectOwner } from "./wake"
-import { MissionExecutionWakeClosedError, MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
-import { MissionSchedulerOccurrenceClosedError } from "@/protocol/delivery"
+import { MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
 
 export async function executeDelay({ job, owner, fire, inactivityFence }: FireExecution): Promise<string> {
   const { id: fireID, scheduled_due_at: scheduledDue } = fire
@@ -156,48 +154,23 @@ export async function executeDelay({ job, owner, fire, inactivityFence }: FireEx
     db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get(),
   )
   if (!reserved) throw new Error(`Automation delay run ${runID} was not reserved`)
-  const missionDisposition = missionDispositionForAutomationRun(reserved)
-  if (missionDisposition?.kind === "mission_closed") {
-    settleDelayedDisposition(job, runID, owner, missionDisposition.closureEventID)
-    return fireID
-  }
   const run = Database.use((db) => projectAutomationRunInTransaction(db, reserved))
-  const ownerDisposition = Database.use((db) =>
-    schedulerProjectDisposition(db, {
-      projectID: run.project_id,
-      generation: run.target_project_generation,
-    }),
-  )
-  if (ownerDisposition) {
-    settleDelayedDisposition(job, runID, owner, null, ownerDisposition)
-    return fireID
+  const settleTarget = () => {
+    const disposition = reservedTargetDisposition(run)
+    if (!disposition) return false
+    settleDelayedDisposition(job, runID, owner,
+      disposition.kind === "mission_closed" ? disposition.closureEventID : null, disposition.kind)
+    return true
   }
+  if (settleTarget()) return fireID
   inactivityFence.touch("delayed wake dispatch")
   let outcome: Awaited<ReturnType<typeof executeDelayedWake>>
   try {
     outcome = await executeDelayedWake(job, fireID, runID, owner, executionSignal, inactivityFence)
   } catch (error) {
-    const ownerDisposition = Database.use((db) =>
-      schedulerProjectDisposition(db, {
-        projectID: run.project_id,
-        generation: run.target_project_generation,
-      }),
-    )
-    if (ownerDisposition) {
-      settleDelayedDisposition(job, runID, owner, null, ownerDisposition)
-      return fireID
-    }
-    if (operatorStoppedTarget(error, job.session_id)) {
-      settleDelayedDisposition(job, runID, owner, null, "superseded")
-      return fireID
-    }
-    const missionAdmissionRejected =
-      MissionExecutionWakeClosedError.isInstance(error) ||
-      MissionExecutionWakeNotOpenedError.isInstance(error) ||
-      MissionSchedulerOccurrenceClosedError.isInstance(error)
-    const disposition = missionAdmissionRejected ? missionDispositionForAutomationRun(reserved) : undefined
-    if (disposition?.kind !== "mission_closed") throw error
-    settleDelayedDisposition(job, runID, owner, disposition.closureEventID)
+    if (settleTarget()) return fireID
+    if (!operatorStoppedTarget(error, job.session_id)) throw error
+    settleDelayedDisposition(job, runID, owner, null, "superseded")
     return fireID
   }
   // One terminal transaction: the succeeded receipt, the one-shot

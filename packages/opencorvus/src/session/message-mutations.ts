@@ -44,15 +44,31 @@ export function withMutationTransaction<T>(
   )
 }
 
-export function assertExternalMutationAllowed(sessionID: string) {
-  Database.use(db => assertPromptIdle(db, sessionID))
+export function withExternalMutationTransaction<T>(
+  sessionID: string,
+  mutate: (db: Database.TxOrDb) => T,
+  ...synchronousOnly: T extends PromiseLike<unknown> ? [never] : []
+): T {
+  // Physical process observation must never run under the SQLite writer lock.
+  const observed = !Database.hasActiveTransaction() && SessionPromptState.localPromptOccupancy(sessionID).status === "unowned"
+    ? SessionPromptOwner.observeCurrent(sessionID)
+    : undefined
+  return withMutationTransaction(db => {
+    assertMutationOwner(db, sessionID, true, observed)
+    return mutate(db)
+  }, ...synchronousOnly)
 }
 
-function assertPromptIdle(db: Database.TxOrDb, sessionID: string) {
+export function assertExternalMutationAllowed(sessionID: string) {
+  withExternalMutationTransaction(sessionID, () => undefined)
+}
+
+function assertPromptIdle(db: Database.TxOrDb, sessionID: string, observed?: SessionPromptOwner.ObservedAuthority) {
   const local = SessionPromptState.localPromptOccupancy(sessionID)
   if (local.status === "busy") throw new BusyError(sessionID)
   const owner = SessionPromptOwner.currentInTransaction(db, sessionID)
   if (!owner) return
+  if (local.status === "unowned" && SessionPromptOwner.releaseDeadStandbyInTransaction(db, owner, observed)) return
   if (
     local.status === "idle_standby" &&
     owner.generation === local.generation &&
@@ -63,7 +79,12 @@ function assertPromptIdle(db: Database.TxOrDb, sessionID: string) {
   throw new BusyError(sessionID)
 }
 
-export function assertMutationOwner(db: Database.TxOrDb, sessionID: string, external = false) {
+export function assertMutationOwner(
+  db: Database.TxOrDb,
+  sessionID: string,
+  external = false,
+  observed?: SessionPromptOwner.ObservedAuthority,
+) {
   Bus.assertSubscriberActive()
   const execution = processorOwner.tryUse()
   if (execution?.sessionID === sessionID && execution.generation) {
@@ -73,7 +94,7 @@ export function assertMutationOwner(db: Database.TxOrDb, sessionID: string, exte
     }
     return
   }
-  if (external || execution?.sessionID === sessionID) assertPromptIdle(db, sessionID)
+  if (external || execution?.sessionID === sessionID) assertPromptIdle(db, sessionID, observed)
 }
 
 export class BusyError extends Error {

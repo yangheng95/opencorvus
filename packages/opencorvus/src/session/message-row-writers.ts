@@ -692,6 +692,7 @@ export function updatePartRow(
     if (publishAfterCommit) publishPartUpdated()
   }
   if (transaction) write(transaction)
+  else if (options.external) mutations.withExternalMutationTransaction(sessionID, write)
   else withMutationTransaction(write)
   return { outputPart, wrotePart }
 }

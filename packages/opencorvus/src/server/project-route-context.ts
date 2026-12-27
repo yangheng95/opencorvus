@@ -78,9 +78,8 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "POST /provider/discover-models",
 ])
 
-const PROJECT_PERSISTED_ROUTE_KEYS = new Set(["DELETE /project/current"])
-
 const PROJECT_PERSISTED_ROUTE_PATTERNS = [
+  /^DELETE \/project\/[^/]+$/,
   /^DELETE \/coding\/(?:chat|work)\/session\/[^/]+$/,
   /^DELETE \/session\/[^/]+$/,
   /^DELETE \/session\/[^/]+\/message\/[^/]+$/,
@@ -143,10 +142,7 @@ export type ProjectRouteContextKind = "persisted" | "identity" | "runtime"
 export function projectRouteContextKind(routePath: string, method?: string): ProjectRouteContextKind {
   const routeMethod = String(method || "GET").toUpperCase()
   const routeKey = `${routeMethod} ${normalizedServerRoutePath(routePath)}`
-  if (
-    PROJECT_PERSISTED_ROUTE_KEYS.has(routeKey) ||
-    PROJECT_PERSISTED_ROUTE_PATTERNS.some((pattern) => pattern.test(routeKey))
-  ) {
+  if (PROJECT_PERSISTED_ROUTE_PATTERNS.some((pattern) => pattern.test(routeKey))) {
     return "persisted"
   }
   if (

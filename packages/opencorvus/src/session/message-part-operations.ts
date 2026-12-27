@@ -21,7 +21,7 @@ import * as PartStorage from "./part-storage"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ArtifactSpace } from "@/artifact-space"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
-import { ImmutableContentError, withoutProcessorWrites } from "./message-mutations"
+import { ImmutableContentError, withExternalMutationTransaction, withoutProcessorWrites } from "./message-mutations"
 
 export const removeMessage = fn(
   z.object({
@@ -30,9 +30,8 @@ export const removeMessage = fn(
   }),
   async (input) => {
     // CASCADE delete handles parts automatically
-    withMutationTransaction((db) => {
+    withExternalMutationTransaction(input.sessionID, (db) => {
       assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-      assertMutationOwner(db, input.sessionID, true)
       const current = db
         .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
         .from(MessageTable)
@@ -143,7 +142,7 @@ export const removePart = fn(
     partID: Identifier.schema("part"),
   }),
   async (input) => {
-    withMutationTransaction((db) => {
+    withExternalMutationTransaction(input.sessionID, (db) => {
       removePartInTransaction(db, input)
     })
     return input.partID
@@ -229,7 +228,9 @@ async function updatePartImpl(part: Message.Part, signal?: AbortSignal, external
 }
 
 export const editPart = fn(UpdatePartInput, async part => updatePartImpl(part, undefined, true))
-export const updatePart = fn(UpdatePartInput, async (part) => updatePartImpl(part))
+// Tool execution and recovery write their own outcomes, including under a
+// locally owned turn. Ordinary edits use the external mutation fence.
+export const updatePart = fn(UpdatePartInput, async part => updatePartImpl(part, undefined, part.type !== "tool"))
 
 /** Persist and publish one streamed Part under its physical activity owner. */
 export function updatePartWithSignal(signal: AbortSignal, part: Message.Part): Promise<Message.Part> {

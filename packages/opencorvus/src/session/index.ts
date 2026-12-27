@@ -3,7 +3,6 @@ import { insertInteractiveArtifactInTransaction } from "@/interactive-artifact/p
 import * as bundle from "./message-bundle"
 import * as partOps from "./message-part-operations"
 import * as commits from "./assistant-commits"
-import { assertMutationOwner, withMutationTransaction } from "./tool-result-writes"
 import { taskRootMessageIsImmutable } from "./message-row-writers"
 import * as writers from "./message-row-writers"
 import { createSessionFork, type PrepareNextInput } from "./fork-session"
@@ -676,7 +675,7 @@ export namespace Session {
       if (input.info.projectID !== Instance.project.id) {
         throw new HostProcessingFaultError(`Session snapshot ${input.info.id} conflicts with Project directory or replay ownership`)
       }
-      await materializeSnapshotAttachments({ ...input, projectID: input.info.projectID }, publish => withMutationTransaction((db) => {
+      await materializeSnapshotAttachments({ ...input, projectID: input.info.projectID }, publish => mutations.withExternalMutationTransaction(input.info.id, (db) => {
         if (Project.occurrence(input.info.projectID)?.generation !== generation) {
           throw new HostProcessingFaultError("Snapshot Project generation changed during import")
         }
@@ -687,7 +686,6 @@ export namespace Session {
           assertSessionDeletionAdmissionInTransaction(db, parentID)
           readLiveInTransaction(db, { sessionID: parentID, projectID })
         }
-        assertMutationOwner(db, id, true)
         const owner = db.select().from(SessionTable).where(eq(SessionTable.id, id)).get()
         if (owner && (owner.project_id !== projectID || owner.parent_id !== (parentID ?? null))) {
           throw new HostProcessingFaultError(`Session snapshot ${id} cannot change its project or parent`)

@@ -1,5 +1,6 @@
 import { GlobalMemoryTokenLimit } from "@/config/schema"
 import z from "zod"
+import { GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
 import { memorySession } from "./global-source"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
@@ -370,7 +371,7 @@ export function updateContent(input: {
   })
 }
 
-export const globalNoteContent = z.string().trim().min(1).max(4_000)
+export const globalNoteContent = z.string().trim().min(1).max(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)
   .refine((value) => value.isWellFormed(), "Content must be well-formed Unicode without unpaired surrogates")
 
 export function addNote(input: {

@@ -68,7 +68,13 @@ test("Workspace IDs retain independent branches and reject a historical shared d
       WorkspaceLifecycleIdentityConflictError,
     )
     expect(await fs.readFile(path.join(one.config.directory, "identity"), "utf8")).toBe(one.id)
-    expect((await Workspace.remove({ id: two.id, projectID })).id).toBe(two.id)
+    const review = await Workspace.remove({ id: two.id, projectID }).catch((error: unknown) => {
+      if (Worktree.WorktreeDirtyError.isInstance(error)) return error.data
+      throw error
+    })
+    if (!("dirtyDigest" in review)) throw new Error("Expected review of the second workspace's identity file")
+    expect(review.dirtyPaths).toEqual(["identity"])
+    expect((await Workspace.remove({ id: two.id, projectID, forceDirtyDigest: review.dirtyDigest })).id).toBe(two.id)
     expect(await git(root, ["rev-parse", one.branch!])).toBe(await git(one.config.directory, ["rev-parse", "HEAD"]))
   }))
 

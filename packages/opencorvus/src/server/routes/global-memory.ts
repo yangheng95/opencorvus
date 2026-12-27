@@ -155,7 +155,7 @@ export function GlobalMemoryRoutes() {
           ...errors(400),
         },
       }),
-      validator("json", z.object({ content: z.string().trim().min(1).max(4000) }).strict()),
+      validator("json", z.object({ content: GlobalUserMemory.globalNoteContent }).strict()),
       async (c) => {
         const { content } = c.req.valid("json")
         const note = GlobalUserMemory.addNote({ content })

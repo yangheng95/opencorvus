@@ -186,10 +186,18 @@ export namespace Vcs {
   export type StashEntry = z.infer<typeof StashEntry>
   export const StashRef = z.string().regex(/^stash@\{\d+\}$/)
   export const Paths = z.array(z.string().min(1)).min(1)
-  export const IndexInput = z.union([
-    z.strictObject({ paths: Paths }),
-    z.strictObject({ patch: z.string().min(1).max(MAX_PATCH_BYTES) }),
-  ])
+  const IndexPaths = z.strictObject({ paths: Paths })
+  const IndexPatch = z.strictObject({ patch: z.string().min(1).max(MAX_PATCH_BYTES) })
+  export const IndexInput = z.union([IndexPaths, IndexPatch])
+  const StagePaths = IndexPaths.extend({
+    resolveConflicts: z.boolean().optional(),
+    expectedEntries: z.array(DiscardInput.shape.entries.element.extend({
+      expectedRevision: Revision.nullable(),
+      expectedEntryIdentity: z.string().min(1).nullable(),
+    })).optional(),
+  })
+  export const StageInput = z.union([StagePaths, IndexPatch])
+  export type StageInput = z.infer<typeof StageInput>
 
   function gitDirectory() {
     const { directory } = currentProject()
@@ -268,10 +276,40 @@ export namespace Vcs {
     return entries
   }
 
-  type IndexChange = { paths?: string[]; patch?: string }
-  function changeIndex(action: "stage" | "unstage", input: IndexChange) {
+  function changedSinceReview(file: string, expected: string | null, current: string | null) {
+    return new ReviewConflict({
+      reason: "file_changed", target: file, expected: expected ?? "absent", current,
+      message: "File or index changed since review",
+    })
+  }
+
+  function requireConflictResolution(blockingPaths: string[]): never {
+    throw new PrerequisiteError({
+      reason: "local_changes_conflict", blockingPaths,
+      message: "Unmerged files require explicit conflict-resolution confirmation before staging.",
+    })
+  }
+
+  async function checkStage(directory: string, rows: Map<string, StatusRow>, paths: string[], input: z.infer<typeof StagePaths>) {
+    const conflicts = paths.filter(file => rows.get(file)?.conflicted)
+    if (conflicts.length && !input.resolveConflicts) requireConflictResolution(conflicts)
+    if (!input.resolveConflicts || !input.expectedEntries) return
+    const expected = new Map(input.expectedEntries.map(entry => [entry.path, entry]))
+    if (expected.size !== input.expectedEntries.length) invalidPath()
+    for (const file of paths) {
+      const row = rows.get(file)
+      const review = expected.get(file)
+      if (!review && !row?.conflicted) continue
+      const entry = row && await observe(directory, row)
+      if (!review || !entry || entry.revision !== review.expectedRevision || entry.entryIdentity !== review.expectedEntryIdentity) {
+        throw changedSinceReview(file, review?.expectedRevision ?? null, entry?.revision ?? null)
+      }
+    }
+  }
+
+  function changeIndex(action: "stage" | "unstage", input: StageInput) {
     return withGitWrite(action, async (directory) => {
-      const parsed = IndexInput.safeParse(input)
+      const parsed = (action === "stage" ? StageInput : IndexInput).safeParse(input)
       if (!parsed.success) invalidPath()
       if ("patch" in parsed.data) {
         const { patch } = parsed.data
@@ -285,8 +323,9 @@ export namespace Vcs {
         await runWrite(directory, ["apply", "--cached", ...(action === "unstage" ? ["--reverse"] : []), "--unidiff-zero", "-"], patch)
       } else {
         const paths = literalPaths(parsed.data.paths)
-        const files = new Set((await statusRows()).filter(entry => action === "stage" ? entry.unstaged : entry.staged).map(entry => entry.path))
-        if (!paths.every(file => files.has(file))) invalidPath()
+        const rows = new Map((await statusRows()).map(row => [row.path, row]))
+        if (action === "stage") await checkStage(directory, rows, paths, parsed.data)
+        if (!paths.every(file => action === "stage" ? rows.get(file)?.unstaged : rows.get(file)?.staged)) invalidPath()
         const command = action === "stage" ? ["add"] : await hasHead(directory)
           ? ["reset", "-q", "HEAD"] : ["rm", "--cached", "-q"]
         await runWrite(directory, [...command, "--pathspec-from-file=-", "--pathspec-file-nul"], paths.join("\0") + "\0")
@@ -295,8 +334,8 @@ export namespace Vcs {
     })
   }
 
-  export function stage(input: IndexChange) { return changeIndex("stage", input) }
-  export function unstage(input: IndexChange) { return changeIndex("unstage", input) }
+  export function stage(input: StageInput) { return changeIndex("stage", input) }
+  export function unstage(input: z.infer<typeof IndexInput>) { return changeIndex("unstage", input) }
 
   export function discard(input: z.infer<typeof DiscardInput>) {
     return withGitWrite("discard", async (directory) => {
@@ -312,10 +351,7 @@ export namespace Vcs {
         const entry = row && await observe(root, row)
         if (!row || !entry?.unstaged || entry.conflicted || entry.revision !== expectedRevision ||
             entry.entryIdentity !== expectedEntryIdentity) {
-          throw new ReviewConflict({
-            reason: "file_changed", target: file, expected: expectedRevision, current: entry?.revision ?? null,
-            message: "File or index changed since review",
-          })
+          throw changedSinceReview(file, expectedRevision, entry?.revision ?? null)
         }
         if (!entry.untracked) {
           tracked.push({ row, entry, target: path.join(root, file) })
@@ -662,6 +698,7 @@ export namespace Vcs {
     return withGitWrite("commit", async (directory) => {
       const current = await info()
       requireConfirmedBranch(expectedBranch, current.branch)
+      if (current.conflicts) requireConflictResolution((await statusRows()).filter(row => row.conflicted).map(row => row.path))
       if (!current.dirty || (!current.staged && options?.stageAll === false)) {
         throw new PrerequisiteError({ reason: "nothing_to_commit", message: "vcs commit requires working-tree changes" })
       }

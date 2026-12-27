@@ -65,6 +65,15 @@ function requestedRows(
   })
 }
 
+export function undecidedToolRequests(input: { projectID: string; sessionID: string; messageID: string }) {
+  return requestedRows(input, "pending").flatMap(row => {
+    const facts = requestFacts(row)
+    return !facts.authority && !facts.retirement && !facts.start && !facts.outcome
+      ? [{ callID: row.tool_call_id, tool: row.tool_name }]
+      : []
+  })
+}
+
 export function pendingOrRequestedRequest(requestIDValue: string): Request | undefined {
   return Database.use(db => readPermissionRequestFacts(db, requestIDValue)?.request)
 }

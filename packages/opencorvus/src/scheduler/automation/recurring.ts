@@ -25,7 +25,7 @@ import {
   restoreScheduledAutomationFireFrontierInTransaction,
 } from "../automation-fire-frontier"
 import { Recurrence } from "../recurrence"
-import { MissionSchedulerOccurrenceClosedError, type MissionSchedulerOccurrenceDisposition } from "@/protocol/delivery"
+import { type MissionSchedulerOccurrenceDisposition } from "@/protocol/delivery"
 import {
   assertAutomationRunProjectOwner,
   findAutomationWake,
@@ -35,8 +35,8 @@ import {
   operatorStoppedTarget,
 } from "./wake"
 import { settledWork } from "@/util/queue"
-import { missionDispositionForAutomationRun } from "./dispositions"
-import { MissionExecutionWakeClosedError, MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
+import { missionDispositionForAutomationRun, reservedTargetDisposition } from "./dispositions"
+import { MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
 import { automationRetryAt } from "./failure"
 
 export async function executeRecurring(
@@ -308,15 +308,8 @@ export async function executeRecurring(
             return exact
           }
           if (!reserved) throw new Error(`Automation run ${runIDs[index]} was not reserved`)
-          const ownerDisposition = Database.use((db) =>
-            schedulerProjectDisposition(db, {
-              projectID: reserved.project_id,
-              generation: reserved.target_project_generation,
-            }),
-          )
-          if (ownerDisposition) return { kind: ownerDisposition }
-          const missionDisposition = missionDispositionForAutomationRun(reserved)
-          if (missionDisposition?.kind === "mission_closed") return missionDisposition
+          const disposition = reservedTargetDisposition(reserved)
+          if (disposition) return disposition
           const existing = findAutomationWake(job.id, fireID, target)
           if (existing) {
             return {
@@ -329,24 +322,11 @@ export async function executeRecurring(
             ...(await executePublicWake(job, target, fireID, runIDs[index]!, owner, targetFence.signal, targetFence)),
           }
         } catch (error) {
-          const ownerDisposition = reserved
-            ? Database.use((db) =>
-                schedulerProjectDisposition(db, {
-                  projectID: reserved.project_id,
-                  generation: reserved.target_project_generation,
-                }),
-              )
-            : undefined
-          if (ownerDisposition) return { kind: ownerDisposition }
-          const missionAdmissionRejected =
-            MissionExecutionWakeClosedError.isInstance(error) ||
-            MissionExecutionWakeNotOpenedError.isInstance(error) ||
-            MissionSchedulerOccurrenceClosedError.isInstance(error)
-          if (missionAdmissionRejected && reserved) {
-            const disposition = missionDispositionForAutomationRun(reserved)
-            if (disposition?.kind === "mission_closed") return disposition
+          if (reserved && (reserved.outcome === "running" || reserved.outcome === "retry_wait")) {
+            const disposition = reservedTargetDisposition(reserved)
+            if (disposition) return disposition
+            if (operatorStoppedTarget(error, reserved.session_id)) return { kind: "superseded" as const }
           }
-          if (reserved && operatorStoppedTarget(error, reserved.session_id)) return { kind: "superseded" as const }
           throw error
         } finally {
           release()

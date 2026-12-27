@@ -7,7 +7,8 @@ import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { recordDispatchLineage } from "../../src/engine/dispatch-lineage"
 import { joinProcessLiveness } from "../../src/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
-import { EngineControlActivationLeaseTable, EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
+import { acquireControlLeaseInTransaction } from "../../src/engine/control-lease"
+import { EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
 import { MessageTable, ToolPartRequestTable } from "../../src/session/session.sql"
 import { Database, and, desc, eq, sql } from "../../src/storage/db"
 import { Identifier } from "../../src/id/id"
@@ -39,17 +40,17 @@ export function materializeTestDispatchCreatorOccurrence(
       .get()
     let createdAssistantData: Omit<Message.Assistant, "id" | "sessionID"> | undefined
     if (!existingMessage) {
-      const activationID = Identifier.ascending("artifact")
-      db.insert(EngineControlActivationLeaseTable)
-        .values({
-          id: activationID,
-          target: "task_root_ingress",
-          target_id: ingress.id,
-          owner_occurrence_id: currentRuntimeOccurrenceID(),
-          time_activated: now,
-          expires_at: now + 60_000,
-        })
-        .run()
+      const ownerOccurrenceID = currentRuntimeOccurrenceID()
+      const { lease } = acquireControlLeaseInTransaction(db, {
+        target: "task_root_ingress",
+        targetID: ingress.id,
+        ownerOccurrenceID,
+        leaseID: Identifier.ascending("artifact"),
+        now,
+        leaseMilliseconds: 60_000,
+      })
+      if (lease.owner_occurrence_id !== ownerOccurrenceID) throw new Error("Test dispatch creator ingress is busy")
+      const activationID = lease.id
       createdAssistantData = {
         parentID: Identifier.ascending("message"),
         role: "assistant",

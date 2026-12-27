@@ -24,6 +24,7 @@ export * from "./stream-contracts"
 export * from "./work-ledger"
 export * from "./artifact-space"
 export * from "./project-worktree"
+export * from "./global-memory"
 export {
   type ConversationMessageOrigin,
   isDelegatedContextMessage,

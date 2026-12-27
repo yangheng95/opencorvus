@@ -10,6 +10,7 @@ import {
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { recoverScheduledToolPart } from "@/scheduler/tool-recovery"
+import { undecidedToolRequests } from "@/permission/authority-continuations"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
 import { Message } from "@/session/message"
@@ -113,8 +114,9 @@ export async function terminalizeRecoveredIncompleteAssistant(
   if (candidates.length === 0) return false
   // A streaming MCP App can exist before any durable Tool request. Verify
   // ownership even for those turns before settling the Message and its Apps.
-  await Session.getInProject({ sessionID, projectID: Instance.project.id })
+  const session = await Session.getInProject({ sessionID, projectID: Instance.project.id })
 
+  let terminalized = false
   const defaultCompletedAt = Date.now()
   for (const { message: recoveredCandidate, completedAt } of candidates) {
     signal?.throwIfAborted()
@@ -126,8 +128,15 @@ export async function terminalizeRecoveredIncompleteAssistant(
     )
     interruption.name = "ProcessExecutionInterruptedError"
     const taskID = taskIDForSession(sessionID)
+    // A standalone invocation waiting for a decision has no execution to interrupt.
+    const undecided = taskID || session.kind === "mission" ? [] : undecidedToolRequests({
+      projectID: Instance.project.id, sessionID, messageID: candidate.info.id,
+    })
+    const awaitingDecision = (part: Message.ToolPart) =>
+      undecided.some(request => request.callID === part.callID && request.tool === part.tool)
+    let waiting = false
     const interruptedFrontiers = candidate.parts.filter((part): part is Message.ToolPart => {
-      if (part.type !== "tool" || part.state.status !== "running") return false
+      if (part.type !== "tool" || part.state.status !== "running" || awaitingDecision(part)) return false
       if (part.tool === "dispatch_agents") return true
       if (part.tool !== "dispatch_agent" || !taskID) return false
       return Boolean(findDispatchLineageByToolExecution({ taskID, toolPartID: part.id, toolCallID: part.callID }))
@@ -156,6 +165,10 @@ export async function terminalizeRecoveredIncompleteAssistant(
     for (const part of candidate.parts) {
       signal?.throwIfAborted()
       if (part.type !== "tool" || (part.state.status !== "pending" && part.state.status !== "running")) continue
+      if (awaitingDecision(part)) {
+        waiting = true
+        continue
+      }
       let recoveredCoordination: Awaited<ReturnType<typeof recoverInterruptedAgentCoordinationPart>>
       try {
         recoveredCoordination = await recoverInterruptedAgentCoordinationPart({
@@ -276,11 +289,13 @@ export async function terminalizeRecoveredIncompleteAssistant(
       }
       signal?.throwIfAborted()
     }
+    if (waiting) continue
     Session.completeInterruptedAssistant(
       { sessionID, messageID: candidate.info.id, assertOwner },
       { completedAt: now, interruption },
     )
+    terminalized = true
     signal?.throwIfAborted()
   }
-  return true
+  return terminalized
 }

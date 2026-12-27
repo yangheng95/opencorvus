@@ -367,6 +367,7 @@ export namespace Workspace {
   async function reduceDelete(
     entry: DeleteEntry,
     projectDeletionAdmission?: ProjectDeletionRegistryAdmission,
+    forceDirtyDigest?: string,
   ): Promise<Info> {
     return WorkspaceLifecycle.withOwner(entry, async () => {
       const currentEntry = (await WorkspaceLifecycle.read(entry)) as DeleteEntry
@@ -389,6 +390,7 @@ export namespace Workspace {
         directory: currentEntry.removal.registration.directory,
         plan: currentEntry.removal,
         workspaceID: currentEntry.workspaceID,
+        forceDirtyDigest,
         ...(projectDeletionAdmission ? { projectDeletionAdmission } : { releaseSandboxOwnership: true }),
       })
       if (!result.removed) {
@@ -468,10 +470,10 @@ export namespace Workspace {
   }
 
   async function removeOwned(
-    input: { id: string; projectID: string },
+    input: { id: string; projectID: string; forceDirtyDigest?: string },
   ): Promise<Info> {
     const existing = await WorkspaceLifecycle.get(input.projectID, input.id, "deleting")
-    if (existing) return reduceDelete(existing as DeleteEntry)
+    if (existing) return reduceDelete(existing as DeleteEntry, undefined, input.forceDirtyDigest)
     const row = persisted(input.id, input.projectID)
     if (!row) throw new NotFoundError({ message: `Workspace not found: ${input.id}` })
     const projectOccurrence = Project.occurrence(input.projectID)
@@ -483,17 +485,22 @@ export namespace Workspace {
       releaseSandboxOwnership: true,
     })
     assertWorkspaceRemovalSandbox(row, removal)
+    await Worktree.assertRemovalAuthorized({
+      ...removal.registration, projectGeneration: removal.projectGeneration, forceDirtyDigest: input.forceDirtyDigest,
+    })
     const entry = await WorkspaceLifecycle.recordDelete({
       workspace: row,
       projectGeneration: projectOccurrence.generation,
       removal,
     })
-    return reduceDelete(entry)
+    return reduceDelete(entry, undefined, input.forceDirtyDigest)
   }
 
-  export const remove = fn(z.object({ id: Identifier.schema("workspace"), projectID: Info.shape.projectID }), (input) =>
-    removeOwned(input),
-  )
+  export const remove = fn(z.object({
+    id: Identifier.schema("workspace"),
+    projectID: Info.shape.projectID,
+    forceDirtyDigest: Worktree.RemoveInput.shape.forceDirtyDigest,
+  }), removeOwned)
 
   export async function prepareDeleteForProjectDeletion(
     input: {
@@ -525,8 +532,9 @@ export namespace Workspace {
   export function reducePreparedDeleteForProjectDeletion(
     entry: DeleteEntry,
     admission: ProjectDeletionRegistryAdmission,
+    forceDirtyDigest?: string,
   ): Promise<Info> {
-    return reduceDelete(entry, admission)
+    return reduceDelete(entry, admission, forceDirtyDigest)
   }
 
   export async function resume(

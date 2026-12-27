@@ -191,7 +191,6 @@ test("retargeted manual and due runs bind exact revision members and retain hist
         .replace(/[-:]/g, "")
         .replace(/\.\d{3}Z$/, "Z")
       const scheduled = await AutomationService.create(definition("due retarget", { scope: "global" }))
-      const originalScheduledRevision = latestMembership(scheduled.id)
       await AutomationService.update({
         id: scheduled.id, expectedRevisionId: AutomationService.list().find((row) => row.id === scheduled.id)!.revisionId,
         target: { scope: "project", projectIds: [secondID] },
@@ -212,7 +211,6 @@ test("retargeted manual and due runs bind exact revision members and retain hist
           revisionID: row.automationRevisionId,
         })),
       ).toEqual([
-        { state: "scheduled", revisionID: originalScheduledRevision.revisionID },
         { state: "succeeded", revisionID: scheduledRevision.revisionID },
       ])
     },

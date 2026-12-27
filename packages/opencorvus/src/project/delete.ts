@@ -208,11 +208,19 @@ async function projectRootRemovalPlans(project: Project.Info): Promise<ProjectRo
 
 async function projectRootRemovalPreflightBeforeManagedChildSettlement(
   project: Project.Info,
+  projectGeneration: string,
+  digestFor: (directory: string) => string | undefined,
 ): Promise<ProjectRootRemoval[]> {
+  const managed = new Set(Workspace.list(project).map(row => row.config.directory))
+  for (const entry of await Workspace.projectDeletionEntries(project.id)) managed.add(entry.removal.registration.directory)
   const retainedRoots: string[] = []
   for (const sandbox of project.sandboxes) {
-    if (!(await Worktree.isManagedWorktreeDirectory(project.worktree, sandbox))) retainedRoots.push(sandbox)
+    if (await Worktree.isManagedWorktreeDirectory(project.worktree, sandbox)) managed.add(sandbox)
+    else retainedRoots.push(sandbox)
   }
+  await Worktree.preflightManagedRemoval({
+    primaryDirectory: project.worktree, projectGeneration, directories: [...managed], digestFor,
+  })
   return projectRootRemovalPlans({ ...project, sandboxes: retainedRoots })
 }
 
@@ -241,6 +249,7 @@ async function settleProjectWorktreeChildren(
   project: Project.Info,
   generation: string,
   registryAdmission: ProjectDeletionRegistryAdmission,
+  digestFor: (directory: string) => string | undefined,
 ): Promise<string[]> {
   const workspaceRows = Database.use((db) =>
     db.select().from(WorkspaceTable).where(eq(WorkspaceTable.project_id, project.id)).orderBy(WorkspaceTable.id).all(),
@@ -278,10 +287,12 @@ async function settleProjectWorktreeChildren(
   // effect. A crash can therefore resume from the Workspace/Project journals
   // even after Git prune removed the only registry copy of a branch identity.
   for (const entry of workspaceEntries) {
-    await Workspace.reducePreparedDeleteForProjectDeletion(entry, registryAdmission)
+    await Workspace.reducePreparedDeleteForProjectDeletion(entry, registryAdmission, digestFor(entry.removal.registration.directory))
   }
   await Workspace.assertProjectDeletionEntriesCommitted(workspaceEntries)
-  for (const entry of managedEntries) await ProjectWorktreeDeletion.reduce(entry, registryAdmission)
+  for (const entry of managedEntries) {
+    await ProjectWorktreeDeletion.reduce(entry, registryAdmission, digestFor(entry.removal.registration.directory))
+  }
   await ProjectWorktreeDeletion.assertCommitted(managedEntries)
   return workspaceEntries.map((entry) => entry.occurrenceID)
 }
@@ -427,7 +438,10 @@ function deleteProjectRows(
 export async function deleteProject(
   project: Project.Info,
   cancellationOrigin: TaskCancellationOrigin,
+  options: { forceDirtyWorktrees?: Record<string, string> } = {},
 ): Promise<ProjectDeleteResult> {
+  const confirmations = Object.entries(options.forceDirtyWorktrees ?? {})
+  const digestFor = (directory: string) => confirmations.find(([key]) => Project.samePath(key, directory))?.[1]
   const projectID = project.id
   using registryAdmission = closeProjectDeletionRegistryAdmission(projectID, {
     assertCanClose: (db) => Workspace.assertLifecycleAdmissionsClear(db, projectID),
@@ -448,7 +462,7 @@ export async function deleteProject(
   let committed = false
 
   try {
-    await projectRootRemovalPreflightBeforeManagedChildSettlement(currentProject)
+    await projectRootRemovalPreflightBeforeManagedChildSettlement(currentProject, registryAdmission.snapshot.generation, digestFor)
     taskIDs = projectTaskIDs(projectID)
     stage = "runtime-settlement"
     for (const taskID of taskIDs) {
@@ -469,6 +483,7 @@ export async function deleteProject(
           currentProject,
           registryAdmission.snapshot.generation,
           registryAdmission,
+          digestFor,
         )
         return true as const
       },
@@ -561,6 +576,7 @@ export async function deleteProject(
         }
       }
     }
+    if (Worktree.WorktreeDirtyError.isInstance(error)) throw error
     throw new ProjectDeletePendingError(
       {
         projectID,

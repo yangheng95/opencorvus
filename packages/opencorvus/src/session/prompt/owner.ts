@@ -334,6 +334,20 @@ export namespace SessionPromptOwner {
     )))
   }
 
+  export function releaseDeadStandbyInTransaction(
+    db: Database.TxOrDb,
+    current: Authority,
+    observed: ObservedAuthority | undefined,
+  ): boolean {
+    const standby = (owner: Authority) =>
+      owner.active_input_message_id === null && !owner.inbox_closing && owner.inbox_wake_seq === 0
+    if (observed?.observation !== "dead_or_reused" || !sameAuthority(current, observed.authority) ||
+        !standby(observed.authority) || !standby(current) || pendingHandoffInTransaction(db, current.session_id) ||
+        unfinishedAssistants(db, current.session_id).get()) return false
+    releaseDeadInTransaction(db, { observed })
+    return true
+  }
+
   export function unfinishedAssistantMessageIDs(sessionID: string, inputMessageID?: string): string[] {
     return Database.use((db) => unfinishedAssistants(db, sessionID, inputMessageID).all().map((row) => row.id))
   }

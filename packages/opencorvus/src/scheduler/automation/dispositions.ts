@@ -8,6 +8,8 @@ import { AutomationRunReceiptTable, AutomationRunTable } from "../automation.sql
 import { missionSchedulerOccurrenceDisposition, type MissionSchedulerOccurrenceDisposition } from "@/protocol/delivery"
 import { Database, and, eq } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { schedulerProjectDisposition } from "../project-owner"
 import { ownedControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { AutomationRunningConflictError } from "./contracts"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
@@ -36,6 +38,25 @@ export function missionDispositionForAutomationRun(
   return missionSchedulerOccurrenceDisposition({
     sessionID: mission.id,
     openedEventID: projected.mission_opened_event_id,
+  })
+}
+
+/** Re-read the reserved occurrence before dispatch and after a failed wake.
+ * Project/global runs create their own Session, so only a Session target
+ * must already exist. A Mission closure carries the more specific receipt. */
+export function reservedTargetDisposition(run: AutomationRunRow) {
+  const mission = missionDispositionForAutomationRun(run)
+  if (mission?.kind === "mission_closed") return mission
+  return Database.use(db => {
+    if (run.target_scope === "session" && run.session_id) {
+      const target = db.select({ projectID: SessionTable.project_id }).from(SessionTable)
+        .where(and(eq(SessionTable.id, run.session_id), sessionNotDeletedSql(SessionTable.id))).get()
+      if (!target || (run.project_id && target.projectID !== run.project_id)) return { kind: "target_deleted" as const }
+    }
+    const kind = schedulerProjectDisposition(db, {
+      projectID: run.project_id, generation: run.target_project_generation,
+    })
+    if (kind) return { kind }
   })
 }
 

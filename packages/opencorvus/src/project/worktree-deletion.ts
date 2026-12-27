@@ -263,6 +263,7 @@ export namespace ProjectWorktreeDeletion {
   export async function reduce(
     entry: ProjectWorktreeDeletionEntry,
     admission: ProjectDeletionRegistryAdmission,
+    forceDirtyDigest?: string,
   ): Promise<void> {
     await store().withSubjectLock(kind(entry), subject(entry), async () => {
       const current = fromOccurrence(await store().read(kind(entry), entry.occurrenceID))
@@ -271,6 +272,7 @@ export namespace ProjectWorktreeDeletion {
         directory: current.removal.registration.directory,
         plan: current.removal,
         projectDeletionAdmission: admission,
+        forceDirtyDigest,
       })
       if (!result.removed) {
         throw new Error(`Project worktree remains durably owned: ${current.removal.registration.directory}`)

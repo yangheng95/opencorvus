@@ -1,6 +1,6 @@
 import fs from "node:fs/promises"
 import { setTimeout as pause } from "node:timers/promises"
-import { Instance } from "../../src/project/instance"
+import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import { declareNativeTaskProcessDeployment } from "../../src/runtime/task-process-deployment"
 import { SessionLoop } from "../../src/session/prompt"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
@@ -62,14 +62,39 @@ await Instance.provide({
       await fs.writeFile(stateFile, JSON.stringify({ owner, outcomes }))
       return
     }
-    if (mode === "mission-cut") {
-      const mission = await openResultRecoveryMission()
+    if (mode === "standalone-inspect") {
+      const { request, pending } = JSON.parse(await fs.readFile(stateFile, "utf8"))
+      const { sessionID, messageID } = PermissionAuthority.Request.parse(request)
+      const observed = SessionPromptOwner.observeCurrent(sessionID)
+      const { assertStartedTaskProjectRecoverySucceeded, recoverStartedTaskExecutions } = await import("../../src/engine/host-recovery")
+      const recovery = assertStartedTaskProjectRecoverySucceeded(await runOutsideInstanceContext(() =>
+        recoverStartedTaskExecutions({ scopeProjectWorktree: process.env.OPENCORVUS_PROJECT_DIR }),
+      ))
+      const terminalized = await SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID)
+      const parts = await MessageStore.parts(messageID)
+      const status = (callID: string) => parts.find(part => part.type === "tool" && part.callID === callID)
+      const result = {
+        observation: observed?.observation,
+        recoveredProjects: recovery.initialized,
+        terminalized,
+        approved: status(request.toolCallID),
+        undecided: status(pending.toolCallID),
+        lost: status("lost-read"),
+        pending: (await PermissionAuthority.list()).map(item => item.id),
+        unfinished: SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID),
+      }
+      process.stdout.write(JSON.stringify(result))
+      return
+    }
+    if (mode === "mission-cut" || mode === "standalone-cut") {
+      const mission = mode === "mission-cut" ? await openResultRecoveryMission() : undefined
       const value = await permissionMessageResult(filePath, mission)
+      if (!mission) await value.processor.ensureToolPart("lost-read", "read", { filePath })
       const requested = Promise.withResolvers<PermissionAuthority.Request>()
       void completedReadResult({
         mode: "ask",
         filePath,
-        session: mission,
+        session: value.session,
         message: value.assistant,
         approve: async (request) => {
           requested.resolve(request)
@@ -77,10 +102,10 @@ await Instance.provide({
         },
       }).catch(() => undefined)
       const pending = await requested.promise
-      const abort = SessionPromptState.start(mission.id, directory)
-      if (!abort) throw new Error("Actual Mission Prompt owner required")
-      SessionPromptState.bindMessageOwner(mission.id, value.assistant.id, abort)
-      const state = { request: value.request, pending, owner: SessionPromptOwner.current(mission.id), pid: process.pid }
+      const abort = SessionPromptState.start(value.session.id, directory)
+      if (!abort) throw new Error("Actual Prompt owner required")
+      SessionPromptState.bindMessageOwner(value.session.id, value.assistant.id, abort)
+      const state = { request: value.request, pending, owner: SessionPromptOwner.current(value.session.id), pid: process.pid }
       await fs.writeFile(stateFile, JSON.stringify(state), { flag: "wx" })
       process.stdout.write(JSON.stringify(state))
       process.exit(86)

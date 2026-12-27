@@ -125,11 +125,11 @@ export async function primaryWorktreeInfo(signal?: AbortSignal): Promise<Primary
 
 // A branch tip can move within one checkout. Bind the physical directory
 // and its Git registration link, including birth times for recycled inodes.
-export async function worktreeOccurrenceID(directory: string, branch?: string) {
+export async function worktreeOccurrenceID(directory: string, branch?: string, projectGeneration = Instance.projectGeneration) {
   const occurrence = await ProjectDirectoryAdmission.observeDirectory(directory)
   const link = await fs.lstat(path.join(directory, ".git"), { bigint: true })
   return createHash("sha256").update(JSON.stringify([
-    Instance.projectGeneration, occurrence.directoryKey, occurrence.device, occurrence.inode, occurrence.birthtimeNs,
+    projectGeneration, occurrence.directoryKey, occurrence.device, occurrence.inode, occurrence.birthtimeNs,
     branch, String(link.dev), String(link.ino), String(link.birthtimeNs),
   ])).digest("hex")
 }

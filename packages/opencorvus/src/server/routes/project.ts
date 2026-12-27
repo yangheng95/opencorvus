@@ -1,4 +1,4 @@
-import { Hono } from "hono"
+import { type Context, Hono } from "hono"
 import path from "node:path"
 import {
   ProjectWorktreeDeleteReceipt,
@@ -16,7 +16,7 @@ import { WorktreeGC } from "../../worktree/gc"
 import { deleteProject, ProjectDeleteResult } from "../../project/delete"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import z from "zod"
-import { BAD_REQUEST_SCHEMA, CancellationIncompleteResponse, errors, namedErrorResponse, OwnedPromptControllersResponse, WorktreeNotGitResponse } from "../error"
+import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse, OwnedPromptControllersResponse, WorktreeNotGitResponse } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
@@ -66,6 +66,29 @@ const CleanupCandidates = z.object({
 const CurrentProjectUpdateInput = z.object({
   name: Project.NameSchema,
 })
+
+const ProjectDeleteInput = TaskCancellationRequestBody.extend({
+  forceDirtyWorktrees: z.record(z.string().min(1), Worktree.RemoveInput.shape.forceDirtyDigest.unwrap()).optional(),
+})
+const deleteResponses = {
+  200: { description: "Project deleted", content: { "application/json": { schema: resolver(ProjectDeleteResult) } } },
+  ...errors(400, 404),
+  409: namedErrorResponse("Cancellation incomplete or worktree changes require confirmation", "TaskCancellationIncompleteError", "WorktreeDirtyError"),
+}
+
+async function deleteBoundProject(c: Context, body: z.infer<typeof ProjectDeleteInput>, projectID?: string) {
+  const project = PersistedProjectContext.currentProject()
+  if (projectID !== undefined && projectID !== project.id) {
+    throw new NotFoundError({ message: `Project not found: ${projectID}` })
+  }
+  return c.json(await deleteProject(project, {
+    actor: "user",
+    source: "project.delete",
+    surface: body.surface,
+    requestID: resolveRequestID(c),
+    reason: body.reason,
+  }, { forceDirtyWorktrees: body.forceDirtyWorktrees }))
+}
 
 export const ProjectRoutes = lazy(() =>
   new Hono()
@@ -122,32 +145,21 @@ export const ProjectRoutes = lazy(() =>
         description:
           "Delete the current project's OpenCorvus state, task history, and project-local runtime directory. Source files in the workspace are not deleted.",
         operationId: "project.current.delete",
-        responses: {
-          200: {
-            description: "Project deleted",
-            content: {
-              "application/json": {
-                schema: resolver(ProjectDeleteResult),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: CancellationIncompleteResponse,
-        },
+        responses: deleteResponses,
       }),
-      validator("json", TaskCancellationRequestBody),
-      async (c) => {
-        const body = c.req.valid("json")
-        return c.json(
-          await deleteProject(PersistedProjectContext.currentProject(), {
-            actor: "user",
-            source: "project.delete",
-            surface: body.surface,
-            requestID: resolveRequestID(c),
-            reason: body.reason,
-          }),
-        )
-      },
+      validator("json", ProjectDeleteInput),
+      (c) => deleteBoundProject(c, c.req.valid("json")),
+    )
+    .delete(
+      "/:projectID",
+      describeRoute({
+        summary: "Delete the selected project by its registered identity",
+        operationId: "project.delete",
+        responses: deleteResponses,
+      }),
+      validator("param", z.object({ projectID: z.string().min(1) })),
+      validator("json", ProjectDeleteInput),
+      (c) => deleteBoundProject(c, c.req.valid("json"), c.req.valid("param").projectID),
     )
     .patch(
       "/current",
@@ -362,6 +374,7 @@ export const ProjectRoutes = lazy(() =>
           },
           ...errors(400, 404, 503),
           409: namedErrorResponse("Selected worktree changed or contains uncommitted changes", "WorktreeOccurrenceChangedError", "WorktreeDirtyError"),
+          412: WorktreeNotGitResponse,
         },
       }),
       validator("json", Worktree.RemoveInput),

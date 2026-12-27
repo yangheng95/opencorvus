@@ -218,6 +218,8 @@ export { NamedPlan, planNamed } from "./plan"
 export {
   ManagedRemovalPlan,
   captureManagedRemovalPlan,
+  assertRemovalAuthorized,
+  preflightManagedRemoval,
   inspectManagedRemovalSettlement,
   removeManagedProjectWorktreeDirectory,
   remove,
