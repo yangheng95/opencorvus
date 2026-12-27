@@ -424,6 +424,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                                           return (
                                             <div class="git-section-header">
                                               <button type="button" aria-expanded={!collapsed().has(key)}
+                                                data-git-scope-toggle={scope()}
                                                 onClick={() => toggleScope(key)} onKeyDown={event => event.stopPropagation()}>
                                                 <Icon name={collapsed().has(key) ? "chevron" : "chevron-down"} size="compact" />
                                                 {t(scope() === "staged" ? "git_review.staged" : "git_review.changes",
@@ -435,8 +436,11 @@ export function FileChangesView(props: FileChangesViewProps) {
                                                 data-ui={scope() === "staged" ? "git-unstage-all" : "git-stage-all"}
                                                 data-scope={isFilteredScope() ? "visible" : "all"}
                                                 onKeyDown={event => event.stopPropagation()}
-                                                onClick={() => {
-                                                  if (!props.git?.busy) props.git?.index(scope(), { paths: visiblePaths() })
+                                                onClick={(event) => {
+                                                  if (!props.git?.busy) {
+                                                    event.currentTarget.focus({ preventScroll: true })
+                                                    props.git?.index(scope(), { paths: visiblePaths() })
+                                                  }
                                                 }}>
                                                 {isFilteredScope()
                                                   ? t(scope() === "staged" ? "git_review.unstage_visible" : "git_review.stage_visible", {

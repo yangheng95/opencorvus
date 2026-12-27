@@ -1,5 +1,5 @@
 import { pageNumber } from "./interactive-artifact/preview-lifetime"
-import { Show } from "solid-js"
+import { createEffect, onCleanup, Show } from "solid-js"
 import { DocxOutline } from "./DocxOutline"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatDocumentFindCount } from "../utils/document-find"
@@ -37,13 +37,21 @@ function action(icon: IconName, label: string, press: () => void, disabled = fal
   )
 }
 
-export function OfficePreview(props: Parameters<typeof createOfficePreview>[0]) {
+export function OfficePreview(
+  props: Parameters<typeof createOfficePreview>[0] & {
+    onStageReady?: (element: HTMLDivElement | undefined) => void
+  },
+) {
   const state = createOfficePreview(props)
   const {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
     finding, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
   } = state
+  createEffect(() => {
+    props.onStageReady?.(ready() && !error() ? state.host : undefined)
+  })
+  onCleanup(() => props.onStageReady?.(undefined))
 
   return (
     <section

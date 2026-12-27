@@ -91,64 +91,66 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                 }
               }}
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="workspace-search-panel__option-btn"
-              data-ui="workspace-search-case"
-              aria-pressed={caseSensitive()}
-              title={t("workspace_search.case_sensitive")}
-              aria-label={t("workspace_search.case_sensitive")}
-              onClick={() => setCaseSensitive((value) => !value)}
-            >
-              <span class="workspace-search-panel__option-glyph">Aa</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="workspace-search-panel__option-btn"
-              data-ui="workspace-search-whole-word"
-              aria-pressed={wholeWord()}
-              title={t("workspace_search.whole_word")}
-              aria-label={t("workspace_search.whole_word")}
-              onClick={() => setWholeWord((value) => !value)}
-            >
-              <span class="workspace-search-panel__option-glyph">ab</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="workspace-search-panel__option-btn"
-              data-ui="workspace-search-regex"
-              aria-pressed={regex()}
-              title={t("workspace_search.use_regex")}
-              aria-label={t("workspace_search.use_regex")}
-              onClick={() => setRegex((value) => !value)}
-            >
-              <span class="workspace-search-panel__option-glyph">.*</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="workspace-search-panel__option-btn"
-              data-ui="workspace-search-filter-toggle"
-              data-has-filters={hasFilters() ? "true" : undefined}
-              aria-pressed={filtersOpen()}
-              aria-expanded={filtersOpen()}
-              title={t("workspace_search.toggle_files_filter")}
-              aria-label={t("workspace_search.toggle_files_filter")}
-              onClick={() => setFiltersOpen((value) => !value)}
-            >
-              <Icon name="runtime-environment" size="compact" />
-            </Button>
+            <div class="workspace-search-panel__options" data-ui="workspace-search-options">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                class="workspace-search-panel__option-btn"
+                data-ui="workspace-search-case"
+                aria-pressed={caseSensitive()}
+                title={t("workspace_search.case_sensitive")}
+                aria-label={t("workspace_search.case_sensitive")}
+                onClick={() => setCaseSensitive((value) => !value)}
+              >
+                <span class="workspace-search-panel__option-glyph">Aa</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                class="workspace-search-panel__option-btn"
+                data-ui="workspace-search-whole-word"
+                aria-pressed={wholeWord()}
+                title={t("workspace_search.whole_word")}
+                aria-label={t("workspace_search.whole_word")}
+                onClick={() => setWholeWord((value) => !value)}
+              >
+                <span class="workspace-search-panel__option-glyph">ab</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                class="workspace-search-panel__option-btn"
+                data-ui="workspace-search-regex"
+                aria-pressed={regex()}
+                title={t("workspace_search.use_regex")}
+                aria-label={t("workspace_search.use_regex")}
+                onClick={() => setRegex((value) => !value)}
+              >
+                <span class="workspace-search-panel__option-glyph">.*</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                class="workspace-search-panel__option-btn"
+                data-ui="workspace-search-filter-toggle"
+                data-has-filters={hasFilters() ? "true" : undefined}
+                aria-pressed={filtersOpen()}
+                aria-expanded={filtersOpen()}
+                title={t("workspace_search.toggle_files_filter")}
+                aria-label={t("workspace_search.toggle_files_filter")}
+                onClick={() => setFiltersOpen((value) => !value)}
+              >
+                <Icon name="runtime-environment" size="compact" />
+              </Button>
+            </div>
           </div>
 
           <Show when={replaceOpen()}>

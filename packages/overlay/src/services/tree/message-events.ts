@@ -92,7 +92,11 @@ export function handleMessageUpdated(event: ConversationEvent, options: { metada
   // channel is a bridge bug, not a case we silently accommodate.
   const stage = deriveSessionStage(origin)
   const displayRole = displayRoleForResolvedRole(rawResolvedRole)
-  const qualification = actualMessageQualificationFacts(info)
+  const rawQualification = actualMessageQualificationFacts(info)
+  const qualification =
+    existingMessage?.role === "user" && existingMessage.pendingDelivery === false && rawQualification.pendingDelivery
+      ? { ...rawQualification, pendingDelivery: false }
+      : rawQualification
   const settlement = assistantMessageSettlement(info)
   const hasInfoDisplay = transcriptMessageHasDisplay({ info })
   const nextMessageInfo: MessageInfo = {

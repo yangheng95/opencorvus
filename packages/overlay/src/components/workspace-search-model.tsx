@@ -287,7 +287,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         if (trimmedTerm && next.totalMatches > 0 && (immediate || historyCursor() === -1)) {
           setSearchHistory((current) => {
             const updated = recordSearchHistoryEntry(current, {
-              pattern: trimmedTerm,
+              pattern,
               caseSensitive: request.caseSensitive,
               wholeWord: request.wholeWord,
               regex: request.regex,
@@ -498,10 +498,16 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     const prepared = preview()
     if (!prepared || replacing() || loading()) return
     const { directory, pattern, authority, replacement } = prepared
+    const selectionEpoch = boardStore.selectEpoch
     const operation = ++replacementOperation
     const ownsFeedback = () => !disposed && replacementOperation === operation &&
       isApiAuthorityCurrent(authority) && currentDirectory() === directory
+    // Pre-confirmation checks require the live preview reference to remain current.
     const ownsPlan = () => ownsFeedback() && preview() === prepared
+    // Once confirmed, own execution by operation/project/selection epoch rather than
+    // live preview reference so our own file.edited SSE events do not abort file 2..N;
+    // per-file expectedRevision/expectedEntryIdentity still guards against external edits.
+    const ownsExecution = () => ownsFeedback() && boardStore.selectEpoch === selectionEpoch
     const files = prepared.files.filter(file => paths.includes(file.path))
     if (!files.length) return
     const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
@@ -532,7 +538,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       } else {
         confirmed = true
       }
-      const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsPlan)
+      const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsExecution)
       if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
       const failed = outcomes.filter((item) => item.status !== "replaced")
       const written = outcomes.length - failed.length
@@ -556,7 +562,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           files: written,
         })
       }
-      if (ownsPlan()) await runSearch(true)
+      if (ownsExecution()) await runSearch(true)
     } catch (error) {
       if (ownsFeedback()) {
         setReplaceFeedbackState({ kind: "error", pattern, details: formatErrorDetails(error) })

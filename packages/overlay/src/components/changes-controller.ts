@@ -318,10 +318,88 @@ export function createChangesController(props: ChangesPanelProps) {
       }
     }
   }
+  let pendingIndexFocus:
+    | {
+        host: HTMLElement
+        isBulk: boolean
+        targetPath?: string
+        targetScope: "staged" | "unstaged"
+        sourceScope: "staged" | "unstaged"
+        baselineGroups: ReturnType<typeof resolvedVcsGroups>
+        owner: { directory: string; authority: ReturnType<typeof captureApiAuthority>; selectionEpoch: number }
+      }
+    | undefined
+
+  createEffect(() => {
+    const loadingVcs = resolvedVcsGroups.loading
+    const nextGroups = resolvedVcsGroups()
+    if (!pendingIndexFocus || loadingVcs || busy() || nextGroups === pendingIndexFocus.baselineGroups) return
+    const pending = pendingIndexFocus
+    pendingIndexFocus = undefined
+    requestAnimationFrame(() => {
+      if (disposed || !ownsCommitScope(pending.owner, projectDirectory())) return
+      const active = document.activeElement
+      const lostFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        !active.isConnected ||
+        active.matches(":disabled")
+      if (!lostFocus) return
+      const focusUsable = (el: HTMLElement | null | undefined): boolean => {
+        if (
+          el?.isConnected &&
+          !el.matches(":disabled") &&
+          el.getClientRects().length > 0 &&
+          !el.closest('[hidden], [inert], [aria-hidden="true"]')
+        ) {
+          el.focus({ preventScroll: true })
+          return document.activeElement === el
+        }
+        return false
+      }
+      const { host, isBulk, targetPath, targetScope, sourceScope } = pending
+      if (!isBulk && targetPath) {
+        const destUI = targetScope === "staged" ? "git-unstage-file" : "git-stage-file"
+        const movedBtn = host.querySelector<HTMLElement>(
+          `[data-ui="${destUI}"][data-git-file-path="${CSS.escape(targetPath)}"]`,
+        )
+        if (focusUsable(movedBtn)) return
+      }
+      if (isBulk) {
+        const destBulkUI = targetScope === "staged" ? "git-unstage-all" : "git-stage-all"
+        if (focusUsable(host.querySelector<HTMLElement>(`[data-ui="${destBulkUI}"]:not(:disabled)`))) return
+      }
+      if (focusUsable(host.querySelector<HTMLElement>(`[data-git-scope-toggle="${targetScope}"]`))) return
+      focusUsable(host.querySelector<HTMLElement>(`[data-git-scope-toggle="${sourceScope}"]`))
+    })
+  })
+
   const gitActions: GitReviewActions = {
     get busy() { return busy() || resolvedVcsGroups.loading },
     index(scope, input) {
-      void runGit(dir => scope === "staged" ? unstageVcs(dir, input) : stageVcs(dir, input))
+      const active = document.activeElement
+      const activeUI = active instanceof HTMLElement ? active.getAttribute("data-ui") : null
+      const isBulk = activeUI === "git-stage-all" || activeUI === "git-unstage-all"
+      const isRowAction = activeUI === "git-stage-file" || activeUI === "git-unstage-file"
+      const host = active instanceof HTMLElement ? active.closest<HTMLElement>(".file-changes-view") : null
+      if ((isBulk || isRowAction) && host) {
+        pendingIndexFocus = {
+          host,
+          isBulk,
+          targetPath: isRowAction && "paths" in input && input.paths.length === 1 ? input.paths[0] : undefined,
+          targetScope: scope === "staged" ? "unstaged" : "staged",
+          sourceScope: scope,
+          baselineGroups: resolvedVcsGroups(),
+          owner: { directory: projectDirectory(), authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch },
+        }
+      } else {
+        pendingIndexFocus = undefined
+      }
+      const captured = pendingIndexFocus
+      void runGit(dir => scope === "staged" ? unstageVcs(dir, input) : stageVcs(dir, input)).then((ok) => {
+        if (!ok && pendingIndexFocus === captured) pendingIndexFocus = undefined
+      })
     },
     resolveConflict(entry) {
       if (!entry.conflicted || !currentVcsStatus()?.includes(entry)) return

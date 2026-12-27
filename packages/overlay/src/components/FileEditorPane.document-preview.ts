@@ -86,6 +86,8 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   const [linkedSectionMiss, setLinkedSectionMiss] = createSignal<{ revision: number; text: string }>()
   const [imagePreviewTrigger, setImagePreviewTrigger] = createSignal<HTMLButtonElement>()
   const [pdfNavigation, setPdfNavigation] = createSignal<HTMLDivElement>()
+  const [jsonTreeContainer, setJsonTreeContainer] = createSignal<HTMLDivElement>()
+  const [officeStage, setOfficeStage] = createSignal<HTMLDivElement>()
   let loadRetryButton: HTMLButtonElement | undefined
   let binaryDownloadButton: HTMLButtonElement | undefined
   let binaryDownloadFeedback: HTMLDivElement | undefined
@@ -444,9 +446,18 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   createEffect(() => {
     if (expanded() && (!props.active() || !(officeSource() || pdfSource()))) closeArtifactWorkspace(readerFrame)
   })
-  const previewFocusTarget = () => markdownPreviewVisible() ? markdownPreview()
-    : imageSource() ? imagePreviewTrigger()
-    : pdfSource() ? pdfNavigation() : undefined
+  const previewFocusTarget = () =>
+    markdownPreviewVisible()
+      ? markdownPreview()
+      : imageSource() || (previewVisible() && svgPreviewUrl())
+        ? imagePreviewTrigger()
+        : pdfSource()
+          ? pdfNavigation()
+          : previewVisible() && jsonPreviewPayload()
+            ? jsonTreeContainer()
+            : officeSource()
+              ? officeStage()
+              : undefined
   const ownsRenderedPreview = (preview: HTMLElement): boolean => {
     const loaded = acceptedContent()
     return !!loaded && resourceReady() && !fileEditorReserved() && ownsFileTarget(loaded.target) &&
@@ -462,8 +473,12 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   const revealPreview = createAnimationFrameScheduler(() => {
     if (previewVisible() && (target()?.markdownSection || target()?.documentPosition)) return
     const preview = previewFocusTarget()
-    if (preview && ownsRenderedPreview(preview) && claimPreviewFocus(preview, fileEditorRevealRevision())) {
-      preview.focus({ preventScroll: true })
+    const focusTarget =
+      preview && preview === jsonTreeContainer()
+        ? (preview.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"], [role="treeitem"], input') ?? undefined)
+        : preview
+    if (focusTarget && ownsRenderedPreview(focusTarget) && claimPreviewFocus(focusTarget, fileEditorRevealRevision())) {
+      focusTarget.focus({ preventScroll: true })
     }
   })
   const revealRenderedDocument = createMemo<MarkdownRenderedHandler | undefined>(() => {
@@ -681,6 +696,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     projectBinary, officeSource, zipSource, binarySizeLabel, originalDownloadFailure, decodeFailureEncoding, downloadable, expanded,
     expandLabel, syncExpanded, htmlPage, mediaKind, mediaSource, mediaFailure, pdfSource, withDownload,
     downloadCurrentFile, previewRevision, markdownPreview, setMarkdownPreview, setImagePreviewTrigger,
+    setJsonTreeContainer, setOfficeStage,
     markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, jsonPreviewPayload, jsonPreviewError, svgPreviewUrl,
     storedHtmlPreview, markdownNavigation, setMarkdownNavigation, markdownOutlineOpen,
     setMarkdownOutlineOpen, markdownOutlineID, markdownSplitVisible, imageSource, pendingDiskCheck,

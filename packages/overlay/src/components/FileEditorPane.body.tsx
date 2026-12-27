@@ -63,6 +63,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       htmlDependencies,
       downloading,
       setPdfNavigation,
+      setOfficeStage,
       tableFormat,
       projectBinary,
       officeSource,
@@ -87,6 +88,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       comparison,
       setMarkdownPreview,
       setImagePreviewTrigger,
+      setJsonTreeContainer,
       previewableFile,
       previewVisible,
       ownsRenderedPreview,
@@ -242,7 +244,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
               </div>
             </Match>
             <Match when={officeSource()} keyed>
-              {(source) => <OfficePreview selection={selection} source={source} name={fileTitle()} />}
+              {(source) => <OfficePreview selection={selection} source={source} name={fileTitle()} onStageReady={setOfficeStage} />}
             </Match>
             <Match when={pdfSource()}>
               {(url) => (
@@ -342,6 +344,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                           <TreeArtifact
                             stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision()])}
                             payload={payload()}
+                            treeRef={setJsonTreeContainer}
                             exportFiles={() => [{ filename: artifactFilename(fileTitleLabel()), mime: "application/json", text: draft() }]}
                           />
                         </Suspense>

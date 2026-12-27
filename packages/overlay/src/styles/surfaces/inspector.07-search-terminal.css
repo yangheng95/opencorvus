@@ -43,8 +43,16 @@
 }
 
 .workspace-search-panel__query {
-  flex: 1 1 calc(140px * var(--ui-scale));
-  min-width: min(100%, calc(140px * var(--ui-scale)));
+  flex: 1 1 calc(220px * var(--ui-scale));
+  min-width: min(100%, calc(190px * var(--ui-scale)));
+}
+
+.workspace-search-panel__options {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--ui-gap-xs);
+  margin-inline-start: auto;
 }
 
 .workspace-search-panel__option-btn {

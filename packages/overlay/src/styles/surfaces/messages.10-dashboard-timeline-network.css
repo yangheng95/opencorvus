@@ -129,10 +129,17 @@
 .msg-artifact-timeline .vis-labelset .vis-label,
 .msg-artifact-timeline .vis-time-axis .vis-grid.vis-minor {
   background: var(--surface);
+  border-color: var(--border);
 }
 
 .msg-artifact-timeline .vis-time-axis .vis-grid.vis-major {
   border-color: var(--border-strong);
+}
+
+.msg-artifact-timeline .vis-item.vis-point .vis-item-content {
+  background: var(--surface);
+  border-radius: var(--oc-radius-soft);
+  padding: 0 var(--ui-gap-xs);
 }
 
 .msg-artifact-timeline .vis-item {

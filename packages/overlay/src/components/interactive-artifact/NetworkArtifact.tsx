@@ -95,7 +95,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   const syncReadableLabelFont = (elements: ReturnType<NonNullable<typeof graph>["elements"]>, padding: number) => {
     if (!graph) return
     const zoom = graph.zoom()
-    const targetFontSize = zoom > 0 && zoom < 0.9 ? Math.min(20, Math.max(12, Math.round(11 / zoom))) : 12
+    const targetFontSize = zoom > 0 && zoom < 0.9 ? Math.min(36, Math.max(12, Math.round(11 / zoom))) : 12
     if (targetFontSize === appliedLabelFontSize) return
     appliedLabelFontSize = targetFontSize
     graph.style().selector("node").style("font-size", targetFontSize).update()
@@ -183,7 +183,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         "text-valign": "bottom",
         "text-margin-y": 9,
         "font-family": theme.font,
-        "font-size": 12,
+        "font-size": appliedLabelFontSize,
         "font-weight": 500,
         "text-background-color": theme.surface,
         "text-background-opacity": 0.88,

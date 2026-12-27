@@ -163,7 +163,13 @@ function TreeBranch(props: {
   )
 }
 
-export function TreeArtifact(props: { payload: TreePayload; stateKey: string; exportFiles?: () => ArtifactExport[]; embedded?: boolean }) {
+export function TreeArtifact(props: {
+  payload: TreePayload
+  stateKey: string
+  exportFiles?: () => ArtifactExport[]
+  embedded?: boolean
+  treeRef?: (element: HTMLDivElement | undefined) => void
+}) {
   const authority = captureApiAuthority()
   const keyboardHintID = createUniqueId()
   const nodeFocus = new Map<string, () => void>()
@@ -257,7 +263,16 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
         </div>
         <p class="msg-artifact-tree__hint" id={keyboardHintID}>{t("artifact.tree.keyboard_hint")}</p>
       </div>
-      <div class="msg-artifact-tree" role="tree" aria-label={props.payload.title} aria-describedby={keyboardHintID}>
+      <div
+        ref={(element) => {
+          props.treeRef?.(element)
+          onCleanup(() => props.treeRef?.(undefined))
+        }}
+        class="msg-artifact-tree"
+        role="tree"
+        aria-label={props.payload.title}
+        aria-describedby={keyboardHintID}
+      >
         <ul role="none">
           <For each={roots()} fallback={<li>{t("artifact.tree.empty")}</li>}>
             {(root) => (

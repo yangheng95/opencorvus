@@ -216,14 +216,19 @@ export function ledgerActions(props: WorkLedgerProps, reload: WorkLedgerControll
                 )
                 if (focusIfUsable(candidate)) return
               }
-              const anyRow = container.querySelector<HTMLButtonElement>('[data-ui="work-ledger-row"] .work-row-main')
+              const anyRow = Array.from(
+                container.querySelectorAll<HTMLButtonElement>('[data-ui="work-ledger-row"] .work-row-main'),
+              ).find((btn) => {
+                const key = btn.closest<HTMLElement>('[data-ui="work-ledger-row"]')?.dataset.rowKey
+                return !archivedKey || key !== archivedKey
+              })
               if (focusIfUsable(anyRow)) return
             }
             if (focusIfUsable(projectHeading)) return
             const fallback = document.querySelector<HTMLElement>('[data-ui="work-ledger-new-chat"]')
             focusIfUsable(fallback)
           }
-          requestAnimationFrame(() => restoreFocus(12))
+          requestAnimationFrame(() => restoreFocus(24))
         })
       },
     }

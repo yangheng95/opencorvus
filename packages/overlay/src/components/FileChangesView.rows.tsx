@@ -164,6 +164,7 @@ export function ChangeRow(props: {
       <Show when={props.row.group.gitScope}>
         {scope => (
           <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
+            onMouseDown={event => event.stopPropagation()}
             onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
             <Show when={props.row.item.status !== "conflicted"} fallback={
               <button type="button" disabled={props.git?.busy || !reviewed()?.conflicted}
@@ -192,9 +193,15 @@ export function ChangeRow(props: {
               aria-disabled={props.git?.busy || undefined}
               aria-busy={props.git?.busy || undefined}
               data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
+              data-git-file-path={props.row.item.file}
               title={t(scope() === "staged" ? "git_review.unstage" : "git_review.stage")}
               aria-label={t(scope() === "staged" ? "git_review.unstage_file" : "git_review.stage_file", { file: props.row.pathLabel })}
-              onClick={() => { if (!props.git?.busy) props.git?.index(scope(), { paths: [props.row.item.file] }) }}>
+              onClick={(event) => {
+                if (!props.git?.busy) {
+                  event.currentTarget.focus({ preventScroll: true })
+                  props.git?.index(scope(), { paths: [props.row.item.file] })
+                }
+              }}>
               <Icon name={scope() === "staged" ? "minimize" : "plus"} size="compact" />
             </button>
             </Show>
