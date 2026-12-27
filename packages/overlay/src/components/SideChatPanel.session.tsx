@@ -1,14 +1,10 @@
-import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
 import { apiJson, ApiError, isRequestInterruption, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { boardStore } from "../store/board"
-import {
-  conversationDisclosureExpanded, sideChatReadingPosition, setSideChatReadingPosition,
-  type ConversationReadingPosition,
-} from "../store/conversation-ui"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
   sideChatConfigFor, sideChatConfigReceipt, type SideChatConfig,
-  createSideChat, deleteSideChat, listSideChats, connectSideChat, sideChatPath, sideChatDispatch, type SideChatSession, type SideChatSource,
+  createSideChat, deleteSideChat, listSideChats, sideChatPath, sideChatDispatch, type SideChatSession, type SideChatSource,
 } from "../services/side-chat"
 import { getSessionConfig, patchSessionConfig, sessionConfigRefreshToken } from "../services/config"
 import { resolveProjectModel } from "../services/composer-model"
@@ -19,25 +15,16 @@ import {
   type ComposerDraftRevision,
 } from "../services/composer-draft"
 import { quotedPrompt, type Quotation } from "../services/quotation"
-import type { SubagentConversationTranscript, SubagentTranscriptMessage } from "../services/subagent-conversation"
 import { subscribeWorkLedgerChanges } from "../services/sse"
-import { listenConversationCardScroll } from "../services/conversation-scroll"
-import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
-import { createTargetPulse } from "./ui/target-pulse"
-import { captureTranscriptActionFollow, pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
-import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
-import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
-import {
-  assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart,
-  isMessageAbortedError,
-} from "../utils/message-part"
-import { isGoalControllerMessage } from "../utils/message"
 import { t, type LocalizedFeedback } from "../utils/i18n"
-import { ConversationCard } from "./ConversationCard"
-import { type InteractionData } from "./InteractionCard"
 import { parseComposerCommand } from "../utils/composer-command"
 import { classifyComposerCommandError, loadServerSlashCommands } from "../services/composer-command"
 import { projectDirectoryKey } from "../utils/project-directory"
+import { conversationDisclosureExpanded } from "../store/conversation-ui"
+import { captureTranscriptActionFollow } from "../utils/dom-utils"
+import { isMessageAbortedError } from "../utils/message-part"
+import { createSideChatTranscript } from "./SideChatPanel.transcript"
+export { SideMessage } from "./SideChatPanel.transcript"
 
 const LIST_RETRY_DELAYS = [1500, 3000, 6000] as const
 
@@ -51,41 +38,6 @@ export interface SideChatRequest {
   sourceDraft?: ComposerDraftRevision
 }
 
-export function SideMessage(props: { message: SubagentTranscriptMessage }) {
-  const node = createMemo(() => {
-    const message = props.message
-    const user = message.info.role === "user"
-    const time = message.info.time as { completed?: number } | undefined
-    const failure = assistantMessageFailure(message.info)
-    const errorReason = failure?.reason
-    return {
-      id: `side-message:${message.messageID}`,
-      kind: "agent" as const,
-      sessionID: message.sessionID,
-      messageID: message.messageID,
-      agentID: user && message.info.author === "user" ? "user" : message.agentID,
-      author: String(message.info.author),
-      role: message.stage,
-      stage: message.stage,
-      title: message.agentID,
-      parts: message.parts.filter(isCardBodyMessagePart),
-      pendingInputCount: countPendingUserInputs([message.info]),
-      childIDs: [],
-      status: failure
-        ? failure.cancelled ? ("completed" as const) : ("error" as const)
-        : user || time?.completed
-          ? ("completed" as const)
-          : ("running" as const),
-      terminalReason: failure?.cancelled ? ("aborted" as const) : undefined,
-      errorReason,
-      errorDetails: failure?.details,
-      orderKey: message.orderKey,
-      time: message.time,
-      timeCompleted: time?.completed,
-    }
-  })
-  return <ConversationCard node={node()} depth={0} collapsible={false} />
-}
 export function createSideChatSession(props: {
   source: SideChatSource | undefined
   request: SideChatRequest | undefined
@@ -103,18 +55,13 @@ export function createSideChatSession(props: {
     })
   }
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
-  const [transcript, setTranscript] = createSignal<SubagentConversationTranscript>()
-  const [connected, setConnected] = createSignal(false)
   const [creating, setCreating] = createSignal(false)
-  const [deleting, setDeleting] = createSignal(false)
   const [config, setConfig] = createSignal<SideChatConfig>()
   const [reload, setReload] = createSignal(0)
   const retryConfig = () => setReload(value => value + 1)
   const [sessionListState, setSessionListState] = createSignal<"idle" | "loading" | "ready" | "error">("idle")
   const [listRefreshError, setListRefreshError] = createSignal<unknown>()
   const [sending, setSending] = createSignal(false)
-  const [active, setActive] = createSignal(false)
-  const [interactions, setInteractions] = createSignal<InteractionData[]>([])
   const [stopping, setStopping] = createSignal(false)
   const [error, setError] = createSignal<unknown>("")
   const errorCancelled = createMemo(() => {
@@ -125,8 +72,7 @@ export function createSideChatSession(props: {
     return isMessageAbortedError(event.error) && !event.convergenceFailure &&
       (event.observationFailures === undefined || (Array.isArray(event.observationFailures) && event.observationFailures.length === 0))
   })
-  const [tracking, setTracking] = createSignal(true)
-  let generation = 0
+  let sourceLifetime = new AbortController()
   let disposed = false
   let listRead: AbortController | undefined
   let createRead: AbortController | undefined
@@ -137,20 +83,10 @@ export function createSideChatSession(props: {
     listRetryTimer = undefined
   }
   let attemptedRequest: SideChatRequest | undefined
-  let scroll!: HTMLDivElement
   let textarea: HTMLTextAreaElement | undefined
   let listTrigger: HTMLButtonElement | undefined
   let newButton: HTMLButtonElement | undefined
   let listRetry: HTMLButtonElement | undefined
-  let follow: AutoScrollController | undefined
-  let reader: {
-    token: ReturnType<typeof occurrence>
-    key: string
-    authority: ApiAuthority
-    epoch: number
-    controller: AutoScrollController
-    restoring: boolean
-  } | undefined
   const sourceKey = () => `${captureApiAuthority().revision}\0${JSON.stringify(props.source)}`
   const occurrence = createMemo(() => ({ source: sourceKey(), selection: selection() }))
   const historyKey = () => `side-history:${JSON.stringify([sourceKey(), selected()])}`
@@ -158,17 +94,18 @@ export function createSideChatSession(props: {
   const session = createMemo(() => sessions().find((item) => item.id === selected()))
   const key = () => composerDraftKey("side-chat", getServerUrl(), props.source?.directory ?? "", selected())
   const goalCommand = createMemo(() => parseComposerCommand(composerDraftText(key())).kind === "goal")
-  const inherited = createMemo(() => new Set(session()?.metadata.sideChat.inheritedMessageIDs ?? []))
-  const displayedMessages = createMemo(
-    () =>
-      transcript()?.messages.filter(
-        (message) => conversationMessageHasDisplayContent(message) && !isGoalControllerMessage(message.info),
-      ) ?? [],
-  )
-  const history = createMemo(() => displayedMessages().filter((item) => inherited().has(item.messageID)))
-  const messages = createMemo(() => displayedMessages().filter((item) => !inherited().has(item.messageID)))
-  const messageIDs = createMemo(() => messages().map((message) => message.messageID))
-  const messageByID = createMemo(() => new Map(messages().map((message) => [message.messageID, message])))
+  const report = (error: unknown) => setError(() => error)
+  const [deletion, setDeletion] = createSignal<{ authority: ApiAuthority; token: ReturnType<typeof occurrence> }>()
+  const deleting = () => {
+    const owner = deletion()
+    return !!owner && owner.token === occurrence() && isApiAuthorityCurrent(owner.authority)
+  }
+  createEffect(on(sourceKey, () => void loadSessions()))
+  const transcript = createSideChatTranscript(props, occurrence, session, () => {
+    setSending(false)
+    setStopping(false)
+  }, report)
+  const { connected, active, messages, scrollToLatest } = transcript
   const sessionLabel = (item: SideChatSession) =>
     t("side_chat.numbered", { number: sessions().length - sessions().findIndex((entry) => entry.id === item.id) })
   const running = createMemo(() => sending() || active())
@@ -213,22 +150,10 @@ export function createSideChatSession(props: {
   })
   const preparing = () => creating() || sessionListState() === "loading"
   const sourceRequired: LocalizedFeedback = { key: "side_chat.source_required" }
-  const report = (error: unknown) => setError(() => error)
-  const rememberReadingPosition = () => {
-    const owner = reader
-    if (!owner || owner.token !== occurrence() || owner.restoring || !owner.controller.canCaptureReading() || !isApiAuthorityCurrent(owner.authority) || boardStore.selectEpoch !== owner.epoch) return
-    if (!scroll?.isConnected || scroll.clientHeight <= 0 || scroll.closest("[inert], [hidden]")) return
-    if (owner.controller.hasViewportResize() && !owner.controller.hasScrollInput()) return
-    setSideChatReadingPosition(owner.key, { ...owner.controller.readingPosition(), anchor: captureConversationReadingAnchor(scroll, sideChatReadingPosition(owner.key)?.anchor) })
-  }
-  onMount(() => {
-    const stopNativeTooltips = suppressMessageNativeTooltips(scroll)
-    onCleanup(stopNativeTooltips)
-  })
   onCleanup(() => {
     disposed = true
     cancelListRetry()
-    generation++
+    sourceLifetime.abort()
     listRead?.abort()
     listRead = undefined
     createRead?.abort()
@@ -252,7 +177,8 @@ export function createSideChatSession(props: {
     cancelListRetry()
     const source = props.source
     if (mode === "initial") {
-      generation++
+      sourceLifetime.abort()
+      sourceLifetime = new AbortController()
       listRead?.abort()
       listRead = undefined
       createRead?.abort()
@@ -262,7 +188,7 @@ export function createSideChatSession(props: {
         setSessionListState(source ? "loading" : "idle")
         setSessions([])
         setSelected("")
-        setTranscript(undefined)
+        setDeletion(undefined)
         setError("")
         setListRefreshError(undefined)
         setCreating(false)
@@ -272,9 +198,9 @@ export function createSideChatSession(props: {
     const authority = captureApiAuthority()
     const request = new AbortController()
     listRead = request
-    const epoch = generation
+    const lifetime = sourceLifetime.signal
     const key = sourceKey()
-    const current = () => !disposed && epoch === generation && isApiAuthorityCurrent(authority) && sourceKey() === key
+    const current = () => !lifetime.aborted && isApiAuthorityCurrent(authority) && sourceKey() === key
     const owns = () => listRead === request && !request.signal.aborted && current()
     try {
       const items = await listSideChats({ ...source, authority }, request.signal)
@@ -310,7 +236,6 @@ export function createSideChatSession(props: {
       }
     }
   }
-  createEffect(on(sourceKey, () => void loadSessions()))
   onCleanup(subscribeWorkLedgerChanges((event) => {
     const source = props.source
     if (!source) return
@@ -332,14 +257,14 @@ export function createSideChatSession(props: {
   async function create(request?: SideChatRequest) {
     if (fileEditorReserved()) return
     const source = request?.source ?? props.source
-    if (!source || creating() || sessionListState() !== "ready") return
-    const current = generation
+    if (!source || creating() || deleting() || sessionListState() !== "ready") return
+    const lifetime = sourceLifetime.signal
     const authority = captureApiAuthority()
     if (source.authority && !isApiAuthorityCurrent(source.authority)) return
     createRead?.abort()
     const controller = new AbortController()
     createRead = controller
-    const owns = () => current === generation && createRead === controller && !controller.signal.aborted && isApiAuthorityCurrent(authority)
+    const owns = () => !lifetime.aborted && createRead === controller && !controller.signal.aborted && isApiAuthorityCurrent(authority)
     setCreating(true)
     if (listRetryTimer !== undefined) {
       cancelListRetry()
@@ -361,7 +286,7 @@ export function createSideChatSession(props: {
       if (request) props.consumeRequest(currentDraftRequest(request))
       const token = occurrence()
       queueMicrotask(() => {
-        if (token === occurrence() && current === generation && selected() === created.id && isApiAuthorityCurrent(authority) &&
+        if (token === occurrence() && !lifetime.aborted && selected() === created.id && isApiAuthorityCurrent(authority) &&
           !fileEditorReserved() && textarea?.isConnected && !textarea.disabled && !textarea.readOnly) textarea.focus()
       })
     } catch (error) {
@@ -371,7 +296,7 @@ export function createSideChatSession(props: {
       }
     } finally {
       if (createRead === controller) createRead = undefined
-      if (current === generation && isApiAuthorityCurrent(authority)) {
+      if (!lifetime.aborted && isApiAuthorityCurrent(authority)) {
         setCreating(false)
         flushListRefresh()
       }
@@ -383,6 +308,7 @@ export function createSideChatSession(props: {
       !request ||
       fileEditorReserved() ||
       creating() ||
+      deleting() ||
       sessionListState() !== "ready" ||
       request === attemptedRequest ||
       !props.source ||
@@ -411,107 +337,6 @@ export function createSideChatSession(props: {
     void create(request)
   })
   createEffect(
-    on(
-      occurrence,
-      () => {
-        setTranscript(undefined)
-        setConnected(false)
-        setSending(false)
-        setActive(false)
-        setInteractions([])
-        setStopping(false)
-        const source = props.source
-        if (!source || !selected()) return
-        const authority = captureApiAuthority()
-        const current = occurrence()
-        const sessionID = selected()
-        const readingSource = sourceKey()
-        const readingKey = JSON.stringify([readingSource, sessionID])
-        const position = untrack(() => sideChatReadingPosition(readingKey))
-        let anchoredEmpty = !position && untrack(() => messages().length === 0)
-        setTracking(anchoredEmpty ? false : (position?.following ?? true))
-        const layoutRoot = scroll.closest<HTMLElement>(".right-dock")
-        if (!layoutRoot) throw new Error("Side Chat requires its right dock layout owner")
-        const restorePosition = (position: ConversationReadingPosition, resize = false) => ({
-          kind: "position" as const, top: position.top, layoutRoot,
-          resolveTop: resize && position.atBottom
-            ? () => scroll.scrollHeight
-            : position.anchor ? () => resolveConversationReadingTop(scroll, position.anchor!) : undefined,
-          onRestoreSettled: () => {
-            if (current !== occurrence() || reader?.controller !== controller) return
-            reader.restoring = false
-            rememberReadingPosition()
-          },
-        })
-        const controller = setupAutoScroll(scroll, {
-          initialPosition: position && !position.following
-            ? restorePosition(position)
-            : anchoredEmpty
-              ? { kind: "position", top: 0, layoutRoot }
-              : { kind: "bottom" },
-          onViewportResize: () => {
-            if (current !== occurrence() || reader?.controller !== controller) return
-            const position = sideChatReadingPosition(readingKey)
-            if (!position || position.following) return
-            reader.restoring = true
-            return restorePosition(position, true)
-          },
-          isTracking: tracking,
-          onUserScrollUp: () => { anchoredEmpty = false; setTracking(false); rememberReadingPosition() },
-          onFollowRequested: () => { anchoredEmpty = false; setTracking(true); rememberReadingPosition() },
-          onPositionRestored: rememberReadingPosition,
-        })
-        follow = controller
-        reader = { token: current, key: readingKey, authority, epoch: boardStore.selectEpoch, controller, restoring: Boolean(position && !position.following) }
-        createEffect(() => {
-          if (!anchoredEmpty || messages().length === 0) return
-          anchoredEmpty = false
-          setTracking(true)
-          controller.scrollToBottom()
-        })
-        onCleanup(() => {
-          if (reader?.controller === controller) reader = undefined
-          controller.cleanup()
-          if (follow === controller) follow = undefined
-        })
-        const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
-        const pulse = createTargetPulse()
-        onCleanup(listenConversationCardScroll((request) => {
-          if (!owns() || request.sessionID !== sessionID || !request.messageID || !scroll.clientHeight ||
-              scroll.closest("[hidden], [inert]") || !messageByID().has(request.messageID)) return false
-          const target = conversationNavigationTarget(scroll, request)?.()
-          if (!target?.isConnected || !target.getClientRects().length) return false
-          pauseAutoScrollForReading(target)
-          target.scrollIntoView({ block: request.block ?? "start", inline: "nearest" })
-          if (request.highlight) pulse(target)
-          rememberReadingPosition()
-          return true
-        }, "side-chat"))
-        const dispose = connectSideChat(
-          { ...source, sessionID, authority },
-          {
-            transcript: (value) => {
-              if (owns()) setTranscript(value)
-            },
-            connection: (value) => {
-              if (owns()) setConnected(value)
-            },
-            activity: (value) => {
-              if (owns()) setActive(value)
-            },
-            interactions: (value) => {
-              if (owns()) setInteractions(value)
-            },
-            error: (error) => {
-              if (owns()) report(error)
-            },
-          },
-        )
-        onCleanup(dispose)
-      },
-    ),
-  )
-  createEffect(
     on([configOwner, sessionConfigRefreshToken, reload], () => {
       const owner = configOwner()
       if (!owner) {
@@ -531,11 +356,6 @@ export function createSideChatSession(props: {
       )
     }),
   )
-  createEffect(() => {
-    transcript()
-    interactions()
-    follow?.contentChanged()
-  })
   function quote(quotation: Quotation) {
     if (fileEditorReserved() || creating()) return
     const current = occurrence()
@@ -544,13 +364,6 @@ export function createSideChatSession(props: {
     queueMicrotask(() => {
       if (!disposed && current === occurrence() && isApiAuthorityCurrent(authority) && textarea?.isConnected) textarea.focus()
     })
-  }
-  function scrollToLatest() {
-    const owner = reader
-    if (!owner || owner.token !== occurrence() || owner.controller !== follow || !isApiAuthorityCurrent(owner.authority) || boardStore.selectEpoch !== owner.epoch) return
-    setTracking(true)
-    owner.controller.scrollToBottom()
-    rememberReadingPosition()
   }
   async function selectVariant(value: string) {
     const current = readyConfig()
@@ -572,14 +385,16 @@ export function createSideChatSession(props: {
     if (fileEditorReserved() || creating() || deleting()) return
     const source = props.source
     const currentSession = session()
-    if (!source || !currentSession) return
+    if (!source || !currentSession || (source.authority && !isApiAuthorityCurrent(source.authority))) return
     const authority = captureApiAuthority()
     const current = occurrence()
     const sessionID = currentSession.id
     const draftKey = key()
     const label = sessionLabel(currentSession)
-    const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
-    let deletedRemaining: number | undefined
+    const lifetime = sourceLifetime.signal
+    const sameSource = () => !lifetime.aborted && current.source === sourceKey() && isApiAuthorityCurrent(authority)
+    const owns = () => sameSource() && current === occurrence()
+    let focusOwner: ReturnType<typeof occurrence> | undefined
     await showAppDialog({
       title: t("side_chat.delete_title"),
       message: t("side_chat.delete_confirm", { label }),
@@ -588,32 +403,38 @@ export function createSideChatSession(props: {
       okLabel: t("common.delete"),
       okTone: "danger",
       openingGuard: owns,
+      signal: lifetime,
       onConfirm: async () => {
-        if (!owns()) return
-        setDeleting(true)
+        if (!owns() || deleting()) return
+        const owner = { authority, token: current }
+        setDeletion(owner)
         setError("")
         try {
-          await deleteSideChat({ ...source, sessionID, authority })
-          if (!isApiAuthorityCurrent(authority) || disposed) return
+          await deleteSideChat({ ...source, sessionID, authority }, lifetime)
+          if (!sameSource()) return
           setComposerDraft(draftKey, "")
           setComposerQuotation(draftKey, undefined)
           const remaining = sessions().filter((item) => item.id !== sessionID)
-          deletedRemaining = remaining.length
+          const restoreFocus = owns()
+          listRead?.abort()
+          listRead = undefined
           batch(() => {
             setSessions(remaining)
             if (selected() === sessionID) setSelected(remaining[0]?.id ?? "")
           })
+          if (restoreFocus) focusOwner = occurrence()
           requestListRefresh()
         } catch (error) {
-          if (owns()) report(error)
+          if (!owns()) return
+          report(error)
           throw error
         } finally {
-          if (!disposed && isApiAuthorityCurrent(authority)) setDeleting(false)
+          if (deletion() === owner) setDeletion(undefined)
         }
       },
       returnFocusTarget: () => {
-        if (deletedRemaining === undefined || disposed || !isApiAuthorityCurrent(authority)) return null
-        const target = deletedRemaining > 0 ? listTrigger : newButton
+        if (!sameSource() || focusOwner !== occurrence()) return null
+        const target = sessions().length ? listTrigger : newButton
         return target?.isConnected && !target.disabled ? target : null
       },
     })
@@ -675,7 +496,7 @@ export function createSideChatSession(props: {
     const current = occurrence()
     const sessionID = selected()
     const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
-    const followStop = captureTranscriptActionFollow(scroll)
+    const followStop = captureTranscriptActionFollow(transcript.scroll)
     setStopping(true)
     try {
       await apiJson(sideChatPath({ ...props.source, sessionID }, "/abort"), {
@@ -694,12 +515,10 @@ export function createSideChatSession(props: {
   return {
     sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
     configFailure, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
-    listRefreshError, sending, interactions, stopping, error, setError, errorCancelled, tracking, historyKey,
-    historyExpanded, session, key, goalCommand, inherited, displayedMessages, history, messages, messageIDs,
-    messageByID, sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired, rememberReadingPosition,
+    listRefreshError, sending, stopping, error, setError, errorCancelled, transcript, historyKey,
+    historyExpanded, session, key, goalCommand,
+    sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired,
     requestListRefresh, loadSessions, create, quote, scrollToLatest, send, stop,
-    get scroll() { return scroll },
-    set scroll(value: typeof scroll) { scroll = value },
     get textarea() { return textarea },
     set textarea(value: typeof textarea) { textarea = value },
     get listTrigger() { return listTrigger },
@@ -708,6 +527,5 @@ export function createSideChatSession(props: {
     set newButton(value: typeof newButton) { newButton = value },
     get listRetry() { return listRetry },
     set listRetry(value: typeof listRetry) { listRetry = value },
-    get follow() { return follow },
   }
 }

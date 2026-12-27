@@ -10,7 +10,7 @@ import {
   activeSessionID, type BoardSource,
 } from "../store/board"
 import { resetConversationAgentView } from "../store/conversation-agents"
-import { recordSelectedTaskSseEventActivity, recordSelectedTaskSseSnapshot } from "./task-runtime-activity"
+import { recordSelectedTaskSseSnapshot } from "./task-runtime-activity"
 import { formatErrorDetails } from "./diagnostics"
 import { AppLog } from "../utils/log"
 import { conversationEventOwner } from "./event-policy"
@@ -48,56 +48,28 @@ export function latestTranscriptRunTiming(
   runStartedAt?: number
   settledDurationMs?: number
 } {
-  let latestRootUserCreated = 0
-  let latestAnyUserCreated = 0
-  const assistantIntervals: Array<[number, number]> = []
-  for (const item of transcript) {
-    const info = item.info
-    const created = Number(info.time?.created || 0)
-    if (info.role === "user" && created > 0) {
-      if (created > latestAnyUserCreated) latestAnyUserCreated = created
-      const sessionID = typeof (info as { sessionID?: unknown }).sessionID === "string"
-        ? (info as { sessionID: string }).sessionID
-        : undefined
-      if (!rootSessionID || !sessionID || sessionID === rootSessionID) {
-        if (created > latestRootUserCreated) latestRootUserCreated = created
-      }
-    }
-    if (info.role === "assistant" && created > 0) {
-      const completed = Number((info.time as { completed?: number } | undefined)?.completed || 0)
-      const end = completed >= created ? completed : created
-      if (end > created) assistantIntervals.push([created, end])
+  let runStartedAt: number | undefined
+  const intervals: Array<[number, number]> = []
+  for (const { info } of transcript) {
+    const created = info.time.created
+    if (!Number.isFinite(created) || created <= 0) continue
+    if (info.role === "user") {
+      if (!rootSessionID || info.sessionID === rootSessionID) runStartedAt = Math.max(runStartedAt ?? 0, created)
+    } else {
+      const end = info.time.completed
+      if (Number.isFinite(end) && end > created) intervals.push([created, end])
     }
   }
-  const runStartedAt =
-    latestRootUserCreated > 0
-      ? latestRootUserCreated
-      : latestAnyUserCreated > 0
-        ? latestAnyUserCreated
-        : undefined
-  let mergedActiveMs = 0
-  if (assistantIntervals.length > 0) {
-    assistantIntervals.sort((left, right) => left[0] - right[0])
-    let [curStart, curEnd] = assistantIntervals[0]!
-    for (let i = 1; i < assistantIntervals.length; i++) {
-      const [start, end] = assistantIntervals[i]!
-      if (start <= curEnd) {
-        if (end > curEnd) curEnd = end
-      } else {
-        mergedActiveMs += curEnd - curStart
-        curStart = start
-        curEnd = end
-      }
-    }
-    mergedActiveMs += curEnd - curStart
+
+  // Count concurrent assistants once, clipping work already in progress at the root turn boundary.
+  let coveredThrough = runStartedAt ?? 0
+  let elapsedMs = 0
+  for (const [start, end] of intervals.sort(([a], [b]) => a - b)) {
+    if (end <= coveredThrough) continue
+    elapsedMs += end - Math.max(start, coveredThrough)
+    coveredThrough = end
   }
-  const latestAssistantEnd = assistantIntervals.reduce((max, [, end]) => Math.max(max, end), 0)
-  const latestRunSpan =
-    runStartedAt !== undefined && latestAssistantEnd >= runStartedAt
-      ? latestAssistantEnd - runStartedAt
-      : 0
-  const settledDurationMs = Math.max(mergedActiveMs, latestRunSpan) || undefined
-  return { runStartedAt, settledDurationMs }
+  return { runStartedAt, settledDurationMs: elapsedMs || undefined }
 }
 
 export function recordHydratedSelectedTaskActivity(input: {
@@ -129,10 +101,8 @@ export function commitConversationEvents(input: {
   events: ConversationEvent[]
   cause: string
   taskID?: string
-  replayActivity?: boolean
   assertActive?: () => void
 }): void {
-  const accepted: ConversationEvent[] = []
   batch(() => {
     try {
       deferConversationTreeProjection(() => {
@@ -140,17 +110,10 @@ export function commitConversationEvents(input: {
           input.assertActive?.()
           const owner = eventTaskID(event)
           if (input.taskID && owner && owner !== input.taskID) throw new Error("conversation replay task identity mismatch")
-          if (conversationEventOwner(event.type) === "tree-writer" && replayTaskEventToTree(event) === false) continue
-          if (input.taskID) accepted.push(event)
+          if (conversationEventOwner(event.type) === "tree-writer") replayTaskEventToTree(event)
         }
       })
       input.assertActive?.()
-      const task = boardStore.board?.task
-      if (input.replayActivity !== false && task?.time?.started && input.taskID) {
-        for (const event of accepted) recordSelectedTaskSseEventActivity({
-          event, task, taskID: input.taskID,
-        })
-      }
     } catch (error) {
       if (
         !(error instanceof ApiAuthorityChangedError) &&

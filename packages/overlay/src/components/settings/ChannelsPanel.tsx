@@ -56,13 +56,13 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
   const controller = createChannelsPanel(props)
   const {
     canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
-    catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady,
-    settingsRetryButton, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
+    reads, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
     publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
     hasChannelValidationError, isStoredSecretField, openEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
   } = controller
+  const { catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady, settingsRetryButton } = reads
 
   return (
     <>
@@ -83,7 +83,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
           </Show>
           <SettingsGroup
             class="channel-public-url-group"
-            title={<span ref={controller.externalAccessHeading} tabIndex={-1}>{t("channel.external_access")}</span>}
+            title={<span ref={reads.externalAccessHeading} tabIndex={-1}>{t("channel.external_access")}</span>}
             description={t("channel.public_url_hint")}
             contentInset
           >
@@ -169,7 +169,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
           </SettingsGroup>
 
           <SettingsGroup
-            title={<span ref={controller.catalogHeading} tabIndex={-1}>{t("channel.available_channels")}</span>}
+            title={<span ref={reads.catalogHeading} tabIndex={-1}>{t("channel.available_channels")}</span>}
             actions={
               <Show when={catalogFailure()}>{settingsRetryButton("catalog")}</Show>
             }
@@ -188,7 +188,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
               <SettingsEmpty>{t("channel.none")}</SettingsEmpty>
             </Show>
             <Show when={channels().length > 0}>
-              <div id="channelList" ref={(el) => { controller.channelListElement = el }}>
+              <div id="channelList" ref={(el) => { reads.channelListElement = el }}>
                 <For each={channels()}>
                   {(item) => (
                     <SettingsRow

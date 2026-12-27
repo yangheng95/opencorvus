@@ -33,11 +33,12 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
   const {
     sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
     configFailure, retryConfig, canSubmit, variantBusy, selectVariant, remove, sessionListState,
-    listRefreshError, sending, interactions, stopping, error, setError, errorCancelled, tracking, historyKey,
-    historyExpanded, session, key, goalCommand, inherited, displayedMessages, history, messages, messageIDs,
-    messageByID, sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired, rememberReadingPosition,
+    listRefreshError, sending, stopping, error, setError, errorCancelled, transcript, historyKey,
+    historyExpanded, session, key, goalCommand,
+    sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired,
     requestListRefresh, loadSessions, create, quote, scrollToLatest, send, stop,
   } = sessionState
+  const { interactions, tracking, inherited, displayedMessages, history, messages, messageIDs, messageByID, rememberReadingPosition } = transcript
 
   const selectedVariant = () => (variantState().explicit ? variantState().effectiveVariant : "")
   const reasoningLevel = () => reasoningEffortLabel(variantState().effectiveVariant)
@@ -191,7 +192,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           })()}
         </Feedback>
       </Show>
-      <div class="side-chat-panel__scroll" ref={sessionState.scroll} onScroll={rememberReadingPosition}>
+      <div class="side-chat-panel__scroll" ref={transcript.scroll} onScroll={rememberReadingPosition}>
         <QuotationSelection onQuote={quote}>
           <Show when={history().length}>
             <Disclosure.Root
@@ -251,7 +252,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             }}
           </For>
           <For each={interactions()}>
-            {(interaction) => <InteractionCard interaction={interaction} afterReply={() => sessionState.follow?.contentChanged()} />}
+            {(interaction) => <InteractionCard interaction={interaction} afterReply={() => transcript.follow?.contentChanged()} />}
           </For>
         </QuotationSelection>
         <Show when={!messages().length}>
@@ -447,7 +448,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                   class="side-chat-composer__send"
                   data-ui="side-chat-send"
                   disabled={fileEditorReserved() || !connected() || (!goalCommand() && !canSubmit()) || !composerDraftText(key()).trim()}
-                  aria-disabled={(creating() || sending()) || undefined}
+                  aria-disabled={(creating() || deleting() || sending()) || undefined}
                   aria-busy={creating() || sending() || undefined}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}
                   title={goalCommand() ? t("continuous_goal.open") : undefined}

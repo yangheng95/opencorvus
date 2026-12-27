@@ -181,6 +181,7 @@ a[aria-current="page"] {
 .social-icons a svg {
   height: 18px !important;
   width: 18px !important;
+  color: var(--color-text) !important;
 }
 
 site-search > button {
@@ -275,11 +276,7 @@ ol {
   border-color: var(--color-text-strong);
 }
 
-.social-icons a svg {
-  color: var(--color-text-weak) !important;
-}
-
-.social-icons a svg:hover {
+.social-icons a:is(:hover, :focus-visible) svg {
   color: var(--color-text-strong) !important;
 }
 

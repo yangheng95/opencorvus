@@ -47,6 +47,7 @@ function selectedTaskSseActivityStatus(event: ConversationEvent): "" | "running"
 export function accumulateTaskActiveElapsedFromEvents(input: {
   taskID: string
   events: readonly ConversationEvent[]
+  runStartedAt?: number
 }): { elapsedMs: number; observedAt?: number; active: boolean } {
   const taskID = String(input.taskID || "").trim()
   if (!taskID || input.events.length === 0) return { elapsedMs: 0, active: false }
@@ -61,39 +62,21 @@ export function accumulateTaskActiveElapsedFromEvents(input: {
     .filter((entry): entry is { event: ConversationEvent; ts: number; index: number } => entry !== null)
     .sort((left, right) => (left.ts !== right.ts ? left.ts - right.ts : left.index - right.index))
 
+  const boundary = input.runStartedAt ?? 0
   let elapsedMs = 0
-  let inActiveRun = false
   let segmentAnchorAt: number | undefined
   let observedAt: number | undefined
-
   for (const { event, ts } of ordered) {
-    observedAt = observedAt === undefined ? ts : Math.max(observedAt, ts)
     const status = selectedTaskSseActivityStatus(event)
-    if (status === "running") {
-      if (inActiveRun && segmentAnchorAt !== undefined) {
-        elapsedMs += Math.max(0, ts - segmentAnchorAt)
-        segmentAnchorAt = Math.max(segmentAnchorAt, ts)
-      } else {
-        inActiveRun = true
-        segmentAnchorAt = ts
-      }
-      continue
+    if (ts >= boundary) {
+      observedAt = ts
+      if (segmentAnchorAt !== undefined) elapsedMs += ts - Math.max(boundary, segmentAnchorAt)
     }
-    if (status === "inactive") {
-      if (inActiveRun && segmentAnchorAt !== undefined) {
-        elapsedMs += Math.max(0, ts - segmentAnchorAt)
-      }
-      inActiveRun = false
-      segmentAnchorAt = undefined
-      continue
-    }
-    if (inActiveRun && segmentAnchorAt !== undefined) {
-      elapsedMs += Math.max(0, ts - segmentAnchorAt)
-      segmentAnchorAt = Math.max(segmentAnchorAt, ts)
-    }
+    // Pre-boundary transitions establish whether a segment crosses the boundary.
+    if (status === "inactive") segmentAnchorAt = undefined
+    else if (status === "running" || segmentAnchorAt !== undefined) segmentAnchorAt = ts
   }
-
-  return { elapsedMs, observedAt, active: inActiveRun }
+  return { elapsedMs, observedAt, active: segmentAnchorAt !== undefined }
 }
 
 function recordSelectedTaskSseActivity(input: {
@@ -104,7 +87,8 @@ function recordSelectedTaskSseActivity(input: {
   runStartedAt?: number
 }): void {
   if (!input.key) return
-  const previous = elapsedByKey.get(input.key) ?? { key: input.key, elapsedMs: 0 }
+  // An unseen key is a fresh run. Only an existing key without an anchor is a resume.
+  const previous = elapsedByKey.get(input.key) ?? { key: "", elapsedMs: 0 }
   const next = advanceSseActiveElapsed(previous, input)
   elapsedByKey.set(input.key, next)
   if (
@@ -134,6 +118,10 @@ export function recordSelectedTaskSseEventActivity(input: {
   const key = taskRuntimeActivityKey({ taskID, startedAt })
   const previous = elapsedByKey.get(key)
   const activityAt = selectedTaskSseActivityAt(input.event)
+  if (previous?.runStartedAt !== undefined) {
+    if (activityAt < previous.runStartedAt) return
+    if (input.runStartedAt !== undefined && input.runStartedAt < previous.runStartedAt) return
+  }
   if (status === "inactive") {
     if (previous?.segmentAnchorAt !== undefined) {
       recordSelectedTaskSseActivity({
@@ -172,52 +160,32 @@ export function recordSelectedTaskSseSnapshot(input: {
   const startedAt = Number(input.task?.time?.started)
   if (!Number.isFinite(startedAt) || startedAt <= 0) return
   const key = taskRuntimeActivityKey({ taskID, startedAt })
-  const fromEvents =
-    input.events && input.events.length > 0
-      ? accumulateTaskActiveElapsedFromEvents({ taskID, events: input.events })
-      : undefined
-  const hydratedDuration =
-    fromEvents && fromEvents.elapsedMs > 0
-      ? fromEvents.elapsedMs
-      : input.settledDurationMs !== undefined && Number.isFinite(input.settledDurationMs) && input.settledDurationMs > 0
-        ? input.settledDurationMs
-        : 0
-  const observedAt = Math.max(fromEvents?.observedAt ?? 0, input.activityAt > 0 ? input.activityAt : 0) || undefined
-  const previous = elapsedByKey.get(key)
-  if (!input.active) {
-    if (hydratedDuration > 0 && (!previous || hydratedDuration > previous.elapsedMs || previous.elapsedMs === 0)) {
-      elapsedByKey.set(key, {
-        key,
-        elapsedMs: Math.max(0, hydratedDuration),
-        startedAt,
-        observedAt,
-        segmentAnchorAt: undefined,
-        runStartedAt: input.runStartedAt,
-      })
-      setActivityRevision((revision) => revision + 1)
-    }
-    return
-  }
-  if (fromEvents && fromEvents.elapsedMs > 0 && (!previous || fromEvents.elapsedMs > previous.elapsedMs)) {
-    elapsedByKey.set(key, {
-      key,
-      elapsedMs: fromEvents.elapsedMs,
-      startedAt,
-      observedAt,
-      segmentAnchorAt: observedAt,
-      runStartedAt: input.runStartedAt,
+  const stored = elapsedByKey.get(key)
+  if (stored?.runStartedAt !== undefined && input.runStartedAt !== undefined && input.runStartedAt < stored.runStartedAt) return
+
+  // A truncated tail may lack a root user. Retain a known boundary, never an unscoped duration.
+  const runStartedAt = input.runStartedAt ?? stored?.runStartedAt
+  const previous = stored?.runStartedAt === runStartedAt ? stored : undefined
+  const fromEvents = accumulateTaskActiveElapsedFromEvents({ taskID, events: input.events ?? [], runStartedAt })
+  const transcriptMs = input.runStartedAt === runStartedAt && Number.isFinite(input.settledDurationMs)
+    ? input.settledDurationMs ?? 0 : 0
+  const activityAt = Number.isFinite(input.activityAt) ? input.activityAt : 0
+  const observedAt = Math.max(fromEvents.observedAt ?? 0, activityAt, runStartedAt ?? 0) || undefined
+  if (input.active && !fromEvents.elapsedMs && observedAt) {
+    const next = advanceSseActiveElapsed(previous ?? { key, elapsedMs: 0 }, {
+      key, startedAt, runStartedAt, active: true, activityAt: observedAt,
     })
-    setActivityRevision((revision) => revision + 1)
-    return
+    elapsedByKey.set(key, next)
+  } else {
+    const latest = Math.max(observedAt ?? 0, previous?.observedAt ?? 0) || undefined
+    elapsedByKey.set(key, {
+      key, startedAt, runStartedAt,
+      elapsedMs: Math.max(previous?.elapsedMs ?? 0, fromEvents.elapsedMs || transcriptMs),
+      observedAt: latest,
+      segmentAnchorAt: input.active ? latest : undefined,
+    })
   }
-  if (!Number.isFinite(input.activityAt) || input.activityAt <= 0) return
-  recordSelectedTaskSseActivity({
-    key,
-    active: true,
-    startedAt,
-    runStartedAt: input.runStartedAt,
-    activityAt: input.activityAt,
-  })
+  setActivityRevision((revision) => revision + 1)
 }
 
 export function pauseSelectedTaskSseActivity(key: string): void {

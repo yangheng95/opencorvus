@@ -31,21 +31,16 @@ const { locale, surface, languageHref } = Astro.props
       }
     }
 
-    document.addEventListener(
-      "click",
-      (event) => {
-        const target = event.target instanceof Element ? event.target.closest("[data-public-locale-switch]") : null
-        const targetLocale = target?.dataset.targetLocale
-        if (targetLocale === "root" || targetLocale === "zh-cn") writePreference(targetLocale)
-      },
-      { capture: true },
-    )
-
-    if (locale === "zh-cn") {
-      writePreference("zh-cn")
+    if (locale === "zh-cn" || surface !== "home") {
+      writePreference(locale)
       return
     }
-    if (surface !== "home") {
+
+    // An explicit switch to the English landing page wins for this navigation even without storage.
+    const url = new URL(window.location.href)
+    if (url.searchParams.get("oc-locale") === "root") {
+      url.searchParams.delete("oc-locale")
+      history.replaceState(history.state, "", url)
       writePreference("root")
       return
     }

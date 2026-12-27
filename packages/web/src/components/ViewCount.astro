@@ -17,14 +17,14 @@ const copy = locale === "zh-cn"
 ---
 
 <aside class:list={["view-count", `view-count--${surface}`]} data-view-count data-unavailable={copy.unavailable}>
-  <div class="view-count__figures">
+  <div class="view-count__figures" data-view-figures aria-live="polite" aria-atomic="true">
     <p class="view-count__figure">
       <span class="view-count__label">{copy.monthLabel}</span>
-      <span class="view-count__value" data-view-month aria-live="polite">—</span>
+      <span class="view-count__value" data-view-month>—</span>
     </p>
     <p class="view-count__figure">
       <span class="view-count__label">{copy.totalLabel}</span>
-      <span class="view-count__value" data-view-total aria-live="polite">—</span>
+      <span class="view-count__value" data-view-total>—</span>
     </p>
   </div>
   <p class="view-count__note">{copy.note}</p>
@@ -46,7 +46,10 @@ const copy = locale === "zh-cn"
       headers: { "content-type": "application/json" },
     })
     if (!response.ok) throw new Error("view count unavailable")
-    return (await response.json()) as ViewPayload
+    const payload = (await response.json()) as ViewPayload
+    if (!Number.isSafeInteger(payload?.monthViews) || !Number.isSafeInteger(payload?.totalViews) ||
+        payload.monthViews < 0 || payload.totalViews < payload.monthViews) throw new Error("Invalid view counts")
+    return payload
   }
 
   const roots = [...document.querySelectorAll<HTMLElement>("[data-view-count]")]
@@ -62,8 +65,7 @@ const copy = locale === "zh-cn"
       },
       () => {
         for (const root of roots) {
-          root.querySelector<HTMLElement>("[data-view-month]")!.textContent = root.dataset.unavailable!
-          root.querySelector<HTMLElement>("[data-view-total]")!.textContent = ""
+          root.querySelector<HTMLElement>("[data-view-figures]")!.textContent = root.dataset.unavailable!
         }
       },
     )

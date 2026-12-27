@@ -12,7 +12,24 @@ export function localizedHeaders(language: string, init: HeadersInit) {
 
 export function apiLocale(request: Request) {
   const locale = new URL(request.url).searchParams.get("locale")
-  return (locale ? locale === "zh-CN" : /^zh\b/i.test(request.headers.get("accept-language") ?? "")) ? "zh-cn" : "root"
+  if (locale) return locale === "zh-CN" ? "zh-cn" : "root"
+
+  const ranges = (request.headers.get("accept-language") ?? "").split(",")
+  const preferences = new Map<string, { quality: number; index: number }>()
+  for (const [index, range] of ranges.entries()) {
+    const match = /^(?:(en|zh)(?:-[a-z0-9]{1,8})*|\*)(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(range.trim())
+    if (!match) continue
+    const language = match[1]?.toLowerCase() ?? "*"
+    const quality = Number(match[2] ?? 1)
+    if (quality > (preferences.get(language)?.quality ?? -1)) preferences.set(language, { quality, index })
+  }
+  const wildcard = preferences.get("*")
+  const en = preferences.get("en") ?? wildcard
+  const zh = preferences.get("zh") ?? wildcard
+  if (zh?.quality && (!en || zh.quality > en.quality || (zh.quality === en.quality && zh.index < en.index))) {
+    return "zh-cn"
+  }
+  return "root"
 }
 
 export function apiError(request: Request, status: number, code: string, en: string, zh: string) {

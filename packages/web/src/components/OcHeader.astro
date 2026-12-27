@@ -14,6 +14,9 @@ type Props = {
 
 const { locale, current, languageHref } = Astro.props
 const zh = locale === "zh-cn"
+const switchTarget = new URL(languageHref, Astro.url)
+if (zh && current === "home") switchTarget.searchParams.set("oc-locale", "root")
+const switchHref = switchTarget.pathname + switchTarget.search + switchTarget.hash
 const home = publicPath(locale)
 const marketHref = publicPath(locale, "/market/")
 const docsHref = publicPath(locale, "/start/quickstart/")
@@ -61,10 +64,12 @@ const copy = {
 
     <div class="oc-header-actions">
       <div class="oc-segmented oc-locale-switch" role="group" aria-label={zh ? "语言" : "Language"}>
-        <a href={zh ? languageHref : "#"} data-active={zh ? undefined : "true"} data-public-locale-switch
-          data-target-locale="root" aria-current={zh ? undefined : "true"} hreflang="en" lang="en">EN</a>
-        <a href={zh ? "#" : languageHref} data-active={zh ? "true" : undefined} data-public-locale-switch
-          data-target-locale="zh-cn" aria-current={zh ? "true" : undefined} hreflang="zh-CN" lang="zh-CN">中</a>
+        {zh
+          ? <a href={switchHref} hreflang="en" lang="en">EN</a>
+          : <span data-active="true" aria-current="page" lang="en">EN</span>}
+        {zh
+          ? <span data-active="true" aria-current="page" lang="zh-CN">中</span>
+          : <a href={switchHref} hreflang="zh-CN" lang="zh-CN">中</a>}
       </div>
 
       <ThemeSelect {locale} />
@@ -111,8 +116,8 @@ const copy = {
     <a class="oc-mobile-menu-item" href={config.github} rel="noopener">GitHub</a>
   </div>
   <div class="oc-mobile-menu-footer">
-    <a class="oc-btn oc-btn-secondary oc-btn-m" href={languageHref} data-public-locale-switch
-      data-target-locale={zh ? "root" : "zh-cn"}>{zh ? "English" : "简体中文"}</a>
+    <a class="oc-btn oc-btn-secondary oc-btn-m" href={switchHref}
+      hreflang={zh ? "en" : "zh-CN"} lang={zh ? "en" : "zh-CN"}>{zh ? "English" : "简体中文"}</a>
   </div>
 </dialog>
 
@@ -156,8 +161,8 @@ const copy = {
     }
   }
 
-  .oc-locale-switch a[data-active="true"] {
-    pointer-events: none;
+  .oc-locale-switch span[aria-current="page"] {
+    cursor: default;
   }
 
   @media (max-width: 767px) {

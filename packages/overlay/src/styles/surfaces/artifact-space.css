@@ -383,7 +383,7 @@
 .artifact-space-card__format-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
   border-radius: var(--oc-radius-xs);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -552,7 +552,7 @@
 .artifact-space-row__copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ui-gap-3xs);
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -590,7 +590,7 @@
 .artifact-space-row__actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ui-gap-3xs);
   flex: 0 0 auto;
 }
 
@@ -604,17 +604,17 @@
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     column-gap: var(--ui-gap-sm);
-    row-gap: 2px;
+    row-gap: var(--ui-gap-3xs);
   }
 
   .artifact-space-row__thumb {
     grid-row: 1 / span 2;
-    margin-top: 2px;
+    margin-top: var(--ui-gap-3xs);
   }
 
   .artifact-space-row__title-line {
     flex-wrap: wrap;
-    row-gap: 2px;
+    row-gap: var(--ui-gap-3xs);
   }
 
   .artifact-space-row__title-line strong {
@@ -713,7 +713,7 @@
 .artifact-space-inspector__window-controls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ui-gap-3xs);
   flex: 0 0 auto;
 }
 

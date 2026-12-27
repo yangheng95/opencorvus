@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { appStore, type ProviderLoadIssue } from "../../../store/app"
 import { type ConfigMutator, committedConfigFromError, updateConfig, updateGlobalConfig } from "../../../services/config"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../../services/api-state"
 import { boardStore } from "../../../store/board"
 import { loadProviderInfo, requireProviderReload } from "../../../services/config-load"
 import { requestProviderCatalogRefresh, requestProviderModelsRefresh } from "../../../services/provider-refresh"
@@ -35,6 +35,12 @@ function writePersistedTestResults(scopeKey: string, results: Map<string, Provid
 function ensureGlobalTestResultInvalidation(): void {
   if (globalMutationListenerRegistered) return
   globalMutationListenerRegistered = true
+  onAuthChange(() => {
+    const currentPrefix = testResultScopeKey(captureApiAuthority().revision, "")
+    for (const key of persistedTestResultsByScope.keys()) {
+      if (!key.startsWith(currentPrefix)) persistedTestResultsByScope.delete(key)
+    }
+  })
   onProviderMutation((mutation) => {
     const revPrefix = `${mutation.authority.revision}::`
     for (const [scopeKey, map] of [...persistedTestResultsByScope.entries()]) {

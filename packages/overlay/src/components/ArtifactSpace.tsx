@@ -41,7 +41,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     searchInput, setSearchInput, setDirectory, category, setCategory, setOwnerKind, pinnedOnly, setPinnedOnly,
     includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, setSort, layout,
     setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, inspectorExpanded,
-    setInspectorExpanded, pinBusyID, downloadBusyID, reload, loadMore, selectedItem, projectOptions,
+    setInspectorExpanded, pinBusy, downloadBusy, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
     readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
   } = state
@@ -326,8 +326,8 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                       item={item()}
                       layout={layout()}
                       selected={selectedID() === item().id}
-                      pinBusy={pinBusyID() === item().id}
-                      downloadBusy={downloadBusyID() === item().id}
+                      pinBusy={pinBusy()}
+                      downloadBusy={downloadBusy()}
                       onSelect={handleSelectItem}
                       onTogglePin={(entry) => void handleTogglePin(entry)}
                       onDownload={(entry) => void handleDownload(entry)}
@@ -360,8 +360,8 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             <ArtifactSpaceInspector
               item={item()}
               expanded={inspectorExpanded()}
-              pinBusy={pinBusyID() === item().id}
-              downloadBusy={downloadBusyID() === item().id}
+              pinBusy={pinBusy()}
+              downloadBusy={downloadBusy()}
               onToggleExpanded={() => setInspectorExpanded((value) => !value)}
               onClose={handleCloseInspector}
               onTogglePin={(entry) => void handleTogglePin(entry)}

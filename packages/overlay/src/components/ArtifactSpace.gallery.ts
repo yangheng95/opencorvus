@@ -54,8 +54,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   const [selectedID, setSelectedID] = createSignal<string | null>(null)
   const [directSelectedItem, setDirectSelectedItem] = createSignal<ArtifactSpaceItem | null>(null)
   const [inspectorExpanded, setInspectorExpanded] = createSignal(false)
-  const [pinBusyID, setPinBusyID] = createSignal<string | null>(null)
-  const [downloadBusyID, setDownloadBusyID] = createSignal<string | null>(null)
+  const [pinBusy, setPinBusy] = createSignal(false)
+  const [downloadBusy, setDownloadBusy] = createSignal(false)
 
   let searchTimer: number | undefined
   let activeFetchController: AbortController | undefined
@@ -194,7 +194,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       reportError({
         id: "artifact-space-load-more",
         title: t("space.error.load_failed"),
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: t("space.error.load_failed_hint"),
         details: formatErrorDetails(cause),
       })
     } finally {
@@ -218,8 +218,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     activeFetchController?.abort()
     activeMoreController?.abort()
     background.reset()
-    setPinBusyID(null)
-    setDownloadBusyID(null)
+    setPinBusy(false)
+    setDownloadBusy(false)
     setLoadingMore(false)
     setLoading(true)
     setError(null)
@@ -335,8 +335,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
 
   async function handleTogglePin(item: ArtifactSpaceItem): Promise<void> {
     const owner = queryOwner
-    if (!owns(owner) || pinBusyID()) return
-    setPinBusyID(item.id)
+    if (!owns(owner) || pinBusy()) return
+    setPinBusy(true)
     const nextPinned = !item.pinned
     try {
       const result = await setArtifactSpacePin({
@@ -360,30 +360,31 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       reportError({
         id: "artifact-space-pin",
         title: t("common.error"),
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: t(nextPinned ? "space.action.pin" : "space.action.unpin"),
         details: formatErrorDetails(cause),
       })
     } finally {
-      if (owns(owner)) setPinBusyID(null)
+      if (owns(owner)) setPinBusy(false)
     }
   }
 
   async function handleDownload(item: ArtifactSpaceItem): Promise<void> {
     const owner = queryOwner
-    if (!owns(owner) || downloadBusyID()) return
-    setDownloadBusyID(item.id)
+    if (!owns(owner) || downloadBusy()) return
+    setDownloadBusy(true)
     try {
-      await downloadArtifactSpaceItem(item, { authority, signal: owner.signal })
+      const downloaded = await downloadArtifactSpaceItem(item, { authority, signal: owner.signal })
+      if (!downloaded) throw new Error("Artifact Space download returned false")
     } catch (cause) {
       if (!owns(owner)) return
       reportError({
         id: "artifact-space-download",
         title: t("common.error"),
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: t("file.download_failed"),
         details: formatErrorDetails(cause),
       })
     } finally {
-      if (owns(owner)) setDownloadBusyID(null)
+      if (owns(owner)) setDownloadBusy(false)
     }
   }
 
@@ -431,7 +432,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     searchInput, setSearchInput, setDirectory, category, setCategory, setOwnerKind, pinnedOnly, setPinnedOnly,
     includeArchived, setIncludeArchived, includeForkCopies, setIncludeForkCopies, setSort, layout,
     setLayout, items, facets, nextCursor, loading, loadingMore, error, selectedID, inspectorExpanded,
-    setInspectorExpanded, pinBusyID, downloadBusyID, reload, loadMore, selectedItem, projectOptions,
+    setInspectorExpanded, pinBusy, downloadBusy, reload, loadMore, selectedItem, projectOptions,
     selectedProjectOption, ownerOptions, selectedOwnerOption, sortOptions, selectedSortOption,
     readState, hasActiveFilters, clearAllFilters, handleTogglePin, handleDownload, handleSelectItem, handleCloseInspector,
     get canvas() { return canvas },

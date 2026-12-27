@@ -390,20 +390,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                       return node
                     }
 
-                    const hasActiveFilter = createMemo(
-    () =>
-      Boolean(filterQuery().trim()) ||
-      statusFilter() !== "all" ||
-      hideNonTextFiles() ||
-      hideReviewed(),
-  )
-  const distinctFileCount = createMemo(() => new Set(allRows().map((row) => row.item.file)).size)
-  const unreviewedTargetCount = createMemo(() => {
-    const scopeRows = hasActiveFilter() ? filteredRows() : allRows()
-    return scopeRows.filter((row) => !isRowViewed(row)).length
-  })
-
-  return (
+                    return (
                       <Show
                         when={filteredRows().length > 0}
                         fallback={<p class="empty-hint changes-empty-hint">{t("files.no_matches")}</p>}

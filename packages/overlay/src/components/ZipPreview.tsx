@@ -108,7 +108,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
             }>{failureLabel()}</Feedback>}
           </Show>
           <Show when={directory()}>{(value) => <>
-            <p>{value().logicalDirectories > value().directories
+            <p>{value().logicalDirectories !== value().directories
               ? t("zip_preview.summary_with_paths", {
                   files: count(value().files),
                   folders: count(value().directories),

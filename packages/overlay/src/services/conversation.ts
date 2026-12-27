@@ -260,10 +260,10 @@ async function continueConversationReplay(
   assertActive: () => void,
   signal: AbortSignal,
   authority: ApiAuthority,
-  activityContext?: { board: TaskBoard; transcript: VisibleMessageWithParts[]; events: ConversationEvent[] },
+  activityContext: { board: TaskBoard; transcript: VisibleMessageWithParts[]; events: ConversationEvent[] },
 ): Promise<EventReplay> {
   let replay = initialReplay
-  const replayedEvents = activityContext ? [...activityContext.events] : undefined
+  const replayedEvents = [...activityContext.events]
   while (!replay.complete) {
     assertActive()
     await waitForReplayTurn(signal)
@@ -288,23 +288,17 @@ async function continueConversationReplay(
     commitConversationEvents({
       events,
       taskID,
-      replayActivity: !activityContext,
       cause: "conversation-protocol-replay",
       assertActive,
     })
     assertActive()
-    if (activityContext && replayedEvents && events.length > 0) {
-      replayedEvents.push(...events)
-      recordHydratedSelectedTaskActivity({
-        board: activityContext.board,
-        transcript: activityContext.transcript,
-        events: replayedEvents,
-        taskID,
-      })
-    }
+    replayedEvents.push(...events)
     setTaskSequence(nextReplay.cursor)
     replay = nextReplay
   }
+  // A partial page can contain only older runs. Publish one duration for the complete snapshot.
+  assertActive()
+  recordHydratedSelectedTaskActivity({ ...activityContext, events: replayedEvents, taskID })
   return replay
 }
 
@@ -411,7 +405,7 @@ export async function hydrateConversation(
           setHydratedRewindCursor(rewindCursor)
           commitConversationEvents({
             events,
-            ...(source.kind === "task" ? { taskID: source.id, replayActivity: false } : {}),
+            taskID: source.kind === "task" ? source.id : undefined,
             cause: "conversation-hydrate-events",
             assertActive,
           })
@@ -430,15 +424,6 @@ export async function hydrateConversation(
     historyAuthority = authority
     setHistoryState(history)
     publishSubagentConversationUpdate({ kind: "snapshot", transcript, source, watermark })
-    if (source.kind === "task") {
-      recordHydratedSelectedTaskActivity({
-        board: taskBoard,
-        transcript,
-        events,
-        taskID: source.id,
-      })
-    }
-
     const finalReplay =
       source.kind === "task"
         ? await continueConversationReplay(source.id, directory, replay, assertActive, signal, authority, {
@@ -525,7 +510,6 @@ export async function mergeLatestConversationTail(
           commitConversationEvents({
             events,
             taskID: selectedTaskID,
-            replayActivity: false,
             cause: "conversation-tail-merge-events",
             assertActive,
           })
@@ -544,12 +528,6 @@ export async function mergeLatestConversationTail(
     registerConversationSourceDirectory(historySource, directory)
     historyAuthority = authority
     setHistoryState(history)
-    recordHydratedSelectedTaskActivity({
-      board,
-      transcript,
-      events,
-      taskID: selectedTaskID,
-    })
     publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID }, watermark })
     await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority, {
       board,

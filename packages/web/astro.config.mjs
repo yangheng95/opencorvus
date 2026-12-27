@@ -89,7 +89,7 @@ export default defineConfig({
       expressiveCode: { themes: ["github-light", "github-dark"] },
       social: [
         { icon: "github", label: "GitHub", href: config.github },
-        { icon: "discord", label: "Discussions", href: config.discord },
+        { icon: "comment", label: "GitHub Discussions", href: config.discord },
       ],
       editLink: {
         baseUrl: `${config.github}/edit/main/packages/web/`,

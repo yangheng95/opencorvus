@@ -73,6 +73,12 @@ export function publicThemeBoot(theme: typeof publicTheme, createController: typ
   document.head.append(color)
   system.addEventListener("change", controller.sync)
   window.addEventListener("storage", (event) => {
+    try {
+      if (event.storageArea && event.storageArea !== window.localStorage) return
+    } catch {
+      // The browser blocked access, so the originating store cannot be verified.
+      return
+    }
     if (event.key === theme.storageKey || event.key === null) controller.storage(event.newValue)
   })
   window.addEventListener("pageshow", (event) => {

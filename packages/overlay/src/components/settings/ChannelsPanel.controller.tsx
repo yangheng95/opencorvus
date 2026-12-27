@@ -1,21 +1,17 @@
 import { createRevision } from "../../utils/operation-revision"
 import { Feedback } from "../ui/Feedback"
-import type { ChannelListResponse } from "@opencorvus-ai/sdk"
-import { createSignal, createMemo, createEffect, createComputed, on, onCleanup } from "solid-js"
+import { createSignal, createMemo, createEffect, onCleanup } from "solid-js"
 import { t } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
-import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import {
   committedConfigFromError, currentProjectConfigRequestOptions, isChannelFieldsDraftDirty,
   isPublicUrlDraftDirty, isValidPublicUrl, updateConfig, validateChannelFieldValue,
 } from "../../services/config"
-import { loadConfigInfo } from "../../services/config-load"
 import { formatErrorDetails } from "../../utils/error-details"
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { nativeOpen } from "../../utils/native"
-import { Button } from "../ui/Button"
-import { createSettingsProjectFolderPicker } from "./SettingsProjectFolderButton"
 import {
   clearEphemeralChannelPublicUrlDraft,
   readEphemeralChannelPublicUrlDraft,
@@ -23,22 +19,16 @@ import {
 } from "./channel-public-url-draft"
 import { showAppDialog } from "../../services/app-dialog"
 import { resolveChannelEditReturnTarget } from "./channel-focus"
-
-export type ChannelEntry = ChannelListResponse[number]
+import {
+  createChannelReads, extractChannelFieldErrors, type ChannelsPanelProps, type ChannelNotice, type ChannelNoticeTone,
+} from "./ChannelsPanel.reads"
+export type { ChannelEntry, ChannelsPanelProps } from "./ChannelsPanel.reads"
 
 type ChannelSaveKind = "channel" | "public-url"
-type ChannelReadResource = "config" | "catalog"
-type ChannelNoticeTone = "success" | "warning" | "error"
 
 function configuredPublicUrl(config: typeof appStore.config): string {
   const server = config?.server as { publicUrl?: string } | undefined
   return server?.publicUrl ?? ""
-}
-
-interface ChannelNotice {
-  key: string
-  variables?: Record<string, string>
-  details?: string
 }
 
 interface ChannelSaveOwner {
@@ -61,67 +51,6 @@ interface TutorialOpenOwner {
 }
 
 type ChannelFields = Record<string, string | boolean>
-
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}
-
-function extractChannelFieldErrors(
-  error: unknown,
-  channelID: string,
-  fields: readonly ChannelEntry["fields"][number][],
-): Record<string, string> {
-  if (!(error instanceof ApiError) || error.status !== 400) return {}
-  const fieldKeys = new Set(fields.map((field) => field.key))
-  const matched: Record<string, string> = {}
-  const recordMatch = (key: string, message: string) => {
-    if (!fieldKeys.has(key) || matched[key]) return
-    const trimmed = message.trim()
-    if (trimmed) matched[key] = trimmed
-  }
-  const matchByMessage = (message: string) => {
-    for (const field of fields) {
-      if (new RegExp(`\\b${escapeRegExp(field.key)}\\b`).test(message)) {
-        recordMatch(field.key, message)
-      }
-    }
-  }
-  const body = error.body
-  if (body && typeof body === "object") {
-    const record = body as {
-      error?: Array<{ path?: unknown; message?: unknown }>
-      data?: { message?: unknown; issues?: Array<{ path?: unknown; message?: unknown }> }
-      message?: unknown
-    }
-    const issues = [
-      ...(Array.isArray(record.error) ? record.error : []),
-      ...(Array.isArray(record.data?.issues) ? record.data.issues : []),
-    ]
-    for (const issue of issues) {
-      if (!issue || typeof issue !== "object" || typeof issue.message !== "string") continue
-      const path = Array.isArray(issue.path) ? issue.path.map((segment) => String(segment)) : []
-      let matchedFromPath = false
-      const channelIndex = path.indexOf(channelID)
-      const candidates = channelIndex >= 0 ? path.slice(channelIndex + 1) : path
-      for (let i = candidates.length - 1; i >= 0; i--) {
-        const segment = candidates[i]!
-        if (fieldKeys.has(segment)) {
-          recordMatch(segment, issue.message)
-          matchedFromPath = true
-          break
-        }
-      }
-      if (!matchedFromPath) matchByMessage(issue.message)
-    }
-    if (typeof record.data?.message === "string") matchByMessage(record.data.message)
-    if (typeof record.message === "string") matchByMessage(record.message)
-  }
-  if (typeof error.message === "string") matchByMessage(error.message)
-  return matched
-}
-
-export type ChannelsPanelProps = { directory: string }
 
 export function createChannelsPanel(props: ChannelsPanelProps) {
   const nativeCommands = getHostTransport().capabilities.nativeCommands
@@ -150,115 +79,9 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   let noticeGeneration = 0
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
-  const catalog = createMemo(() => {
-    const current = appStore.channelCatalog
-    return current?.directory === props.directory.trim() && current.authorityRevision === captureApiAuthority().revision
-      ? current
-      : undefined
-  })
-  const channels = createMemo(() => (catalog()?.entries ?? []) as ChannelEntry[])
-  const catalogFailure = () => catalog()?.failure
-  const configurationFailure = () => appStore.configLoadIssues.find((issue) => issue.resource === "config")
-  const [settingsRetry, setSettingsRetry] = createSignal<{
-    resource: ChannelReadResource
-    scope: string
-    button: HTMLButtonElement
-    focused: boolean
-  }>()
-  const currentSettingsRetry = () => {
-    const retry = settingsRetry()
-    return retry?.scope === currentScopeIdentity() ? retry : undefined
-  }
-  let catalogHeading: HTMLSpanElement | undefined
-  let externalAccessHeading: HTMLSpanElement | undefined
-  let channelListElement: HTMLDivElement | undefined
   let panelMounted = true
-
-  createComputed(
-    on(
-      channels,
-      () => {
-        const list = channelListElement
-        if (!list) return
-        const owner = list.ownerDocument
-        const active = owner.activeElement
-        if (!(active instanceof HTMLButtonElement) || !list.contains(active)) return
-        const channelID = active.dataset.channelId
-        const actionUI = active.dataset.ui
-        if (!channelID || !actionUI) return
-        const scope = currentScopeIdentity()
-        queueMicrotask(() => {
-          if (!panelMounted || currentScopeIdentity() !== scope || channelListElement !== list) return
-          if (owner.activeElement !== owner.body) return
-          const buttons = list.querySelectorAll<HTMLButtonElement>("button[data-channel-id]")
-          const replacement = Array.from(buttons).find(
-            (button) =>
-              button.isConnected &&
-              button.dataset.channelId === channelID &&
-              button.dataset.ui === actionUI &&
-              !button.matches(':disabled, [aria-disabled="true"]'),
-          )
-          replacement?.focus({ preventScroll: true })
-        })
-      },
-      { defer: true },
-    ),
-  )
-  const projectPicker = createSettingsProjectFolderPicker({
-    directory: () => props.directory.trim(),
-    projectScopeTrigger: () => externalAccessHeading,
-  })
-  const configurationReady = () => !!props.directory.trim() && !projectPicker.choosing() && appStore.config != null
-  const readFailure = (resource: ChannelReadResource) => resource === "config" ? configurationFailure() : catalogFailure()
-
-  async function retrySettings(resource: ChannelReadResource, button: HTMLButtonElement): Promise<void> {
-    if (!props.directory.trim() || projectPicker.choosing() || !appStore.connected || !readFailure(resource) || currentSettingsRetry()) return
-    const options = currentProjectConfigRequestOptions()
-    const authority = options.authority
-    if (!authority || options.directory !== props.directory.trim()) return
-    const retry = { resource, scope: currentScopeIdentity(), button, focused: document.activeElement === button }
-    const owns = () => panelMounted && currentSettingsRetry() === retry && isApiAuthorityCurrent(authority)
-    setSettingsRetry(retry)
-    try {
-      await loadConfigInfo(undefined, options)
-      const target = resource === "config"
-        ? (configurationReady() ? externalAccessHeading : undefined)
-        : (catalog()?.entries ? catalogHeading : undefined)
-      if (!owns() || !retry.focused || readFailure(resource) || !target?.isConnected) return
-      if (document.activeElement === button || document.activeElement === document.body) target.focus()
-    } catch (error) {
-      if (owns()) {
-        showNotice({
-          key: resource === "config" ? "channel.configuration_load_failed" : "channel.catalog_load_failed",
-          details: formatErrorDetails(error),
-        }, "error", resource === "config" ? "public-url" : "catalog")
-      }
-    } finally {
-      if (panelMounted && settingsRetry() === retry) setSettingsRetry(undefined)
-    }
-  }
-
-  function settingsRetryButton(resource: ChannelReadResource) {
-    const retrying = () => currentSettingsRetry()?.resource === resource
-    return (
-      <Button
-        type="button"
-        size={resource === "config" ? "md" : "sm"}
-        variant="outline"
-        tone="neutral"
-        disabled={!appStore.connected}
-        aria-disabled={projectPicker.choosing() || !!currentSettingsRetry() || undefined}
-        aria-busy={retrying() || undefined}
-        onBlur={(event) => {
-          const retry = currentSettingsRetry()
-          if (readFailure(resource) && retry?.button === event.currentTarget) retry.focused = false
-        }}
-        onClick={(event) => void retrySettings(resource, event.currentTarget)}
-      >
-        {t(retrying() ? "common.retrying" : "common.retry")}
-      </Button>
-    )
-  }
+  const reads = createChannelReads(props, currentScopeIdentity, showNotice)
+  const { channels, configurationReady } = reads
 
   const publicUrl = createMemo(() => configuredPublicUrl(appStore.config))
   const [publicUrlDraft, setPublicUrlDraftState] = createSignal<string>(
@@ -334,8 +157,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
         ? resolveChannelEditReturnTarget({
             trigger,
             channelID,
-            listRoot: channelListElement ?? trigger.ownerDocument.getElementById("channelList"),
-            fallback: catalogHeading,
+            listRoot: reads.channelListElement ?? trigger.ownerDocument.getElementById("channelList"),
+            fallback: reads.catalogHeading,
           })
         : null
     invalidateSaveOwner()
@@ -707,20 +530,13 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
 
   return {
     canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
-    catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady,
-    settingsRetryButton, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
+    reads, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
     publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
     hasChannelValidationError, isStoredSecretField, openEdit, closeEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
-    get channelListElement() { return channelListElement },
-    set channelListElement(value: typeof channelListElement) { channelListElement = value },
     get returnToEditTrigger() { return returnToEditTrigger },
     set returnToEditTrigger(value: typeof returnToEditTrigger) { returnToEditTrigger = value },
-    get catalogHeading() { return catalogHeading },
-    set catalogHeading(value: typeof catalogHeading) { catalogHeading = value },
-    get externalAccessHeading() { return externalAccessHeading },
-    set externalAccessHeading(value: typeof externalAccessHeading) { externalAccessHeading = value },
     get publicUrlEditRevision() { return publicUrlEditRevision },
     set publicUrlEditRevision(value: typeof publicUrlEditRevision) { publicUrlEditRevision = value },
     get publicUrlInput() { return publicUrlInput },

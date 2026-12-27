@@ -1,9 +1,29 @@
 ---
-import Default from "toolbeam-docs-theme/overrides/Header.astro"
+import config from "virtual:starlight/user-config"
+import Search from "@astrojs/starlight/components/Search.astro"
+import SiteTitle from "./SiteTitle.astro"
+import { Icon } from "@astrojs/starlight/components"
+import { HeaderLinks } from "toolbeam-docs-theme/components"
 import ThemeSelect from "./ThemeSelect.astro"
+
+const showSearch = config.pagefind || config.components.Search !== "@astrojs/starlight/components/Search.astro"
 ---
 <div class="docs-header">
-  <Default {...Astro.locals.starlightRoute} />
+  <div class="header sl-flex">
+    <div class="title-wrapper sl-flex"><SiteTitle /></div>
+    <div class="middle-group sl-hidden md:sl-flex"><HeaderLinks /></div>
+    <div class="right-group sl-hidden md:sl-flex print:hidden">
+      <div class="social-icons sl-flex">
+        {config.social?.map(({ href, icon, label }) => (
+          <a href={href} target="_blank" rel="me noopener noreferrer"
+            aria-label={icon === "comment" ? Astro.locals.t("app.footer.discordLink", label) : label}>
+            <Icon name={icon} size="1rem" />
+          </a>
+        ))}
+      </div>
+      {showSearch && <Search />}
+    </div>
+  </div>
   <div class="sl-hidden md:sl-flex print:hidden">
     <ThemeSelect />
   </div>
@@ -17,8 +37,32 @@ import ThemeSelect from "./ThemeSelect.astro"
     height: 100%;
   }
 
-  .docs-header > :global(.header) {
+  .header {
     flex: 1;
     min-width: 0;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sl-nav-gap);
+  }
+
+  .title-wrapper {
+    overflow: clip;
+    padding: 0.25rem;
+    margin: -0.25rem;
+  }
+
+  .middle-group {
+    flex: 1;
+    justify-content: flex-end;
+    gap: var(--sl-nav-gap);
+  }
+
+  .right-group, .social-icons {
+    align-items: center;
+  }
+
+  .social-icons a {
+    display: flex;
+    color: var(--color-text);
   }
 </style>
