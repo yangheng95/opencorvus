@@ -164,6 +164,10 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
     forceDirtyDigest: input.forceDirtyDigest,
   })
   if (!result.removed) {
+    if (result.reason === "stale_snapshot") throw occurrenceChanged(target.info.directory)
+    if (result.reason === "admission_closed") {
+      throw new RemoveFailedError({ message: `Worktree removal admission is closed: ${target.info.directory}` })
+    }
     throw new RemoveFailedError({ message: `Worktree is actively owned: ${target.info.directory}` })
   }
   return { target: target.info, receipt: result.receipt }
