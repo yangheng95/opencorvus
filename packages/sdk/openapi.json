@@ -33562,6 +33562,12 @@
         ],
         "requestBody": {
           "content": {
+            "*/*": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
             "application/octet-stream": {
               "schema": {
                 "format": "binary",
@@ -33619,6 +33625,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -33631,7 +33640,7 @@
                 }
               }
             },
-            "description": "Invalid filename, MIME type, or body"
+            "description": "Bad request"
           },
           "409": {
             "content": {
@@ -33768,6 +33777,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -33780,7 +33792,7 @@
                 }
               }
             },
-            "description": "Invalid or non-directory path"
+            "description": "Bad request"
           },
           "409": {
             "content": {
@@ -33844,6 +33856,12 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/octet-stream": {
                 "schema": {
                   "format": "binary",
@@ -33879,6 +33897,9 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Not Modified — current attachment representation matches wildcard precondition"
           },
           "400": {
             "content": {
@@ -34019,6 +34040,9 @@
               }
             },
             "description": "Verified original attachment reference"
+          },
+          "304": {
+            "description": "Not Modified — current attachment reference matches wildcard precondition"
           },
           "400": {
             "content": {
@@ -40038,8 +40062,8 @@
             "in": "query",
             "name": "expectedArchivedAt",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           }
@@ -41388,8 +41412,8 @@
             "in": "query",
             "name": "expectedArchivedAt",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           }
@@ -56653,26 +56677,45 @@
           "content": {
             "application/json": {
               "schema": {
-                "properties": {
-                  "content": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "type": {
-                    "enum": [
-                      "file",
-                      "directory"
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "content": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "file",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "type"
                     ],
-                    "type": "string"
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "directory",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "type"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "type"
-                ],
-                "type": "object"
+                ]
               }
             }
           },
@@ -69328,7 +69371,8 @@
                                   "type": "string"
                                 },
                                 "minItems": 1,
-                                "type": "array"
+                                "type": "array",
+                                "uniqueItems": true
                               },
                               "scope": {
                                 "const": "project",
@@ -69437,6 +69481,336 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "override": {
+                  "oneOf": [
+                    {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "additionalProperties": false,
+                      "properties": {
+                        "executionMode": {
+                          "enum": [
+                            "local",
+                            "worktree"
+                          ],
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "prompt": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "recurrence": {
+                          "description": "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "requestID": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "target": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "projectIds": {
+                              "items": {
+                                "minLength": 1,
+                                "pattern": "\\S",
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "scope": {
+                              "const": "project",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "scope",
+                            "projectIds"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "recurrence",
+                        "prompt",
+                        "target"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "additionalProperties": false,
+                      "properties": {
+                        "executionMode": {
+                          "enum": [
+                            "local",
+                            "worktree"
+                          ],
+                          "type": "string"
+                        },
+                        "model": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "modelID": {
+                              "minLength": 1,
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "providerID": {
+                              "minLength": 1,
+                              "pattern": "\\S",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "providerID",
+                            "modelID"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "prompt": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "reasoningEffort": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "recurrence": {
+                          "description": "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "requestID": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "target": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "projectIds": {
+                              "items": {
+                                "minLength": 1,
+                                "pattern": "\\S",
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "scope": {
+                              "const": "project",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "scope",
+                            "projectIds"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "recurrence",
+                        "prompt",
+                        "target",
+                        "model"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "additionalProperties": false,
+                      "properties": {
+                        "executionMode": {
+                          "const": "local",
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "prompt": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "recurrence": {
+                          "description": "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "requestID": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "target": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "scope": {
+                                  "const": "session",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "minLength": 1,
+                                  "pattern": "\\S",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "scope",
+                                "sessionId"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "scope": {
+                                  "const": "global",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "scope"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "recurrence",
+                        "prompt",
+                        "target"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "additionalProperties": false,
+                      "properties": {
+                        "executionMode": {
+                          "const": "local",
+                          "type": "string"
+                        },
+                        "model": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "modelID": {
+                              "minLength": 1,
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "providerID": {
+                              "minLength": 1,
+                              "pattern": "\\S",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "providerID",
+                            "modelID"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "prompt": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "reasoningEffort": {
+                          "minLength": 1,
+                          "pattern": "\\S",
+                          "type": "string"
+                        },
+                        "recurrence": {
+                          "description": "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "requestID": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "target": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "scope": {
+                                  "const": "session",
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "minLength": 1,
+                                  "pattern": "\\S",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "scope",
+                                "sessionId"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "scope": {
+                                  "const": "global",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "scope"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "recurrence",
+                        "prompt",
+                        "target",
+                        "model"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
                 "properties": {
                   "executionMode": {
                     "enum": [
@@ -69480,6 +69854,7 @@
                     "type": "string"
                   },
                   "recurrence": {
+                    "description": "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -69519,7 +69894,8 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array"
+                            "type": "array",
+                            "uniqueItems": true
                           },
                           "scope": {
                             "const": "project",
@@ -69874,6 +70250,7 @@
                     ]
                   },
                   "recurrence": {
+                    "description": "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -69920,7 +70297,8 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array"
+                            "type": "array",
+                            "uniqueItems": true
                           },
                           "scope": {
                             "const": "project",
@@ -70088,7 +70466,8 @@
                                 "type": "string"
                               },
                               "minItems": 1,
-                              "type": "array"
+                              "type": "array",
+                              "uniqueItems": true
                             },
                             "scope": {
                               "const": "project",
@@ -72304,11 +72683,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid global configuration patch or unknown model reference"
           },
           "409": {
             "content": {
@@ -73104,11 +73507,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DiscoverProviderModelsResult"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid discovery request or API base URL"
           },
           "503": {
             "content": {
@@ -94525,6 +94935,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "limit": {
                     "maximum": 50,
@@ -98677,6 +99088,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/DiscoverProviderModelsResult"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -98689,7 +99103,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid discovery request or API base URL"
           },
           "503": {
             "content": {
@@ -101452,6 +101866,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/QuestionAnswerValidationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -101464,7 +101881,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid request or expired question decision"
           },
           "404": {
             "content": {
@@ -102819,9 +103236,15 @@
                   "time": {
                     "properties": {
                       "archived": {
-                        "type": [
-                          "number",
-                          "null"
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       }
                     },

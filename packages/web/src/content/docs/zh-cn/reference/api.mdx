@@ -40,7 +40,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/composer-expert-squads` | 搜索全局输入框可选的专家团 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `global.composerExpertSquads` |
 | GET | `/global/composer-references` | 列出全局输入框可用的引用 错误: `UnknownError`. | `global.composerReferences` |
 | GET | `/global/config` | 读取全局配置 错误: `NonCanonicalConfigFileError`. | `global.config.get` |
-| PATCH | `/global/config` | 更新全局配置 错误: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`. | `global.config.update` |
+| PATCH | `/global/config` | 更新全局配置 错误: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`. | `global.config.update` |
 | POST | `/global/dispose` | 释放全局实例 错误: `OwnedPromptControllersError`. | `global.dispose` |
 | GET | `/global/event` | 获取全局事件 错误: `UnknownError`. | `global.event` |
 | GET | `/global/health` | 检查服务健康状态 | `global.health` |
@@ -52,7 +52,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/projects/discover` | 查找本地 OpenCorvus 项目 错误: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | 列出新建全局任务可用的模型服务商 | `global.providers.list` |
 | GET | `/global/providers/auth` | 获取全局服务商认证方式 | `global.providers.auth` |
-| POST | `/global/providers/discover-models` | 发现全局服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
+| POST | `/global/providers/discover-models` | 发现全局服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DiscoverProviderModelsResult`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | 扫描全局服务商凭据、命令行工具和本地模型运行时 错误: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | 在全局启用发现的本地凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | 按指纹忽略全局服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `global.providers.discovery.dismiss` |
@@ -385,8 +385,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| POST | `/attachment` | 上传对话附件 必填查询参数 `filename`; 错误: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.create` |
-| POST | `/attachment/directory-reference` | 引用本地目录 请求体: `path`; 错误: `AttachmentMediaTypeConflictError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.createDirectoryReference` |
+| POST | `/attachment` | 上传对话附件 必填查询参数 `filename`; 错误: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.create` |
+| POST | `/attachment/directory-reference` | 引用本地目录 请求体: `path`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | 获取任务附件 错误: `AttachmentImageRenditionError`, `AttachmentProjectBoundaryError`, `BadRequestError`, `UnknownError`. | `attachment.get` |
 | GET | `/attachment/{projectID}/{name}/reference` | 读取已验证的附件引用 错误: `AttachmentProjectBoundaryError`, `BadRequestError`. | `attachment.reference` |
 
@@ -548,7 +548,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/provider` | 列出服务商 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.list` |
 | GET | `/provider/auth` | 获取服务商认证方式 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.auth` |
-| POST | `/provider/discover-models` | 发现兼容 OpenAI 接口的服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discover.models` |
+| POST | `/provider/discover-models` | 发现兼容 OpenAI 接口的服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `DiscoverProviderModelsResult`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | 扫描本地服务商凭据、命令行工具和模型运行时 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | 启用发现的本地服务商凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | 按指纹忽略服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.dismiss` |
@@ -568,7 +568,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/question` | 列出待处理的问题 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `question.list` |
-| POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionRequestAbandonedError`. | `question.reject` |
+| POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`. | `question.reject` |
 | POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`. | `question.reply` |
 
 ### 产物空间（Artifact Space）

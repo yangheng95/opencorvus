@@ -40,7 +40,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/composer-expert-squads` | Search global Composer expert squads Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `global.composerExpertSquads` |
 | GET | `/global/composer-references` | List global Composer references Errors: `UnknownError`. | `global.composerReferences` |
 | GET | `/global/config` | Get global configuration Errors: `NonCanonicalConfigFileError`. | `global.config.get` |
-| PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`. | `global.config.update` |
+| PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`. | `global.config.update` |
 | POST | `/global/dispose` | Dispose instance Errors: `OwnedPromptControllersError`. | `global.dispose` |
 | GET | `/global/event` | Get global events Errors: `UnknownError`. | `global.event` |
 | GET | `/global/health` | Get health | `global.health` |
@@ -52,7 +52,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/projects/discover` | Discover local OpenCorvus projects Errors: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | List providers for a new global task | `global.providers.list` |
 | GET | `/global/providers/auth` | Get global Provider auth methods | `global.providers.auth` |
-| POST | `/global/providers/discover-models` | Discover global Provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
+| POST | `/global/providers/discover-models` | Discover global Provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`, `DiscoverProviderModelsResult`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | Scan global Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | Activate a discovered local Provider credential or runtime globally Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | Dismiss global discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `global.providers.discovery.dismiss` |
@@ -385,8 +385,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.create` |
-| POST | `/attachment/directory-reference` | Reference a local directory Body: `path`; Errors: `AttachmentMediaTypeConflictError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.createDirectoryReference` |
+| POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.create` |
+| POST | `/attachment/directory-reference` | Reference a local directory Body: `path`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | Fetch a task attachment Errors: `AttachmentImageRenditionError`, `AttachmentProjectBoundaryError`, `BadRequestError`, `UnknownError`. | `attachment.get` |
 | GET | `/attachment/{projectID}/{name}/reference` | Read a verified attachment reference Errors: `AttachmentProjectBoundaryError`, `BadRequestError`. | `attachment.reference` |
 
@@ -548,7 +548,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | GET | `/provider` | List providers Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.list` |
 | GET | `/provider/auth` | Get provider auth methods Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.auth` |
-| POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discover.models` |
+| POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `DiscoverProviderModelsResult`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | Scan local Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | Dismiss discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.dismiss` |
@@ -568,7 +568,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/question` | List pending questions Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `question.list` |
-| POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionRequestAbandonedError`. | `question.reject` |
+| POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`. | `question.reject` |
 | POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`. | `question.reply` |
 
 ### Artifact Space
