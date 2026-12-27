@@ -47,6 +47,7 @@
 - [OpenCorvus Harness 双切片实机深度审计（Slices M–N + 6 项 K–L 遗留 + M-12，29 项确认缺陷 / 24 项零冲突根治）源码优化与复验方案](2026-12-26-harness-slices-m-n-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices K–L，23 项确认缺陷 / 17 项零冲突根治）源码优化与复验方案](2026-12-26-harness-slices-k-l-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 第四轮 Astra 实机深度测试（Slices I–L，54 项新缺陷）与源码根因优化方案](2026-12-26-round4-astra-real-machine-audit-and-optimization.md)
+- [OpenCorvus Harness Round 13 实机深度审计（Slices AW–AZ，6/6 项新增确认缺陷全量零碰撞根治含 1 项 P1）与双语可见 GUI 复验记录](2026-12-27-real-machine-audit-round13-remediation.md)
 - [OpenCorvus Harness Round 12 实机深度审计（Slices AS–AV，5 项新增发现 / 4 项零碰撞源码根治 + 1 项并行任务已覆盖）与双语可见 GUI 复验记录](2026-12-27-real-machine-audit-round12-remediation.md)
 - [OpenCorvus Harness Round 11 实机深度审计（Slices AO–AR，7 项新增确认缺陷全量零碰撞根治）与双语可见 GUI 复验记录](2026-12-27-real-machine-audit-round11-remediation.md)
 - [OpenCorvus Harness Round 10 实机深度审计（Slices AK–AN，8 项新增发现 / 7 项源码零碰撞根治 + 1 项已证上游限制）与实机复验记录](2026-12-27-real-machine-audit-round10-remediation.md)
