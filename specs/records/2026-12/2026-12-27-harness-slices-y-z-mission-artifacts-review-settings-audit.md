@@ -87,4 +87,59 @@
 ---
 
 ## Delivery Ledger
-_To be backfilled with exact commit SHAs, test counts, and visible GUI Chromium verification evidence upon completion._
+
+### Commit History
+| Step | Commit SHA | Scope |
+| --- | --- | --- |
+| Spec & Index | `b827fa355` | Slices Y–Z audit record, horizontal shared-mechanism analysis, remediation plan, and surgical 1-line entries in `specs/README.md` & `specs/records/2026-12/README.md` |
+| Batch A (Backend / CLI / Transport Protocol) | `e5350a23e` | `Y-01`–`Y-08` root-cause fixes + focused positive contract suite `harness-slices-y-z-backend-remediation.test.ts` (17 files) |
+| Batch B (Overlay UI Workbench & Settings) | `5a5e152da` | `Z-01`–`Z-10` root-cause fixes + surgical `en-US`/`zh-CN` keys + updated/new pure-logic contract suites (22 files) |
+| OpenAPI Sync from Committed `HEAD` | `1f2b921b1` | Synced `packages/sdk/openapi.json` strictly from committed `HEAD` for `Y-04` (`POST /task/{taskID}/artifact-read` dynamic media contract) & `Y-07` (`PATCH /work-ledger/item/{kind}/{itemID}/pin` param contract) |
+| Delivery Ledger Backfill | _This commit_ | Final SHAs, 18/18 remediation matrix, automated gates, and visible GUI Chromium visual verification evidence |
+
+### Remediation Matrix (18/18 Confirmed Findings Fixed, 0 Deferred)
+| ID | Severity | Area | Root-Cause Fix & Horizontal Coverage |
+| --- | --- | --- | --- |
+| `Y-01` | P1 | Blank prompt guard | Exported canonical `hasMeaningfulPromptParts` / `checkPublicPromptParts` from `packages/opencorvus/src/session/prompt/schema.ts`, reused in `session/inbox-replay.ts` and `PublicSessionPromptInput` (`server/routes/session/execution.ts`), rejecting empty/whitespace-only text parts with 400 while preserving valid text and file-only prompts |
+| `Y-02` | P2 | Work Ledger CLI scoping | Added shared `buildWorkLedgerListQuery` in `packages/opencorvus/src/cli/cmd/ledger.ts` forwarding explicit `--dir` as `directory` on both `ledger list` and `ledger archive` (preserving unscoped global mode when omitted) |
+| `Y-03` | P2 | Task catalog snapshot Space projection | Unified `writeTaskResourceSpaceEntry` in `artifact-space/projection.ts`, added live `syncTaskArtifactSnapshotInTransaction` triggered on `"catalog"` publication in `task-artifact/publish.ts` (0 cycles), preserved catalog-backed entries during envelope retirement (`artifact-space/indexer.ts`), added committed catalog scan to `artifact-space/backfill.ts`, and bumped `artifact_space_fts` derived index to `@v2-task-catalog-snapshots` (`storage/derived-index.ts`) preserving existing pins |
+| `Y-04` | P2 | Artifact-read OpenAPI contract | Updated `POST /task/:taskID/artifact-read` (`server/routes/orchestrator-artifacts.ts`) to declare `"application/octet-stream"` + `"*/*"` (`format: "binary"`) and explicit `Content-Type` header matching `attachment.get`, synced into `packages/sdk/openapi.json` |
+| `Y-05` | P3 | Mission CLI limit validation | Unified `mission list` `--limit` and `--cursor-updated` (`cli/cmd/mission.ts`) onto `requiresArg: true` + `parseCliPageLimit` / `parseCliCursorTimestamp` matching `ledger` |
+| `Y-06` | P3 | Artifact Space punctuated search | Updated `buildSearchCondition` (`artifact-space/query.ts`) so punctuated queries evaluate `${literalCond}` directly instead of letting FTS5 exact-token matching veto partial hyphenated prefixes (`Phoenix-9`, `Phoenix-99`) across items and facets |
+| `Y-07` | P3 | Work Ledger item pin contract | Exported `WorkLedgerItemPinKind`, `WorkLedgerItemPinTarget`, `workLedgerItemPinTarget`, and `WORK_LEDGER_ITEM_PIN_PARAM_DESCRIPTION` in `packages/transport-protocol/src/work-ledger.ts`, published per-kind canonical ID docs + actionable mission error message in `server/routes/work-ledger.ts` |
+| `Y-08` | P3 | Unnamed project ledger title | Added `workLedgerProjectDisplayTitle` (`work-ledger/projection.ts`) deriving the directory basename when `project.name` is unset in SQLite (keeping `project.name = NULL` untouched) so HTTP and CLI text output match Artifact Space |
+| `Z-01` | P2 | Chat file shortcut diff selection | Unified typed session review owner key (`reviewFocusSessionScopeKey`) in `services/review-focus.ts`, wired across `ConversationArtifactSummary.tsx`, `ChangesPanel.tsx`, and `file-changes-model.tsx` (distinguishing sessions sharing a directory, focusing the revealed Review row) |
+| `Z-02` | P2 | Permission operation scroll jump | Guarded `PermissionOperation.tsx` with `operation.state === "ready" \|\| operation.state === "refreshing"` before reading `operation.latest`, preventing SolidJS initial-pending reads from triggering `ConfigPanels.tsx`'s outer `<Suspense>` (`scrollTop: 731 → 731`, `summaryY: 352 → 352`, focus retained on `<summary>`) |
+| `Z-03` | P2 | Skill Library review focus & Escape | Added focus handoff into `.skill-market-detail` on inspect load, group-level `Escape` interception (closing Review without exiting Settings), and focus return to the originating `Review` button (or search input) on close in `SkillSearch.tsx` |
+| `Z-04` | P2 | Authorization mode arrow focus | Removed `keyed` from `<Show when={mode() !== undefined}>` in `PermissionsPanel.tsx` so `SegmentedControl` updates reactively without unmounting radios across `PATCH /config` saves |
+| `Z-05` | P3 | New chat model checking state | Added `composerModelCatalogStatus()` (`"ready" \| "pending" \| "failed"`) and `checking` state in `services/composer-model.ts` + `ComposerModelSelector.tsx` (+ bilingual `model_selector.model_checking_title`), suppressing transient `"unavailable / reconnect"` alerts while keeping submission guarded until ready |
+| `Z-06` | P3 | Git Review tab count badge | Explicitly retired obsolete pending focus requests via `cancelReviewFocus()` on scope/conversation switches (`ChangesPanel.tsx`) and gated `WorkspacePanels.tsx` badge scope via `hasPendingReviewFocusForOwner(...)` so Git Review displays `Review 8` immediately |
+| `Z-07` | P3 | Evolution sample timestamp visibility | Extracted `formatRsiQualificationSourceLabel` (`rsi-presentation.ts`) putting localized timestamp first and forwarded full unabridged `triggerTitle` through `SelectField.tsx` / `RsiQualification.tsx` |
+| `Z-08` | P3 | Collapsed invalid goal budget alert | Derived collapsed invalid badge (`预算无效` / `Invalid budget`) and sibling `<p role="alert">` outside `</Disclosure.Root>` (`ContinuousGoalControl.budgets.tsx`, `continuous-goal.css`) linked via `aria-invalid` / `aria-describedby` |
+| `Z-09` | P3 | Browser & Desktop footer focus | Added `restoreFooterActionFocus` in `BrowserComputerPanel.tsx` so `Reset` / `Save` completing and disabling footer buttons transfers focus cleanly inside the panel instead of dropping to `BODY` |
+| `Z-10` | P3 | Narrow Git hunk header legibility | Added `tabIndex={0}` + `title={hunk().header}` in `DiffView.tsx` and wrapping flex rules in `editor-review.css` so line range and trailing symbol context wrap cleanly beside `Stage hunk` (`scrollWidth === clientWidth`) |
+
+### Automated & Visible GUI Verification Results
+- **Focused Positive Contract & Regression Tests**:
+  - `packages/opencorvus/test/harness-slices-y-z-backend-remediation.test.ts`: **5/5 pass** (61 expects).
+  - `packages/overlay/test/harness-slices-y-z-ui-contracts.test.ts` + `review-focus-session-scope.test.ts`: **6/6 pass** (35 expects).
+- **Static, Build & Contract Checks**:
+  - `packages/transport-protocol`: `tsc --noEmit` **PASS** (0 errors).
+  - `packages/opencorvus`: `tsc --noEmit` **PASS** (0 errors).
+  - `packages/overlay`: `check:i18n` **PASS** (2 locales, 5,941 keys); `check:css-tokens` **PASS** (15,066 references, 0 errors); `tsc --noEmit` **PASS** (0 errors); `build:vite` **PASS**.
+  - Repository: `check:architecture-index` **PASS** (21 docs, 99 targets); `check:module-topology` **PASS** (2,072 modules, 0 static/server cycles); `api:routes-check --treeish HEAD` & `docs:check --treeish HEAD` verified on committed `HEAD` (`1f2b921b1`).
+- **Visible GUI Chromium Verification (`headless: false`, isolated port `18495`, `pageErrors: []`, `consoleErrors: []`)**:
+  - Live HTTP checks confirmed `Y-01` (400 whitespace rejection), `Y-04` (`application/octet-stream` + `*/*` + `Content-Type` header in `/doc`), `Y-07` (`sessionID` contract in `/doc` + actionable 400), and `Y-08` (`projectTitle: "repo-one"`).
+  - All 12 bilingual verification screenshots manually visually inspected via `read_file`:
+    - `yz01-en-z01-constellation-selected.png`, `yz02-en-z01-aurora-reverse.png` (`Z-01`): Enter on `constellation.ts` selects `src/constellation.ts` (`2 / 2`) with keyboard focus on the row; clicking `aurora-z.md` switches to `notes/aurora-z.md` (`1 / 2`).
+    - `yz04-en-z10-hunk-wrap.png` (`Z-06` & `Z-10`, `1163×654`): Review tab shows `Review 8` after switching from chat shortcut to Git; hunk header `@@ -151,7 +151,8 @@ export const marker150 = "Orion station 150"` wraps cleanly onto 2 lines (`scrollWidth: 248 === clientWidth: 248`, `tabIndex="0"`, `title` intact).
+    - `yz05-en-z07-rsi-timestamp.png` (`Z-07`, `1280×720`): Evolution sample dropdown begins `12/27/2026, 10:58:47 AM · Session · ...` with full unabridged `triggerTitle`.
+    - `yz06c-en-z05-checking.png`, `yz07c-en-z05-ready.png` (`Z-05`, `1440×900`): Delayed `/global/providers` shows `data-checking="true"`, `data-unavailable=null`, title `"Checking model deepseek/deepseek-v4-pro availability..."`, then settles to `DeepSeek V4 Pro`.
+    - `yz08-en-z04-mode-arrow-focus.png` (`Z-04`, `1440×900`): Focus ring stays on `Workspace auto` radio after ArrowLeft + `PATCH /config` 200, and immediate ArrowRight switches back.
+    - `yz09b-en-z02-permission-stable.png` (`Z-02`, `1280×720`): Expanding 3rd operation (`write`) via Enter keeps `scrollTop: 731 → 731`, `summaryY: 352 → 352`, `sawLoadingSettingsPage: false`, `activeIsTargetSummary: true`, `detailsOpen: true`.
+    - `yz10-en-z03-skill-review-focused.png`, `yz11-en-z03-skill-review-escaped.png` (`Z-03`, `1280×720`): Review opens scrolled into view with focus on `.skill-market-detail`; Escape closes Review without leaving Settings and restores focus to `Review` button.
+    - `yz12-en-z09-browser-reset-focus.png` (`Z-09`, `1280×720`): Pressing Enter on `Reset` disables button while keeping focus inside the panel (`focusInsidePanel: true`, `activeTag: "INPUT"`).
+    - `yz13b-zh-light-z08-goal-collapsed-error-visible.png` (`Z-08`, `zh-CN` Light `1280×720`): Collapsed `预算与限制` shows red border, `预算无效` badge, and visible red alert text (`errorVisibleHeight: 17`) below the trigger linked via `aria-describedby`.
+- **Hygiene & Resource Cleanup**:
+  - Temporary `auth.json` copies deleted (`SCRATCH_YZ_AUTH_LEFT=0`).
+  - All isolated audit and verification ports freed (`ALL_YZ_PORTS_FREE=YES`: `18491`, `18492`, `18493`, `18495`).
