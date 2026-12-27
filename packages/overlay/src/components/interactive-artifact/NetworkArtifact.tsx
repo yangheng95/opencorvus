@@ -172,7 +172,6 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       })
       .selector("edge")
       .style({
-        label: "data(label)",
         "line-color": theme.muted,
         "target-arrow-color": theme.muted,
         "target-arrow-shape": "none",
@@ -189,6 +188,10 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         "text-background-opacity": 0.94,
         "text-background-padding": "3px",
         "text-background-shape": "roundrectangle",
+      })
+      .selector("edge[label]")
+      .style({
+        label: "data(label)",
       })
       .selector("edge[?directed]")
       .style({ "target-arrow-shape": "triangle" })

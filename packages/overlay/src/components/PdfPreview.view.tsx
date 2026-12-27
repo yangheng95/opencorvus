@@ -99,10 +99,10 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
         <Feedback
           class="msg-artifact-render-error"
           tone="error"
-          title={t("file_editor.load_failed")}
+          title={source.error ? t("file_editor.load_failed") : t("chat.artifacts.render_failed")}
           details={formatErrorDetails(error() ?? currentPage.error ?? source.error) || undefined}
         >
-          {t("file_editor.load_failed_hint")}
+          {source.error ? t("file_editor.load_failed_hint") : t("chat.artifacts.render_failed_hint")}
         </Feedback>
       }
     >

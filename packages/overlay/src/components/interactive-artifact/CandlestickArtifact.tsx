@@ -72,6 +72,42 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   const currentPoint = () => crosshairTime() === undefined
     ? props.series.at(-1)!
     : pointsByTime().get(crosshairTime()!)!
+  const stepRecord = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !props.series.length) return
+    const currentIndex =
+      crosshairTime() === undefined
+        ? props.series.length - 1
+        : props.series.findIndex((point) => point.time === crosshairTime())
+    let nextIndex: number
+    switch (event.key) {
+      case "ArrowLeft":
+        nextIndex = Math.max(0, (currentIndex < 0 ? props.series.length - 1 : currentIndex) - 1)
+        break
+      case "ArrowRight":
+        nextIndex = Math.min(props.series.length - 1, (currentIndex < 0 ? 0 : currentIndex) + 1)
+        break
+      case "Home":
+        nextIndex = 0
+        break
+      case "End":
+        nextIndex = props.series.length - 1
+        break
+      case "Escape":
+        if (crosshairTime() === undefined) return
+        event.preventDefault()
+        setCrosshairTime(undefined)
+        currentChart?.clearCrosshairPosition()
+        return
+      default:
+        return
+    }
+    event.preventDefault()
+    const target = props.series[nextIndex]!
+    setCrosshairTime(target.time)
+    if (currentChart && currentCandles) {
+      currentChart.setCrosshairPosition(target.close, target.time as UTCTimestamp, currentCandles)
+    }
+  }
   createEffect(() => {
     const next = presentation()
     const volumeTitle = t("artifact.candlestick.volume")
@@ -238,7 +274,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
 
   return (
     <>
-      <div class="msg-artifact-candlestick__readout">
+      <div class="msg-artifact-candlestick__readout" aria-live="polite">
         <div class="msg-artifact-candlestick__record">
           <span>{t(crosshairTime() === undefined ? "artifact.candlestick.latest" : "artifact.candlestick.crosshair")}</span>
           <time dateTime={new Date(currentPoint().time * 1000).toISOString()}>{presentation().formatTime(currentPoint().time)}</time>
@@ -260,6 +296,10 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         class="msg-artifact-chart"
         ref={container}
         data-chart="candlestick"
+        role="region"
+        tabIndex={0}
+        aria-label={t("artifact.candlestick.crosshair")}
+        onKeyDown={stepRecord}
         style={{ height: `calc(${props.height}px * var(--ui-scale))` }}
       />
     </>

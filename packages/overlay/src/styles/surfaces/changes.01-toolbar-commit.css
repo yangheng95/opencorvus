@@ -62,26 +62,40 @@
 }
 
 .right-dock-menu.changes-branch-menu {
+  grid-template-columns: minmax(0, 1fr);
   width: min(calc(288px * var(--ui-scale)), calc(100vw - 2 * var(--ui-gap-md)));
   min-width: calc(220px * var(--ui-scale));
   max-width: min(calc(300px * var(--ui-scale)), calc(100vw - 2 * var(--ui-gap-md)));
   max-height: calc(280px * var(--ui-scale));
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
 .changes-branch-menu .git-form {
   flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
   padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
   margin-bottom: var(--ui-gap-xs);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
+.changes-branch-menu .git-form > .oc-button {
+  flex: 0 0 auto;
+}
+
 .changes-branch-menu .dock-input {
   box-sizing: border-box;
+  flex: 1 1 0;
   min-width: 0;
   height: var(--oc-density-chip-height);
   padding: 0 var(--ui-gap-sm);
   font-size: var(--ui-font-caption);
+}
+
+.changes-branch-menu .right-dock-menu-item {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .changes-branch-menu__status {

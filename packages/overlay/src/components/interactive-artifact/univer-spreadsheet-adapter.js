@@ -95,6 +95,42 @@ function spreadsheetLocale(language) {
 export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot, initialSheetId) {
   const locale = spreadsheetLocale(language)
   const data = snapshot === undefined ? workbookSnapshot(payload, locale) : JSON.parse(snapshot)
+  let userActivated = false
+  const activateByPointer = () => {
+    userActivated = true
+  }
+  const guardPassiveFocus = (event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || target === host) return
+    const isInternalEditor =
+      target.isContentEditable ||
+      target.id?.includes("__INTERNAL_EDITOR__") ||
+      Boolean(target.closest("[data-u-comp='editor']"))
+    if (!userActivated && isInternalEditor) {
+      const previous = event.relatedTarget
+      target.blur()
+      if (previous instanceof HTMLElement && previous.isConnected && !host.contains(previous)) {
+        previous.focus({ preventScroll: true })
+      }
+    }
+  }
+  const releaseFocusScope = (event) => {
+    const next = event.relatedTarget
+    if (!(next instanceof Node) || !host.contains(next)) userActivated = false
+  }
+  const handleEscape = (event) => {
+    if (event.key !== "Escape") return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && host.contains(active) && active !== host) {
+      userActivated = false
+      active.blur()
+      host.focus({ preventScroll: true })
+    }
+  }
+  host.addEventListener("pointerdown", activateByPointer, true)
+  host.addEventListener("focusin", guardPassiveFocus, true)
+  host.addEventListener("focusout", releaseFocusScope, true)
+  host.addEventListener("keydown", handleEscape, true)
   const { univer, univerAPI } = createUniver({
     locale,
     darkMode,
@@ -131,8 +167,18 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     return {
       ready: async () => {
         if (!payload.editable) await workbook.getWorkbookPermission().setReadOnly()
+        const active = document.activeElement
+        if (!userActivated && active instanceof HTMLElement && host.contains(active)) {
+          active.blur()
+        }
       },
-      dispose: () => univer.dispose(),
+      dispose: () => {
+        host.removeEventListener("pointerdown", activateByPointer, true)
+        host.removeEventListener("focusin", guardPassiveFocus, true)
+        host.removeEventListener("focusout", releaseFocusScope, true)
+        host.removeEventListener("keydown", handleEscape, true)
+        univer.dispose()
+      },
       undo: () => univerAPI.undo(),
       redo: () => univerAPI.redo(),
       observeHistory: (onChange) => {

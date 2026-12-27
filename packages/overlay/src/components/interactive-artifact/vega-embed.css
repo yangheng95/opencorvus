@@ -19,7 +19,7 @@
   right: 0;
   z-index: var(--ui-z-overlay);
   padding: var(--ui-gap-sm);
-  color: var(--text-soft);
+  color: var(--text);
   line-height: 0;
   list-style: none;
   cursor: pointer;
@@ -27,7 +27,7 @@
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   box-shadow: var(--shadow), var(--surface-highlight-bevel);
-  opacity: var(--ui-opacity-faint);
+  opacity: var(--ui-opacity-full);
   transition:
     opacity var(--ui-duration-base) var(--ui-timing-standard),
     color var(--ui-duration-fast) var(--ui-timing-standard),

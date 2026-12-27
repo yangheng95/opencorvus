@@ -78,7 +78,7 @@ interface NetworkFeedback {
 }
 
 type ProxyCommit = "saved" | "deleted" | "inherited" | "newer-draft"
-const draftKey = () => proxyDraftKey(captureApiAuthority(), activeProjectDirectory(), activeTaskID())
+const draftKey = () => proxyDraftKey(captureApiAuthority(), activeProjectDirectory())
 const proxyDrafts = createProxyDraftCache(draftKey)
 onAuthChange(proxyDrafts.clear)
 

@@ -133,6 +133,34 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
     const current = source()
     return current ? pinnedInteractiveArtifactTabID(current.sessionID, current.artifactID, current.directory) : undefined
   })
+  let returnFocusPending = false
+  let returnFocusFrame: number | undefined
+  let dockedCardEl: HTMLDivElement | undefined
+  createEffect(() => {
+    const pinned = pinnedTabID()
+    if (pinned || !returnFocusPending) return
+    returnFocusPending = false
+    const artifactID = source()?.artifactID
+    if (!artifactID) return
+    if (returnFocusFrame !== undefined) cancelAnimationFrame(returnFocusFrame)
+    returnFocusFrame = requestAnimationFrame(() => {
+      returnFocusFrame = undefined
+      const active = document.activeElement
+      if (active && active !== document.body) return
+      const anchor = document.querySelector<HTMLElement>(
+        `.msg-artifact-anchor[data-artifact-anchor="${CSS.escape(artifactID)}"]`,
+      )
+      const target =
+        anchor?.querySelector<HTMLElement>(".msg-artifact__immersive-action, .msg-artifact__dock-action") ??
+        anchor?.querySelector<HTMLElement>(
+          'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        )
+      target?.focus({ preventScroll: true })
+    })
+  })
+  onCleanup(() => {
+    if (returnFocusFrame !== undefined) cancelAnimationFrame(returnFocusFrame)
+  })
   const openInRightDock = () => {
     const current = source()
     if (!current) return
@@ -284,7 +312,12 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
         }
       >
         {(tabID) => (
-          <div class="msg-artifact-docked" data-ui="interactive-artifact-docked" data-artifact-id={source()?.artifactID}>
+          <div
+            ref={dockedCardEl}
+            class="msg-artifact-docked"
+            data-ui="interactive-artifact-docked"
+            data-artifact-id={source()?.artifactID}
+          >
             <div class="msg-artifact-docked__info">
               <Icon name="panel-right" size="compact" />
               <div class="msg-artifact-docked__copy">
@@ -309,7 +342,11 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
                 size="sm"
                 tone="neutral"
                 data-ui="artifact-dock-return"
-                onClick={() => requestCloseRightDockArtifactTab(tabID())}
+                onClick={() => {
+                  const active = document.activeElement
+                  returnFocusPending = Boolean(!active || active === document.body || dockedCardEl?.contains(active))
+                  requestCloseRightDockArtifactTab(tabID())
+                }}
               >
                 {t("artifact.dock.return_inline")}
               </Button>

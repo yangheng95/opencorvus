@@ -5,7 +5,8 @@
   min-width: 0;
   min-height: 0;
   flex: 1 1 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--chat-canvas);
 }
 
@@ -141,9 +142,9 @@
 }
 
 .office-preview__stage {
-  flex: 1 1 0;
+  flex: 1 0 calc(160px * var(--ui-scale));
   min-width: 0;
-  min-height: 0;
+  min-height: calc(160px * var(--ui-scale));
   overflow: hidden;
   background: var(--surface-inset);
   overscroll-behavior: contain;

@@ -114,6 +114,30 @@
   white-space: nowrap;
 }
 
+@container settings-content (max-width: 340px) {
+  .expert-squad-market-entry {
+    padding: var(--ui-gap-lg);
+  }
+
+  .expert-squad-market-entry-header {
+    flex-direction: column;
+  }
+
+  .expert-squad-market-entry-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .expert-squad-market-entry-actions .oc-button {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--oc-density-control-height);
+    padding-block: var(--ui-gap-xs);
+    white-space: normal;
+    text-align: start;
+  }
+}
+
 .s-group.expert-squad-market-featured:has(> .s-section-head) > .s-group-body {
   padding: 0;
   border: 0;

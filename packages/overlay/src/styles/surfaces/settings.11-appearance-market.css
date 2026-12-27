@@ -95,6 +95,28 @@
   gap: var(--ui-gap-lg);
 }
 
+@container settings-content (max-width: 340px) {
+  .appearance-theme-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-gap-sm);
+  }
+
+  .appearance-theme-card {
+    flex-direction: row;
+    align-items: center;
+    padding: var(--ui-gap-sm) var(--ui-gap-md);
+  }
+
+  .appearance-theme-card__stage {
+    display: none;
+  }
+
+  .appearance-theme-card__footer {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
 .appearance-theme-card {
   --preview-chrome: var(--palette-light-chrome);
   --preview-canvas: var(--palette-light-canvas);

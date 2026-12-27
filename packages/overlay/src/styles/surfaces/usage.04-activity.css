@@ -161,8 +161,10 @@
 
 .usage-activity__legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  max-width: 100%;
   gap: var(--ui-gap-sm);
   color: var(--text-muted);
   font: var(--ui-font-weight-body) var(--ui-font-caption) / var(--ui-line-height-tight) var(--font);

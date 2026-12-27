@@ -36,7 +36,7 @@ export function createExplorerCopyDelete(
     currentOperationScope, joinExplorerPath, parentPath, copyNameSuggestion,
     validateTransferDestination, isPathOrDescendant, normalizeExplorerPath,
   } = listing
-  const { applyCopyResults, applyDeleteResults, capturePathMutationFocus } = results
+  const { applyCopyResults, applyDeleteResults, capturePathMutationFocus, captureDeleteFallbackPaths } = results
   const {
     runMutation, setMutationValidation, topLevelActionSelections, describeBatchTransfer,
     canPlaceSelectionsInDirectory, recordOperationFailure,
@@ -162,6 +162,8 @@ export function createExplorerCopyDelete(
       return
     }
     const targets = topLevelActionSelections(items)
+    const focus = capturePathMutationFocus(scope)
+    const fallbackPaths = captureDeleteFallbackPaths(targets.map((item) => item.path))
     await runMutation("delete", scope, async (ownsOperation, outcome) => {
       const dirtyTabs = dirtyOpenFileTabsMatchingTargets(targets, scope.directory)
       const hasDirty = dirtyTabs.length > 0
@@ -182,6 +184,7 @@ export function createExplorerCopyDelete(
         okLabel: hasDirty ? t("explorer.confirm_delete_discard") : t("explorer.confirm_delete"),
         okTone: "danger",
         cancel: true,
+        returnFocusTarget: focus.returnFocusTarget,
       })
       if (!result.confirmed || !ownsOperation()) return
       const releaseDeleteApproval =
@@ -206,13 +209,15 @@ export function createExplorerCopyDelete(
       } finally {
         releaseDeleteApproval?.()
       }
-      if (deleted.length > 0)
+      if (deleted.length > 0) {
         outcome.refresh = await applyDeleteResults(
           deleted.map((entry) => normalizeExplorerPath(entry.path)),
           scope,
           ownsOperation,
         )
-    })
+        focus.restoreAfterDelete(fallbackPaths, ownsOperation)
+      }
+    }, focus.onSearchFocusReturn)
   }
 
   return { copyItems, confirmDeleteItems }

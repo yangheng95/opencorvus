@@ -161,6 +161,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
             aria-busy={!runtime()}
             class="msg-artifact-spreadsheet"
             role="region"
+            tabIndex={0}
             aria-label={props.payload.title}
             data-editable={props.payload.editable}
             ref={(element) => {

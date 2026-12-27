@@ -1,7 +1,21 @@
 @container settings-content (max-width: 640px) {
   .usage-hero__controls {
     align-self: flex-start;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: visible;
+  }
+
+  .usage-period-control {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .usage-period-control .oc-segmented__item {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .usage-metrics,

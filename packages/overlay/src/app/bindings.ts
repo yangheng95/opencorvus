@@ -121,10 +121,22 @@ export function installHostBindings() {
       presentRightDockPanel("diff")
     }),
     registerRightDockArtifactPresenter({
-      openTab: (tabID) => {
+      openTab: (tabID, options) => {
         showRightDockForExplicitAction()
         openRightDockTab({ id: tabID, panel: "artifact" })
-        scheduleRightDockReveal(tabID)
+        scheduleRightDockReveal(
+          tabID,
+          options?.focus
+            ? (view) => {
+                const target =
+                  view.querySelector<HTMLElement>(
+                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                  ) ?? view
+                if (target === view && !target.hasAttribute("tabindex")) target.tabIndex = -1
+                target.focus({ preventScroll: true })
+              }
+            : undefined,
+        )
       },
       closeTab: (tabID) => {
         void closeRightDockTab(tabID)

@@ -139,7 +139,74 @@ export function createMutationResults(
           tree.refs.searchInput.focus({ preventScroll: true })
         }
       },
+      restoreAfterDelete(candidates: readonly string[], ownsOperation: () => boolean): void {
+        if (!ownsOperation() || !active() || query().trim() !== openingQuery || deferredQuery() !== openingQuery) return
+        if (
+          !tree.refs.listElement?.clientWidth ||
+          !tree.refs.listElement.clientHeight ||
+          tree.refs.listElement.closest('[inert], [hidden], [aria-hidden="true"]')
+        )
+          return
+        const focused = document.activeElement
+        if (
+          !(focused instanceof HTMLElement) ||
+          (focused !== document.body &&
+            dialogOpeningFocusTarget(focused) !== focusTarget() &&
+            !tree.refs.listElement.contains(focused))
+        )
+          return
+        const currentRows = rows()
+        for (const candidate of candidates) {
+          const normalized = normalizeExplorerPath(candidate)
+          const row = currentRows.find((entry) => selectionFromRow(entry).path === normalized)
+          if (row) {
+            focusTarget = () => rowElements.get(row.key) ?? null
+            focusRow(row, focused)
+            return
+          }
+        }
+        const firstRow = currentRows[0]
+        if (firstRow) {
+          focusTarget = () => rowElements.get(firstRow.key) ?? null
+          focusRow(firstRow, focused)
+          return
+        }
+        if (tree.refs.searchInput?.isConnected && !tree.refs.searchInput.disabled) {
+          focusTarget = () => tree.refs.searchInput ?? null
+          tree.refs.searchInput.focus({ preventScroll: true })
+        }
+      },
     }
+  }
+
+  function captureDeleteFallbackPaths(targetPaths: readonly string[]): string[] {
+    const normalizedTargets = targetPaths.map(normalizeExplorerPath)
+    const isDeleted = (candidate: string) =>
+      normalizedTargets.some((deleted) => isPathOrDescendant(candidate, deleted))
+    const currentRows = rows()
+    const firstTargetIndex = currentRows.findIndex((entry) => isDeleted(selectionFromRow(entry).path))
+    const candidates: string[] = []
+    if (firstTargetIndex >= 0) {
+      for (let i = firstTargetIndex + 1; i < currentRows.length; i++) {
+        const p = selectionFromRow(currentRows[i]!).path
+        if (!isDeleted(p)) {
+          candidates.push(p)
+          break
+        }
+      }
+      for (let i = firstTargetIndex - 1; i >= 0; i--) {
+        const p = selectionFromRow(currentRows[i]!).path
+        if (!isDeleted(p)) {
+          candidates.push(p)
+          break
+        }
+      }
+    }
+    for (const target of normalizedTargets) {
+      const parent = parentPath(target)
+      if (parent && !isDeleted(parent) && !candidates.includes(parent)) candidates.push(parent)
+    }
+    return candidates
   }
 
   async function applyDeleteResults(
@@ -162,5 +229,5 @@ export function createMutationResults(
     return refreshFileViews(parents, scope)
   }
 
-  return { applyMoveResults, applyCopyResults, applyDeleteResults, capturePathMutationFocus }
+  return { applyMoveResults, applyCopyResults, applyDeleteResults, capturePathMutationFocus, captureDeleteFallbackPaths }
 }

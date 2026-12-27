@@ -41,7 +41,7 @@ type RightDockInteractiveArtifactEntry = {
 export type RightDockArtifactEntry = RightDockTaskArtifactEntry | RightDockInteractiveArtifactEntry
 
 export interface RightDockArtifactPresenter {
-  openTab: (tabID: string) => void
+  openTab: (tabID: string, options?: { focus?: boolean }) => void
   closeTab: (tabID: string) => void
 }
 
@@ -168,7 +168,7 @@ export function openInteractiveArtifactInRightDock(input: {
 
 export function focusRightDockArtifactTab(tabID: string): void {
   if (!rightDockArtifactByTabID(tabID)) return
-  presenter?.openTab(tabID)
+  presenter?.openTab(tabID, { focus: true })
 }
 
 export function requestCloseRightDockArtifactTab(tabID: string): void {

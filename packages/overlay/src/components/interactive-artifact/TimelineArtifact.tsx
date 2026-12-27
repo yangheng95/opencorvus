@@ -92,11 +92,39 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
         pixelWidth: measuredWidths.get(item.id) ?? 0,
       })),
     })
+    const ensureAxisLabelsVisible = () => {
+      if (!timeline || !host) return
+      const axis = host.querySelector<HTMLElement>(".vis-panel.vis-top .vis-time-axis")
+      if (!axis) return
+      const axisRect = axis.getBoundingClientRect()
+      if (axisRect.width <= 0) return
+      let leftClipPx = 0
+      for (const label of axis.querySelectorAll<HTMLElement>(".vis-text")) {
+        const rect = label.getBoundingClientRect()
+        if (rect.width <= 0) continue
+        if (rect.left < axisRect.left - 0.5 && rect.right > axisRect.left + 0.5) {
+          leftClipPx = Math.max(leftClipPx, Math.ceil(axisRect.left - rect.left) + 8)
+        }
+      }
+      if (leftClipPx <= 0) return
+      const current = timeline.getWindow()
+      const startMs = current.start.getTime()
+      const endMs = current.end.getTime()
+      const span = endMs - startMs
+      if (!Number.isFinite(span) || span <= 0) return
+      const shiftMs = Math.ceil((span * leftClipPx) / axisRect.width)
+      timeline.setWindow(startMs - shiftMs, endMs, { animation: false })
+    }
     if (windowRange) {
       timeline.setWindow(windowRange.start, windowRange.end, { animation: animation && allowsMotion() })
+      if (!(animation && allowsMotion())) ensureAxisLabelsVisible()
+      else requestAnimationFrame(ensureAxisLabelsVisible)
       return
     }
-    if (!viewport) timeline.fit({ animation: animation && allowsMotion() })
+    if (!viewport) {
+      timeline.fit({ animation: animation && allowsMotion() })
+      requestAnimationFrame(ensureAxisLabelsVisible)
+    }
   }
   const syncSelection = () => {
     const id = timeline?.getSelection()[0]

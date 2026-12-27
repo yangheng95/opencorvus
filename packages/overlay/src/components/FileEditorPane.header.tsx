@@ -348,7 +348,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                     )}
                   </For>
                 </Show>
-                <span class="file-editor-breadcrumb-leaf">{fileTitleLabel()}</span>
+                <span class="file-editor-breadcrumb-leaf" title={filePathLabel(fullFileLocation())}>{fileTitleLabel()}</span>
                 <Show when={activeBreadcrumbSymbol()}>
                   {(sym) => (
                     <span class="file-editor-breadcrumb-symbol-group">
