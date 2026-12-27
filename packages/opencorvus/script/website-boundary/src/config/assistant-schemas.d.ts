@@ -324,7 +324,7 @@ export declare const PrimaryAssistantCapabilities: z.ZodObject<{
 }, z.core.$strict>;
 export type PrimaryAssistantCapabilities = z.output<typeof PrimaryAssistantCapabilities>;
 export declare const GlobalMemoryTokenLimit: z.ZodDefault<z.ZodNumber>;
-export declare const HabitGuardModeSchema: z.ZodEnum<{
+declare const HabitGuardModeSchema: z.ZodEnum<{
     advisory: "advisory";
     intercept: "intercept";
     off: "off";
@@ -339,3 +339,4 @@ export declare const HabitGuardConfigSchema: z.ZodObject<{
     max_interceptions: z.ZodDefault<z.ZodNumber>;
     model: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
+export {};

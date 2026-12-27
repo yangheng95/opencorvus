@@ -50,6 +50,18 @@ export declare const BrowserUseConfigSchema: z.ZodObject<{
     allow_private_network: z.ZodOptional<z.ZodBoolean>;
     headless: z.ZodOptional<z.ZodOptional<z.ZodBoolean>>;
 }, z.core.$strict>;
+export declare const BrowserConnectionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    mode: z.ZodLiteral<"cdp_endpoint">;
+    cdp_endpoint: z.ZodString;
+}, z.core.$strip>, z.ZodObject<{
+    mode: z.ZodEnum<{
+        isolated: "isolated";
+        extension: "extension";
+        remote_debugging: "remote_debugging";
+        attached_chrome: "attached_chrome";
+    }>;
+    cdp_endpoint: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+}, z.core.$strip>], "mode">;
 export type BrowserUseConfig = z.infer<typeof resolvedBrowserConfig>;
 export declare function resolveBrowserUseSettings(browser?: z.infer<typeof BrowserUseConfigSchema>, preset?: "auto" | "read-only" | "full-access"): BrowserUseConfig;
 export declare const BrowserErrorCodeSchema: z.ZodEnum<{
