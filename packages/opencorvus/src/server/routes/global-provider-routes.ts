@@ -598,9 +598,9 @@ export const GlobalProviderRoutes = lazy(() =>
     .post(
       "/providers/models/refresh",
       describeRoute({
-        summary: "Refresh global configured provider model lists",
+        summary: "Refresh global built-in opencorvus provider model list",
         description:
-          "Refresh live model identities from saved global provider credentials without requiring an active project or refreshing the provider registry declaration.",
+          "Refresh live model identities for the built-in opencorvus provider from saved global credentials via /v1/models and /v1/model/info without requiring an active project or refreshing the provider registry declaration. For custom OpenAI-compatible providers, use POST /global/providers/discover-models.",
         operationId: "global.providers.models.refresh",
         responses: {
           200: {

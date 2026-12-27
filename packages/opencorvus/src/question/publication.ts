@@ -157,15 +157,23 @@ export function publishedQuestions(input: { projectID: string; sessionIDs: reado
   return asked
 }
 
-/** Read the original publication facts, including terminal-first delivery.
+/** Read the committed terminal publication for a question slot, if any.
  * The physical waiter map is not an independent terminal authority. */
-export function expiredAt(projectID: string, slot: string) {
-  const row = Database.use(db => db.select().from(BusPublicationOutboxTable).where(and(
-    eq(BusPublicationOutboxTable.project_id, projectID),
-    eq(BusPublicationOutboxTable.occurrence_id, slot),
-    eq(BusPublicationOutboxTable.event_type, Event.Expired.type),
-  )).get())
-  return row && Event.Expired.properties.parse(row.properties).timeExpires
+export function terminalAt(projectID: string, slot: string): TerminalPublication | undefined {
+  const row = Database.use((db) =>
+    db
+      .select()
+      .from(BusPublicationOutboxTable)
+      .where(
+        and(
+          eq(BusPublicationOutboxTable.project_id, projectID),
+          eq(BusPublicationOutboxTable.occurrence_id, slot),
+          inArray(BusPublicationOutboxTable.event_type, terminalTypes),
+        ),
+      )
+      .get(),
+  )
+  return row ? parseTerminal(row) : undefined
 }
 
 export function publicationFacts(input: {

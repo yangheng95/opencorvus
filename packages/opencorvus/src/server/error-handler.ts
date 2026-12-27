@@ -117,6 +117,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["VcsPrerequisiteError", 412],
   ["OperatorSteerTargetError", 400],
   ["OperatorSteerRequestConflictError", 409],
+  ["QuestionRequestAbandonedError", 410],
   ["SessionRuntimeContractMissingError", 410],
   ["TaskEmptyMessageError", 400],
   ["TaskOperatorMessageRequestConflictError", 409],

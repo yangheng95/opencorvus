@@ -13,7 +13,8 @@ export const QuestionRoutes = lazy(() =>
       "/",
       describeRoute({
         summary: "List pending questions",
-        description: "Get all pending question requests across all sessions.",
+        description:
+          "Get all pending question requests across all sessions in the current process. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
         operationId: "question.list",
         responses: {
           200: {
@@ -35,7 +36,8 @@ export const QuestionRoutes = lazy(() =>
       "/:requestID/reply",
       describeRoute({
         summary: "Reply to question request",
-        description: "Provide answers to a question request from the AI assistant.",
+        description:
+          "Provide answers to a live pending question request from the AI assistant. Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as cold server restart recovery or session termination).",
         operationId: "question.reply",
         responses: {
           200: {
@@ -50,6 +52,10 @@ export const QuestionRoutes = lazy(() =>
           400: {
             description: "Invalid request or answer for the numbered question",
             content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, Question.AnswerValidationError.Schema])) } },
+          },
+          410: {
+            description: "Question request was abandoned by infrastructure and can no longer be answered",
+            content: { "application/json": { schema: resolver(Question.RequestAbandonedError.Schema) } },
           },
         },
       }),
@@ -79,7 +85,8 @@ export const QuestionRoutes = lazy(() =>
       "/:requestID/reject",
       describeRoute({
         summary: "Reject question request",
-        description: "Reject a question request from the AI assistant.",
+        description:
+          "Reject a live pending question request from the AI assistant. Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as cold server restart recovery or session termination).",
         operationId: "question.reject",
         responses: {
           200: {
@@ -91,6 +98,10 @@ export const QuestionRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          410: {
+            description: "Question request was abandoned by infrastructure and can no longer be rejected",
+            content: { "application/json": { schema: resolver(Question.RequestAbandonedError.Schema) } },
+          },
         },
       }),
       validator(

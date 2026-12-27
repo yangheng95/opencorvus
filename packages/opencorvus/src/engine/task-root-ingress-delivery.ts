@@ -567,6 +567,14 @@ export async function reconcileTerminalAgentLifecycleDelivery(input: {
   if (occurrence.kind !== "terminal") return occurrence.kind
   const { lineage, descriptor, lifecycle, status: lifecycleStatus } = occurrence
   if (lifecycleStatus.reason === "error" || lifecycleStatus.reason === "aborted") {
+    const activeCandidate = Database.use((db) =>
+      dispatchRecoveryCandidateExistsInTransaction(db, {
+        taskID: input.taskID,
+        sessionID: input.sessionID,
+        dispatchID: input.dispatchID,
+      }),
+    )
+    if (!activeCandidate) return "already_delivered"
     const settlement = settleTerminalAgentLifecycleFailure({
       taskID: input.taskID,
       dispatchID: input.dispatchID,

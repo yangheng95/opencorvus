@@ -230,6 +230,18 @@ export namespace Question {
     z.object({ questionNumber: z.number().int().positive(), reason: z.string(), message: z.string() }).strict(),
   )
 
+  export const RequestAbandonedError = NamedError.create(
+    "QuestionRequestAbandonedError",
+    z
+      .object({
+        requestID: z.string(),
+        origin: z.literal("infrastructure"),
+        timeResolved: z.number().int().positive(),
+        message: z.string(),
+      })
+      .strict(),
+  )
+
   function validateQuestions(questions: Info[]) {
     questions.forEach((question, index) => {
       if (_hasSelectableAnswer(question)) return
@@ -524,9 +536,17 @@ export namespace Question {
     const entry = pending[requestID]
     const slot = terminalOccurrenceID(requestID)
     if (!entry) {
-      // A timer or simultaneous reply may already have won this exact slot.
-      const expires = publication.expiredAt(Instance.project.id, slot)
-      if (expires !== undefined) throw expiredDecision(requestID, expires)
+      // A timer, cold-restart abandonment, or simultaneous reply may already have won this exact slot.
+      const terminal = publication.terminalAt(Instance.project.id, slot)
+      if (terminal?.type === "question.expired") throw expiredDecision(requestID, terminal.properties.timeExpires)
+      if (terminal?.type === "question.abandoned") {
+        throw new RequestAbandonedError({
+          requestID,
+          origin: terminal.properties.origin,
+          timeResolved: terminal.properties.timeResolved,
+          message: `Question ${requestID} was abandoned by ${terminal.properties.origin} and can no longer be answered`,
+        })
+      }
       throw new NotFoundError({ message: `Question request not found: ${requestID}` })
     }
     const { sessionID, automatic } = entry.info

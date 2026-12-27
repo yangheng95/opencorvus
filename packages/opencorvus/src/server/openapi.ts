@@ -217,7 +217,17 @@ const DIRECTORY_QUERY_PARAMETER = {
   in: "query",
   required: false,
   description:
-    "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+    "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+  schema: {
+    type: "string",
+  },
+} as const
+const X_OPENCORVUS_DIRECTORY_HEADER_PARAMETER = {
+  name: "x-opencorvus-directory",
+  in: "header",
+  required: false,
+  description:
+    "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
   schema: {
     type: "string",
   },
@@ -236,8 +246,18 @@ const TASK_CREATE_INIT_GIT_QUERY_PARAMETER = {
 
 const OPENAPI_OPERATION_METHODS = ["get", "post", "put", "patch", "delete"] as const
 
+function hasParameter(operation: OpenAPIOperation, location: "query" | "header", name: string) {
+  return (operation.parameters ?? []).some(
+    (parameter) =>
+      parameter.in === location &&
+      (location === "header"
+        ? typeof parameter.name === "string" && parameter.name.toLowerCase() === name.toLowerCase()
+        : parameter.name === name),
+  )
+}
+
 function hasQueryParameter(operation: OpenAPIOperation, name: string) {
-  return (operation.parameters ?? []).some((parameter) => parameter.in === "query" && parameter.name === name)
+  return hasParameter(operation, "query", name)
 }
 
 function schemaIncludesNamedError(
@@ -404,8 +424,15 @@ function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
         })
       }
       if (!routeRequiresProjectDirectory(routePath, method.toUpperCase())) continue
+      const injected: OpenAPIParameter[] = []
       if (!hasQueryParameter(operation, "directory")) {
-        operation.parameters = [DIRECTORY_QUERY_PARAMETER satisfies OpenAPIParameter, ...(operation.parameters ?? [])]
+        injected.push(DIRECTORY_QUERY_PARAMETER satisfies OpenAPIParameter)
+      }
+      if (!hasParameter(operation, "header", "x-opencorvus-directory")) {
+        injected.push(X_OPENCORVUS_DIRECTORY_HEADER_PARAMETER satisfies OpenAPIParameter)
+      }
+      if (injected.length > 0) {
+        operation.parameters = [...injected, ...(operation.parameters ?? [])]
       }
       ensureDirectoryRequiredBadRequest(operation, spec)
     }

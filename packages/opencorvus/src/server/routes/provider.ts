@@ -238,9 +238,9 @@ export const ProviderRoutes = lazy(() =>
     .post(
       "/models/refresh",
       describeRoute({
-        summary: "Refresh configured provider model lists",
+        summary: "Refresh built-in opencorvus provider model list",
         description:
-          "Refresh live model identities for configured providers without refreshing the provider registry declaration, then reset provider state so downstream callers see the updated list.",
+          "Refresh live model identities for the built-in opencorvus provider via /v1/models and /v1/model/info without refreshing the provider registry declaration, then reset provider state. For custom OpenAI-compatible providers, use POST /provider/discover-models.",
         operationId: "provider.models.refresh",
         responses: {
           200: {

@@ -36,11 +36,30 @@ import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
 import { taskHasUnsettledDispatchInTransaction } from "@/engine/task-observation"
 import { Log } from "@/util/log"
 import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
+import { dispatchRecoveryCandidateExistsInTransaction } from "@/engine/dispatch-delivery-disposition"
 import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { notifySubagentStop } from "@/hooks/runtime"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
+
+function isAuthorizedTaskStopCancellation(input: {
+  taskID: string
+  sessionID: string
+  dispatchID: string
+  error: unknown
+}): boolean {
+  if (!isExecutionCancellationError(input.error)) return false
+  const matchesTask = !input.error.origin.taskID || input.error.origin.taskID === input.taskID
+  if (matchesTask && isTaskWideCancellationReason(input.error)) return true
+  return !Database.use((db) =>
+    dispatchRecoveryCandidateExistsInTransaction(db, {
+      taskID: input.taskID,
+      sessionID: input.sessionID,
+      dispatchID: input.dispatchID,
+    }),
+  )
+}
 
 const writeAdapters = DispatchAdapterContractRegistry.ids.filter(DispatchAdapterContractRegistry.ownsWorktreeUsage)
 
@@ -550,7 +569,19 @@ export function createDispatchAgentTool(input: {
               }
               return
             }
-            if (executionError) throw executionError
+            if (executionError) {
+              if (
+                isAuthorizedTaskStopCancellation({
+                  taskID: input.taskID,
+                  sessionID: completedSessionID,
+                  dispatchID: dispatch.dispatchID,
+                  error: executionError,
+                })
+              ) {
+                return
+              }
+              throw executionError
+            }
             const result = await reconcileTerminalAgentLifecycleDelivery({
               taskID: input.taskID,
               sessionID: completedSessionID,
@@ -568,6 +599,16 @@ export function createDispatchAgentTool(input: {
             }
           },
           onDeliveryFailure: async ({ sessionID: completedSessionID, outcome, executionError, error }) => {
+            if (
+              isAuthorizedTaskStopCancellation({
+                taskID: input.taskID,
+                sessionID: completedSessionID,
+                dispatchID: dispatch.dispatchID,
+                error: executionError ?? error,
+              })
+            ) {
+              return
+            }
             log.error("detached dispatch completion delivery failed", {
               taskID: input.taskID,
               target,
