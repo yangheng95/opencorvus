@@ -28,7 +28,7 @@ run_snapshot_checks() (
         commit, "--",
         "package.json", "bun.lock", "turbo.json", "tsconfig.json",
         "CHANGELOG.md", "README.md", "RELEASE.md", "AGENTS.md",
-        "script", "specs/README.md", "specs/current",
+        "script", "specs",
       ])
       extractSnapshotArchive(root, archive)
       const check = (args) => execFileSync(process.execPath, args, { cwd: root, stdio: "inherit" })
