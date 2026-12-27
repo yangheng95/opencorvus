@@ -303,6 +303,13 @@
   opacity: var(--ui-opacity-full);
 }
 
+.appearance-scale-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+}
+
 /* ── Squad Market in-app preview dialog ──────────────────── */
 
 #expertSquadMarketPreviewDialog .dialog-form {

@@ -55,7 +55,7 @@ function configuredChannelBoolean(channelID: string, key: string): boolean | und
 export default function ChannelsPanel(props: ChannelsPanelProps) {
   const controller = createChannelsPanel(props)
   const {
-    canOpenTutorialDocs, editingOwner, fieldValues, notice, noticeFormIdentity, tutorialOwner,
+    canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
     catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady,
     settingsRetryButton, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
     publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
@@ -310,7 +310,6 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
         <Show when={editingEntry()}>
           {(entry) => (
             <>
-              <Show when={notice() && noticeFormIdentity() === `channel:${entry().id}`}>{noticeState()}</Show>
               <div class="channel-doc-card">
                 <div class="channel-doc-copy">
                   <span class="channel-doc-title">{t("channel.tutorial_hint")}</span>
@@ -374,11 +373,15 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
 
                   const inputType = field.type === "secret" ? "password" : "text"
                   const storedSecret = () => field.type === "secret" && isStoredSecretField(field.key)
-                  const fieldErrorKey = () => fieldValidationErrors()[field.key]
+                  const fieldErrorMessage = () => {
+                    const key = fieldValidationErrors()[field.key]
+                    if (key) return t(key)
+                    return serverFieldErrors()[field.key]
+                  }
                   return (
                     <TextField.Root
                       as="label"
-                      invalid={Boolean(fieldErrorKey())}
+                      invalid={Boolean(fieldErrorMessage())}
                       class={field.type === "secret" ? "channel-credential-field" : undefined}
                     >
                       <TextField.Label>{t(field.labelKey)}</TextField.Label>
@@ -415,10 +418,10 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                           {t("channel.secret_stored_hint")}
                         </TextField.Description>
                       </Show>
-                      <Show when={fieldErrorKey()}>
-                        {(errKey) => (
-                          <TextField.ErrorMessage data-ui="channel-field-error">
-                            {t(errKey())}
+                      <Show when={fieldErrorMessage()}>
+                        {(message) => (
+                          <TextField.ErrorMessage role="alert" data-ui="channel-field-error">
+                            {message()}
                           </TextField.ErrorMessage>
                         )}
                       </Show>
@@ -426,6 +429,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                   )
                 }}
               </For>
+              <Show when={notice() && noticeFormIdentity() === `channel:${entry().id}`}>{noticeState()}</Show>
             </>
           )}
         </Show>

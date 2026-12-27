@@ -18,6 +18,7 @@ import {
 import { expertSquadCatalogRequestKey, expertSquadCatalogScope } from "../../../services/expert-squad-scope"
 import { createSearchResultNavigation } from "../../ui/SearchField"
 import { showAppDialog } from "../../../services/app-dialog"
+import { collectSquadConfigurationUpdates } from "./configuration-draft"
 import {
   type ExpertSquadSelectionIdentity, catalogScopeIdentity, type CapturedCatalogActionScope, type MarketSnapshot,
   readMarketDetails, type BusyAction, type CatalogFilter, type InstalledSquadSection,
@@ -85,6 +86,13 @@ export function createCatalogReads() {
   let detailLoadSequence = 0
   const configurationRequests = { load: 0, save: 0 }
   let installedOpenerKey = ""
+  let discardConfigurationConfirmOpen = false
+
+  const hasUnsavedConfigurationDraft = () => {
+    const current = configuration()
+    if (!current) return false
+    return Object.keys(collectSquadConfigurationUpdates(current.fields, configurationValues(), configurationClears())).length > 0
+  }
 
   const installedNavigation = createSearchResultNavigation(
     () =>
@@ -146,7 +154,7 @@ export function createCatalogReads() {
     })
   }
 
-  function openInstalledDetail(key: string) {
+  function openInstalledDetailImmediate(key: string) {
     changeInstalledView(
       () => {
         installedOpenerKey = key
@@ -160,6 +168,51 @@ export function createCatalogReads() {
         return back
       },
     )
+  }
+
+  function openInstalledDetail(key: string) {
+    const currentKey = selectedSquadID()
+    if (!currentKey || currentKey === key || !hasUnsavedConfigurationDraft()) {
+      openInstalledDetailImmediate(key)
+      return
+    }
+    if (discardConfigurationConfirmOpen) return
+    const scope = currentScopeIdentity()
+    const authority = captureApiAuthority()
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    discardConfigurationConfirmOpen = true
+    void showAppDialog({
+      title: t("mission_board.unsaved.title"),
+      message: t("mission_board.unsaved.message"),
+      kind: "warning",
+      cancel: true,
+      cancelLabel: t("mission_board.unsaved.keep"),
+      okLabel: t("mission_board.unsaved.discard"),
+      okTone: "danger",
+      openingGuard: () =>
+        !disposed &&
+        currentScopeIdentity() === scope &&
+        isApiAuthorityCurrent(authority) &&
+        selectedSquadID() === currentKey &&
+        hasUnsavedConfigurationDraft(),
+      returnFocusTarget: () =>
+        opener?.isConnected && !detailOpen() ? opener : (installedRow(key) ?? selectedInstalledFilter() ?? null),
+    })
+      .then((result) => {
+        if (
+          !result.confirmed ||
+          disposed ||
+          currentScopeIdentity() !== scope ||
+          !isApiAuthorityCurrent(authority) ||
+          selectedSquadID() !== currentKey
+        ) {
+          return
+        }
+        openInstalledDetailImmediate(key)
+      })
+      .finally(() => {
+        discardConfigurationConfirmOpen = false
+      })
   }
 
   function installedRow(key: string) {
@@ -286,8 +339,12 @@ export function createCatalogReads() {
     return t("expert_squad.no_filter_matches")
   }
   const currentSquadIndex = createMemo(() => {
-    const list = filteredSquads()
-    return list.find((squad) => squadSelectionKey(squad) === selectedSquadID()) ?? list[0]
+    const selected = selectedSquadID()
+    if (selected) {
+      const preserved = squads().find((squad) => squadSelectionKey(squad) === selected)
+      if (preserved) return preserved
+    }
+    return filteredSquads()[0]
   })
   const selectedDetailKey = createMemo(() => {
     const squad = currentSquadIndex()

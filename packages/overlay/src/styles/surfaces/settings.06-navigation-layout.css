@@ -14,6 +14,8 @@
   background: var(--surface);
   contain: layout paint style;
   isolation: isolate;
+  container-name: config-page;
+  container-type: inline-size;
 }
 
 /* `.config-dialog-layout` only adds flex layout; the shared CSS-
@@ -221,6 +223,34 @@
   box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);
   container-name: settings-content;
   container-type: inline-size;
+}
+
+@container config-page (width < 640px) {
+  .config-sidebar {
+    width: clamp(calc(112px * var(--ui-scale)), 34cqi, calc(168px * var(--ui-scale)));
+    min-width: min(calc(112px * var(--ui-scale)), 34cqi);
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .config-content {
+    --settings-content-inset: var(--ui-gap-md);
+    margin-inline-end: var(--ui-gap-xs);
+  }
+}
+
+@container settings-content (width < 360px) {
+  .s-row:not([data-value-row="true"]) {
+    flex-wrap: wrap;
+  }
+
+  .s-row:not([data-value-row="true"]) > .s-row-main {
+    flex: 1 1 100%;
+  }
+
+  .s-row:not([data-value-row="true"]) > .s-row-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 body:has(.conn-banner) .config-content {

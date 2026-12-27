@@ -190,6 +190,12 @@ function timeoutField(value: number | false | undefined) {
   return value === false ? false : String(value ?? "")
 }
 
+export function providerConfiguredApi(config: ProviderConfig): string {
+  const baseURL = config.options?.baseURL
+  if (typeof baseURL === "string" && baseURL.trim()) return baseURL
+  return typeof config.api === "string" ? config.api : ""
+}
+
 export function providerFormValues(
   config: ProviderConfig,
   defaultProtocol: LanguageProtocol = DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
@@ -206,7 +212,7 @@ export function providerFormValues(
   }
   return {
     name: typeof config.name === "string" ? config.name : "",
-    api: typeof config.api === "string" ? config.api : "",
+    api: providerConfiguredApi(config),
     protocol: config.protocol ?? defaultProtocol,
     env: Array.isArray(config.env) ? config.env.filter((value) => typeof value === "string").join(", ") : "",
     models: record(config.models) ? Object.keys(config.models).join("\n") : "",
@@ -393,7 +399,13 @@ export function applyProviderForm(input: {
   if (!initial || name(values.name) !== name(initial.name)) next.name = name(values.name)
   const api = validateProviderFormApi(values.api, initial?.api)
   if (api.ok === false) throw new ProviderFormApiError(api.code)
-  if (api.changed) next.api = api.value
+  if (api.changed) {
+    next.api = api.value
+    if (next.options && typeof next.options === "object" && "baseURL" in next.options) {
+      delete (next.options as Record<string, unknown>).baseURL
+      if (!Object.keys(next.options).length) delete next.options
+    }
+  }
   if (values.protocol !== initial?.protocol) {
     next.protocol = values.protocol
     if (!npmSupportsProtocol(next.npm, values.protocol)) delete next.npm

@@ -80,6 +80,30 @@ export function createProviderDraftGuard(
   return { request, retire }
 }
 
+function formatAuthMethodSelectLabel(item: { label: string; hint?: string }): string {
+  const rawLabel = item.label.trim()
+  const hint = item.hint?.trim()
+  const apiHint = t("llm.auth_type_api")
+  const oauthHint = t("llm.auth_type_oauth")
+  if (/^(?:manually enter api key|api key)$/i.test(rawLabel) && hint === apiHint) {
+    return apiHint
+  }
+  if (hint === oauthHint) {
+    if (/\(headless\b|headless\s*\//i.test(rawLabel)) {
+      return rawLabel
+    }
+    const signInBrand = rawLabel.match(/^(?:sign in with|login with)\s+(.+?)(?:\s*\((?:external\s+)?browser\))?$/i)
+    if (signInBrand) {
+      return `${signInBrand[1]!.trim()} · ${oauthHint}`
+    }
+    const browserSuffix = rawLabel.match(/^(.+?)\s*\((?:external\s+)?browser\)$/i)
+    if (browserSuffix) {
+      return `${browserSuffix[1]!.trim()} · ${oauthHint}`
+    }
+  }
+  return hint ? `${rawLabel} · ${hint}` : rawLabel
+}
+
 export function createProviderConnections() {
   const {
     refs, saving, setSaving, editing, setEditing, showAdd, setShowAdd, testing, setTesting, testResults,
@@ -140,7 +164,7 @@ export function createProviderConnections() {
         ...opts,
         options: opts.options.map((item) => ({
           value: item.value,
-          label: item.hint ? `${item.label} - ${item.hint}` : item.label,
+          label: formatAuthMethodSelectLabel(item),
         })),
       }),
     nativeConfirm: (message, opts) => nativeConfirm(message, { ...opts, openingGuard: owns }),
@@ -159,6 +183,7 @@ export function createProviderConnections() {
 
   async function handleAuth(providerId: string) {
     if (!providerAuthMethods(providerId).length || providerMutationBusy(providerId)) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     const owns = () => options.isCurrentDirectory(directory)
@@ -195,6 +220,22 @@ export function createProviderConnections() {
         next.delete(providerId)
         return next
       })
+      if (opener?.isConnected) {
+        requestAnimationFrame(() => {
+          if (
+            isDisposed() ||
+            !owns() ||
+            authing().has(providerId) ||
+            !opener.isConnected ||
+            opener.matches(':disabled, [aria-disabled="true"]')
+          ) {
+            return
+          }
+          if (!document.activeElement || document.activeElement === document.body) {
+            opener.focus({ preventScroll: true })
+          }
+        })
+      }
     }
   }
 

@@ -101,7 +101,12 @@ export function createScheduledAutomationsController(
     if (!automation) return
     invalidateListNavigation()
     const active = document.activeElement
-    if (active instanceof HTMLElement) reads.detailReturnFocusElement = active
+    if (active instanceof HTMLElement) {
+      reads.detailReturnFocusElement = active
+      reads.detailReturnFocusAction = active.closest('[data-ui="automation-edit"]') ? "edit" : undefined
+    } else {
+      reads.detailReturnFocusAction = undefined
+    }
     resetForm(automation)
     setEditOwner({ definition: automation })
     setCreating(false)
@@ -111,11 +116,20 @@ export function createScheduledAutomationsController(
   function applyFormDismiss(destination: "cancel" | "list"): void {
     invalidateListNavigation()
     if (destination === "cancel" && editing() && selectedID()) {
+      const returnAction = reads.detailReturnFocusAction
+      reads.detailReturnFocusAction = undefined
       setEditOwner(null)
       setError(null)
-      focusAfterRender(() => (reads.detailReturnFocusElement?.isConnected ? reads.detailReturnFocusElement : refs.detailBackButton))
+      focusAfterRender(() =>
+        reads.detailReturnFocusElement?.isConnected
+          ? reads.detailReturnFocusElement
+          : returnAction === "edit" && refs.detailEditButton?.isConnected
+            ? refs.detailEditButton
+            : refs.detailBackButton,
+      )
       return
     }
+    reads.detailReturnFocusAction = undefined
     returnToList()
   }
 

@@ -223,7 +223,7 @@ export interface ConfigDialogHostProps {
 
 export function ConfigDialogHost(props: ConfigDialogHostProps) {
   const [sidebarElement, setSidebarElement] = createSignal<HTMLElement>()
-  const [sidebarGeometry, setSidebarGeometry] = createSignal<{ width?: number; scale: number }>({
+  const [sidebarGeometry, setSidebarGeometry] = createSignal<{ width?: number; containerWidth?: number; scale: number }>({
     scale: currentUIScale(),
   })
   createEffect(() => {
@@ -234,14 +234,24 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     const measureOnFrame = createAnimationFrameScheduler(() => {
       if (!active || !dialogStore.config.open || sidebarElement() !== sidebar || !sidebar.isConnected) return
       const width = sidebar.getBoundingClientRect().width
+      const host = page?.isConnected ? page : sidebar.parentElement
+      const measuredContainerWidth = host?.getBoundingClientRect().width
+      const containerWidth =
+        measuredContainerWidth !== undefined && Number.isFinite(measuredContainerWidth) && measuredContainerWidth > 0
+          ? measuredContainerWidth
+          : undefined
       if (!Number.isFinite(width) || width <= 0) return
       const scale = currentUIScale()
       setSidebarGeometry((previous) =>
-        previous.width === width && previous.scale === scale ? previous : { width, scale },
+        previous.width === width && previous.containerWidth === containerWidth && previous.scale === scale
+          ? previous
+          : { width, containerWidth, scale },
       )
     })
     const sizeObserver = new ResizeObserver(measureOnFrame.schedule)
     sizeObserver.observe(sidebar, { box: "border-box" })
+    const host = page?.isConnected ? page : sidebar.parentElement
+    if (host) sizeObserver.observe(host, { box: "border-box" })
     const scaleObserver = new MutationObserver(measureOnFrame.schedule)
     scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] })
     measureOnFrame.schedule()
@@ -253,7 +263,9 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
       setSidebarGeometry({ scale: currentUIScale() })
     })
   })
-  const resizeBounds = createMemo(() => configSidebarResizeBounds(sidebarGeometry().scale))
+  const resizeBounds = createMemo(() =>
+    configSidebarResizeBounds(sidebarGeometry().scale, sidebarGeometry().containerWidth),
+  )
   const configuredSidebarWidth = createMemo(() => {
     const width = dialogStore.config.sidebarWidth
     if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return null
@@ -424,6 +436,11 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
   let resizeStartWidth = 0
   let resizeMin = 0
   let resizeMax = 0
+  let resizeContainerWidth: number | undefined
+  const currentContainerWidth = () => {
+    const measured = page?.isConnected ? page.getBoundingClientRect().width : sidebarGeometry().containerWidth
+    return measured !== undefined && Number.isFinite(measured) && measured > 0 ? measured : undefined
+  }
   const startResize = useResizable({
     onStart: (event) => {
       if (event.button !== 0) return false
@@ -433,7 +450,8 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
       resizeHandle.dataset.active = "true"
       document.body.dataset.resizing = "true"
       event.preventDefault()
-      const bounds = configSidebarResizeBounds(currentUIScale())
+      resizeContainerWidth = currentContainerWidth()
+      const bounds = configSidebarResizeBounds(currentUIScale(), resizeContainerWidth)
       resizeStartWidth = sidebar.getBoundingClientRect().width
       resizeMin = bounds.min
       resizeMax = bounds.max
@@ -441,11 +459,12 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     },
     onMove: (dx) => {
       const next = clampConfigSidebarWidth(resizeStartWidth + dx, { min: resizeMin, max: resizeMax, step: 1 })
-      setConfigSidebarWidth(next)
+      setConfigSidebarWidth(next, resizeContainerWidth)
     },
     onEnd: () => {
       if (resizeHandle) delete resizeHandle.dataset.active
       resizeHandle = undefined
+      resizeContainerWidth = undefined
       delete document.body.dataset.resizing
     },
   })
@@ -455,14 +474,15 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     }
     const sidebar = sidebarElement()
     if (!sidebar?.isConnected) return
-    const bounds = configSidebarResizeBounds(currentUIScale())
+    const containerWidth = currentContainerWidth()
+    const bounds = configSidebarResizeBounds(currentUIScale(), containerWidth)
     const requestedWidth = dialogStore.config.sidebarWidth
     const width =
       requestedWidth == null ? sidebar.getBoundingClientRect().width : clampConfigSidebarWidth(requestedWidth, bounds)
     const next = nextConfigSidebarKeyboardWidth(width, event.key, bounds)
     if (next === undefined) return
     event.preventDefault()
-    setConfigSidebarWidth(next)
+    setConfigSidebarWidth(next, containerWidth)
   }
 
   function renderConfigNavTab(tab: ConfigTabDef) {

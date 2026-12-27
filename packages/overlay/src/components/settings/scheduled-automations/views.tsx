@@ -382,6 +382,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                               ? "automations.retry_run" : "automations.run_now")}
                           </Button>
                           <Button
+                            ref={(element) => { props.controller.refs.detailEditButton = element }}
                             type="button"
                             variant="outline"
                             size="sm"

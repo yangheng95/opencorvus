@@ -35,7 +35,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     error, setError, setSubmitAttempted, leaving, cancelLeave, requestLeave, close, discardInput, modeOptions,
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
-    visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads, prerequisiteMessage,
+    visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
+    projectUnavailableMessage, prerequisiteMessage,
     titleInvalid, requestInvalid, updateExpertSquadSelection, searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
   } = createMissionDialogModel(props)
@@ -248,7 +249,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                 inputTitle={projectDirectory() || t("project_picker.search_placeholder")}
               />
               <Show when={!targetAvailable()}>
-                <p role="alert">{t("mission_board.create.target_unavailable", { directory: projectDirectory() })}</p>
+                <p role="alert">{projectUnavailableMessage()}</p>
               </Show>
               <Show when={targetAvailable() && projectDirectory()}>
                 {(directory) => (
@@ -428,14 +429,16 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               </Show>
             </div>
           </TextField.Root>
-          <Show when={!expertSquadError() && prerequisiteMessage() && !noMatchingSquads()}>
+          <Show when={targetAvailable() && !expertSquadError() && prerequisiteMessage() && !noMatchingSquads()}>
             <p class="mission-create-form__context-status" role="status">
               {prerequisiteMessage()}
             </p>
           </Show>
-          <p class="mission-create-form__model-note">
-            {t(modelNoteKey())} <strong>{modelPreviewLabel()}</strong>
-          </p>
+          <Show when={targetAvailable() && modelPreviewLabel()}>
+            <p class="mission-create-form__model-note">
+              {t(modelNoteKey())} <strong>{modelPreviewLabel()}</strong>
+            </p>
+          </Show>
         </fieldset>
 
         <Show when={marketInstallOutcome()?.kind === "unconfirmed"}>

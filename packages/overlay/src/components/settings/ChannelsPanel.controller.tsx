@@ -5,7 +5,7 @@ import { createSignal, createMemo, createEffect, createComputed, on, onCleanup }
 import { t } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import {
   committedConfigFromError, currentProjectConfigRequestOptions, isChannelFieldsDraftDirty,
   isPublicUrlDraftDirty, isValidPublicUrl, updateConfig, validateChannelFieldValue,
@@ -63,6 +63,64 @@ interface TutorialOpenOwner {
 type ChannelFields = Record<string, string | boolean>
 
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+function extractChannelFieldErrors(
+  error: unknown,
+  channelID: string,
+  fields: readonly ChannelEntry["fields"][number][],
+): Record<string, string> {
+  if (!(error instanceof ApiError) || error.status !== 400) return {}
+  const fieldKeys = new Set(fields.map((field) => field.key))
+  const matched: Record<string, string> = {}
+  const recordMatch = (key: string, message: string) => {
+    if (!fieldKeys.has(key) || matched[key]) return
+    const trimmed = message.trim()
+    if (trimmed) matched[key] = trimmed
+  }
+  const matchByMessage = (message: string) => {
+    for (const field of fields) {
+      if (new RegExp(`\\b${escapeRegExp(field.key)}\\b`).test(message)) {
+        recordMatch(field.key, message)
+      }
+    }
+  }
+  const body = error.body
+  if (body && typeof body === "object") {
+    const record = body as {
+      error?: Array<{ path?: unknown; message?: unknown }>
+      data?: { message?: unknown; issues?: Array<{ path?: unknown; message?: unknown }> }
+      message?: unknown
+    }
+    const issues = [
+      ...(Array.isArray(record.error) ? record.error : []),
+      ...(Array.isArray(record.data?.issues) ? record.data.issues : []),
+    ]
+    for (const issue of issues) {
+      if (!issue || typeof issue !== "object" || typeof issue.message !== "string") continue
+      const path = Array.isArray(issue.path) ? issue.path.map((segment) => String(segment)) : []
+      let matchedFromPath = false
+      const channelIndex = path.indexOf(channelID)
+      const candidates = channelIndex >= 0 ? path.slice(channelIndex + 1) : path
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        const segment = candidates[i]!
+        if (fieldKeys.has(segment)) {
+          recordMatch(segment, issue.message)
+          matchedFromPath = true
+          break
+        }
+      }
+      if (!matchedFromPath) matchByMessage(issue.message)
+    }
+    if (typeof record.data?.message === "string") matchByMessage(record.data.message)
+    if (typeof record.message === "string") matchByMessage(record.message)
+  }
+  if (typeof error.message === "string") matchByMessage(error.message)
+  return matched
+}
+
 export type ChannelsPanelProps = { directory: string }
 
 export function createChannelsPanel(props: ChannelsPanelProps) {
@@ -76,9 +134,11 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   let discardConfirmOpen = false
   const [initialFieldValues, setInitialFieldValues] = createSignal<ChannelFields>({})
   const [fieldValues, setFieldValues] = createSignal<ChannelFields>({})
+  const [serverFieldErrors, setServerFieldErrors] = createSignal<Record<string, string>>({})
   const [notice, setNotice] = createSignal<ChannelNotice | null>(null)
   const [noticeTone, setNoticeTone] = createSignal<ChannelNoticeTone>("success")
   const [noticeFormIdentity, setNoticeFormIdentity] = createSignal("catalog")
+  let noticeElement: HTMLDivElement | undefined
   const [savingOwner, setSavingOwner] = createSignal<ChannelSaveOwner | null>(null)
   const [tutorialOwner, setTutorialOwner] = createSignal<TutorialOpenOwner | null>(null)
   let saveGeneration = 0
@@ -295,6 +355,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       }
     }
     setStoredSecretKeys(redactedKeys)
+    setServerFieldErrors({})
     setInitialFieldValues({ ...initial })
     setFieldValues(initial)
     setEditingOwner(currentProjectConfigRequestOptions())
@@ -339,6 +400,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     setEditingID(null)
     setEditingOwner(null)
     setStoredSecretKeys(new Set<string>())
+    setServerFieldErrors({})
     setInitialFieldValues({})
     setFieldValues({})
   }
@@ -414,6 +476,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     }
     const { revision, submitted } = channelEdits.snapshot({ submitted: values })
     const owner = beginSave("channel", configOwner.directory, entry.id, configOwner.authority)
+    setServerFieldErrors({})
     const requestOptions = {
       ...configOwner,
       ownsResponse: () => ownsSave(owner),
@@ -440,6 +503,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       closeEditWithoutInvalidation()
     } catch (e) {
       if (ownsSave(owner)) {
+        const matchedFields = extractChannelFieldErrors(e, entry.id, entry.fields)
+        setServerFieldErrors(matchedFields)
         showNotice(
           {
             key: committedConfigFromError(e)
@@ -451,6 +516,22 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
           "error",
           `channel:${owner.channelID}`,
         )
+        const firstInvalidKey = entry.fields.find((field) => Boolean(matchedFields[field.key]))?.key
+        const failureGeneration = noticeGeneration
+        requestAnimationFrame(() => {
+          if (!panelMounted || editingID() !== owner.channelID || failureGeneration !== noticeGeneration) return
+          if (firstInvalidKey) {
+            const input = document.querySelector<HTMLInputElement>(
+              `[data-ui="channel-field-input"][data-field-key="${CSS.escape(firstInvalidKey)}"]`,
+            )
+            if (input?.isConnected) {
+              input.scrollIntoView({ block: "center" })
+              input.focus({ preventScroll: true })
+              return
+            }
+          }
+          noticeElement?.scrollIntoView({ block: "nearest" })
+        })
       }
     } finally {
       if (ownsSave(owner)) setSavingOwner(null)
@@ -534,6 +615,11 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
         setNotice(null)
         noticeTimer = undefined
       }, 2600)
+    } else if (ownerFormIdentity.startsWith("channel:")) {
+      requestAnimationFrame(() => {
+        if (!panelMounted || generation !== noticeGeneration) return
+        noticeElement?.scrollIntoView({ block: "nearest" })
+      })
     }
   }
 
@@ -593,12 +679,21 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
 
   function handleFieldChange(key: string, value: string | boolean) {
     channelEdits.advance()
+    setServerFieldErrors((prev) => {
+      if (!Object.hasOwn(prev, key)) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
     setFieldValues((prev) => ({ ...prev, [key]: value }))
   }
 
   function noticeState() {
     return (
       <Feedback
+        ref={(el) => {
+          noticeElement = el
+        }}
         tone={noticeTone()}
         data-ui="channel-settings-notice"
         role={noticeTone() === "error" ? "alert" : "status"}
@@ -611,7 +706,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   }
 
   return {
-    canOpenTutorialDocs, editingOwner, fieldValues, notice, noticeFormIdentity, tutorialOwner,
+    canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
     catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady,
     settingsRetryButton, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
     publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,

@@ -71,6 +71,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           renderOptionLabel={sessionLabel}
         />
         <Button
+          ref={(element) => { sessionState.newButton = element }}
           type="button"
           variant="outline"
           size="icon"

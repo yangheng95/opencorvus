@@ -100,6 +100,7 @@ export function createAutomationReads(
   let projectRequest: AbortController | undefined
   let listReturnFocusElement: HTMLElement | undefined
   let detailReturnFocusElement: HTMLElement | undefined
+  let detailReturnFocusAction: "edit" | undefined
   const refs: ScheduledAutomationsController["refs"] = {}
   const calendarFieldsComplete = () => refs.isStartDateComplete?.() && refs.isTimeComplete?.()
   const { draftSessionID, snapshot, resetForm, applySuggestion, isCreateDraftDirty, fields } = createAutomationDraft({
@@ -340,6 +341,8 @@ export function createAutomationReads(
     set listReturnFocusElement(value: typeof listReturnFocusElement) { listReturnFocusElement = value },
     get detailReturnFocusElement() { return detailReturnFocusElement },
     set detailReturnFocusElement(value: typeof detailReturnFocusElement) { detailReturnFocusElement = value },
+    get detailReturnFocusAction() { return detailReturnFocusAction },
+    set detailReturnFocusAction(value: typeof detailReturnFocusAction) { detailReturnFocusAction = value },
     get projectLoadSequence() { return projectLoadSequence },
     set projectLoadSequence(value: typeof projectLoadSequence) { projectLoadSequence = value },
     get disposed() { return disposed },

@@ -115,6 +115,9 @@ export function GlobalPreferencesSection(props: {
   let editGlobalButtonRef: HTMLButtonElement | undefined
   let editGlobalFormRef: HTMLFormElement | undefined
   let editGlobalTextareaRef: HTMLTextAreaElement | undefined
+  let noteFormRef: HTMLFormElement | undefined
+  let noteInputRef: HTMLInputElement | undefined
+  let noteListRef: HTMLDivElement | undefined
   onCleanup(() => {
     disposed = true
   })
@@ -315,6 +318,8 @@ export function GlobalPreferencesSection(props: {
     if (disposed || !valid || addingGlobalNote()) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const restoreFocus = Boolean(noteFormRef?.contains(document.activeElement))
+    let added = false
     setAddingGlobalNote(true)
     setGlobalNoteError(undefined)
     try {
@@ -325,10 +330,25 @@ export function GlobalPreferencesSection(props: {
         setRetainedGlobalNote(undefined)
       }
       publishGlobal(response.document)
+      added = true
     } catch (cause) {
       if (owns()) setGlobalNoteError(cause)
     } finally {
-      if (owns()) setAddingGlobalNote(false)
+      if (owns()) {
+        setAddingGlobalNote(false)
+        if (added && restoreFocus) {
+          requestAnimationFrame(() => {
+            if (disposed || !owns() || addingGlobalNote() || !noteInputRef?.isConnected || noteInputRef.disabled) return
+            if (
+              !document.activeElement ||
+              document.activeElement === document.body ||
+              noteFormRef?.contains(document.activeElement)
+            ) {
+              noteInputRef.focus({ preventScroll: true })
+            }
+          })
+        }
+      }
     }
   }
 
@@ -336,11 +356,40 @@ export function GlobalPreferencesSection(props: {
     if (disposed || deletingGlobalNotes().has(noteID)) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const row = noteListRef?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(noteID)}"]`)
+    const restoreFocus = Boolean(row?.contains(document.activeElement))
+    const existingNotes = globalValue()?.notes ?? []
+    const deletedIndex = existingNotes.findIndex((item) => item.id === noteID)
+    const preferredNextIDs =
+      deletedIndex >= 0
+        ? [
+            ...existingNotes.slice(deletedIndex + 1).map((item) => item.id),
+            ...existingNotes.slice(0, deletedIndex).reverse().map((item) => item.id),
+          ]
+        : []
     setDeletingGlobalNotes((prev) => new Set([...prev, noteID]))
     try {
       const response = await deleteGlobalUserMemoryNote(noteID, { authority })
       if (!owns()) return
       publishGlobal(response.document)
+      if (restoreFocus) {
+        requestAnimationFrame(() => {
+          if (disposed || !owns()) return
+          if (document.activeElement && document.activeElement !== document.body) return
+          for (const candidateID of preferredNextIDs) {
+            const button = noteListRef?.querySelector<HTMLButtonElement>(
+              `[data-note-id="${CSS.escape(candidateID)}"] [data-ui="delete-global-note"]:not(:disabled)`,
+            )
+            if (button?.isConnected) {
+              button.focus({ preventScroll: true })
+              return
+            }
+          }
+          if (noteInputRef?.isConnected && !noteInputRef.disabled) {
+            noteInputRef.focus({ preventScroll: true })
+          }
+        })
+      }
     } catch (cause) {
       if (owns()) setGlobalNoteError(cause)
     } finally {
@@ -565,9 +614,18 @@ export function GlobalPreferencesSection(props: {
             </Show>
             <div class="memory-global-notes-block">
               <p class="memory-global-notes-title">{t("memory.global_notes_heading")}</p>
-              <form class="memory-global-note-form" onSubmit={(event) => void handleAddGlobalNote(event)}>
+              <form
+                ref={(element) => {
+                  noteFormRef = element
+                }}
+                class="memory-global-note-form"
+                onSubmit={(event) => void handleAddGlobalNote(event)}
+              >
                 <TextField.Root size="sm" invalid={noteDraft().overLimit}>
                   <TextField.Input
+                    ref={(element) => {
+                      noteInputRef = element
+                    }}
                     type="text"
                     autocomplete="off"
                     value={globalNoteDraft()}
@@ -629,7 +687,12 @@ export function GlobalPreferencesSection(props: {
                 )}
               </Show>
               <Show when={value().notes.length > 0}>
-                <div class="memory-global-note-list">
+                <div
+                  ref={(element) => {
+                    noteListRef = element
+                  }}
+                  class="memory-global-note-list"
+                >
                   <For each={value().notes}>
                     {(note) => (
                       <div class="memory-global-note-row" data-note-id={note.id}>

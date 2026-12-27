@@ -140,6 +140,7 @@ export function createSideChatSession(props: {
   let scroll!: HTMLDivElement
   let textarea: HTMLTextAreaElement | undefined
   let listTrigger: HTMLButtonElement | undefined
+  let newButton: HTMLButtonElement | undefined
   let listRetry: HTMLButtonElement | undefined
   let follow: AutoScrollController | undefined
   let reader: {
@@ -427,7 +428,8 @@ export function createSideChatSession(props: {
         const readingSource = sourceKey()
         const readingKey = JSON.stringify([readingSource, sessionID])
         const position = untrack(() => sideChatReadingPosition(readingKey))
-        setTracking(position?.following ?? true)
+        let anchoredEmpty = !position && untrack(() => messages().length === 0)
+        setTracking(anchoredEmpty ? false : (position?.following ?? true))
         const layoutRoot = scroll.closest<HTMLElement>(".right-dock")
         if (!layoutRoot) throw new Error("Side Chat requires its right dock layout owner")
         const restorePosition = (position: ConversationReadingPosition, resize = false) => ({
@@ -442,7 +444,11 @@ export function createSideChatSession(props: {
           },
         })
         const controller = setupAutoScroll(scroll, {
-          initialPosition: position && !position.following ? restorePosition(position) : { kind: "bottom" },
+          initialPosition: position && !position.following
+            ? restorePosition(position)
+            : anchoredEmpty
+              ? { kind: "position", top: 0, layoutRoot }
+              : { kind: "bottom" },
           onViewportResize: () => {
             if (current !== occurrence() || reader?.controller !== controller) return
             const position = sideChatReadingPosition(readingKey)
@@ -451,12 +457,18 @@ export function createSideChatSession(props: {
             return restorePosition(position, true)
           },
           isTracking: tracking,
-          onUserScrollUp: () => { setTracking(false); rememberReadingPosition() },
-          onFollowRequested: () => { setTracking(true); rememberReadingPosition() },
+          onUserScrollUp: () => { anchoredEmpty = false; setTracking(false); rememberReadingPosition() },
+          onFollowRequested: () => { anchoredEmpty = false; setTracking(true); rememberReadingPosition() },
           onPositionRestored: rememberReadingPosition,
         })
         follow = controller
         reader = { token: current, key: readingKey, authority, epoch: boardStore.selectEpoch, controller, restoring: Boolean(position && !position.following) }
+        createEffect(() => {
+          if (!anchoredEmpty || messages().length === 0) return
+          anchoredEmpty = false
+          setTracking(true)
+          controller.scrollToBottom()
+        })
         onCleanup(() => {
           if (reader?.controller === controller) reader = undefined
           controller.cleanup()
@@ -567,7 +579,8 @@ export function createSideChatSession(props: {
     const draftKey = key()
     const label = sessionLabel(currentSession)
     const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
-    const confirmation = await showAppDialog({
+    let deletedRemaining: number | undefined
+    await showAppDialog({
       title: t("side_chat.delete_title"),
       message: t("side_chat.delete_confirm", { label }),
       kind: "warning",
@@ -575,26 +588,35 @@ export function createSideChatSession(props: {
       okLabel: t("common.delete"),
       okTone: "danger",
       openingGuard: owns,
+      onConfirm: async () => {
+        if (!owns()) return
+        setDeleting(true)
+        setError("")
+        try {
+          await deleteSideChat({ ...source, sessionID, authority })
+          if (!isApiAuthorityCurrent(authority) || disposed) return
+          setComposerDraft(draftKey, "")
+          setComposerQuotation(draftKey, undefined)
+          const remaining = sessions().filter((item) => item.id !== sessionID)
+          deletedRemaining = remaining.length
+          batch(() => {
+            setSessions(remaining)
+            if (selected() === sessionID) setSelected(remaining[0]?.id ?? "")
+          })
+          requestListRefresh()
+        } catch (error) {
+          if (owns()) report(error)
+          throw error
+        } finally {
+          if (!disposed && isApiAuthorityCurrent(authority)) setDeleting(false)
+        }
+      },
+      returnFocusTarget: () => {
+        if (deletedRemaining === undefined || disposed || !isApiAuthorityCurrent(authority)) return null
+        const target = deletedRemaining > 0 ? listTrigger : newButton
+        return target?.isConnected && !target.disabled ? target : null
+      },
     })
-    if (!confirmation.confirmed || !owns()) return
-    setDeleting(true)
-    setError("")
-    try {
-      await deleteSideChat({ ...source, sessionID, authority })
-      if (!isApiAuthorityCurrent(authority) || disposed) return
-      setComposerDraft(draftKey, "")
-      setComposerQuotation(draftKey, undefined)
-      const remaining = sessions().filter((item) => item.id !== sessionID)
-      batch(() => {
-        setSessions(remaining)
-        if (selected() === sessionID) setSelected(remaining[0]?.id ?? "")
-      })
-      requestListRefresh()
-    } catch (error) {
-      if (owns()) report(error)
-    } finally {
-      if (!disposed && isApiAuthorityCurrent(authority)) setDeleting(false)
-    }
   }
   async function send() {
     if (fileEditorReserved() || creating() || deleting()) return
@@ -682,6 +704,8 @@ export function createSideChatSession(props: {
     set textarea(value: typeof textarea) { textarea = value },
     get listTrigger() { return listTrigger },
     set listTrigger(value: typeof listTrigger) { listTrigger = value },
+    get newButton() { return newButton },
+    set newButton(value: typeof newButton) { newButton = value },
     get listRetry() { return listRetry },
     set listRetry(value: typeof listRetry) { listRetry = value },
     get follow() { return follow },

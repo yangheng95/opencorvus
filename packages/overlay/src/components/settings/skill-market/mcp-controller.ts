@@ -560,6 +560,9 @@ export function createMcpController(scope: ResourceScope) {
     if (!directory) return
     const owner = { directory, authority: captureApiAuthority() }
     const noticeOwner = { origin: "mcp-add" as const, directory }
+    const formElement = document.getElementById(mcpAddFormID)
+    const hadFormFocus = Boolean(formElement?.contains(document.activeElement))
+    let savedFocusName: string | undefined
     mcpActionRequest = owner
     const current = () => mcpActionRequest === owner && ownsMcpScope(owner)
     setLoading(true)
@@ -605,7 +608,9 @@ export function createMcpController(scope: ResourceScope) {
         },
         () => {
           pendingSubmittedAddDrafts.delete(token.key)
-          if (!discard(token) && current() && currentDraft() && !editing) {
+          if (discard(token)) {
+            savedFocusName = name
+          } else if (current() && currentDraft() && !editing) {
             setPanelNotice("mcp.earlier_add_saved", {
               ...noticeOwner,
               tone: "success",
@@ -622,7 +627,7 @@ export function createMcpController(scope: ResourceScope) {
           // An existing name alone cannot confirm that the submitted edits were persisted.
           if (observed && !editing) {
             pendingSubmittedAddDrafts.delete(token.key)
-            discard(token)
+            if (discard(token)) savedFocusName = name
           }
           setPanelNotice(observed ? "mcp.connection_state_observed" : "mcp.add_state_absent", {
             ...noticeOwner,
@@ -655,7 +660,7 @@ export function createMcpController(scope: ResourceScope) {
       pendingSubmittedAddDrafts.delete(token.key)
       if (!current()) return
       if (editing && committedConfigFromError(e)) {
-        discard(token)
+        if (discard(token)) savedFocusName = name
         bumpMcpCatalogRevision()
         notifyResourceChange()
         setPanelError(e, "settings.connection_apply_failed")
@@ -671,6 +676,22 @@ export function createMcpController(scope: ResourceScope) {
       if (current()) {
         mcpActionRequest = undefined
         setLoading(false)
+        if (savedFocusName && hadFormFocus) {
+          const targetName = savedFocusName
+          requestAnimationFrame(() => {
+            if (!ownsMcpScope(owner) || loading() || currentDraft()?.open) return
+            if (document.activeElement && document.activeElement !== document.body) return
+            const editButton = refs.mcpList?.querySelector<HTMLButtonElement>(
+              `[data-ui="mcp-connection-entry"][data-mcp-name="${CSS.escape(targetName)}"] [data-ui="mcp-connection-edit"]`,
+            )
+            const target = editButton?.isConnected
+              ? editButton
+              : refs.mcpAddTrigger?.isConnected
+                ? refs.mcpAddTrigger
+                : refs.mcpStatusHeading
+            if (target?.isConnected) target.focus({ preventScroll: true })
+          })
+        }
       }
     }
   }

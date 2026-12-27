@@ -92,6 +92,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       claimPreviewFocus,
       previewImages,
       jsonPreviewPayload,
+      jsonPreviewError,
       svgPreviewUrl,
       storedHtmlPreview,
       previewActive,
@@ -257,8 +258,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                 onOpenProblems={props.onOpenProblems}
                 hidden={
                   textView() === "preview" &&
-                  Boolean(previewableFile()) &&
-                  (previewableFile() !== "json" || Boolean(jsonPreviewPayload()))
+                  Boolean(previewableFile())
                 }
                 value={draft()}
                 path={path()}
@@ -321,20 +321,40 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                       />
                     </Suspense>
                   )}</Match>
-                  <Match when={jsonPreviewPayload()}>{(payload) => (
-                    <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
-                      <TreeArtifact
-                        stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision()])}
-                        payload={payload()}
-                        exportFiles={() => [{ filename: artifactFilename(fileTitleLabel()), mime: "application/json", text: draft() }]}
-                      />
-                    </Suspense>
-                  )}</Match>
-                  <Match when={svgPreviewUrl()}>{(src) => (
-                    <div class="file-editor-image file-editor-svg">
-                      <img class="file-editor-svg__image" src={src()} alt={fileIdentityLabel()} />
-                    </div>
-                  )}</Match>
+                  <Match when={previewableFile() === "json"}>
+                    <Show
+                      when={jsonPreviewPayload()}
+                      fallback={
+                        <Feedback
+                          class="file-editor-load-feedback"
+                          data-ui="file-editor-json-preview-error"
+                          tone="error"
+                          details={jsonPreviewError()}
+                        >
+                          {t("rsi.qualify.invalid")}
+                        </Feedback>
+                      }
+                    >
+                      {(payload) => (
+                        <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
+                          <TreeArtifact
+                            stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision()])}
+                            payload={payload()}
+                            exportFiles={() => [{ filename: artifactFilename(fileTitleLabel()), mime: "application/json", text: draft() }]}
+                          />
+                        </Suspense>
+                      )}
+                    </Show>
+                  </Match>
+                  <Match when={previewableFile() === "svg"}>
+                    <Show when={svgPreviewUrl()}>
+                      {(src) => (
+                        <div class="file-editor-image file-editor-svg">
+                          <img class="file-editor-svg__image" src={src()} alt={fileIdentityLabel()} />
+                        </div>
+                      )}
+                    </Show>
+                  </Match>
                 </Switch>
               </Show>
             </Match>

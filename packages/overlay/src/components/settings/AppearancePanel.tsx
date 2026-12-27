@@ -1,12 +1,13 @@
 import { formatErrorSummary } from "../../utils/error-details"
 import { Feedback } from "../ui/Feedback"
-import { For, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
+import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { settingsStore } from "../../store/settings"
 import { applyThemePreference } from "../../services/theme-preference"
 import { applyZoomPreference } from "../../services/zoom-preference"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
 import { formatPercent, localeOptions, t } from "../../utils/i18n"
 import { applyLocalePreference } from "../../services/locale-preference"
+import { Badge } from "../ui/Badge"
 import { Icon } from "../ui/Icon"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
 import { SelectField } from "../ui/SelectField"
@@ -137,6 +138,11 @@ export default function AppearancePanel() {
     },
   ])
 
+  const activeScalePreset = createMemo(() => zoomPresetValue(settingsStore.zoom))
+  const customScalePercent = createMemo(() =>
+    activeScalePreset() ? undefined : formatPercent(Math.round(settingsStore.zoom * 100), 0),
+  )
+
   return (
     <SettingsPanel ref={(element) => { panelRef = element }} class="general-panel appearance-panel">
       <SettingsGroup>
@@ -228,16 +234,30 @@ export default function AppearancePanel() {
           desc={t("settings.scale_hint")}
           align="center"
           actions={
-            <SegmentedControl
-              class="appearance-scale-control"
-              size="sm"
-              options={scaleOptions()}
-              value={zoomPresetValue(settingsStore.zoom) as ScalePresetValue}
-              readOnly={isPending("zoom")}
-              ariaBusy={isPending("zoom")}
-              ariaLabel={t("settings.scale")}
-              onChange={(value) => void handleZoomChange(value)}
-            />
+            <div class="appearance-scale-actions">
+              <Show when={customScalePercent()}>
+                {(percent) => (
+                  <Badge
+                    size="sm"
+                    tone="accent"
+                    data-ui="appearance-scale-current"
+                    aria-label={`${t("settings.scale")}: ${percent()}`}
+                  >
+                    {percent()}
+                  </Badge>
+                )}
+              </Show>
+              <SegmentedControl
+                class="appearance-scale-control"
+                size="sm"
+                options={scaleOptions()}
+                value={activeScalePreset() as ScalePresetValue}
+                readOnly={isPending("zoom")}
+                ariaBusy={isPending("zoom")}
+                ariaLabel={t("settings.scale")}
+                onChange={(value) => void handleZoomChange(value)}
+              />
+            </div>
           }
         />
         {error() ? (

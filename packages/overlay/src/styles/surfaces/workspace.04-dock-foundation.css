@@ -188,12 +188,15 @@
 
 .workspace-main[data-right-dock-expanded="true"] .conversation-workspace,
 .workspace-main[data-right-dock-expanded="true"] .right-dock-resizer,
-.workspace-main[data-right-dock-expanded="true"] .rsi-dock-resizer {
+.workspace-main[data-right-dock-expanded="true"] .rsi-dock-resizer,
+.workspace-main[data-right-dock-compact-single="true"] .conversation-workspace,
+.workspace-main[data-right-dock-compact-single="true"] .right-dock-resizer {
   display: none;
 }
 
 .workspace-main[data-right-dock-expanded="true"] .right-dock[data-open="true"],
-.workspace-main[data-right-dock-expanded="true"] .rsi-dock[data-open="true"] {
+.workspace-main[data-right-dock-expanded="true"] .rsi-dock[data-open="true"],
+.workspace-main[data-right-dock-compact-single="true"] .right-dock[data-open="true"] {
   flex: 1 1 auto;
   width: 100%;
   max-width: 100%;

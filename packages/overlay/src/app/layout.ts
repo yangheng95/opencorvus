@@ -146,14 +146,22 @@ export function renderRightDockWidth(): void {
 function renderRightDockHandleSemantics(): void {
   const dock = document.getElementById("rightDock")
   const handle = document.getElementById("rightDockResizer")
+  const workspace = document.getElementById("workspaceMain")
   if (!dock || !handle) return
   if (dock.dataset.open !== "true") {
+    if (workspace) workspace.dataset.rightDockCompactSingle = "false"
     handle.removeAttribute("aria-valuemin")
     handle.removeAttribute("aria-valuemax")
     handle.removeAttribute("aria-valuenow")
     return
   }
   const bounds = rightDockResizeBounds()
+  const compactSinglePane = Boolean(
+    workspace &&
+      workspace.clientWidth > 0 &&
+      workspace.clientWidth < bounds.min + layoutTokenPx("--ui-chat-min-width") + rightDockResizerWidth(),
+  )
+  if (workspace) workspace.dataset.rightDockCompactSingle = compactSinglePane ? "true" : "false"
   handle.setAttribute("aria-valuemin", String(Math.round(bounds.min)))
   handle.setAttribute("aria-valuemax", String(Math.round(bounds.max)))
   handle.setAttribute("aria-valuenow", String(Math.round(clampRightDockWidth(dock.getBoundingClientRect().width))))
@@ -178,12 +186,18 @@ export const paneCallbacks = {
 // The right dock is resized by dragging `#rightDockResizer`. Width persists to
 // `settingsStore.rightDockWidth` and renders through `renderRightDockWidth`.
 
+function rightDockResizerWidth(): number {
+  const handle = document.getElementById("rightDockResizer")
+  const measured = handle?.getBoundingClientRect().width
+  return measured && measured > 0 ? measured : layoutTokenPx("--ui-gap-md")
+}
+
 function rightDockResizeBounds(): { min: number; max: number } {
   const workspace = document.getElementById("workspaceMain")
   const min = layoutTokenPx("--ui-workbench-panel-min-width")
   const configuredMax = layoutTokenPx("--ui-right-dock-max-width")
   const conversationMin = layoutTokenPx("--ui-chat-min-width")
-  const resizerWidth = layoutTokenPx("--oc-border-width")
+  const resizerWidth = rightDockResizerWidth()
   const max = workspace
     ? Math.min(configuredMax, workspace.clientWidth - conversationMin - resizerWidth)
     : configuredMax

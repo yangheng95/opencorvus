@@ -191,6 +191,35 @@
   gap: var(--ui-gap-xs);
 }
 
+@container right-dock-shell (width < 440px) {
+  .browser-preview-chrome {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--ui-gap-xs);
+  }
+
+  .browser-preview-chrome .browser-preview-browser-controls {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .browser-preview-chrome .browser-preview-chrome-actions {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-gap-3xs);
+    min-width: 0;
+  }
+
+  .browser-preview-chrome .browser-preview-address-form {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 .browser-preview-chrome .browser-preview-browser-controls {
   min-width: 0;
   flex: 0 0 auto;

@@ -20,6 +20,7 @@ import { classifyResource } from "../utils/resource-classification"
 import { activeDirectory } from "../services/workspace"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
+import { formatErrorDetails } from "../utils/error-details"
 import { closeArtifactWorkspace } from "../utils/top-layer"
 import {
   decodeMarkdownFilePath, isAbsoluteServerPath, isWindowsPath, normalizeProjectFilePath,
@@ -343,17 +344,29 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
       ? `data:${file.mimeType};base64,${file.content}`
       : undefined
   })
-  const jsonPreviewPayload = createMemo(() => {
+  const jsonPreviewState = createMemo<
+    | { kind: "ready"; payload: ReturnType<typeof jsonArtifactTree> }
+    | { kind: "invalid"; error: string }
+    | undefined
+  >(() => {
     const loaded = acceptedContent()
     const file = target()
     if (!loaded || !file || !sameFileResourceTarget(file, loaded.target)) return undefined
     if (previewableFile() !== "json" || !previewVisible()) return undefined
     try {
-      return jsonArtifactTree(fileTitleLabel(), draft())
-    } catch {
-      return undefined
+      return { kind: "ready", payload: jsonArtifactTree(fileTitleLabel(), draft()) }
+    } catch (cause) {
+      return { kind: "invalid", error: formatErrorDetails(cause) }
     }
   })
+  const jsonPreviewPayload = () => {
+    const state = jsonPreviewState()
+    return state?.kind === "ready" ? state.payload : undefined
+  }
+  const jsonPreviewError = () => {
+    const state = jsonPreviewState()
+    return state?.kind === "invalid" ? state.error : undefined
+  }
   const svgPreviewUrl = createMemo(() => {
     if (previewableFile() !== "svg" || !previewVisible()) return undefined
     const source = draft()
@@ -673,7 +686,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     projectBinary, officeSource, zipSource, binarySizeLabel, originalDownloadFailure, decodeFailureEncoding, downloadable, expanded,
     expandLabel, syncExpanded, htmlPage, mediaKind, mediaSource, mediaFailure, pdfSource, withDownload,
     downloadCurrentFile, previewRevision, markdownPreview, setMarkdownPreview, setImagePreviewTrigger,
-    markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, jsonPreviewPayload, svgPreviewUrl,
+    markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, jsonPreviewPayload, jsonPreviewError, svgPreviewUrl,
     storedHtmlPreview, markdownNavigation, setMarkdownNavigation, markdownOutlineOpen,
     setMarkdownOutlineOpen, markdownOutlineID, markdownSplitVisible, imageSource, pendingDiskCheck,
     readImage, setLastPane, lastPane, inPreview, selectionInfo, resetObservation, advanceLoadGeneration,

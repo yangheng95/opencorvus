@@ -71,7 +71,11 @@ export async function closeConfigDialog(): Promise<void> {
   }
 }
 
-export function setConfigSidebarWidth(width: number): void {
+export function setConfigSidebarWidth(width: number, containerWidth?: number): void {
   if (!Number.isFinite(width) || width <= 0) return
-  setDialogStore("config", "sidebarWidth", clampConfigSidebarWidth(width, configSidebarResizeBounds(currentUIScale())))
+  setDialogStore(
+    "config",
+    "sidebarWidth",
+    clampConfigSidebarWidth(width, configSidebarResizeBounds(currentUIScale(), containerWidth)),
+  )
 }

@@ -5,6 +5,7 @@ import { appStore } from "../../../store/app"
 import {
   GOOGLE_AI_PLAN, providerApiKeyConfigured, providerConnected, providerLabel,
 } from "../../../services/llm"
+import { providerConfiguredApi } from "../../../services/provider-form"
 import { Icon } from "../../ui/Icon"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
@@ -301,7 +302,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             </div>
                             <div class="provider-row-meta">
                               <span>
-                                {t("provider.label.api")}: {row().provider.api}
+                                {t("provider.label.api")}: {providerConfiguredApi(row().provider)}
                               </span>
                               <span>
                                 {t("provider.label.protocol")}: {row().protocolLabel}

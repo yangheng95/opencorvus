@@ -272,8 +272,13 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
           squadResultsReady(),
       ) && (mode() === "manual" ? Boolean(title().trim()) : true),
   )
+  const projectUnavailableMessage = createMemo(() => {
+    if (targetAvailable()) return ""
+    if (!projectDirectory()) return t("about.rt_tasks_no_project")
+    return t("mission_board.create.target_unavailable", { directory: projectDirectory() })
+  })
   const prerequisiteMessage = createMemo(() => {
-    if (!targetAvailable()) return t("mission_board.create.target_unavailable", { directory: projectDirectory() })
+    if (!targetAvailable()) return projectUnavailableMessage()
     if (!productPillar()) return t("mission_board.create.select_mission_type")
     if (expertSquadLoading()) return t("mission_board.create.loading_context")
     if (expertSquadError()) return t("mission_board.create.context_load_failed")
@@ -654,7 +659,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     error, setError, setSubmitAttempted, leaving, cancelLeave, requestLeave, close, discardInput, modeOptions,
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
-    visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads, prerequisiteMessage,
+    visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
+    projectUnavailableMessage, prerequisiteMessage,
     titleInvalid, requestInvalid, updateExpertSquadSelection, searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
   }

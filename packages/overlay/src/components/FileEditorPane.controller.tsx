@@ -27,7 +27,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     mediaSource, mediaFailure, pdfSource, writable, withDownload, downloadCurrentFile, previewRevision,
     markdownPreview, setMarkdownPreview, setImagePreviewTrigger, previewableFile, previewVisible,
     markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, previewImages, jsonPreviewPayload,
-    svgPreviewUrl, storedHtmlPreview, markdownNavigation, setMarkdownNavigation, markdownOutlineOpen,
+    jsonPreviewError, svgPreviewUrl, storedHtmlPreview, markdownNavigation, setMarkdownNavigation, markdownOutlineOpen,
     setMarkdownOutlineOpen, markdownOutlineID, markdownSplitVisible, imageSource, reloading, error,
     loadFailure,
   } = preview
@@ -113,7 +113,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       previewRevision, comparison, comparisonMode, comparisonView, setComparisonView, reviewError, adopting,
       markdownPreview, setMarkdownPreview, comparisonDialogID, setImagePreviewTrigger, previewableFile,
       previewVisible, markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, comparisonReading,
-      comparisonUnavailable, pendingDiskUpdate, previewImages, jsonPreviewPayload, svgPreviewUrl, storedHtmlPreview,
+      comparisonUnavailable, pendingDiskUpdate, previewImages, jsonPreviewPayload, jsonPreviewError, svgPreviewUrl, storedHtmlPreview,
       needsDiskComparison, comparisonDiskContent, comparisonOutdated, comparisonPair, snapshot, reviewUnavailable,
       documentDiff, changeMode, retireComparison, comparedDiskForBase, adoptComparedDiskBase, compareWithDisk,
       previewActive,

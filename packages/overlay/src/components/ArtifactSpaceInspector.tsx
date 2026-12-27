@@ -199,42 +199,8 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
       data-expanded={props.expanded ? "true" : undefined}
       aria-label={t("space.inspector.aria_label")}
     >
-      <header class="artifact-space-inspector__header">
-        <div class="artifact-space-inspector__top-row">
-          <div class="artifact-space-inspector__title-block">
-            <span class="artifact-space-inspector__icon" aria-hidden="true">
-              <Icon name={artifactSpaceCategoryIcon(props.item.category)} size="medium" />
-            </span>
-            <h2 title={props.item.title}>{props.item.title}</h2>
-          </div>
-          <div class="artifact-space-inspector__window-controls">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="space-inspector-expand"
-              title={t(props.expanded ? "right_dock.restore" : "right_dock.expand")}
-              aria-label={t(props.expanded ? "right_dock.restore" : "right_dock.expand")}
-              onClick={props.onToggleExpanded}
-            >
-              <Icon name={props.expanded ? "restore" : "maximize"} size="compact" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="space-inspector-close"
-              title={t("common.close")}
-              aria-label={t("common.close")}
-              onClick={props.onClose}
-            >
-              <Icon name="close" size="compact" />
-            </Button>
-          </div>
-        </div>
-        <div class="artifact-space-inspector__meta" title={metaSummary()}>
+      <div class="artifact-space-inspector__window-bar">
+        <div class="artifact-space-inspector__window-badges">
           <span class="artifact-space-badge">{categoryLabel()}</span>
           <Show when={formatBadge() !== categoryLabel()}>
             <span class="artifact-space-badge artifact-space-badge--muted">{formatBadge()}</span>
@@ -244,92 +210,130 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               {t("space.badge.archived")}
             </span>
           </Show>
-          <span class="artifact-space-inspector__meta-text">{metaSummary()}</span>
-          <time datetime={new Date(props.item.timeCreated).toISOString()}>
-            {fullStampWithRelative(props.item.timeCreated)}
-          </time>
         </div>
-        <div class="artifact-space-inspector__actions">
+        <div class="artifact-space-inspector__window-controls">
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
             tone="neutral"
-            data-ui="space-inspector-jump"
-            onClick={() => props.onJumpToSource(props.item)}
+            data-ui="space-inspector-expand"
+            title={t(props.expanded ? "right_dock.restore" : "right_dock.expand")}
+            aria-label={t(props.expanded ? "right_dock.restore" : "right_dock.expand")}
+            onClick={props.onToggleExpanded}
           >
-            <Icon name="arrow-up-right" size="compact" />
-            <span>{t("space.action.jump_to_source")}</span>
+            <Icon name={props.expanded ? "restore" : "maximize"} size="compact" />
           </Button>
-          <Show
-            when={props.item.archived === null}
-            fallback={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            data-ui="space-inspector-close"
+            title={t("common.close")}
+            aria-label={t("common.close")}
+            onClick={props.onClose}
+          >
+            <Icon name="close" size="compact" />
+          </Button>
+        </div>
+      </div>
+      <div class="artifact-space-inspector__body">
+        <header class="artifact-space-inspector__header">
+          <div class="artifact-space-inspector__top-row">
+            <div class="artifact-space-inspector__title-block">
+              <span class="artifact-space-inspector__icon" aria-hidden="true">
+                <Icon name={artifactSpaceCategoryIcon(props.item.category)} size="medium" />
+              </span>
+              <h2 title={props.item.title}>{props.item.title}</h2>
+            </div>
+          </div>
+          <div class="artifact-space-inspector__meta" title={metaSummary()}>
+            <span class="artifact-space-inspector__meta-text">{metaSummary()}</span>
+            <time datetime={new Date(props.item.timeCreated).toISOString()}>
+              {fullStampWithRelative(props.item.timeCreated)}
+            </time>
+          </div>
+          <div class="artifact-space-inspector__actions">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="space-inspector-jump"
+              onClick={() => props.onJumpToSource(props.item)}
+            >
+              <Icon name="arrow-up-right" size="compact" />
+              <span>{t("space.action.jump_to_source")}</span>
+            </Button>
+            <Show
+              when={props.item.archived === null}
+              fallback={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  disabled
+                  data-ui="space-inspector-quote-archived"
+                  title={t("space.action.quote_archived_hint")}
+                >
+                  <Icon name="quotation" size="compact" />
+                  <span>{t("space.action.quote_in_chat")}</span>
+                </Button>
+              }
+            >
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 tone="neutral"
-                disabled
-                data-ui="space-inspector-quote-archived"
-                title={t("space.action.quote_archived_hint")}
+                data-ui="space-inspector-quote"
+                title={t("space.action.quote_in_chat")}
+                onClick={() => props.onQuoteInChat(props.item)}
               >
                 <Icon name="quotation" size="compact" />
                 <span>{t("space.action.quote_in_chat")}</span>
               </Button>
-            }
-          >
+            </Show>
+            <Show when={canDownload()}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="space-inspector-download"
+                aria-disabled={props.downloadBusy || undefined}
+                aria-busy={props.downloadBusy || undefined}
+                title={t(props.item.sourceKind === "work_office" ? "space.action.download_original" : "space.action.download")}
+                onClick={() => {
+                  if (!props.downloadBusy) props.onDownload(props.item)
+                }}
+              >
+                <Icon name={props.downloadBusy ? "loading" : "download"} size="compact" />
+                <span>{t(props.item.sourceKind === "work_office" ? "space.action.download_original" : "space.action.download")}</span>
+              </Button>
+            </Show>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               tone="neutral"
-              data-ui="space-inspector-quote"
-              title={t("space.action.quote_in_chat")}
-              onClick={() => props.onQuoteInChat(props.item)}
-            >
-              <Icon name="quotation" size="compact" />
-              <span>{t("space.action.quote_in_chat")}</span>
-            </Button>
-          </Show>
-          <Show when={canDownload()}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              tone="neutral"
-              data-ui="space-inspector-download"
-              aria-disabled={props.downloadBusy || undefined}
-              aria-busy={props.downloadBusy || undefined}
-              title={t(props.item.sourceKind === "work_office" ? "space.action.download_original" : "space.action.download")}
+              data-ui="space-inspector-pin"
+              class="artifact-space-action-pin"
+              data-pinned={props.item.pinned ? "true" : undefined}
+              aria-pressed={props.item.pinned}
+              aria-disabled={props.pinBusy || undefined}
+              title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
               onClick={() => {
-                if (!props.downloadBusy) props.onDownload(props.item)
+                if (!props.pinBusy) props.onTogglePin(props.item)
               }}
             >
-              <Icon name={props.downloadBusy ? "loading" : "download"} size="compact" />
-              <span>{t(props.item.sourceKind === "work_office" ? "space.action.download_original" : "space.action.download")}</span>
+              <Icon name="pin" size="compact" />
+              <span>{t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}</span>
             </Button>
-          </Show>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            tone="neutral"
-            data-ui="space-inspector-pin"
-            class="artifact-space-action-pin"
-            data-pinned={props.item.pinned ? "true" : undefined}
-            aria-pressed={props.item.pinned}
-            aria-disabled={props.pinBusy || undefined}
-            title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
-            onClick={() => {
-              if (!props.pinBusy) props.onTogglePin(props.item)
-            }}
-          >
-            <Icon name="pin" size="compact" />
-            <span>{t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}</span>
-          </Button>
-        </div>
-      </header>
-      <div class="artifact-space-inspector__body">
+          </div>
+        </header>
         <Show when={props.item.id} keyed>
           {(_id) => (
             <Switch>
