@@ -5,6 +5,16 @@ import {
 } from "../utils/browser-viewport"
 import type { createDockState } from "./BrowserPreviewPanel.dock"
 
+export function resolveBrowserPreviewViewport(
+  resolvedSize: { widthPx: number | null; heightPx: number | null },
+  stageSize?: { width: number; height: number },
+) {
+  return clampCustomBrowserViewport(
+    resolvedSize.widthPx ?? stageSize?.width ?? 1280,
+    resolvedSize.heightPx ?? stageSize?.height ?? 800,
+  )
+}
+
 export function createBrowserControls(
   dock: ReturnType<typeof createDockState>,
   address: {
@@ -23,32 +33,44 @@ export function createBrowserControls(
   const [customViewport, setCustomViewport] = createSignal<{ width: number; height: number } | undefined>()
   const [viewportRotated, setViewportRotated] = createSignal(false)
   const resolvedSize = createMemo(() => resolveWebEmbedViewportSize(viewportPreset(), viewportRotated(), customViewport()))
-  let stageElement: HTMLDivElement | undefined
+  const [stageElement, setStageElement] = createSignal<HTMLDivElement | undefined>()
+  const [stageSize, setStageSize] = createSignal<{ width: number; height: number } | undefined>()
+  createEffect(() => {
+    const element = stageElement()
+    if (!element) {
+      setStageSize(undefined)
+      return
+    }
+    const measure = () => {
+      const width = Math.round(element.clientWidth)
+      const height = Math.round(element.clientHeight)
+      if (width <= 0 || height <= 0) return
+      setStageSize((current) =>
+        current && current.width === width && current.height === height ? current : { width, height },
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    onCleanup(() => observer.disconnect())
+  })
   function requestedViewport() {
-    const { widthPx, heightPx } = resolvedSize()
-    return clampCustomBrowserViewport(widthPx ?? stageElement?.clientWidth ?? 1280, heightPx ?? stageElement?.clientHeight ?? 800)
+    return resolveBrowserPreviewViewport(resolvedSize(), stageSize())
   }
   // Fit the canvas after the live tabs, control strip and optional capture
   // have taken their space. Observing another owner's browser is read-only.
   const fitTab = createMemo(() => isLive() && targetMode() === "isolated" && panelActive() && live.owned() &&
     viewportPreset() === "responsive" && live.state()?.ownership === "human" && live.state()?.tabId)
   createEffect(() => {
-    if (!fitTab() || !stageElement) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const observer = new ResizeObserver(() => {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (!stageElement?.clientWidth || !stageElement.clientHeight) return
-        const size = requestedViewport()
-        const viewport = live.state()?.viewport
-        if (viewport && (viewport.width !== size.width || viewport.height !== size.height)) void live.resize(size)
-      }, 100)
-    })
-    observer.observe(stageElement)
-    onCleanup(() => {
-      clearTimeout(timer)
-      observer.disconnect()
-    })
+    if (!fitTab()) return
+    const measured = stageSize()
+    if (!measured) return
+    const size = resolveBrowserPreviewViewport(resolvedSize(), measured)
+    const timer = setTimeout(() => {
+      const viewport = live.state()?.viewport
+      if (viewport && (viewport.width !== size.width || viewport.height !== size.height)) void live.resize(size)
+    }, 100)
+    onCleanup(() => clearTimeout(timer))
   })
   const shownViewport = () => {
     const custom = viewportPreset() === "custom" ? customViewport() : undefined
@@ -199,8 +221,8 @@ export function createBrowserControls(
     else if (next !== "responsive" || !live.owned()) void live.resize(requestedViewport())
   }
   const refs = {
-    get stageElement() { return stageElement },
-    set stageElement(value: typeof stageElement) { stageElement = value },
+    get stageElement() { return stageElement() },
+    set stageElement(value: HTMLDivElement | undefined) { setStageElement(value) },
   }
 
   return {

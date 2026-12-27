@@ -19,6 +19,7 @@ import {
 import type { AutomationProjectTarget } from "../../../services/automation-project-targets"
 import type { DiscoveredProject } from "../../../services/workspace"
 import type { ConnectedModelOption } from "../../../services/llm"
+import type { ProviderLoadIssue } from "../../../store/app"
 import { localeTag, t } from "../../../utils/i18n"
 import { projectLedgerDisplayName } from "../../../utils/project-directory"
 import type { BadgeTone } from "../../ui/Badge"
@@ -26,11 +27,58 @@ import type { BadgeTone } from "../../ui/Badge"
 export type SelectOption<T extends string> = { value: T; label: string }
 export type AutomationError = {
   messageKey: string
+  messageParams?: Record<string, string>
   details?: string
   retry?: () => void
+  openProviders?: () => void
   source?: "list-load" | "status-check" | "delete-check" | "delete-retry"
   automationID?: string
   tone?: "warning"
+}
+
+/**
+ * Separate catalog-wide provider load failures from per-provider warnings
+ * emitted alongside an otherwise usable model catalog (`resource === "provider"`).
+ */
+export function classifyAutomationProviderLoad(
+  input:
+    | { ok: true; issues: readonly ProviderLoadIssue[] }
+    | { ok: false; cause: unknown },
+): Pick<AutomationError, "messageKey" | "messageParams" | "details" | "tone"> | null {
+  if ("cause" in input) {
+    return {
+      messageKey: "automations.error.provider_setup_failed",
+      details: formatErrorDetails(input.cause),
+    }
+  }
+  if (input.issues.length === 0) return null
+  const details = input.issues.map((issue) => issue.message).join("\n\n")
+  if (input.issues.some((issue) => issue.resource !== "provider")) {
+    return {
+      messageKey: "automations.error.provider_setup_failed",
+      details,
+    }
+  }
+  const providerNames = Array.from(
+    new Set(
+      input.issues
+        .map((issue) => issue.providerID?.trim())
+        .filter((name): name is string => Boolean(name)),
+    ),
+  ).sort((left, right) => left.localeCompare(right))
+  if (providerNames.length > 0) {
+    return {
+      messageKey: "automations.error.provider_partial_warning_named",
+      messageParams: { providers: providerNames.join(", ") },
+      details,
+      tone: "warning",
+    }
+  }
+  return {
+    messageKey: "automations.error.provider_partial_warning",
+    details,
+    tone: "warning",
+  }
 }
 export type AutomationModelOption = ConnectedModelOption & { defaultModel?: boolean; retained?: boolean }
 export type AutomationFilter = "all" | "active" | "paused"

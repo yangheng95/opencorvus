@@ -3,7 +3,8 @@ import type {
   FileMoveResponse, FileReadResponse, FileStatData, FileStatResponse, FileUploadData, FileUploadResponse, FileNode as SdkFileNode,
 } from "@opencorvus-ai/sdk"
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
-import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../api"
+import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../api"
+import { isUncertainMutationReceipt, settleMutationReceipt } from "../mutation-receipt"
 import { projectScopedPath } from "../project-directory"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import { isWindowsPath, normalizeProjectFilePath } from "../../utils/server-path"
@@ -20,6 +21,83 @@ export type FileCreateRequest = FileCreateData["body"]
 export type FileMoveResult = FileMoveResponse
 export type FileCopyResult = FileCopyResponse
 export type FileDeleteResult = FileDeleteResponse
+export type FileMutationOperationKind = "create" | "move" | "copy" | "delete" | "upload"
+
+export class FileMutationUnconfirmedError extends Error {
+  readonly operation: FileMutationOperationKind
+  readonly receiptError: unknown
+  readonly verificationError: unknown
+  readonly observedPath?: string
+
+  constructor(
+    operation: FileMutationOperationKind,
+    receiptError: unknown,
+    verificationError: unknown,
+    observedPath?: string,
+  ) {
+    super(`File ${operation} receipt could not be confirmed`, { cause: receiptError })
+    this.name = "FileMutationUnconfirmedError"
+    this.operation = operation
+    this.receiptError = receiptError
+    this.verificationError = verificationError
+    this.observedPath = observedPath
+  }
+}
+
+export function reconcileMoveReceiptFromStat(input: {
+  source: { path: string; expectedEntryIdentity: string; expectedEntryKind: FileNode["entryKind"] }
+  newPath: string
+  directory: string
+  entries: readonly FileNode[]
+}): FileMoveResult | undefined {
+  const sourcePath = normalizeProjectFilePath(input.source.path, input.directory)
+  const targetPath = normalizeProjectFilePath(input.newPath, input.directory)
+  if (!sourcePath || !targetPath) return undefined
+  const caseOnlyWindowsRename =
+    isWindowsPath(input.directory) && sourcePath.toLowerCase() === targetPath.toLowerCase() && sourcePath !== targetPath
+  const targetEntry = input.entries.find((entry) => {
+    const normalized = normalizeProjectFilePath(entry.path, input.directory)
+    return caseOnlyWindowsRename
+      ? normalized === targetPath
+      : descendantSuffix(entry.path, targetPath, input.directory) === ""
+  })
+  if (
+    !targetEntry ||
+    targetEntry.entryIdentity !== input.source.expectedEntryIdentity ||
+    targetEntry.entryKind !== input.source.expectedEntryKind
+  ) {
+    return undefined
+  }
+  if (!caseOnlyWindowsRename) {
+    const sourceEntry = input.entries.find((entry) => descendantSuffix(entry.path, sourcePath, input.directory) === "")
+    if (sourceEntry && sourceEntry.entryIdentity === input.source.expectedEntryIdentity) {
+      return undefined
+    }
+  }
+  return {
+    previousPath: sourcePath,
+    path: targetEntry.path,
+    node: targetEntry,
+  }
+}
+
+export function reconcileDeleteReceiptFromStat(input: {
+  source: { path: string; expectedEntryIdentity: string; expectedEntryKind: FileNode["entryKind"] }
+  directory: string
+  entries: readonly FileNode[]
+}): FileDeleteResult | undefined {
+  const sourcePath = normalizeProjectFilePath(input.source.path, input.directory)
+  if (!sourcePath) return undefined
+  const sourceEntry = input.entries.find((entry) => descendantSuffix(entry.path, sourcePath, input.directory) === "")
+  if (
+    sourceEntry &&
+    sourceEntry.entryIdentity === input.source.expectedEntryIdentity &&
+    sourceEntry.entryKind === input.source.expectedEntryKind
+  ) {
+    return undefined
+  }
+  return { path: sourcePath }
+}
 
 function joinWorkbenchPath(parent: string, child: string, directory: string): string {
   const normalizedParent = normalizeProjectFilePath(parent, directory)
@@ -155,6 +233,30 @@ export function createFileMutations(
     return { ...source, expectedEntryIdentity: fresh.entryIdentity }
   }
 
+  async function statPaths(paths: string[], scope: FileOperationScope, authority: ApiAuthority): Promise<FileNode[]> {
+    return apiJson<FileStatResponse>(projectScopedPath("file/stat", scope.directory), {
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paths } satisfies FileStatData["body"]),
+    })
+  }
+
+  async function probeObservedPath(
+    path: string,
+    scope: FileOperationScope,
+    authority: ApiAuthority,
+  ): Promise<{ observedPath?: string; verificationError?: unknown }> {
+    try {
+      const entries = await statPaths([path], scope, authority)
+      assertApiAuthorityCurrent(authority)
+      const observed = entries.find((entry) => descendantSuffix(entry.path, path, scope.directory) === "")
+      return { observedPath: observed?.path }
+    } catch (verificationError) {
+      return { verificationError }
+    }
+  }
+
   async function uploadDroppedFiles(
     targetDir: string,
     files: File[],
@@ -171,12 +273,25 @@ export function createFileMutations(
     assertApiAuthorityCurrent(authority)
     assertFileEditorAvailable()
     beforeSend?.()
-    const result = await apiJson<FileUploadResponse>(projectScopedPath("file/upload", scope.directory), {
-      signal, authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetDir, files: payloads } satisfies FileUploadData["body"]),
-    })
+    let result: FileUploadResponse
+    try {
+      result = await apiJson<FileUploadResponse>(projectScopedPath("file/upload", scope.directory), {
+        signal, authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetDir, files: payloads } satisfies FileUploadData["body"]),
+      })
+    } catch (receiptError) {
+      if (
+        signal?.aborted ||
+        (receiptError instanceof DOMException && receiptError.name === "AbortError") ||
+        !isApiAuthorityCurrent(authority) ||
+        !isUncertainMutationReceipt(receiptError)
+      ) {
+        throw receiptError
+      }
+      throw new FileMutationUnconfirmedError("upload", receiptError, undefined)
+    }
     bumpFileWorkbenchRevision()
     return result
   }
@@ -185,12 +300,22 @@ export function createFileMutations(
     assertFileEditorAvailable()
     const authority = scope.authority ?? captureApiAuthority()
     assertApiAuthorityCurrent(authority)
-    const result = await apiJson<FileCreateResponse>(projectScopedPath("file/item", scope.directory), {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    })
+    let result: FileCreateResponse
+    try {
+      result = await apiJson<FileCreateResponse>(projectScopedPath("file/item", scope.directory), {
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      })
+    } catch (receiptError) {
+      if (!isApiAuthorityCurrent(authority) || !isUncertainMutationReceipt(receiptError)) {
+        throw receiptError
+      }
+      const probe = await probeObservedPath(input.path, scope, authority)
+      if (!isApiAuthorityCurrent(authority)) throw probe.verificationError ?? receiptError
+      throw new FileMutationUnconfirmedError("create", receiptError, probe.verificationError, probe.observedPath)
+    }
     bumpFileWorkbenchRevision()
     return result
   }
@@ -230,11 +355,34 @@ export function createFileMutations(
       const effectiveSource = admission?.savedExactTarget
         ? await refreshSourceAfterSave(source, admission.savedExactTarget, scope, authority)
         : source
-      result = await apiJson<FileMoveResponse>(projectScopedPath("file/item", scope.directory), {
+      result = await settleMutationReceipt({
         authority,
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...effectiveSource, newPath } satisfies FileMoveData["body"]),
+        write: () =>
+          apiJson<FileMoveResponse>(projectScopedPath("file/item", scope.directory), {
+            authority,
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...effectiveSource, newPath } satisfies FileMoveData["body"]),
+          }),
+        verify: async () => {
+          const probePaths = effectiveSource.path === newPath ? [newPath] : [effectiveSource.path, newPath]
+          const entries = await statPaths(probePaths, scope, authority)
+          const reconciled = reconcileMoveReceiptFromStat({
+            source: effectiveSource,
+            newPath,
+            directory: scope.directory,
+            entries,
+          })
+          if (!reconciled) {
+            throw new Error(`Move receipt for ${effectiveSource.path} -> ${newPath} could not be confirmed by stat`)
+          }
+          return reconciled
+        },
+        UnconfirmedError: class extends FileMutationUnconfirmedError {
+          constructor(receiptError: unknown, verificationError: unknown) {
+            super("move", receiptError, verificationError)
+          }
+        },
       })
       admission?.handle.commit()
       bumpFileWorkbenchRevision()
@@ -248,12 +396,22 @@ export function createFileMutations(
     assertFileEditorAvailable()
     const authority = scope.authority ?? captureApiAuthority()
     assertApiAuthorityCurrent(authority)
-    const result = await apiJson<FileCopyResponse>(projectScopedPath("file/item/copy", scope.directory), {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, newPath } satisfies FileCopyData["body"]),
-    })
+    let result: FileCopyResponse
+    try {
+      result = await apiJson<FileCopyResponse>(projectScopedPath("file/item/copy", scope.directory), {
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, newPath } satisfies FileCopyData["body"]),
+      })
+    } catch (receiptError) {
+      if (!isApiAuthorityCurrent(authority) || !isUncertainMutationReceipt(receiptError)) {
+        throw receiptError
+      }
+      const probe = await probeObservedPath(newPath, scope, authority)
+      if (!isApiAuthorityCurrent(authority)) throw probe.verificationError ?? receiptError
+      throw new FileMutationUnconfirmedError("copy", receiptError, probe.verificationError, probe.observedPath)
+    }
     bumpFileWorkbenchRevision()
     return result
   }
@@ -279,9 +437,30 @@ export function createFileMutations(
       const effectiveSource = admission?.savedExactTarget
         ? await refreshSourceAfterSave(source, admission.savedExactTarget, scope, authority)
         : source
-      const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", effectiveSource, scope), {
+      const result = await settleMutationReceipt({
         authority,
-        method: "DELETE",
+        write: () =>
+          apiJson<FileDeleteResponse>(fileQueryPath("file/item", effectiveSource, scope), {
+            authority,
+            method: "DELETE",
+          }),
+        verify: async () => {
+          const entries = await statPaths([effectiveSource.path], scope, authority)
+          const reconciled = reconcileDeleteReceiptFromStat({
+            source: effectiveSource,
+            directory: scope.directory,
+            entries,
+          })
+          if (!reconciled) {
+            throw new Error(`Delete receipt for ${effectiveSource.path} could not be confirmed by stat`)
+          }
+          return reconciled
+        },
+        UnconfirmedError: class extends FileMutationUnconfirmedError {
+          constructor(receiptError: unknown, verificationError: unknown) {
+            super("delete", receiptError, verificationError)
+          }
+        },
       })
       admission?.handle.commit()
       bumpFileWorkbenchRevision()

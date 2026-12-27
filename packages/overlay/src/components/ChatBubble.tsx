@@ -493,6 +493,9 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                   </For>
                   <ChatBubbleFailureState node={props.node} />
                 </Show>
+                <Show when={isUser() && props.node.terminalReason === "aborted"}>
+                  <ChatBubbleFailureState node={props.node} />
+                </Show>
                 <Show when={traceOpen() && traceSessionID()}>
                   <TracePanel
                     sessionID={traceSessionID()!}

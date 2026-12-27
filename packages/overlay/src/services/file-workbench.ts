@@ -27,8 +27,9 @@ export {
 } from "./file-workbench/tab-admission"
 
 export {
-  createDirtyPathLookup, type FileNode, type FileUploadResult, type FileMoveResult, type FileCopyResult,
-  type FileDeleteResult,
+  createDirtyPathLookup, FileMutationUnconfirmedError, reconcileMoveReceiptFromStat, reconcileDeleteReceiptFromStat,
+  type FileNode, type FileUploadResult, type FileMoveResult, type FileCopyResult, type FileDeleteResult,
+  type FileMutationOperationKind,
 } from "./file-workbench/mutations"
 
 export function replacedDirectories(

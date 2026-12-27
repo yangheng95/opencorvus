@@ -45,9 +45,9 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   const presentation = createMemo(() => createArtifactTimelinePresentation(localeTag()))
   const data = createMemo(() => artifactTimelineData(props.payload, t("artifact.timeline.ungrouped")))
   createEffect(() => {
-    const { moment } = presentation()
+    const { moment, format } = presentation()
     const { groups } = data()
-    timeline?.setOptions({ moment })
+    timeline?.setOptions({ moment, format })
     if (groups.length) timeline?.setGroups(groups)
   })
   const collectItemWidths = (): boolean => {
@@ -190,6 +190,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const { items, groups } = data()
     const options = {
       moment: presentation().moment,
+      format: presentation().format,
       autoResize: false,
       editable: false,
       selectable: true,

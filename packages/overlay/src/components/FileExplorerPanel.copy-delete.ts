@@ -2,7 +2,7 @@ import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { showAppDialog } from "../services/app-dialog"
 import {
   approveDestructiveDeleteTabs, copyFileItem, deleteFileItem, dirtyOpenFileTabsMatchingTargets,
-  type FileCopyResult, type FileDeleteResult,
+  FileMutationUnconfirmedError, type FileCopyResult, type FileDeleteResult,
 } from "../services/file-workbench"
 import { normalizeProjectFilePath } from "../utils/server-path"
 import { localeTag, t } from "../utils/i18n"
@@ -33,7 +33,7 @@ export function createExplorerCopyDelete(
   actions: CopyDeleteActions,
 ) {
   const {
-    currentOperationScope, joinExplorerPath, parentPath, copyNameSuggestion,
+    currentOperationScope, joinExplorerPath, parentPath, copyNameSuggestion, clearDirectoryCaches, refreshFileViews,
     validateTransferDestination, isPathOrDescendant, normalizeExplorerPath,
   } = listing
   const { applyCopyResults, applyDeleteResults, capturePathMutationFocus, captureDeleteFallbackPaths } = results
@@ -78,7 +78,16 @@ export function createExplorerCopyDelete(
         onConfirm: async (value) => {
           if (!ownsOperation()) return
           const destination = normalizeProjectFilePath(value ?? "", scope.directory)
-          receipt = await copyFileItem(item.path, destination, scope)
+          try {
+            receipt = await copyFileItem(item.path, destination, scope)
+          } catch (error) {
+            if (error instanceof FileMutationUnconfirmedError && ownsOperation()) {
+              const refreshDirs = Array.from(new Set([parentPath(item.path), parentPath(destination)]))
+              clearDirectoryCaches(refreshDirs)
+              void refreshFileViews(refreshDirs, scope)
+            }
+            throw error
+          }
           outcome.completed.push(receipt)
         },
       })
@@ -133,6 +142,7 @@ export function createExplorerCopyDelete(
       const copied: FileCopyResult[] = []
       outcome.completed = copied
       outcome.target = targetDir
+      const unconfirmedCopyDirs = new Set<string>()
       for (const item of targets) {
         if (!ownsOperation()) return
         const nextPath = joinExplorerPath(targetDir, item.name)
@@ -140,6 +150,10 @@ export function createExplorerCopyDelete(
           copied.push(await copyFileItem(item.path, nextPath, scope))
         } catch (error) {
           recordOperationFailure(outcome, { phase: "member", path: item.path, error })
+          if (error instanceof FileMutationUnconfirmedError) {
+            unconfirmedCopyDirs.add(parentPath(item.path))
+            unconfirmedCopyDirs.add(targetDir)
+          }
           break
         }
       }
@@ -147,6 +161,10 @@ export function createExplorerCopyDelete(
       if (lastCompleted) {
         outcome.refresh = await applyCopyResults(copied, scope, ownsOperation)
         focus.restore(lastCompleted.path, outcome.refresh, ownsOperation)
+      } else if (unconfirmedCopyDirs.size > 0 && ownsOperation()) {
+        const refreshDirs = Array.from(unconfirmedCopyDirs)
+        clearDirectoryCaches(refreshDirs)
+        outcome.refresh = await refreshFileViews(refreshDirs, scope)
       }
     }, focus.onSearchFocusReturn)
   }
@@ -195,6 +213,7 @@ export function createExplorerCopyDelete(
             )
           : undefined
       const deleted: FileDeleteResult[] = []
+      const unconfirmedDeleteParents = new Set<string>()
       outcome.completed = deleted
       try {
         for (const item of targets) {
@@ -203,6 +222,9 @@ export function createExplorerCopyDelete(
             deleted.push(await deleteFileItem(item, scope))
           } catch (error) {
             recordOperationFailure(outcome, { phase: "member", path: item.path, error })
+            if (error instanceof FileMutationUnconfirmedError) {
+              unconfirmedDeleteParents.add(parentPath(item.path))
+            }
             break
           }
         }
@@ -216,6 +238,10 @@ export function createExplorerCopyDelete(
           ownsOperation,
         )
         focus.restoreAfterDelete(fallbackPaths, ownsOperation)
+      } else if (unconfirmedDeleteParents.size > 0 && ownsOperation()) {
+        const refreshDirs = Array.from(unconfirmedDeleteParents)
+        clearDirectoryCaches(refreshDirs)
+        outcome.refresh = await refreshFileViews(refreshDirs, scope)
       }
     }, focus.onSearchFocusReturn)
   }

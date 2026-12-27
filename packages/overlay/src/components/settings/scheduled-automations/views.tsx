@@ -78,7 +78,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
   const view = createAutomationViewModel(controller)
   const {
     renderIntro, selectedPending, selectedRecurrence, detailProjectIDs, detailSessionID, acceptedRunItems,
-    runsByID, runIDs, checkingStatus, canBrowseAutomations, searchKeyboardHintID, automationNavigation,
+    runsByID, runIDs, firstRunInProgress, checkingStatus, canBrowseAutomations, searchKeyboardHintID, automationNavigation,
     feedbackRetryLabel, filterOptions, scopeFilterOptions, projectReadFeedback,
   } = view
   const {
@@ -105,29 +105,50 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                 tone={problem().tone ?? "error"}
                 details={problem().details}
                 actions={
-                  <Show when={problem().retry}>
-                    {(retry) => (
-                      <Button
-                        type="button"
-                        variant={initialLoadError() ? "outline" : "ghost"}
-                        size={initialLoadError() ? "sm" : "mini"}
-                        tone="neutral"
-                        ref={(element) => (refs.errorRetryButton = element)}
-                        disabled={!problem().source && Boolean(busyAction())}
-                        aria-disabled={Boolean(problem().source) && (feedbackRetryPending() || Boolean(busyAction())) || undefined}
-                        aria-busy={feedbackRetryPending() || undefined}
-                        onClick={() => {
-                          if (!busyAction() && !feedbackRetryPending()) retry()()
-                        }}
-                      >
-                        <Icon name="refresh" />
-                        {t(feedbackRetryLabel(problem().source))}
-                      </Button>
-                    )}
-                  </Show>
+                  (problem().openProviders || problem().retry) ? (
+                    <>
+                      <Show when={problem().openProviders}>
+                        {(openProviders) => (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="mini"
+                            tone="neutral"
+                            data-ui="automation-open-providers"
+                            disabled={Boolean(busyAction())}
+                            onClick={() => {
+                              if (!busyAction()) openProviders()()
+                            }}
+                          >
+                            {t("automations.error.open_providers")}
+                          </Button>
+                        )}
+                      </Show>
+                      <Show when={problem().retry}>
+                        {(retry) => (
+                          <Button
+                            type="button"
+                            variant={initialLoadError() ? "outline" : "ghost"}
+                            size={initialLoadError() ? "sm" : "mini"}
+                            tone="neutral"
+                            ref={(element) => (refs.errorRetryButton = element)}
+                            disabled={!problem().source && Boolean(busyAction())}
+                            aria-disabled={Boolean(problem().source) && (feedbackRetryPending() || Boolean(busyAction())) || undefined}
+                            aria-busy={feedbackRetryPending() || undefined}
+                            onClick={() => {
+                              if (!busyAction() && !feedbackRetryPending()) retry()()
+                            }}
+                          >
+                            <Icon name="refresh" />
+                            {t(feedbackRetryLabel(problem().source))}
+                          </Button>
+                        )}
+                      </Show>
+                    </>
+                  ) : undefined
                 }
               >
-                {t(problem().messageKey)}
+                {t(problem().messageKey, problem().messageParams)}
               </Feedback>
             )}
           </Show>
@@ -596,73 +617,94 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         <Show when={acceptedRunItems()}>
                           <Show
                             when={runIDs().length > 0}
-                            fallback={<p class="automation-history-empty">{t("automations.history_empty")}</p>}
+                            fallback={
+                              <p
+                                class="automation-history-empty"
+                                role={firstRunInProgress() ? "status" : undefined}
+                              >
+                                {t(
+                                  firstRunInProgress()
+                                    ? "automations.history_first_run_pending"
+                                    : "automations.history_empty",
+                                )}
+                              </p>
+                            }
                           >
                             <div class="automation-run-list">
                               <For each={runIDs()}>
                                 {(runID) => (
                                   <Show when={runsByID().get(runID)}>
-                                    {(run) => (
-                                      <div class="automation-run-row">
-                                        <Badge
-                                          tone={run().disposition === "target_deleted" ? "warn" : outcomeTone(run().outcome)}
-                                          size="sm"
-                                        >
-                                          {run().disposition === "superseded"
-                                            ? t("automations.outcome.stopped")
-                                            : run().disposition === "target_deleted"
-                                              ? t("automations.disposition.target_deleted")
-                                              : t(`automations.outcome.${run().outcome}`)}
-                                        </Badge>
-                                        <Badge tone="neutral" size="sm" data-ui="automation-run-origin">
-                                          {runOriginLabel("origin" in run() ? (run() as { origin?: string }).origin : undefined)}
-                                        </Badge>
-                                        <span>{formatTimestamp(run().startedAt)}</span>
-                                        <Show when={formatRunDuration(run().startedAt, run().completedAt)}>
-                                          {(duration) => (
-                                            <span class="automation-run-row__duration" data-ui="automation-run-duration">
-                                              {duration()}
+                                    {(run) => {
+                                      const occurrenceStart = () =>
+                                        typeof run().fireStartedAt === "number" ? run().fireStartedAt! : run().startedAt
+                                      const occurrenceLabel = () => formatTimestamp(occurrenceStart())
+                                      const targetStartLabel = () => formatTimestamp(run().startedAt)
+                                      return (
+                                        <div class="automation-run-row">
+                                          <Badge
+                                            tone={run().disposition === "target_deleted" ? "warn" : outcomeTone(run().outcome)}
+                                            size="sm"
+                                          >
+                                            {run().disposition === "superseded"
+                                              ? t("automations.outcome.stopped")
+                                              : run().disposition === "target_deleted"
+                                                ? t("automations.disposition.target_deleted")
+                                                : t(`automations.outcome.${run().outcome}`)}
+                                          </Badge>
+                                          <Badge tone="neutral" size="sm" data-ui="automation-run-origin">
+                                            {runOriginLabel("origin" in run() ? (run() as { origin?: string }).origin : undefined)}
+                                          </Badge>
+                                          <span>{occurrenceLabel()}</span>
+                                          <Show when={targetStartLabel() !== occurrenceLabel()}>
+                                            <span class="automation-run-row__duration" data-ui="automation-run-target-start">
+                                              {t("automations.target_started", { time: targetStartLabel() })}
                                             </span>
-                                          )}
-                                        </Show>
-                                        <Show
-                                          when={run().session}
-                                          fallback={<span class="automation-run-row__project">{runProjectLabel(run()) ?? "—"}</span>}
-                                        >
-                                          {(session) => (
-                                            <Button
-                                              type="button"
-                                              variant="outline"
-                                              size="mini"
-                                              tone="neutral"
-                                              data-ui="automation-open-session"
-                                              aria-disabled={(Boolean(busyAction()) && runningAutomationID() !== automation().id) || undefined}
-                                              onClick={() => {
-                                                if (!busyAction() || runningAutomationID() === automation().id) {
-                                                  void openRunSession(session())
-                                                }
-                                              }}
-                                            >
-                                              <Icon name="message" />
-                                              <span class="automation-run-row__session-label">
-                                                <span>{session().title || session().id}</span>
-                                                <Show when={runProjectLabel(run())}>
-                                                  {(label) => <span class="automation-run-row__project">{label()}</span>}
-                                                </Show>
+                                          </Show>
+                                          <Show when={formatRunDuration(run().startedAt, run().completedAt)}>
+                                            {(duration) => (
+                                              <span class="automation-run-row__duration" data-ui="automation-run-duration">
+                                                {duration()}
                                               </span>
-                                            </Button>
-                                          )}
-                                        </Show>
-                                        <Show when={run().error}>
-                                          {(rawError) => {
-                                            const failure = () => formatAutomationFailure(rawError())
-                                            return (
-                                              <Feedback
-                                                class="automation-run-row__error-feedback"
-                                                tone="error"
-                                                title={failure().title}
-                                                details={failure().details}
-                                                data-ui="automation-run-error"
+                                            )}
+                                          </Show>
+                                          <Show
+                                            when={run().session}
+                                            fallback={<span class="automation-run-row__project">{runProjectLabel(run()) ?? "—"}</span>}
+                                          >
+                                            {(session) => (
+                                              <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="mini"
+                                                tone="neutral"
+                                                data-ui="automation-open-session"
+                                                aria-disabled={(Boolean(busyAction()) && runningAutomationID() !== automation().id) || undefined}
+                                                onClick={() => {
+                                                  if (!busyAction() || runningAutomationID() === automation().id) {
+                                                    void openRunSession(session())
+                                                  }
+                                                }}
+                                              >
+                                                <Icon name="message" />
+                                                <span class="automation-run-row__session-label">
+                                                  <span>{session().title || session().id}</span>
+                                                  <Show when={runProjectLabel(run())}>
+                                                    {(label) => <span class="automation-run-row__project">{label()}</span>}
+                                                  </Show>
+                                                </span>
+                                              </Button>
+                                            )}
+                                          </Show>
+                                          <Show when={run().error}>
+                                            {(rawError) => {
+                                              const failure = () => formatAutomationFailure(rawError())
+                                              return (
+                                                <Feedback
+                                                  class="automation-run-row__error-feedback"
+                                                  tone="error"
+                                                  title={failure().title}
+                                                  details={failure().details}
+                                                  data-ui="automation-run-error"
                                                 data-run-id={runID}
                                               >
                                                 {failure().summary}
@@ -671,7 +713,8 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                           }}
                                         </Show>
                                       </div>
-                                    )}
+                                      )
+                                    }}
                                   </Show>
                                 )}
                               </For>

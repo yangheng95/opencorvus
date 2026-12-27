@@ -156,12 +156,66 @@ const defaultLocale = moment.locale()
 await import("moment/dist/locale/zh-cn.js")
 moment.locale(defaultLocale)
 
+export function createArtifactTimelineAxisFormat(locale: string) {
+  if (locale === "zh-CN" || locale.toLowerCase().startsWith("zh")) {
+    return {
+      minorLabels: {
+        millisecond: "SSS",
+        second: "s秒",
+        minute: "HH:mm",
+        hour: "HH:mm",
+        weekday: "M月D日 ddd",
+        day: "D日",
+        week: "第w周",
+        month: "M月",
+        year: "YYYY年",
+      },
+      majorLabels: {
+        millisecond: "HH:mm:ss",
+        second: "M月D日 HH:mm",
+        minute: "M月D日 ddd",
+        hour: "M月D日 ddd",
+        weekday: "YYYY年M月",
+        day: "YYYY年M月",
+        week: "YYYY年M月",
+        month: "YYYY年",
+        year: "",
+      },
+    }
+  }
+  return {
+    minorLabels: {
+      millisecond: "SSS",
+      second: "s",
+      minute: "HH:mm",
+      hour: "HH:mm",
+      weekday: "ddd D",
+      day: "D",
+      week: "w",
+      month: "MMM",
+      year: "YYYY",
+    },
+    majorLabels: {
+      millisecond: "HH:mm:ss",
+      second: "D MMMM HH:mm",
+      minute: "ddd D MMMM",
+      hour: "ddd D MMMM",
+      weekday: "MMMM YYYY",
+      day: "MMMM YYYY",
+      week: "MMMM YYYY",
+      month: "YYYY",
+      year: "",
+    },
+  }
+}
+
 export function createArtifactTimelinePresentation(locale: string) {
-  const dateLocale = locale === "zh-CN" ? "zh-cn" : "en"
+  const dateLocale = locale === "zh-CN" || locale.toLowerCase().startsWith("zh") ? "zh-cn" : "en"
   const createMoment: MomentConstructor1 = (input, format, strict) => moment(input, format, strict).locale(dateLocale)
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "long" })
   return {
     moment: createMoment,
+    format: createArtifactTimelineAxisFormat(locale),
     timeZone: dates.resolvedOptions().timeZone,
     formatDateTime: (value: string) => dates.format(Date.parse(value)),
   }

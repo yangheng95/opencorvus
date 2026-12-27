@@ -1,74 +1,29 @@
 import { For, Show } from "solid-js"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { ApiError } from "../services/api"
-import { committedFileWarning, FileEditorAdmissionError, type FileRefreshReceipt } from "../services/file-workbench"
+import {
+  committedFileWarning, FileEditorAdmissionError, FileMutationUnconfirmedError, type FileRefreshReceipt,
+} from "../services/file-workbench"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
 import {
-  type ExplorerFailureOperation, type ExplorerFeedback, type ExplorerOutcome, type ExplorerFailure,
-  type ExplorerValidation,
+  type ExplorerFeedback, type ExplorerOutcome, type ExplorerFailure, type ExplorerValidation,
 } from "./FileExplorerPanel.contract"
+import { explorerDirectoryDisplayPath, fileErrorSummary } from "./FileExplorerPanel.error-summary"
 
-function operationFailureMessage(operation: ExplorerFailureOperation): string {
-  const keys: Record<ExplorerFailureOperation, string> = {
-    "create-file": "explorer.create_failed",
-    "create-directory": "explorer.create_failed",
-    rename: "explorer.rename_failed",
-    copy: "explorer.copy_failed",
-    move: "explorer.move_failed",
-    delete: "explorer.delete_failed",
-    refresh: "explorer.refresh_failed",
-    open: "explorer.open_failed",
-    upload: "explorer.upload_failed",
-    load: "explorer.load_failed",
-    search: "explorer.search_failed",
-  }
-  return t(keys[operation])
-}
+export { explorerDirectoryDisplayPath, fileErrorSummary } from "./FileExplorerPanel.error-summary"
 
-export function explorerDirectoryDisplayPath(path: string | undefined): string | undefined {
-  return path === "" ? t("explorer.root_directory") : path === undefined ? undefined : filePathLabel(path)
-}
-
-export function fileErrorSummary(error: unknown, operation: ExplorerFailureOperation, fallback = operationFailureMessage(operation)): string {
-  if (error instanceof ApiError && error.body && typeof error.body === "object" && !Array.isArray(error.body)) {
-    const body = error.body as { name?: unknown; data?: unknown }
-    const data =
-      body.data && typeof body.data === "object" && !Array.isArray(body.data)
-        ? (body.data as Record<string, unknown>)
-        : undefined
-    const summary = (key: string, field: string) => {
-      const value = data?.[field]
-      return typeof value === "string"
-        ? t(key, { path: field === "targetDir" || (field === "path" && operation === "load") ? explorerDirectoryDisplayPath(value) : filePathLabel(value) })
-        : fallback
-    }
-    switch (body.name) {
-      case "FileEntryChangedError":
-        return summary("explorer.error.entry_changed", "path")
-      case "FileConflictError":
-      case "FileUploadConflictError":
-        return summary("explorer.error.destination_exists", "path")
-      case "FileNotFoundError":
-        return summary("explorer.error.not_found", "path")
-      case "FileInvalidPathError":
-        return summary("explorer.error.invalid_path", "path")
-      case "FileUploadInvalidTargetError":
-        return summary("explorer.error.invalid_upload_target", "targetDir")
-      case "FileUploadInvalidNameError":
-        return summary("explorer.error.invalid_upload_name", "name")
-      case "FileUploadInvalidContentError":
-        return summary("explorer.error.invalid_upload_content", "name")
-    }
-  }
-  return fallback
+function isUnconfirmedFailure(failure: ExplorerFailure): boolean {
+  return failure.error instanceof FileMutationUnconfirmedError
 }
 
 function feedbackTone(feedback: ExplorerFeedback): "neutral" | "error" | "warning" | "success" {
+  if (feedback.kind === "failure") {
+    return feedback.error instanceof FileMutationUnconfirmedError ? "warning" : "error"
+  }
   if (feedback.kind !== "outcome") return "error"
   if (
-    feedback.failures.some((failure) => !isStoppedFailure(failure)) ||
+    feedback.failures.some((failure) => !isStoppedFailure(failure) && !isUnconfirmedFailure(failure)) ||
     feedback.refresh.some((read) => read.state.status === "failed") ||
     (feedback.postOpen?.status === "failed" && !isStoppedFailure(feedback.postOpen))
   )
@@ -160,6 +115,8 @@ function feedbackMessage(feedback: ExplorerFeedback): string {
         if (isUnchangedMove(feedback)) return alreadyAtDestinationMessage(feedback)
         if (feedback.failures.length > 0 && feedback.failures.every(isCancelledFailure) && feedback.refresh.length === 0)
           return t("explorer.operation_cancelled")
+        if (feedback.failures.length > 0 && feedback.failures.every(isUnconfirmedFailure))
+          return t("explorer.operation_unconfirmed")
         return t("explorer.no_completed_items")
       }
       const path = filePathLabel(feedback.completed[0]!.path)
@@ -262,7 +219,7 @@ export function ExplorerActionFeedback(props: { feedback: ExplorerFeedback; data
               {(failure) => (
                 <Feedback
                   class="file-explorer-feedback"
-                  tone={isStoppedFailure(failure) ? "warning" : "error"}
+                  tone={isStoppedFailure(failure) || isUnconfirmedFailure(failure) ? "warning" : "error"}
                   details={formatErrorDetails(failure.error) || undefined}
                 >
                   {outcomeFailureMessage(outcome(), failure)}

@@ -10,7 +10,7 @@ import { createAutomationRefresh } from "../../../services/automation-refresh"
 import { loadDiscoveredProjects } from "../../../services/workspace"
 import { showAppDialog } from "../../../services/app-dialog"
 import { loadProviderInfo } from "../../../services/config-load"
-import { closeConfigDialog } from "../../../services/config-dialog-control"
+import { closeConfigDialog, openConfigDialog } from "../../../services/config-dialog-control"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
 import { t } from "../../../utils/i18n"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
@@ -18,7 +18,7 @@ import { randomUUID } from "../../../utils/random-id"
 import {
   type AutomationDeleteOrigin, type AutomationError, type AutomationMutationOwner,
   type AutomationRefreshRequest, type ScheduledAutomationsPanelProps, type ScheduledAutomationsController,
-  automationFailure, resolvePostDeleteFocusAutomationID,
+  automationFailure, classifyAutomationProviderLoad, resolvePostDeleteFocusAutomationID,
 } from "./model"
 import { createAutomationReads, createManualRunWaits } from "./reads"
 import { createAutomationFormActions } from "./form-actions"
@@ -347,17 +347,18 @@ export function createScheduledAutomationsController(
     const generation = ++reads.providerGeneration
     const authority = captureApiAuthority()
     const hadRetryFocus = Boolean(options.returnFocusFromRetry && document.activeElement === refs.errorRetryButton)
-    const details = await loadProviderInfo().then(
-      (issues) => issues.map((issue) => issue.message),
-      (cause) => [formatErrorDetails(cause)],
+    const result = await loadProviderInfo().then(
+      (issues) => ({ ok: true as const, issues }),
+      (cause) => ({ ok: false as const, cause }),
     )
     if (reads.disposed || generation !== reads.providerGeneration || !isApiAuthorityCurrent(authority)) return
-    setProviderError(details.length ? {
-      messageKey: "automations.error.provider_setup_failed",
-      details: details.join("\n\n"),
+    const classified = classifyAutomationProviderLoad(result)
+    setProviderError(classified ? {
+      ...classified,
       retry: () => void initializeProviders({ returnFocusFromRetry: true }),
+      ...(classified.tone === "warning" ? { openProviders: () => void openConfigDialog("providers") } : {}),
     } : null)
-    if (!details.length && hadRetryFocus) {
+    if (!classified && hadRetryFocus) {
       focusAfterRender(() => {
         if (document.activeElement !== document.body) return
         if (showForm()) return refs.formNameInput

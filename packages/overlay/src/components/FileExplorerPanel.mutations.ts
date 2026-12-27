@@ -4,8 +4,8 @@ import { createClipboardCopy } from "./ui/clipboard-copy"
 import { showAppDialog } from "../services/app-dialog"
 import {
   fileEditorReserved,
-  FileEditorAdmissionError, createFileItem, moveFileItem, openFileEditor, requestFileExplorerFolder,
-  uploadDroppedFiles, type FileMoveResult, type FileNode,
+  FileEditorAdmissionError, FileMutationUnconfirmedError, createFileItem, moveFileItem, openFileEditor,
+  requestFileExplorerFolder, uploadDroppedFiles, type FileMoveResult, type FileNode,
 } from "../services/file-workbench"
 import { isWindowsPath, normalizeProjectFilePath, projectFileLocation } from "../utils/server-path"
 import { localeTag, t } from "../utils/i18n"
@@ -165,6 +165,7 @@ export function createExplorerMutations(
     const moved: FileMoveResult[] = []
     outcome.completed = moved
     outcome.target = targetDir
+    const unconfirmedParents = new Set<string>()
     for (const item of targets) {
       if (!ownsOperation()) return
       const nextPath = joinExplorerPath(targetDir, item.name)
@@ -176,6 +177,10 @@ export function createExplorerMutations(
         moved.push(await moveFileItem(item, nextPath, scope))
       } catch (error) {
         recordOperationFailure(outcome, { phase: "member", path: item.path, error })
+        if (error instanceof FileMutationUnconfirmedError) {
+          unconfirmedParents.add(parentPath(item.path))
+          unconfirmedParents.add(targetDir)
+        }
         break
       }
     }
@@ -183,6 +188,10 @@ export function createExplorerMutations(
     if (lastCompleted) {
       outcome.refresh = await applyMoveResults(moved, scope, ownsOperation)
       focus?.restore(lastCompleted.path, outcome.refresh, ownsOperation)
+    } else if (unconfirmedParents.size > 0 && ownsOperation()) {
+      const targetsToRefresh = Array.from(unconfirmedParents)
+      clearDirectoryCaches(targetsToRefresh)
+      outcome.refresh = await refreshFileViews(targetsToRefresh, scope)
     }
   }
 
@@ -357,11 +366,19 @@ export function createExplorerMutations(
         confirmErrorSummary: (error) => fileErrorSummary(error, operation),
         onConfirm: async (value) => {
           if (!ownsOperation()) return
-          node = await createFileItem({
-            path: joinExplorerPath(targetDir, value ?? ""),
-            type,
-            content: type === "file" ? "" : undefined,
-          }, scope)
+          try {
+            node = await createFileItem({
+              path: joinExplorerPath(targetDir, value ?? ""),
+              type,
+              content: type === "file" ? "" : undefined,
+            }, scope)
+          } catch (error) {
+            if (error instanceof FileMutationUnconfirmedError && ownsOperation()) {
+              clearDirectoryCaches([targetDir])
+              void refreshFileViews([targetDir], scope)
+            }
+            throw error
+          }
           outcome.completed.push(node)
         },
       })
@@ -435,6 +452,11 @@ export function createExplorerMutations(
             receipt = await moveFileItem(item, renaming ? nextPath : destination, scope)
           } catch (error) {
             if (!ownsOperation()) return
+            if (error instanceof FileMutationUnconfirmedError) {
+              const refreshDirs = Array.from(new Set([parentPath(item.path), parentPath(destination)]))
+              clearDirectoryCaches(refreshDirs)
+              void refreshFileViews(refreshDirs, scope)
+            }
             if (!(error instanceof FileEditorAdmissionError) || error.reason !== "cancelled") throw error
             recordOperationFailure(outcome, { phase: "member", path: item.path, error })
             return
@@ -549,6 +571,10 @@ export function createExplorerMutations(
       outcome.refresh = await refreshFileViews([targetDir], scope)
     } catch (error) {
       recordOperationFailure(outcome, { phase: "operation", error })
+      if (error instanceof FileMutationUnconfirmedError && ownsUploadOperation()) {
+        clearDirectoryCaches([targetDir])
+        outcome.refresh = await refreshFileViews([targetDir], scope)
+      }
     } finally {
       if (uploadRequest === controller) uploadRequest = undefined
       if (ownsUploadOperation()) {

@@ -52,8 +52,10 @@ function timelineSegmentKey(message: MessageInfo, session: SessionInfo, stage: s
     sessionID: message.sessionID,
     agentID: isUserStage(stage) ? "" : message.agentID,
     author: isUserStage(stage) ? message.author : undefined,
-    // A hook can share the receiving agent's stage. Its notice replaces only its own prompt.
-    guardContinuation: message.role === "user" && message.habitGuard ? message.id : undefined,
+    // Every persisted user submission owns an independent turn card, timestamp,
+    // copy button, and fork/edit boundary — even when an earlier turn stopped
+    // before an assistant message persisted or a hook shared the agent's stage.
+    userMessageID: isUserStage(stage) || message.role === "user" ? message.id : undefined,
     stage,
     parentSessionID: message.parentSessionID || session.parentSessionID || "",
   })
