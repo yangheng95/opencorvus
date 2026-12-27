@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Round 17 — OpenCorvus Harness 实机审计与系统性架构优化（Slices BQ–BT，端口 `18351`–`18355`，32/32 项 `[CLEAN]` 缺陷全量根治含 6 P1、上游 SSE 实时流根因修复与 18 图双语明暗可见 Chromium 视觉复核）](records/2026-12/2026-12-28-round17-18351-astra-real-machine-audit-and-optimization.md)
 - [Round 18（Slices BQ–BT · 端口 18451–18454）Astra 实机全链路审计与根因优化记录（21 项 `[CLEAN]` 源码根因根治含 5 P1 + 5 图双语明暗可见 Chromium 视觉复核）](records/2026-12/2026-12-27-round18-slices-bq-bt-ports-18451-18454-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 第十七轮 Astra 实机深度审计（Slices BQ–BT，端口 18511–18524，10 项零冲突根因修复含 2 P1 与可见 Chromium 实机复验）与源码优化方案](records/2026-12/2026-12-27-round17-harness-slices-bq-bt-ports-18511-18524-audit-and-optimization.md)
 - [Harness Slices BQ & BR Astra 实机审计与源码优化方案（Round 17，14/15 项 `[CLEAN]` 缺陷零冲突根治含 2 P1 + 8 图可见 Chrome 视觉验收，`BQ-05` 显式延期）](records/2026-12/2026-12-28-harness-slices-bq-br-astra-audit-and-optimization.md)
