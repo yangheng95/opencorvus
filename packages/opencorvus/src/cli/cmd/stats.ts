@@ -65,6 +65,16 @@ export const StatsCommand = cmd({
           "按项目筛选（默认全部，空字符串表示当前项目）",
         ),
         type: "string",
+        coerce: (raw: unknown) => {
+          if (raw === undefined) return undefined
+          if (Array.isArray(raw)) {
+            throw new TypeError(local("--project may only be specified once", "--project 只能指定一次"))
+          }
+          if (typeof raw !== "string") {
+            throw new TypeError(local("--project must be a string", "--project 必须是字符串"))
+          }
+          return raw
+        },
       })
   },
   handler: async (args) => {

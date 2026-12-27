@@ -64,7 +64,7 @@ Memory is frozen background context, not execution authority (rules belong in AG
       }
     }
     const filePath = path.join(root, ".opencorvus", "MEMORY.md")
-    let raw: string
+    let rawBytes: Buffer
     try {
       signal?.throwIfAborted()
       const chunks: Buffer[] = []
@@ -73,18 +73,21 @@ Memory is frozen background context, not execution authority (rules belong in AG
         signal?.throwIfAborted()
         chunks.push(chunk)
       }
-      raw = Buffer.concat(chunks).toString("utf8")
+      rawBytes = Buffer.concat(chunks)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
       throw error
     }
-    const trimmed = raw.trim()
+    const byteOverflow = rawBytes.byteLength > WORKSPACE_MEMORY_MAX_BYTES
+    const raw = rawBytes.toString("utf8")
+    const prefixBounded = truncateUtf8Bytes(raw, WORKSPACE_MEMORY_MAX_BYTES)
+    const trimmed = prefixBounded.value.trim()
     if (!trimmed) return null
     const allLines = trimmed.split(/\r?\n/)
     const slicedLines = allLines.slice(0, WORKSPACE_MEMORY_MAX_LINES)
     const byteBounded = truncateUtf8Bytes(slicedLines.join("\n"), WORKSPACE_MEMORY_MAX_BYTES)
     const bounded = byteBounded.value
-    const truncated = allLines.length > WORKSPACE_MEMORY_MAX_LINES || byteBounded.truncated
+    const truncated = byteOverflow || allLines.length > WORKSPACE_MEMORY_MAX_LINES || prefixBounded.truncated || byteBounded.truncated
     const safe = sanitizeMemoryText(bounded)
     return [
       "## Workspace .opencorvus/MEMORY.md",

@@ -23,57 +23,63 @@ export const getUsage = fn(
     metadata: z.custom<ProviderMetadata>().optional(),
   }),
   (input) => {
-    const safe = (value: number | null | undefined) => {
+    const safeInt = (value: number | null | undefined) => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return 0
+      return value
+    }
+    const safeFinite = (value: number | null | undefined) => {
       if (!Number.isFinite(value) || Number(value) < 0) return 0
       return Number(value)
     }
     const record = (value: unknown): Record<string, unknown> | undefined =>
       value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
-    const validOptionalCount = (value: unknown) =>
-      value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0)
+    const validIntCount = (value: unknown): value is number =>
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    const validOptionalCount = (value: unknown) => value === undefined || value === null || validIntCount(value)
     const rawUsage = record((input.usage as { raw?: unknown }).raw)
     const rawPromptDetails = record(rawUsage?.prompt_tokens_details)
     const rawCompletionDetails = record(rawUsage?.completion_tokens_details)
 
-    const rawCountsValid = [
+    const rawInputCountsValid = [
       input.usage.inputTokens,
-      input.usage.outputTokens,
-      input.usage.totalTokens,
       input.usage.inputTokenDetails?.noCacheTokens,
       input.usage.inputTokenDetails?.cacheReadTokens,
       input.usage.inputTokenDetails?.cacheWriteTokens,
+      rawPromptDetails?.cached_tokens,
+    ].every(validOptionalCount)
+    const rawOutputCountsValid = [
+      input.usage.outputTokens,
       input.usage.outputTokenDetails?.textTokens,
       input.usage.outputTokenDetails?.reasoningTokens,
-      rawPromptDetails?.cached_tokens,
       rawCompletionDetails?.reasoning_tokens,
     ].every(validOptionalCount)
+    const rawCountsValid = rawInputCountsValid && rawOutputCountsValid && validOptionalCount(input.usage.totalTokens)
 
-    const baseMeasured = [input.usage.inputTokens, input.usage.outputTokens].every(
-      (count) => typeof count === "number" && Number.isFinite(count) && count >= 0,
-    )
-    const inputTokens = safe(input.usage.inputTokens)
-    const outputTokens = safe(input.usage.outputTokens)
-    const reasoningTokens = safe(input.usage.outputTokenDetails?.reasoningTokens)
-    const textOutputTokens = safe(input.usage.outputTokenDetails?.textTokens ?? outputTokens - reasoningTokens)
-    const cacheReadInputTokens = safe(input.usage.inputTokenDetails?.cacheReadTokens)
+    const baseMeasured = validIntCount(input.usage.inputTokens) && validIntCount(input.usage.outputTokens)
+    const inputTokens = safeInt(input.usage.inputTokens)
+    const outputTokens = safeInt(input.usage.outputTokens)
+    const reasoningTokens = safeInt(input.usage.outputTokenDetails?.reasoningTokens)
+    const textOutputTokens = safeInt(input.usage.outputTokenDetails?.textTokens ?? outputTokens - reasoningTokens)
+    const cacheReadInputTokens = safeInt(input.usage.inputTokenDetails?.cacheReadTokens)
     function providerUsage(provider: string, field: string) {
       const usage = input.metadata?.[provider]?.usage
       if (usage && typeof usage === "object" && !Array.isArray(usage)) return usage[field]
     }
-    const reportedWrites = input.usage.inputTokenDetails?.cacheWriteTokens ??
-        input.metadata?.["anthropic"]?.["cacheCreationInputTokens"] ??
-        providerUsage("bedrock", "cacheWriteInputTokens") ??
-        providerUsage("venice", "cacheCreationInputTokens") ??
-        0
-    const cacheWriteInputTokens = safe(reportedWrites as number)
+    const reportedWrites =
+      input.usage.inputTokenDetails?.cacheWriteTokens ??
+      input.metadata?.["anthropic"]?.["cacheCreationInputTokens"] ??
+      providerUsage("bedrock", "cacheWriteInputTokens") ??
+      providerUsage("venice", "cacheCreationInputTokens") ??
+      0
+    const cacheWriteInputTokens = safeInt(reportedWrites as number)
 
     // Gemini Interactions reports tool-use prompt tokens in usage.raw.total_tool_use_tokens
     // separately from total_input_tokens; include them once when omitted from normalized input.
     const interactionsToolUseTokens = iife(() => {
       if (input.model.api.protocol !== "google-interactions") return 0
-      const toolTokens = safe(rawUsage?.total_tool_use_tokens as number | undefined)
+      const toolTokens = safeInt(rawUsage?.total_tool_use_tokens as number | undefined)
       if (toolTokens <= 0) return 0
-      const rawTotal = safe(rawUsage?.total_tokens as number | undefined)
+      const rawTotal = safeInt(rawUsage?.total_tokens as number | undefined)
       if (rawTotal > 0 && rawTotal >= inputTokens + outputTokens + toolTokens) return toolTokens
       return 0
     })
@@ -88,37 +94,60 @@ export const getUsage = fn(
     const details = input.usage.inputTokenDetails
     const metadataWrites = details?.cacheWriteTokens == null && cacheWriteInputTokens > 0
     const reportedTotal = input.usage.totalTokens
-    const separateWrites = (isAnthropicFamily || metadataWrites) && (
-      details?.noCacheTokens != null
+    const separateWrites =
+      (isAnthropicFamily || metadataWrites) &&
+      (details?.noCacheTokens != null
         ? details.noCacheTokens + cacheReadInputTokens === inputTokens
         : reportedTotal === inputTokens + cacheWriteInputTokens + outputTokens ||
-          (reportedTotal == null && (metadataWrites || cacheReadInputTokens + cacheWriteInputTokens > inputTokens))
-    )
+          (reportedTotal == null && (metadataWrites || cacheReadInputTokens + cacheWriteInputTokens > inputTokens)))
     const normalizedInput = inputTokens + (separateWrites ? cacheWriteInputTokens : 0)
-    const uncached = safe(details?.noCacheTokens ?? normalizedInput - cacheReadInputTokens - cacheWriteInputTokens)
-    const adjustedInputTokens = uncached + interactionsToolUseTokens
-    const total = adjustedInputTokens + cacheReadInputTokens + cacheWriteInputTokens + textOutputTokens + reasoningTokens
-    const measured = baseMeasured && rawCountsValid && validOptionalCount(reportedWrites) &&
-      uncached + cacheReadInputTokens + cacheWriteInputTokens === normalizedInput &&
-      textOutputTokens + reasoningTokens === outputTokens &&
-      (reportedTotal == null || reportedTotal === total ||
+    const uncached = safeInt(details?.noCacheTokens ?? normalizedInput - cacheReadInputTokens - cacheWriteInputTokens)
+
+    const inputPartitionValid =
+      validIntCount(input.usage.inputTokens) &&
+      rawInputCountsValid &&
+      validOptionalCount(reportedWrites) &&
+      uncached + cacheReadInputTokens + cacheWriteInputTokens === normalizedInput
+    const outputPartitionValid =
+      validIntCount(input.usage.outputTokens) &&
+      rawOutputCountsValid &&
+      textOutputTokens + reasoningTokens === outputTokens
+
+    // When an optional breakdown is fractional, negative, or fails to conserve its parent total,
+    // discard the corrupt breakdown and retain the safe-integer measured parent count so ledger
+    // recording and token budgets remain accurate without inflating totals or charging unsupported cost.
+    const effectiveInput = inputPartitionValid
+      ? uncached + interactionsToolUseTokens
+      : inputTokens + interactionsToolUseTokens
+    const effectiveCacheRead = inputPartitionValid ? cacheReadInputTokens : 0
+    const effectiveCacheWrite = inputPartitionValid ? cacheWriteInputTokens : 0
+    const effectiveOutput = outputPartitionValid ? textOutputTokens : outputTokens
+    const effectiveReasoning = outputPartitionValid ? reasoningTokens : 0
+    const total = effectiveInput + effectiveCacheRead + effectiveCacheWrite + effectiveOutput + effectiveReasoning
+    const breakdownsTrusted = inputPartitionValid && outputPartitionValid
+    const measured =
+      baseMeasured &&
+      rawCountsValid &&
+      breakdownsTrusted &&
+      (reportedTotal == null ||
+        reportedTotal === total ||
         (interactionsToolUseTokens > 0 && reportedTotal + interactionsToolUseTokens === total))
 
     const cacheWrite1hInputTokens = iife(() => {
-      if (!isAnthropicFamily || cacheWriteInputTokens <= 0) return 0
+      if (!isAnthropicFamily || effectiveCacheWrite <= 0) return 0
       const rawCreation = record(rawUsage?.cache_creation)
       if (rawCreation && "ephemeral_1h_input_tokens" in rawCreation) {
-        return Math.min(cacheWriteInputTokens, safe(rawCreation.ephemeral_1h_input_tokens as number))
+        return Math.min(effectiveCacheWrite, safeInt(rawCreation.ephemeral_1h_input_tokens as number))
       }
       const anthropicMeta = record(input.metadata?.anthropic)
       const metaUsage = record(anthropicMeta?.usage)
       const metaRawCreation = record(metaUsage?.cache_creation)
       if (metaRawCreation && "ephemeral_1h_input_tokens" in metaRawCreation) {
-        return Math.min(cacheWriteInputTokens, safe(metaRawCreation.ephemeral_1h_input_tokens as number))
+        return Math.min(effectiveCacheWrite, safeInt(metaRawCreation.ephemeral_1h_input_tokens as number))
       }
       const metaCreation = record(anthropicMeta?.cacheCreation ?? metaUsage?.cacheCreation)
       if (metaCreation && "ephemeral1hInputTokens" in metaCreation) {
-        return Math.min(cacheWriteInputTokens, safe(metaCreation.ephemeral1hInputTokens as number))
+        return Math.min(effectiveCacheWrite, safeInt(metaCreation.ephemeral1hInputTokens as number))
       }
       const iterations = Array.isArray(anthropicMeta?.iterations)
         ? anthropicMeta.iterations
@@ -132,32 +161,32 @@ export const getUsage = fn(
           if (!iter || iter.type === "advisor") continue
           const camelCreation = record(iter.cacheCreation)
           const snakeCreation = record(iter.cache_creation)
-          sum += safe(
+          sum += safeInt(
             (camelCreation?.ephemeral1hInputTokens ?? snakeCreation?.ephemeral_1h_input_tokens) as number | undefined,
           )
         }
-        return Math.min(cacheWriteInputTokens, sum)
+        return Math.min(effectiveCacheWrite, sum)
       }
       const bedrockDetails = providerUsage("bedrock", "cacheDetails")
       if (Array.isArray(bedrockDetails)) {
         let sum = 0
         for (const entry of bedrockDetails) {
           const detail = record(entry)
-          if (detail?.ttl === "1h") sum += safe(detail.inputTokens as number | undefined)
+          if (detail?.ttl === "1h") sum += safeInt(detail.inputTokens as number | undefined)
         }
-        return Math.min(cacheWriteInputTokens, sum)
+        return Math.min(effectiveCacheWrite, sum)
       }
       return 0
     })
 
     const tokens = {
       total,
-      input: adjustedInputTokens,
-      output: textOutputTokens,
-      reasoning: reasoningTokens,
+      input: effectiveInput,
+      output: effectiveOutput,
+      reasoning: effectiveReasoning,
       cache: {
-        write: cacheWriteInputTokens,
-        read: cacheReadInputTokens,
+        write: effectiveCacheWrite,
+        read: effectiveCacheRead,
       },
     }
 
@@ -174,19 +203,26 @@ export const getUsage = fn(
       // An absent or inconsistent measurement is unknown coverage even for a
       // priced model. Consuming an unpriced cache category yields unpriced.
       billing: measured
-        ? { status: input.model.cost.available === true && !missingConsumedCacheRate ? ("priced" as const) : ("unpriced" as const) }
+        ? {
+            status:
+              input.model.cost.available === true && !missingConsumedCacheRate
+                ? ("priced" as const)
+                : ("unpriced" as const),
+          }
         : undefined,
-      cost: safe(
-        new Decimal(0)
-          .add(new Decimal(tokens.input).mul(costInfo?.input ?? 0).div(1_000_000))
-          .add(new Decimal(tokens.output).mul(costInfo.output).div(1_000_000))
-          .add(new Decimal(tokens.cache.read).mul(costInfo.cache.read).div(1_000_000))
-          .add(new Decimal(cacheWriteStandardTokens).mul(costInfo.cache.write).div(1_000_000))
-          .add(new Decimal(cacheWrite1hInputTokens).mul(cacheWrite1hRate).div(1_000_000))
-          // Reasoning tokens have already been separated from ordinary output.
-          .add(new Decimal(tokens.reasoning).mul(costInfo.reasoning ?? costInfo.output).div(1_000_000))
-          .toNumber(),
-      ),
+      cost: breakdownsTrusted
+        ? safeFinite(
+            new Decimal(0)
+              .add(new Decimal(tokens.input).mul(costInfo?.input ?? 0).div(1_000_000))
+              .add(new Decimal(tokens.output).mul(costInfo.output).div(1_000_000))
+              .add(new Decimal(tokens.cache.read).mul(costInfo.cache.read).div(1_000_000))
+              .add(new Decimal(cacheWriteStandardTokens).mul(costInfo.cache.write).div(1_000_000))
+              .add(new Decimal(cacheWrite1hInputTokens).mul(cacheWrite1hRate).div(1_000_000))
+              // Reasoning tokens have already been separated from ordinary output.
+              .add(new Decimal(tokens.reasoning).mul(costInfo.reasoning ?? costInfo.output).div(1_000_000))
+              .toNumber(),
+          )
+        : 0,
       tokens,
     }
   },

@@ -18,9 +18,9 @@ const AcceptanceSourceSchema = z
 
 const GherkinScenarioSchema = z
   .object({
-    given: z.array(z.string().min(1)).min(1),
-    when: z.array(z.string().min(1)).min(1),
-    then: z.array(z.string().min(1)).min(1),
+    given: z.array(z.string().trim().min(1)).min(1),
+    when: z.array(z.string().trim().min(1)).min(1),
+    then: z.array(z.string().trim().min(1)).min(1),
   })
   .strict()
   .describe("Gherkin Given/When/Then scenario. Optional — omit for pure code checks.")
@@ -28,8 +28,8 @@ const GherkinScenarioSchema = z
 const RubricLevelSchema = z
   .object({
     score: z.number().int().min(0).describe("Integer score for this level."),
-    label: z.string().min(1).describe("Short level label, e.g. 'fully met'."),
-    anchor: z.string().min(1).describe("Behavioral description: what earns this score."),
+    label: z.string().trim().min(1).describe("Short level label, e.g. 'fully met'."),
+    anchor: z.string().trim().min(1).describe("Behavioral description: what earns this score."),
     passes: z.boolean().describe("Does this level count as pass for binary verdict?"),
   })
   .strict()
@@ -37,7 +37,13 @@ const RubricLevelSchema = z
 export const HeuristicShellSpecSchema = z
   .object({
     kind: z.literal("shell").describe("shell — run an inline command. Requires: cmd; optional cwd."),
-    cmd: z.string().min(1).describe("Shell command. Exit 0 = pass unless expect.exit_code set."),
+    cmd: z
+      .string()
+      .min(1)
+      .refine((value) => value.trim().length > 0, {
+        message: "Shell command must contain non-whitespace characters",
+      })
+      .describe("Shell command. Exit 0 = pass unless expect.exit_code set."),
     cwd: z.string().optional(),
   })
   .strict()
@@ -47,7 +53,7 @@ export const HeuristicScorerSchema = z
     type: z
       .literal("heuristic")
       .describe("heuristic — deterministic shell/script check, pass/fail by exit code. Requires: name, spec{kind}."),
-    name: z.string().min(1),
+    name: z.string().trim().min(1),
     spec: z.discriminatedUnion("kind", [
       HeuristicShellSpecSchema,
       z
@@ -57,7 +63,7 @@ export const HeuristicScorerSchema = z
             .describe(
               "script_ref — run an existing repo script. Requires: path; optional args. Not for contract_audit; contract_audit is its own scorer type.",
             ),
-          path: z.string().min(1).describe("Repo-relative script path that already exists at registration time."),
+          path: z.string().trim().min(1).describe("Repo-relative script path that already exists at registration time."),
           args: z.array(z.string()).optional(),
         })
         .strict(),
@@ -76,8 +82,8 @@ export const LlmJudgeScorerSchema = z
     type: z
       .literal("llm_judge")
       .describe("llm_judge — natural-language rubric evaluation. Requires: name, criteria; optional rubric, inputs."),
-    name: z.string().min(1),
-    criteria: z.string().min(10).describe("Single-criterion evaluation question in natural language."),
+    name: z.string().trim().min(1),
+    criteria: z.string().trim().min(10).describe("Single-criterion evaluation question in natural language."),
     rubric: z
       .array(RubricLevelSchema)
       .min(2)
@@ -109,11 +115,11 @@ export const ContractAuditScorerSchema = z
       .describe(
         "contract_audit — static audit of typed-contract field literals and graph artifact path materialization against registered graph contract_ids. This is a scorer type, not a script_ref path. Requires: name, spec.contract_ids, expect.status='passed'.",
       ),
-    name: z.string().min(1),
+    name: z.string().trim().min(1),
     spec: z
       .object({
         kind: z.literal("contract_graph"),
-        contract_ids: z.array(z.string().min(1)).min(1),
+        contract_ids: z.array(z.string().trim().min(1)).min(1),
       })
       .strict(),
     expect: z

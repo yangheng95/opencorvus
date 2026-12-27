@@ -177,6 +177,13 @@ export async function turn(
       const receipt = await stopping
       const reason = runErrorObject(failure ?? cause)
       const interrupted = signal.aborted && reason.name !== "TimeoutError"
+      const retiredInteractionMessage =
+        !interrupted && reason.name === "InteractionRequired" && receipt.outcome === "accepted"
+          ? t(reason.data?.kind === "permission" ? "retiredPermission" : "retiredQuestion", {
+              requestID: String(reason.data?.requestID ?? ""),
+              sessionID: String(reason.data?.sessionID ?? sessionID),
+            })
+          : undefined
       throw {
         name: !interrupted
           ? reason.name
@@ -188,6 +195,7 @@ export async function turn(
         data: {
           ...reason.data,
           ...(interrupted && { message: interruptionMessage(receipt) }),
+          ...(retiredInteractionMessage && { message: retiredInteractionMessage }),
           inputMessageID: messageID,
           expectedInputMessageID: executingInput,
           interruption: receipt,

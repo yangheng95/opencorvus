@@ -31,8 +31,13 @@ export const ModelsCommand = cmd({
     const { Config } = await import("../../config/config")
     const { Instance } = await import("../../project/instance")
     const { Provider } = await import("../../provider/provider")
+    const rawDir: unknown = args.dir
+    if (Array.isArray(rawDir)) {
+      throw new TypeError(local("--dir may only be specified once", "--dir 只能指定一次"))
+    }
+    const resolvedDir = typeof rawDir === "string" && rawDir.trim() ? path.resolve(rawDir.trim()) : process.cwd()
     await Instance.provide({
-      directory: args.dir?.trim() ? path.resolve(args.dir.trim()) : process.cwd(),
+      directory: resolvedDir,
       async fn() {
         if (args.refresh) {
           const result = await Provider.refreshCatalog()

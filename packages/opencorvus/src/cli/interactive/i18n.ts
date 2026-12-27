@@ -119,6 +119,14 @@ const labels = {
     "question {{requestID}} requires input. Resume session {{sessionID}} with an interactive client.",
     "提问 {{requestID}} 等待回答，请用交互客户端继续会话 {{sessionID}}。",
   ],
+  retiredPermission: [
+    "permission {{requestID}} required input and was cancelled when the non-interactive turn stopped. Start a new turn or continue session {{sessionID}} in an interactive client.",
+    "权限请求 {{requestID}} 需要交互，已在非交互轮次中止时取消；请在交互客户端中发起新轮次或继续会话 {{sessionID}}。",
+  ],
+  retiredQuestion: [
+    "question {{requestID}} required input and was abandoned when the non-interactive turn stopped. Start a new turn or continue session {{sessionID}} in an interactive client.",
+    "提问 {{requestID}} 需要回答，已在非交互轮次中止时放弃；请在交互客户端中发起新轮次或继续会话 {{sessionID}}。",
+  ],
   steerUsage: ["/steer <message>", "/steer <消息>"],
   allow_once: ["Allow once", "仅本次允许"],
   allow_task: ["Allow for task", "本任务允许"],

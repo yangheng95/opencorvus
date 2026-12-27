@@ -4,6 +4,7 @@ import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { ZodError } from "zod"
 import { targetOptions } from "./run"
+import { coerceOutputPath } from "../output/result"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { EOL } from "os"
@@ -51,7 +52,13 @@ export const ExportCommand = cmd({
         coerce: coerceExportFormat,
         describe: local("export format", "导出格式"),
       },
-      output: { type: "string", requiresArg: true, alias: "o", describe: local("destination file", "目标文件") },
+      output: {
+        type: "string",
+        requiresArg: true,
+        alias: "o",
+        coerce: coerceOutputPath,
+        describe: local("destination file", "目标文件"),
+      },
     }),
   handler: async (args) => {
     const { withTarget } = await import("../execution/target")

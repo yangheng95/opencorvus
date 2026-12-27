@@ -5,6 +5,7 @@ import { displayWidth, padCells } from "../terminal/width"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
 import { sessionForExport } from "./export"
+import { coerceOutputPath } from "../output/result"
 import type { Session } from "../../session"
 import { HarnessOpSchema, HarnessStreamQueryBoundSchema } from "../../runtime/harness-protocol"
 import fs from "node:fs/promises"
@@ -19,8 +20,28 @@ import { targetOptions } from "../run-options"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { HttpQueryLimit } from "@/server/query-schema"
 
-function targetDirectory(dir?: string): string {
-  return dir?.trim() ? path.resolve(dir.trim()) : process.cwd()
+export function targetDirectory(dir?: string): string {
+  const raw: unknown = dir
+  if (Array.isArray(raw)) {
+    throw new TypeError(local("--dir may only be specified once", "--dir 只能指定一次"))
+  }
+  return typeof raw === "string" && raw.trim() ? path.resolve(raw.trim()) : process.cwd()
+}
+
+export function validateRolloutViewSelection(args: {
+  summary?: boolean
+  timeline?: boolean
+  benchmark?: boolean
+}): void {
+  const selected = [args.summary, args.timeline, args.benchmark].filter(Boolean).length
+  if (selected > 1) {
+    throw new Error(
+      local(
+        "Specify at most one of --summary, --timeline, or --benchmark",
+        "--summary、--timeline、--benchmark 最多只能指定一个",
+      ),
+    )
+  }
 }
 
 async function pagerCmd() {
@@ -110,9 +131,15 @@ const SessionRolloutCommand = cmd({
       .option("output", {
         alias: "o",
         type: "string",
+        requiresArg: true,
+        coerce: coerceOutputPath,
         describe: local("write rollout output to a file path instead of stdout", "将记录写入指定文件"),
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        validateRolloutViewSelection(args)
+        return true
+      }),
   handler: async (args) => {
     const { SessionEventLog } = await import("../../session/event-log")
     const { bootstrap } = await import("../bootstrap")
@@ -576,6 +603,28 @@ export function assertSessionDeleteTargets(targets: Session.Info[]): void {
   }
 }
 
+export function coerceDeleteSearch(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined
+  if (Array.isArray(raw)) {
+    throw new TypeError(local("--search may only be specified once", "--search 只能指定一次"))
+  }
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new TypeError(local("--search requires a nonblank query", "--search 需要非空搜索条件"))
+  }
+  return raw
+}
+
+export function validateSessionDeleteSelector(args: { sessionID?: string; all?: boolean; search?: string }): void {
+  if (args.sessionID && (args.all || args.search !== undefined)) {
+    throw new Error(
+      local(
+        "Cannot combine a session ID with --all or --search",
+        "不能将指定会话标识与 --all 或 --search 同时使用",
+      ),
+    )
+  }
+}
+
 const SessionDeleteCommand = cmd({
   command: "delete [sessionID]",
   aliases: ["rm", "remove"],
@@ -593,6 +642,8 @@ const SessionDeleteCommand = cmd({
       })
       .option("search", {
         type: "string",
+        requiresArg: true,
+        coerce: coerceDeleteSearch,
         describe: local("filter root sessions by title or id", "按标题或标识筛选根会话"),
       })
       .option("yes", {
@@ -601,7 +652,11 @@ const SessionDeleteCommand = cmd({
         describe: local("skip confirmation prompt", "跳过确认"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        validateSessionDeleteSelector(args)
+        return true
+      }),
   handler: async (args) => {
     const { Session } = await import("../../session")
     const { bootstrap } = await import("../bootstrap")

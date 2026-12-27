@@ -436,18 +436,21 @@ const createLocalDefinitionWithModel = z
     reasoningEffort: nonBlank.optional(),
   })
   .strict()
+function toOpenApiBranchSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _schema, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>
+  return rest
+}
+
 export const CreateAutomationBody = definition
   .extend({ requestID })
   .superRefine((input, ctx) => validateDefinition(input, ctx, true))
   .meta({
-    override: {
-      oneOf: [
-        z.toJSONSchema(createProjectDefinitionNoModel),
-        z.toJSONSchema(createProjectDefinitionWithModel),
-        z.toJSONSchema(createLocalDefinitionNoModel),
-        z.toJSONSchema(createLocalDefinitionWithModel),
-      ],
-    },
+    oneOf: [
+      toOpenApiBranchSchema(createProjectDefinitionNoModel),
+      toOpenApiBranchSchema(createProjectDefinitionWithModel),
+      toOpenApiBranchSchema(createLocalDefinitionNoModel),
+      toOpenApiBranchSchema(createLocalDefinitionWithModel),
+    ],
   })
 export const UpdateAutomationBody = definition.partial().extend({
   expectedRevisionId: nonBlank,
