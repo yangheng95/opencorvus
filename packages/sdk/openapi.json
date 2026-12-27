@@ -11872,6 +11872,76 @@
         ],
         "type": "object"
       },
+      "ExportSessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "properties": {
+                "info": {
+                  "$ref": "#/components/schemas/Message"
+                },
+                "parts": {
+                  "items": {
+                    "$ref": "#/components/schemas/Part"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "info",
+                "parts"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "time": {
+                "properties": {
+                  "archived": {
+                    "type": "number"
+                  },
+                  "created": {
+                    "type": "number"
+                  },
+                  "pinned": {
+                    "type": "number"
+                  },
+                  "updated": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated"
+                ],
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "time"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "session",
+          "messages"
+        ],
+        "type": "object"
+      },
       "ExternalAuth": {
         "properties": {
           "metadata": {
@@ -18174,6 +18244,16 @@
         },
         "type": "object"
       },
+      "Message": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UserMessage"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessage"
+          }
+        ]
+      },
       "MessageAbortedError": {
         "properties": {
           "data": {
@@ -23734,6 +23814,7 @@
             "type": "integer"
           },
           "scopeKey": {
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -24770,6 +24851,85 @@
           "edges",
           "audits",
           "activations"
+        ],
+        "type": "object"
+      },
+      "RsiOperatorPolicySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedModules": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "prompt",
+                    "skill",
+                    "micro_tool",
+                    "hook",
+                    "meta",
+                    "expert_squad"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gatewayDailyLimitUsd": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minEvidence": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operationLimitUsd": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planLimitUsd": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "allowedModules",
+          "minEvidence",
+          "operationLimitUsd",
+          "planLimitUsd",
+          "gatewayDailyLimitUsd"
         ],
         "type": "object"
       },
@@ -30955,6 +31115,115 @@
           "cacheRead",
           "cacheWrite",
           "total"
+        ],
+        "type": "object"
+      },
+      "UserMessage": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "author": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "copySources": {
+            "$ref": "#/components/schemas/MessageCopyEvidence"
+          },
+          "deliveryLane": {
+            "enum": [
+              "next_turn",
+              "next_step"
+            ],
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "format": {
+            "$ref": "#/components/schemas/OutputFormat"
+          },
+          "id": {
+            "type": "string"
+          },
+          "includeMcpTools": {
+            "type": "boolean"
+          },
+          "model": {
+            "properties": {
+              "modelID": {
+                "type": "string"
+              },
+              "providerID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "providerID",
+              "modelID"
+            ],
+            "type": "object"
+          },
+          "orderKey": {
+            "type": "string"
+          },
+          "pendingDelivery": {
+            "type": "boolean"
+          },
+          "role": {
+            "const": "user",
+            "type": "string"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "summary": {
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "time": {
+            "properties": {
+              "created": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "created"
+            ],
+            "type": "object"
+          },
+          "tools": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "variant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionID",
+          "author",
+          "role",
+          "time",
+          "agent",
+          "model"
         ],
         "type": "object"
       },
@@ -41950,9 +42219,14 @@
               "schema": {
                 "properties": {
                   "taskID": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -43405,9 +43679,14 @@
               "schema": {
                 "properties": {
                   "taskID": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -57764,18 +58043,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "messages": {
-                      "items": {},
-                      "type": "array"
-                    },
-                    "session": {}
-                  },
-                  "required": [
-                    "session",
-                    "messages"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/ExportSessionResponse"
                 }
               }
             },
@@ -66439,9 +66707,14 @@
             }
           },
           {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
             "in": "query",
             "name": "recover",
             "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
               "type": "string"
             }
           },
@@ -68300,6 +68573,7 @@
             "name": "id",
             "required": true,
             "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -68441,6 +68715,7 @@
             "name": "id",
             "required": true,
             "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -68891,6 +69166,9 @@
                         "lastKnownGoodCommit": {
                           "type": "string"
                         },
+                        "operatorPolicy": {
+                          "$ref": "#/components/schemas/RsiOperatorPolicySummary"
+                        },
                         "projectAutoActivation": {
                           "type": "boolean"
                         },
@@ -68981,6 +69259,7 @@
                         "autoEvolveEnabled",
                         "projectAutoActivation",
                         "allowBuiltinToolEvolution",
+                        "operatorPolicy",
                         "triggerPolicy",
                         "triggerLimits",
                         "triggerReadiness",
@@ -69189,6 +69468,9 @@
                             "lastKnownGoodCommit": {
                               "type": "string"
                             },
+                            "operatorPolicy": {
+                              "$ref": "#/components/schemas/RsiOperatorPolicySummary"
+                            },
                             "projectAutoActivation": {
                               "type": "boolean"
                             },
@@ -69279,6 +69561,7 @@
                             "autoEvolveEnabled",
                             "projectAutoActivation",
                             "allowBuiltinToolEvolution",
+                            "operatorPolicy",
                             "triggerPolicy",
                             "triggerLimits",
                             "triggerReadiness",
@@ -79460,9 +79743,14 @@
             }
           },
           {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
             "in": "query",
             "name": "recover",
             "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
               "type": "string"
             }
           },
@@ -81321,6 +81609,7 @@
             "name": "id",
             "required": true,
             "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -81462,6 +81751,7 @@
             "name": "id",
             "required": true,
             "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -81912,6 +82202,9 @@
                         "lastKnownGoodCommit": {
                           "type": "string"
                         },
+                        "operatorPolicy": {
+                          "$ref": "#/components/schemas/RsiOperatorPolicySummary"
+                        },
                         "projectAutoActivation": {
                           "type": "boolean"
                         },
@@ -82002,6 +82295,7 @@
                         "autoEvolveEnabled",
                         "projectAutoActivation",
                         "allowBuiltinToolEvolution",
+                        "operatorPolicy",
                         "triggerPolicy",
                         "triggerLimits",
                         "triggerReadiness",
@@ -82210,6 +82504,9 @@
                             "lastKnownGoodCommit": {
                               "type": "string"
                             },
+                            "operatorPolicy": {
+                              "$ref": "#/components/schemas/RsiOperatorPolicySummary"
+                            },
                             "projectAutoActivation": {
                               "type": "boolean"
                             },
@@ -82300,6 +82597,7 @@
                             "autoEvolveEnabled",
                             "projectAutoActivation",
                             "allowBuiltinToolEvolution",
+                            "operatorPolicy",
                             "triggerPolicy",
                             "triggerLimits",
                             "triggerReadiness",

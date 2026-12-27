@@ -458,6 +458,7 @@ export declare namespace Skill {
             } | undefined;
         };
         publicationRevision: string;
+        localFingerprint: string;
         expiresAt: number;
         skills: Record<string, {
             name: string;

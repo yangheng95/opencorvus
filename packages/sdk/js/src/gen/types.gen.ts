@@ -3233,6 +3233,23 @@ export type ExpertSquadSettingsDetail = {
   }
 }
 
+export type ExportSessionResponse = {
+  messages: Array<{
+    info: Message
+    parts: Array<Part>
+  }>
+  session: {
+    id: string
+    time: {
+      archived?: number
+      created: number
+      pinned?: number
+      updated: number
+    }
+    title: string
+  }
+}
+
 export type ExternalAuth = {
   metadata?: {
     [key: string]: string
@@ -4971,6 +4988,8 @@ export type MemoryAgentOverride = {
    */
   variant?: string
 }
+
+export type Message = UserMessage | AssistantMessage
 
 export type MessageAbortedError = {
   data: {
@@ -6867,6 +6886,14 @@ export type RsiOperationDetails = {
     | "done"
 }
 
+export type RsiOperatorPolicySummary = {
+  allowedModules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"> | null
+  gatewayDailyLimitUsd: number | null
+  minEvidence: number | null
+  operationLimitUsd: number | null
+  planLimitUsd: number | null
+}
+
 export type RsiReplayIsolation = {
   available: boolean
   backend: string
@@ -8597,6 +8624,38 @@ export type UsageTokenTotals = {
   output: number
   reasoning: number
   total: number
+}
+
+export type UserMessage = {
+  agent: string
+  author: string
+  copySources?: MessageCopyEvidence
+  deliveryLane?: "next_turn" | "next_step"
+  extra?: {
+    [key: string]: unknown
+  }
+  format?: OutputFormat
+  id: string
+  includeMcpTools?: boolean
+  model: {
+    modelID: string
+    providerID: string
+  }
+  orderKey?: string
+  pendingDelivery?: boolean
+  role: "user"
+  sessionID: string
+  summary?: {
+    body?: string
+    title?: string
+  }
+  time: {
+    created: number
+  }
+  tools?: {
+    [key: string]: boolean
+  }
+  variant?: string
 }
 
 export type VcsBranch = {
@@ -17989,13 +18048,10 @@ export type ExportSessionResponses = {
   /**
    * Session metadata and messages
    */
-  200: {
-    messages: Array<unknown>
-    session: unknown
-  }
+  200: ExportSessionResponse
 }
 
-export type ExportSessionResponse = ExportSessionResponses[keyof ExportSessionResponses]
+export type ExportSessionResponse2 = ExportSessionResponses[keyof ExportSessionResponses]
 
 export type FileListData = {
   body?: never
@@ -21025,7 +21081,10 @@ export type GatewayRsiEventsData = {
     after?: number
     scope?: "global" | "project"
     projectID?: string
-    recover?: string
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    recover?: "true" | "false"
     limit?: number
   }
   url: "/gateway/rsi/events"
@@ -21789,6 +21848,7 @@ export type GatewayRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      operatorPolicy: RsiOperatorPolicySummary
       projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
@@ -21856,6 +21916,7 @@ export type GatewayRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      operatorPolicy: RsiOperatorPolicySummary
       projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
@@ -25390,7 +25451,10 @@ export type GlobalRsiEventsData = {
     after?: number
     scope?: "global" | "project"
     projectID?: string
-    recover?: string
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    recover?: "true" | "false"
     limit?: number
   }
   url: "/global/rsi/events"
@@ -26153,6 +26217,7 @@ export type GlobalRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      operatorPolicy: RsiOperatorPolicySummary
       projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
@@ -26220,6 +26285,7 @@ export type GlobalRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      operatorPolicy: RsiOperatorPolicySummary
       projectAutoActivation: boolean
       projectID: string | null
       repoPath: string

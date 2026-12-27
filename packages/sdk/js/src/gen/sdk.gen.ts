@@ -8252,7 +8252,7 @@ export class Rsi extends HeyApiClient {
       after?: number
       scope?: "global" | "project"
       projectID?: string
-      recover?: string
+      recover?: "true" | "false"
       limit?: number
     },
     options?: Options<never, ThrowOnError>,
@@ -10575,7 +10575,7 @@ export class Rsi2 extends HeyApiClient {
       after?: number
       scope?: "global" | "project"
       projectID?: string
-      recover?: string
+      recover?: "true" | "false"
       limit?: number
     },
     options?: Options<never, ThrowOnError>,
