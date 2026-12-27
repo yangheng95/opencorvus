@@ -393,6 +393,14 @@ export namespace Vcs {
       // rather than passing individual deleted/renamed paths that fail `git stash push -u`.
       const selected = (await statusRows()).filter(entry => !entry.untracked || input?.includeUntracked)
       if (!selected.length) throw new PrerequisiteError({ reason: "nothing_to_commit", message: "No changes to stash" })
+      const conflicted = selected.filter(entry => entry.conflicted).map(entry => entry.path)
+      if (conflicted.length) {
+        throw new PrerequisiteError({
+          reason: "local_changes_conflict",
+          blockingPaths: conflicted,
+          message: "Unmerged files must be resolved before creating a stash.",
+        })
+      }
       const beforeTip = await currentStashTip(cwd)
       const excludePathspecs = await nonIgnoredRuntimeExclusionPathspecs(cwd)
       const args = [

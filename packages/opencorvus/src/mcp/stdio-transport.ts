@@ -108,6 +108,9 @@ export class SupervisedStdioClientTransport implements Transport {
         : await ProcessSupervisor.spawnHostCommand({ ...command, cwd: this.processAuthority.cwd })
     if (!this.closed.signal.aborted) this.handle = handle
     this.lastHandle = handle
+    handle.stdin?.on("error", (error) => {
+      if (!this.closed.signal.aborted) this.onerror?.(error)
+    })
     handle.stdout?.on("data", (chunk: Buffer) => {
       this.readBuffer.append(chunk)
       this.processReadBuffer()
@@ -197,8 +200,14 @@ export class SupervisedStdioClientTransport implements Transport {
     return new Promise((resolve, reject) => {
       const stdin = this.handle?.stdin
       const signal = this.closed.signal
-      if (!stdin || signal.aborted || supervisorStreamClosed(stdin)) throw new StdioTransportClosedError()
+      if (!stdin || signal.aborted || supervisorStreamClosed(stdin)) {
+        reject(new StdioTransportClosedError())
+        return
+      }
+      let settled = false
       const finish = (error?: unknown) => {
+        if (settled) return
+        settled = true
         stdin.off("drain", drain)
         stdin.off("close", closed)
         stdin.off("error", finish)
@@ -208,12 +217,30 @@ export class SupervisedStdioClientTransport implements Transport {
       }
       const drain = () => finish()
       const closed = () => finish(new StdioTransportClosedError())
-      stdin.once("drain", drain)
       stdin.once("close", closed)
       stdin.once("error", finish)
       signal.addEventListener("abort", closed, { once: true })
       try {
-        if (stdin.write(serializeMessage(message))) drain()
+        let flushed = false
+        let waitingDrain = false
+        const maybeResolve = () => {
+          if (flushed && !waitingDrain) finish()
+        }
+        const ok = stdin.write(serializeMessage(message), (writeError?: Error | null) => {
+          if (writeError) {
+            finish(writeError)
+            return
+          }
+          flushed = true
+          maybeResolve()
+        })
+        if (!ok) {
+          waitingDrain = true
+          stdin.once("drain", () => {
+            waitingDrain = false
+            maybeResolve()
+          })
+        }
       } catch (error) {
         finish(error)
       }

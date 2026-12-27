@@ -1,8 +1,11 @@
-import { local } from "../interactive/i18n"
+import { local, t } from "../interactive/i18n"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
+import { stat } from "node:fs/promises"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
+import { targetOptions } from "./run"
+import { attachDirectory } from "./attach"
 import { cmd } from "./cmd"
 import { EOL } from "os"
 
@@ -26,6 +29,17 @@ export const ImportFileInvalidSnapshotError = NamedError.create(
   "ImportFileInvalidSnapshotError",
   z.object({
     file: z.string(),
+    message: z.string(),
+  }),
+)
+
+export const ImportProjectDirectoryMismatchError = NamedError.create(
+  "ImportProjectDirectoryMismatchError",
+  z.object({
+    file: z.string(),
+    sessionID: z.string(),
+    snapshotDirectory: z.string(),
+    targetDirectory: z.string(),
     message: z.string(),
   }),
 )
@@ -92,24 +106,61 @@ export async function readSessionImportFile(file: string) {
   }
 }
 
+export async function resolveImportDirectory(rawDir?: string): Promise<string> {
+  const directory = attachDirectory(rawDir)
+  if (!(await stat(directory).catch(() => undefined))?.isDirectory()) {
+    throw new Error(t("invalidDir", { path: directory }))
+  }
+  return directory
+}
+
+export async function importSessionFromFile(file: string, rawDir?: string): Promise<string> {
+  const { Session } = await import("../../session")
+  const { Instance } = await import("../../project/instance")
+  const { bootstrap } = await import("../bootstrap")
+  const directory = await resolveImportDirectory(rawDir)
+  let importedID = ""
+  await bootstrap(
+    directory,
+    async () => {
+      const exportData = await readSessionImportFile(file)
+      if (exportData.info.projectID !== Instance.project.id) {
+        const expectedDir = exportData.info.directory
+        throw new ImportProjectDirectoryMismatchError({
+          file,
+          sessionID: exportData.info.id,
+          snapshotDirectory: expectedDir,
+          targetDirectory: directory,
+          message: local(
+            `Session snapshot ${exportData.info.id} belongs to project directory "${expectedDir}", not "${directory}". Re-run with \`--dir "${expectedDir}"\`.`,
+            `会话快照 ${exportData.info.id} 属于项目目录 "${expectedDir}"，与当前目录 "${directory}" 不匹配。请使用 \`--dir "${expectedDir}"\` 重新导入。`,
+          ),
+        })
+      }
+      await Session.importSnapshot(exportData)
+      importedID = exportData.info.id
+    },
+    "identity",
+  )
+  return importedID
+}
+
 export const ImportCommand = cmd({
   ...commands.import,
   builder: (yargs: Argv) => {
-    return yargs.positional("file", {
-      describe: local("path to JSON file", "JSON 文件路径"),
-      type: "string",
-      demandOption: true,
-    })
+    return yargs
+      .positional("file", {
+        describe: local("path to JSON file", "JSON 文件路径"),
+        type: "string",
+        demandOption: true,
+      })
+      .options({
+        dir: targetOptions.dir,
+      })
   },
   handler: async (args) => {
-    const { Session } = await import("../../session")
-    const { bootstrap } = await import("../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const exportData = await readSessionImportFile(args.file)
-      await Session.importSnapshot(exportData)
-
-      process.stdout.write(local("Imported session: ", "已导入会话：") + exportData.info.id)
-      process.stdout.write(EOL)
-    }, "identity")
+    const importedID = await importSessionFromFile(args.file, args.dir)
+    process.stdout.write(local("Imported session: ", "已导入会话：") + importedID)
+    process.stdout.write(EOL)
   },
 })

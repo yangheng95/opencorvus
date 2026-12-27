@@ -25,6 +25,7 @@ import {
 } from "./task-stop-fence"
 import {
   acquireTaskRootIngressLease,
+  isTaskRootActivationConsumedByOwnReplyInTransaction,
   renewTaskRootIngressLease,
   taskRootIngressFactsInTransaction,
 } from "./task-root-fact-store"
@@ -42,7 +43,7 @@ import {
   type TaskControlScanResult,
 } from "./task-control-driver"
 import { isCheckpointBlocked } from "@/storage/db-pragmas"
-import { TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
+import { TaskRootActivationSupersededError, TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
 import { joinProcessLiveness } from "./process-liveness"
 import {
   ControlLeaseFenceLostError,
@@ -369,6 +370,18 @@ export function createIngressScanner(deps: {
             leaseMilliseconds,
           })
         } catch (error) {
+          if (
+            error instanceof TaskRootActivationSupersededError &&
+            Database.use((db) =>
+              isTaskRootActivationConsumedByOwnReplyInTransaction(db, {
+                ingressID: currentIngress.id,
+                activationID: acquired.activationID,
+              }),
+            )
+          ) {
+            clearInterval(renewal)
+            return
+          }
           if (
             !(error instanceof ControlLeaseFenceLostError) &&
             isCheckpointBlocked(error) &&

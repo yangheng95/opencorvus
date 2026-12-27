@@ -293,7 +293,22 @@ export function WorkLedgerRoutes() {
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ kind: z.enum(["task", "session"]), id: z.string().min(1) })),
+      validator(
+        "param",
+        z
+          .object({ kind: z.enum(["task", "session"]), id: z.string().min(1) })
+          .superRefine((value, ctx) => {
+            const schema = value.kind === "task" ? Task.shape.id : Identifier.schema("session")
+            const parsed = schema.safeParse(value.id)
+            if (!parsed.success) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["id"],
+                message: parsed.error.issues[0]?.message ?? `Invalid ${value.kind} identifier`,
+              })
+            }
+          }),
+      ),
       async (c) => c.json(await readWorkLedgerSelection({ ...c.req.valid("param"), directory: Instance.directory })),
     )
     .patch(

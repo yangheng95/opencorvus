@@ -1,4 +1,5 @@
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
+import { canonicalForkSearchPattern } from "@/session/fork-search"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { taskUpdatedTimeSql } from "@/engine/store"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
@@ -35,19 +36,7 @@ function searchPattern(search: string | undefined): string | undefined {
   return term ? unicodeCaseInsensitiveGlob(term) : undefined
 }
 
-export function canonicalForkSearchPattern(search: string | undefined): string | undefined {
-  const term = search?.trim()
-  if (!term) return undefined
-  // Session titles persist the generated suffix in English. Match the displayed
-  // suffix in this same query, before ordering and cursor pagination.
-  const normalized = term
-    .replace(/\s*[（(]\s*(?:分支|fork)\s*#(\d+)\s*[）)]/giu, " (fork #$1)")
-    .replace(/(?:分支|\bfork)\s*#(\d+)/giu, "fork #$1")
-    .replace(/\s*[（(]\s*(?:分支|fork)$/iu, " (fork #")
-    .replace(/分支$/u, "fork #")
-    .trim()
-  return normalized === term ? undefined : unicodeCaseInsensitiveGlob(normalized)
-}
+export { canonicalForkSearchPattern }
 
 function canonicalDirectoryFilterValues(db: Database.TxOrDb, rawDirectory: string | undefined): string[] | undefined {
   const trimmed = rawDirectory?.trim()

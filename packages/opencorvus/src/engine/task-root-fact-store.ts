@@ -262,6 +262,49 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
   }
 }
 
+export function isTaskRootActivationConsumedByOwnReplyInTransaction(
+  db: Database.TxOrDb,
+  input: { ingressID: string; activationID: string },
+): boolean {
+  const lease = db
+    .select()
+    .from(EngineControlActivationLeaseTable)
+    .where(eq(EngineControlActivationLeaseTable.id, input.activationID))
+    .get()
+  if (!lease || lease.target !== "task_root_ingress" || lease.target_id !== input.ingressID) return false
+  const latest = controlLeaseAuthorityInTransaction(db, "task_root_ingress", lease.target_id)
+  if (!latest || latest.lease.id !== lease.id || latest.released) return false
+  const ingress = db
+    .select()
+    .from(EngineTaskRootIngressTable)
+    .where(eq(EngineTaskRootIngressTable.id, lease.target_id))
+    .get()
+  if (!ingress || taskDeletedInTransaction(db, ingress.task_id)) return false
+  const stops = listTaskStopWavesInTransaction(db, ingress.task_id)
+  const stoppedIngress = stops.some(
+    (wave) =>
+      wave.settledEventID !== undefined &&
+      taskStopCoversIngress(wave, { executionEpoch: ingress.execution_epoch, sequence: ingress.sequence }),
+  )
+  if (stoppedIngress || stops.some((wave) => !wave.settledEventID)) return false
+  return db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(
+      and(
+        sql`json_extract(${MessageTable.data}, '$.activationID') = ${input.activationID}`,
+        completedReplyPredicateSql({
+          data: sql`${MessageTable.data}`,
+          messageID: sql`${MessageTable.id}`,
+          userMessageID: sql`json_extract(${MessageTable.data}, '$.parentID')`,
+          includeFailedReply: true,
+        }),
+      ),
+    )
+    .all()
+    .some((row) => assistantActivityState(db, row.id) !== "pending")
+}
+
 export function assertTaskRootAssistantActivationFenceInTransaction(
   db: Database.TxOrDb,
   input: {

@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
+import { canonicalForkSearchPattern } from "@/session/fork-search"
 import {
   ARTIFACT_SPACE_CATEGORIES,
   ArtifactSpaceItem,
@@ -206,13 +207,23 @@ function buildSearchCondition(searchRaw?: string) {
   if (!cleaned) return sql``
   const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
   const globPattern = unicodeCaseInsensitiveGlob(cleaned)
+  const forkGlobPattern = canonicalForkSearchPattern(cleaned)
+  const ownerTitleExpr = sql`COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)`
   const hasPunctuation = /[^\p{L}\p{M}\p{N}_\s]/u.test(cleaned)
-  const literalCond = sql`(
-    e.title GLOB ${globPattern}
-    OR COALESCE(e.subtitle, '') GLOB ${globPattern}
-    OR COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title) GLOB ${globPattern}
-    OR COALESCE(e.search_text, '') GLOB ${globPattern}
-  )`
+  const literalCond = forkGlobPattern
+    ? sql`(
+        e.title GLOB ${globPattern}
+        OR COALESCE(e.subtitle, '') GLOB ${globPattern}
+        OR ${ownerTitleExpr} GLOB ${globPattern}
+        OR ${ownerTitleExpr} GLOB ${forkGlobPattern}
+        OR COALESCE(e.search_text, '') GLOB ${globPattern}
+      )`
+    : sql`(
+        e.title GLOB ${globPattern}
+        OR COALESCE(e.subtitle, '') GLOB ${globPattern}
+        OR ${ownerTitleExpr} GLOB ${globPattern}
+        OR COALESCE(e.search_text, '') GLOB ${globPattern}
+      )`
   if (hasPunctuation) {
     return sql`AND ${literalCond}`
   }
