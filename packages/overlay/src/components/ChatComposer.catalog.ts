@@ -3,6 +3,7 @@ import { projectDirectoryKey } from "../utils/project-directory"
 import { createSignal, createMemo, createEffect, on, onCleanup, untrack } from "solid-js"
 import { t } from "../utils/i18n"
 import { expertSquadDescription } from "../utils/expert-squad-description"
+import { builtinSkillDescription, builtinSkillSearchTerms } from "../utils/builtin-skill-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { boardStore } from "../store/board"
@@ -155,7 +156,8 @@ export function createComposerCatalog(props: ChatComposerProps) {
         kind: "skill",
         id: skill.name,
         label: skill.name,
-        description: skill.description,
+        description: builtinSkillDescription(skill).text,
+        sourceDescription: builtinSkillSearchTerms(skill).join(" "),
       }),
     ),
     missionSkills: props.missionSkills.map(

@@ -2,11 +2,11 @@ import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
 import {
-  canSaveMissionDraftEdit,
   isMissionDraftEditDirty,
   loadEditableMissionDraft,
   MISSION_DRAFT_MAX_LENGTH,
   MissionDraftEditUnconfirmedError,
+  missionDraftEditValidationIssue,
   type MissionDraftEditInput,
   type MissionRecord,
 } from "../services/mission"
@@ -52,6 +52,7 @@ export function MissionDraftEditDialog(props: {
   const [request, setRequest] = createSignal("")
   const [saving, setSaving] = createSignal(false)
   const [error, setError] = createSignal<{ cause: unknown }>()
+  const [validationError, setValidationError] = createSignal<string>()
   const [leaving, setLeaving] = createSignal(false)
   const [openingAuthority, setOpeningAuthority] = createSignal<ApiAuthority>()
   const [review, setReview] = createSignal<DraftReview>()
@@ -80,16 +81,22 @@ export function MissionDraftEditDialog(props: {
     const current = savedReview()
     return current?.kind === "confirmed" ? current.text : props.target?.expectedRequest
   }
-  const staticSaveDisabled = () =>
-    !canSaveMissionDraftEdit({
+  const staticValidationIssue = () =>
+    missionDraftEditValidationIssue({
       request: request(),
       expectedRequest: expectedRequest(),
       saving: false,
       connectionChanged: connectionChanged(),
       requiresReview: requiresReview(),
     })
-  const saveDisabled = () =>
-    !canSaveMissionDraftEdit({
+  // Allow explicit submission on a blanked-out request so keyboard and pointer
+  // users receive inline required-field guidance instead of a silent no-op.
+  const staticSaveDisabled = () => {
+    const issue = staticValidationIssue()
+    return issue !== undefined && issue !== "empty"
+  }
+  const validationIssue = () =>
+    missionDraftEditValidationIssue({
       request: request(),
       expectedRequest: expectedRequest(),
       saving: saving(),
@@ -107,6 +114,7 @@ export function MissionDraftEditDialog(props: {
         setRequest(target?.expectedRequest ?? "")
         setSaving(false)
         setError(undefined)
+        setValidationError(undefined)
         setLeaving(false)
         setReview(undefined)
       },
@@ -185,7 +193,14 @@ export function MissionDraftEditDialog(props: {
     const authority = openingAuthority()
     const expected = expectedRequest()
     const text = request().trim()
-    if (!target || !authority || !expected || saveDisabled()) return
+    const issue = validationIssue()
+    if (issue === "empty") {
+      setValidationError(t("mission_board.create.enter_request"))
+      if (requestInput?.isConnected) requestInput.focus()
+      return
+    }
+    if (!target || !authority || !expected || issue !== undefined) return
+    setValidationError(undefined)
     const currentGeneration = generation
     const origin = document.activeElement
     const ownsTarget = () => generation === currentGeneration && props.target === target
@@ -308,18 +323,34 @@ export function MissionDraftEditDialog(props: {
             maxlength={MISSION_DRAFT_MAX_LENGTH}
             required
             readOnly={saving()}
+            aria-invalid={validationError() ? "true" : undefined}
+            aria-describedby={validationError() ? "missionDraftEditValidation" : undefined}
             aria-busy={saving() || undefined}
             onInput={(event) => {
-              if (!saving()) setRequest(event.currentTarget.value)
+              if (!saving()) {
+                const next = event.currentTarget.value
+                setRequest(next)
+                if (validationError() && next.trim()) setValidationError(undefined)
+              }
             }}
             onKeyDown={(event) => {
-              if (isFormSubmitShortcut(event, true) && !saveDisabled()) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
+              if (isFormSubmitShortcut(event, true)) {
+                const issue = validationIssue()
+                if (issue === undefined || issue === "empty") {
+                  event.preventDefault()
+                  event.currentTarget.form?.requestSubmit()
+                }
               }
             }}
           />
         </TextField.Root>
+        <Show when={validationError()}>
+          {(message) => (
+            <Feedback id="missionDraftEditValidation" tone="error" data-ui="mission-draft-edit-validation">
+              {message()}
+            </Feedback>
+          )}
+        </Show>
         <Show when={connectionChanged()}>
           <Feedback tone="error">{t("mission_board.edit.connection_changed")}</Feedback>
         </Show>

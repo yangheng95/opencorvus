@@ -2,7 +2,12 @@ import { allowsMotion } from "../../utils/motion"
 import { Timeline } from "vis-timeline"
 import "vis-timeline/styles/vis-timeline-graph2d.css"
 import { Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js"
-import { artifactTimelineData, computeFittedTimelineWindow, createArtifactTimelinePresentation } from "../../services/artifact-timeline"
+import {
+  artifactTimelineData,
+  computeFittedTimelineWindow,
+  computeReadableTimelineAxis,
+  createArtifactTimelinePresentation,
+} from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localeTag, t } from "../../utils/i18n"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
@@ -32,6 +37,17 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
   let fitted = true
   let fitScope: "authored" | "all" = "all"
+  let lastAxisKey = ""
+  const applyReadableAxis = (startMs: number, endMs: number, centerWidth?: number) => {
+    if (!timeline || !host) return
+    const width = centerWidth ?? host.querySelector<HTMLElement>(".vis-panel.vis-center")?.getBoundingClientRect().width ?? 0
+    if (width <= 0) return
+    const axis = computeReadableTimelineAxis(endMs - startMs, width)
+    const key = axis ? `${axis.scale}:${axis.step}` : "auto"
+    if (key === lastAxisKey) return
+    lastAxisKey = key
+    timeline.setOptions({ timeAxis: axis })
+  }
   const measuredWidths = new Map<string, number>()
   const keyboardHintID = createUniqueId()
   const [selectedID, setSelectedID] = createSignal<string>()
@@ -105,10 +121,12 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const windowRange = solveWindow()
     if (windowRange) {
       const animate = animation && allowsMotion()
+      applyReadableAxis(windowRange.start, windowRange.end, centerWidth)
       timeline.setWindow(windowRange.start, windowRange.end, { animation: animate })
       if (!animate && collectItemWidths()) {
         const refined = solveWindow()
         if (refined && (refined.start !== windowRange.start || refined.end !== windowRange.end)) {
+          applyReadableAxis(refined.start, refined.end, centerWidth)
           timeline.setWindow(refined.start, refined.end, { animation: false })
         }
       }
@@ -235,8 +253,11 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     timeline = groups.length ? new Timeline(host, items, groups, options) : new Timeline(host, items, options)
     // With resize polling disabled, a settled initial viewport still needs its
     // final layout pass before the library completes its first draw.
-    timeline.on("rangechanged", (event: { byUser?: boolean }) => {
+    timeline.on("rangechanged", (event: { byUser?: boolean; start?: Date; end?: Date }) => {
       if (event?.byUser) fitted = false
+      if (event?.start instanceof Date && event?.end instanceof Date) {
+        applyReadableAxis(event.start.getTime(), event.end.getTime())
+      }
       timeline?.redraw()
     })
     resizeObserver = new ResizeObserver((entries) => {
@@ -250,6 +271,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       if (centerWidth > 0 && centerWidth !== lastCenterWidth) {
         lastCenterWidth = centerWidth
         if (fitted) fitAll(false, fitScope)
+        else {
+          const current = timeline.getWindow()
+          applyReadableAxis(current.start.getTime(), current.end.getTime(), centerWidth)
+        }
       }
     })
     resizeObserver.observe(host)

@@ -156,6 +156,23 @@ export function isMissionDraftEditDirty(request: string, expectedRequest: string
   return request.trim() !== (expectedRequest ?? "").trim()
 }
 
+export type MissionDraftEditValidationIssue = "empty" | "too_long" | "unchanged" | "blocked"
+
+export function missionDraftEditValidationIssue(input: {
+  request: string
+  expectedRequest: string | undefined
+  saving: boolean
+  connectionChanged: boolean
+  requiresReview: boolean
+}): MissionDraftEditValidationIssue | undefined {
+  if (input.saving || input.connectionChanged || input.requiresReview) return "blocked"
+  const trimmed = input.request.trim()
+  if (!trimmed) return "empty"
+  if (trimmed.length > MISSION_DRAFT_MAX_LENGTH) return "too_long"
+  if (!isMissionDraftEditDirty(input.request, input.expectedRequest)) return "unchanged"
+  return undefined
+}
+
 export function canSaveMissionDraftEdit(input: {
   request: string
   expectedRequest: string | undefined
@@ -163,10 +180,7 @@ export function canSaveMissionDraftEdit(input: {
   connectionChanged: boolean
   requiresReview: boolean
 }): boolean {
-  if (input.saving || input.connectionChanged || input.requiresReview) return false
-  const trimmed = input.request.trim()
-  if (!trimmed || trimmed.length > MISSION_DRAFT_MAX_LENGTH) return false
-  return isMissionDraftEditDirty(input.request, input.expectedRequest)
+  return missionDraftEditValidationIssue(input) === undefined
 }
 
 export class MissionDraftEditUnconfirmedError extends AggregateError {

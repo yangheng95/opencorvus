@@ -150,6 +150,53 @@ export function computeFittedTimelineWindow(input: {
   return { start: windowStart, end: windowStart + span }
 }
 
+export type TimelineAxisScale = "minute" | "hour" | "day" | "week" | "month" | "year"
+
+const TIMELINE_AXIS_CANDIDATES: ReadonlyArray<{ scale: TimelineAxisScale; step: number; ms: number }> = [
+  { scale: "minute", step: 1, ms: 60_000 },
+  { scale: "minute", step: 5, ms: 5 * 60_000 },
+  { scale: "minute", step: 15, ms: 15 * 60_000 },
+  { scale: "minute", step: 30, ms: 30 * 60_000 },
+  { scale: "hour", step: 1, ms: 3_600_000 },
+  { scale: "hour", step: 2, ms: 2 * 3_600_000 },
+  { scale: "hour", step: 3, ms: 3 * 3_600_000 },
+  { scale: "hour", step: 6, ms: 6 * 3_600_000 },
+  { scale: "hour", step: 12, ms: 12 * 3_600_000 },
+  { scale: "day", step: 1, ms: 86_400_000 },
+  { scale: "day", step: 2, ms: 2 * 86_400_000 },
+  { scale: "day", step: 3, ms: 3 * 86_400_000 },
+  { scale: "day", step: 5, ms: 5 * 86_400_000 },
+  { scale: "week", step: 1, ms: 7 * 86_400_000 },
+  { scale: "week", step: 2, ms: 14 * 86_400_000 },
+  { scale: "month", step: 1, ms: 30 * 86_400_000 },
+  { scale: "month", step: 2, ms: 60 * 86_400_000 },
+  { scale: "month", step: 3, ms: 90 * 86_400_000 },
+  { scale: "month", step: 6, ms: 180 * 86_400_000 },
+  { scale: "year", step: 1, ms: 365 * 86_400_000 },
+  { scale: "year", step: 2, ms: 2 * 365 * 86_400_000 },
+  { scale: "year", step: 5, ms: 5 * 365 * 86_400_000 },
+]
+
+const MIN_TIMELINE_TICK_PX = 48
+
+/**
+ * Derive a readable vis-timeline `{ scale, step }` for the active time window
+ * and center canvas width so narrow docks keep month/day context instead of
+ * collapsing a multi-day range onto a year-only month scale.
+ */
+export function computeReadableTimelineAxis(
+  spanMs: number,
+  canvasWidth: number,
+): { scale: TimelineAxisScale; step: number } | undefined {
+  if (!Number.isFinite(spanMs) || spanMs <= 0 || !Number.isFinite(canvasWidth) || canvasWidth <= 0) return undefined
+  for (const candidate of TIMELINE_AXIS_CANDIDATES) {
+    if ((candidate.ms / spanMs) * canvasWidth >= MIN_TIMELINE_TICK_PX) {
+      return { scale: candidate.scale, step: candidate.step }
+    }
+  }
+  return undefined
+}
+
 // Moment locale modules register globally; keep the existing default while
 // supplying each timeline with its own explicitly localized date instances.
 const defaultLocale = moment.locale()

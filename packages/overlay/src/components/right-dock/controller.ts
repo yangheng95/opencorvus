@@ -27,6 +27,7 @@ export function createRightDockController(props: RightDockProps) {
   let disposed = false
   let focusReturn: { origin: Element; tabID?: string } | undefined
   let overflowActivation: { origin: Element; tabID: string } | undefined
+  let addMenuLaunch: { kind: "delegated" } | { kind: "dock-tab"; origin: Element } | undefined
   let pendingUserTabSelectID: string | null = null
   let altSplitSuppressTabID: string | null = null
   let altSplitSuppressTimer: ReturnType<typeof setTimeout> | undefined
@@ -280,6 +281,7 @@ export function createRightDockController(props: RightDockProps) {
     disposed = true
     focusReturn = undefined
     overflowActivation = undefined
+    addMenuLaunch = undefined
     pendingUserTabSelectID = null
     altSplitSuppressTabID = null
     if (altSplitSuppressTimer !== undefined) {
@@ -513,16 +515,61 @@ export function createRightDockController(props: RightDockProps) {
     props.onAddMenuOpenChange(true)
   }
 
+  const SELF_FOCUSING_ADD_MENU_PANELS = new Set<RightDockPanel>(["explorer", "search", "terminal", "browser"])
+
+  function clearAddMenuLaunch(): void {
+    addMenuLaunch = undefined
+  }
+
+  function markDelegatedAddMenuLaunch(): void {
+    addMenuLaunch = { kind: "delegated" }
+  }
+
+  function reopenClosedTabFromAddMenu(): void {
+    const origin = document.activeElement ?? document.body
+    props.onReopenClosedTab()
+    const activeID = props.active()
+    const activeTab = activeID ? props.tabs().find((tab) => tab.id === activeID) : undefined
+    if (
+      activeTab &&
+      activeTab.panel !== "file" &&
+      !SELF_FOCUSING_ADD_MENU_PANELS.has(activeTab.panel) &&
+      origin
+    ) {
+      addMenuLaunch = { kind: "dock-tab", origin }
+      return
+    }
+    addMenuLaunch = { kind: "delegated" }
+  }
+
   function launchCatalogTool(meta: RightDockPanelMeta): void {
+    const origin = document.activeElement ?? document.body
+    addMenuLaunch =
+      SELF_FOCUSING_ADD_MENU_PANELS.has(meta.id) || !origin
+        ? { kind: "delegated" }
+        : { kind: "dock-tab", origin }
     if (meta.id === "browser") {
       props.onNewBrowserTab(nextBlankBrowserTab().id)
-      return
-    }
-    if (meta.id === "terminal") {
+    } else if (meta.id === "terminal") {
       props.onNewTerminalTab(nextBlankTerminalTab().id)
-      return
+    } else {
+      props.onOpen(meta.id)
     }
-    props.onOpen(meta.id)
+  }
+
+  function onAddMenuCloseAutoFocus(event: Event): void {
+    const launch = addMenuLaunch
+    addMenuLaunch = undefined
+    if (!launch) return
+    event.preventDefault()
+    if (launch.kind !== "dock-tab") return
+    const request = { origin: launch.origin }
+    focusReturn = request
+    queueMicrotask(() => {
+      if (focusReturn !== request) return
+      reflowScheduler.cancel()
+      reflowAndRestoreFocus()
+    })
   }
 
   const toolGroups = createMemo(() =>
@@ -612,7 +659,11 @@ export function createRightDockController(props: RightDockProps) {
     tabIcon,
     tabLabel,
     openTabChooserFromStrip,
+    clearAddMenuLaunch,
+    markDelegatedAddMenuLaunch,
+    reopenClosedTabFromAddMenu,
     launchCatalogTool,
+    onAddMenuCloseAutoFocus,
     toolGroups,
     bindings,
   }
