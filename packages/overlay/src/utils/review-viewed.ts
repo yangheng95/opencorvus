@@ -10,6 +10,7 @@ export type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["sta
 
 const CHANGE_STATUS_FILTERS: readonly ChangeStatusFilter[] = [
   "all",
+  "conflicted",
   "modified",
   "added",
   "deleted",
@@ -17,11 +18,11 @@ const CHANGE_STATUS_FILTERS: readonly ChangeStatusFilter[] = [
 ]
 
 export function visibleChangeStatusFilters(
-  counts: Readonly<Record<ChangeStatusFilter, number>>,
+  counts: Readonly<Partial<Record<ChangeStatusFilter, number>>>,
   activeFilter: ChangeStatusFilter,
 ): ChangeStatusFilter[] {
   return CHANGE_STATUS_FILTERS.filter(
-    (status) => status !== "changed" || counts.changed > 0 || activeFilter === "changed",
+    (status) => (status !== "changed" && status !== "conflicted") || counts[status] > 0 || activeFilter === status,
   )
 }
 

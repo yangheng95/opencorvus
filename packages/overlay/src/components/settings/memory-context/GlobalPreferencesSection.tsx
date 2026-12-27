@@ -1,6 +1,8 @@
 import { Feedback } from "../../ui/Feedback"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { estimateTokenCount } from "@opencorvus-ai/util/token-throughput"
+import { GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH } from "@opencorvus-ai/transport-protocol"
+import { preferenceNoteDraft, preferenceNoteExcerpt } from "../../../utils/global-preference"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import {
   addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, isGlobalMemoryClearIntent,
@@ -94,6 +96,18 @@ export function GlobalPreferencesSection(props: {
     return Boolean(editingGlobal() && limit && displayedTokenCount() > limit)
   })
   const [globalNoteDraft, setGlobalNoteDraft] = createSignal("")
+  const noteDraft = createMemo(() => preferenceNoteDraft(globalNoteDraft()))
+  const noteLimitMessage = () => t("dialog.input_too_long", { max: number(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH) })
+  function noteErrorMessage(cause: unknown) {
+    if (cause instanceof ApiError && cause.status === 400 && cause.body && typeof cause.body === "object") {
+      const { error, data } = cause.body as { error?: { code?: string; message?: unknown }[]; data?: { message?: unknown } }
+      const issue = Array.isArray(error) ? error[0] : undefined
+      if (issue?.code === "too_big") return noteLimitMessage()
+      const message = issue?.message ?? data?.message
+      if (typeof message === "string" && message.trim()) return message
+    }
+    return t("memory.global_note_failed")
+  }
   const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
   const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
   const [deletingGlobalNotes, setDeletingGlobalNotes] = createSignal<ReadonlySet<string>>(new Set())
@@ -297,8 +311,8 @@ export function GlobalPreferencesSection(props: {
 
   async function handleAddGlobalNote(event?: Event) {
     event?.preventDefault()
-    const content = globalNoteDraft().trim()
-    if (disposed || !content || addingGlobalNote()) return
+    const { content, valid } = noteDraft()
+    if (disposed || !valid || addingGlobalNote()) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority)
     setAddingGlobalNote(true)
@@ -552,7 +566,7 @@ export function GlobalPreferencesSection(props: {
             <div class="memory-global-notes-block">
               <p class="memory-global-notes-title">{t("memory.global_notes_heading")}</p>
               <form class="memory-global-note-form" onSubmit={(event) => void handleAddGlobalNote(event)}>
-                <TextField.Root size="sm">
+                <TextField.Root size="sm" invalid={noteDraft().overLimit}>
                   <TextField.Input
                     type="text"
                     autocomplete="off"
@@ -586,6 +600,12 @@ export function GlobalPreferencesSection(props: {
                       if (globalNoteError() !== undefined) setGlobalNoteError(undefined)
                     }}
                   />
+                  <TextField.Description>
+                    {number(noteDraft().content.length)} / {number(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)}
+                  </TextField.Description>
+                  <Show when={noteDraft().overLimit}>
+                    <TextField.ErrorMessage role="alert">{noteLimitMessage()}</TextField.ErrorMessage>
+                  </Show>
                 </TextField.Root>
                 <Button
                   type="submit"
@@ -593,7 +613,7 @@ export function GlobalPreferencesSection(props: {
                   size="sm"
                   tone="neutral"
                   data-ui="global-memory-note-add"
-                  disabled={!globalNoteDraft().trim()}
+                  disabled={!noteDraft().valid}
                   aria-disabled={addingGlobalNote() || undefined}
                   aria-busy={addingGlobalNote() || undefined}
                 >
@@ -604,7 +624,7 @@ export function GlobalPreferencesSection(props: {
               <Show when={globalNoteError()}>
                 {(cause) => (
                   <Feedback tone="error" details={formatErrorDetails(cause())}>
-                    {t("memory.global_note_failed")}
+                    {noteErrorMessage(cause())}
                   </Feedback>
                 )}
               </Show>
@@ -621,8 +641,8 @@ export function GlobalPreferencesSection(props: {
                           tone="danger"
                           data-chrome="icon-action"
                           data-ui="delete-global-note"
-                          label={t("memory.delete_button_title", { title: note.content })}
-                          armedDescription={t("memory.delete_confirm", { title: note.content })}
+                          label={t("memory.delete_button_title", { title: preferenceNoteExcerpt(note.content) })}
+                          armedDescription={t("memory.delete_confirm", { title: preferenceNoteExcerpt(note.content) })}
                           disabled={deletingGlobalNotes().has(note.id)}
                           onConfirm={() => void handleDeleteGlobalNote(note.id)}
                           confirmChildren={<Icon name="check" size="compact" />}

@@ -151,7 +151,7 @@
 
 .memory-global-note-form {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--ui-gap-sm);
   min-width: 0;
 }

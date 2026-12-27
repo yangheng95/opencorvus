@@ -1,5 +1,5 @@
 // Observed comparison evidence and immutable content authority.
-import type { VcsDiffData, VcsDiffResponse, VcsStageData } from "@opencorvus-ai/sdk"
+import type { VcsDiffData, VcsDiffResponse, VcsReviewResponse, VcsStageData } from "@opencorvus-ai/sdk"
 import { boardStore, type TaskBoard } from "../store/board"
 import type { ReviewedFile } from "./meta"
 import type { FileChange, FileChangeReceipt } from "../utils/file-change"
@@ -459,6 +459,7 @@ export interface GitReviewActions {
   busy: boolean
   index: (scope: GitScope, input: VcsStageData["body"]) => void
   discard: (file: ReviewedFile) => void
+  resolveConflict: (file: ReviewedFile) => void
 }
 
 export type VcsFileDiffEntry = VcsDiffResponse[number]
@@ -602,6 +603,19 @@ interface VcsDiffRead {
   mode: VcsDiffMode
   authority?: ApiAuthority
   signal?: AbortSignal
+}
+
+/** The immutable comparison endpoint exposes first-parent statistics, not working-tree patches. */
+export async function loadCommitReview(directory: string, revision: string, signal: AbortSignal) {
+  const authority = captureApiAuthority()
+  const query = new URLSearchParams({ kind: "commit", revision })
+  const comparison = await apiJson<VcsReviewResponse>(projectScopedPath(`vcs/review?${query}`, directory), {
+    authority, signal,
+  })
+  signal.throwIfAborted()
+  assertApiAuthorityCurrent(authority)
+  if (comparison.head !== revision) throw new Error("Git returned a different commit than the selected revision")
+  return comparison
 }
 
 async function readVcsDiff(input: VcsDiffRead, context?: number): Promise<VcsDiffResponse> {

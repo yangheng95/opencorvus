@@ -4,7 +4,7 @@ import { copyText } from "../../services/clipboard"
 import { recordDetectedPorts } from "../../services/detected-ports"
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
-  createPtySession, lookupTerminalSession, resolveTerminalIntent, terminalOutputRange, type TerminalIntent,
+  createPtySession, lookupTerminalSession, resolveTerminalIntent, retainedTerminalState, terminalOutputRange, type TerminalIntent,
   terminalReceipt, loadTerminalProfiles, openPtyOutputStream, quoteDirectoryForShell, removePtySession,
   renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
   type PtySessionInfo,
@@ -114,7 +114,7 @@ export function createPaneSession(props: TerminalPaneProps) {
   }
 
   function outputOwner() {
-    if (status() === "starting" || status() === "error") return
+    if (status() === "error") return
     return terminalOutputOwner(state.activeSessionRef, state.sessionGeneration, currentDirectory())
   }
 
@@ -167,11 +167,17 @@ export function createPaneSession(props: TerminalPaneProps) {
     return startSession(selectedProfileID() || undefined, intent)
   }
 
+  function retainOutput(outcome: Parameters<typeof retainedTerminalState>[2]) {
+    const next = retainedTerminalState(state.activeSessionRef, state.sessionGeneration, outcome)
+    state.activeSessionRef = next.owner
+    setStatus(next.status)
+    return next.status
+  }
+
   function missingSession(ptyID: string) {
-    if (state.activeSessionRef) state.activeSessionRef.exited = true
     state.pendingBinding = ptyID
     clearPorts()
-    setStatus("missing")
+    retainOutput("confirmed_missing")
     setErrorKey("terminal.missing")
     setErrorDetails(ptyID)
     publishTabState("missing")
@@ -215,14 +221,14 @@ export function createPaneSession(props: TerminalPaneProps) {
       currentDirectory() === directory
     if (reconnect) {
       state.startController?.abort()
-      resetTerminalOutput()
       state.outputStream?.close("consumer-dispose")
       state.outputStream = undefined
       resetInput()
+      retainOutput("checking")
     } else teardownActiveSession(true)
     const controller = new AbortController()
     state.startController = controller
-    setStatus("starting")
+    if (!reconnect) setStatus("starting")
     setExitCode(null)
     setErrorKey("")
     setErrorDetails("")
@@ -260,17 +266,16 @@ export function createPaneSession(props: TerminalPaneProps) {
           return
         }
         if (outcome.kind === "read_failed") {
-          setStatus(reconnect ? "disconnected" : "error")
+          const next = retainOutput(outcome.kind)
           setErrorKey("terminal.lookup_failed")
           setErrorDetails(formatErrorDetails(outcome.error))
-          publishTabState(reconnect ? "disconnected" : "error")
+          publishTabState(next)
           return
         }
         state.pendingBinding = undefined
         if (outcome.kind === "exited") {
-          if (reconnect) reconnect.exited = true
           setSession(outcome.session)
-          setStatus("exited")
+          retainOutput("exited")
           publishTabState("exited")
           return
         }
@@ -303,8 +308,10 @@ export function createPaneSession(props: TerminalPaneProps) {
       state.activeSessionRef = sessionRef
       setSession(boundSession)
       if (!customTitle() && boundSession.title) setCustomTitle(boundSession.title)
-      setStatus("running")
-      publishTabState("running")
+      if (!reconnect) {
+        setStatus("running")
+        publishTabState("running")
+      }
       if (primary)
         props.onSessionBound?.({
           ptyID: boundSession.id,
@@ -319,7 +326,6 @@ export function createPaneSession(props: TerminalPaneProps) {
           profileIcon: icon,
         })
       }
-      resetTerminalOutput()
       fitScheduler.schedule()
 
       const scanner = createTerminalLineScanner((line) => {
@@ -364,13 +370,18 @@ export function createPaneSession(props: TerminalPaneProps) {
         setStatus(outcome.status)
         publishTabState(outcome.status, outcome.exitCode)
       }
+      let awaitingReplay = Boolean(reconnect)
       state.outputStream = openPtyOutputStream({
         directory,
         ptyID: boundSession.id,
         cursor: 0,
         authority,
         onOpen: () => {
-          if (!owns()) return
+          if (!owns() || state.activeSessionRef !== sessionRef || sessionRef.exited) return
+          if (reconnect) {
+            setStatus("running")
+            publishTabState("running")
+          }
           if (pane.fitAddon && pane.viewportHost) {
             const rect = pane.viewportHost.getBoundingClientRect()
             if (rect.width >= 24 && rect.height >= 24) {
@@ -391,7 +402,12 @@ export function createPaneSession(props: TerminalPaneProps) {
           }
         },
         onEvent: (event) => {
-          if (!owns()) return
+          if (!owns() || state.activeSessionRef !== sessionRef || sessionRef.exited || status() === "disconnected") return
+          // The host sends retained data first, then the replay cursor (also for an empty buffer).
+          if (awaitingReplay && (event.type === "data" || event.type === "cursor")) {
+            awaitingReplay = false
+            resetTerminalOutput()
+          }
           if (event.type === "cursor") {
             setOutputRange(terminalOutputRange(sessionRef.ptyID, event))
             publishTabState("running")
@@ -425,9 +441,7 @@ export function createPaneSession(props: TerminalPaneProps) {
       ) {
         return
       }
-      resetTerminalOutput()
-      const next = state.activeSessionRef ? "disconnected" : "error"
-      setStatus(next)
+      const next = retainOutput("read_failed")
       setErrorKey(next === "disconnected" ? "terminal.stream_error" : "terminal.start_failed")
       setErrorDetails(formatErrorDetails(error))
       publishTabState(next)
@@ -468,7 +482,8 @@ export function createPaneSession(props: TerminalPaneProps) {
   }
 
   const currentSession = () => state.activeSessionRef
-  const ownsInput = (target: TerminalLaunch) => !state.disposed && ownsTerminalInput(target, state.activeSessionRef, state.sessionGeneration)
+  const ownsInput = (target: TerminalLaunch) => !state.disposed && status() === "running" &&
+    ownsTerminalInput(target, state.activeSessionRef, state.sessionGeneration)
 
   return {
     pane, updateSession: createTerminalBinding(updateSession, retireSession), disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,

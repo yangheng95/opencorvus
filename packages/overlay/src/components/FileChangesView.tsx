@@ -13,6 +13,7 @@ import { Checkbox } from "./ui/Checkbox"
 import { DiffPreviewPanel } from "./DiffPreviewPanel"
 import { Popover } from "./ui/Popover"
 import { reviewFocusFailure } from "../services/review-focus"
+import { bulkIndexPaths } from "../utils/git-review"
 import type { ReviewSortMode } from "../utils/review-viewed"
 import {
   type ChangeStatusFilter,
@@ -39,7 +40,7 @@ export function FileChangesView(props: FileChangesViewProps) {
     sharedVirtualGroupID, clearFilters, groups, files, summary, hasGroupLabels, summaryCommitRef, allRows,
     isRowViewed, reviewedCount, filteredRows, markAllReviewed, resetAllReviewed, toggleRowViewed, visibleGroups,
     filteredByKey, shouldShowFilter, shouldVirtualizeRows, sharedVirtualGroup, disallowEmptySelection, listState,
-    selectedRow, selectedDiffTarget, statusFilterOptions, selectRow, selectedRowPosition, selectAdjacentRow,
+    selectedRow, selectedDiffTarget, statusCounts, statusFilterOptions, selectRow, selectedRowPosition, selectAdjacentRow,
     keyboardDelegate, canBrowseFilterResults, settleVirtualRowFocus, onListShortcutKeyDown, scrollToFocusedRow,
     onFilterKeyDown,
   } = createFileChangesModel(props)
@@ -84,6 +85,11 @@ export function FileChangesView(props: FileChangesViewProps) {
               : tc("files.recorded_count", allRows().length, { count: allRows().length.toLocaleString(localeTag()) })}
           </span>
           <span class="changes-total">
+            <Show when={statusCounts().conflicted > 0}>
+              <span class="change-status" data-status="conflicted">
+                {t("rsi.operation.conflict")} · {formatNumber(statusCounts().conflicted)}
+              </span>
+            </Show>
             <Show when={summaryCommitRef()}>
               <span class="changes-commit" title={`${t("chat.git.commit")} ${summaryCommitRef()}`}>
                 {t("chat.git.commit")} {shortCommit(summaryCommitRef())}
@@ -328,7 +334,7 @@ export function FileChangesView(props: FileChangesViewProps) {
               >
                 <DiffPreviewPanel
                   git={props.git}
-                  gitScope={selectedRow()?.group.gitScope}
+                  gitScope={selectedRow()?.item.status === "conflicted" ? undefined : selectedRow()?.group.gitScope}
                   target={selectedDiffTarget()}
                   currentFilePath={selectedRow()?.item.openPath}
                   scopeKey={props.scopeKey || ""}
@@ -426,8 +432,8 @@ export function FileChangesView(props: FileChangesViewProps) {
                                         </Show>
                                       }>
                                         {scope => {
-                                          const visiblePaths = () => entry().rows.map((row) => row.item.file)
-                                          const isFilteredScope = () => entry().rows.length < entry().group.changes.length
+                                          const visiblePaths = createMemo(() => bulkIndexPaths(entry().rows))
+                                          const isFilteredScope = () => visiblePaths().length < entry().group.changes.length
                                           return (
                                             <div class="git-section-header">
                                               <button type="button" aria-expanded={!collapsed().has(key)}

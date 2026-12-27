@@ -26,10 +26,13 @@ export function clampWebEmbedZoom(value: number): number {
 }
 
 export function resolveWebEmbedViewportSize(
-  id: WebEmbedViewportPresetID,
+  id: WebEmbedViewportPresetID | "custom",
   rotated: boolean,
+  custom?: { width: number; height: number },
 ): { widthPx: number | null; heightPx: number | null } {
-  const preset = getWebEmbedViewportPreset(id)
+  const preset = id === "custom"
+    ? { widthPx: custom?.width ?? null, heightPx: custom?.height ?? null }
+    : getWebEmbedViewportPreset(id)
   if (preset.widthPx === null || preset.heightPx === null) {
     return { widthPx: null, heightPx: null }
   }

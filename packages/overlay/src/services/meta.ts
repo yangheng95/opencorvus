@@ -1,4 +1,5 @@
 import type { Path } from "@opencorvus-ai/sdk"
+import type { conflictStageRequest } from "../utils/git-review"
 // ── Meta Service ──
 // TypeScript port of metadata and diff-normalization functions.
 
@@ -264,7 +265,8 @@ async function gitWrite(directory: string, operation: string, input: object) {
   return result
 }
 
-export const stageVcs = (directory: string, input: VcsStageData["body"]) => gitWrite(directory, "stage", input)
+export const stageVcs = (directory: string, input: VcsStageData["body"] | ReturnType<typeof conflictStageRequest>) =>
+  gitWrite(directory, "stage", input)
 export const unstageVcs = (directory: string, input: VcsStageData["body"]) => gitWrite(directory, "unstage", input)
 export const discardVcs = (directory: string, input: DiscardRequest) => gitWrite(directory, "discard", input)
 export const createVcsBranch = (directory: string, input: VcsCreateBranchData["body"]) => gitWrite(directory, "branch/create", input)

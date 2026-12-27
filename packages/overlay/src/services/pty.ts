@@ -124,6 +124,20 @@ export interface TerminalLaunch {
   exited: boolean
 }
 
+/** Keep ownership of the existing output across a lookup, retiring the old stream's epoch. */
+export function retainedTerminalState(
+  launch: TerminalLaunch | undefined,
+  generation: number,
+  outcome: "checking" | "confirmed_missing" | "read_failed" | "exited",
+) {
+  const status = outcome === "checking" ? "starting" : outcome === "confirmed_missing" ? "missing"
+    : outcome === "read_failed" ? (launch ? "disconnected" : "error") : "exited"
+  return {
+    status,
+    owner: launch && { ...launch, launchEpoch: generation, exited: status === "missing" || status === "exited" },
+  } as const
+}
+
 export function terminalOutputOwner(active: TerminalLaunch | undefined, epoch: number, directory: string) {
   if (active && active.launchEpoch === epoch && active.directory === directory &&
       active.authority.revision === captureApiAuthority().revision) return active

@@ -1,5 +1,7 @@
 import { createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { captureApiAuthority } from "../services/api"
+import { loadCommitReview } from "../services/diff"
+import { ChangeLineStats } from "./DiffView.stats"
 import { applyVcsStash, dropVcsStash, loadVcsLog, loadVcsStashes, pushVcsStash } from "../services/meta"
 import { canSaveVcsStash } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
@@ -22,8 +24,10 @@ export function GitDrawers(props: {
   run: GitMutation
   busy: boolean
   status?: readonly { untracked?: boolean }[]
+  selectedCommit?: string
+  onSelectCommit: (revision: string | undefined) => void
 }) {
-  const [drawer, setDrawer] = createSignal<"history" | "stash">()
+  const [drawer, setDrawer] = createSignal<"history" | "stash">(props.selectedCommit ? "history" : undefined)
   const [message, setMessage] = createSignal("")
   const [include, setInclude] = createSignal(false)
   const triggerRefs: Partial<Record<"history" | "stash", HTMLButtonElement>> = {}
@@ -44,6 +48,7 @@ export function GitDrawers(props: {
   const toggleDrawer = (kind: "history" | "stash") => {
     const next = drawer() === kind ? undefined : kind
     if (next !== "history") {
+      props.onSelectCommit(undefined)
       logController?.abort()
       logController = undefined
     }
@@ -66,6 +71,7 @@ export function GitDrawers(props: {
   const closeDrawerAndRestoreFocus = () => {
     const active = drawer()
     if (!active) return
+    props.onSelectCommit(undefined)
     logController?.abort()
     logController = undefined
     stashController?.abort()
@@ -309,18 +315,59 @@ export function GitDrawers(props: {
             >
               <For each={logItems()} fallback={<p class="empty-hint">{t("git_review.no_history")}</p>}>
                 {(entry) => (
-                  <div class="git-record">
+                  <button type="button" class="git-record" disabled={props.busy}
+                    aria-pressed={props.selectedCommit === entry.hash}
+                    onClick={() => props.onSelectCommit(props.selectedCommit === entry.hash ? undefined : entry.hash)}>
                     <code title={entry.hash}>{entry.shortHash}</code> {entry.subject}
                     <For each={entry.refs}>{(ref) => <span class="git-ref">{ref}</span>}</For>
-                    <div>
+                    <span class="git-record-author">
                       <span title={entry.email}>{entry.author}</span> · <time>{date(entry.date)}</time>
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                 )}
               </For>
             </Show>
           </Show>
         </div>
+      </Show>
+    </div>
+  )
+}
+
+export function GitCommitReview(props: { directory: string; revision: string; onClose: () => void }) {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  const [review, { refetch }] = createResource(() => loadCommitReview(props.directory, props.revision, controller.signal))
+  return (
+    <div class="file-changes-view">
+      <div class="git-form">
+        <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>
+          <Icon name="close" size="compact" />
+          {t("common.close")} · {t("chat.git.commit")}
+        </Button>
+        <Show when={!review.error && review()?.base}>
+          {parent => <code title={parent()}>{parent().slice(0, 12)} →</code>}
+        </Show>
+        <code title={props.revision}>{props.revision.slice(0, 12)}</code>
+      </div>
+      <Show when={!review.loading} fallback={<p class="empty-hint" role="status">{t("diff.loading")}</p>}>
+        <Show when={review.error}>
+          <Feedback tone="error" details={formatErrorDetails(review.error)} actions={
+            <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void refetch()}>
+              {t("common.retry")}
+            </Button>
+          }>{t("diff.load_failed")}</Feedback>
+        </Show>
+        <Show when={!review.error && review()}>
+          {comparison => (
+            <div class="changes-summary" role="status">
+              <span>{t("section.files")} · {comparison().files.toLocaleString(localeTag())}</span>
+              <span class="changes-total">
+                <ChangeLineStats additions={comparison().additions} deletions={comparison().deletions} labelled aggregate />
+              </span>
+            </div>
+          )}
+        </Show>
       </Show>
     </div>
   )

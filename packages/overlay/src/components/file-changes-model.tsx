@@ -276,6 +276,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     const counts: Record<ChangeStatusFilter, number> = {
       all: 0,
       changed: 0,
+      conflicted: 0,
       modified: 0,
       added: 0,
       deleted: 0,
@@ -321,7 +322,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
           </span>
         </>
       ),
-      tone: status === "added" ? "ok" : status === "deleted" ? "bad" : status === "modified" ? "accent" : "neutral",
+      tone: status === "added" ? "ok" : status === "deleted" || status === "conflicted" ? "bad" : status === "modified" ? "accent" : "neutral",
       title: status === "changed"
         ? t("files.status.changed_hint")
         : status === "modified"
@@ -526,7 +527,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     sharedVirtualGroupID, clearFilters, groups, files, summary, hasGroupLabels, summaryCommitRef, allRows,
     isRowViewed, reviewedCount, filteredRows, markAllReviewed, resetAllReviewed, toggleRowViewed, visibleGroups,
     filteredByKey, shouldShowFilter, shouldVirtualizeRows, sharedVirtualGroup, disallowEmptySelection, listState,
-    selectedRow, selectedDiffTarget, statusFilterOptions, selectRow, selectedRowPosition, selectAdjacentRow,
+    selectedRow, selectedDiffTarget, statusCounts, statusFilterOptions, selectRow, selectedRowPosition, selectAdjacentRow,
     keyboardDelegate, canBrowseFilterResults, settleVirtualRowFocus, onListShortcutKeyDown, scrollToFocusedRow,
     onFilterKeyDown,
   }

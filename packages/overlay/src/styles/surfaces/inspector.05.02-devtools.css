@@ -327,7 +327,8 @@
 .browser-preview-web-frame-shell[data-constrained="true"] {
   box-sizing: content-box;
   flex: 0 0 auto;
-  width: min(calc(100% - 2 * var(--oc-border-width)), var(--browser-viewport-width));
+  width: calc(var(--browser-viewport-width) * var(--browser-viewport-zoom));
+  height: calc(var(--browser-viewport-height) * var(--browser-viewport-zoom));
   border-radius: var(--oc-radius-medium);
   border: var(--oc-border-width) solid var(--border);
   box-shadow: var(--shadow);
@@ -348,10 +349,19 @@
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
-  width: calc(100% / var(--browser-viewport-zoom, 1));
-  height: calc(100% / var(--browser-viewport-zoom, 1));
-  transform: scale(var(--browser-viewport-zoom, 1));
+  width: calc(100% / var(--browser-viewport-zoom));
+  height: calc(100% / var(--browser-viewport-zoom));
+  transform: scale(var(--browser-viewport-zoom));
   transform-origin: 0 0;
+}
+
+/* Only the outer scroll extent scales. The embedded page keeps its chosen breakpoint. */
+.browser-preview-web-frame-shell[data-constrained="true"] > .browser-preview-web-iframe {
+  flex: none;
+  width: var(--browser-viewport-width);
+  height: var(--browser-viewport-height);
+  max-width: none;
+  max-height: none;
 }
 
 .browser-preview-web-card-wrap {

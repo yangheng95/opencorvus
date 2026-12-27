@@ -42,7 +42,7 @@ export interface FileChange {
   openPath: string
   /** Recorded source path when the Tool moved this file. */
   previousPath?: string
-  status?: "added" | "deleted" | "modified"
+  status?: "added" | "deleted" | "modified" | "conflicted"
   additions: number | null
   deletions: number | null
   evidence: FileChangeEvidence

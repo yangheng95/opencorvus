@@ -3,6 +3,7 @@ import { localeTag, t, tc } from "../utils/i18n"
 import type { FileChange } from "../utils/file-change"
 
 export function changeStatusLabel(status: FileChange["status"], previousPath?: string): string {
+  if (status === "conflicted") return t("rsi.operation.conflict")
   if (previousPath) return t("files.status.renamed")
   if (status === "added") return t("files.status.added")
   if (status === "deleted") return t("files.status.deleted")

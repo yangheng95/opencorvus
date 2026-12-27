@@ -1,9 +1,19 @@
 import { createComputed, createSignal, on, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../../services/api"
-import type { McpArgumentQuoteError, RemoteMcpCredentialType, RemoteMcpTransport } from "../../../services/mcp"
+import { configDraftMergePatch } from "../../../services/config"
+import {
+  buildMcpAddRequest, formatMcpArguments, type McpAddRequest, type McpArgumentQuoteError, type McpDefinition,
+  type readMcpConfiguration, type RemoteMcpCredentialType, type RemoteMcpTransport,
+} from "../../../services/mcp"
 import type { ResourceScope } from "./scope"
 
-interface McpForm {
+type McpInventory = Awaited<ReturnType<typeof readMcpConfiguration>>
+type McpProperty = { key: string; value: string; storedKey?: string }
+
+export interface McpForm {
+  editingOriginalName?: string
+  original?: McpDefinition
+  properties: readonly McpProperty[]
   name: string
   type: "remote" | "local"
   transport: RemoteMcpTransport
@@ -16,6 +26,7 @@ interface McpForm {
 }
 
 const emptyForm: Readonly<McpForm> = Object.freeze({
+  properties: [],
   name: "",
   type: "remote",
   transport: "streamable-http",
@@ -26,6 +37,119 @@ const emptyForm: Readonly<McpForm> = Object.freeze({
   command: "",
   args: "",
 })
+
+export function hydrateMcpDraft(name: string, original: McpDefinition): McpForm {
+  const fields = original.type === "local" ? original.environment : original.headers
+  const properties = Object.entries(fields ?? {}).map(([key, value]) =>
+    value === "<redacted>" || (original.type === "remote" && value)
+      ? { key, value: "", storedKey: key } : { key, value },
+  )
+  const base = { ...emptyForm, name, editingOriginalName: name, original, properties }
+  if (original.type === "local") {
+    return { ...base, type: "local", command: original.command[0], args: formatMcpArguments(original.command.slice(1)) }
+  }
+  return {
+    ...base, type: "remote", transport: original.transport, url: original.url,
+    credentialType: original.credential?.type ?? "none",
+    credentialName: original.credential && "name" in original.credential ? original.credential.name : "",
+  }
+}
+
+export function mcpNameAvailable(form: Readonly<McpForm>, names: readonly string[]) {
+  const name = form.name.trim()
+  return name === form.editingOriginalName || !names.includes(name)
+}
+
+// Static credentials are bound to both the exact server name and URL in the user auth store.
+export function canKeepMcpCredential(form: Readonly<McpForm>) {
+  const original = form.original
+  if (original?.type !== "remote" || !original.credential) return false
+  return form.name.trim() === form.editingOriginalName && original.url === form.url.trim() &&
+    original.credential.type === form.credentialType &&
+    (original.credential.type === "bearer" || original.credential.name === form.credentialName.trim())
+}
+
+export function canKeepMcpProperty(form: Readonly<McpForm>, row: McpProperty) {
+  if (!row.storedKey || form.name.trim() !== form.editingOriginalName || row.storedKey !== row.key.trim()) return false
+  if (form.original?.type !== "remote") return true
+  if (form.credentialSecret) return false // POST /mcp replaces the entire definition.
+  return URL.canParse(form.url) && URL.canParse(form.original.url) &&
+    new URL(form.url).origin === new URL(form.original.url).origin
+}
+
+export function mcpPropertiesValid(form: Readonly<McpForm>) {
+  const keys = new Set<string>()
+  for (const row of form.properties) {
+    const key = form.type === "remote" ? row.key.trim().toLowerCase() : row.key.trim()
+    if (!key || keys.has(key) || (row.storedKey && !row.value && !canKeepMcpProperty(form, row))) return false
+    keys.add(key)
+  }
+  return true
+}
+
+function containsMask(value: unknown): boolean {
+  if (typeof value === "string") return /<redacted>|%3credacted%3e/i.test(value)
+  return Boolean(value && typeof value === "object" && Object.values(value).some(containsMask))
+}
+
+/** Rename the definition and any project assignments in a single merge patch. */
+function renamedAssignments(inventory: McpInventory, previous: string, name: string) {
+  const assignments: NonNullable<McpInventory["primary_assistant_capabilities"]> = {}
+  for (const role of ["chat", "work"] as const) {
+    const current = inventory.primary_assistant_capabilities?.[role]?.mcp_servers
+    if (!current) continue
+    for (const field of ["enabled", "disabled"] as const) {
+      const refs = current[field]
+      if (!refs?.includes(previous)) continue
+      const section = assignments[role] ??= { mcp_servers: {} }
+      section.mcp_servers[field] = refs.map(ref => ref === previous ? name : ref)
+    }
+  }
+  return assignments
+}
+
+export function buildMcpSubmission(form: Readonly<McpForm>, inventory: McpInventory) {
+  const name = form.name.trim()
+  const previous = form.editingOriginalName
+  if (!mcpNameAvailable(form, Object.keys(inventory.mcp ?? {}))) return { kind: "duplicate-name" } as const
+  if (previous && JSON.stringify(inventory.mcp?.[previous]) !== JSON.stringify(form.original))
+    return { kind: "changed" } as const
+  if (!mcpPropertiesValid(form)) return { kind: "invalid-properties" } as const
+  const keepCredential = canKeepMcpCredential(form) && !form.credentialSecret
+  const request = buildMcpAddRequest({
+    ...form, name, credentialType: keepCredential ? "none" : form.credentialType,
+  })
+  const original = form.original
+  const stored = original?.type === "local" ? original.environment : original?.headers
+  const values = Object.fromEntries(form.properties.map(row => [
+    row.key.trim(), !row.value && canKeepMcpProperty(form, row) ? stored[row.storedKey] : row.value,
+  ]))
+  const config = request.config
+  if (config.type === "local") {
+    if (form.properties.length || original?.type === "local" && original.environment) config.environment = values
+  } else {
+    if (form.properties.length || original?.type === "remote" && original.headers) config.headers = values
+  }
+  const next: McpDefinition = { ...original, ...config }
+  if (!original || request.credentialSecret) {
+    // The auth store cannot move secrets between names as part of a config mutation.
+    if ((previous && previous !== name) || containsMask(next)) return { kind: "replacement-required" } as const
+    const add: McpAddRequest = { ...request, config: next }
+    return { kind: "configure", request: add } as const
+  }
+  if (previous !== name && original.type === "remote" && original.credential)
+    return { kind: "replacement-required" } as const
+  const patch = configDraftMergePatch(
+    { mcp: { [previous]: original } },
+    { mcp: { [name]: next } },
+  )
+  if (containsMask(patch)) return { kind: "replacement-required" } as const
+  if (previous !== name && patch) {
+    const assignments = renamedAssignments(inventory, previous, name)
+    if (Object.keys(assignments).length) patch.primary_assistant_capabilities = assignments
+  }
+  return { kind: "patch", patch } as const
+}
 
 // The form is the in-memory draft. Tab departure retains it, while a
 // matching receipt can retire it even after the original panel unmounts.
@@ -45,7 +169,15 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     setDrafts(previous => new Map(previous).set(id, { key: id, form, open }))
   }
   function setMcpForm<K extends keyof McpForm>(field: K, value: McpForm[K]) {
-    update({ ...mcpForm(), [field]: value })
+    update({ ...mcpForm(), ...(field === "type" ? { properties: [] } : {}), [field]: value })
+  }
+
+  function openMcpEdit(form: McpForm) {
+    setMcpDraftError(undefined)
+    update(form)
+    queueMicrotask(() => {
+      if (!disposed && mcpPanelActive() && currentDraft()?.form === form) refs.mcpAddNameInput?.focus()
+    })
   }
 
   const [mcpDraftError, setMcpDraftError] = createSignal<
@@ -81,12 +213,12 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
   }
   const mcpDraftValid = () => {
     const form = mcpForm()
-    if (!form.name.trim()) return false
+    if (!form.name.trim() || !mcpPropertiesValid(form)) return false
     if (form.type === "local") return Boolean(form.command.trim())
     if (!form.url.trim()) return false
     if (form.credentialType === "none") return true
     return (
-      Boolean(form.credentialSecret.trim()) &&
+      (Boolean(form.credentialSecret.trim()) || canKeepMcpCredential(form) && !form.credentialSecret) &&
       (form.credentialType === "bearer" || Boolean(form.credentialName.trim()))
     )
   }
@@ -125,7 +257,7 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
   }
 
   return {
-    currentDraft, discard, mcpForm, setMcpForm, mcpDraftError, setMcpDraftError,
+    currentDraft, discard, openMcpEdit, mcpForm, setMcpForm, mcpDraftError, setMcpDraftError,
     mcpDuplicateNameError, mcpArgsError, mcpDraftValid, collapseMcpAddForm, dismissMcpAddForm, toggleMcpAddForm,
   }
 }

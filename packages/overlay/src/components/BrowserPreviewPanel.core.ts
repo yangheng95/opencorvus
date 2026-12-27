@@ -108,14 +108,7 @@ export function createBrowserCore(
   const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID | "custom">("responsive")
   const [customViewport, setCustomViewport] = createSignal<{ width: number; height: number } | undefined>()
   const [viewportRotated, setViewportRotated] = createSignal(false)
-  const resolvedSize = createMemo(() => {
-    const preset = viewportPreset()
-    if (preset === "custom") {
-      const custom = customViewport()
-      return custom ? { widthPx: custom.width, heightPx: custom.height } : { widthPx: null, heightPx: null }
-    }
-    return resolveWebEmbedViewportSize(preset, viewportRotated())
-  })
+  const resolvedSize = createMemo(() => resolveWebEmbedViewportSize(viewportPreset(), viewportRotated(), customViewport()))
   let stageElement: HTMLDivElement | undefined
   function requestedViewport() {
     const { widthPx, heightPx } = resolvedSize()

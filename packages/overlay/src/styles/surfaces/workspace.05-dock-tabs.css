@@ -298,8 +298,8 @@
 
 .right-dock-tab-shell:has(.right-dock-tab[data-selected]) {
   z-index: var(--ui-z-decoration);
-  flex: 1.5 1 calc(136px * var(--ui-scale));
-  min-width: min(100%, calc(136px * var(--ui-scale)));
+  flex: 1.5 1 var(--right-dock-active-width);
+  min-width: var(--right-dock-active-width);
   max-width: 100%;
 }
 
@@ -448,6 +448,17 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
+}
+
+@container right-dock-shell (width < 380px) {
+  /* The switcher still announces its count in the accessible name and tooltip. */
+  .right-dock-header-actions:has(.right-dock-save-all) .right-dock-more__count {
+    display: none;
+  }
+
+  .right-dock-header-actions:has(.right-dock-save-all) {
+    --oc-density-icon-button: calc(24px * var(--ui-scale));
+  }
 }
 
 .right-dock-expand.oc-button[aria-pressed="true"] {

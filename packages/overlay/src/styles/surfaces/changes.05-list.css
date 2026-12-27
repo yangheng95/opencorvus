@@ -164,6 +164,7 @@
   background: var(--diff-add-bg);
 }
 
+.change-status[data-status="conflicted"],
 .change-status[data-status="deleted"] {
   color: var(--diff-del-fg);
   background: var(--diff-del-bg);

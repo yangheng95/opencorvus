@@ -2,6 +2,7 @@ import { localeTag, t } from "../utils/i18n"
 import type { EditorDiagnostic, WorkspaceProblems } from "@opencorvus-ai/sdk"
 import { createTwoFilesPatch } from "diff"
 import { documentName, graphemePrefix, type DocumentSelection } from "../utils/document-selection"
+import type { FileChange } from "../utils/file-change"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
@@ -28,7 +29,7 @@ export interface TerminalChatContextInput {
 export interface DiffChatContextInput {
   patch?: string
   path: string
-  status?: "added" | "deleted" | "modified"
+  status?: FileChange["status"]
   additions?: number | null
   deletions?: number | null
   before?: string

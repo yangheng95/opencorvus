@@ -112,6 +112,26 @@
   white-space: nowrap;
 }
 
+.right-dock-save-count {
+  display: none;
+}
+
+@container right-dock-shell (width < 460px) {
+  .right-dock-save-all.oc-button {
+    gap: var(--ui-gap-3xs);
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .right-dock-save-label {
+    display: none;
+  }
+
+  .right-dock-save-count {
+    display: inline;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 .right-dock-split-toggle {
   flex: 0 0 auto;
 }

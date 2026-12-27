@@ -1,5 +1,11 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5"
 
+export function settingsLoadFailureKeys(retiredBundle: boolean) {
+  return retiredBundle
+    ? { title: "common.reload", body: "rsi.operation.refresh" } as const
+    : { title: "settings.page_load_failed", body: "settings.page_load_retry" } as const
+}
+
 export function isStaleChunkImportError(error: unknown): boolean {
   if (!(error instanceof Error)) return false
   return error.name === "ChunkLoadError" ||

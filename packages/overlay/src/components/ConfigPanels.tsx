@@ -1,6 +1,6 @@
 import { ErrorBoundary, For, Show, Suspense, createComponent, createMemo, createResource, createSignal } from "solid-js"
 import type { Component } from "solid-js"
-import { detectBundleDrift, isStaleChunkImportError } from "../utils/bundle-drift"
+import { detectBundleDrift, isStaleChunkImportError, settingsLoadFailureKeys } from "../utils/bundle-drift"
 import { SettingsPanel, SettingsRow, SettingsSurface } from "./settings/layout"
 import { Disclosure } from "./ui/Disclosure"
 import { Button } from "./ui/Button"
@@ -59,6 +59,7 @@ const UsagePanel = createSettingsPanel(() => import("./settings/UsagePanel"))
 function createSettingsPanel<Props extends object>(load: () => Promise<{ default: Component<Props> }>): Component<Props> {
   return (props) => {
     const [retiredBundle, setRetiredBundle] = createSignal(false)
+    const failure = createMemo(() => settingsLoadFailureKeys(retiredBundle()))
     const [panel, { refetch }] = createResource(async () => {
       try {
         return await load()
@@ -83,7 +84,7 @@ function createSettingsPanel<Props extends object>(load: () => Promise<{ default
           <SettingsPanel>
             <Feedback
               tone="error"
-              title={t("settings.page_load_failed")}
+              title={t(failure().title)}
               details={formatErrorDetails(error)}
               actions={
                 <Button
@@ -104,7 +105,7 @@ function createSettingsPanel<Props extends object>(load: () => Promise<{ default
                 </Button>
               }
             >
-              {t("settings.page_load_retry")}
+              {t(failure().body)}
             </Feedback>
           </SettingsPanel>
         )}

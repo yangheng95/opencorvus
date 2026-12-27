@@ -4,7 +4,7 @@ import { directoryOwnedPath } from "./task-path"
 // DOM-rendering is handled by declarative Solid.js components.
 
 import { createSignal } from "solid-js"
-import type { McpStatus } from "@opencorvus-ai/sdk"
+import type { ConfigGetResponse, McpLocalConfig, McpRemoteConfig, McpStatus } from "@opencorvus-ai/sdk"
 import { externalUrl, isHttpUrl } from "../utils/external-url"
 import { localeTag } from "../utils/i18n"
 import { isMcpConnectionStatus } from "../utils/settings-status-labels"
@@ -42,19 +42,15 @@ function requireRemoteMcpTransport(transport: unknown): RemoteMcpTransport {
   throw new Error("MCP remote transport is required")
 }
 
-type McpAddRequest =
-  | {
-      name: string
-      config: {
-        type: "remote"
-        transport: RemoteMcpTransport
-        url: string
-        oauth?: false
-        credential?: { type: "query" | "header"; name: string } | { type: "bearer" }
-      }
-      credentialSecret?: string
-    }
-  | { name: string; config: { type: "local"; command: string[] } }
+export type McpDefinition = McpLocalConfig | McpRemoteConfig
+export type McpAddRequest = { name: string; config: McpDefinition; credentialSecret?: string }
+
+export async function readMcpConfiguration(options: { directory: string; authority: ApiAuthority }) {
+  const { mcp, primary_assistant_capabilities } = await apiJson<ConfigGetResponse>(
+    directoryOwnedPath("config", options), { authority: options.authority },
+  )
+  return { mcp, primary_assistant_capabilities }
+}
 
 type McpRequestOptions = { authority?: ApiAuthority; directory?: string }
 
@@ -79,6 +75,14 @@ export class McpArgumentQuoteError extends Error {
   constructor(readonly quote: "'" | '"') {
     super("MCP arguments contain an unterminated quote")
   }
+}
+
+/** Adjacent quoted pieces form one argument, including empty strings and literal quotes. */
+export function formatMcpArguments(args: readonly string[]) {
+  return args.map(arg => {
+    if (arg && !/[\s'"]/.test(arg)) return arg
+    return arg.split('"').map(part => `"${part}"`).join(`'"'`)
+  }).join(" ")
 }
 
 export function parseMcpArguments(input: string): string[] {

@@ -113,6 +113,8 @@ export function ChangeRow(props: {
   const open = () => {
     props.onSelect(props.row)
   }
+  const reviewed = () => props.row.group.reviewedFiles?.get(props.row.item.file)
+  const resolveLabel = () => `${t("rsi.operation.conflict")} · ${t("git_review.stage_file", { file: props.row.pathLabel })}`
 
   return (
     <ListboxItem
@@ -163,9 +165,20 @@ export function ChangeRow(props: {
         {scope => (
           <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
             onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-            <Show when={scope() === "unstaged" && props.row.group.reviewedFiles?.get(props.row.item.file)}>
+            <Show when={props.row.item.status !== "conflicted"} fallback={
+              <button type="button" disabled={props.git?.busy || !reviewed()?.conflicted}
+                data-ui="git-resolve-conflict" aria-haspopup="dialog"
+                title={resolveLabel()} aria-label={resolveLabel()}
+                onClick={() => {
+                  const entry = reviewed()
+                  if (entry?.conflicted && !props.git?.busy) props.git?.resolveConflict(entry)
+                }}>
+                <Icon name="check" size="compact" />
+              </button>
+            }>
+            <Show when={scope() === "unstaged" && reviewed()}>
               {entry => (
-              <button type="button" disabled={entry().conflicted}
+              <button type="button"
                 aria-disabled={props.git?.busy || undefined}
                 aria-busy={props.git?.busy || undefined}
                 data-ui="git-discard-file"
@@ -184,6 +197,7 @@ export function ChangeRow(props: {
               onClick={() => { if (!props.git?.busy) props.git?.index(scope(), { paths: [props.row.item.file] }) }}>
               <Icon name={scope() === "staged" ? "minimize" : "plus"} size="compact" />
             </button>
+            </Show>
           </span>
         )}
       </Show>

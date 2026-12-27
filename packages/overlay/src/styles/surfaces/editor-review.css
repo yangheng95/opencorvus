@@ -240,6 +240,7 @@
 
 .problem-link small,
 .git-record > div,
+.git-record-author,
 .problems-list summary span {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
@@ -247,7 +248,8 @@
 }
 
 .problem-link small,
-.git-record > div {
+.git-record > div,
+.git-record-author {
   display: block;
 }
 
@@ -329,6 +331,29 @@
   color: var(--text);
   border-top: var(--oc-border-width) solid var(--divider-soft);
   overflow-wrap: anywhere;
+}
+
+button.git-record {
+  display: block;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  border-inline: 0;
+  border-bottom: 0;
+  cursor: pointer;
+}
+
+button.git-record:hover {
+  background: var(--ui-list-hover-bg);
+}
+
+button.git-record[aria-pressed="true"] {
+  background: var(--ui-list-selected-bg);
+}
+
+button.git-record:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
 }
 
 .git-record > .git-form {

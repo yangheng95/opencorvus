@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createUniqueId, on, onCleanup } from "solid-js"
 import { createMcpStatus } from "./mcp-status"
-import { createMcpAddDraft } from "./mcp-add-draft"
+import { buildMcpSubmission, createMcpAddDraft, hydrateMcpDraft, mcpNameAvailable } from "./mcp-add-draft"
+import { patchConfig, committedConfigFromError } from "../../../services/config"
 import { localeTag, t } from "../../../utils/i18n"
 import { captureApiAuthority, onAuthChange } from "../../../services/api"
 import { nativeOpen } from "../../../utils/native"
@@ -16,7 +17,7 @@ import {
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import {
   addMcpServer,
-  buildMcpAddRequest,
+  readMcpConfiguration,
   bumpMcpCatalogRevision,
   connectMcp,
   disconnectMcp,
@@ -497,16 +498,59 @@ export function createMcpController(scope: ResourceScope) {
   const draft = createMcpAddDraft(scope)
   const { currentDraft, discard, setMcpDraftError, mcpDraftValid } = draft
 
+  async function handleEditMcp(name: string) {
+    if (loading() || mcpActionRequest) return
+    const directory = currentDirectory()
+    if (!directory) return
+    const owner = { directory, authority: captureApiAuthority() }
+    const previous = currentDraft()
+    if (previous?.form.editingOriginalName === name) {
+      draft.openMcpEdit(previous.form)
+      return
+    }
+    mcpActionRequest = owner
+    const current = () => mcpActionRequest === owner && ownsMcpScope(owner)
+    try {
+      if (previous) {
+        const result = await showAppDialog({
+          title: t("mission_board.unsaved.title"), message: t("mission_board.unsaved.message"),
+          okLabel: t("mission_board.unsaved.discard"), okTone: "danger", cancel: true,
+          kind: "warning", openingGuard: current,
+        })
+        if (!result.confirmed || !current() || currentDraft() !== previous) return
+      }
+      setLoading(true)
+      setNotice(undefined)
+      const { mcp } = await readMcpConfiguration(owner)
+      if (!current() || currentDraft() !== previous) return
+      const entry = mcp && Object.hasOwn(mcp, name) ? mcp[name] : undefined
+      if (!entry || !("type" in entry)) {
+        setPanelNotice("mcp.connection_configuration_changed")
+        await refreshMcpStatus(owner)
+        return
+      }
+      draft.openMcpEdit(hydrateMcpDraft(name, entry))
+    } catch (error) {
+      if (current()) setPanelError(error)
+    } finally {
+      if (current()) {
+        mcpActionRequest = undefined
+        setLoading(false)
+      }
+    }
+  }
+
   async function handleAddMcp() {
     const token = currentDraft()
     if (loading() || mcpActionRequest || !token?.open || !mcpDraftValid()) return
     const submitted = token.form
-    const trimmedName = submitted.name.trim()
-    if (mcpEntries().some(([existing]) => existing === trimmedName)) {
-      setMcpDraftError({ field: "duplicate-name", name: trimmedName })
+    const name = submitted.name.trim()
+    const editing = submitted.editingOriginalName !== undefined
+    const duplicate = () => {
+      setMcpDraftError({ field: "duplicate-name", name })
       if (refs.mcpAddNameInput?.isConnected) refs.mcpAddNameInput.focus()
-      return
     }
+    if (!mcpNameAvailable(submitted, Object.keys(mcp()))) return duplicate()
     if (submitted.type === "remote" && !isValidRemoteMcpUrl(submitted.url)) {
       setMcpDraftError({ field: "remote-url" })
       if (refs.mcpRemoteUrlInput?.isConnected) refs.mcpRemoteUrlInput.focus()
@@ -521,34 +565,47 @@ export function createMcpController(scope: ResourceScope) {
     setLoading(true)
     setNotice(undefined)
     try {
-      const request = buildMcpAddRequest(
-        submitted.type === "remote"
-          ? {
-              name: submitted.name,
-              type: "remote",
-              transport: submitted.transport,
-              url: submitted.url,
-              credentialType: submitted.credentialType,
-              credentialName: submitted.credentialName,
-              credentialSecret: submitted.credentialSecret,
-            }
-          : {
-              name: submitted.name,
-              type: "local",
-              command: submitted.command,
-              args: submitted.args,
-            },
-      )
-      const { name } = request
+      const inventory = await readMcpConfiguration(owner)
+      if (!current() || token.form !== currentDraft()?.form) return
+      const previousStatus = editing ? mcp()[submitted.editingOriginalName]?.status : undefined
+      if (editing && !previousStatus) {
+        setPanelNotice("mcp.connection_configuration_changed", noticeOwner)
+        await refreshMcpStatus(owner)
+        return
+      }
+      const mutation = buildMcpSubmission(submitted, inventory)
+      if (mutation.kind === "duplicate-name") return duplicate()
+      if (mutation.kind === "changed") {
+        setPanelNotice("mcp.connection_configuration_changed", noticeOwner)
+        return
+      }
+      if (mutation.kind === "invalid-properties" || mutation.kind === "replacement-required") {
+        setPanelNotice("dialog.input_required", noticeOwner)
+        return
+      }
       const shownName = displayMcpName(name)
-      pendingSubmittedAddDrafts.set(token.key, { form: token.form, name, shownName })
+      if (!editing) pendingSubmittedAddDrafts.set(token.key, { form: token.form, name, shownName })
       const observation = await readMcpStatusAfterMutation(
         owner,
         current,
-        () => addMcpServer(request, owner),
+        async () => {
+          if (mutation.kind === "configure") return addMcpServer(mutation.request, owner)
+          if (mutation.patch) {
+            await patchConfig(mutation.patch, { ...owner, ownsResponse: current })
+            bumpMcpCatalogRevision()
+            // The patch is already durable. Reconnection failure must not resubmit it on retry.
+            if (current() && submitted.original?.enabled !== false && previousStatus !== "disabled") {
+              try {
+                await connectMcp(name, owner)
+              } catch (error) {
+                if (current()) setPanelError(error, "settings.connection_saved_unavailable")
+              }
+            }
+          }
+        },
         () => {
           pendingSubmittedAddDrafts.delete(token.key)
-          if (!discard(token) && current() && currentDraft()) {
+          if (!discard(token) && current() && currentDraft() && !editing) {
             setPanelNotice("mcp.earlier_add_saved", {
               ...noticeOwner,
               tone: "success",
@@ -562,7 +619,8 @@ export function createMcpController(scope: ResourceScope) {
       if (receiptFailure) {
         if (status) {
           const observed = Object.hasOwn(status, name) ? status[name] : undefined
-          if (observed) {
+          // An existing name alone cannot confirm that the submitted edits were persisted.
+          if (observed && !editing) {
             pendingSubmittedAddDrafts.delete(token.key)
             discard(token)
           }
@@ -596,7 +654,13 @@ export function createMcpController(scope: ResourceScope) {
     } catch (e) {
       pendingSubmittedAddDrafts.delete(token.key)
       if (!current()) return
-      if (e instanceof McpArgumentQuoteError) {
+      if (editing && committedConfigFromError(e)) {
+        discard(token)
+        bumpMcpCatalogRevision()
+        notifyResourceChange()
+        setPanelError(e, "settings.connection_apply_failed")
+        await refreshMcpStatus(owner)
+      } else if (e instanceof McpArgumentQuoteError) {
         setMcpDraftError({ field: "args", quote: e.quote })
         if (refs.mcpArgumentsInput?.isConnected) refs.mcpArgumentsInput.focus()
       } else {
@@ -629,6 +693,7 @@ export function createMcpController(scope: ResourceScope) {
     handleImportDiscoveredMcp,
     handleDeleteAllMcp,
     handleDeleteSingleMcp,
+    handleEditMcp,
     handleMcpConnection,
     handleMcpAuthorization,
     mcpProjectPicker,

@@ -1,5 +1,6 @@
 .browser-preview-web-live {
   --browser-viewport-width: 100%;
+  --browser-viewport-height: 100%;
   --browser-viewport-zoom: 1;
 
   flex: 1 1 auto;

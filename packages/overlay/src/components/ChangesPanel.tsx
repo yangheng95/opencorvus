@@ -5,7 +5,7 @@
 
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createSessionChangeGroups } from "./session-change-groups"
-import { GitDrawers, type GitMutation } from "./GitDrawers"
+import { GitCommitReview, GitDrawers, type GitMutation } from "./GitDrawers"
 import { showAppDialog } from "../services/app-dialog"
 import { stageVcs, unstageVcs, discardVcs, createVcsBranch, loadVcsStatus } from "../services/meta"
 import type { GitReviewActions } from "../services/diff"
@@ -19,9 +19,11 @@ import { VcsCommitForm } from "./VcsCommitForm"
 import { createVcsCommitController, ownsCommitScope } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
 import { isValidGitBranchName } from "../utils/git"
+import { reviewedGitChanges, conflictStageRequest } from "../utils/git-review"
 import { guardNativeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../utils/keyboard"
 import {
   loadVcsDiffChangeGroups,
+  summarizeFileChanges,
   vcsDiffToChangeGroups,
   type ChangeGroup,
   type VcsDiffMode,
@@ -64,6 +66,8 @@ function vcsPrerequisiteMessage(error: unknown): string | undefined {
 export function ChangesPanel(props: ChangesPanelProps) {
   const panelActive = () => props.active?.() ?? true
   const [scopeMode, setScopeMode] = createSignal<ReviewScopeMode>("session")
+  const [selectedCommit, setSelectedCommit] = createSignal<string>()
+  const historyRevision = () => scopeMode() === "git" && selectedCommit()
   const [userPickedScope, setUserPickedScope] = createSignal(false)
   const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
   const [branchName, setBranchName] = createSignal("")
@@ -105,6 +109,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   })
 
   const selectScope = (next: ReviewScopeMode) => {
+    setSelectedCommit(undefined)
     if (next !== "git") git.close()
     setUserPickedScope(true)
     setScopeMode(next)
@@ -134,11 +139,12 @@ export function ChangesPanel(props: ChangesPanelProps) {
     setSwitchingBranch(false)
     setBranchFeedback(null)
     setUserPickedScope(false)
+    setSelectedCommit(undefined)
     setScopeMode("session")
   })
 
   createEffect(() => {
-    if (!panelActive() || scopeMode() === "session") return
+    if (!panelActive() || scopeMode() === "session" || historyRevision()) return
     const project = projectDirectoryKey(projectDirectory())
     if (!project) return
     // A hidden tab has no request key. Reactivation reads one fresh snapshot
@@ -157,7 +163,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
 
   const vcsScopeKey = createMemo(() => {
     const mode = scopeMode()
-    if (!panelActive() || mode === "session") return false
+    if (!panelActive() || mode === "session" || historyRevision()) return false
     const directory = projectDirectory()
     if (!directory) return false
     return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, directory, mode])
@@ -189,7 +195,10 @@ export function ChangesPanel(props: ChangesPanelProps) {
         const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
         if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
         const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority, signal: controller.signal })
-        return result.map(group => ({ ...group, reviewedFiles: selected, changes: group.changes.filter(item => selected.has(item.file)) }))
+        return result.map(group => {
+          const changes = reviewedGitChanges(group.changes, selected)
+          return { ...group, ...summarizeFileChanges(changes), reviewedFiles: selected, changes }
+        })
       }))
       return { key, scopeKey, groups: grouped.flat(), status }
     } finally {
@@ -237,7 +246,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     blocked: () => writing() || switchingBranch(),
     reviewScope: () => {
       const data = resolvedVcsGroups.error || resolvedVcsGroups.loading ? undefined : resolvedVcsGroups()
-      if (!data || data.key !== vcsRequestKey() || !data.status.length) return
+      if (!data || data.key !== vcsRequestKey() || !data.status.length || data.status.some(item => item.conflicted)) return
       return data.status.some(item => item.staged) ? "staged" : "all"
     },
     onActionStart: () => setBranchFeedback(null),
@@ -297,6 +306,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
     index(scope, input) {
       void runGit(dir => scope === "staged" ? unstageVcs(dir, input) : stageVcs(dir, input))
     },
+    resolveConflict(entry) {
+      if (!entry.conflicted || !currentVcsStatus()?.includes(entry)) return
+      const request = conflictStageRequest(entry)
+      void runGit(dir => stageVcs(dir, request), {
+        label: t("git_review.stage"),
+        message: `${t("rsi.operation.conflict")} · ${t("git_review.stage_file", { file: entry.path })}?`,
+      })
+    },
     discard(entry) {
       const file = entry.path
       if (!resolvedVcsGroups()?.status.includes(entry) || resolvedVcsGroups.loading) return
@@ -311,14 +328,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
   }
 
   const isLoading = () =>
-    panelActive() && (scopeMode() === "session" ? resolvedGroups.loading : resolvedVcsGroups.loading)
+    panelActive() && !historyRevision() && (scopeMode() === "session" ? resolvedGroups.loading : resolvedVcsGroups.loading)
 
   const currentError = () =>
-    panelActive() ? (scopeMode() === "session" ? resolvedGroups.error : resolvedVcsGroups.error) : undefined
+    panelActive() && !historyRevision() ? (scopeMode() === "session" ? resolvedGroups.error : resolvedVcsGroups.error) : undefined
 
   const prerequisiteNotice = () => (scopeMode() === "session" ? undefined : vcsPrerequisiteMessage(currentError()))
 
-  const bodyState = () =>
+  const bodyState = () => historyRevision() ? "history" :
     resolveChangesPanelBodyState({
       loading: isLoading(),
       hasError: Boolean(currentError()),
@@ -433,6 +450,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
       reviewPanelSessionRequestID,
       () => {
         git.close()
+        setSelectedCommit(undefined)
         setUserPickedScope(false)
         setScopeMode("session")
       },
@@ -480,7 +498,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
           onChange={selectScope}
         />
         <div class="changes-panel-toolbar__trailing">
-          <Show when={scopeMode() !== "session" && vcsBranchLabel()}>
+          <Show when={!historyRevision() && scopeMode() !== "session" && vcsBranchLabel()}>
             {(branch) => (
               <DropdownMenu.Root
                 placement="bottom-start"
@@ -630,7 +648,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
               </DropdownMenu.Root>
             )}
           </Show>
-          <Show when={canCommitGitChanges() || git.open()}>
+          <Show when={!historyRevision() && (canCommitGitChanges() || git.open())}>
             <Button
               ref={(element) => {
                 commitToggleButton = element
@@ -658,7 +676,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
               <span>{t("diff.commit.button")}</span>
             </Button>
           </Show>
-          <Show when={scopeMode() !== "session" && projectDirectory()}>
+          <Show when={!historyRevision() && scopeMode() !== "session" && projectDirectory()}>
             <Button
               type="button"
               variant="ghost"
@@ -700,9 +718,25 @@ export function ChangesPanel(props: ChangesPanelProps) {
         )}
       </Show>
       <Show when={panelActive() && scopeMode() === "git" && !prerequisiteNotice() && projectDirectory()} keyed>
-        {dir => <GitDrawers directory={dir} revision={vcsRefreshToken()} busy={busy()} status={currentVcsStatus()} run={runGit} />}
+        {dir => (
+          <GitDrawers
+            directory={dir}
+            revision={vcsRefreshToken()}
+            busy={busy()}
+            status={currentVcsStatus()}
+            run={runGit}
+            selectedCommit={selectedCommit()}
+            onSelectCommit={revision => {
+              if (revision) git.close()
+              setSelectedCommit(revision)
+            }}
+          />
+        )}
       </Show>
-      <Show when={scopeMode() === "git" && git.open()}>
+      <Show when={panelActive() && historyRevision()} keyed>
+        {revision => <GitCommitReview directory={projectDirectory()} revision={revision} onClose={() => setSelectedCommit(undefined)} />}
+      </Show>
+      <Show when={!historyRevision() && scopeMode() === "git" && git.open()}>
         <div
           class="changes-commit-drawer"
           data-ui="changes-commit-drawer"
