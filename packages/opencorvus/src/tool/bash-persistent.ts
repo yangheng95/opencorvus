@@ -53,7 +53,7 @@ export function bashParameters(declared: ReturnType<typeof Shell.forTool>) {
       .optional(),
     cols: numericInput(z.number().int().min(20).max(500).describe("PTY cols (default 120)")).optional(),
     rows: numericInput(z.number().int().min(5).max(200).describe("PTY rows (default 40)")).optional(),
-  })
+  }).strict()
 }
 
 type PersistentContext = {

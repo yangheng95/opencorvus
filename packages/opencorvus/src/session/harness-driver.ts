@@ -38,6 +38,7 @@ import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
 import { Message } from "./message"
 import { EffectiveConfig } from "@/config/effective"
+import { Provider } from "@/provider/provider"
 import { preflightInboxSelection } from "./inbox-admission"
 import { preflightUserMessageModel } from "./prompt/parts"
 import { MessageStore } from "./message-store"
@@ -316,6 +317,10 @@ export namespace SessionHarnessDriver {
                 sessionID,
                 message: `Cannot compact session ${sessionID}: no real user message found`,
               })
+            }
+            if (op.model) {
+              const config = await EffectiveConfig.effective({ sessionID })
+              await Provider.getModel(op.model.providerID, op.model.modelID, { config })
             }
             const control = await SessionCompaction.create({
               sessionID,

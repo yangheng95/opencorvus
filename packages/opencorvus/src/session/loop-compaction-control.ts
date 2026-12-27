@@ -28,14 +28,43 @@ function compactionControlErrorText(error: unknown): string {
   return String(error)
 }
 
-function compactionControlFailurePayload(error: unknown): Record<string, string> | undefined {
+type CompactionFailurePayload = NonNullable<Parameters<typeof SessionControl.fail>[0]["payload"]>
+
+function compactionControlFailurePayload(error: unknown): CompactionFailurePayload | undefined {
   if (SessionCompaction.EmptySessionCompactionError.isInstance(error)) {
     return { error_name: error.name, error_reason: "empty_session", error_message: error.data.message }
+  }
+  const canonical =
+    error && typeof error === "object" && "name" in error && "data" in error
+      ? Message.Assistant.shape.error.unwrap().safeParse({
+          name: (error as { name: unknown }).name,
+          data: (error as { data: unknown }).data,
+        })
+      : undefined
+  if (canonical?.success) {
+    const { name, data } = canonical.data
+    if (name === "CompactionSummaryInvalidError") {
+      return {
+        error_name: name,
+        error_reason: data.reason,
+        error_message: data.message,
+        error_data: data as CompactionFailurePayload[string],
+      }
+    }
+    if (name === "CompactionContinuationMissingError" || name === "APIError") {
+      return {
+        error_name: name,
+        error_message: data.message,
+        error_data: data as CompactionFailurePayload[string],
+      }
+    }
   }
   if (Message.CompactionSummaryInvalidError.isInstance(error)) {
     return {
       error_name: "CompactionSummaryInvalidError",
       error_reason: error.data.reason,
+      error_message: error.data.message,
+      error_data: error.data as CompactionFailurePayload[string],
     }
   }
   return undefined
@@ -174,10 +203,22 @@ export const compactionMaterial = compactionMaterialImpl
 export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncompleteAssistantImpl
 
 export function summaryControlFailure(control: SessionControl.Record) {
-  const { error_name, error_reason, error_message } = control.payload
+  const { error_name, error_reason, error_message, error_data } = control.payload
   if (error_name === SessionCompaction.EmptySessionCompactionError.name &&
       error_reason === "empty_session" && typeof error_message === "string") {
     return new SessionCompaction.EmptySessionCompactionError({ sessionID: control.sessionID, message: error_message })
+  }
+  if (error_name === Message.CompactionSummaryInvalidError.name) {
+    const parsed = Message.CompactionSummaryInvalidError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new Message.CompactionSummaryInvalidError(parsed.data)
+  }
+  if (error_name === Message.CompactionContinuationMissingError.name) {
+    const parsed = Message.CompactionContinuationMissingError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new Message.CompactionContinuationMissingError(parsed.data)
+  }
+  if (error_name === Message.APIError.name) {
+    const parsed = Message.APIError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new Message.APIError(parsed.data)
   }
   const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
   const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`) as Error & {
@@ -239,8 +280,14 @@ export function completedCompactionControlDisposition(input: {
 }): "compact" | "reuse" {
   const material = compactionMaterial(input.messages, input.summary)
   if (material === "new") return "compact"
+  const marker = input.summary.parts.find(
+    (part): part is Message.CompactionPart => part.type === "compaction",
+  )
+  const requestedFocus =
+    typeof input.control.payload.focus === "string" ? input.control.payload.focus.trim() || undefined : undefined
+  const existingFocus = typeof marker?.focus === "string" ? marker.focus.trim() || undefined : undefined
+  if (requestedFocus !== undefined && requestedFocus !== existingFocus) return "compact"
   if (material === "covered") return "reuse"
-  const marker = input.summary.parts.find((part) => part.type === "compaction")
   if (input.control.sessionID !== input.summary.info.sessionID || !marker) {
     throw new Error("Compaction control and checkpoint must belong to the same Session")
   }

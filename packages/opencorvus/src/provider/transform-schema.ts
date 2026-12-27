@@ -205,7 +205,10 @@ function rewriteRootUnionBranchRefs<T>(node: T, unionKey: "anyOf" | "oneOf", map
   return out as T
 }
 
-function flattenRootObjectUnionSchema(input: unknown): unknown {
+function flattenRootObjectUnionSchema(
+  input: unknown,
+  options: { preserveVariantConstraints?: boolean } = {},
+): unknown {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input
   const schema = input as Record<string, unknown>
   if (schema.type) return schema
@@ -279,6 +282,35 @@ function flattenRootObjectUnionSchema(input: unknown): unknown {
 
   const { anyOf: _anyOf, oneOf: _oneOf, ...rawRoot } = schema
   const root = branchRefMap ? rewriteRootUnionBranchRefs(rawRoot, unionKey, branchRefMap) : rawRoot
+  const allFields = [...propertySchemas.keys()]
+  const allVariantsDisallowAdditional = effectiveVariants.every((variant) => variant.additionalProperties === false)
+  const requiredCommon = [...(requiredByEveryVariant ?? [])]
+  const commonRequiredSet = new Set(requiredCommon)
+  let variantConstraints: Record<string, unknown>[] | undefined
+  if (options.preserveVariantConstraints) {
+    const built = effectiveVariants.map((variant) => {
+      const variantProps = variant.properties as Record<string, unknown>
+      const variantRequired = Array.isArray(variant.required)
+        ? variant.required.filter((field): field is string => typeof field === "string")
+        : []
+      const extraRequired = variantRequired.filter((field) => !commonRequiredSet.has(field))
+      const forbidden = allFields.filter((field) => !Object.hasOwn(variantProps, field))
+      const constraint: Record<string, unknown> = {}
+      if (variantRequired.length > 0) constraint.required = variantRequired
+      if (forbidden.length === 1) {
+        constraint.not = { required: [forbidden[0]] }
+      } else if (forbidden.length > 1) {
+        constraint.not = { anyOf: forbidden.map((field) => ({ required: [field] })) }
+      }
+      return { constraint, meaningful: extraRequired.length > 0 || forbidden.length > 0 }
+    })
+    if (
+      built.some((item) => item.meaningful) &&
+      built.every((item) => Object.keys(item.constraint).length > 0)
+    ) {
+      variantConstraints = built.map((item) => item.constraint)
+    }
+  }
   return {
     ...root,
     ...(hoistedDefs ? { $defs: hoistedDefs } : {}),
@@ -286,7 +318,11 @@ function flattenRootObjectUnionSchema(input: unknown): unknown {
     properties: Object.fromEntries(
       [...propertySchemas.entries()].map(([field, definitions]) => [field, mergeVariantPropertySchemas(definitions)]),
     ),
-    required: [...(requiredByEveryVariant ?? [])],
+    required: requiredCommon,
+    ...(allVariantsDisallowAdditional && root.additionalProperties === undefined
+      ? { additionalProperties: false }
+      : {}),
+    ...(variantConstraints ? { anyOf: variantConstraints } : {}),
   }
 }
 
@@ -500,10 +536,13 @@ export function transformSchema(schema: JSONSchema.BaseSchema | JSONSchema7, mod
 
   // OpenAI Responses and Gemini require tool parameters to be a root object.
   // A discriminated union therefore becomes one provider-facing superset
-  // while the original Zod union remains the execution validator. Repeated
-  // properties are joined by their actual value domains rather than using
-  // whichever branch happened to be listed first.
-  current = flattenRootObjectUnionSchema(current) as JSONSchema7
+  // while preserving closed-object strictness and, for standard JSON Schema
+  // providers, branch required/exclusivity constraints. Repeated properties
+  // are joined by their actual value domains rather than using whichever
+  // branch happened to be listed first.
+  current = flattenRootObjectUnionSchema(current, {
+    preserveVariantConstraints: !isGemini && !isOpenAIStrict,
+  }) as JSONSchema7
 
   const transformed = (
     isOpenAIStrict ? normalizeOpenAIStrictToolSchema(current as JSONSchema7) : current

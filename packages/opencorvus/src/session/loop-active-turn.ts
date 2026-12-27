@@ -11,6 +11,7 @@ import { SessionEventLog } from "./event-log"
 
 import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
+import { Provider } from "@/provider/provider"
 
 import { SessionProcessor } from "./processor"
 import { SessionStatus } from "./status"
@@ -409,6 +410,21 @@ export async function executeActiveTurn({
             ownerGeneration,
             run: async (leaseSignal, controlAttempt) => {
               const auto = compactionControl.kind === "compaction_request"
+              const requestedModel =
+                compactionControl.payload.model &&
+                typeof compactionControl.payload.model === "object" &&
+                !Array.isArray(compactionControl.payload.model) &&
+                typeof (compactionControl.payload.model as { providerID?: unknown }).providerID === "string" &&
+                typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
+                  ? {
+                      providerID: (compactionControl.payload.model as { providerID: string }).providerID,
+                      modelID: (compactionControl.payload.model as { modelID: string }).modelID,
+                    }
+                  : undefined
+              if (requestedModel) {
+                const config = await EffectiveConfig.effective({ sessionID })
+                await Provider.getModel(requestedModel.providerID, requestedModel.modelID, { config })
+              }
               const summary = completedCompactionForSource(msgs, sourceUserMessageID)
               if (
                 summary &&
@@ -431,17 +447,7 @@ export async function executeActiveTurn({
                 overflow: compactionControl.payload.overflow === true,
                 focus:
                   typeof compactionControl.payload.focus === "string" ? compactionControl.payload.focus : undefined,
-                model:
-                  compactionControl.payload.model &&
-                  typeof compactionControl.payload.model === "object" &&
-                  !Array.isArray(compactionControl.payload.model) &&
-                  typeof (compactionControl.payload.model as { providerID?: unknown }).providerID === "string" &&
-                  typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
-                    ? {
-                        providerID: (compactionControl.payload.model as { providerID: string }).providerID,
-                        modelID: (compactionControl.payload.model as { modelID: string }).modelID,
-                      }
-                    : undefined,
+                model: requestedModel,
                 prefixContext: SystemPrompt.activePrefix(sessionID),
               })
             },

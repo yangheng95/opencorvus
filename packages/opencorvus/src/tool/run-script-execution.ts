@@ -168,22 +168,24 @@ const RunScriptWorkerError = NamedError.create(
   }),
 )
 
-const RunScriptParams = z.object({
-  code: z
-    .string()
-    .min(1)
-    .describe(
-      "Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return a value or use console.log(...)",
-    ),
-  allow_mutations: z
-    .boolean()
-    .optional()
-    .describe("Default false (read-only); true enables workspace/memory/todo mutations"),
-  timeout_ms: numericInput(z.number().int().min(500).max(MAX_TIMEOUT_MS))
-    .optional()
-    .describe("Timeout ms (default 30000, max 120000)"),
-  description: z.string().min(1).max(200).optional().describe("Short script summary"),
-})
+const RunScriptParams = z
+  .object({
+    code: z
+      .string()
+      .min(1)
+      .describe(
+        "Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return a value or use console.log(...)",
+      ),
+    allow_mutations: z
+      .boolean()
+      .optional()
+      .describe("Default false (read-only); true enables workspace/memory/todo mutations"),
+    timeout_ms: numericInput(z.number().int().min(500).max(MAX_TIMEOUT_MS))
+      .optional()
+      .describe("Timeout ms (default 30000, max 120000)"),
+    description: z.string().min(1).max(200).optional().describe("Short script summary"),
+  })
+  .strict()
 
 interface ScriptRegistry {
   all(): Promise<readonly Tool.Info[]>

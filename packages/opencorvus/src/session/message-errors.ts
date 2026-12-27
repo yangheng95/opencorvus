@@ -1,5 +1,5 @@
 import { NamedError } from "@opencorvus-ai/util/error"
-import { APICallError, LoadAPIKeyError } from "ai"
+import { APICallError, InvalidResponseDataError, JSONParseError, LoadAPIKeyError } from "ai"
 import { activityFailureCause, activityTimeout } from "@/llm/activity"
 import { ProviderError } from "@/provider/error"
 import {
@@ -147,6 +147,22 @@ export function fromError(error: unknown, ctx: { providerID: string }) {
         },
         { cause: e },
       ).toObject()
+    case InvalidResponseDataError.isInstance(e) ||
+      (e instanceof Error && e.name === "AI_InvalidResponseDataError") ||
+      JSONParseError.isInstance(e) ||
+      (e instanceof Error && e.name === "AI_JSONParseError"): {
+      const err = e as Error
+      return new APIError(
+        {
+          message: ProviderError.redactSensitiveProviderText(err.message || "Provider returned invalid or truncated response data."),
+          isRetryable: true,
+          metadata: {
+            code: err.name,
+          },
+        },
+        { cause: e },
+      ).toObject()
+    }
     case e instanceof Error && /LLM stream stalled|stream inactivity/i.test(e.message):
       return new APIError(
         {

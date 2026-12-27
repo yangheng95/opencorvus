@@ -137,7 +137,7 @@ export const ListTool = Tool.define("list", {
     limit: numericInput(
       z.number().int().min(1).max(MAX_LIMIT).describe(`Max files to render (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT})`),
     ).optional(),
-  }),
+  }).strict(),
   async execute(params, ctx) {
     const rawPath =
       params.path && process.platform === "win32" ? Filesystem.windowsPath(params.path) : params.path

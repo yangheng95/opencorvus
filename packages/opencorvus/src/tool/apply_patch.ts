@@ -24,9 +24,11 @@ function resolvePatchTargetPath(rawPath: string): string {
   return path.resolve(Instance.directory, normalized)
 }
 
-const PatchParams = z.object({
-  patchText: z.string().min(1, "patchText is required").describe("V4A patch (`*** Begin Patch` ... `*** End Patch`)"),
-})
+const PatchParams = z
+  .object({
+    patchText: z.string().min(1, "patchText is required").describe("V4A patch (`*** Begin Patch` ... `*** End Patch`)"),
+  })
+  .strict()
 
 export const ApplyPatchTool = Tool.define("apply_patch", {
   description: DESCRIPTION,

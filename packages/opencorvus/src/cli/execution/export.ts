@@ -84,20 +84,25 @@ export async function exportSession(
     throw error
   })
   const md = format === "md"
+  const snapshot = messages as Parameters<typeof collectSnapshotAttachmentReferences>[0]
+  const artifacts: InteractiveArtifactRecord[] = []
+  const artifactsByID = new Map<string, InteractiveArtifactRecord>()
+  for (const { parts } of snapshot) {
+    for (const part of parts) {
+      if (part.type !== "interactive-artifact" || artifactsByID.has(part.artifactID)) continue
+      const record = InteractiveArtifactRecord.parse(
+        await runRequest(
+          "interactiveArtifact.readSessionArtifact",
+          target.sdk.interactiveArtifact.readSessionArtifact({ sessionID, artifactID: part.artifactID }, { signal }),
+        ),
+      )
+      artifacts.push(record)
+      artifactsByID.set(part.artifactID, record)
+    }
+  }
   const jsonPayload =
     format === "json"
       ? await (async () => {
-          const snapshot = messages as Parameters<typeof collectSnapshotAttachmentReferences>[0]
-          const artifacts: InteractiveArtifactRecord[] = []
-          const seenArtifacts = new Set<string>()
-          for (const { parts } of snapshot) {
-            for (const part of parts) {
-              if (part.type !== "interactive-artifact" || seenArtifacts.has(part.artifactID)) continue
-              seenArtifacts.add(part.artifactID)
-              artifacts.push(InteractiveArtifactRecord.parse(await runRequest("interactiveArtifact.readSessionArtifact",
-                target.sdk.interactiveArtifact.readSessionArtifact({ sessionID, artifactID: part.artifactID }, { signal }))))
-            }
-          }
           const attachments = await exportSnapshotAttachments(target, snapshot, info.projectID, artifacts, signal)
           return {
             schemaVersion: SESSION_SNAPSHOT_SCHEMA_VERSION,
@@ -108,9 +113,45 @@ export async function exportSession(
           }
         })()
       : undefined
+  const renderInteractiveArtifact = (part: Extract<(typeof messages)[number]["parts"][number], { type: "interactive-artifact" }>): string => {
+    const record = artifactsByID.get(part.artifactID)
+    const content = record?.payload
+    if (!content) {
+      const fallbackTitle = local("Interactive artifact", "交互产物")
+      return md
+        ? `### ${fallbackTitle}\n${local("Artifact ID", "产物编号")}: ${part.artifactID}`
+        : `[${fallbackTitle}]\n${local("Artifact ID", "产物编号")}: ${part.artifactID}`
+    }
+    const header = md
+      ? `### ${content.title} (${content.renderer})`
+      : `[${local("Interactive artifact", "交互产物")}: ${content.title} (${content.renderer})]`
+    if (content.renderer === "document@1") {
+      return `${header}\n\n${content.markdown}`
+    }
+    if (content.renderer === "code@1") {
+      const body = md ? `\`\`\`${content.language}\n${content.source}\n\`\`\`` : content.source
+      return `${header}\n\n${body}`
+    }
+    if (content.renderer === "diagram@1") {
+      const body = md ? `\`\`\`mermaid\n${content.source}\n\`\`\`` : content.source
+      return `${header}\n\n${body}`
+    }
+    if (content.renderer === "presentation@1") {
+      const slides = content.slides.map((slide, index) => {
+        const heading = md ? `#### ${index + 1}. ${slide.title}` : `${index + 1}. ${slide.title}`
+        const notes = slide.notes?.trim()
+          ? `\n\n${local("Speaker notes", "讲者备注")}: ${slide.notes.trim()}`
+          : ""
+        return `${heading}\n\n${slide.markdown}${notes}`
+      })
+      return `${header}\n\n${slides.join("\n\n")}`
+    }
+    return `${header}\n${local("Artifact ID", "产物编号")}: ${part.artifactID}`
+  }
   const renderPartText = (part: (typeof messages)[number]["parts"][number]): string | undefined => {
     if (part.type === "text") return part.text
     if (part.type === "file") return part.filename ?? part.mime
+    if (part.type === "interactive-artifact") return renderInteractiveArtifact(part)
     if (part.type === "tool" && part.state.status === "completed") return part.tool + " · " + part.state.output
     if (part.type === "tool" && part.state.status === "error") return part.tool + " · " + part.state.failure.message
     return undefined
@@ -121,7 +162,10 @@ export async function exportSession(
     return record.source === "system" || record.kind === "context" || record.synthetic === true
   }
   const formatMessageSections = (row: (typeof messages)[number]): string[] => {
-    const speaker = participantLabel(row.info)
+    const isCompactionCheckpoint = row.info.role === "assistant" && row.info.summary === true
+    const speaker = isCompactionCheckpoint
+      ? `${local("Compaction summary", "压缩摘要")} (${row.info.id})`
+      : participantLabel(row.info)
     const systemSpeaker = local("System context", "系统上下文")
     const sections: Array<{ heading: string; entries: string[] }> = []
     for (const part of row.parts) {

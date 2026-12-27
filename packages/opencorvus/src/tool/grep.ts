@@ -76,7 +76,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     offset: numericInput(z.number().int().min(0))
       .optional()
       .describe("0-based item offset for pagination (default 0)"),
-  }),
+  }).strict(),
   async execute(params, ctx) {
     ctx.abort.throwIfAborted()
     if (!params.pattern) {

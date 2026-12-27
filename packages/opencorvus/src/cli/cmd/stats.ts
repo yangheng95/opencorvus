@@ -81,17 +81,32 @@ export const StatsCommand = cmd({
     const days = args.days
     const toolLimit = args.tools
     const modelLimit = args.models
-    const { bootstrap } = await import("../bootstrap")
-    const { Instance } = await import("../../project/instance")
     const { readSessionStats } = await import("../../usage/session-stats")
-    await bootstrap(process.cwd(), async () => {
-      const stats = readSessionStats({
-        days,
-        projectID: args.project === "" ? Instance.project.id : args.project,
-      })
+    if (args.project === "") {
+      const { bootstrap } = await import("../bootstrap")
+      const { Instance } = await import("../../project/instance")
+      await bootstrap(
+        process.cwd(),
+        async () => {
+          const stats = readSessionStats({
+            days,
+            projectID: Instance.project.id,
+          })
 
-      displayStats(stats, toolLimit, modelLimit)
+          displayStats(stats, toolLimit, modelLimit)
+        },
+        "identity",
+      )
+      return
+    }
+    const { Global } = await import("../../global")
+    await Global.bootstrap()
+    const stats = readSessionStats({
+      days,
+      projectID: args.project,
     })
+
+    displayStats(stats, toolLimit, modelLimit)
   },
 })
 
