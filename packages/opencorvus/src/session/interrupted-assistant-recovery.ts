@@ -16,6 +16,10 @@ import { Instance } from "@/project/instance"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionStatus } from "@/session/status"
+import { publishSettledSessionTerminalStatusInCurrentProject } from "@/session/status-publication"
+import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
+import { ProtocolStore } from "@/protocol/store"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
@@ -290,10 +294,31 @@ export async function terminalizeRecoveredIncompleteAssistant(
       signal?.throwIfAborted()
     }
     if (waiting) continue
-    Session.completeInterruptedAssistant(
+    const completed = Session.completeInterruptedAssistant(
       { sessionID, messageID: candidate.info.id, assertOwner },
       { completedAt: now, interruption },
     )
+    if (completed.status === "completed" && completed.info.error && candidate.info.parentID) {
+      const existingLifecycle = ProtocolStore.latestSessionOccurrenceEvent(
+        sessionID,
+        SessionStatus.Event.Status.type,
+        candidate.info.parentID,
+      )
+      if (existingLifecycle && !readSessionTerminalReceipt(sessionID, candidate.info.parentID, taskID)) {
+        await publishSettledSessionTerminalStatusInCurrentProject({
+          session,
+          ...(taskID ? { taskID } : {}),
+          inputMessageID: candidate.info.parentID,
+          status: {
+            type: "terminal",
+            reason: "error",
+            error: interruption.message,
+            final_message_id: candidate.info.id,
+          },
+          signal,
+        })
+      }
+    }
     terminalized = true
     signal?.throwIfAborted()
   }

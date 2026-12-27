@@ -1,5 +1,5 @@
 import { PollFailure, PollRetry } from "./poll-retry"
-import { providerReceipt, providerFailure } from "../adapter"
+import { DeliveryRejectedError, providerReceipt, providerFailure } from "../adapter"
 import { byConversation } from "../adapter-lifecycle"
 import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { base, deadline } from "./http"
@@ -149,7 +149,19 @@ export class SignalAdapter implements ChannelAdapter {
       signal: deadline(30_000, this.lifetime),
     })
     if (!res.ok) throw await providerFailure(res, "Signal send")
-    return (await res.json().catch(() => ({}))) as SendResponse
+    const parsed: unknown = await res.json().catch(() => undefined)
+    if (!isRecord(parsed)) {
+      throw new Error("Signal send returned non-object response")
+    }
+    if (
+      parsed.error !== undefined &&
+      parsed.error !== null &&
+      parsed.error !== false &&
+      parsed.error !== ""
+    ) {
+      throw new DeliveryRejectedError("Signal response included provider error")
+    }
+    return parsed as SendResponse
   }
 
   private async pull(stopSignal: AbortSignal) {

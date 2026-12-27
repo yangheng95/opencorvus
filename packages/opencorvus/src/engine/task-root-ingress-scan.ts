@@ -49,6 +49,7 @@ import {
 import { insertEngineInteractionRequest } from "./interaction-request"
 import { listCurrentTaskWaitsInTransaction } from "./task-wait"
 import {
+  taskRootIngressDispositionInTransaction,
   taskRootIngressReconciliationPageInTransaction,
   taskActivationAuthority,
   observeTaskActivationSettlement,
@@ -388,6 +389,23 @@ export function createIngressScanner(deps: {
         clearInterval(renewal)
       }
       if (renewalFailure) throw renewalFailure
+      // If the activation settled a durable terminal disposition (such as a
+      // runtime exhaustion) without throwing, release the physical lease now so
+      // diagnostic readers never observe a stale live grant.
+      if (
+        activation &&
+        Database.use((db) =>
+          Boolean(taskRootIngressDispositionInTransaction(db, { taskID: input.taskID, ingressID: input.ingressID })),
+        )
+      ) {
+        releaseControlLeaseOnErrorPath({
+          target: "task_root_ingress",
+          targetID: input.ingressID,
+          leaseID: activation.id,
+          ownerOccurrenceID: activation.ownerOccurrenceID,
+          now: Date.now(),
+        })
+      }
       return { activated: true }
     } catch (error) {
       if (activation) {

@@ -43,14 +43,15 @@ export function completeRecoveredToolMessage(input: RecoveryTarget & { owner: Se
 export function completeInterruptedAssistant<T extends InterruptedTurn>(
   input: RecoveryTarget & { recoveryGeneration?: string; assertOwner?: (db: Database.TxOrDb) => void },
   turn: T,
-) {
-  Database.immediateTransaction((db) => {
+): { status: "settled" | "completed"; info: Message.Assistant; disposition: ToolResultDisposition } {
+  return Database.immediateTransaction((db) => {
     if (input.recoveryGeneration) {
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.recoveryGeneration)
     }
     input.assertOwner?.(db)
     const result = settleRecoveredAssistant(db, input, turn)
     if (result.status === "waiting") throw new HostProcessingFaultError(`Assistant ${input.messageID} still owns unfinished tools`)
+    return { status: result.status, info: result.info, disposition: result.disposition }
   })
 }
 

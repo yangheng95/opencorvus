@@ -23,6 +23,7 @@ export type EventJobFireRow = typeof EventJobFireTable.$inferSelect & {
     | "cooldown"
     | "job_disabled"
     | "mission_closed"
+    | "policy_blocked"
     | "target_deleted"
     | "owner_unresolved"
     | null
@@ -543,6 +544,11 @@ export function projectEventJobInTransaction(
           .all()
           .map((fire) => projectEventFireInTransaction(db, fire, now))
   const latest = fires.at(-1)
+  const activeHead = fires.find(
+    (fire) => fire.status === "pending" || fire.status === "running" || fire.status === "retry_wait",
+  )
+  const headDiagnostic = activeHead?.error ? activeHead : undefined
+  const reportedFire = headDiagnostic ?? latest
   let failures = 0
   for (const fire of fires.toReversed()) {
     if (fire.status === "succeeded" || fire.status === "disposition") break
@@ -555,9 +561,9 @@ export function projectEventJobInTransaction(
     revision_id: row.id,
     enabled: row.enabled && !(row.one_shot && lastRun !== null),
     last_run: lastRun,
-    last_event: latest?.event_occurrence_id ?? null,
+    last_event: reportedFire?.event_occurrence_id ?? null,
     failure_count: failures,
-    last_error: latest?.error ?? null,
+    last_error: reportedFire?.error ?? null,
   }
 }
 

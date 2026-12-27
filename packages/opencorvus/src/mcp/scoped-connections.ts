@@ -10,6 +10,7 @@ import {
   type ScopedConnectionOwnerState,
   ScopedConnectionOwnerClosedError,
   CatalogBindingStaleError,
+  McpRuntimeNameCollisionError,
   Status,
   log,
   type InternalScopedConnectionOwner,
@@ -323,6 +324,15 @@ export function createScopedConnectionOwner(
               throw error
             }
           } else {
+            if (activeConnection && error instanceof McpRuntimeNameCollisionError) {
+              retireConnectionEntry(
+                ownerKey,
+                entry,
+                activeConnection,
+                { status: "failed", error: credentialSafeErrorMessage(error) },
+                "inventory-collision",
+              )
+            }
             throw error
           }
         } finally {

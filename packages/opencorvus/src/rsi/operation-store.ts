@@ -220,7 +220,38 @@ export namespace RsiOperationStore {
         correlationID = target.correlation_id
         if (!["queued", "running", "reconciling", "staged"].includes(target.state)) {
           assertDeployment(db, request.expected, false)
-          return { op: target, created: false }
+          const now = Date.now()
+          // Persist the immutable terminal-target cancellation receipt so the
+          // idempotency key is reserved for this exact target on future replays
+          // and cannot be reused to cancel another live operation.
+          const targetReason =
+            typeof target.result?.reasonCode === "string" && target.result.reasonCode
+              ? target.result.reasonCode
+              : "cancelled"
+          const op = db
+            .insert(Ops)
+            .values({
+              id: crypto.randomUUID(),
+              scope_key,
+              correlation_id: correlationID,
+              idem: request.idempotencyKey,
+              kind,
+              request,
+              state: "done",
+              phase: "done",
+              result: {
+                reasonCode: targetReason,
+                targetOperationID: target.id,
+                targetState: target.state,
+                alreadyTerminal: true,
+              },
+              due_ms: now,
+              created_ms: now,
+              updated_ms: now,
+            })
+            .returning()
+            .get()
+          return { op, created: false }
         }
       }
       if (kind === "approve") {

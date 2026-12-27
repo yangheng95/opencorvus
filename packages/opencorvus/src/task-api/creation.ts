@@ -466,12 +466,16 @@ async function createTaskInExecutionDirectory(
   }
   const directory = Filesystem.resolve(input.directory ?? Instance.directory)
   if (Project.samePath(directory, Instance.directory)) {
-    return createTaskInner(input, caller, creator, { ...creationContext, artifactImporter })
+    const taskID = await createTaskInner(input, caller, creator, { ...creationContext, artifactImporter })
+    return requestAcceptedTaskReconciliation(taskID)
   }
 
   const projectID = Instance.project.id
   const initializeExecutionDirectory = requireTaskExecutionDirectoryInitializer()
-  return Worktree.withSandboxAdmission(directory, async (directoryAdmission) => {
+  // Schedule the detached Task-control scan only AFTER Worktree.withSandboxAdmission
+  // unwinds its enclosing Git lock lease so background activation never inherits a
+  // released lock.
+  const taskID = await Worktree.withSandboxAdmission(directory, async (directoryAdmission) => {
     await Project.registerExecutionDirectory(projectID, directory, directoryAdmission)
     return Instance.provide({
       directory,
@@ -492,6 +496,7 @@ async function createTaskInExecutionDirectory(
       },
     })
   })
+  return requestAcceptedTaskReconciliation(taskID)
 }
 
 async function createTaskInner(
@@ -685,10 +690,10 @@ async function createTaskInner(
   } catch (error) {
     if (isTaskCreationIdentityCollision(error)) {
       const winner = resolveTaskCreationClaims({ claims, fact: creationContract })
-      if (winner) return requestAcceptedTaskReconciliation(winner)
+      if (winner) return winner
     }
     throw error
   }
   if (!initialIngressID) throw new Error(`Task ${taskID} committed without its durable creation ingress`)
-  return requestAcceptedTaskReconciliation(taskID)
+  return taskID
 }

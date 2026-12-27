@@ -22,34 +22,56 @@ export type HookExecutionResult = {
   timedOut: boolean
   stdout: string
   stderr: string
+  truncated?: boolean
 }
 
-async function captureHookText(source: AsyncIterable<Uint8Array> | null, transport: "http" | "command") {
-  if (!source) return ""
+async function captureHookText(
+  source: AsyncIterable<Uint8Array> | null,
+  transport: "http" | "command",
+): Promise<{ text: string; truncated: boolean }> {
+  if (!source) return { text: "", truncated: false }
   const decoder = new TextDecoder()
   let remaining = transport === "http" ? MAX_HTTP_RESPONSE_BYTES : MAX_COMMAND_OUTPUT_CHARS
+  let truncated = false
   let text = ""
   try {
     for await (const chunk of source) {
-      if (!remaining) continue // Drain the command pipe until the child exits.
+      if (!remaining) {
+        if (chunk.byteLength > 0) {
+          truncated = true
+          if (transport === "http") break // Returning the response iterator cancels its reader.
+        }
+        continue // Drain the command pipe until the child exits.
+      }
       if (transport === "http") {
-        const bytes = chunk.subarray(0, remaining)
-        text += decoder.decode(bytes, { stream: true })
-        remaining -= bytes.byteLength
-        if (!remaining) break // Returning the response iterator cancels its reader.
+        if (chunk.byteLength > remaining) {
+          truncated = true
+          const bytes = chunk.subarray(0, remaining)
+          text += decoder.decode(bytes, { stream: true })
+          remaining = 0
+          break
+        }
+        text += decoder.decode(chunk, { stream: true })
+        remaining -= chunk.byteLength
       } else {
         const next = decoder.decode(chunk, { stream: true })
-        text += sliceUtf16(next, 0, remaining)
-        remaining = Math.max(0, remaining - next.length)
+        if (next.length > remaining) {
+          truncated = true
+          text += sliceUtf16(next, 0, remaining)
+          remaining = 0
+        } else {
+          text += next
+          remaining -= next.length
+        }
       }
     }
     // Only a real end of input can turn pending UTF-8 bytes into a replacement character.
-    if (remaining) text += decoder.decode()
+    if (!truncated) text += decoder.decode()
   } catch (error) {
     if (transport === "http") throw error
     // A terminated command can close its pipes early. Keep its captured diagnostics.
   }
-  return text.trim()
+  return { text: text.trim(), truncated }
 }
 
 type ResolvedHostAddress = Readonly<{ address: string }>
@@ -184,14 +206,15 @@ export async function executeHttpHook(input: {
       signal: controller.signal,
       redirect: allowPrivate ? "follow" : "error",
     })
-    const text = await captureHookText(response.body, "http")
+    const captured = await captureHookText(response.body, "http")
+    const text = captured.text
     if (response.status === 403 || response.status === 422) {
-      return { exitCode: 2, timedOut: false, stdout: text, stderr: text || `HTTP ${response.status}` }
+      return { exitCode: 2, timedOut: false, stdout: text, stderr: text || `HTTP ${response.status}`, truncated: captured.truncated }
     }
     if (!response.ok) {
-      return { exitCode: 1, timedOut: false, stdout: text, stderr: `HTTP ${response.status}: ${text}` }
+      return { exitCode: 1, timedOut: false, stdout: text, stderr: `HTTP ${response.status}: ${text}`, truncated: captured.truncated }
     }
-    return { exitCode: 0, timedOut: false, stdout: text, stderr: "" }
+    return { exitCode: 0, timedOut: false, stdout: text, stderr: "", truncated: captured.truncated }
   } catch (error) {
     return {
       exitCode: timedOutByTimer || input.signal?.aborted ? null : 1,
@@ -300,7 +323,7 @@ export async function executeHookCommand(input: {
           .catch(() => undefined)
       : Promise.resolve()
 
-    const [exitCode, stdout, stderr] = await Promise.all([
+    const [exitCode, stdoutCaptured, stderrCaptured] = await Promise.all([
       child.exited.catch((error) => {
         exitError = error instanceof Error ? error.message : String(error)
         return 1
@@ -313,8 +336,9 @@ export async function executeHookCommand(input: {
     return {
       exitCode: timedOut || input.signal?.aborted ? null : exitCode,
       timedOut,
-      stdout,
-      stderr: stderr || exitError,
+      stdout: stdoutCaptured.text,
+      stderr: stderrCaptured.text || exitError,
+      truncated: stdoutCaptured.truncated,
     }
   } finally {
     clearTimeout(timer)

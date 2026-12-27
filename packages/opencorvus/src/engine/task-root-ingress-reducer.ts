@@ -104,6 +104,10 @@ export type TaskRootIngressFacts = {
   /** Immutable operator decision that this broken occurrence will never run.
    * Other disposition kinds are already derivable from their immutable facts. */
   operatorAbandoned?: { evidenceIDs: readonly string[] }
+  /** Committed terminal exhaustion receipt (for example, an unrecoverable
+   * runtime/startup failure that exhausted this ingress before consuming its
+   * full physical activation budget). */
+  exhaustedDisposition?: { evidenceIDs: readonly string[] }
   inputRejected?: { evidenceIDs: readonly string[] }
 }
 
@@ -329,6 +333,16 @@ export function reduceTaskRootIngressFacts(facts: TaskRootIngressFacts, now: num
 
   const finalReply = validFinalReplyTurn(facts)
   if (finalReply) return { state: "resolved", decisionIDs: [finalReply.id] }
+
+  if (facts.exhaustedDisposition) {
+    const reason =
+      facts.policy.absoluteDeadline !== undefined && now >= facts.policy.absoluteDeadline
+        ? "deadline"
+        : taskRootIngressSemanticTurnIDs(facts).length >= facts.policy.semanticTurnLimit
+          ? "semantic_limit"
+          : "activation_limit"
+    return { state: "exhausted", reason }
+  }
 
   const latest = latestTaskRootIngressLease(facts)
   const live = latest && !latest.released && latest.expiresAt > now

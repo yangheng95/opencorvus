@@ -240,7 +240,7 @@ export function installServeDiagnostics() {
 }
 
 export function initialWorkspaceMessage(directory: string) {
-  return local("Initial default workspace for discovery and startup recovery", "工作区发现与启动恢复的初始默认工作区") + " " + directory
+  return local("Initial default workspace for discovery", "工作区发现的初始默认工作区") + " " + directory
 }
 
 export async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>) {
@@ -595,9 +595,7 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
   }
 
   function recoverStartedTasks() {
-    return recoverStartedTaskExecutions({
-      ...(projectDir ? { scopeProjectWorktree: projectDir } : {}),
-    })
+    return recoverStartedTaskExecutions()
       .then((result) => {
         console.log(
           `[serve] runtime project recovery attempted=${result.attempted} initialized=${result.initialized} mission_attempted=${result.missionAttempted} mission_woken=${result.missionWoken} mission_completed=${result.missionCompleted} failures=${result.failures.length}`,
@@ -653,7 +651,13 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
     },
   )
   console.log(`opencorvus server listening on ${serverUrl}`)
-  console.log(`overlay UI available at ${serverUrl}/ui/`)
+  if (Server.overlayUiSource()?.kind !== "missing") {
+    console.log(`overlay UI available at ${serverUrl}/ui/`)
+  } else {
+    console.log(
+      `overlay UI unavailable (API-only mode: build packages/overlay with \`bun run --cwd packages/overlay build:vite\` and restart to enable ${serverUrl}/ui/)`,
+    )
+  }
 
   await new Promise(() => {})
 }

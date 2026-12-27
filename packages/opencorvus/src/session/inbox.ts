@@ -103,19 +103,49 @@ export namespace SessionInbox {
     )
   }
 
+  function sessionArchivedInTransaction(db: Database.TxOrDb, sessionID: string): boolean {
+    const row = db
+      .select({ archived: SessionTable.time_archived })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, sessionID))
+      .get()
+    return row?.archived !== null && row?.archived !== undefined
+  }
+
+  export function isSessionArchived(sessionID: string): boolean {
+    return Database.use((db) => sessionArchivedInTransaction(db, sessionID))
+  }
+
+  function assertSessionNotArchivedInTransaction(db: Database.TxOrDb, sessionID: string, itemID = "new"): void {
+    if (sessionArchivedInTransaction(db, sessionID)) {
+      throw new EditUnsupportedError({
+        sessionID,
+        itemID,
+        message: `Session ${sessionID} is archived and cannot accept or execute inbox turns until restored`,
+      })
+    }
+  }
+
   function capabilitiesForSessionInTransaction(db: Database.TxOrDb, state: ProjectionState, activeExecution: boolean): Capabilities {
-    const session = db.select({ kind: SessionTable.kind }).from(SessionTable).where(eq(SessionTable.id, state.sessionID)).get()
+    const session = db
+      .select({ kind: SessionTable.kind, archived: SessionTable.time_archived })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, state.sessionID))
+      .get()
+    const archived = session?.archived !== null && session?.archived !== undefined
     const writable = session?.kind === "assistant" || session?.kind === "mission"
+    const executable = writable && !archived
     const canEnqueue =
-      session?.kind === "assistant" ||
-      (session?.kind === "mission" && canEnqueueMissionSessionInTransaction(db, state))
+      executable &&
+      (session?.kind === "assistant" ||
+        (session?.kind === "mission" && canEnqueueMissionSessionInTransaction(db, state)))
     return {
       enqueue: canEnqueue,
       edit: writable,
       remove: writable,
       reorder: writable,
-      steer: writable && activeExecution,
-      resume: writable && !activeExecution && (session.kind !== "mission" || !!resumeEntry(db, state)),
+      steer: executable && activeExecution,
+      resume: executable && !activeExecution && (session.kind !== "mission" || !!resumeEntry(db, state)),
       clear: writable,
     }
   }
@@ -325,6 +355,7 @@ export namespace SessionInbox {
           active = !!owner.active && !owner.active.authority.inbox_closing
         }
         const queue = positionsForUpdate(db, sessionID)
+        assertSessionNotArchivedInTransaction(db, sessionID, "resume")
         const state = materialize(db, queue)
         const resumed = !!resumeEntry(db, state)
         if (resumed) requestWake(db, queue, observed)
@@ -422,6 +453,7 @@ export namespace SessionInbox {
           const queue = positionsForUpdate(db, input.sessionID, events)
           // Exact replays above acknowledge the original receipt. Only a new
           // append needs approval from the current execution occurrence.
+          assertSessionNotArchivedInTransaction(db, input.sessionID, input.requestID ?? "new")
           options?.admitNew?.(db, queue)
           db.insert(SessionInboxItemTable)
             .values({ id: itemID, ...content, time_created: now })
@@ -564,6 +596,7 @@ export namespace SessionInbox {
         if (!owner.stable) throw conflict()
         active = !!owner.active && !owner.active.authority.inbox_closing
       }
+      if (send) assertSessionNotArchivedInTransaction(db, input.sessionID, input.itemID)
       if (send && input.kind === "steer" && !active) {
         throw new SteerUnavailableError({
           sessionID: input.sessionID,
@@ -726,6 +759,7 @@ export namespace SessionInbox {
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.ownerGeneration)
       const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
       const wakeSeq = owner?.generation === input.ownerGeneration ? owner.inbox_wake_seq : 0
+      if (sessionArchivedInTransaction(db, input.sessionID)) return undefined
       const queue = positionsForUpdate(db, input.sessionID)
       if (queue.activeClaim) {
         if (queue.activeClaim.ownerGeneration !== input.ownerGeneration) return undefined

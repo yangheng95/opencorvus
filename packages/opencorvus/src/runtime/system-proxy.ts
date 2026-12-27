@@ -23,10 +23,40 @@ export namespace SystemProxy {
       timeout: 2_000,
     }).toString()
 
+  const ALLOWED_PROXY_PROTOCOLS = new Set(["http:", "https:", "socks:", "socks4:", "socks5:"])
+
   function proxyUrl(raw: string, scheme = "http") {
     const value = raw.trim()
-    if (!value) return undefined
-    return value.includes("://") ? value : `${scheme}://${value}`
+    if (!value || /[\x00-\x1f\x7f\s]/.test(value)) return undefined
+    let candidate: string
+    if (value.includes("://")) {
+      candidate = value
+    } else if (value.startsWith("[")) {
+      candidate = `${scheme}://${value}`
+    } else {
+      const firstColon = value.indexOf(":")
+      const lastColon = value.lastIndexOf(":")
+      if (firstColon !== -1 && firstColon === lastColon) {
+        // host:port — validate explicit port strictly so :0, :99999, :not-port are rejected
+        const host = value.slice(0, lastColon)
+        const port = parsePort(value.slice(lastColon + 1))
+        if (!host || port === undefined) return undefined
+        candidate = `${scheme}://${host}:${port}`
+      } else {
+        candidate = `${scheme}://${bracketBareIpv6(value)}`
+      }
+    }
+    let parsed: URL
+    try {
+      parsed = new URL(candidate)
+    } catch {
+      return undefined
+    }
+    if (!ALLOWED_PROXY_PROTOCOLS.has(parsed.protocol)) return undefined
+    if (!parsed.hostname) return undefined
+    if (parsed.port === "0") return undefined
+    if (parsed.port && parsePort(parsed.port) === undefined) return undefined
+    return candidate
   }
 
   function parsePort(raw: string | undefined): number | undefined {
@@ -53,7 +83,7 @@ export namespace SystemProxy {
     const result: string[] = []
     for (const value of values.map((item) => item.trim()).filter(Boolean)) {
       if (value === "<local>") result.push("localhost", "127.0.0.1", "::1", "*.local")
-      else result.push(value)
+      else if (!/[\x00-\x1f\x7f\s]/.test(value)) result.push(value)
     }
     return [...new Set(result)].join(",") || undefined
   }

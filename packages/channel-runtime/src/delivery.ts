@@ -130,8 +130,10 @@ export class Delivery {
             try {
               receipt = await send()
             } catch (error) {
-              if (error instanceof DeliveryRejectedError || error instanceof ReplyPendingError)
-                await operate({ kind: "rejected", id, attempt, evidence: error.name })
+              if (error instanceof DeliveryRejectedError || error instanceof ReplyPendingError) {
+                const detail = deliveryDiagnostic(error) || error.name
+                await operate({ kind: "rejected", id, attempt, evidence: detail })
+              }
               throw error
             }
             if (!receipt?.receipt?.trim()) throw new Error("Missing provider receipt")

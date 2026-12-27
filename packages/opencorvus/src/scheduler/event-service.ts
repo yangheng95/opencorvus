@@ -19,6 +19,7 @@ import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from
 import { Project } from "@/project/project"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { createSchedulerExecutionInactivityFence } from "./execution-inactivity"
+import { DeclarativeHooks } from "@/hooks"
 import { MissionExecutionWakeClosedError, MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
 import { MissionSchedulerOccurrenceClosedError } from "@/protocol/delivery"
 import { FifoPermitPool, settledWork } from "@/util/queue"
@@ -481,6 +482,12 @@ export namespace EventService {
           const disposition = missionDispositionForEventFire(claimed)
           if (disposition?.kind !== "mission_closed") throw error
           settleDisposition(claimed, ownerID, "mission_closed", null, disposition.closureEventID)
+        } else if (
+          error instanceof DeclarativeHooks.DeclarativeHookBlockedError &&
+          error.causeClass === "policy" &&
+          !leaseFence.lost
+        ) {
+          settleDisposition(claimed, ownerID, "policy_blocked", errorMessage(error))
         } else if (
           !leaseFence.lost &&
           Database.use((db) => Session.deletedInTransaction(db, claimed.target_session_id))

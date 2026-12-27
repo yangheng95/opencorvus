@@ -83,6 +83,7 @@ export function createEventSettlement(
       | "cooldown"
       | "job_disabled"
       | "mission_closed"
+      | "policy_blocked"
       | "target_deleted"
       | "owner_unresolved",
     error: string | null,

@@ -98,6 +98,16 @@ export function SessionInboxRoutes() {
         if (session.kind !== "assistant" && session.kind !== "mission") {
           return c.json(badRequestBody(`Session kind ${session.kind} does not accept direct inbox prompts`), 400)
         }
+        if (
+          session.time.archived !== undefined &&
+          !(body.requestID && SessionInbox.hasRequest(sessionID, body.requestID))
+        ) {
+          throw new SessionInbox.EditUnsupportedError({
+            sessionID,
+            itemID: body.requestID ?? "new",
+            message: `Session ${sessionID} is archived and cannot accept or execute inbox turns until restored`,
+          })
+        }
         const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
           if (body.variant) await preflightInboxSelection(session, { ...body, agent: "mission" })

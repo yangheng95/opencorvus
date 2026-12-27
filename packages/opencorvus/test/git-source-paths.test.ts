@@ -36,8 +36,8 @@ test("a file staged during discovery belongs to each scan's own index view", asy
   })
   const next = await gitSourcePaths(root.path)
   expect({ current, next, reads }).toEqual({
-    current: { tracked: [], untracked: [name], paths: [name] },
-    next: { tracked: [name], untracked: [], paths: [name] },
+    current: { tracked: [], untracked: [name], paths: [name], existingPaths: [name], missingTracked: new Set() },
+    next: { tracked: [name], untracked: [], paths: [name], existingPaths: [name], missingTracked: new Set() },
     reads: 1,
   })
 }, 60_000)
@@ -86,8 +86,17 @@ test("source entries preserve the Git index and real nested ignore/negation rule
       "scratch/keep.md",
       "space 汉字 [a] #!.txt",
     ],
+    existingPaths: [
+      ".gitignore",
+      "nested/.gitignore",
+      "nested/retained.tmp",
+      "renamed.txt",
+      "scratch/keep.md",
+      "space 汉字 [a] #!.txt",
+    ],
+    missingTracked: new Set(["removed.txt"]),
   })
-  expect(await EngineGitProcess.sourceSnapshotPaths(root.path)).toEqual(result.paths)
+  expect(await EngineGitProcess.sourceSnapshotPaths(root.path)).toEqual(result.existingPaths)
 }, 60_000)
 
 test("healthy, self, ancestor, broken and outside directory links are terminal entries", async () => {
@@ -185,5 +194,7 @@ test("transient untracked temp files renamed away during enumeration resolve to 
     tracked: [],
     untracked: [".opencorvus/opencorvus.jsonc"],
     paths: [".opencorvus/opencorvus.jsonc"],
+    existingPaths: [".opencorvus/opencorvus.jsonc"],
+    missingTracked: new Set(),
   })
 }, 60_000)

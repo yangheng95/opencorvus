@@ -160,7 +160,15 @@ export const EventJobFireReceiptTable = sqliteTable(
     queue_position: integer().notNull(),
     outcome: text({ enum: ["retry_wait", "succeeded", "disposition"] }).notNull(),
     disposition: text({
-      enum: ["causal_cycle", "cooldown", "job_disabled", "mission_closed", "target_deleted", "owner_unresolved"],
+      enum: [
+        "causal_cycle",
+        "cooldown",
+        "job_disabled",
+        "mission_closed",
+        "policy_blocked",
+        "target_deleted",
+        "owner_unresolved",
+      ],
     }),
     closure_event_id: text().references(() => ProtocolEventTable.id, { onDelete: "restrict" }),
     message_id: text(),
@@ -184,7 +192,7 @@ export const EventJobFireReceiptTable = sqliteTable(
       sql`
       (${table.outcome}='retry_wait' AND ${table.disposition} IS NULL AND ${table.closure_event_id} IS NULL AND ${table.message_id} IS NULL AND ${table.retry_at} IS NOT NULL AND ${table.error} IS NOT NULL)
       OR (${table.outcome}='succeeded' AND ${table.disposition} IS NULL AND ${table.closure_event_id} IS NULL AND ${table.message_id} IS NOT NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NULL)
-      OR (${table.outcome}='disposition' AND ${table.disposition} IN ('causal_cycle','cooldown','job_disabled','target_deleted','owner_unresolved') AND ${table.closure_event_id} IS NULL AND ${table.message_id} IS NULL AND ${table.retry_at} IS NULL)
+      OR (${table.outcome}='disposition' AND ${table.disposition} IN ('causal_cycle','cooldown','job_disabled','policy_blocked','target_deleted','owner_unresolved') AND ${table.closure_event_id} IS NULL AND ${table.message_id} IS NULL AND ${table.retry_at} IS NULL)
       OR (${table.outcome}='disposition' AND ${table.disposition}='mission_closed' AND ${table.closure_event_id} IS NOT NULL AND ${table.message_id} IS NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NULL)
     `,
     ),

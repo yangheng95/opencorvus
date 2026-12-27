@@ -1313,18 +1313,26 @@ test("v27 binds an unambiguous historical price while retaining both events and 
     .toEqual([{ id: "settlement", priced_usage_id: "late", resolved_micro: 10 }])
 })
 
-function openSkillDatabase(sqlite: SQLite, to = DATABASE_MIGRATIONS.length) {
+function openSkillDatabase(sqlite: SQLite) {
   return migrateSchema({
-    sqlite, databasePath: ":memory:", currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS.slice(0, to),
+    sqlite, databasePath: ":memory:", currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS,
     applicationId: DATABASE_APPLICATION_ID, validate() {},
   })
 }
 
-test("fresh OCV2 creates v30, and v29 converts only skill payloads under the immutable trigger", () => {
+function seedV29SkillDatabase(sqlite: SQLite) {
+  for (const step of DATABASE_MIGRATIONS.slice(0, 29)) {
+    const ddl = step.ddl ?? step.sql
+    if (ddl) sqlite.exec(ddl)
+  }
+  sqlite.exec(`PRAGMA user_version=29; PRAGMA application_id=${DATABASE_APPLICATION_ID};`)
+}
+
+test("fresh OCV2 creates current version, and v29 converts only skill payloads under the immutable trigger", () => {
   using fresh = new SQLite(":memory:")
-  expect(openSkillDatabase(fresh).to).toBe(30)
+  expect(openSkillDatabase(fresh).to).toBe(DATABASE_MIGRATIONS.length)
   using sqlite = new SQLite(":memory:")
-  expect(openSkillDatabase(sqlite, 29).to).toBe(29)
+  seedV29SkillDatabase(sqlite)
   sqlite.exec(`
     INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
       VALUES('p','/legacy',1,1,'[]','11111111-1111-4111-8111-111111111111');
@@ -1344,7 +1352,7 @@ test("fresh OCV2 creates v30, and v29 converts only skill payloads under the imm
   const before = identities()
   const trigger = () => read(sqlite, "SELECT sql FROM sqlite_schema WHERE name='session_event_no_update'")
   const original = trigger()
-  expect(openSkillDatabase(sqlite)).toMatchObject({ action: "migrated", from: 29, to: 30 })
+  expect(openSkillDatabase(sqlite)).toMatchObject({ action: "migrated", from: 29, to: DATABASE_MIGRATIONS.length })
   expect(identities()).toEqual(before)
   expect(read<{ payload: string }>(sqlite, "SELECT payload FROM session_event ORDER BY seq").map(row => JSON.parse(row.payload)))
     .toEqual([{ ...base, baseline_entries: ["b", "a"].map(name => ({ name, description: "" })) },
@@ -1356,7 +1364,7 @@ test("fresh OCV2 creates v30, and v29 converts only skill payloads under the imm
 
 test("malformed structured evidence rolls the whole upgrade back to immutable v29", () => {
   using sqlite = new SQLite(":memory:")
-  openSkillDatabase(sqlite, 29)
+  seedV29SkillDatabase(sqlite)
   sqlite.exec(`
     INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
       VALUES('p','/legacy',1,1,'[]','11111111-1111-4111-8111-111111111111');

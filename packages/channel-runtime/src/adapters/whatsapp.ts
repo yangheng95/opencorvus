@@ -1,4 +1,4 @@
-import { providerReceipt, providerFailure } from "../adapter"
+import { DeliveryRejectedError, providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -168,8 +168,16 @@ export class WhatsappAdapter implements ChannelAdapter {
         signal: this.listener.requestSignal(),
       })
       if (!res.ok) throw await providerFailure(res, "WhatsApp send image")
-      return providerReceipt(((await res.json()) as SendResult).messages?.[0]?.id)
+      return providerReceipt(this.parseMessageID(await res.json()))
     }
+  }
+
+  private parseMessageID(parsed: unknown): string | undefined {
+    if (!isRecord(parsed)) throw new Error("WhatsApp send returned non-object response")
+    if (parsed.error !== undefined && parsed.error !== null) {
+      throw new DeliveryRejectedError("WhatsApp response included provider error")
+    }
+    return (parsed as SendResult).messages?.[0]?.id
   }
 
   private async send(channel: string, text: string, thread?: string) {
@@ -193,8 +201,7 @@ export class WhatsappAdapter implements ChannelAdapter {
       signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw await providerFailure(res, "WhatsApp send message")
-    const data = (await res.json()) as SendResult
-    return data.messages?.[0]?.id
+    return this.parseMessageID(await res.json())
   }
 
   private async route(req: Request, admit: Admit) {

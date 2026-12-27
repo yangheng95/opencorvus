@@ -396,6 +396,9 @@ export function taskRootIngressFactsInTransaction(
     ...(disposition?.disposition === "operator_abandoned"
       ? { operatorAbandoned: { evidenceIDs: disposition.evidence_ids } }
       : {}),
+    ...(disposition?.disposition === "exhausted"
+      ? { exhaustedDisposition: { evidenceIDs: disposition.evidence_ids } }
+      : {}),
     ...evidence,
   }
 }

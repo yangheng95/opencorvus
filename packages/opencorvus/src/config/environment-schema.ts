@@ -36,6 +36,30 @@ export const Terminal = z
 
 export type Terminal = z.infer<typeof Terminal>
 
+export const NETWORK_PROXY_CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/
+
+export function validateNetworkProxyUrl(rawUrl: string): string | undefined {
+  if (NETWORK_PROXY_CONTROL_CHAR_RE.test(rawUrl)) {
+    return "Network proxy URL cannot contain control characters."
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return "network.proxy.url must be a valid URL."
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "network.proxy.url must use http:// or https://."
+  }
+  if (parsed.port === "0") {
+    return "network.proxy.url port must be between 1 and 65535."
+  }
+  if (parsed.username || parsed.password) {
+    return "network.proxy.url must not include credentials; use network.proxy.username and network.proxy.password."
+  }
+  return undefined
+}
+
 export const NetworkProxy = z
   .object({
     llmProvider: z
@@ -69,30 +93,12 @@ export const NetworkProxy = z
       })
     }
     if (!proxy.url) return
-    let parsed: URL
-    try {
-      parsed = new URL(proxy.url)
-    } catch {
+    const urlError = validateNetworkProxyUrl(proxy.url)
+    if (urlError) {
       ctx.addIssue({
         code: "custom",
         path: ["url"],
-        message: "network.proxy.url must be a valid URL.",
-      })
-      return
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["url"],
-        message: "network.proxy.url must use http:// or https://.",
-      })
-    }
-    if (parsed.username || parsed.password) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["url"],
-        message:
-          "network.proxy.url must not include credentials; use network.proxy.username and network.proxy.password.",
+        message: urlError,
       })
     }
   })

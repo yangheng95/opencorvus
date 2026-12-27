@@ -93,6 +93,7 @@ export namespace SessionInboxRunner {
    * SessionInbox work under an independent initialized Project owner.
    */
   export function wakeReleased(sessionID: string, directory: string, through: number): boolean {
+    if (SessionInbox.isSessionArchived(sessionID)) return false
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) return false
     const outstanding = SessionPromptOwner.pendingHandoff(sessionID)
     if (outstanding < through || !SessionInbox.hasPendingThrough(sessionID, outstanding)) return false
@@ -202,6 +203,7 @@ export namespace SessionInboxRunner {
     messageID?: string
   }): boolean {
     const { sessionID, directory } = input
+    if (SessionInbox.isSessionArchived(sessionID)) return false
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) {
       return false
     }

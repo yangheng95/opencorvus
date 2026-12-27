@@ -185,6 +185,13 @@ export namespace SessionHarnessDriver {
                 },
               }
             }
+            if (session.time.archived !== undefined) {
+              throw new SessionInbox.EditUnsupportedError({
+                sessionID,
+                itemID: op.messageID ?? submissionID,
+                message: `Session ${sessionID} is archived and cannot execute turns until restored`,
+              })
+            }
             const promptInput: SessionPrompt.PromptInput = {
               sessionID,
               noReply: true,

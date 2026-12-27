@@ -68,7 +68,7 @@ async function listGitIncludedFiles(projectDir: string): Promise<string[]> {
         input,
       }),
     )
-  ).paths.filter(ProjectRuntimePaths.isSourceArchiveAllowed)
+  ).existingPaths.filter(ProjectRuntimePaths.isSourceArchiveAllowed)
 }
 
 async function addJson(zip: ZipWriter<Blob>, name: string, value: unknown): Promise<void> {

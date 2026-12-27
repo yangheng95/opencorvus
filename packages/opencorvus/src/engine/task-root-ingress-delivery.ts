@@ -43,6 +43,7 @@ import { recordTaskInfrastructureErrorInTransaction } from "./persist"
 import {
   dispatchCollectionWakeCandidateMatchesInTransaction,
   dispatchRecoveryCandidateExistsInTransaction,
+  dispatchRecoveryCandidatesInTransaction,
   recordDispatchBudgetSuppressionInTransaction,
   type DispatchCollectionWakeSource,
 } from "./dispatch-delivery-disposition"
@@ -567,14 +568,22 @@ export async function reconcileTerminalAgentLifecycleDelivery(input: {
   if (occurrence.kind !== "terminal") return occurrence.kind
   const { lineage, descriptor, lifecycle, status: lifecycleStatus } = occurrence
   if (lifecycleStatus.reason === "error" || lifecycleStatus.reason === "aborted") {
-    const activeCandidate = Database.use((db) =>
-      dispatchRecoveryCandidateExistsInTransaction(db, {
-        taskID: input.taskID,
-        sessionID: input.sessionID,
-        dispatchID: input.dispatchID,
-      }),
+    // Admit the member-level terminal settlement using the member predicate alone
+    // (NOT collection readiness), avoiding a circular prerequisite when a sibling
+    // has also terminated without yet committing its adapter settlement.
+    const activeMember = Database.use(
+      (db) =>
+        dispatchRecoveryCandidatesInTransaction(db, {
+          descriptors: [
+            {
+              taskID: input.taskID,
+              sessionID: input.sessionID,
+              dispatchID: input.dispatchID,
+            },
+          ],
+        }).length === 1,
     )
-    if (!activeCandidate) return "already_delivered"
+    if (!activeMember) return "already_delivered"
     const settlement = settleTerminalAgentLifecycleFailure({
       taskID: input.taskID,
       dispatchID: input.dispatchID,

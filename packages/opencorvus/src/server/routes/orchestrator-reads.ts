@@ -7,6 +7,8 @@ import z from "zod"
 import { CreateTaskInput, GlobalTaskBoard, Progress, ProjectBoard, TaskAccepted, Task } from "@/engine/model"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
+import { requireTask } from "@/engine/store"
+import { taskRootDirectory } from "@/engine/task-directory"
 import { EngineService } from "@/task-api"
 import { GlobalTaskService } from "@/task-api/global-task-service"
 import { GlobalTaskCreateInput } from "@/task-api/global-task-request"
@@ -96,11 +98,12 @@ export function orchestratorReads() {
           },
           { actor: "user" },
         )
+        const task = requireTask(taskID)
         return c.json(
           {
             task_id: taskID,
-            project_id: Instance.project.id,
-            directory: Instance.directory,
+            project_id: task.project_id,
+            directory: taskRootDirectory(task),
           },
           202,
         )

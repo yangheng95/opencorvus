@@ -1,4 +1,5 @@
 import type { Config } from "../config/config"
+import { NETWORK_PROXY_CONTROL_CHAR_RE } from "../config/environment-schema"
 import { createInstanceState } from "../project/instance-state"
 import type { Dispatcher } from "undici"
 import {
@@ -61,12 +62,15 @@ export function proxiedFetchInit<T extends ProxyFetchInit>(
 }
 
 export function authenticatedProxyUrl(rawUrl: string, username?: string, password?: string): string {
-  if (/[\x00-\x1f\x7f]/.test(rawUrl)) {
+  if (NETWORK_PROXY_CONTROL_CHAR_RE.test(rawUrl)) {
     throw new Error("Network proxy URL cannot contain control characters")
   }
   const parsed = new URL(rawUrl)
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`Unsupported network proxy URL scheme: ${parsed.protocol}`)
+  }
+  if (parsed.port === "0") {
+    throw new Error("Network proxy URL port must be between 1 and 65535")
   }
   // URL setters preserve percent escapes; these fields are raw identities,
   // so encode them once before transports decode URL userinfo.

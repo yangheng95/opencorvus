@@ -278,8 +278,16 @@ export namespace Orchestrator {
       const stableSystemPrefix = systemContext.parts.slice(0, 2)
       const wakeIngressDetails = systemContext.wakeIngressDetails
       let sessionBaseline = sessionBaselineTaskProjections.get(agentSession.id)
+      const hasCurrentWakeIngress = isCurrentWakeIngress(event)
+      const currentControlMessage =
+        hasCurrentWakeIngress && wakeID
+          ? currentOrchestratorControlMessage(event, taskID, wakeID, predecessorID)
+          : undefined
       const appendUserMessage = !hasSessionCreatorMessage(agentSession.id)
-      const hasTypedControlOccurrence = Boolean(event && wakeID && isCurrentWakeIngress(event) && !event.rootMessage)
+      // Whenever an Orchestrator control message represents this occurrence (including
+      // an operator follow-up on a Task whose initial history is still empty), materialize
+      // the creator message before the control so the assistant parent binds to the control.
+      const hasTypedControlOccurrence = Boolean(currentControlMessage)
       const materializeCreatorBeforeTypedControl = appendUserMessage && hasTypedControlOccurrence
       const appendCreatorMessage = appendUserMessage && !hasTypedControlOccurrence
       const taskCreator = TaskCreatorMetadata.parse(task.metadata)
@@ -298,11 +306,6 @@ export namespace Orchestrator {
         schedulerCapability.builtInToolIDs.includes("read"),
       )
       const wakeProvenanceNotice = renderWakeProvenanceNotice(event, taskID, wakeID)
-      const hasCurrentWakeIngress = isCurrentWakeIngress(event)
-      const currentControlMessage =
-        hasCurrentWakeIngress && wakeID
-          ? currentOrchestratorControlMessage(event, taskID, wakeID, predecessorID)
-          : undefined
       const currentSchedulerInputMessageID = event?.rootMessage ? event.rootMessage.messageID : undefined
       const currentVisibleInputMessageID = currentControlMessage?.messageID ?? currentSchedulerInputMessageID
       executionInputMessageID = currentVisibleInputMessageID

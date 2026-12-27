@@ -397,10 +397,10 @@ export const EngineGitProcess = {
   },
   async snapshotPaths(repository: EngineGitRepository) {
     const target = { ...inRepository(repository), checkpoint: true }
-    return (await gitSourcePaths(repository.workTree, (args, input) => execute(args, target, input))).paths
+    return (await gitSourcePaths(repository.workTree, (args, input) => execute(args, target, input))).existingPaths
   },
   async sourceSnapshotPaths(cwd: string) {
-    return (await gitSourcePaths(cwd, (args, input) => execute(args, { cwd }, input))).paths
+    return (await gitSourcePaths(cwd, (args, input) => execute(args, { cwd }, input))).existingPaths
   },
   stageEntries(repository: EngineGitRepository) {
     return execute(["ls-files", "--stage", "-z", "--", "."], inRepository(repository))

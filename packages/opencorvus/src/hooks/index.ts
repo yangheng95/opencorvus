@@ -237,7 +237,10 @@ function sanitizeUpdatedInput(raw: unknown): Record<string, unknown> | undefined
   return safe
 }
 
-function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefined {
+function parseJsonHookDecision(
+  stdout: string,
+  truncated = false,
+): (ParsedJsonHookDecision & { truncatedJsonFailure?: boolean }) | undefined {
   if (!stdout.startsWith("{")) return undefined
   try {
     const parsed = JSON.parse(stdout)
@@ -278,7 +281,20 @@ function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefin
       updatedInput,
     }
   } catch {
-    return undefined
+    if (!truncated) return undefined
+    // Never silently convert an oversized, truncated JSON decision envelope into permissive feedback.
+    const decisionMatch = /"decision"\s*:\s*"(block|deny)"/.exec(stdout)
+    if (decisionMatch) {
+      const reasonMatch = /"reason"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(stdout)
+      const rawReason = reasonMatch?.[1]?.slice(0, 500)
+      return {
+        decision: decisionMatch[1],
+        reason: rawReason
+          ? `${rawReason}… (hook JSON output truncated at limit)`
+          : `Blocked by declarative hook JSON decision (${decisionMatch[1]}; output truncated at limit)`,
+      }
+    }
+    return { truncatedJsonFailure: true }
   }
 }
 
@@ -601,7 +617,15 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       continue
     }
 
-    const parsed = parseJsonHookDecision(result.stdout)
+    const parsed = parseJsonHookDecision(result.stdout, result.truncated === true)
+    if (parsed?.truncatedJsonFailure) {
+      const reason = "Declarative hook returned a structured JSON response that exceeded the output size limit."
+      log.warn("declarative hook JSON response truncated", { event, hookName, source })
+      if (entry.fail_closed) {
+        if (handleHookBlock(reason, "command") === "recorded") break
+      }
+      continue
+    }
     if (parsed?.decision === "block" || parsed?.decision === "deny") {
       // A single additionalContext can supply both fields. A distinct diagnostic belongs to the same decision.
       const details = new Set([parsed.reason, parsed.feedback].filter(value => value?.trim()))

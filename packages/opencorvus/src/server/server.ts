@@ -104,6 +104,10 @@ export namespace Server {
 
   let configuredOverlayUiSource: FrozenOverlayUiSource | undefined
 
+  export function overlayUiSource(): FrozenOverlayUiSource | undefined {
+    return configuredOverlayUiSource
+  }
+
   function bindOverlayUiSource(requested?: FrozenOverlayUiSource): FrozenOverlayUiSource {
     if (!configuredOverlayUiSource) {
       configuredOverlayUiSource = requested ?? freezeDefaultOverlayUiSource()

@@ -78,8 +78,8 @@ export namespace EngineEventLog {
     return ProjectRuntimePaths.eventLogPath(project.worktree, taskID)
   }
 
-  function elapsed(ctx: TaskCtx) {
-    const ms = Date.now() - ctx.t0
+  function elapsed(ctx: TaskCtx, at = Date.now()) {
+    const ms = Math.max(0, at - ctx.t0)
     const s = Math.floor(ms / 1000)
     const m = Math.floor(s / 60)
     return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}.${Math.floor((ms % 1000) / 100)}`
@@ -156,21 +156,23 @@ export namespace EngineEventLog {
     const p = event.payload ?? {}
     const summary = String(p.summary ?? "")
     const status = String(p.status ?? "")
-    const taskID = String(p.taskID ?? "")
-    const now = new Date().toISOString()
-    const ms = Date.now() - ctx.t0
+    const taskID = event.taskID ?? String(p.taskID ?? p.task_id ?? "")
+    const emittedAt = typeof event.time?.emitted === "number" && Number.isFinite(event.time.emitted) ? event.time.emitted : Date.now()
+    const now = new Date(emittedAt).toISOString()
+    const ms = Math.max(0, emittedAt - ctx.t0)
+    const eventMeta = { eventID: event.id, seq: event.sequence }
 
     switch (type) {
       case "task.created":
-        tl(ctx, `[${elapsed(ctx)}] TASK created  ${taskID}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, status, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] TASK created  ${taskID}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, status, summary })
         break
       case "task.updated":
         flushStage(ctx)
         ctx.stage = null
         flushTurn(ctx)
-        tl(ctx, `[${elapsed(ctx)}] TASK → ${status}  ${summary}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, status, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] TASK → ${status}  ${summary}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, status, summary })
         break
       case "task.stop.requested": {
         const actor = String(p.actor ?? "")
@@ -178,13 +180,13 @@ export namespace EngineEventLog {
         const reason = String(p.reason ?? "")
         tl(
           ctx,
-          `[${elapsed(ctx)}] STOP requested actor=${actor} surface=${surface} source=${event.source}  ${clip(reason)}`,
+          `[${elapsed(ctx, emittedAt)}] STOP requested actor=${actor} surface=${surface} source=${event.source}  ${clip(reason)}`,
         )
         nd(ctx, {
           at: now,
           elapsed_ms: ms,
+          ...eventMeta,
           type,
-          eventID: event.id,
           taskID,
           actor,
           surface,
@@ -199,12 +201,12 @@ export namespace EngineEventLog {
       case "task.settled":
       case "task.stop.settled": {
         const verb = type.slice("task.".length).toUpperCase()
-        tl(ctx, `[${elapsed(ctx)}] TASK ${verb}  ${summary}`)
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] TASK ${verb}  ${summary}`)
         nd(ctx, {
           at: now,
           elapsed_ms: ms,
+          ...eventMeta,
           type,
-          eventID: event.id,
           taskID,
           status,
           summary,
@@ -216,29 +218,29 @@ export namespace EngineEventLog {
         break
       }
       case "interaction.requested":
-        tl(ctx, `[${elapsed(ctx)}] INTERACTION requested  ${summary}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] INTERACTION requested  ${summary}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, summary })
         break
       case "interaction.resolved":
-        tl(ctx, `[${elapsed(ctx)}] INTERACTION resolved  ${summary}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] INTERACTION resolved  ${summary}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, summary })
         break
       case "task.infrastructure.failed":
         tl(
           ctx,
-          `[${elapsed(ctx)}] INFRASTRUCTURE ${String(p.component ?? "unknown")}/${String(p.operation ?? "unknown")}  ${summary}`,
+          `[${elapsed(ctx, emittedAt)}] INFRASTRUCTURE ${String(p.component ?? "unknown")}/${String(p.operation ?? "unknown")}  ${summary}`,
         )
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, summary, details: p.details ?? null })
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, summary, details: p.details ?? null })
         break
       case "agent.coordination.requested":
       case "agent.coordination.responded":
       case "agent.coordination.action":
       case "agent.coordination.cancelled":
-        tl(ctx, `[${elapsed(ctx)}] A2A ${type.replace("agent.coordination.", "")}  ${summary}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] A2A ${type.replace("agent.coordination.", "")}  ${summary}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, summary })
         break
       case "agent.execution.lifecycle": {
-        const sessionID = String(p.sessionID ?? p.session_id ?? "")
+        const sessionID = event.sessionID ?? String(p.sessionID ?? p.session_id ?? "")
         const value = p.status
         const statusType =
           value && typeof value === "object" && typeof (value as Record<string, unknown>).type === "string"
@@ -248,16 +250,17 @@ export namespace EngineEventLog {
           value && typeof value === "object" && typeof (value as Record<string, unknown>).reason === "string"
             ? String((value as Record<string, unknown>).reason)
             : ""
-        tl(ctx, `[${elapsed(ctx)}] SESSION ${sessionID} status=${statusType}${reason ? ` reason=${reason}` : ""}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, sessionID, status: value ?? null, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] SESSION ${sessionID} status=${statusType}${reason ? ` reason=${reason}` : ""}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, sessionID, status: value ?? null, summary })
         break
       }
       case "session.error": {
-        const sessionID = String(p.sessionID ?? p.session_id ?? "")
-        tl(ctx, `[${elapsed(ctx)}] SESSION ${sessionID} error  ${clip(summary)}`)
+        const sessionID = event.sessionID ?? String(p.sessionID ?? p.session_id ?? "")
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] SESSION ${sessionID} error  ${clip(summary)}`)
         nd(ctx, {
           at: now,
           elapsed_ms: ms,
+          ...eventMeta,
           type,
           taskID,
           sessionID,
@@ -268,11 +271,11 @@ export namespace EngineEventLog {
         break
       }
       case "session.bridge.persist_failed": {
-        const sessionID = String(p.sessionID ?? p.session_id ?? "")
+        const sessionID = event.sessionID ?? String(p.sessionID ?? p.session_id ?? "")
         const failedType = String(p.failed_type ?? "")
         const error = String(p.error ?? "")
-        tl(ctx, `[${elapsed(ctx)}] BRIDGE failed ${failedType}  ${clip(error || summary)}`)
-        nd(ctx, { at: now, elapsed_ms: ms, type, taskID, sessionID, failedType, error, summary })
+        tl(ctx, `[${elapsed(ctx, emittedAt)}] BRIDGE failed ${failedType}  ${clip(error || summary)}`)
+        nd(ctx, { at: now, elapsed_ms: ms, ...eventMeta, type, taskID, sessionID, failedType, error, summary })
         break
       }
     }
@@ -297,12 +300,15 @@ export namespace EngineEventLog {
 
         if (!tasks.has(taskID)) {
           try {
-            const paths = eventLogPathsForTask(taskID)
+            const task = requireTask(taskID)
+            const project = Project.get(task.project_id)
+            if (!project) throw new Error(`Project not found for task ${taskID}: ${task.project_id}`)
+            const paths = ProjectRuntimePaths.eventLogPath(project.worktree, taskID)
             mkdirSync(dirname(paths.ndjson), { recursive: true })
             tasks.set(taskID, {
               ndjson: paths.ndjson,
               timeline: paths.timeline,
-              t0: Date.now(),
+              t0: task.time_created,
               stage: null,
               turn: null,
               turnSeq: 0,

@@ -217,6 +217,7 @@ async function createEventJob(
   if (!input.prompt.trim()) {
     throw new EventJobValidationError({ path: "prompt", message: "Event job prompt must be non-empty" })
   }
+  validateMatchPaths(input.match)
   const normalizedSessionId = await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
   const row = Database.immediateTransaction((db) => {
     assertSchedulerProjectOwner(db, {
@@ -309,6 +310,23 @@ export function ready(job: EventJob, now: number) {
   return now - job.last_run >= job.cooldown_ms
 }
 
+export function validateMatchPaths(match: Match | undefined): void {
+  if (!match) return
+  for (const key of Object.keys(match)) {
+    const segments = key.split(".")
+    if (
+      !key ||
+      key !== key.trim() ||
+      segments.some((segment) => segment.length === 0 || segment !== segment.trim())
+    ) {
+      throw new EventJobValidationError({
+        path: key ? `match.${key}` : "match",
+        message: `Event match path "${key}" must be dot-separated non-empty segments`,
+      })
+    }
+  }
+}
+
 function ok(event: EventEnvelope, match: Match) {
   for (const [key, value] of Object.entries(match)) {
     const got = pick({ type: event.type, properties: event.properties }, key)
@@ -318,7 +336,9 @@ function ok(event: EventEnvelope, match: Match) {
 }
 
 function pick(input: unknown, key: string): unknown {
-  const parts = key.split(".").filter(Boolean)
+  if (!key) return undefined
+  const parts = key.split(".")
+  if (parts.some((part) => part.length === 0)) return undefined
   let current: unknown = input
   for (const part of parts) {
     if (!current || typeof current !== "object") return undefined

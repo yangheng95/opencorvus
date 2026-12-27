@@ -186,10 +186,14 @@ export async function gitSourceSnapshot(
   const untracked = new Set<string>()
   const gitlinks = new Set(indexed.filter((entry) => entry.mode === "160000").map((entry) => entry.pathname))
   const nonGitlinkTracked = tracked.filter((pathname) => !gitlinks.has(pathname))
+  const missingTracked = new Set<string>()
   const trackedDirChecks = await mapBounded(nonGitlinkTracked, SOURCE_STAT_CONCURRENCY, async (pathname) => {
     const fullPath = path.join(root, pathname)
     const entry = await fs.lstat(fullPath).catch((error: NodeJS.ErrnoException) => {
-      if (isMissingEntryError(error)) return undefined
+      if (isMissingEntryError(error)) {
+        missingTracked.add(pathname)
+        return undefined
+      }
       throw error
     })
     return entry?.isDirectory() && !entry.isSymbolicLink() && !Filesystem.isGitRepo(fullPath) ? pathname : undefined
@@ -254,10 +258,14 @@ export async function gitSourceSnapshot(
     pending = [...new Set((await included(run, children.flat(), root)).map(relativePath))]
   }
   const others = [...untracked].sort()
+  const paths = [...new Set([...tracked, ...others])].sort()
+  const existingPaths = missingTracked.size > 0 ? paths.filter((pathname) => !missingTracked.has(pathname)) : paths
   return {
     tracked,
     untracked: others,
-    paths: [...new Set([...tracked, ...others])].sort(),
+    paths,
+    existingPaths,
+    missingTracked,
     indexed,
     trackedSet,
     preparedTrackedSet,
@@ -269,6 +277,6 @@ export async function gitSourcePaths(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
 ) {
-  const { tracked, untracked, paths } = await gitSourceSnapshot(root, run)
-  return { tracked, untracked, paths }
+  const { tracked, untracked, paths, existingPaths, missingTracked } = await gitSourceSnapshot(root, run)
+  return { tracked, untracked, paths, existingPaths, missingTracked }
 }

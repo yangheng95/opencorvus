@@ -1,4 +1,4 @@
-import { providerFailure } from "../adapter"
+import { DeliveryRejectedError, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -97,8 +97,34 @@ export class LineAdapter implements ChannelAdapter {
       signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw await providerFailure(res, "LINE send")
-    await res.body?.cancel?.().catch(() => undefined)
-    return { receipt: res.headers.get("x-line-request-id") ?? String(res.status) }
+    const raw = await res.text()
+    if (!raw.trim()) {
+      throw new DeliveryRejectedError("LINE push acknowledgement body was empty")
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new DeliveryRejectedError("LINE push returned a non-JSON acknowledgement body")
+    }
+    if (!isRecord(parsed)) {
+      throw new DeliveryRejectedError("LINE push returned a non-object acknowledgement body")
+    }
+    if (typeof parsed.message === "string" || Array.isArray(parsed.details)) {
+      throw new DeliveryRejectedError("LINE push rejected delivery")
+    }
+    const sentMessages = Array.isArray(parsed.sentMessages) ? parsed.sentMessages : undefined
+    const rawFirstSent = sentMessages && isRecord(sentMessages[0]) ? sentMessages[0].id : undefined
+    const firstSentID = typeof rawFirstSent === "string" && /\S/.test(rawFirstSent) ? rawFirstSent : undefined
+    if (firstSentID) {
+      return { receipt: firstSentID, providerID: firstSentID }
+    }
+    const rawRequestID = res.headers.get("x-line-request-id")
+    const requestID = typeof rawRequestID === "string" && /\S/.test(rawRequestID) ? rawRequestID : undefined
+    if (requestID) {
+      return { receipt: requestID }
+    }
+    throw new Error("LINE push acknowledgement omitted delivery identity")
   }
 
   private async route(req: Request, admit: Admit) {
