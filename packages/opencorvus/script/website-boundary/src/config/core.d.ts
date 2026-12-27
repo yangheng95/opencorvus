@@ -193,7 +193,7 @@ export declare const managedSecurity: WeakMap<{
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -988,7 +988,7 @@ export declare const managedSecurity: WeakMap<{
         enabled?: boolean | undefined;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -2290,7 +2290,7 @@ export declare function committedMutationReceipt(error: GlobalConfigCommittedRec
                 enabled: boolean;
             } | undefined;
             small_model?: string | undefined;
-            default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+            default_agent?: "coding" | undefined;
             username?: string | undefined;
             locale?: "en-US" | "zh-CN" | undefined;
             agent?: {

@@ -153,7 +153,7 @@ export declare const state: typeof currentProjectState & {
                     enabled: boolean;
                 } | undefined;
                 small_model?: string | undefined;
-                default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+                default_agent?: "coding" | undefined;
                 username?: string | undefined;
                 locale?: "en-US" | "zh-CN" | undefined;
                 agent?: {
@@ -949,7 +949,7 @@ export declare const state: typeof currentProjectState & {
                     enabled?: boolean | undefined;
                 } | undefined;
                 small_model?: string | undefined;
-                default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+                default_agent?: "coding" | undefined;
                 username?: string | undefined;
                 locale?: "en-US" | "zh-CN" | undefined;
                 agent?: {
@@ -2335,7 +2335,7 @@ export declare function runtimeIdentity(config: Info): {
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     runtime_templates?: Partial<Record<"delegated-worker" | "intent-analysis" | "requirements" | "architect" | "goal-workload-analyst" | "build" | "explore" | "deep-research" | "frontend-research" | "frontend-design" | "visual-qa" | "integrity" | "fact-check", {
@@ -2844,7 +2844,7 @@ export declare function getGlobal(): Promise<{
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {

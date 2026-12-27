@@ -154,7 +154,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
             enabled?: boolean | undefined;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -1184,7 +1184,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
             enabled: boolean;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -2073,6 +2073,7 @@ export declare const ProjectEnvironmentConflict: {
     prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
     stackTraceLimit: number;
 };
+export declare function normalizeLocalEnvironmentVariablePatch(patch: ProjectMergePatch, currentSource: Source, platform?: NodeJS.Platform): ProjectMergePatch;
 export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: (candidate: Info) => Promise<void>, expectedLocalEnvironment?: LocalEnvironment | null): Promise<{
     prompt_profile: {
         active: string;
@@ -2218,7 +2219,7 @@ export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: 
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -3017,7 +3018,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
             enabled?: boolean | undefined;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -4047,7 +4048,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
             enabled: boolean;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -4844,7 +4845,7 @@ export declare function update(config: Info): Promise<{
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {

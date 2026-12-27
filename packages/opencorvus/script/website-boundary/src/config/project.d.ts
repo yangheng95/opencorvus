@@ -147,7 +147,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
             enabled: boolean;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -943,7 +943,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
             enabled?: boolean | undefined;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -2007,7 +2007,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
             enabled: boolean;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -2803,7 +2803,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
             enabled?: boolean | undefined;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {

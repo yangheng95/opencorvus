@@ -162,10 +162,7 @@ export declare const Event: {
             }, z.core.$strict>>;
             small_model: z.ZodOptional<z.ZodString>;
             default_agent: z.ZodOptional<z.ZodEnum<{
-                mission: "mission";
-                control: "control";
                 coding: "coding";
-                chat: "chat";
             }>>;
             username: z.ZodOptional<z.ZodString>;
             locale: z.ZodOptional<z.ZodEnum<{
@@ -1446,10 +1443,7 @@ export declare const Event: {
             }, z.core.$strict>>;
             small_model: z.ZodOptional<z.ZodString>;
             default_agent: z.ZodOptional<z.ZodEnum<{
-                mission: "mission";
-                control: "control";
                 coding: "coding";
-                chat: "chat";
             }>>;
             username: z.ZodOptional<z.ZodString>;
             locale: z.ZodOptional<z.ZodEnum<{
@@ -2719,7 +2713,7 @@ export declare const Event: {
                 enabled: boolean;
             } | undefined;
             small_model?: string | undefined;
-            default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+            default_agent?: "coding" | undefined;
             username?: string | undefined;
             locale?: "en-US" | "zh-CN" | undefined;
             agent?: {
@@ -3519,7 +3513,7 @@ export declare function parseStoredLayer(value: unknown, source: string, base?: 
         enabled?: boolean | undefined;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -4549,7 +4543,7 @@ export declare function load(text: string, options: ConfigPaths.ParseSource, loa
         enabled?: boolean | undefined;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -5579,7 +5573,7 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
         enabled?: boolean | undefined;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {

@@ -118,6 +118,10 @@ export declare const PrimaryAssistantID: z.ZodEnum<{
     coding: "coding";
     chat: "chat";
 }>;
+export declare const SELECTABLE_DEFAULT_AGENT_IDS: readonly ["coding"];
+export declare const SelectableDefaultAgentID: z.ZodEnum<{
+    coding: "coding";
+}>;
 export declare const Command: z.ZodObject<{
     template: z.ZodString;
     description: z.ZodOptional<z.ZodString>;

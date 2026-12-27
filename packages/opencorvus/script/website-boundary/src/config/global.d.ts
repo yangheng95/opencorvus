@@ -151,7 +151,7 @@ export declare const global: (() => Promise<{
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {

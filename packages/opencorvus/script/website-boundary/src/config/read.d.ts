@@ -145,7 +145,7 @@ export declare function get(): Promise<{
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -941,7 +941,7 @@ export declare function snapshotForProject(directory: string, globalConfigOverri
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -1738,7 +1738,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
             enabled: boolean;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -2534,7 +2534,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
             enabled?: boolean | undefined;
         } | undefined;
         small_model?: string | undefined;
-        default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+        default_agent?: "coding" | undefined;
         username?: string | undefined;
         locale?: "en-US" | "zh-CN" | undefined;
         agent?: {
@@ -3595,7 +3595,7 @@ export declare function getProject(): Promise<{
         enabled?: boolean | undefined;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -4625,7 +4625,7 @@ export declare function resolveProjectCandidate(projectConfig: Source): Promise<
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
@@ -5421,7 +5421,7 @@ export declare function resolveGlobalCandidate(globalConfig: Source): Promise<{
         enabled: boolean;
     } | undefined;
     small_model?: string | undefined;
-    default_agent?: "mission" | "control" | "coding" | "chat" | undefined;
+    default_agent?: "coding" | undefined;
     username?: string | undefined;
     locale?: "en-US" | "zh-CN" | undefined;
     agent?: {
