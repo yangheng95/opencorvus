@@ -56,6 +56,27 @@ const listOptions = <T>(yargs: Argv<T>) =>
       describe: local("nextCursor.rowKey from the preceding page", "上一页 nextCursor.rowKey"),
     })
 
+export function buildWorkLedgerListQuery(
+  args: {
+    dir?: string
+    search?: string
+    limit?: number
+    cursorUpdated?: number
+    cursorPinned?: "true" | "false"
+    cursorRowKey?: string
+  },
+  server: { directory: string },
+) {
+  return {
+    directory: args.dir === undefined ? undefined : server.directory,
+    search: args.search,
+    limit: args.limit,
+    cursorUpdated: args.cursorUpdated,
+    cursorPinned: args.cursorPinned,
+    cursorRowKey: args.cursorRowKey,
+  }
+}
+
 const LedgerListCommand = cmd({
   command: "list",
   aliases: ["ls"],
@@ -66,13 +87,7 @@ const LedgerListCommand = cmd({
     const server = attach(args)
     const ledger = await server.result(
       "work ledger list",
-      server.client.workLedger.list({
-        search: args.search,
-        limit: args.limit,
-        cursorUpdated: args.cursorUpdated,
-        cursorPinned: args.cursorPinned,
-        cursorRowKey: args.cursorRowKey,
-      }),
+      server.client.workLedger.list(buildWorkLedgerListQuery(args, server)),
     )
 
     if (args.format === "json") {
@@ -100,13 +115,7 @@ const LedgerArchiveCommand = cmd({
     const server = attach(args)
     const ledger = await server.result(
       "work ledger archive",
-      server.client.workLedger.listArchived({
-        search: args.search,
-        limit: args.limit,
-        cursorUpdated: args.cursorUpdated,
-        cursorPinned: args.cursorPinned,
-        cursorRowKey: args.cursorRowKey,
-      }),
+      server.client.workLedger.listArchived(buildWorkLedgerListQuery(args, server)),
     )
 
     if (args.format === "json") {

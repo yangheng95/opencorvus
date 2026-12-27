@@ -10,6 +10,7 @@ import { resolveAgentModel } from "@/agent/model"
 import { resolveModelVariant } from "@/config/model-reference-validation"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
+import { checkPublicPromptParts, hasMeaningfulPromptParts } from "@/session/prompt/schema"
 import { SessionLoop } from "@/session/loop"
 import { Plugin } from "@/plugin"
 import { SessionShell } from "@/session/shell-exec"
@@ -76,13 +77,15 @@ const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
   includeMcpTools: true,
   extra: true,
   byteMaterializationProjectID: true,
-}).extend({
-  ...turnOptions,
-  messageID: Identifier.schema("message").meta({
-    description:
-      "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
-  }),
 })
+  .extend({
+    ...turnOptions,
+    messageID: Identifier.schema("message").meta({
+      description:
+        "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
+    }),
+  })
+  .superRefine((value, ctx) => checkPublicPromptParts(value.parts, ctx))
 type SessionPromptRouteBody = z.infer<typeof PublicSessionPromptInput>
 
 const PublicSessionCommandInput = SessionPrompt.CommandInput.omit({ sessionID: true, extra: true }).extend({
@@ -505,6 +508,12 @@ async function preparePublicSessionPrompt(
     return {
       ok: false as const,
       message: "Message parts must contain at least one item.",
+    }
+  }
+  if (!hasMeaningfulPromptParts(prompt.parts)) {
+    return {
+      ok: false as const,
+      message: "Message parts must include non-whitespace text or a file part.",
     }
   }
   for (const part of prompt.parts) {

@@ -4,7 +4,7 @@ import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { local, number, stateLabel, language } from "../interactive/i18n"
-import { withAttachOptions } from "./attach-options"
+import { parseCliCursorTimestamp, parseCliPageLimit, withAttachOptions } from "./attach-options"
 
 /**
  * Mission and Expert Squad orchestration for hosts that drive a running server
@@ -90,10 +90,16 @@ const MissionListCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("search", { type: "string", describe: local("filter Missions by title", "按标题筛选使命") })
-      .option("limit", { type: "number", describe: local("maximum Missions to return", "最大返回使命数") })
-      .option("cursor-updated", {
-        type: "number",
+      .option("limit", {
+        type: "string",
         requiresArg: true,
+        coerce: (raw: unknown) => parseCliPageLimit(raw, "--limit"),
+        describe: local("maximum Missions to return (1-200)", "最大返回使命数（1 至 200）"),
+      })
+      .option("cursor-updated", {
+        type: "string",
+        requiresArg: true,
+        coerce: (raw: unknown) => parseCliCursorTimestamp(raw, "--cursor-updated"),
         describe: local("cursor update time in milliseconds", "游标更新时间（毫秒）"),
       })
       .option("cursor-session-id", {

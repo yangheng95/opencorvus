@@ -19,6 +19,8 @@ import {
   assertTaskScope,
   taskArtifactSnapshotResourceRefs,
 } from "./authority"
+import { ArtifactSpace } from "@/artifact-space"
+import { Database } from "@/storage/db"
 import { Lock } from "@/util/lock"
 import {
   catalogLockKey,
@@ -176,6 +178,16 @@ export function publishOperations({ scope, stages, publications, owner, track }:
                       manifestBytes: existingManifestBytes,
                     })
                     publications.set(identity.snapshot_id, identity)
+                    if (committed.manifest.snapshot_kind === "catalog") {
+                      Database.transaction((db) => {
+                        ArtifactSpace.syncTaskArtifactSnapshotInTransaction(db, {
+                          taskID: scope.taskID,
+                          snapshot: identity,
+                          manifest: committed.manifest,
+                          resources: artifacts,
+                        })
+                      })
+                    }
                     return Object.freeze({
                       snapshot: deepFreeze(identity) as TaskArtifactSnapshotIdentity,
                       manifest: committed.manifest,
@@ -234,6 +246,16 @@ export function publishOperations({ scope, stages, publications, owner, track }:
                 artifactFiles.map((file) => deepFreeze({ snapshot: identity, ...file }) as TaskArtifactRef),
               )
               publications.set(identity.snapshot_id, identity)
+              if (committed.manifest.snapshot_kind === "catalog") {
+                Database.transaction((db) => {
+                  ArtifactSpace.syncTaskArtifactSnapshotInTransaction(db, {
+                    taskID: scope.taskID,
+                    snapshot: identity,
+                    manifest: committed.manifest,
+                    resources: artifacts,
+                  })
+                })
+              }
               return Object.freeze({ snapshot: identity, manifest: committed.manifest, artifacts })
             } catch (cause) {
               const residue = published ? finalRoot : record.root

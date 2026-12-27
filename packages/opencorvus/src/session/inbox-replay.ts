@@ -6,7 +6,7 @@ import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Database, and, asc, desc, eq, gt, sql, type SQL } from "@/storage/db"
 import { MessageTable, sessionInboxLanes, sessionInboxSourceKinds, SessionInboxEventTable, SessionInboxItemTable, type SessionInboxEventKind } from "./session.sql"
 import { assistantAcceptsInputSql, operatorInputStoppedSql } from "./completed-reply"
-import { PromptInput } from "./prompt/schema"
+import { PromptInput, hasMeaningfulPromptParts } from "./prompt/schema"
 import { sessionNotDeletedSql } from "./retention-read"
 
 export const Lane = z.enum(sessionInboxLanes)
@@ -166,9 +166,7 @@ export const EnqueueInput = z.object({
 })
 export type EnqueueInput = z.input<typeof EnqueueInput>
 
-export function hasPartsContent(parts: readonly PartInput[]): boolean {
-  return parts.some((part) => part.type !== "text" || part.text.trim().length > 0)
-}
+export const hasPartsContent = hasMeaningfulPromptParts
 
 export function literalText(parts: readonly PartInput[]): string {
   return parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n")

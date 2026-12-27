@@ -48,3 +48,27 @@ export const PromptInput = z
   })
   .strict()
 export type PromptInput = z.infer<typeof PromptInput>
+export type PromptPartInput = PromptInput["parts"][number]
+
+/** True when a user submission carries at least one non-text part (file) or non-whitespace text. */
+export function hasMeaningfulPromptParts(parts: readonly PromptPartInput[]): boolean {
+  return parts.some((part) => part.type !== "text" || part.text.trim().length > 0)
+}
+
+export function checkPublicPromptParts(parts: readonly PromptPartInput[], ctx: z.RefinementCtx): void {
+  if (parts.length === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["parts"],
+      message: "Message parts must contain at least one item.",
+    })
+    return
+  }
+  if (!hasMeaningfulPromptParts(parts)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["parts"],
+      message: "Message parts must include non-whitespace text or a file part.",
+    })
+  }
+}

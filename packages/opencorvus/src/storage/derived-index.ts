@@ -369,7 +369,7 @@ export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Obje
   }),
   Object.freeze({
     name: "artifact_space_fts",
-    definitionVersion: "artifact_space_fts@v1-han-space",
+    definitionVersion: "artifact_space_fts@v2-task-catalog-snapshots",
     ddl: ARTIFACT_SPACE_FTS_DDL,
     populate: populateArtifactSpaceFtsSqlite,
     inspectConsistency: inspectArtifactSpaceFtsConsistency,
@@ -470,7 +470,7 @@ export function reconcileDerivedIndexesInTransaction(
     const force = forceNames !== undefined && (forceNames.size === 0 || forceNames.has(def.name))
     if (!force && !missing.has(def.name) && recorded.get(def.name) === def.definitionVersion &&
         !(options?.inspect && def.inspectConsistency?.(sqlite).length)) continue
-    if (force && def.name === "artifact_space_fts") {
+    if ((force || recorded.get(def.name) !== def.definitionVersion) && def.name === "artifact_space_fts") {
       // Entry deletion triggers require the virtual table even when repair
       // is recovering a physically missing index.
       if (missing.has(def.name)) sqlite.exec(def.ddl)

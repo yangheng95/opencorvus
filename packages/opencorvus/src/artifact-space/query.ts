@@ -213,17 +213,14 @@ function buildSearchCondition(searchRaw?: string) {
     OR COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title) GLOB ${globPattern}
     OR COALESCE(e.search_text, '') GLOB ${globPattern}
   )`
+  if (hasPunctuation) {
+    return sql`AND ${literalCond}`
+  }
   if (phrases.length > 0) {
     const ftsQuery = phrases.join(" ")
-    if (hasPunctuation) {
-      return sql`AND e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
-        AND ${literalCond}`
-    }
     return sql`AND (
       e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
-      OR e.title GLOB ${globPattern}
-      OR COALESCE(e.subtitle, '') GLOB ${globPattern}
-      OR COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title) GLOB ${globPattern}
+      OR ${literalCond}
     )`
   }
   return sql`AND ${literalCond}`

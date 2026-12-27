@@ -12,8 +12,17 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { and, eq, sql, type SQL } from "drizzle-orm"
 import type { Database } from "@/storage/db"
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import {
+  TaskArtifactSnapshotIdentitySchema,
+  TaskArtifactSnapshotManifestSchema,
+  type TaskArtifactRef,
+  type TaskArtifactSnapshotIdentity,
+  type TaskArtifactSnapshotManifest,
+} from "@opencorvus-ai/plugin/task-artifact"
 import { attachmentStorageDir, metadataPath, parseReferenceMetadata } from "@/storage/attachment-metadata"
 import type { ArtifactSpaceEntryTable } from "./artifact-space.sql"
 import type { EngineArtifactKind } from "@/engine/engine.sql"
@@ -438,6 +447,254 @@ function projectResources(envelope: EngineArtifactEnvelope, projectID: string) {
   })
 }
 
+type LiveTaskRow = {
+  projectID: string
+  directory: string
+  title: string
+  sessionID: string | null
+}
+
+function findLiveTaskRow(db: Database.TxOrDb, taskID: string): LiveTaskRow | undefined {
+  return db.get<LiveTaskRow>(sql`
+    SELECT t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
+    FROM engine_task t JOIN project p ON p.id=t.project_id
+    WHERE t.id=${taskID} AND p.replay_run_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
+      AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')`)
+}
+
+function writeTaskResourceSpaceEntry(
+  taskRow: LiveTaskRow,
+  input: {
+    taskID: string
+    ref: TaskArtifactRef
+    label?: string
+    screenshot: boolean
+    timeCreated: number
+    timeUpdated: number
+  },
+  write: Write,
+): string | undefined {
+  const parsed = ArtifactSpaceTaskResourceLocatorPayload.safeParse({
+    source: "task_artifact_resource",
+    ref: input.ref,
+  })
+  if (
+    !parsed.success ||
+    input.ref.snapshot.project_id !== taskRow.projectID ||
+    isInternalReceiptOrNoiseAttachment({ mime: input.ref.media_type, filename: input.ref.path })
+  ) {
+    return undefined
+  }
+  const canonicalLocator = parsed.data
+  const { path: resourcePath, media_type: mediaType, bytes } = canonicalLocator.ref
+  const identity = resourceIdentity(canonicalLocator.ref)
+  const entryID = taskResourceSpaceEntryID(input.taskID, identity)
+  const title = basenameOfPath(resourcePath)
+  const dirHint = resourcePath.includes("/") ? resourcePath.slice(0, resourcePath.lastIndexOf("/")) : null
+  const category = categoryForMimeAndPath(mediaType, resourcePath, { isScreenshotTool: input.screenshot })
+  const download: ArtifactSpaceDownloadTarget = {
+    kind: "task_resource",
+    taskID: input.taskID,
+    locator: canonicalLocator,
+    filename: resourcePath,
+    mime: mediaType,
+    bytes,
+  }
+  const locator: ArtifactSpaceLocator = {
+    kind: "task_resource",
+    taskID: input.taskID,
+    locator: canonicalLocator,
+    path: resourcePath,
+    mediaType,
+  }
+
+  write({
+    id: entryID,
+    project_id: taskRow.projectID,
+    directory: taskRow.directory,
+    owner_kind: "task",
+    owner_id: input.taskID,
+    owner_title: taskRow.title || input.taskID,
+    session_id: taskRow.sessionID,
+    task_id: input.taskID,
+    message_id: null,
+    source_kind: "task_resource",
+    category,
+    renderer_or_mime: mediaType,
+    title,
+    subtitle: [dirHint, input.label].filter(Boolean).join(" · ") || null,
+    byte_size: bytes,
+    cover_url: null,
+    source_download_json: JSON.stringify(download),
+    locator_json: JSON.stringify(locator),
+    is_fork_copy: 0,
+    search_text: ownerSearchText(
+      taskRow.title || input.taskID,
+      boundedSearchText([title, resourcePath, input.label ?? "", mediaType]),
+    ),
+    time_created: input.timeCreated,
+    time_updated: input.timeUpdated,
+  })
+  return entryID
+}
+
+export function syncTaskArtifactSnapshotInTransaction(
+  db: Database.TxOrDb,
+  input: {
+    taskID: string
+    snapshot: TaskArtifactSnapshotIdentity
+    manifest: TaskArtifactSnapshotManifest
+    resources: readonly TaskArtifactRef[]
+  },
+  write: Write,
+): void {
+  if (input.manifest.snapshot_kind !== "catalog") return
+  const taskRow = findLiveTaskRow(db, input.taskID)
+  if (!taskRow) return
+  for (const ref of input.resources) {
+    writeTaskResourceSpaceEntry(
+      taskRow,
+      {
+        taskID: input.taskID,
+        ref,
+        screenshot: false,
+        timeCreated: input.manifest.created_at_ms,
+        timeUpdated: input.manifest.created_at_ms,
+      },
+      write,
+    )
+  }
+}
+
+function readCommittedCatalogTaskSnapshotsSync(input: {
+  projectID: string
+  directory: string
+  taskID: string
+}): Array<{
+  snapshot: TaskArtifactSnapshotIdentity
+  manifest: TaskArtifactSnapshotManifest
+  resources: TaskArtifactRef[]
+}> {
+  const snapshotsDir = path.join(ProjectRuntimePaths.taskArtifactRoot(input.directory, input.taskID), "snapshots")
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(snapshotsDir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const committed: Array<{
+    snapshot: TaskArtifactSnapshotIdentity
+    manifest: TaskArtifactSnapshotManifest
+    resources: TaskArtifactRef[]
+  }> = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue
+    const manifestPath = path.join(snapshotsDir, entry.name, "manifest.json")
+    let manifestBytes: Buffer
+    try {
+      const stat = fs.lstatSync(manifestPath)
+      if (!stat.isFile() || stat.isSymbolicLink()) continue
+      manifestBytes = fs.readFileSync(manifestPath)
+    } catch {
+      continue
+    }
+    let decoded: unknown
+    try {
+      decoded = JSON.parse(manifestBytes.toString("utf8"))
+    } catch {
+      continue
+    }
+    const manifestParsed = TaskArtifactSnapshotManifestSchema.safeParse(decoded)
+    if (!manifestParsed.success) continue
+    const manifest = manifestParsed.data
+    if (
+      manifest.schema_version !== 2 ||
+      manifest.snapshot_kind !== "catalog" ||
+      manifest.project_id !== input.projectID ||
+      manifest.task_id !== input.taskID ||
+      manifest.snapshot_id !== entry.name
+    ) {
+      continue
+    }
+    const identityParsed = TaskArtifactSnapshotIdentitySchema.safeParse({
+      schema_version: 2,
+      project_id: manifest.project_id,
+      task_id: manifest.task_id,
+      snapshot_id: manifest.snapshot_id,
+      manifest_sha256: createHash("sha256").update(manifestBytes).digest("hex"),
+    })
+    if (!identityParsed.success) continue
+    const snapshot = identityParsed.data
+    const resources: TaskArtifactRef[] = []
+    for (const tree of Object.keys(manifest.trees).sort()) {
+      for (const file of manifest.trees[tree]!.files) {
+        resources.push({
+          snapshot,
+          tree,
+          path: file.path,
+          media_type: file.media_type,
+          bytes: file.bytes,
+          sha256: file.sha256,
+        })
+      }
+    }
+    committed.push({ snapshot, manifest, resources })
+  }
+  committed.sort((left, right) => left.manifest.publication_sequence - right.manifest.publication_sequence)
+  return committed
+}
+
+export function projectCommittedCatalogSnapshotsForTask(
+  taskRow: LiveTaskRow & { taskID: string },
+  write: Write,
+): void {
+  for (const committed of readCommittedCatalogTaskSnapshotsSync(taskRow)) {
+    for (const ref of committed.resources) {
+      writeTaskResourceSpaceEntry(
+        taskRow,
+        {
+          taskID: taskRow.taskID,
+          ref,
+          screenshot: false,
+          timeCreated: committed.manifest.created_at_ms,
+          timeUpdated: committed.manifest.created_at_ms,
+        },
+        write,
+      )
+    }
+  }
+}
+
+export function syncCatalogResourceEntryInTransaction(
+  db: Database.TxOrDb,
+  taskID: string,
+  entryID: string,
+  write: Write,
+): boolean {
+  const taskRow = findLiveTaskRow(db, taskID)
+  if (!taskRow) return false
+  let matched = false
+  for (const committed of readCommittedCatalogTaskSnapshotsSync({ ...taskRow, taskID })) {
+    for (const ref of committed.resources) {
+      if (taskResourceSpaceEntryID(taskID, resourceIdentity(ref)) !== entryID) continue
+      const written = writeTaskResourceSpaceEntry(
+        taskRow,
+        {
+          taskID,
+          ref,
+          screenshot: false,
+          timeCreated: committed.manifest.created_at_ms,
+          timeUpdated: committed.manifest.created_at_ms,
+        },
+        write,
+      )
+      if (written === entryID) matched = true
+    }
+  }
+  return matched
+}
+
 export function syncEngineArtifactInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -452,62 +709,23 @@ export function syncEngineArtifactInTransaction(
 ): void {
   if (!engineArtifactUsesTransportEnvelope(input.kind)) return
 
-  const taskRow = db.get<{ projectID: string; directory: string; title: string; sessionID: string | null }>(sql`
-    SELECT t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
-    FROM engine_task t JOIN project p ON p.id=t.project_id
-    WHERE t.id=${input.taskID} AND p.replay_run_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
-      AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')`)
+  const taskRow = findLiveTaskRow(db, input.taskID)
   if (!taskRow) return
   const admission = admitEngineArtifactEnvelope(input.kind, input.payload, input.taskID)
   if ("diagnostic" in admission) return
   for (const { locator: canonicalLocator, screenshot } of projectResources(admission.envelope, taskRow.projectID)) {
-    const ref = canonicalLocator.ref
-    const { path: resourcePath, media_type: mediaType, bytes } = ref
-    const identity = resourceIdentity(ref)
-    const title = basenameOfPath(resourcePath)
-    const dirHint = resourcePath.includes("/") ? resourcePath.slice(0, resourcePath.lastIndexOf("/")) : null
-    const category = categoryForMimeAndPath(mediaType, resourcePath, { isScreenshotTool: screenshot })
-    const download: ArtifactSpaceDownloadTarget = {
-      kind: "task_resource",
-      taskID: input.taskID,
-      locator: canonicalLocator,
-      filename: resourcePath,
-      mime: mediaType,
-      bytes,
-    }
-    const locator: ArtifactSpaceLocator = {
-      kind: "task_resource",
-      taskID: input.taskID,
-      locator: canonicalLocator,
-      path: resourcePath,
-      mediaType,
-    }
-
-    write({
-      id: taskResourceSpaceEntryID(input.taskID, identity),
-      project_id: taskRow.projectID,
-      directory: taskRow.directory,
-      owner_kind: "task",
-      owner_id: input.taskID,
-      owner_title: taskRow.title || input.taskID,
-      session_id: taskRow.sessionID,
-      task_id: input.taskID,
-      message_id: null,
-      source_kind: "task_resource",
-      category,
-      renderer_or_mime: mediaType,
-      title,
-      subtitle: [dirHint, input.label].filter(Boolean).join(" · ") || null,
-      byte_size: bytes,
-      cover_url: null,
-      source_download_json: JSON.stringify(download),
-      locator_json: JSON.stringify(locator),
-      is_fork_copy: 0,
-      search_text: ownerSearchText(taskRow.title || input.taskID, boundedSearchText([title, resourcePath, input.label, mediaType])),
-      time_created: input.timeCreated,
-      time_updated: input.timeUpdated,
-    })
+    writeTaskResourceSpaceEntry(
+      taskRow,
+      {
+        taskID: input.taskID,
+        ref: canonicalLocator.ref,
+        label: input.label,
+        screenshot,
+        timeCreated: input.timeCreated,
+        timeUpdated: input.timeUpdated,
+      },
+      write,
+    )
   }
 }
 

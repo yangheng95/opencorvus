@@ -6,9 +6,11 @@ import { compoundCursor, HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from
 import path from "node:path"
 import z from "zod"
 import {
+  WORK_LEDGER_ITEM_PIN_PARAM_DESCRIPTION,
   WorkLedgerArchiveList,
   WorkLedgerArchiveRow,
   WorkLedgerEvent,
+  WorkLedgerItemPinKind,
   WorkLedgerList,
   WorkLedgerConversationHandoffEvent,
   WorkLedgerMissionHandoffEvent,
@@ -65,7 +67,6 @@ const WorkLedgerListQuery = z
   .superRefine(compoundCursor("cursorPinned", "cursorUpdated", "cursorRowKey"))
 
 const WorkLedgerPinInput = z.object({ pinned: z.boolean() })
-const WorkLedgerItemPinKind = z.enum(["mission", "task", "chat"])
 const WorkLedgerPinResult = z.object({ pinned: z.boolean() })
 
 function isMissionWorkLedgerSession(info: Session.Info): boolean {
@@ -318,7 +319,8 @@ export function WorkLedgerRoutes() {
       "/item/:kind/:itemID/pin",
       describeRoute({
         summary: "Pin or unpin a Work Ledger item",
-        description: "Persist pin state for a Mission, Task, or Chat shown by the Work Ledger.",
+        description:
+          "Persist pin state for a Mission, Task, or Chat shown by the Work Ledger. Use the Task row id (tsk_...) for kind=task, the Mission row sessionID (ses_..., not missionID) for kind=mission, and the Chat row sessionID (ses_...) for kind=chat.",
         operationId: "workLedger.setItemPinned",
         responses: {
           200: {
@@ -332,15 +334,26 @@ export function WorkLedgerRoutes() {
       validator(
         "param",
         z
-          .object({ kind: WorkLedgerItemPinKind, itemID: z.string().min(1) })
+          .object({
+            kind: WorkLedgerItemPinKind.meta({
+              description: "Work Ledger item kind (task, mission, or chat)",
+            }),
+            itemID: z.string().min(1).meta({
+              description: WORK_LEDGER_ITEM_PIN_PARAM_DESCRIPTION,
+            }),
+          })
           .superRefine((value, ctx) => {
             const schema = value.kind === "task" ? Task.shape.id : Identifier.schema("session")
             const parsed = schema.safeParse(value.itemID)
             if (!parsed.success) {
+              const message =
+                value.kind === "mission"
+                  ? "Mission pinning requires the Mission row's canonical sessionID (ses_...), not missionID"
+                  : (parsed.error.issues[0]?.message ?? `Invalid ${value.kind} identifier`)
               ctx.addIssue({
                 code: "custom",
                 path: ["itemID"],
-                message: parsed.error.issues[0]?.message ?? `Invalid ${value.kind} identifier`,
+                message,
               })
             }
           }),

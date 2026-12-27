@@ -178,8 +178,13 @@ export function orchestratorArtifacts() {
         responses: {
           200: {
             description:
-              "Exact immutable Artifact bytes. Content-Range, Content-Type, Content-Disposition, and ETag carry the verified chunk metadata.",
+              "Exact immutable Artifact bytes. Responses retain the verified resource media type in Content-Type; Content-Range, Content-Disposition (inline for decodable text or empty EOF chunks, attachment with UTF-8 filename otherwise), and ETag carry chunk metadata.",
             headers: {
+              "Content-Type": {
+                required: true,
+                description: "Verified resource media type (for example text/plain, image/png, or application/octet-stream).",
+                schema: { type: "string" },
+              },
               "Content-Range": { required: true, schema: { type: "string" } },
               "Content-Disposition": { required: true, schema: { type: "string" } },
               ETag: { required: true, schema: { type: "string" } },
@@ -189,7 +194,14 @@ export function orchestratorArtifacts() {
                 schema: {
                   type: "string",
                   format: "binary",
-                  description: "Raw byte range, regardless of the original resource media type.",
+                  description: "Exact byte range when served as binary octet-stream.",
+                },
+              },
+              "*/*": {
+                schema: {
+                  type: "string",
+                  format: "binary",
+                  description: "Exact byte range served with the verified resource media type.",
                 },
               },
             },

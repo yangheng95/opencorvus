@@ -25,6 +25,7 @@ import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, and, eq, inArray, isNull, sql } from "@/storage/db"
 import { rightSidebarConversationExperience } from "@/chat/identity"
 import { sessionForkLineage } from "@/session/fork-lineage"
+import { basenameOfPath } from "@/artifact-space/classify"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
 type WorkLedgerListValue = z.infer<typeof WorkLedgerList>
@@ -299,11 +300,15 @@ function chatExecution(sessionID: string) {
   return { status, ...(inputMessageID ? { inputMessageID } : {}) }
 }
 
+export function workLedgerProjectDisplayTitle(name: string | null | undefined, directory: string, id: string): string {
+  return name?.trim() || basenameOfPath(directory) || id
+}
+
 function workLedgerProjectFromCandidate(candidate: WorkLedgerTopRowCandidate) {
   return WorkLedgerProjectRow.parse({
     kind: "project",
     id: candidate.id,
-    title: candidate.title,
+    title: workLedgerProjectDisplayTitle(candidate.title, candidate.directory, candidate.id),
     directory: candidate.directory,
     created: candidate.created,
     updated: candidate.updated,

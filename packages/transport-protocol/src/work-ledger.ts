@@ -165,6 +165,32 @@ export const WorkLedgerArchiveList = z
   })
   .strict()
 
+export const WorkLedgerItemPinKind = z.enum(["mission", "task", "chat"])
+export type WorkLedgerItemPinKind = z.infer<typeof WorkLedgerItemPinKind>
+
+export const WorkLedgerItemPinTarget = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("task"), itemID: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("mission"), itemID: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("chat"), itemID: z.string().min(1) }).strict(),
+])
+export type WorkLedgerItemPinTarget = z.infer<typeof WorkLedgerItemPinTarget>
+
+export const WORK_LEDGER_ITEM_PIN_PARAM_DESCRIPTION =
+  "Canonical backing identifier for the requested kind: Task row `id` (tsk_...) for kind=task; Mission row `sessionID` (ses_..., not missionID) for kind=mission; Chat row `sessionID` (ses_...) for kind=chat."
+
+export function workLedgerItemPinTarget(
+  row: WorkLedgerMissionRow | WorkLedgerTaskRow | WorkLedgerChatRow,
+): WorkLedgerItemPinTarget {
+  switch (row.kind) {
+    case "task":
+      return { kind: "task", itemID: row.id }
+    case "mission":
+      return { kind: "mission", itemID: row.sessionID }
+    case "chat":
+      return { kind: "chat", itemID: row.sessionID }
+  }
+}
+
 export type WorkLedgerProjectRow = z.infer<typeof WorkLedgerProjectRow>
 export type WorkLedgerTaskRow = z.infer<typeof WorkLedgerTaskRow>
 export type WorkLedgerMissionTaskRow = z.infer<typeof WorkLedgerMissionTaskRow>

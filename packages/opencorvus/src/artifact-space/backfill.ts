@@ -6,7 +6,13 @@ import { memoryIndexTextV1 } from "@/memory/search-text"
 import { ApplicationSchema } from "@/storage/schema"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
 import { ArtifactSpaceEntryTable } from "./artifact-space.sql"
-import { projectMessage, spaceKeys, syncEngineArtifactInTransaction, type SpaceEntry } from "./projection"
+import {
+  projectCommittedCatalogSnapshotsForTask,
+  projectMessage,
+  spaceKeys,
+  syncEngineArtifactInTransaction,
+  type SpaceEntry,
+} from "./projection"
 
 export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
   // A through-upgrade can cross both versions in one writer. The v29
@@ -32,6 +38,23 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
           OR EXISTS (SELECT 1 FROM tool_part_request r JOIN tool_part_outcome o ON o.request_part_id=r.id
             WHERE r.message_id=m.id AND json_array_length(o.data,'$.attachments')>0)`)) {
       projectMessage(db, id, write)
+    }
+    // Committed Task Artifact catalog snapshots precede engine envelopes so any
+    // envelope carrying richer label/role metadata enriches the single entry.
+    for (const taskRow of db.all<{
+      taskID: string
+      projectID: string
+      directory: string
+      title: string
+      sessionID: string | null
+    }>(sql`
+      SELECT t.id taskID, t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
+      FROM engine_task t JOIN project p ON p.id=t.project_id
+      WHERE p.replay_run_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
+        AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')
+      ORDER BY t.rowid ASC`)) {
+      projectCommittedCatalogSnapshotsForTask(taskRow, write)
     }
     // The most recently published envelope wins for a shared resource.
     for (const id of spaceKeys(db, sql`

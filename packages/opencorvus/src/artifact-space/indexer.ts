@@ -70,6 +70,13 @@ export function syncMessageInTransaction(db: Database.TxOrDb, messageID: string)
   projection.projectMessage(db, messageID, liveWriter(db))
 }
 
+export function syncTaskArtifactSnapshotInTransaction(
+  db: Database.TxOrDb,
+  input: Parameters<typeof projection.syncTaskArtifactSnapshotInTransaction>[1],
+) {
+  projection.syncTaskArtifactSnapshotInTransaction(db, input, liveWriter(db))
+}
+
 export function syncEngineArtifactInTransaction(
   db: Database.TxOrDb,
   input: Parameters<typeof projection.syncEngineArtifactInTransaction>[1] & { previousPayload?: unknown },
@@ -105,7 +112,10 @@ export function syncEngineArtifactInTransaction(
         updated.add(entryID)
       })
     }
-    if (!updated.has(entryID)) removeEntry(db, entryID)
+    if (!updated.has(entryID)) {
+      const retainedByCatalog = projection.syncCatalogResourceEntryInTransaction(db, input.taskID, entryID, liveWriter(db))
+      if (!retainedByCatalog) removeEntry(db, entryID)
+    }
   }
 }
 
