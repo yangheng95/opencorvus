@@ -419,6 +419,10 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       if (owns(owner) && selectedID() === id)
         canvas?.parentElement?.querySelector<HTMLElement>('[data-ui="space-inspector-close"]')?.focus({ preventScroll: true })
     })
+    requestAnimationFrame(() => {
+      if (!owns(owner) || selectedID() !== id) return
+      triggerFor(id)?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    })
   }))
 
   return {

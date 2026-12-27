@@ -384,6 +384,11 @@
   display: flex;
   align-items: baseline;
   gap: var(--ui-gap-sm);
+  transition: padding-right var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.mailbox-item:not([data-expanded]):is(:hover, :has(:focus-visible)) .mailbox-item__topline {
+  padding-right: calc(2 * var(--mailbox-item-action-size) + var(--ui-gap-xs));
 }
 
 .mailbox-item__subject {

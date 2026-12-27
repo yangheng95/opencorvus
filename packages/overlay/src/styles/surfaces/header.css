@@ -165,8 +165,8 @@
 .session-fork-lineage {
   display: inline-flex;
   align-items: center;
-  min-width: 0;
-  flex: 0 8 auto;
+  min-width: calc(64px * var(--ui-scale));
+  flex: 0 2 auto;
   overflow: hidden;
   gap: var(--ui-gap-xs);
 }
@@ -187,7 +187,7 @@
 
   display: inline-flex;
   align-items: center;
-  min-width: 0;
+  min-width: calc(32px * var(--ui-scale));
   flex: 0 1 auto;
   max-width: calc(220px * var(--ui-scale));
   height: var(--oc-density-chip-height);
@@ -243,7 +243,7 @@
   display: inline-flex;
   align-items: center;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: calc(64px * var(--ui-scale));
   max-width: calc(180px * var(--ui-scale));
   overflow: hidden;
   gap: var(--ui-gap-xs);

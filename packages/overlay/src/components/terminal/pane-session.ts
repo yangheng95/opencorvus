@@ -214,11 +214,42 @@ export function createPaneSession(props: TerminalPaneProps) {
       return
     const generation = ++state.sessionGeneration
     const authority = captureApiAuthority()
+    const doc = pane.root?.ownerDocument ?? document
+    const activeBefore = doc.activeElement
+    const hadPaneFocus = Boolean(
+      activeBefore &&
+        (pane.root?.contains(activeBefore) || props.toolbar.contains(activeBefore)),
+    )
     const owns = () =>
       !state.disposed &&
       generation === state.sessionGeneration &&
       isApiAuthorityCurrent(authority) &&
       currentDirectory() === directory
+    const canRestoreLaunchFocus = () => {
+      if (!hadPaneFocus || !owns() || !props.active() || !props.focused || !pane.root?.isConnected) return false
+      const focus = doc.activeElement
+      return (
+        !focus ||
+        focus === doc.body ||
+        !focus.isConnected ||
+        pane.root.contains(focus) ||
+        props.toolbar.contains(focus)
+      )
+    }
+    const focusRetryAction = () => {
+      if (!hadPaneFocus) return
+      queueMicrotask(() => {
+        if (!canRestoreLaunchFocus()) return
+        pane.root?.querySelector<HTMLElement>('[data-ui="terminal-error-retry"]')?.focus({ preventScroll: true })
+      })
+    }
+    const focusRunningTerminal = () => {
+      if (!hadPaneFocus) return
+      queueMicrotask(() => {
+        if (!canRestoreLaunchFocus() || renaming() || search.searchOpen()) return
+        pane.terminal?.focus()
+      })
+    }
     if (reconnect) {
       state.startController?.abort()
       state.outputStream?.close("consumer-dispose")
@@ -263,6 +294,7 @@ export function createPaneSession(props: TerminalPaneProps) {
       if (outcome.kind !== "create") {
         if (outcome.kind === "confirmed_missing") {
           missingSession(outcome.ptyID)
+          focusRetryAction()
           return
         }
         if (outcome.kind === "read_failed") {
@@ -270,6 +302,7 @@ export function createPaneSession(props: TerminalPaneProps) {
           setErrorKey("terminal.lookup_failed")
           setErrorDetails(formatErrorDetails(outcome.error))
           publishTabState(next)
+          focusRetryAction()
           return
         }
         state.pendingBinding = undefined
@@ -327,6 +360,7 @@ export function createPaneSession(props: TerminalPaneProps) {
         })
       }
       fitScheduler.schedule()
+      focusRunningTerminal()
 
       const scanner = createTerminalLineScanner((line) => {
         const servers = extractLocalServersFromText(line)
@@ -394,6 +428,7 @@ export function createPaneSession(props: TerminalPaneProps) {
           }
           scheduleRemoteResize(true)
           fitScheduler.schedule()
+      focusRunningTerminal()
           const relDir = props.initialRelativeDirectory?.trim()
           if (relDir && !state.sentInitialDirectory) {
             state.sentInitialDirectory = true

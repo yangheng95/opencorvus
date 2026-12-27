@@ -32,6 +32,24 @@ function clampOffset(value: number, min: number, max: number): number {
 const dialogFocusOwners = new WeakMap<HTMLElement, () => HTMLElement | undefined | null>()
 const openModalDialogStack: HTMLElement[] = []
 
+const DIALOG_TABBABLE_SELECTOR = [
+  'a[href]',
+  'area[href]',
+  'button:not(:disabled):not([aria-disabled="true"])',
+  'input:not(:disabled):not([type="hidden"])',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
+  'summary',
+  '[tabindex]:not([tabindex="-1"])',
+  '[contenteditable="true"]',
+].join(", ")
+
+function findDialogTabbableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(DIALOG_TABBABLE_SELECTOR)).filter(
+    (el) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && el.getClientRects().length > 0,
+  )
+}
+
 function syncModalDialogInertness() {
   const top = openModalDialogStack.at(-1)
   for (const element of openModalDialogStack) {
@@ -306,7 +324,19 @@ export function Dialog(rawProps: DialogProps) {
     if (!local.open || !local.modal || !element) return
     openModalDialogStack.push(element)
     syncModalDialogInertness()
+    const containEscapedTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return
+      if (openModalDialogStack.at(-1) !== element || !element.isConnected) return
+      const active = element.ownerDocument.activeElement
+      if (active && active !== element.ownerDocument.body && element.contains(active)) return
+      event.preventDefault()
+      const tabbable = findDialogTabbableElements(element)
+      const target = (event.shiftKey ? tabbable.at(-1) : tabbable[0]) ?? element
+      target.focus({ preventScroll: true })
+    }
+    element.ownerDocument.addEventListener("keydown", containEscapedTab, { capture: true })
     onCleanup(() => {
+      element.ownerDocument.removeEventListener("keydown", containEscapedTab, { capture: true })
       const idx = openModalDialogStack.lastIndexOf(element)
       if (idx >= 0) openModalDialogStack.splice(idx, 1)
       element.removeAttribute("inert")

@@ -662,24 +662,44 @@ export async function renameWorkLedgerChat(
 
 export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<void> {
   const authority = captureApiAuthority()
+  const activeBefore = document.activeElement
+  const hadHeaderFocus = Boolean(
+    activeBefore instanceof HTMLElement &&
+      (activeBefore.closest('.chat-header-title, [data-ui="chat-title-menu"], [data-ui="chat-title-actions"], [role="menu"]') ||
+        activeBefore.dataset.ui === "chat-title-archive"),
+  )
   await setConversationSessionArchived(
     { sessionID: row.sessionID, directory: row.directory, experience: row.experience, authority },
     true,
   )
   if (!isApiAuthorityCurrent(authority)) return
   if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === row.sessionID) {
-    void selectTask("", { selectionEpoch: beginWorkspaceSelection() }).catch((error) => {
-      runPostCommitUiEffect(
-        { id: `chat:archive-selection-cleanup:${row.sessionID}`, title: t("committed.archive_chat") },
-        () =>
-          reportWarning({
-            id: `chat:archive-selection-cleanup:${row.sessionID}`,
-            title: t("common.error"),
-            message: formatErrorSummary(error),
-            details: formatErrorDetails(error),
-          }),
-      )
-    })
+    const selectionEpoch = beginWorkspaceSelection()
+    void selectTask("", { selectionEpoch })
+      .then(() => {
+        if (!hadHeaderFocus || !isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== selectionEpoch) return
+        queueMicrotask(() => {
+          if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== selectionEpoch) return
+          const active = document.activeElement
+          if (active && active !== document.body && active.isConnected) return
+          const composer = document.querySelector<HTMLElement>(
+            '#chatTextarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)',
+          )
+          composer?.focus({ preventScroll: true })
+        })
+      })
+      .catch((error) => {
+        runPostCommitUiEffect(
+          { id: `chat:archive-selection-cleanup:${row.sessionID}`, title: t("committed.archive_chat") },
+          () =>
+            reportWarning({
+              id: `chat:archive-selection-cleanup:${row.sessionID}`,
+              title: t("common.error"),
+              message: formatErrorSummary(error),
+              details: formatErrorDetails(error),
+            }),
+        )
+      })
   }
   runPostCommitUiEffect({ id: `chat:archive-refresh:${row.sessionID}`, title: t("committed.archive_chat") }, () =>
     refreshWorkLedgerViews({ sessionID: row.sessionID, conversationExperience: row.experience }),

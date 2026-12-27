@@ -404,6 +404,7 @@ export function artifactSpaceCategoryLabelKey(category: ArtifactSpaceCategory): 
 }
 
 export function artifactSpaceOwnerKindLabelKey(ownerKind: ArtifactSpaceOwnerKind): string {
+  if (ownerKind === "mission") return "work_ledger.kind.mission"
   return `space.owner.${ownerKind}`
 }
 

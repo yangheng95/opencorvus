@@ -61,6 +61,16 @@ interface TurnForkEventDetail extends TurnForkBoundary {
   handle: (result: void | Promise<void>) => void
 }
 
+export function compactWorktreeBranchLabel(branch: string): string {
+  const trimmed = branch.trim()
+  if (!trimmed) return ""
+  const strippedFork = trimmed.replace(/^opencorvus\/fork-/i, "")
+  if (strippedFork !== trimmed && strippedFork) return strippedFork
+  const lastSlash = trimmed.lastIndexOf("/")
+  if (lastSlash >= 0 && lastSlash < trimmed.length - 1) return trimmed.slice(lastSlash + 1)
+  return trimmed
+}
+
 export function forkConversationSession(input: SessionForkRequest): Promise<ForkedSessionResponse> {
   return apiJson<ForkedSessionResponse>(
     directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/fork`, input.directory),

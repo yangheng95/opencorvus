@@ -1,6 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { listConversationForks, type ForkedSessionResponse } from "../services/session-fork"
+import {
+  compactWorktreeBranchLabel,
+  listConversationForks,
+  type ForkedSessionResponse,
+} from "../services/session-fork"
 import type { WorkLedgerChatRow, WorkLedgerItemRow } from "../services/work-ledger"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { localeTag, t, tc } from "../utils/i18n"
@@ -193,9 +197,10 @@ export function SessionForkLineagePill(props: {
                     class="session-fork-lineage__worktree"
                     data-ui="session-fork-worktree-badge"
                     title={t("fork.lineage.worktree_branch_hint", { branch: fork().worktreeBranch! })}
+                    aria-label={t("fork.lineage.worktree_branch_hint", { branch: fork().worktreeBranch! })}
                   >
                     <Icon name="git-branch" size="compact" />
-                    <span>{fork().worktreeBranch}</span>
+                    <span>{compactWorktreeBranchLabel(fork().worktreeBranch!)}</span>
                   </Badge>
                 </Show>
               </>

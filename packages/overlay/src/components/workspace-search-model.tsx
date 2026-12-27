@@ -503,6 +503,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     if (!files.length) return
     const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
     const num = new Intl.NumberFormat(localeTag())
+    let confirmed = false
     setReplacing(true)
     setReplaceFeedbackState(null)
     try {
@@ -524,6 +525,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           cancel: true,
         })
         if (!decision.confirmed || !ownsPlan()) return
+        confirmed = true
+      } else {
+        confirmed = true
       }
       const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsPlan)
       if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
@@ -555,7 +559,15 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         setReplaceFeedbackState({ kind: "error", pattern, details: formatErrorDetails(error) })
       }
     } finally {
-      if (ownsFeedback()) setReplacing(false)
+      if (ownsFeedback()) {
+        setReplacing(false)
+        if (confirmed) {
+          const active = document.activeElement
+          if (!active || active === document.body || !active.isConnected) {
+            focusSearchInput()
+          }
+        }
+      }
     }
   }
 

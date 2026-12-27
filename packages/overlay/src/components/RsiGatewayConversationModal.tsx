@@ -146,6 +146,8 @@ export function RsiGatewayConversationModal() {
   const [diff, setDiff] = createSignal<{ loading: boolean; content?: string; error?: boolean }>()
   let diffRequest: AbortController | undefined
   let body: HTMLDivElement | undefined
+  let composerInput: HTMLInputElement | undefined
+  let restoreComposerAfterSubmit = false
   let follow = true
   const scroll = createAnimationFrameScheduler(() => {
     if (body && follow) body.scrollTop = body.scrollHeight
@@ -171,6 +173,19 @@ export function RsiGatewayConversationModal() {
     snapshot()?.messages
     diff()
     if (rsiGatewayConversationOpen()) scroll.schedule()
+  })
+  createEffect(() => {
+    if (!rsiGatewayConversationOpen()) {
+      restoreComposerAfterSubmit = false
+      return
+    }
+    if (!restoreComposerAfterSubmit || !settled()) return
+    restoreComposerAfterSubmit = false
+    queueMicrotask(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active !== body && !body?.closest('[role="dialog"]')?.contains(active)) return
+      if (composerInput?.isConnected) composerInput.focus({ preventScroll: true })
+    })
   })
 
   async function viewDiff() {
@@ -255,6 +270,15 @@ export function RsiGatewayConversationModal() {
       if (!current()) return
       wakeInbox()
       if (action === "start") {
+        const dialogRoot = body?.closest('[role="dialog"]')
+        const hadComposerFocus = Boolean(
+          composerInput?.closest("form")?.contains(document.activeElement) ||
+            (dialogRoot && document.activeElement && dialogRoot.contains(document.activeElement)),
+        )
+        if (hadComposerFocus) {
+          restoreComposerAfterSubmit = true
+          body?.focus({ preventScroll: true })
+        }
         selectRsiGatewayConversation(operation.correlationID)
         if (data) setNotice({ tone: "info", key: "rsi.chat.submitted" })
         return
@@ -480,6 +504,9 @@ export function RsiGatewayConversationModal() {
                     >
                       <TextField.Root size="sm">
                         <TextField.Input
+                          ref={(el) => {
+                            composerInput = el
+                          }}
                           aria-label={t("rsi.chat.guidance")}
                           placeholder={t("rsi.chat.guidance")}
                           autocomplete="off"

@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { type RsiAuditLogItem } from "../../../services/rsi-genome"
-import { formatTimestamp, reasonLabel } from "../rsi-control"
+import { formatTimestamp } from "../rsi-control"
 import { RsiInfoIcon } from "../RsiInfoIcon"
 import RsiOperationDetails from "../RsiOperationDetails"
 import { localeTag, t } from "../../../utils/i18n"
@@ -10,30 +10,15 @@ import { Disclosure } from "../../ui/Disclosure"
 import { Feedback } from "../../ui/Feedback"
 import { SettingsEmpty } from "../layout"
 import { type GenomeModel } from "./controller"
-import { moduleLabel, auditActionLabel, auditActorLabel, auditStatusLabel, shortSha } from "./presentation"
-
-const RAW_OPERATION_ENUM_TITLES = new Set([
-  "policy",
-  "evolve",
-  "promote",
-  "rollback",
-  "revert",
-  "approve",
-  "cancel",
-  "edit_asset",
-  "skill_action",
-  "budget_resolve",
-  "observe",
-  "import",
-])
-
-function auditEntryHeading(entry: RsiAuditLogItem): string {
-  const trimmed = entry.title.trim()
-  if (!trimmed || RAW_OPERATION_ENUM_TITLES.has(trimmed.toLowerCase()) || trimmed === entry.action) {
-    return auditActionLabel(entry.action)
-  }
-  return trimmed
-}
+import {
+  moduleLabel,
+  auditActionLabel,
+  auditActorLabel,
+  auditStatusLabel,
+  auditEntryHeading,
+  auditEntrySummary,
+  shortSha,
+} from "./presentation"
 
 export function AuditLog(input: { model: GenomeModel }) {
   const {
@@ -186,7 +171,7 @@ export function AuditLog(input: { model: GenomeModel }) {
                       </div>
                     </div>
 
-                    <p class="rsi-genome-item-summary">{reasonLabel(entry.summary) ?? entry.summary}</p>
+                    <p class="rsi-genome-item-summary">{auditEntrySummary(entry)}</p>
 
                     <div class="rsi-genome-item-actions">
                       <Show when={entry.operationID}>{(id) => <RsiOperationDetails id={id()} />}</Show>

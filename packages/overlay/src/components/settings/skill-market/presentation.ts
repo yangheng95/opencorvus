@@ -64,6 +64,28 @@ export function parseMcpDeleteReferenceConflict(
   return undefined
 }
 
+export type SkillNoticeResolution = {
+  key: string
+  vars?: () => Record<string, string>
+}
+
+export function skillSourceErrorNotice(error: unknown): SkillNoticeResolution | undefined {
+  if (error instanceof ApiError && isObjectRecord(error.body) && error.body.name === "SkillLocalSourceError") {
+    const data = isObjectRecord(error.body.data) ? error.body.data : undefined
+    const path = typeof data?.path === "string" ? data.path : ""
+    switch (data?.reason) {
+      case "missing_directory":
+        return { key: "cwd.path_missing" }
+      case "not_directory":
+        return { key: "skill.issue_message.explicit_skill_not_directory", vars: () => ({ path }) }
+      case "empty_directory":
+        return { key: "skill.error.missing_skill_md" }
+    }
+  }
+  const importKey = skillImportErrorKey(error)
+  return importKey ? { key: importKey } : undefined
+}
+
 export function skillImportErrorKey(error: unknown): string | undefined {
   if (error instanceof ApiError && isObjectRecord(error.body) && error.body.name === "SkillImportError") {
     const data = isObjectRecord(error.body.data) ? error.body.data : undefined

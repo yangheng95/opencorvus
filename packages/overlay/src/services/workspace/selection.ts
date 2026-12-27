@@ -8,6 +8,7 @@ import {
 } from "../file-workbench"
 import {
   clearRightDockPersistenceSuspension,
+  reconcileRightDockForContextChange,
   suspendRightDockPersistence,
 } from "../../store/right-dock"
 import { appStore, setAppStore } from "../../store/app"
@@ -296,6 +297,16 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     stopSSE()
     if (options.preserveSelection !== true) {
       clearSelectedWorkItem()
+      const dockScope =
+        curDir && projectDirectoryKey(curDir) !== projectDirectoryKey(next)
+          ? "project-changed"
+          : "same-project"
+      reconcileRightDockForContextChange({
+        scope: dockScope,
+        retainProjectFiles: false,
+        fromDirectory: curDir,
+        toDirectory: next,
+      })
     }
     setSettingsStore("directoryEpoch", (n: number) => n + 1)
     setSettingsStore("directory", next)

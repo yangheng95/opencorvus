@@ -87,6 +87,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   let commitFocusFrame = 0
   let commitToggleButton: HTMLButtonElement | undefined
   let commitInput: HTMLTextAreaElement | undefined
+  let commitDrawerOwnedFocus = false
   let disposed = false
   const scheduleCommitFocus = (callback: () => void) => {
     if (commitFocusFrame) window.cancelAnimationFrame(commitFocusFrame)
@@ -249,8 +250,28 @@ export function ChangesPanel(props: ChangesPanelProps) {
       if (!data || data.key !== vcsRequestKey() || !data.status.length || data.status.some(item => item.conflicted)) return
       return data.status.some(item => item.staged) ? "staged" : "all"
     },
-    onActionStart: () => setBranchFeedback(null),
-    onCommitted: () => setVcsRefreshToken(value => value + 1),
+    onActionStart: () => {
+      commitDrawerOwnedFocus = Boolean(
+        commitInput?.closest('[data-ui="changes-commit-drawer"]')?.contains(document.activeElement),
+      )
+      setBranchFeedback(null)
+    },
+    onCommitted: () => {
+      setVcsRefreshToken(value => value + 1)
+      if (!commitDrawerOwnedFocus) return
+      commitDrawerOwnedFocus = false
+      scheduleCommitFocus(() => {
+        const active = document.activeElement
+        if (active && active !== document.body && active.isConnected && !active.matches(":disabled")) return
+        if (git.open() && commitInput?.isConnected && !commitInput.disabled) {
+          commitInput.focus({ preventScroll: true })
+          return
+        }
+        if (commitToggleButton?.isConnected && !commitToggleButton.disabled) {
+          commitToggleButton.focus({ preventScroll: true })
+        }
+      })
+    },
   })
   const clearStaleCommitFeedback = () => {
     git.clearFeedback()

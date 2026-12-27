@@ -458,6 +458,16 @@ export function createMailboxModel(props: MailboxPanelProps) {
     const owner = mutations()
     if (!owner || !hasAcceptedMailbox() || !deleteItems.length || deletePending()) return
     const ids = deleteItems.map((item) => item.id)
+    const idSet = new Set(ids)
+    const beforeItems = items()
+    const priorIndex = Math.max(0, beforeItems.findIndex((item) => idSet.has(item.id)))
+    const activeBefore = document.activeElement
+    const hadMailboxFocus = Boolean(
+      activeBefore &&
+        (refs.mailboxBody?.contains(activeBefore) ||
+          refs.searchInput === activeBefore ||
+          refs.searchToggle === activeBefore),
+    )
     setDeletePending(true)
     setDeletingMessageIDs(new Set(ids))
     try {
@@ -483,6 +493,14 @@ export function createMailboxModel(props: MailboxPanelProps) {
         return next
       })
       await refresh()
+      if (ownsMutation(owner) && hadMailboxFocus) {
+        const activeAfter = document.activeElement
+        if (!activeAfter || activeAfter === document.body || !activeAfter.isConnected) {
+          const remaining = items()
+          const target = remaining.length > 0 ? remaining[Math.min(priorIndex, remaining.length - 1)] : undefined
+          focusMailboxItem(target)
+        }
+      }
     } catch (error) {
       if (!ownsMutation(owner)) return
       const item = deleteItems.length === 1 ? deleteItems[0] : undefined

@@ -32,7 +32,8 @@ import { createSettingsProjectFolderPicker } from "../SettingsProjectFolderButto
 import { type ResourceScope } from "./scope"
 import { type SkillItem, type SkillLibraryRead, type FormSelectOption } from "./model"
 import { fileToBase64, droppedSkillPayload } from "./file-import"
-import { isRemoteUrl, skillImportErrorKey } from "./presentation"
+import { formatErrorDetails } from "../../../services/diagnostics"
+import { isRemoteUrl, skillImportErrorKey, skillSourceErrorNotice } from "./presentation"
 import { isHttpUrl } from "../../../utils/external-url"
 import { createMarketInstall } from "./market-install"
 
@@ -451,7 +452,19 @@ export function createSkillController(scope: ResourceScope) {
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {
-      if (owns()) setPanelError(e, undefined, { origin: "skill-install", directory })
+      if (owns()) {
+        const resolved = skillSourceErrorNotice(e)
+        if (resolved) {
+          setPanelNotice(resolved.key, {
+            vars: resolved.vars,
+            details: formatErrorDetails(e),
+            origin: "skill-install",
+            directory,
+          })
+        } else {
+          setPanelError(e, undefined, { origin: "skill-install", directory })
+        }
+      }
     } finally {
       if (!disposed && skillInstallRequest() === request) setSkillInstallRequest(undefined)
     }

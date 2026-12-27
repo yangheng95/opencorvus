@@ -9,7 +9,7 @@ import {
   type RsiSkillLifecycle,
   type RsiTier,
 } from "../../../services/rsi-genome"
-import { formatTimestamp } from "../rsi-control"
+import { formatTimestamp, reasonLabel } from "../rsi-control"
 import { type RsiEvolutionReason } from "../rsi-presentation"
 import { localeTag, t, tc } from "../../../utils/i18n"
 import { type BadgeTone } from "../../ui/Badge"
@@ -56,6 +56,65 @@ export function auditActionLabel(action: RsiAuditAction): string {
     case "daemon_maintenance":
       return t("rsi.logs.action.daemon_maintenance")
   }
+}
+
+const RAW_OPERATION_ENUM_TITLES = new Set([
+  "policy",
+  "evolve",
+  "promote",
+  "rollback",
+  "revert",
+  "approve",
+  "cancel",
+  "edit_asset",
+  "skill_action",
+  "budget_resolve",
+  "observe",
+  "import",
+])
+
+export function auditEntryHeading(entry: Pick<RsiAuditLogItem, "action" | "title">): string {
+  const trimmed = entry.title.trim()
+  if (
+    !trimmed ||
+    RAW_OPERATION_ENUM_TITLES.has(trimmed.toLowerCase()) ||
+    trimmed === entry.action ||
+    entry.action === "daemon_maintenance" ||
+    /^gateway window curation:/i.test(trimmed)
+  ) {
+    return auditActionLabel(entry.action)
+  }
+  return trimmed
+}
+
+export function auditEntrySummary(entry: Pick<RsiAuditLogItem, "action" | "status" | "summary" | "details">): string {
+  const direct = reasonLabel(entry.summary)
+  if (direct) return direct
+  const detailReason =
+    typeof entry.details?.reasonCode === "string"
+      ? entry.details.reasonCode
+      : typeof entry.details?.reason === "string"
+        ? entry.details.reason
+        : undefined
+  if (detailReason) {
+    const localized = reasonLabel(detailReason)
+    if (localized) return localized
+  }
+  if (entry.action === "daemon_maintenance" || /^curated\s+\d+\s+runtime occurrences/i.test(entry.summary)) {
+    if (/no qualified development evidence|no evolution needed/i.test(entry.summary)) {
+      return reasonLabel("curated_no_qualified_evidence") ?? t("rsi.reason.curatedNoEvidence")
+    }
+    if (/exceeded.*budget|truncated/i.test(entry.summary)) {
+      return reasonLabel("curated_evidence_truncated") ?? t("rsi.reason.curatedEvidenceTruncated")
+    }
+    if (/evolution.*requested|queued.*evolution/i.test(entry.summary)) {
+      return reasonLabel("evolution_requested") ?? t("rsi.reason.evolutionRequested")
+    }
+    if (entry.status === "noop") {
+      return reasonLabel("curated_noop") ?? t("rsi.reason.curatedNoop")
+    }
+  }
+  return entry.summary
 }
 
 export function auditActorLabel(actor: RsiAuditLogItem["actor"]): string {

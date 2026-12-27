@@ -65,12 +65,21 @@ export function createQueueState(props: QueueDockProps) {
     setBulkBusy(null)
     setErrorMessage(null)
     focusEditorID = undefined
+    clearPendingDrainFocus()
   })
   let disposed = false
   let pendingFocus: AbortController | undefined
+  let pendingDrainFocus:
+    | { owner: string; itemID: string; priorIndex: number; doc: Document; intent: AbortController }
+    | undefined
+  function clearPendingDrainFocus() {
+    pendingDrainFocus?.intent.abort()
+    pendingDrainFocus = undefined
+  }
   onCleanup(() => {
     disposed = true
     pendingFocus?.abort()
+    clearPendingDrainFocus()
   })
 
   const view = createMemo(() => sessionInboxView(props.sessionID))
@@ -190,6 +199,44 @@ export function createQueueState(props: QueueDockProps) {
     })
   }
 
+  createEffect(() => {
+    const currentEntries = entries()
+    void totalCount()
+    const pending = pendingDrainFocus
+    if (!pending) return
+    if (pending.intent.signal.aborted || occurrence() !== pending.owner) {
+      clearPendingDrainFocus()
+      return
+    }
+    if (currentEntries.some((entry) => entry.id === pending.itemID)) return
+    pendingDrainFocus = undefined
+    queueMicrotask(() => {
+      if (pending.intent.signal.aborted || disposed || occurrence() !== pending.owner) return
+      pending.intent.abort()
+      const nowActive = pending.doc.activeElement
+      if (nowActive && nowActive !== pending.doc.body && nowActive.isConnected && !nowActive.matches(":disabled")) return
+      focusQueueFallback(pending.doc, pending.priorIndex)
+    })
+  })
+
+  function focusQueueFallback(doc: Document, priorIndex: number) {
+    if (list?.isConnected && list.ownerDocument === doc) {
+      const remainingRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]"))
+      const fallbackRow =
+        remainingRows[Math.min(Math.max(0, priorIndex), Math.max(0, remainingRows.length - 1))] ??
+        remainingRows[0]
+      const rowButton = fallbackRow?.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])')
+      if (rowButton) {
+        rowButton.focus({ preventScroll: true })
+        return
+      }
+    }
+    const fallbackTarget = doc.querySelector<HTMLElement>(
+      '[data-ui="queue-dock-toggle"]:not(:disabled), #chatTextarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)',
+    )
+    fallbackTarget?.focus({ preventScroll: true })
+  }
+
   function captureRowActionFocus(id: string, action: MoveAction | "queue-dock-steer" | "queue-dock-send-now" | "queue-dock-remove") {
     const owner = occurrence()
     const row = () => list?.querySelector<HTMLElement>(`[data-queue-item-id="${CSS.escape(id)}"]`)
@@ -197,24 +244,52 @@ export function createQueueState(props: QueueDockProps) {
     const active = doc?.activeElement
     if (!doc || !row()?.contains(active ?? null)) return
     const move = action === "move_up" || action === "move_down" ? action : undefined
+    const trackDrain = action === "queue-dock-send-now" || action === "queue-dock-remove"
     pendingFocus?.abort()
+    clearPendingDrainFocus()
     const intent = pendingFocus = new AbortController()
-    const relinquish = () => intent.abort()
-    doc.addEventListener("focusin", relinquish, { capture: true, signal: intent.signal })
-    doc.addEventListener("pointerdown", relinquish, { capture: true, signal: intent.signal })
+    const relinquishOnFocus = (event: FocusEvent) => {
+      if (trackDrain && list?.isConnected && event.target instanceof Node && list.contains(event.target)) return
+      intent.abort()
+      if (pendingDrainFocus?.intent === intent) pendingDrainFocus = undefined
+    }
+    const relinquishOnPointer = () => {
+      intent.abort()
+      if (pendingDrainFocus?.intent === intent) pendingDrainFocus = undefined
+    }
+    doc.addEventListener("focusin", relinquishOnFocus, { capture: true, signal: intent.signal })
+    doc.addEventListener("pointerdown", relinquishOnPointer, { capture: true, signal: intent.signal })
     const priorRows = list ? Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]")) : []
     const priorIndex = priorRows.findIndex((el) => el.dataset.queueItemId === id)
+    if (trackDrain) {
+      pendingDrainFocus = { owner, itemID: id, priorIndex, doc, intent }
+    }
     return () => queueMicrotask(() => {
       if (intent.signal.aborted) return
-      intent.abort()
-      if (disposed || occurrence() !== owner || !list?.isConnected || list.ownerDocument !== doc) return
+      if (disposed || occurrence() !== owner) {
+        intent.abort()
+        if (pendingDrainFocus?.intent === intent) pendingDrainFocus = undefined
+        return
+      }
+      const listConnected = Boolean(list?.isConnected && list.ownerDocument === doc)
       const nowActive = doc.activeElement
-      if (nowActive && nowActive !== doc.body && nowActive.isConnected && !nowActive.matches(":disabled")) return
+      const lostFocus = !nowActive || nowActive === doc.body || !nowActive.isConnected || nowActive.matches(":disabled")
+      if (!listConnected) {
+        intent.abort()
+        if (pendingDrainFocus?.intent === intent) pendingDrainFocus = undefined
+        if (lostFocus) focusQueueFallback(doc, priorIndex)
+        return
+      }
+      if (!lostFocus) {
+        if (!trackDrain) intent.abort()
+        return
+      }
       const current = row()
       const enabled = (name: string) =>
         current?.querySelector<HTMLElement>(`[data-ui="${name}"]:not(:disabled):not([aria-disabled="true"])`)
       const first = current?.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])')
       if (move) {
+        intent.abort()
         const directions = (["move_up", "move_down"] as const).filter((key) => enabled(moveUI[key]))
         const choice = queueReorderFocusTarget(move, directions)
         const target = choice === "row" ? first : enabled(moveUI[choice])
@@ -224,16 +299,12 @@ export function createQueueState(props: QueueDockProps) {
       const rowTarget = enabled(action) ?? first
       if (rowTarget) {
         rowTarget.focus({ preventScroll: true })
+        if (!trackDrain) intent.abort()
         return
       }
-      const remainingRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]"))
-      const fallbackRow =
-        remainingRows[Math.min(Math.max(0, priorIndex), Math.max(0, remainingRows.length - 1))] ??
-        remainingRows[0]
-      const fallbackTarget =
-        fallbackRow?.querySelector<HTMLElement>("button:not(:disabled)") ??
-        doc.querySelector<HTMLElement>('[data-ui="queue-dock-toggle"]:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)')
-      fallbackTarget?.focus({ preventScroll: true })
+      intent.abort()
+      if (pendingDrainFocus?.intent === intent) pendingDrainFocus = undefined
+      focusQueueFallback(doc, priorIndex)
     })
   }
 
