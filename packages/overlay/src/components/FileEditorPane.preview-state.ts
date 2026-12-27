@@ -8,6 +8,7 @@ import {
   type ApiAuthority,
 } from "../services/api"
 import { jsonArtifactTree } from "../services/json-artifact"
+import { parseJupyterNotebook } from "../services/jupyter-notebook"
 import {
   createDocumentReads, shareResourceRead, type SharedResourceRead,
 } from "../services/shared-resource-read"
@@ -349,6 +350,29 @@ export function createPreviewState(props: FileEditorPaneProps) {
     const state = jsonPreviewState()
     return state?.kind === "invalid" ? state.error : undefined
   }
+  const notebookPreviewState = createMemo<
+    | { kind: "ready"; payload: ReturnType<typeof parseJupyterNotebook> }
+    | { kind: "invalid"; error: string }
+    | undefined
+  >(() => {
+    const loaded = acceptedContent()
+    const file = target()
+    if (!loaded || !file || !sameFileResourceTarget(file, loaded.target)) return undefined
+    if (previewableFile() !== "notebook" || !previewVisible()) return undefined
+    try {
+      return { kind: "ready", payload: parseJupyterNotebook(fileTitleLabel(), draft()) }
+    } catch (cause) {
+      return { kind: "invalid", error: formatErrorDetails(cause) }
+    }
+  })
+  const notebookPreviewPayload = () => {
+    const state = notebookPreviewState()
+    return state?.kind === "ready" ? state.payload : undefined
+  }
+  const notebookPreviewError = () => {
+    const state = notebookPreviewState()
+    return state?.kind === "invalid" ? state.error : undefined
+  }
   const svgPreviewUrl = createMemo(() => {
     if (previewableFile() !== "svg" || !previewVisible()) return undefined
     const source = draft()
@@ -434,7 +458,7 @@ export function createPreviewState(props: FileEditorPaneProps) {
     fileLocation, fullFileLocation, pathClipboard, fileIdentityLabel, textContent, previewableFile, tableFormat,
     markdownSplitVisible, previewVisible, markdownPreviewVisible, documentSymbols, filteredDocumentSymbols,
     htmlPage, readImage, previewImages, imageSource, mediaKind, mediaSource, mediaFailure, pdfSource,
-    jsonPreviewPayload, jsonPreviewError, svgPreviewUrl, storedHtmlPreview, writable, detachedDraft,
+    jsonPreviewPayload, jsonPreviewError, notebookPreviewPayload, notebookPreviewError, svgPreviewUrl, storedHtmlPreview, writable, detachedDraft,
     showFileLocation, folderTarget, identityOf, projectBinary, officeSource, zipSource, decodeFailureEncoding,
     originalDownloadOnly, binarySizeLabel, originalDownloadFailure, downloadable,
   }

@@ -66,7 +66,9 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
               ? officeStage()
               : previewVisible() && tableFormat()
                 ? (readerFrame?.querySelector<HTMLElement>('.file-editor-table-preview [role="region"][tabindex]') ?? undefined)
-                : zipSource()
+                : previewVisible() && previewableFile() === "notebook"
+                  ? (readerFrame?.querySelector<HTMLElement>('.msg-artifact-notebook[tabindex]') ?? undefined)
+                  : zipSource()
                   ? (readerFrame?.querySelector<HTMLElement>('.zip-preview summary, .zip-preview button[aria-expanded], .zip-preview [tabindex="0"], .zip-preview button') ?? undefined)
                   : undefined
   const ownsRenderedPreview = (preview: HTMLElement): boolean => {
@@ -131,7 +133,8 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     if (previewFocusTarget() && resourceReady() && !fileEditorReserved()) revealPreview.schedule()
     else revealPreview.cancel()
   })
-  const lazyDomPreviewActive = () => Boolean((previewVisible() && tableFormat()) || zipSource())
+  const lazyDomPreviewActive = () =>
+    Boolean((previewVisible() && (tableFormat() || previewableFile() === "notebook")) || zipSource())
   createEffect(() => {
     const revision = fileEditorRevealRevision()
     if (!lazyDomPreviewActive() || !resourceReady() || fileEditorReserved()) return

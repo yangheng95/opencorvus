@@ -1,14 +1,23 @@
 import type { IMarker, Terminal } from "@xterm/xterm"
 import {
-  createCommandBlockTracker, parseOscShellMarker, TERMINAL_BLOCK_OUTPUT_LIMIT, type TerminalCommandBlock,
+  createCommandBlockTracker,
+  extractSubmittedCommandAndPrompt,
+  parseOscShellMarker,
+  TERMINAL_BLOCK_OUTPUT_LIMIT,
+  type TerminalCommandBlock,
 } from "../utils/terminal-shell-integration"
+
+// Startup banners (PowerShell, cmd.exe, MOTD) print several lines before the
+// first prompt; bound pre-output deferral so promptless shells still capture.
+const MAX_PRE_OUTPUT_BANNER_ROW = 12
 
 // Use xterm's parser order, including when a single write contains C, output and D.
 // Read echoed buffer cells only. The PTY stream does not advertise echo mode.
 export function captureTerminalCommands(term: Terminal, publish: (blocks: readonly TerminalCommandBlock[]) => void) {
   const tracker = createCommandBlockTracker()
-  let input: { marker: IMarker; column: number; prompt: string } | undefined
+  let input: { marker: IMarker; column: number; prompt: string; preOutput: boolean } | undefined
   let submitted = false
+  let hasRenderedOutput = false
   let menuEcho = ""
   let output: { marker: IMarker; column: number } | undefined
   let executing = false
@@ -21,20 +30,56 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     submitted = false
   }
 
+  function isContinuedRow(row: number): boolean {
+    if (row <= 0) return false
+    const buffer = term.buffer.active
+    const line = buffer.getLine(row)
+    if (!line) return false
+    if (line.isWrapped) return true
+    // Windows ConPTY renders wrapped lines via explicit cursor positioning
+    // rather than auto-wrap, leaving `isWrapped === false` even when the
+    // previous row fills the full viewport width.
+    const previous = buffer.getLine(row - 1)
+    if (!previous || term.cols <= 0) return false
+    const prevText = previous.translateToString(true)
+    const currText = line.translateToString(true)
+    if (!currText) return false
+    if (prevText.length >= term.cols) return true
+    return prevText.length === term.cols - 1 && prevText.endsWith(">")
+  }
+
   function currentPrompt() {
     const buffer = term.buffer.active
     const end = buffer.baseY + buffer.cursorY
     let text = buffer.getLine(end)?.translateToString(false, 0, buffer.cursorX) ?? ""
-    for (let row = end; row > 0 && buffer.getLine(row)?.isWrapped; row--) {
+    for (let row = end; row > 0 && isContinuedRow(row); row--) {
       text = buffer.getLine(row - 1)!.translateToString(false) + text
     }
     return text.trim() ? text : ""
   }
 
+  function bufferHasVisibleText(): boolean {
+    const buffer = term.buffer.active
+    const end = buffer.baseY + buffer.cursorY
+    const start = Math.max(0, end - 30)
+    for (let row = end; row >= start; row--) {
+      if (buffer.getLine(row)?.translateToString(true)) return true
+    }
+    return false
+  }
+
   function beginInput() {
     resetInput()
     const marker = term.registerMarker()
-    if (marker) input = { marker, column: term.buffer.active.cursorX, prompt: currentPrompt() }
+    if (marker) {
+      const prompt = currentPrompt()
+      input = {
+        marker,
+        column: term.buffer.active.cursorX,
+        prompt,
+        preOutput: !prompt && !hasRenderedOutput,
+      }
+    }
   }
 
   function markOutput() {
@@ -42,23 +87,115 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     output = { marker: term.registerMarker(), column: term.buffer.active.cursorX }
   }
 
-  function captureEcho(end: number) {
-    if (input && !input.marker.isDisposed && end >= input.marker.line) {
-      const buffer = term.buffer.active
-      let text = ""
-      for (let row = input.marker.line; row <= end; row++) {
-        const line = buffer.getLine(row)
-        if (!line || (row > input.marker.line && !line.isWrapped)) break
-        text += line.translateToString(row === end, row === input.marker.line ? input.column : 0)
+  function markOutputAt(row: number, column: number) {
+    output?.marker.dispose()
+    const buffer = term.buffer.active
+    const currentRow = buffer.baseY + buffer.cursorY
+    output = { marker: term.registerMarker(row - currentRow), column }
+  }
+
+  function captureSubmittedAfterWrite() {
+    if (!normal() || !submitted || !input) return
+    if (input.marker.isDisposed && input.prompt) return
+    const buffer = term.buffer.active
+    const cursorRow = buffer.baseY + buffer.cursorY
+    const markerLine = input.marker.isDisposed ? 0 : input.marker.line
+    const markerCol = input.marker.isDisposed ? 0 : input.column
+    if (cursorRow <= markerLine) return
+    // ConPTY frequently advances rows via cursor positioning (CUP) without
+    // emitting line feeds, so onLineFeed may never fire for a submitted line.
+    let row = markerLine
+    while (row < cursorRow) {
+      let endRow = row
+      while (endRow + 1 <= cursorRow && isContinuedRow(endRow + 1)) {
+        endRow += 1
       }
-      if (text.trim() && !/^[*•●]+$/.test(text.trim())) tracker.recordSubmittedCommand(text, Date.now(), input.prompt)
+      if (endRow >= cursorRow) return
+      const fromCol = row === markerLine ? markerCol : 0
+      let text = ""
+      for (let i = row; i <= endRow; i++) {
+        const line = buffer.getLine(i)
+        if (!line) break
+        text += line.translateToString(i === endRow, i === row ? fromCol : 0)
+      }
+      const trimmed = text.trim()
+      // Windows ConPTY initializes fresh viewports with `\x1b[2J\x1b[H` plus
+      // `rows - 1` blank `\r\n` feeds before `\x1b[H` and the first prompt.
+      // Skip empty padding lines without retiring the pending pre-prompt input.
+      if (!input.prompt && !trimmed) {
+        row = endRow + 1
+        continue
+      }
+      const extracted = extractSubmittedCommandAndPrompt(text, input.prompt)
+      if (input.preOutput && !extracted.prompt && endRow < MAX_PRE_OUTPUT_BANNER_ROW) {
+        row = endRow + 1
+        continue
+      }
+      if (trimmed && !/^[*•●]+$/.test(trimmed)) {
+        tracker.recordSubmittedCommand(extracted.command, Date.now(), extracted.prompt)
+      }
+      resetInput()
+      markOutputAt(endRow + 1, 0)
+      return
+    }
+  }
+
+  function captureEcho(end: number) {
+    // Windows ConPTY emits `\x1b[2J` (Erase in Display) during initial boot,
+    // which disposes markers registered before the first prompt painted.
+    // Recover pre-prompt submissions from row 0 instead of dropping them.
+    const canRecoverPrePrompt = Boolean(input && !input.prompt && input.marker.isDisposed)
+    const markerLine = !input ? 0 : canRecoverPrePrompt ? 0 : input.marker.line
+    const markerCol = !input ? 0 : canRecoverPrePrompt ? 0 : input.column
+    if (input && (!input.marker.isDisposed || canRecoverPrePrompt) && end >= markerLine) {
+      const buffer = term.buffer.active
+      // Walk back across soft-wrapped and ConPTY full-width wrapped rows from
+      // `end` so a pre-prompt marker still captures the complete prompt+command
+      // logical line ending at `end`.
+      let logicalStart = end
+      while (logicalStart > markerLine && isContinuedRow(logicalStart)) {
+        logicalStart -= 1
+      }
+      const fromRow = logicalStart > markerLine ? logicalStart : markerLine
+      const fromCol = fromRow === markerLine ? markerCol : 0
+      let text = ""
+      for (let row = fromRow; row <= end; row++) {
+        const line = buffer.getLine(row)
+        if (!line || (row > fromRow && !isContinuedRow(row))) break
+        text += line.translateToString(row === end, row === fromRow ? fromCol : 0)
+      }
+      const trimmed = text.trim()
+      // Windows ConPTY initializes fresh viewports with `\x1b[2J\x1b[H` plus
+      // `rows - 1` blank `\r\n` feeds before `\x1b[H` and the first prompt.
+      // Never consume a pre-prompt submission on empty padding lines.
+      if (!input.prompt && !trimmed) {
+        return
+      }
+      const extracted = extractSubmittedCommandAndPrompt(text, input.prompt)
+      const partialWrappedPrompt =
+        !input.prompt &&
+        !extracted.prompt &&
+        term.cols > 0 &&
+        (buffer.getLine(end)?.translateToString(true).length ?? 0) >= term.cols &&
+        /^(?:PS\s|[A-Za-z]:\\)/.test(trimmed) &&
+        !trimmed.includes(">")
+      // When typing began before any shell output arrived (or while a ConPTY
+      // wrapped prompt is still painting its prefix rows), keep `input` alive
+      // until the complete prompted command line finishes echoing.
+      if (partialWrappedPrompt || (input.preOutput && !extracted.prompt && end < MAX_PRE_OUTPUT_BANNER_ROW)) {
+        return
+      }
+      if (trimmed && !/^[*•●]+$/.test(trimmed)) {
+        tracker.recordSubmittedCommand(extracted.command, Date.now(), extracted.prompt)
+      }
     }
     resetInput()
     markOutput()
   }
 
   // ConPTY may advance with cursor positioning instead of line feeds. Read the
-  // parsed range since the last write, including soft wraps and partial lines.
+  // parsed range since the last write, including soft wraps, ConPTY full-width
+  // wraps, and partial lines.
   function appendVisibleOutput() {
     if (!normal() || input || !output || tracker.latestBlock()?.status !== "running") return
     const buffer = term.buffer.active
@@ -71,7 +208,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       if (!line) break
       const from = row === start && !output.marker.isDisposed ? output.column : 0
       const through = row === end ? buffer.cursorX : undefined
-      const wrapped = row < end && buffer.getLine(row + 1)?.isWrapped
+      const wrapped = row < end && isContinuedRow(row + 1)
       text = line.translateToString(row < end && !wrapped, from, through) + (row < end && !wrapped ? "\n" : "") + text
     }
     if (menuEcho && text.startsWith(menuEcho + "\n")) {
@@ -114,6 +251,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     resetInput()
     output?.marker.dispose()
     output = undefined
+    hasRenderedOutput = false
     menuEcho = ""
     executing = false
     tracker.clear()
@@ -138,6 +276,8 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       sync()
     },
     afterWrite() {
+      if (!hasRenderedOutput && bufferHasVisibleText()) hasRenderedOutput = true
+      captureSubmittedAfterWrite()
       appendVisibleOutput()
       sync()
     },

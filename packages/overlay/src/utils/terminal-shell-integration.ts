@@ -41,17 +41,48 @@ export function parseOscShellMarker(oscNumber: 133 | 633, data: string): OscShel
   }
 }
 
+export function extractSubmittedCommandAndPrompt(
+  rawCommand: string,
+  observedPrompt = "",
+): { command: string; prompt: string } {
+  if (observedPrompt) return { command: rawCommand.trim(), prompt: observedPrompt }
+  const normalized = rawCommand.replace(/^\s+/, "")
+  // Strip leading interactive shell prompts captured when typing starts before
+  // the shell renders its first prompt (e.g. PowerShell, cmd.exe, POSIX).
+  const promptPatterns = [
+    /^(PS [^>\r\n]+>+\s+)(.+)$/,
+    /^([A-Za-z]:\\[^>\r\n]*>\s*)(.+)$/,
+    /^([^\s@\r\n]+@[^\s:\r\n]+:[^$#%\r\n]*[$#%]\s+)(.+)$/,
+  ]
+  for (const pattern of promptPatterns) {
+    const match = pattern.exec(normalized)
+    if (match) {
+      return { command: match[2]!.trim(), prompt: match[1]! }
+    }
+  }
+  return { command: rawCommand.trim(), prompt: "" }
+}
+
+function isStandalonePathPrompt(line: string): boolean {
+  return (
+    /^PS (?:[A-Za-z]:\\|\/)[^>\r\n]*>+\s*$/.test(line) ||
+    /^[A-Za-z]:\\[^>\r\n]*>\s*$/.test(line)
+  )
+}
+
 function matchedSubmittedPromptLength(text: string, submittedPrompt: string): number {
-  if (!submittedPrompt) return 0
-  if (text === submittedPrompt || text.endsWith("\n" + submittedPrompt)) return submittedPrompt.length
   const lastLine = text.slice(text.lastIndexOf("\n") + 1)
   if (!lastLine) return 0
+  if (!submittedPrompt) {
+    return isStandalonePathPrompt(lastLine) ? lastLine.length : 0
+  }
+  if (text === submittedPrompt || text.endsWith("\n" + submittedPrompt)) return submittedPrompt.length
   // PowerShell prompt (e.g. "PS C:\\repo> " -> "PS C:\\repo\\src> " after `cd src`).
-  if (/^PS [^\r\n]+>\s*$/.test(submittedPrompt) && /^PS [^\r\n]+>\s*$/.test(lastLine)) {
+  if (/^PS [^>\r\n]+>+\s*$/.test(submittedPrompt) && /^PS [^>\r\n]+>+\s*$/.test(lastLine)) {
     return lastLine.length
   }
   // Windows cmd.exe prompt (e.g. "C:\\repo>" -> "C:\\repo\\src>").
-  if (/^[A-Za-z]:\\[^\r\n]*>\s*$/.test(submittedPrompt) && /^[A-Za-z]:\\[^\r\n]*>\s*$/.test(lastLine)) {
+  if (/^[A-Za-z]:\\[^>\r\n]*>\s*$/.test(submittedPrompt) && /^[A-Za-z]:\\[^>\r\n]*>\s*$/.test(lastLine)) {
     return lastLine.length
   }
   // Standard POSIX prompt carrying a stable prefix before cwd and a trailing sigil (e.g. "user@host:~/dir$ ").
@@ -96,9 +127,10 @@ export function createCommandBlockTracker(options: { maxBlocks?: number; maxOutp
 
   return {
     recordSubmittedCommand(command: string, now = Date.now(), prompt = "") {
-      if (!command.trim()) return
-      start(command, "submitted", now)
-      submittedPrompt = prompt
+      const extracted = extractSubmittedCommandAndPrompt(command, prompt)
+      if (!extracted.command) return
+      start(extracted.command, "submitted", now)
+      submittedPrompt = extracted.prompt
     },
     handleOscMarker(marker: OscShellMarker | null, now = Date.now()) {
       if (!marker) return

@@ -142,29 +142,38 @@ describe("Round 16 coherence: R16-04 unsaved settings draft exit guard", () => {
     expect(hasUnsavedPageChanges(false)).toBe(false)
   })
 
-  test("proxy draft cache notifies exit guard across write, scope change, and clear", () => {
+  test("proxy draft cache notifies exit guard across write, project scope switch, clear, and clearAll", () => {
     createRoot((dispose) => {
       const [scopeKey, setScopeKey] = createSignal("rev1:/repo-a")
       const cache = createProxyDraftCache(scopeKey, (dirty) =>
         setUnsavedExitGuardState("settings:network-proxy", dirty),
       )
 
-      cache.write({
+      const draftA = {
         llmProvider: false,
         webResearch: false,
         url: "http://example.invalid:4949",
         username: "",
         password: "",
-      })
+      }
+      cache.write(draftA)
       expect(hasUnsavedSettingsDrafts()).toBe(true)
       expect(activeUnsavedExitGuardKeys()).toEqual(["settings:network-proxy"])
 
-      // Switching scope retires the scoped draft and clears the guard on read.
+      // Switching projects isolates repo-b cleanly while preserving repo-a's unsaved draft and exit guard.
       setScopeKey("rev1:/repo-b")
       expect(cache.read()).toBeUndefined()
+      expect(cache.size).toBe(1)
+      expect(hasUnsavedSettingsDrafts()).toBe(true)
+
+      // Returning to repo-a restores the exact draft; clear() retires only the active scope.
+      setScopeKey("rev1:/repo-a")
+      expect(cache.read()?.draft).toEqual(draftA)
+      cache.clear()
       expect(cache.size).toBe(0)
       expect(hasUnsavedSettingsDrafts()).toBe(false)
 
+      // Auth/account change clears all scoped drafts via clearAll().
       cache.write({
         llmProvider: true,
         webResearch: false,
@@ -173,7 +182,8 @@ describe("Round 16 coherence: R16-04 unsaved settings draft exit guard", () => {
         password: "",
       })
       expect(hasUnsavedSettingsDrafts()).toBe(true)
-      cache.clear()
+      cache.clearAll()
+      expect(cache.size).toBe(0)
       expect(hasUnsavedSettingsDrafts()).toBe(false)
       dispose()
     })

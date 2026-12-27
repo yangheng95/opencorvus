@@ -200,6 +200,13 @@
   scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
 }
 
+.msg-artifact-notebook--embedded {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+}
+
 .msg-artifact-table__scroll:focus-visible,
 .msg-artifact-notebook:focus-visible {
   outline: var(--oc-border-width) solid var(--accent);

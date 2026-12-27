@@ -23,6 +23,7 @@ import {
   CodeEditor,
   WorkspaceTablePreview,
   TreeArtifact,
+  NotebookArtifact,
 } from "./FileEditorPane.previews"
 import { readFileContent } from "./FileEditorPane.io"
 import type { FileEditorPaneController } from "./FileEditorPane.controller"
@@ -99,6 +100,8 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       previewImages,
       jsonPreviewPayload,
       jsonPreviewError,
+      notebookPreviewPayload,
+      notebookPreviewError,
       svgPreviewUrl,
       storedHtmlPreview,
       previewActive,
@@ -349,6 +352,31 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                             payload={payload()}
                             treeRef={setJsonTreeContainer}
                             exportFiles={() => [{ filename: artifactFilename(fileTitleLabel()), mime: "application/json", text: draft() }]}
+                          />
+                        </Suspense>
+                      )}
+                    </Show>
+                  </Match>
+                  <Match when={previewableFile() === "notebook"}>
+                    <Show
+                      when={notebookPreviewPayload()}
+                      fallback={
+                        <Feedback
+                          class="file-editor-load-feedback"
+                          data-ui="file-editor-notebook-preview-error"
+                          tone="error"
+                          details={notebookPreviewError()}
+                        >
+                          {t("rsi.qualify.invalid")}
+                        </Feedback>
+                      }
+                    >
+                      {(payload) => (
+                        <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
+                          <NotebookArtifact
+                            embedded
+                            stateKey={JSON.stringify(["workspace-notebook", identityOf(contentTarget()), refs.loadGeneration])}
+                            payload={payload()}
                           />
                         </Suspense>
                       )}

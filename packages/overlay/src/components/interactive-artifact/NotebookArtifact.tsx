@@ -70,7 +70,7 @@ function NotebookCodeCell(props: {
   )
 }
 
-export function NotebookArtifact(props: { payload: NotebookPayload; stateKey: string }) {
+export function NotebookArtifact(props: { payload: NotebookPayload; stateKey: string; embedded?: boolean }) {
   const owner = { id: props.stateKey, authority: captureApiAuthority() }
   let host!: HTMLDivElement
   let initialPosition = artifactNotebookPosition(owner.id, owner.authority)
@@ -114,74 +114,91 @@ export function NotebookArtifact(props: { payload: NotebookPayload; stateKey: st
     })
   })
 
+  const body = (
+    <div
+      ref={host}
+      class={props.embedded ? "msg-artifact-notebook msg-artifact-notebook--embedded" : "msg-artifact-notebook"}
+      role="region"
+      tabIndex={0}
+      aria-label={t("artifact.notebook.reading_region", { title: props.payload.title })}
+    >
+      <p class="msg-artifact-notebook__note">{t("artifact.notebook.read_only")}</p>
+      <For each={props.payload.cells}>
+        {(cell, index) => (
+          <article class="msg-artifact-notebook__cell" data-cell-kind={cell.kind}>
+            <Switch>
+              <Match when={cell.kind === "markdown"}>
+                <div class="msg-artifact-notebook__markdown">
+                  <StaticTextPart text={cell.kind === "markdown" ? cell.markdown : ""} />
+                </div>
+              </Match>
+              <Match when={cell.kind === "code"}>
+                <Show when={cell.kind === "code" ? cell : undefined}>
+                  {(codeCell) => (
+                    <>
+                      <NotebookCodeCell
+                        cell={codeCell()}
+                        title={props.payload.title}
+                        index={index()}
+                        stateKey={props.stateKey}
+                      />
+                      <For each={codeCell().outputs}>
+                        {(output) => (
+                          <div class="msg-artifact-notebook__output" data-output-kind={output.kind}>
+                            <Switch>
+                              <Match when={output.kind === "text"}>
+                                <Show when={output.kind === "text" ? output.name : undefined}>
+                                  {(name) => (
+                                    <div class="msg-artifact-notebook__output-label">
+                                      {t(name() === "stdout" ? "artifact.notebook.stdout" : "artifact.notebook.stderr")}
+                                    </div>
+                                  )}
+                                </Show>
+                                <pre data-stream={output.kind === "text" ? output.name : undefined}>
+                                  {output.kind === "text" ? output.text : ""}
+                                </pre>
+                              </Match>
+                              <Match when={output.kind === "markdown"}>
+                                <StaticTextPart text={output.kind === "markdown" ? output.markdown : ""} />
+                              </Match>
+                              <Match when={output.kind === "media"}>
+                                <Show when={output.kind === "media"}>
+                                  <FilePart
+                                    part={{
+                                      type: "file",
+                                      url: output.kind === "media" ? output.source.url : undefined,
+                                      mime: output.kind === "media" ? output.source.mime : undefined,
+                                      filename: output.kind === "media" ? output.source.filename : undefined,
+                                      alt: output.kind === "media" ? output.alt : undefined,
+                                    }}
+                                  />
+                                </Show>
+                              </Match>
+                            </Switch>
+                          </div>
+                        )}
+                      </For>
+                    </>
+                  )}
+                </Show>
+              </Match>
+            </Switch>
+          </article>
+        )}
+      </For>
+    </div>
+  )
+
   return (
-    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Notebook">
-      <div ref={host} class="msg-artifact-notebook" role="region" tabIndex={0} aria-label={t("artifact.notebook.reading_region", { title: props.payload.title })}>
-        <p class="msg-artifact-notebook__note">{t("artifact.notebook.read_only")}</p>
-        <For each={props.payload.cells}>
-          {(cell, index) => (
-            <article class="msg-artifact-notebook__cell" data-cell-kind={cell.kind}>
-              <Switch>
-                <Match when={cell.kind === "markdown"}>
-                  <div class="msg-artifact-notebook__markdown">
-                    <StaticTextPart text={cell.kind === "markdown" ? cell.markdown : ""} />
-                  </div>
-                </Match>
-                <Match when={cell.kind === "code"}>
-                  <Show when={cell.kind === "code" ? cell : undefined}>
-                    {(codeCell) => (
-                      <>
-                        <NotebookCodeCell
-                          cell={codeCell()}
-                          title={props.payload.title}
-                          index={index()}
-                          stateKey={props.stateKey}
-                        />
-                        <For each={codeCell().outputs}>
-                          {(output) => (
-                            <div class="msg-artifact-notebook__output" data-output-kind={output.kind}>
-                              <Switch>
-                                <Match when={output.kind === "text"}>
-                                  <Show when={output.kind === "text" ? output.name : undefined}>
-                                    {(name) => (
-                                      <div class="msg-artifact-notebook__output-label">
-                                        {t(name() === "stdout" ? "artifact.notebook.stdout" : "artifact.notebook.stderr")}
-                                      </div>
-                                    )}
-                                  </Show>
-                                  <pre data-stream={output.kind === "text" ? output.name : undefined}>
-                                    {output.kind === "text" ? output.text : ""}
-                                  </pre>
-                                </Match>
-                                <Match when={output.kind === "markdown"}>
-                                  <StaticTextPart text={output.kind === "markdown" ? output.markdown : ""} />
-                                </Match>
-                                <Match when={output.kind === "media"}>
-                                  <Show when={output.kind === "media"}>
-                                    <FilePart
-                                      part={{
-                                        type: "file",
-                                        url: output.kind === "media" ? output.source.url : undefined,
-                                        mime: output.kind === "media" ? output.source.mime : undefined,
-                                        filename: output.kind === "media" ? output.source.filename : undefined,
-                                        alt: output.kind === "media" ? output.alt : undefined,
-                                      }}
-                                    />
-                                  </Show>
-                                </Match>
-                              </Switch>
-                            </div>
-                          )}
-                        </For>
-                      </>
-                    )}
-                  </Show>
-                </Match>
-              </Switch>
-            </article>
-          )}
-        </For>
-      </div>
-    </ArtifactFrame>
+    <Show
+      when={props.embedded}
+      fallback={
+        <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Notebook">
+          {body}
+        </ArtifactFrame>
+      }
+    >
+      {body}
+    </Show>
   )
 }

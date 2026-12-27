@@ -2,6 +2,7 @@ import { sameConnectionIdentity } from "../services/api-state"
 import { batch, createEffect, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { jsonArtifactTree } from "../services/json-artifact"
+import { parseJupyterNotebook } from "../services/jupyter-notebook"
 import {
   bumpFileWorkbenchRevision, fileEditorRevealRevision, fileEditorAdmissionPhase, fileEditorReserved,
   observeFileEditorDiskChange,
@@ -50,19 +51,30 @@ export function createFilePersistence(
   const applyContent = (loaded: AcceptedFileContent | null, observed: string | null) => batch(() => {
     const next = loaded?.value ?? null
     if (next && textView() === null) {
-      const previewKind = textPreviewKind(loaded?.target.attachment?.filename ?? path(), next.mimeType)
-      const canPreviewJson =
-        previewKind !== "json" ||
-        (() => {
-          try {
-            jsonArtifactTree(loaded?.target.attachment?.filename ?? path(), next.content)
-            return true
-          } catch {
-            return false
-          }
-        })()
+      const previewName = loaded?.target.attachment?.filename ?? path()
+      const previewKind = textPreviewKind(previewName, next.mimeType)
+      const canPreviewStructured =
+        previewKind === "json"
+          ? (() => {
+              try {
+                jsonArtifactTree(previewName, next.content)
+                return true
+              } catch {
+                return false
+              }
+            })()
+          : previewKind === "notebook"
+            ? (() => {
+                try {
+                  parseJupyterNotebook(previewName, next.content)
+                  return true
+                } catch {
+                  return false
+                }
+              })()
+            : true
       setTextView(
-        canEdit(next) && previewKind && canPreviewJson && !target()?.range &&
+        canEdit(next) && previewKind && canPreviewStructured && !target()?.range &&
           (next.content.length > 0 || target()?.markdownSection || target()?.documentPosition)
           ? "preview"
           : "source",

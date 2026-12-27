@@ -80,10 +80,11 @@ export function createPaneState(
   const [errorDetails, setErrorDetails] = createSignal<string>("")
   const [errorKey, setErrorKey] = createSignal("")
   const errorSummary = () => (errorKey() ? t(errorKey()) : "")
-  const { enqueueInput, resetInput } = createTerminalInput({
+  const { enqueueInput, prependInput, flushPendingInput, resetInput } = createTerminalInput({
     activeSession: () => activeSessionRef,
     disposed: () => disposed,
     running: () => status() === "running",
+    accepting: () => status() === "starting" || status() === "running",
     onError(error) {
       setErrorKey("terminal.stream_error")
       setErrorDetails(formatErrorDetails(error))
@@ -349,7 +350,7 @@ export function createPaneState(
     setOperationFailure, publishReceipt, profiles, setProfiles, selectedProfileID, setSelectedProfileID,
     customTitle, setCustomTitle, renaming, setRenaming, renameDraft, setRenameDraft, setSession,
     status, setStatus, setOutputRange, truncationNotice, exportOutput, exitCode, setExitCode, errorDetails,
-    setErrorDetails, setErrorKey, errorSummary, enqueueInput, resetInput, captureFocusOwner,
+    setErrorDetails, setErrorKey, errorSummary, enqueueInput, prependInput, flushPendingInput, resetInput, captureFocusOwner,
     restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
     currentDirectory, shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, publishTabState, updateScrollState,

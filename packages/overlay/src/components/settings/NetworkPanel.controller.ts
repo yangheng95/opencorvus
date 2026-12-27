@@ -70,7 +70,7 @@ const draftKey = () => proxyDraftKey(captureApiAuthority(), activeProjectDirecto
 const proxyDrafts = createProxyDraftCache(draftKey, (dirty) =>
   setUnsavedExitGuardState("settings:network-proxy", dirty),
 )
-onAuthChange(proxyDrafts.clear)
+onAuthChange(proxyDrafts.clearAll)
 
 export function createNetworkPanel() {
   const [llmProvider, setLlmProvider] = createSignal(false)

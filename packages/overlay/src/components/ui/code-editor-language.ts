@@ -22,6 +22,15 @@ const editorLanguages: LanguageDescription[] = languages.map((language) => {
       load: () => language.load(),
     })
   }
+  if (language.name === "JSON") {
+    return LanguageDescription.of({
+      name: language.name,
+      alias: [...language.alias],
+      extensions: [...language.extensions, "ipynb"],
+      filename: language.filename,
+      load: () => language.load(),
+    })
+  }
   return language
 })
 

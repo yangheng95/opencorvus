@@ -230,7 +230,7 @@ test("a stopped request and its retry share a receipt while a distinct automatio
   expect(storage.size).toBe(0)
 })
 
-test("proxy drafts survive a new selection of the same scope and retire on task, project or account changes", () => {
+test("proxy drafts isolate per project scope, survive project round-trips, and retire via token or clearAll", () => {
   const [scope, select] = createSignal({ revision: 1, directory: "C:/Repo", task: "a", epoch: 1 })
   const key = () => proxyDraftKey(scope(), scope().directory, scope().task)
   const cache = createProxyDraftCache(key)
@@ -244,14 +244,23 @@ test("proxy drafts survive a new selection of the same scope and retire on task,
   cache.write(newer)
   cache.clear(saving)
   expect(cache.read()?.draft).toEqual(newer)
-  for (const change of [{ task: "b" }, { directory: "D:/Other" }, { revision: 2 }]) {
-    cache.write(draft)
+  // Switching to another project or task isolates its draft slot while preserving the original project's draft.
+  for (const change of [{ task: "b" }, { directory: "D:/Other" }]) {
     select({ ...original, ...change })
+    expect(cache.read()).toBeUndefined()
     select(original)
-    expect(cache.size).toBe(0)
+    expect(cache.read()?.draft).toEqual(newer)
   }
-  cache.write(draft)
-  cache.clear(cache.read()!.token)
+  // An in-flight save settling after switching to another project clears only its matching token.
+  const committedToken = cache.read()!.token
+  select({ ...original, directory: "D:/Other" })
+  const otherDraft = { ...draft, url: "http://other-proxy" }
+  cache.write(otherDraft)
+  cache.clear(committedToken)
+  expect(cache.read()?.draft).toEqual(otherDraft)
+  expect(cache.size).toBe(1)
+  // Authority/account change retires all cached scopes at once.
+  cache.clearAll()
   expect(cache.size).toBe(0)
   cache.write(draft)
   cache.clear()

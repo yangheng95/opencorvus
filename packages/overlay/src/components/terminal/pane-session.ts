@@ -47,7 +47,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     setOperationFailure, publishReceipt, profiles, setProfiles, selectedProfileID, setSelectedProfileID,
     customTitle, setCustomTitle, renaming, setRenaming, renameDraft, setRenameDraft, setSession,
     status, setStatus, setOutputRange, truncationNotice, exportOutput, exitCode, setExitCode, errorDetails,
-    setErrorDetails, setErrorKey, errorSummary, enqueueInput, resetInput, captureFocusOwner,
+    setErrorDetails, setErrorKey, errorSummary, enqueueInput, prependInput, flushPendingInput, resetInput, captureFocusOwner,
     restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
     currentDirectory, shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, publishTabState, updateScrollState,
@@ -171,6 +171,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     const next = retainedTerminalState(state.activeSessionRef, state.sessionGeneration, outcome)
     state.activeSessionRef = next.owner
     setStatus(next.status)
+    if (next.status !== "starting") resetInput()
     return next.status
   }
 
@@ -344,6 +345,7 @@ export function createPaneSession(props: TerminalPaneProps) {
       if (!reconnect) {
         setStatus("running")
         publishTabState("running")
+        if (!props.initialRelativeDirectory?.trim() || state.sentInitialDirectory) flushPendingInput()
       }
       if (primary)
         props.onSessionBound?.({
@@ -433,8 +435,9 @@ export function createPaneSession(props: TerminalPaneProps) {
           if (relDir && !state.sentInitialDirectory) {
             state.sentInitialDirectory = true
             const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
-            enqueueInput(`${quoteDirectoryForShell(relDir, icon)}\r`)
+            prependInput(`${quoteDirectoryForShell(relDir, icon)}\r`)
           }
+          flushPendingInput()
         },
         onEvent: (event) => {
           if (!owns() || state.activeSessionRef !== sessionRef || sessionRef.exited || status() === "disconnected") return

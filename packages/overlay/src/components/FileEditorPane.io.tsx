@@ -89,6 +89,7 @@ export function textPreviewKind(filePath: string, mimeType?: string) {
   const mime = mimeType?.split(";")[0]?.trim().toLowerCase()
   if (mime === "text/html" || /\.html?$/i.test(trimmed)) return "html"
   if (mime === "image/svg+xml" || /\.svg$/i.test(trimmed)) return "svg"
+  if (mime === "application/x-ipynb+json" || /\.ipynb$/i.test(trimmed)) return "notebook"
   if (mime === "application/json" || /\.json$/i.test(trimmed)) return "json"
   if (extToLang(filePath) === "markdown") return "markdown"
 }

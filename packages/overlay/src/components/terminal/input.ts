@@ -1,13 +1,19 @@
 import { ApiAuthorityChangedError, isApiAuthorityCurrent } from "../../services/api"
 import { type TerminalLaunch, writePtyInput } from "../../services/pty"
 
+// Bound queued keystrokes during PTY startup so early typing stays responsive
+// without unbounded memory growth if a shell takes longer to initialize.
+const MAX_PENDING_INPUT_CHARS = 65_536
+
 export function createTerminalInput(options: {
   activeSession: () => TerminalLaunch | undefined
   disposed: () => boolean
   running: () => boolean
+  accepting?: () => boolean
   onError: (error: unknown) => void
 }) {
   const { activeSession, disposed, running } = options
+  const accepting = options.accepting ?? running
   let pendingInputBuffer = ""
   let pendingInputScheduled = false
   let inputGeneration = 0
@@ -15,11 +21,15 @@ export function createTerminalInput(options: {
 
   function flushInputQueue() {
     pendingInputScheduled = false
+    if (disposed() || !accepting()) {
+      pendingInputBuffer = ""
+      return
+    }
+    const target = activeSession()
+    if (!pendingInputBuffer || !target || !running() || !isApiAuthorityCurrent(target.authority)) return
     const chunk = pendingInputBuffer
     pendingInputBuffer = ""
     const generation = inputGeneration
-    const target = activeSession()
-    if (!chunk || !target || disposed() || !running() || !isApiAuthorityCurrent(target.authority)) return
     inputWriteTail = inputWriteTail
       .then(async () => {
         if (
@@ -53,13 +63,35 @@ export function createTerminalInput(options: {
       })
   }
 
+  function scheduleFlush() {
+    if (!pendingInputBuffer || pendingInputScheduled) return
+    pendingInputScheduled = true
+    queueMicrotask(flushInputQueue)
+  }
+
   function enqueueInput(data: string) {
-    if (!data || !activeSession() || !running()) return
-    pendingInputBuffer += data
-    if (!pendingInputScheduled) {
-      pendingInputScheduled = true
-      queueMicrotask(flushInputQueue)
+    if (!data || disposed() || !accepting()) return
+    const remaining = MAX_PENDING_INPUT_CHARS - pendingInputBuffer.length
+    if (remaining > 0) {
+      pendingInputBuffer += data.length <= remaining ? data : data.slice(0, remaining)
     }
+    if (running() && activeSession()) scheduleFlush()
+  }
+
+  function prependInput(data: string) {
+    if (!data || disposed() || !accepting()) return
+    const combined = data + pendingInputBuffer
+    pendingInputBuffer =
+      combined.length <= MAX_PENDING_INPUT_CHARS ? combined : combined.slice(0, MAX_PENDING_INPUT_CHARS)
+    if (running() && activeSession()) scheduleFlush()
+  }
+
+  function flushPendingInput() {
+    if (disposed() || !accepting()) {
+      pendingInputBuffer = ""
+      return
+    }
+    if (pendingInputBuffer && running() && activeSession()) scheduleFlush()
   }
 
   function resetInput() {
@@ -67,5 +99,5 @@ export function createTerminalInput(options: {
     pendingInputBuffer = ""
   }
 
-  return { enqueueInput, resetInput }
+  return { enqueueInput, prependInput, flushPendingInput, resetInput }
 }

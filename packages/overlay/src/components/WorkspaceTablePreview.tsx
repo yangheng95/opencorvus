@@ -424,6 +424,7 @@ export function WorkspaceTablePreview(props: {
             <Feedback tone="error" data-ui="table-edit-error">{stale() ? t("table_edit.conflict") : message(failure())}</Feedback>
           </Show>
           <TableArtifact embedded payload={payload()} compareCells={compare()} stateKey={props.stateKey}
+            copyFullTableText={() => props.draft}
             selection={props.selection} editor={props.onEdit || editing() ? editor : undefined} />
         </>}
       </Show>

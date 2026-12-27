@@ -8,3 +8,4 @@ export const PdfPreview = lazy(async () => ({ default: (await import("./PdfPrevi
 export const WorkspaceHtmlPreview = lazy(async () => ({ default: (await import("./WorkspaceHtmlPreview")).WorkspaceHtmlPreview }))
 export const WorkspaceTablePreview = lazy(async () => ({ default: (await import("./WorkspaceTablePreview")).WorkspaceTablePreview }))
 export const TreeArtifact = lazy(async () => ({ default: (await import("./interactive-artifact/TreeArtifact")).TreeArtifact }))
+export const NotebookArtifact = lazy(async () => ({ default: (await import("./interactive-artifact/NotebookArtifact")).NotebookArtifact }))

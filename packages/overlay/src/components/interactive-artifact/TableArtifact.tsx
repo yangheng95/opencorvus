@@ -28,6 +28,7 @@ import { artifactTableDisplayState, setArtifactTableDisplayState } from "../../s
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
+import { createClipboardCopy } from "../ui/clipboard-copy"
 import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -48,6 +49,7 @@ type TableArtifactProps = {
   payload: TablePayload
   stateKey: string
   exportFiles?: () => ArtifactExport[]
+  copyFullTableText?: () => string
   compareCells?: (left: TableRow[string], right: TableRow[string]) => number
   embedded?: boolean
   editor?: TableEditor
@@ -171,6 +173,17 @@ export function TableArtifact(props: TableArtifactProps) {
       currentRows: hasView() ? table.getPrePaginationRowModel().rows.map((row) => row.original) : undefined,
       currentResultsLabel: t("artifact.table.current_results"),
     })
+  const embeddedCopyActionLabel = () =>
+    tableArtifactCopyLabel(hasView(), t("artifact.table.copy_original")) ?? t("common.copy")
+  const embeddedCopy = createClipboardCopy({
+    text: () => {
+      if (props.copyFullTableText) return props.copyFullTableText()
+      const first = files()[0]
+      return first && "text" in first ? first.text : ""
+    },
+    label: embeddedCopyActionLabel,
+    diagnosticID: "table-artifact-copy-full",
+  })
 
   let searchInputRef: HTMLInputElement | undefined
   const body = (
@@ -195,6 +208,24 @@ export function TableArtifact(props: TableArtifactProps) {
           })}
         </span>
         <div class="msg-artifact-table__toolbar-actions">
+          <Show when={props.embedded}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="table-copy-full"
+              disabled={editing()}
+              aria-disabled={editing() || embeddedCopy.pending() || undefined}
+              aria-busy={embeddedCopy.pending() || undefined}
+              title={embeddedCopy.label()}
+              aria-label={embeddedCopy.label()}
+              onClick={() => void embeddedCopy.copy()}
+            >
+              <Icon name={embeddedCopy.copied() ? "check" : "copy"} size="compact" />
+              <span>{embeddedCopy.copied() ? t("common.copied") : embeddedCopyActionLabel()}</span>
+            </Button>
+          </Show>
           <Button
             type="button"
             variant="ghost"

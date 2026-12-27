@@ -1,42 +1,71 @@
-import { createComputed, createRoot } from "solid-js"
 import type { ApiAuthority } from "../../services/api"
 import type { isNetworkProxyDraftDirty } from "../../services/config"
 import { projectDirectoryKey } from "../../utils/project-directory"
 
 type ProxyDraft = Parameters<typeof isNetworkProxyDraftDirty>[0]
 
+const MAX_SCOPED_PROXY_DRAFTS = 64
+
 export function proxyDraftKey(authority: ApiAuthority, directory: string, taskID?: string | null) {
   return JSON.stringify([authority.revision, projectDirectoryKey(directory), taskID?.trim() ?? ""])
 }
 
-// A single in-memory draft can survive settings tab switches. Observe the
-// scope even while the panel is unmounted, only for the lifetime of the draft.
+// Preserve unsaved proxy drafts per project/authority scope across both
+// Settings tab switches and project switches (aligned with MCP, Browser &
+// Desktop, and Channels drafts). Auth/account changes call `clearAll()`.
 export function createProxyDraftCache(currentKey: () => string, onDirtyChange?: (dirty: boolean) => void) {
-  let entry: { key: string; draft: ProxyDraft; token: symbol } | undefined
-  let dispose: (() => void) | undefined
+  type Entry = { key: string; draft: ProxyDraft; token: symbol }
+  const entries = new Map<string, Entry>()
+
+  function notifyDirty(previousSize: number) {
+    const hadAny = previousSize > 0
+    const hasAny = entries.size > 0
+    if (hadAny !== hasAny) onDirtyChange?.(hasAny)
+  }
+
+  function prune() {
+    while (entries.size > MAX_SCOPED_PROXY_DRAFTS) {
+      const oldest = entries.keys().next().value
+      if (oldest === undefined) break
+      entries.delete(oldest)
+    }
+  }
 
   function clear(token?: symbol) {
-    if (token && token !== entry?.token) return
-    const hadEntry = entry !== undefined
-    entry = undefined
-    dispose?.()
-    dispose = undefined
-    if (hadEntry) onDirtyChange?.(false)
+    const previousSize = entries.size
+    if (token !== undefined) {
+      for (const [key, entry] of entries) {
+        if (entry.token === token) {
+          entries.delete(key)
+          break
+        }
+      }
+      notifyDirty(previousSize)
+      return
+    }
+    entries.delete(currentKey())
+    notifyDirty(previousSize)
+  }
+
+  function clearAll() {
+    const previousSize = entries.size
+    if (previousSize === 0) return
+    entries.clear()
+    notifyDirty(previousSize)
   }
 
   function read() {
-    if (entry && entry.key !== currentKey()) clear()
-    return entry
+    return entries.get(currentKey())
   }
 
   function write(draft: ProxyDraft) {
-    entry = { key: currentKey(), draft, token: Symbol() }
-    onDirtyChange?.(true)
-    if (!dispose) createRoot((stop) => {
-      dispose = stop
-      createComputed(() => { read() })
-    })
+    const previousSize = entries.size
+    const key = currentKey()
+    entries.delete(key)
+    entries.set(key, { key, draft, token: Symbol() })
+    prune()
+    notifyDirty(previousSize)
   }
 
-  return { read, write, clear, get size() { return entry ? 1 : 0 } }
+  return { read, write, clear, clearAll, get size() { return entries.size } }
 }

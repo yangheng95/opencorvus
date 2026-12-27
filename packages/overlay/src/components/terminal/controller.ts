@@ -62,7 +62,8 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     searchResultsSub = pane.searchAddon.onDidChangeResults((event) => setSearchResults(event))
     pane.capture = captureTerminalCommands(pane.terminal, setBlocks)
     dataInputSub = pane.terminal.onData((data) => {
-      if (status() === "running") pane.capture?.onInput(data)
+      const current = status()
+      if (current === "running" || current === "starting") pane.capture?.onInput(data)
       enqueueInput(data)
     })
     selectionSub = pane.terminal.onSelectionChange(() => handleSelectionChange())
