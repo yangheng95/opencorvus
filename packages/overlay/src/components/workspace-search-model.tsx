@@ -123,7 +123,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     }
     return {
       tone: "error",
-      message: t("workspace_search.failed"),
+      message: t("workspace_search.replace_failed"),
       details: state.details,
     }
   })
@@ -500,6 +500,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       isApiAuthorityCurrent(authority) && currentDirectory() === directory
     const ownsPlan = () => ownsFeedback() && preview() === prepared
     const files = prepared.files.filter(file => paths.includes(file.path))
+    if (!files.length) return
     const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
     const num = new Intl.NumberFormat(localeTag())
     setReplacing(true)

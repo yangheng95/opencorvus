@@ -524,15 +524,20 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
     if (order < 0 || (order === 0 && isAgentActivityTerminalStatus(current.status))) return
   }
   if (current && observedAt < (current.lifecycleObservedAt ?? 0)) return
-  if (
-    occurrences.some(
-      (row) =>
-        (row.lifecycleOrderKey && compareTimelineOrderKeys(orderKey, row.lifecycleOrderKey) < 0) ||
-        (row !== current && row.orderKey && compareTimelineOrderKeys(orderKey, row.orderKey) < 0) ||
-        (current?.orderKey && row.orderKey && compareTimelineOrderKeys(current.orderKey, row.orderKey) < 0),
-    )
+  const hasNewerOccurrence = occurrences.some(
+    (row) =>
+      row !== current &&
+      ((row.lifecycleOrderKey && compareTimelineOrderKeys(orderKey, row.lifecycleOrderKey) < 0) ||
+        (row.orderKey && compareTimelineOrderKeys(orderKey, row.orderKey) < 0) ||
+        (current?.orderKey && row.orderKey && compareTimelineOrderKeys(current.orderKey, row.orderKey) < 0)),
   )
-    return
+  if (hasNewerOccurrence) {
+    // Allow an already-tracked earlier occurrence to settle monotonically
+    // (idle/completed/error/skipped) without resurrecting it or creating
+    // phantom rows behind a newer occurrence.
+    const isSettlement = status === "idle" || isAgentActivityTerminalStatus(status)
+    if (!current || !isSettlement) return
+  }
   const pendingInputPreview = takePendingInputPreview(sourceKey, inputMessageID)
   const existingRecords = recordsForExecutionOccurrence(sourceKey, sessionID)
   const index = existingRecords.findIndex((record) => record.id === inputMessageID)

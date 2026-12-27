@@ -164,6 +164,8 @@ export function prepareSessionStatus(event: ConversationEvent) {
   const input = messages.get(inputMessageID)
   const latest = active && messages.get(active)
   if (input && input.sessionID !== sessionID) return
+  const statusType = typeof props.status === "object" && props.status ? props.status.type : undefined
+  const isSettlement = statusType === "idle" || statusType === "terminal"
   // The server stamps all states of one occurrence with its input creation
   // key. Compare emission times *within* that key, never against reply time.
   const emittedAt = eventEmittedAt(event, "agent.execution.lifecycle")
@@ -171,19 +173,33 @@ export function prepareSessionStatus(event: ConversationEvent) {
     const order = compareTimelineOrderKeys(lifecycleOrderKey, previous.lifecycleOrderKey)
     if (order < 0 || (order === 0 && (emittedAt < previous.lifecycleAt || previous.lifecycle?.terminalReason))) return
   }
+  let priorOccurrence = false
   if (active && active !== inputMessageID) {
-    if (previous || (input && latest && messageTimeOrder(input, latest) < 0)) return
-    if (
-      current.activeOccurrenceOrderKey &&
-      compareTimelineOrderKeys(lifecycleOrderKey, current.activeOccurrenceOrderKey) <= 0
-    )
-      return
+    const earlierKnown =
+      Boolean(previous) &&
+      (!current.activeOccurrenceOrderKey ||
+        compareTimelineOrderKeys(lifecycleOrderKey, current.activeOccurrenceOrderKey) <= 0 ||
+        Boolean(input && latest && messageTimeOrder(input, latest) < 0))
+    if (earlierKnown) {
+      // A known earlier occurrence (such as a turn superseded mid-stream by Steer)
+      // may still settle monotonically to idle/terminal, but must not re-enter
+      // streaming/retry once a newer occurrence owns the session.
+      if (!isSettlement) return
+      priorOccurrence = true
+    } else {
+      if (input && latest && messageTimeOrder(input, latest) < 0) return
+      if (
+        current.activeOccurrenceOrderKey &&
+        compareTimelineOrderKeys(lifecycleOrderKey, current.activeOccurrenceOrderKey) <= 0
+      )
+        return
+    }
   }
-  return { props, sessionID, inputMessageID, lifecycleOrderKey, emittedAt }
+  return { props, sessionID, inputMessageID, lifecycleOrderKey, emittedAt, priorOccurrence }
 }
 
 export function handleSessionStatus(event: ConversationEvent, accepted: NonNullable<ReturnType<typeof prepareSessionStatus>>): void {
-  const { props, sessionID, inputMessageID, lifecycleOrderKey, emittedAt } = accepted
+  const { props, sessionID, inputMessageID, lifecycleOrderKey, emittedAt, priorOccurrence } = accepted
   const projected = projectSessionStatus(event)
   const info = ensureLifecycleSessionProjection(event, sessionID)
   const identity = info?.occurrenceIdentities.get(inputMessageID)
@@ -192,18 +208,23 @@ export function handleSessionStatus(event: ConversationEvent, accepted: NonNulla
     identity.lifecycleOrderKey = lifecycleOrderKey
     identity.lifecycleAt = emittedAt
   }
-  if (projected.terminalReason) {
+  if (projected.terminalReason && !priorOccurrence) {
     const reviewID = `integrity:${sessionID}`
     runningReviews.delete(reviewID)
     terminalReviewOrderKeys.set(reviewID, lifecycleOrderKey)
   }
   const lifecycleStatusType = typeof props.status === "object" ? props.status?.type : undefined
-  if (lifecycleStatusType === "idle" || lifecycleStatusType === "terminal" || lifecycleStatusType === "retry") {
+  const occurrenceOwnerCardID = info?.occurrenceCardIDs.get(inputMessageID)
+  if (info && !priorOccurrence) advanceActiveOccurrence(info, inputMessageID, lifecycleOrderKey, occurrenceOwnerCardID)
+  if (
+    !priorOccurrence &&
+    info?.activeOccurrenceInputMessageID === inputMessageID &&
+    (lifecycleStatusType === "idle" || lifecycleStatusType === "terminal" || lifecycleStatusType === "retry")
+  ) {
     stopSessionLiveThroughput(sessionID)
   }
-  const occurrenceOwnerCardID = info?.occurrenceCardIDs.get(inputMessageID)
-  if (info) advanceActiveOccurrence(info, inputMessageID, lifecycleOrderKey, occurrenceOwnerCardID)
   if (
+    !priorOccurrence &&
     info?.activeOccurrenceInputMessageID === inputMessageID &&
     boardStore.selectedSource?.kind === "session" &&
     boardStore.selectedSource.id === sessionID &&
@@ -222,7 +243,7 @@ export function handleSessionStatus(event: ConversationEvent, accepted: NonNulla
   const pendingKey = `${sessionID}:${inputMessageID}`
   if (!info || !occurrenceOwnerCardID || !cardTreeStore.cards[occurrenceOwnerCardID]) {
     if (info && sessionHasExecutableLifecycle(info)) {
-      if (sessionLifecycleHasVisiblePreOutput(projected)) {
+      if (!priorOccurrence && sessionLifecycleHasVisiblePreOutput(projected)) {
         materializeLifecycleCard(event, info, projected)
       } else {
         pendingSessionStatus.set(pendingKey, projected)

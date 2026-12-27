@@ -1,9 +1,39 @@
-import { apiRequest } from "./api"
+import { ApiError, apiJson, apiRequest, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { showAppDialog } from "./app-dialog"
+import { bumpFileWorkbenchRevision, requestOpenFileDiskCheck } from "./file-workbench"
+import { isTurnForkEnabled } from "./session-fork"
+import { directoryScopedPath } from "./task-path"
+import { boardStore } from "../store/board"
+import type { CardNode } from "../store/card-tree"
+import { formatNumber, t } from "../utils/i18n"
 
 export interface SubmitTaskRewindInput {
   taskID: string
   cursorTime: number
   anchorID: string
+}
+
+export interface SessionRewindResult {
+  previewToken: string
+  sessionID: string
+  targetMessageID: string
+  messagesAfterTarget: number
+  patchCount: number
+  checkpointCount?: number
+  affectedFiles: string[]
+  skippedFiles?: string[]
+  filesReverted: boolean
+  forkedSession?: {
+    id: string
+    title: string
+    directory: string
+  }
+}
+
+export interface SessionTurnRewindTarget {
+  sessionID: string
+  targetMessageID: string
+  directory: string
 }
 
 export class RewindRequestError extends Error {
@@ -32,4 +62,179 @@ export async function submitTaskRewind(input: SubmitTaskRewindInput): Promise<vo
     responseKind: "text",
   })
   if (!response.ok) throw new RewindRequestError(response.status, path, response.body)
+}
+
+export function previewSessionRewind(input: {
+  sessionID: string
+  targetMessageID: string
+  directory: string
+  authority?: ApiAuthority
+}): Promise<SessionRewindResult> {
+  return apiJson<SessionRewindResult>(
+    directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/rewind`, input.directory, "session.rewind"),
+    {
+      method: "POST",
+      authority: input.authority,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetMessageID: input.targetMessageID,
+        applyFiles: false,
+        forkConversation: false,
+      }),
+    },
+  )
+}
+
+export function applySessionRewind(input: {
+  sessionID: string
+  targetMessageID: string
+  expectedPreviewToken: string
+  applyFiles: boolean
+  forkConversation: boolean
+  directory: string
+  authority?: ApiAuthority
+}): Promise<SessionRewindResult> {
+  return apiJson<SessionRewindResult>(
+    directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/rewind`, input.directory, "session.rewind"),
+    {
+      method: "POST",
+      authority: input.authority,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetMessageID: input.targetMessageID,
+        expectedPreviewToken: input.expectedPreviewToken,
+        applyFiles: input.applyFiles,
+        forkConversation: input.forkConversation,
+      }),
+    },
+  )
+}
+
+export function resolveSessionTurnRewindTarget(
+  node: CardNode,
+  isUser: boolean,
+): SessionTurnRewindTarget | undefined {
+  if (isUser || !isTurnForkEnabled()) return undefined
+  const selected = boardStore.selectedSource
+  if (!selected || selected.kind !== "session" || selected.sessionKind !== "conversation") return undefined
+  if (node.parentSessionID) return undefined
+  if (node.sessionID && node.sessionID !== selected.id) return undefined
+  if (node.status === "running" || node.status === "pending") return undefined
+  const directory = selected.directory?.trim() || ""
+  if (!directory) return undefined
+
+  let targetMessageID = ""
+  if (Array.isArray(node.parts)) {
+    for (let index = node.parts.length - 1; index >= 0; index -= 1) {
+      const candidate = typeof node.parts[index]?.messageID === "string" ? node.parts[index].messageID.trim() : ""
+      if (candidate) {
+        targetMessageID = candidate
+        break
+      }
+    }
+  }
+  if (!targetMessageID && typeof node.messageID === "string" && node.messageID.trim()) {
+    targetMessageID = node.messageID.trim()
+  }
+  if (!targetMessageID) return undefined
+  return {
+    sessionID: selected.id,
+    targetMessageID,
+    directory,
+  }
+}
+
+export function formatSessionRewindPreviewMessage(
+  preview: Pick<SessionRewindResult, "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles">,
+  translate: typeof t = t,
+): string {
+  const checkpoints = preview.checkpointCount ?? preview.patchCount
+  if (preview.affectedFiles.length > 0) {
+    const visible = preview.affectedFiles.slice(0, 10)
+    const remaining = preview.affectedFiles.length - visible.length
+    const lines = [
+      translate("rewind.turn.summary_files", {
+        messages: formatNumber(preview.messagesAfterTarget),
+        checkpoints: formatNumber(checkpoints),
+        files: formatNumber(preview.affectedFiles.length),
+      }),
+      ...visible.map((file) => `• ${file}`),
+    ]
+    if (remaining > 0) {
+      lines.push(translate("rewind.turn.summary_more_files", { count: formatNumber(remaining) }))
+    }
+    return lines.join("\n")
+  }
+  if (preview.messagesAfterTarget > 0) {
+    return translate("rewind.turn.summary_no_files", {
+      messages: formatNumber(preview.messagesAfterTarget),
+    })
+  }
+  return translate("rewind.turn.no_changes")
+}
+
+export function isRewindPreviewStaleError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false
+  const body = error.body
+  return Boolean(body && typeof body === "object" && (body as { name?: unknown }).name === "RewindPreviewStaleError")
+}
+
+export async function requestSessionTurnRewind(target: SessionTurnRewindTarget): Promise<SessionRewindResult | undefined> {
+  const authority = captureApiAuthority()
+  const preview = await previewSessionRewind({ ...target, authority })
+  if (!isApiAuthorityCurrent(authority)) return undefined
+
+  const hasFiles = preview.affectedFiles.length > 0
+  const hasLaterMessages = preview.messagesAfterTarget > 0
+  if (!hasFiles && !hasLaterMessages) {
+    await showAppDialog({
+      kind: "info",
+      title: t("rewind.turn.title"),
+      message: formatSessionRewindPreviewMessage(preview),
+      okLabel: t("common.ok"),
+    })
+    return undefined
+  }
+
+  let applied: SessionRewindResult | undefined
+  await showAppDialog({
+    kind: "confirm",
+    title: t("rewind.turn.title"),
+    message: formatSessionRewindPreviewMessage(preview),
+    ...(hasFiles
+      ? {
+          select: true,
+          selectLabel: t("rewind.turn.mode_label"),
+          selectValue: "restore_files",
+          selectOptions: [
+            { value: "restore_files", label: t("rewind.turn.mode_restore_files") },
+            { value: "restore_and_fork", label: t("rewind.turn.mode_restore_and_fork") },
+          ],
+          okLabel: t("rewind.turn.apply"),
+          okTone: "danger" as const,
+        }
+      : {
+          okLabel: t("rewind.turn.fork_apply"),
+          okTone: "accent" as const,
+        }),
+    cancel: true,
+    confirmErrorSummary: (error) =>
+      t(isRewindPreviewStaleError(error) ? "rewind.turn.error_stale" : "rewind.turn.error_failed"),
+    onConfirm: async (selectedMode) => {
+      if (!isApiAuthorityCurrent(authority)) return
+      const forkConversation = hasFiles ? selectedMode === "restore_and_fork" : true
+      applied = await applySessionRewind({
+        ...target,
+        expectedPreviewToken: preview.previewToken,
+        applyFiles: hasFiles,
+        forkConversation,
+        authority,
+      })
+      if (applied.filesReverted) {
+        requestOpenFileDiskCheck()
+        bumpFileWorkbenchRevision()
+      }
+    },
+  })
+  return applied
 }

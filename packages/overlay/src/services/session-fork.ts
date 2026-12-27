@@ -15,6 +15,10 @@ export function setTurnForkEnabled(enabled: boolean): void {
   setTurnForkEnabledSignal(enabled)
 }
 
+export function isTurnForkEnabled(): boolean {
+  return turnForkEnabled()
+}
+
 export type SessionForkIsolation = "shared" | "worktree"
 
 export interface SessionForkRequest {

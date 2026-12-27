@@ -30,6 +30,7 @@ export interface ConversationTurnControlProps {
   onAgentSteerToggle?: () => void
   forkTurnMode?: "before_message" | "through_message"
   onForkTurn?: () => Promise<void>
+  onRewindTurn?: () => Promise<void>
 }
 
 /** The sole bottom action and usage surface for one visible Conversation turn.
@@ -39,6 +40,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
   const [copyState, setCopyState] = createSignal<"idle" | "copied">("idle")
   const [copying, setCopying] = createSignal(false)
   const [forking, setForking] = createSignal(false)
+  const [rewinding, setRewinding] = createSignal(false)
   const [selectedModelKey, setSelectedModelKey] = createSignal(ALL_MODELS)
   let copyFeedbackTimer: number | undefined
   let disposed = false
@@ -132,6 +134,24 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
   const forkLabel = () =>
     t(props.forkTurnMode === "before_message" ? "fork.turn.before_user" : "fork.turn.through_assistant")
 
+  async function rewindTurn(): Promise<void> {
+    if (!props.onRewindTurn || rewinding()) return
+    setRewinding(true)
+    try {
+      await props.onRewindTurn()
+    } catch (error) {
+      if (disposed) return
+      reportError({
+        id: `chat-turn-rewind:${props.node.id}`,
+        title: t("common.error"),
+        message: t("rewind.turn.error_failed"),
+        details: formatErrorDetails(error),
+      })
+    } finally {
+      if (!disposed) setRewinding(false)
+    }
+  }
+
   return (
     <div class="conversation-turn-control" data-ui="conversation-turn-control">
       <div class="conversation-turn-control__actions">
@@ -167,6 +187,23 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             onClick={() => void forkTurn()}
           >
             <Icon name={forking() ? "loading" : "git-fork"} />
+          </Button>
+        </Show>
+        <Show when={props.onRewindTurn}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            data-chrome="icon-action"
+            data-ui="conversation-turn-rewind"
+            aria-disabled={rewinding() || undefined}
+            aria-busy={rewinding() || undefined}
+            aria-label={t("rewind.turn.action")}
+            title={t("rewind.turn.action")}
+            onClick={() => void rewindTurn()}
+          >
+            <Icon name={rewinding() ? "loading" : "rewind"} />
           </Button>
         </Show>
         <Show when={props.onTraceToggle}>

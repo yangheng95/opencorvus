@@ -28,6 +28,7 @@ import {
   applyLiveConversationAgentTodoUpdated,
 } from "../store/conversation-agents"
 import { markSessionConfigStale } from "./config"
+import { invalidateComposerSlashCatalog } from "./composer-slash-refresh"
 import { refreshActiveComposerModelFromSession } from "./composer-model"
 import { captureApiAuthority, isApiAuthorityCurrent } from "./api"
 import { markExpertSquadCatalogStale } from "./expert-squad"
@@ -365,7 +366,14 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     const changedSessionID = typeof properties.sessionID === "string" ? properties.sessionID.trim() : ""
     if (!changedSessionID) throw new Error("config.changed is missing canonical properties.sessionID")
     markSessionConfigStale(changedSessionID)
+    invalidateComposerSlashCatalog()
     void refreshActiveComposerModelFromSession(changedSessionID)
+    commitSelectedEvent(event)
+    return true
+  }
+
+  if (type === "mcp.tools.changed" || type === "mcp.prompts.changed") {
+    invalidateComposerSlashCatalog()
     commitSelectedEvent(event)
     return true
   }

@@ -37,6 +37,7 @@ import {
   type ServerSlashCommand,
 } from "../services/composer-command"
 import { activeProjectDirectory } from "../services/project-directory"
+import { composerSlashCatalogRevision } from "../services/composer-slash-refresh"
 import { type ChatComposerProps } from "./ChatComposer.contract"
 
 export function createComposerCatalog(props: ChatComposerProps) {
@@ -63,7 +64,9 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const [slashCatalogError, setSlashCatalogError] = createSignal<string | undefined>(undefined)
   const [slashReloadRevision, setSlashReloadRevision] = createSignal(0)
   let loadedSlashCatalogKey = ""
+  let inFlightSlashCatalogKey = ""
   let slashLoadGeneration = 0
+  let wasSlashMenuOpen = false
 
   const [savingRunControl, setSavingRunControl] = createSignal<"parallelism" | "unattended" | null>(null)
   const [parallelismFailure, setParallelismFailure] = createSignal<{ cause: unknown }>()
@@ -208,14 +211,18 @@ export function createComposerCatalog(props: ChatComposerProps) {
     const key = `${authority.revision}:${projectDirectoryKey(directory)}`
     if (!directory) {
       loadedSlashCatalogKey = ""
+      inFlightSlashCatalogKey = ""
       setServerSlashCommands([])
       setSlashCatalogLoading(false)
       setSlashCatalogError(undefined)
       return
     }
     if (!force && loadedSlashCatalogKey === key && !slashCatalogError()) return
+    if (inFlightSlashCatalogKey === key) return
     const generation = ++slashLoadGeneration
-    setSlashCatalogLoading(true)
+    const backgroundRevalidate = loadedSlashCatalogKey === key && serverSlashCommands().length > 0 && !slashCatalogError()
+    inFlightSlashCatalogKey = key
+    if (!backgroundRevalidate) setSlashCatalogLoading(true)
     setSlashCatalogError(undefined)
     void loadServerSlashCommands(directory, authority)
       .then((commands) => {
@@ -229,15 +236,17 @@ export function createComposerCatalog(props: ChatComposerProps) {
         setSlashCatalogError(error instanceof Error && error.message ? error.message : String(error))
       })
       .finally(() => {
+        if (inFlightSlashCatalogKey === key) inFlightSlashCatalogKey = ""
         if (generation === slashLoadGeneration) setSlashCatalogLoading(false)
       })
   }
 
   createEffect(
     on(
-      () => [captureApiAuthority().revision, slashCatalogDirectory(), slashReloadRevision()] as const,
+      () => [captureApiAuthority().revision, slashCatalogDirectory(), slashReloadRevision(), composerSlashCatalogRevision()] as const,
       ([, directory]) => {
         loadedSlashCatalogKey = ""
+        inFlightSlashCatalogKey = ""
         if (!directory) {
           setServerSlashCommands([])
           setSlashCatalogError(undefined)
@@ -249,7 +258,10 @@ export function createComposerCatalog(props: ChatComposerProps) {
   )
 
   createEffect(() => {
-    if (activeSlashQuery()) refreshSlashCommands(false)
+    const open = Boolean(activeSlashQuery())
+    const justOpened = open && !wasSlashMenuOpen
+    wasSlashMenuOpen = open
+    if (open) refreshSlashCommands(justOpened)
   })
 
   const localSlashOptions = createMemo(() => {

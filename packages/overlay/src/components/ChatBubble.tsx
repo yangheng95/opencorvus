@@ -32,6 +32,7 @@ import { ConversationTurnControl } from "./ConversationTurnControl"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { HabitGuardNotice } from "./HabitGuardNotice"
 import { requestTurnFork, resolveTurnForkBoundary } from "../services/session-fork"
+import { requestSessionTurnRewind, resolveSessionTurnRewindTarget } from "../services/rewind"
 
 function UnsupportedChatBubbleChild(props: { child: CardNode; parentID: string }): null {
   throw new Error(`ChatBubble: unsupported child kind "${props.child.kind}" for ${props.parentID}`)
@@ -247,6 +248,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     return props.node.status !== "pending" && props.node.status !== "running"
   })
   const turnForkBoundary = createMemo(() => resolveTurnForkBoundary(props.node, isUser(), answerText()))
+  const turnRewindTarget = createMemo(() => resolveSessionTurnRewindTarget(props.node, isUser()))
 
   const setExpanded = (value: boolean) => {
     if (!collapsible()) return
@@ -443,7 +445,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             </div>
           </Show>
         </div>
-        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary())}>
+        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary()) || Boolean(turnRewindTarget())}>
           <ConversationTurnControl
             node={props.node}
             copyText={hasFinalTurnOutput() ? answerText() : undefined}
@@ -453,6 +455,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             onAgentSteerToggle={steerTargetSessionID() ? onAgentSteerToggle : undefined}
             forkTurnMode={turnForkBoundary()?.mode}
             onForkTurn={turnForkBoundary() ? () => requestTurnFork(turnForkBoundary()!) : undefined}
+            onRewindTurn={turnRewindTarget() ? async () => { await requestSessionTurnRewind(turnRewindTarget()!) } : undefined}
           />
         </Show>
       </div>

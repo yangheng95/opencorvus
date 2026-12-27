@@ -311,10 +311,10 @@ test("late terminal events leave the newest occurrence running and its timestamp
   status("msg_a", 1000, 3010, "terminal")
   status("msg_b", 2000, 2005, "idle")
   expect(conversationAgentRecordsForSource(source).map((r) => [r.id, r.status, r.lastObservedAt])).toEqual([
-    ["msg_a", "running", 1010],
+    ["msg_a", "completed", 3010],
     ["msg_b", "running", 2010],
   ])
-  expect(cardTreeStore.order.map((id) => cardTreeStore.cards[id]!.status)).toEqual(["running", "running"])
+  expect(cardTreeStore.order.map((id) => cardTreeStore.cards[id]!.status)).toEqual(["completed", "running"])
   status("msg_b", 2000, 4010, "terminal")
   expect(conversationAgentRecordsForSource(source).at(-1)).toMatchObject({ status: "completed", completedAt: 4010 })
 })
