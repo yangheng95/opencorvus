@@ -542,7 +542,7 @@ export function createSessionFork({
             }
             const completed =
               part.type === "tool" && part.state.status === "completed"
-                ? { ...part.state, ...copiedToolResultBindings(part.tool, part.state, clonedInfo, idMap) }
+                ? { ...part.state, ...copiedToolResultBindings(part.tool, part.state, clonedInfo, idMap, undefined, artifacts) }
                 : undefined
             return {
               ...partInfo,

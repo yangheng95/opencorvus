@@ -1,4 +1,5 @@
 import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
+import { copiedInteractiveArtifactToolResult } from "@/interactive-artifact/copy"
 import { Identifier } from "@/id/id"
 import {
   hasAutomaticReplyPublication,
@@ -23,13 +24,22 @@ export function toolOutcomePartIdentity(requestPartID: string): string {
 /** File Parts have local owners, even when their canonical bytes are shared. */
 export function copiedToolResultBindings(
   tool: string,
-  result: Pick<Message.ToolStateCompleted, "metadata" | "attachments">,
+  result: Pick<Message.ToolStateCompleted, "metadata" | "attachments"> & { output?: string },
   owner: Pick<Message.Info, "sessionID" | "id">,
   messages: ReadonlyMap<string, string>,
   urls?: ReadonlyMap<string, string>,
+  artifacts?: ReadonlyMap<string, string>,
 ) {
+  const baseMetadata =
+    tool === "capability_search" ? copiedCapabilityRevealMetadata(result.metadata, messages) : result.metadata
+  const artifactRebound = copiedInteractiveArtifactToolResult(
+    tool,
+    { metadata: baseMetadata, output: result.output },
+    artifacts,
+  )
   return {
-    metadata: tool === "capability_search" ? copiedCapabilityRevealMetadata(result.metadata, messages) : result.metadata,
+    metadata: artifactRebound.metadata,
+    ...(artifactRebound.output !== undefined ? { output: artifactRebound.output } : {}),
     ...(result.attachments && {
       attachments: result.attachments.map(({ orderKey: _order, ...file }) => ({
         ...file,

@@ -1,5 +1,6 @@
 import { type PublicationDraft, CapabilityOwnerUnavailableError, addPublication, addPublicationsByOwner } from "./catalog-publications"
 import type { Config } from "@/config/config"
+import { EffectiveConfig } from "@/config/effective"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { MCP } from "@/mcp"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
@@ -226,8 +227,11 @@ export async function publishMcpCapabilities(
       .filter((ref) => ref.kind === "mcp_server" && ref.owner_ref === "mcp-config")
       .map((ref) => ref.local_ref)
     assignedMcpServerRefs.push(...attachedServers)
-    const mcpCatalog = await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(input.config))
-    await HostSessionMcpRuntime.prepareCatalog(input.config, input.sessionID, assignedMcpServerRefs)
+    const ownerDirectory = await readOwner("project-config", () =>
+      EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
+    )
+    const mcpCatalog = await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(input.config, ownerDirectory))
+    await HostSessionMcpRuntime.prepareCatalog(input.config, input.sessionID, assignedMcpServerRefs, ownerDirectory)
     const hostSessionCatalogs = await readOwner("host-session-mcp", () =>
       HostSessionMcpRuntime.catalogSnapshots(input.sessionID),
     )

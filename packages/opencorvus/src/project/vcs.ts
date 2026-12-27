@@ -434,19 +434,46 @@ export namespace Vcs {
     return withGitWrite("stash", async (cwd) => {
       await verifyStash(cwd, review)
       const plannedUpdates = action === "drop" ? [] : await readStashCommitUpdates(cwd, review.expectedOid)
-      if (action !== "drop") await runWrite(cwd, ["stash", "apply", review.expectedOid])
-      // Applying can take time. Re-resolve the mutable selector before the removal half of pop.
-      if (action === "pop") await verifyStash(cwd, review)
-      if (action !== "apply") await runWrite(cwd, ["stash", "drop", review.ref])
-      if (action !== "drop") {
-        const postRows = await statusRows()
-        await publishWorktreeFileUpdates(cwd, [
-          ...plannedUpdates,
-          ...postRows.map((entry) => ({
-            path: entry.path,
-            event: entry.untracked ? ("add" as const) : ("change" as const),
-          })),
-        ])
+      let applyAttempted = false
+      try {
+        if (action !== "drop") {
+          applyAttempted = true
+          const result = await gitSourceEntryGit(["stash", "apply", review.expectedOid], {
+            cwd,
+            timeoutProfile: "default",
+          })
+          if (result.exitCode !== 0) {
+            const postRows = await statusRows()
+            const blockingPaths = postRows.filter((entry) => entry.conflicted).map((entry) => entry.path)
+            const detail = result.stderr.toString().trim() || result.stdout.toString().trim()
+            if (blockingPaths.length > 0) {
+              throw new PrerequisiteError({
+                reason: "local_changes_conflict",
+                blockingPaths,
+                message:
+                  detail || `Applying stash ${review.ref} produced merge conflicts in ${blockingPaths.join(", ")}`,
+              })
+            }
+            throw new PrerequisiteError({
+              reason: "git_operation_failed",
+              message: detail || "Git operation failed",
+            })
+          }
+        }
+        // Applying can take time. Re-resolve the mutable selector before the removal half of pop.
+        if (action === "pop") await verifyStash(cwd, review)
+        if (action !== "apply") await runWrite(cwd, ["stash", "drop", review.ref])
+      } finally {
+        if (applyAttempted) {
+          const postRows = await statusRows().catch(() => [])
+          await publishWorktreeFileUpdates(cwd, [
+            ...plannedUpdates,
+            ...postRows.map((entry) => ({
+              path: entry.path,
+              event: entry.untracked ? ("add" as const) : ("change" as const),
+            })),
+          ])
+        }
       }
       return { ...await info(), ref: review.ref, oid: review.expectedOid }
     })

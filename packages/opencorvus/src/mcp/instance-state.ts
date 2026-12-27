@@ -18,6 +18,7 @@ import { mcpConfigIdentity, isMcpDisabledOverride, isMcpConfigured } from "./ide
 import { queueConnectionCleanup, settleConnectionCleanup } from "./connection-cleanup"
 import { pendingOAuthFlows } from "./oauth-flow-state"
 import { Global } from "@/global"
+import { Filesystem } from "@/util/filesystem"
 
 export const stateSource = createInstanceState(
   async () => {
@@ -93,6 +94,8 @@ export type SessionConnection = {
   owner: ScopedConnectionOwner
   generation: string
   serverName?: string
+  projectID?: string
+  ownerDirectory?: string
   attachment?: ScopedConnectionInput
 }
 
@@ -119,16 +122,39 @@ export function isManuallyDisconnected(s: McpState, name: string): boolean {
   return current?.status === "disabled" && current.reason === "manual_disconnect"
 }
 
+export function sameMcpDirectory(left: string, right: string): boolean {
+  return Filesystem.normalizeForCompare(Filesystem.resolve(left)) === Filesystem.normalizeForCompare(Filesystem.resolve(right))
+}
+
+export function owningProjectDirectory(explicitDirectory?: string): string {
+  const candidate = explicitDirectory?.trim()
+  if (candidate && candidate !== "/") return candidate
+  if (Instance.project.id !== "global" && Instance.project.worktree && Instance.project.worktree !== "/") {
+    return Instance.project.worktree
+  }
+  return Instance.directory
+}
+
+export async function owningProjectState(explicitDirectory?: string): Promise<McpState> {
+  const target = owningProjectDirectory(explicitDirectory)
+  if (sameMcpDirectory(target, Instance.directory)) return state()
+  return Instance.provideProjectIdentity({ directory: target, fn: () => state() })
+}
+
 export async function closeHostSessionServer(serverName: string): Promise<void> {
-  const entry = hostSessionConnectionOwners.inspectAll().find((candidate) => candidate.key === Instance.directory)
-  if (!entry) return
-  const owners = entry.state
+  const currentDirectory = Instance.directory
+  const currentProjectID = Instance.project.id
   const matched: ScopedConnectionOwner[] = []
-  for (const [key, sessionConnection] of owners.entries()) {
-    if (sessionConnection.attachment) continue
-    if (sessionConnection.serverName !== serverName) continue
-    owners.delete(key)
-    matched.push(sessionConnection.owner)
+  for (const entry of hostSessionConnectionOwners.inspectAll()) {
+    const sameDirectory = sameMcpDirectory(entry.key, currentDirectory)
+    const owners = entry.state
+    for (const [key, sessionConnection] of owners.entries()) {
+      if (sessionConnection.attachment) continue
+      if (sessionConnection.serverName !== serverName) continue
+      if (!sameDirectory && sessionConnection.projectID !== currentProjectID) continue
+      owners.delete(key)
+      matched.push(sessionConnection.owner)
+    }
   }
   if (matched.length === 0) return
   const results = await Promise.allSettled(matched.map((owner) => owner.close()))

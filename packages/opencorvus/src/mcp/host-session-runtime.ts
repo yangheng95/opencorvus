@@ -24,7 +24,8 @@ import { inspectScopedCapabilitySnapshot, exactScopedCatalogTool } from "./scope
 import {
   hostSessionConnectionOwners as connectionOwners,
   isManuallyDisconnected,
-  state,
+  owningProjectDirectory,
+  owningProjectState,
   type HostSessionRuntimeKind,
   type SessionConnection,
 } from "./instance-state"
@@ -258,6 +259,7 @@ export namespace HostSessionMcpRuntime {
   async function runtimeScope(input: {
     prepare?: boolean
     binding?: ReturnType<typeof projectCatalogBinding>
+    ownerDirectory?: string
     config: Config.Info
     sessionID: string
     serverName: string
@@ -269,17 +271,18 @@ export namespace HostSessionMcpRuntime {
       }
     | undefined
   > {
-    const attached = connectionOwners().get(ownerKey(`mcp:${input.serverName}`, input.sessionID))
+    const key = ownerKey(`mcp:${input.serverName}`, input.sessionID)
+    const attached = connectionOwners().get(key)
     if (attached?.attachment) return { owner: attached.owner, scope: attached.attachment }
     const configured = input.config.mcp?.[input.serverName]
     if (!configured || !("type" in configured) || configured.enabled === false) return
-    const project = await state()
-    const binding = input.binding ?? projectCatalogBinding(project, input.serverName, configured)
+    const ownerDirectory = owningProjectDirectory(input.ownerDirectory ?? attached?.ownerDirectory)
+    const project = await owningProjectState(ownerDirectory)
+    const binding = input.binding ?? projectCatalogBinding(project, input.serverName, configured, project.projectID)
     return withRuntimeControl(project, input.serverName, async () => {
       binding.assertCurrent()
       if (isManuallyDisconnected(project, input.serverName)) return
       const owners = connectionOwners()
-      const key = ownerKey(`mcp:${input.serverName}`, input.sessionID)
       const scope = {
         key: input.serverName,
         credentialAuthority: { kind: "project", serverID: input.serverName },
@@ -302,7 +305,13 @@ export namespace HostSessionMcpRuntime {
         if (!input.prepare) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
         owner = createScopedConnectionOwner(scope.connectionIdentity, undefined, { identity: binding.identity, assertCurrent })
         // Drop the old inventory and revoke its tools before waiting for active calls to drain.
-        owners.set(key, { owner, generation, serverName: input.serverName })
+        owners.set(key, {
+          owner,
+          generation,
+          serverName: input.serverName,
+          projectID: project.projectID,
+          ownerDirectory,
+        })
         await current?.owner.close()
         assertCurrent()
       }
@@ -315,16 +324,18 @@ export namespace HostSessionMcpRuntime {
     sessionID: string,
     selectedServerRefs: readonly string[],
     settleUnselected: boolean,
+    explicitOwnerDirectory?: string,
   ): Promise<void> {
     const selected = [...new Set(selectedServerRefs)].sort(compareCanonicalStrings)
-    const project = await state()
+    const ownerDirectory = owningProjectDirectory(explicitOwnerDirectory)
+    const project = await owningProjectState(ownerDirectory)
     const bindings = new Map<string, ReturnType<typeof projectCatalogBinding>>()
     const desiredKinds = new Set<HostSessionRuntimeKind>()
     for (const serverName of selected) {
       const configured = config.mcp?.[serverName]
       if (!configured || !("type" in configured) || configured.enabled === false) continue
       if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment) continue
-      bindings.set(serverName, projectCatalogBinding(project, serverName, configured))
+      bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
       if (isManuallyDisconnected(project, serverName)) continue
       desiredKinds.add(`mcp:${serverName}`)
     }
@@ -336,7 +347,14 @@ export namespace HostSessionMcpRuntime {
       .filter((kind) => !desiredKinds.has(kind) && (settleUnselected || selected.includes(kind.slice("mcp:".length))))
     if (staleKinds.length > 0) await settleOwners(sessionID, staleKinds)
     for (const serverName of selected) {
-      const runtime = await runtimeScope({ config, sessionID, serverName, binding: bindings.get(serverName), prepare: true })
+      const runtime = await runtimeScope({
+        config,
+        sessionID,
+        serverName,
+        binding: bindings.get(serverName),
+        ownerDirectory,
+        prepare: true,
+      })
       if (!runtime) continue
       try {
         await inspectScopedCapabilitySnapshot(runtime.scope)
@@ -373,8 +391,9 @@ export namespace HostSessionMcpRuntime {
     config: Config.Info,
     sessionID: string,
     selectedServerRefs: readonly string[],
+    ownerDirectory?: string,
   ): Promise<void> {
-    await prepareCatalogSelection(config, sessionID, selectedServerRefs, true)
+    await prepareCatalogSelection(config, sessionID, selectedServerRefs, true, ownerDirectory)
   }
 
   /** Rebuild only exact occurrence parents while retaining other searchable or active owners. */
@@ -382,8 +401,9 @@ export namespace HostSessionMcpRuntime {
     config: Config.Info,
     sessionID: string,
     selectedServerRefs: readonly string[],
+    ownerDirectory?: string,
   ): Promise<void> {
-    await prepareCatalogSelection(config, sessionID, selectedServerRefs, false)
+    await prepareCatalogSelection(config, sessionID, selectedServerRefs, false, ownerDirectory)
   }
 
   export async function exactTool(

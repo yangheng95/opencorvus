@@ -410,11 +410,16 @@ function ownsConfiguration(s: McpState, name: string, identity: string, generati
   return generation !== undefined && s.durableGeneration[name] === generation && s.durableIdentity[name] === identity
 }
 
-export function projectCatalogBinding(s: McpState, name: string, definition: McpEntry) {
+export function projectCatalogBinding(
+  s: McpState,
+  name: string,
+  definition: McpEntry,
+  expectedProjectID = Instance.project.id,
+) {
   const identity = mcpConfigIdentity(definition)
   const generation = s.durableGeneration[name]
   const assertCurrent = () => {
-    if (!ownsConfiguration(s, name, identity, generation) || s.projectID !== Instance.project.id)
+    if (!ownsConfiguration(s, name, identity, generation) || s.projectID !== expectedProjectID)
       throw new CatalogBindingStaleError([`mcp.${name}.generation`])
   }
   assertCurrent()
