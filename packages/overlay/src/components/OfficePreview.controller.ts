@@ -1,5 +1,5 @@
 import { reportError } from "../services/diagnostics"
-import { selectionPages, spreadsheetSelection } from "../utils/document-selection"
+import { computeDocumentSelectionBottomInset, selectionPages, spreadsheetSelection } from "../utils/document-selection"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
 import { createEffect, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
 import { externalUrl } from "../utils/external-url"
@@ -173,6 +173,28 @@ export function createOfficePreview(props: {
         { capture: true, signal },
       )
     }
+    const viewerBottomInset = () => {
+      const root = host.closest<HTMLElement>(".office-preview") ?? host
+      const containerBottom = root.getBoundingClientRect().bottom
+      const occludedTops: number[] = []
+      const recordTop = (el: Element | null | undefined) => {
+        if (!(el instanceof HTMLElement) || !el.isConnected) return
+        const rect = el.getBoundingClientRect()
+        if (rect.height > 0 && rect.width > 0) occludedTops.push(rect.top)
+      }
+      if (source.format === "xlsx") {
+        const tabNav = host.querySelector<HTMLElement>("[data-xlsx-tab-nav]")
+        recordTop(tabNav?.parentElement?.parentElement ?? tabNav)
+      }
+      for (const sibling of root.querySelectorAll<HTMLElement>(":scope > .slide-overview, :scope > .office-preview__notes")) {
+        recordTop(sibling)
+      }
+      return computeDocumentSelectionBottomInset({
+        containerBottom,
+        occludedTops,
+        minInset: source.format === "xlsx" ? 32 : 0,
+      })
+    }
     const captureSelection = () => {
       const active = viewer
       if (signal.aborted || !active || !ready()) return
@@ -183,7 +205,7 @@ export function createOfficePreview(props: {
             ? spreadsheetSelection(props.name, context)
             : undefined
         setCell(selected ? readSelectedCell(selected) : undefined)
-        props.selection.capture(selected, host)
+        props.selection.capture(selected, host, selected ? { bottomInset: viewerBottomInset() } : undefined)
         return
       }
       const context = active.getSelectionContext({ maxTextCharacters: 8000, maxRunLocators: 256 })
@@ -202,6 +224,7 @@ export function createOfficePreview(props: {
             }
           : undefined,
         host,
+        pages.length ? { bottomInset: viewerBottomInset() } : undefined,
       )
     }
     const common = {

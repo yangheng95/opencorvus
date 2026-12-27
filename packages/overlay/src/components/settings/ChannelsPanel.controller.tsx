@@ -1,7 +1,7 @@
 import { createRevision } from "../../utils/operation-revision"
 import { Feedback } from "../ui/Feedback"
 import type { ChannelListResponse } from "@opencorvus-ai/sdk"
-import { createSignal, createMemo, createEffect, onCleanup } from "solid-js"
+import { createSignal, createMemo, createEffect, createComputed, on, onCleanup } from "solid-js"
 import { t } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
@@ -22,6 +22,7 @@ import {
   writeEphemeralChannelPublicUrlDraft,
 } from "./channel-public-url-draft"
 import { showAppDialog } from "../../services/app-dialog"
+import { resolveChannelEditReturnTarget } from "./channel-focus"
 
 export type ChannelEntry = ChannelListResponse[number]
 
@@ -85,7 +86,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   const currentScopeIdentity = () =>
     `${captureApiAuthority().revision}\u0000${boardStore.selectEpoch}\u0000${props.directory.trim()}`
   let scopeIdentity = currentScopeIdentity()
-  let returnToEditTrigger: (() => HTMLButtonElement | null) | undefined
+  let returnToEditTrigger: (() => HTMLElement | null) | undefined
   let noticeGeneration = 0
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -110,7 +111,39 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   }
   let catalogHeading: HTMLSpanElement | undefined
   let externalAccessHeading: HTMLSpanElement | undefined
+  let channelListElement: HTMLDivElement | undefined
   let panelMounted = true
+
+  createComputed(
+    on(
+      channels,
+      () => {
+        const list = channelListElement
+        if (!list) return
+        const owner = list.ownerDocument
+        const active = owner.activeElement
+        if (!(active instanceof HTMLButtonElement) || !list.contains(active)) return
+        const channelID = active.dataset.channelId
+        const actionUI = active.dataset.ui
+        if (!channelID || !actionUI) return
+        const scope = currentScopeIdentity()
+        queueMicrotask(() => {
+          if (!panelMounted || currentScopeIdentity() !== scope || channelListElement !== list) return
+          if (owner.activeElement !== owner.body) return
+          const buttons = list.querySelectorAll<HTMLButtonElement>("button[data-channel-id]")
+          const replacement = Array.from(buttons).find(
+            (button) =>
+              button.isConnected &&
+              button.dataset.channelId === channelID &&
+              button.dataset.ui === actionUI &&
+              !button.matches(':disabled, [aria-disabled="true"]'),
+          )
+          replacement?.focus({ preventScroll: true })
+        })
+      },
+      { defer: true },
+    ),
+  )
   const projectPicker = createSettingsProjectFolderPicker({
     directory: () => props.directory.trim(),
     projectScopeTrigger: () => externalAccessHeading,
@@ -236,7 +269,15 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     const entry = channels().find((c) => c.id === channelID)
     if (!entry) return
     const scope = currentScopeIdentity()
-    returnToEditTrigger = () => currentScopeIdentity() === scope ? trigger : null
+    returnToEditTrigger = () =>
+      currentScopeIdentity() === scope
+        ? resolveChannelEditReturnTarget({
+            trigger,
+            channelID,
+            listRoot: channelListElement ?? trigger.ownerDocument.getElementById("channelList"),
+            fallback: catalogHeading,
+          })
+        : null
     invalidateSaveOwner()
     invalidateTutorialOwner()
     clearNotice()
@@ -577,6 +618,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     hasChannelValidationError, isStoredSecretField, openEdit, closeEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
+    get channelListElement() { return channelListElement },
+    set channelListElement(value: typeof channelListElement) { channelListElement = value },
     get returnToEditTrigger() { return returnToEditTrigger },
     set returnToEditTrigger(value: typeof returnToEditTrigger) { returnToEditTrigger = value },
     get catalogHeading() { return catalogHeading },

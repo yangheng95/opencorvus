@@ -25,6 +25,7 @@ import { continuousGoalReasonLabel } from "../utils/continuous-goal-presentation
 import {
   canSubmitContinuousGoal,
   parseContinuousGoalBudget,
+  shouldConsumeGoalComposerDraft,
   validateContinuousGoalBudget,
 } from "../utils/continuous-goal-submit"
 import {
@@ -353,7 +354,15 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
           ? await updateContinuousGoal(current.target, body, current.authority)
           : await createContinuousGoal(current.target, body, current.authority)
       if (!owns(current) || (draft && draft !== createDraft())) return
-      if (draft?.revision && !pendingComposerContext()) {
+      if (
+        "objective" in body &&
+        draft?.revision &&
+        shouldConsumeGoalComposerDraft({
+          submittedObjective: body.objective,
+          capturedDraftText: draft.revision.entry.text,
+          hasPendingContext: pendingComposerContext(),
+        })
+      ) {
         void clearComposerDraftRevision(draft.revision).catch(reportDraftFailure)
       }
       if ("objective" in body) setCreateDraft(undefined)

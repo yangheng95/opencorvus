@@ -30,7 +30,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   const {
     refs, modeHelpID, squadSearchHelpID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
     targetAvailable, productPillar, expertSquadQuery, setExpertSquadQuery, expertSquadLoading, expertSquadError,
-    hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel,
+    hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel, modelNoteKey,
     squadResultsReady, marketActionError, marketInstallingID, marketInstallOutcome, installedReceiptID, submitting,
     error, setError, setSubmitAttempted, leaving, cancelLeave, requestLeave, close, discardInput, modeOptions,
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
@@ -434,7 +434,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             </p>
           </Show>
           <p class="mission-create-form__model-note">
-            {t("mission_board.create.project_model_note")} <strong>{modelPreviewLabel()}</strong>
+            {t(modelNoteKey())} <strong>{modelPreviewLabel()}</strong>
           </p>
         </fieldset>
 

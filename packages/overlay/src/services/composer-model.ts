@@ -117,13 +117,51 @@ export function resolveProjectModel(input: Omit<Parameters<typeof resolveTargetM
   return resolveTargetModel({ ...input, catalog: currentCatalog() })
 }
 
+export type MissionModelSource = "project_config" | "current_composer" | "remembered_selection"
+
+export function resolveMissionModelSource(input: {
+  useComposer: boolean
+  hasActiveSessionInDirectory: boolean
+  composerModel: string
+  lastSelectedModel: string
+}): MissionModelSource {
+  if (input.useComposer && input.hasActiveSessionInDirectory && normalizedModel(input.composerModel)) {
+    return "current_composer"
+  }
+  if ((input.useComposer && normalizedModel(input.composerModel)) || normalizedModel(input.lastSelectedModel)) {
+    return "remembered_selection"
+  }
+  return "project_config"
+}
+
+export function missionModelNoteKey(source: MissionModelSource): string {
+  switch (source) {
+    case "current_composer":
+      return "mission_board.create.composer_model_note"
+    case "remembered_selection":
+      return "mission_board.create.remembered_model_note"
+    case "project_config":
+      return "mission_board.create.project_model_note"
+  }
+}
+
 /** Read an exact destination snapshot without publishing it to the active workspace. */
 export async function resolveMissionModel(directory: string, authority: ApiAuthority) {
   const same = projectDirectoryKey(directory) === projectDirectoryKey(settingsStore.directory)
+  const hasActiveSessionInDirectory =
+    !!boardStore.selectedSource &&
+    (!boardStore.selectedSource.directory ||
+      projectDirectoryKey(boardStore.selectedSource.directory) === projectDirectoryKey(directory))
   const useComposer = same && !!appStore.composerModel && !appStore.composerModelLoading &&
     (!boardStore.selectedSource?.directory || projectDirectoryKey(boardStore.selectedSource.directory) === projectDirectoryKey(directory))
   const model = useComposer ? appStore.composerModel : settingsStore.lastSelectedModel
   const variant = useComposer ? appStore.composerVariant : settingsStore.lastSelectedVariant
+  const source = resolveMissionModelSource({
+    useComposer,
+    hasActiveSessionInDirectory,
+    composerModel: appStore.composerModel,
+    lastSelectedModel: settingsStore.lastSelectedModel,
+  })
   const [catalog, config] = await Promise.all([
     apiJson<ProviderListResponse>(directoryScopedPath("provider", directory), { authority }),
     apiJson<ProjectModelConfig>(directoryScopedPath("config", directory), { authority }),
@@ -145,6 +183,7 @@ export async function resolveMissionModel(directory: string, authority: ApiAutho
     variant: selection.explicit ? selection.effectiveVariant : undefined,
     option,
     effectiveVariant: selection.supported ? selection.effectiveVariant : undefined,
+    source,
   }
 }
 

@@ -1,5 +1,6 @@
 /* Leave the measured reading viewport unchanged while the user extends a selection. */
 .document-selection-anchor {
+  --document-selection-bottom-offset: 0px;
   position: relative;
   z-index: var(--ui-z-sticky);
   height: 0;
@@ -60,7 +61,7 @@
 }
 
 .document-tools.document-selection-actions {
-  bottom: var(--ui-gap-md);
+  bottom: calc(var(--ui-gap-md) + var(--document-selection-bottom-offset, 0px));
   justify-content: center;
 }
 

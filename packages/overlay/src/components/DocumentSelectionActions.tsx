@@ -10,7 +10,13 @@ import "./DocumentTools.css"
 
 export function createDocumentSelection(owner: () => unknown) {
   const scope = createMemo(() => ({ owner: owner(), target: documentChatTarget() }))
-  type Snapshot = { selection: DocumentSelection; scope: ReturnType<typeof scope>; region: HTMLElement; origin: HTMLElement }
+  type Snapshot = {
+    selection: DocumentSelection
+    scope: ReturnType<typeof scope>
+    region: HTMLElement
+    origin: HTMLElement
+    bottomInset: number
+  }
   const [snapshot, setSnapshot] = createSignal<Snapshot>()
   const [commenting, setCommenting] = createSignal(false)
   const [comment, setComment] = createSignal("")
@@ -43,7 +49,7 @@ export function createDocumentSelection(owner: () => unknown) {
     }
   })
   onCleanup(() => { disposed = true })
-  function capture(selection: DocumentSelection | undefined, region: HTMLElement) {
+  function capture(selection: DocumentSelection | undefined, region: HTMLElement, options?: { bottomInset?: number }) {
     if (disposed) return
     if (!selection) {
       if (!locked && untrack(snapshot)?.region === region) clear()
@@ -53,8 +59,15 @@ export function createDocumentSelection(owner: () => unknown) {
     if (!current.owner || !region.isConnected || !region.getClientRects().length || region.closest("[hidden],[inert]")) return
     const focus = region.ownerDocument.activeElement
     if (locked && !region.contains(focus)) return
+    const bottomInset = Math.max(0, Math.ceil(options?.bottomInset ?? 0))
     clear()
-    setSnapshot({ selection, scope: current, region, origin: focus instanceof HTMLElement && region.contains(focus) ? focus : region })
+    setSnapshot({
+      selection,
+      scope: current,
+      region,
+      origin: focus instanceof HTMLElement && region.contains(focus) ? focus : region,
+      bottomInset,
+    })
   }
   const lock = () => { locked = true }
   const send = (withComment = false) => {
@@ -122,8 +135,12 @@ export type DocumentSelectionController = ReturnType<typeof createDocumentSelect
 
 export function DocumentSelectionActions(props: { controller: DocumentSelectionController }) {
   const state = props.controller
+  const anchorStyle = () => {
+    const inset = state.snapshot()?.bottomInset ?? 0
+    return inset > 0 ? ({ "--document-selection-bottom-offset": `${inset}px` } as const) : undefined
+  }
   return <Show when={state.snapshot() || state.error()}>
-    <div class="document-selection-anchor">
+    <div class="document-selection-anchor" style={anchorStyle()}>
       <div
         class="document-tools document-selection-actions"
         ref={state.bind}

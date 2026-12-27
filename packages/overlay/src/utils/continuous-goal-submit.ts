@@ -45,6 +45,22 @@ export function resolveContinuousGoalBudgetEscape(raw: string, previous: number 
   return raw !== saved ? saved : null
 }
 
+/**
+ * Consume the captured composer draft on Continuous Goal creation only when
+ * no pending composer context (attachments/quotation) exists and the accepted
+ * goal objective still represents the captured draft prose.
+ */
+export function shouldConsumeGoalComposerDraft(input: {
+  submittedObjective: string
+  capturedDraftText?: string | null
+  hasPendingContext: boolean
+}): boolean {
+  if (input.hasPendingContext) return false
+  const submitted = input.submittedObjective.trim()
+  const captured = input.capturedDraftText?.trim() ?? ""
+  return submitted.length > 0 && submitted === captured
+}
+
 /** Parse a positive safe integer budget string; returns undefined for blank or invalid input. */
 export function parseContinuousGoalBudget(raw: string): number | undefined {
   const trimmed = raw.trim()

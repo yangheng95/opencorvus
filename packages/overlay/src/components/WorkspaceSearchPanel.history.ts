@@ -45,6 +45,26 @@ export function searchHistoryModeBadges(entry: Readonly<WorkspaceSearchHistoryEn
   return badges
 }
 
+export function searchHistoryModeLabelKeys(entry: Readonly<WorkspaceSearchHistoryEntry>): string[] {
+  const keys: string[] = []
+  if (entry.caseSensitive) keys.push("workspace_search.case_sensitive")
+  if (entry.wholeWord) keys.push("workspace_search.whole_word")
+  if (entry.regex) keys.push("workspace_search.use_regex")
+  return keys
+}
+
+export function searchHistoryAccessibleLabel(
+  entry: Readonly<WorkspaceSearchHistoryEntry>,
+  translate: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  const modes = searchHistoryModeLabelKeys(entry).map((key) => translate(key))
+  if (modes.length === 0) return entry.pattern
+  return translate("workspace_search.history_chip_label", {
+    pattern: entry.pattern,
+    modes: modes.join(translate("workspace_search.history_mode_separator")),
+  })
+}
+
 function normalizeStoredEntry(item: unknown): WorkspaceSearchHistoryEntry | null {
   if (typeof item === "string") {
     const pattern = item.trim()

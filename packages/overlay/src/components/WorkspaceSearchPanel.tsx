@@ -1,6 +1,6 @@
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { createMemo, For, Show } from "solid-js"
-import { searchMatchKey } from "../utils/workspace-search-filter"
+import { searchMatchKey, workspaceSearchDismissRowLabel } from "../utils/workspace-search-filter"
 import { highlightLineSegments, windowHighlightSegments, workspaceMatchCount } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
@@ -9,7 +9,7 @@ import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
 import { TextField } from "./ui/TextField"
-import { searchHistoryModeBadges } from "./WorkspaceSearchPanel.history"
+import { searchHistoryAccessibleLabel, searchHistoryModeBadges } from "./WorkspaceSearchPanel.history"
 import { createWorkspaceSearchModel, type WorkspaceSearchPanelProps } from "./workspace-search-model"
 
 export { type WorkspaceSearchPanelProps } from "./workspace-search-model"
@@ -452,6 +452,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                       <For each={searchHistory().slice(0, 8)}>
                         {(entry) => {
                           const badges = searchHistoryModeBadges(entry)
+                          const chipLabel = () => searchHistoryAccessibleLabel(entry, t)
                           return (
                             <button
                               type="button"
@@ -460,6 +461,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                               data-regex={entry.regex ? "true" : undefined}
                               data-case-sensitive={entry.caseSensitive ? "true" : undefined}
                               data-whole-word={entry.wholeWord ? "true" : undefined}
+                              aria-label={chipLabel()}
+                              title={chipLabel()}
                               onClick={() => applySearchHistoryEntry(entry, true)}
                             >
                               <span>{entry.pattern}</span>
@@ -645,8 +648,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                           tone="neutral"
                                           class="workspace-search-match__action"
                                           data-ui="workspace-search-dismiss-match"
-                                          title={t("workspace_search.dismiss_match")}
-                                          aria-label={t("workspace_search.dismiss_match")}
+                                          title={workspaceSearchDismissRowLabel(match, t, localeTag())}
+                                          aria-label={workspaceSearchDismissRowLabel(match, t, localeTag())}
                                           onClick={(event) => {
                                             event.stopPropagation()
                                             dismissSingleMatch(match)

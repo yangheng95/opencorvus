@@ -68,3 +68,17 @@ export function graphemePrefix(text: string, limit: number) {
   const part = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text).containing(limit)
   return text.slice(0, part?.index ?? 0)
 }
+
+export function computeDocumentSelectionBottomInset(input: {
+  containerBottom: number
+  occludedTops: readonly number[]
+  minInset?: number
+}): number {
+  let inset = Math.max(0, Math.ceil(input.minInset ?? 0))
+  for (const top of input.occludedTops) {
+    if (!Number.isFinite(top)) continue
+    const overlap = Math.ceil(input.containerBottom - top)
+    if (overlap > inset) inset = overlap
+  }
+  return inset
+}

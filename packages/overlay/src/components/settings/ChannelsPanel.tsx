@@ -188,7 +188,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
               <SettingsEmpty>{t("channel.none")}</SettingsEmpty>
             </Show>
             <Show when={channels().length > 0}>
-              <div id="channelList">
+              <div id="channelList" ref={(el) => { controller.channelListElement = el }}>
                 <For each={channels()}>
                   {(item) => (
                     <SettingsRow

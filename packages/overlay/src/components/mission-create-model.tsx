@@ -12,7 +12,7 @@ import {
 } from "../services/expert-squad"
 import { createExpertSquadMarketRecommendations } from "../services/expert-squad-market-recommendations"
 import { mergeExpertSquadPage } from "../services/composer-expert-squad-catalog"
-import { resolveMissionModel } from "../services/composer-model"
+import { missionModelNoteKey, resolveMissionModel } from "../services/composer-model"
 import { reasoningEffortLabel } from "../services/reasoning-effort"
 import { modelOptionLabel } from "./settings/scheduled-automations/model"
 import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
@@ -92,6 +92,11 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     if (preview === "failed") return t("chat.model_config_failed_title")
     const label = modelOptionLabel(preview.option)
     return preview.effectiveVariant === undefined ? label : `${label} · ${reasoningEffortLabel(preview.effectiveVariant)}`
+  })
+  const modelNoteKey = createMemo(() => {
+    const preview = modelPreview()
+    if (!targetAvailable() || !preview || preview === "failed") return "mission_board.create.model_status_note"
+    return missionModelNoteKey(preview.source)
   })
   const [productPillar, setProductPillar] = createSignal<MissionTypeSelection>("")
   const [expertSquadResult, setExpertSquadResult] = createSignal<SquadSearchResult>({ options: [], matchingIDs: [] })
@@ -644,7 +649,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   return {
     refs, modeHelpID, squadSearchHelpID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
     targetAvailable, productPillar, expertSquadQuery, setExpertSquadQuery, expertSquadLoading, expertSquadError,
-    hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel,
+    hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel, modelNoteKey,
     squadResultsReady, marketActionError, marketInstallingID, marketInstallOutcome, installedReceiptID, submitting,
     error, setError, setSubmitAttempted, leaving, cancelLeave, requestLeave, close, discardInput, modeOptions,
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,

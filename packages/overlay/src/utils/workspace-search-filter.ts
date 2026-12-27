@@ -30,6 +30,20 @@ export function searchMatchKey(path: string, lineNumber: number, directory: stri
   return `${searchPathKey(path, directory)}:${lineNumber}`
 }
 
+export function workspaceSearchDismissRowLabel(
+  match: Pick<WorkspaceSearchMatch, "submatches">,
+  translate: (key: string, vars?: Record<string, string | number>) => string,
+  locale?: string,
+): string {
+  const count = match.submatches.length
+  if (count > 1) {
+    return translate("workspace_search.dismiss_line_matches", {
+      count: count.toLocaleString(locale),
+    })
+  }
+  return translate("workspace_search.dismiss_match")
+}
+
 export interface WorkspaceSearchGroupFilterOptions {
   directory: string
   dismissedFiles: ReadonlySet<string>

@@ -42,6 +42,30 @@ export function missionDraftPending(sessionID: string, savedAtRevision: number):
   return current ? Boolean(current.pendingPrompt) : missionBoardStore.acceptedListRevision === savedAtRevision
 }
 
+export function resolvePendingMissionDraftReceipt<
+  T extends {
+    sessionID: string
+    directory: string
+    productPillar: MissionRecord["productPillar"]
+    title: string
+    savedAtRevision: number
+  },
+>(
+  receipt: T,
+  state: Pick<MissionBoardState, "accepted" | "acceptedListRevision" | "records"> = missionBoardStore,
+): T | null {
+  if (!state.accepted) return receipt
+  const current = state.records.find((mission) => mission.sessionID === receipt.sessionID)
+  if (!current) return state.acceptedListRevision === receipt.savedAtRevision ? receipt : null
+  if (!current.pendingPrompt) return null
+  return {
+    ...receipt,
+    title: current.title || receipt.title,
+    directory: current.directory,
+    productPillar: current.productPillar,
+  }
+}
+
 let controller: AbortController | undefined
 let loadSequence = 0
 

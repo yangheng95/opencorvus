@@ -18,7 +18,7 @@ import {
   type MissionDraftEditInput,
   type MissionRecord,
 } from "../services/mission"
-import { missionBoardStore, missionDraftPending, reloadMissionBoard } from "../services/mission-board"
+import { missionBoardStore, reloadMissionBoard, resolvePendingMissionDraftReceipt } from "../services/mission-board"
 import { formatErrorDetails } from "../services/diagnostics"
 import { projectDirectoryHints, projectDirectoryLabel, projectNameWithDirectoryHint } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
@@ -101,7 +101,7 @@ export function MissionBoard(props: MissionBoardProps) {
   const currentSavedDraftReceipt = createMemo(() => {
     const receipt = savedDraftReceipt()
     if (!receipt || !isApiAuthorityCurrent(receipt.authority)) return null
-    return missionDraftPending(receipt.sessionID, receipt.savedAtRevision) ? receipt : null
+    return resolvePendingMissionDraftReceipt(receipt)
   })
   createEffect(() => {
     if (savedDraftReceipt() && !currentSavedDraftReceipt()) setSavedDraftReceipt(null)
