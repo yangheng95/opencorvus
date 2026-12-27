@@ -134,16 +134,8 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       const initialFocus = findWorkspaceTabbableElements(element)[0] ?? element
       initialFocus.focus({ preventScroll: true })
     }
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDownCapture = (event: KeyboardEvent) => {
       if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
-      if (event.key === "Escape") {
-        if (event.defaultPrevented) return
-        event.preventDefault()
-        event.stopPropagation()
-        event.stopImmediatePropagation()
-        closeArtifactWorkspace(element)
-        return
-      }
       if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
         const tabbable = findWorkspaceTabbableElements(element)
         if (tabbable.length === 0) {
@@ -168,6 +160,24 @@ export function openArtifactWorkspace(element: HTMLElement): void {
         }
       }
     }
+    const onEscapeBubble = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return
+      }
+      if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      closeArtifactWorkspace(element)
+    }
     const onPointerDown = (event: PointerEvent) => {
       if (event.defaultPrevented || hasBlockingModalLayer(doc, element)) return
       if (!element.matches(":popover-open")) return
@@ -183,10 +193,12 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       swallowBackdropClickSequence(doc)
       closeArtifactWorkspace(element)
     }
-    doc.addEventListener("keydown", onKeyDown, true)
+    doc.addEventListener("keydown", onKeyDownCapture, true)
+    doc.addEventListener("keydown", onEscapeBubble, false)
     doc.addEventListener("pointerdown", onPointerDown, true)
     workspaceDismissListeners.set(element, () => {
-      doc.removeEventListener("keydown", onKeyDown, true)
+      doc.removeEventListener("keydown", onKeyDownCapture, true)
+      doc.removeEventListener("keydown", onEscapeBubble, false)
       doc.removeEventListener("pointerdown", onPointerDown, true)
       releaseBackground()
       if (opener?.isConnected) {

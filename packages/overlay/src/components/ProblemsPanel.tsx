@@ -5,6 +5,7 @@ import {
   diagnosticScope,
   fetchWorkspaceProblems,
   publishWorkspaceProblems,
+  summarizeProblemsCoverage,
   workspaceProblems,
   type EditorLocation,
 } from "../services/lsp"
@@ -36,8 +37,46 @@ export function ProblemsPanel(props: {
   let listElement: HTMLDivElement | undefined
   const directory = () => props.directory().trim()
   const problems = createMemo(() => workspaceProblems(directory()))
+  const coverage = createMemo(() => summarizeProblemsCoverage(problems()))
   const visible = createMemo(() => filterWorkspaceProblems(problems(), filter(), query()))
+  const isFiltered = () => filter() !== "all" || query().trim().length > 0
+  const hasCoverageWarning = () =>
+    coverage().incomplete || coverage().truncated || coverage().skippedCount > 0
   const count = (n: number) => n.toLocaleString(localeTag())
+  const coverageSummary = () => {
+    const info = coverage()
+    if (info.skippedCount > 0) {
+      if (info.disabledCount === info.skippedCount) {
+        return t("problems.coverage_disabled", { count: count(info.skippedCount) })
+      }
+      if (info.unavailableCount === info.skippedCount) {
+        return t("problems.coverage_unavailable", { count: count(info.skippedCount) })
+      }
+      return t("problems.coverage_skipped", {
+        count: count(info.skippedCount),
+        disabled: count(info.disabledCount),
+        unavailable: count(info.unavailableCount),
+      })
+    }
+    if (info.truncated) return t("problems.coverage_truncated")
+    return t("problems.coverage_incomplete")
+  }
+  const coverageDetails = () => {
+    const info = coverage()
+    const lines: string[] = []
+    if (info.samplePaths.length > 0) {
+      const remaining = info.skippedCount - info.samplePaths.length
+      lines.push(
+        remaining > 0
+          ? `${info.samplePaths.join(", ")} (${t("problems.coverage_more", { count: count(remaining) })})`
+          : info.samplePaths.join(", "),
+      )
+    }
+    if (info.truncated && info.skippedCount > 0) {
+      lines.push(t("problems.coverage_truncated"))
+    }
+    return lines.length > 0 ? lines.join("\n") : undefined
+  }
   const hasVisibleProblems = () => visible().files.length > 0
   const problemNavigation = createSearchResultNavigation(
     () => Array.from(listElement?.querySelectorAll<HTMLButtonElement>('[data-ui="problems-item"]:enabled') ?? []),
@@ -170,14 +209,48 @@ export function ProblemsPanel(props: {
             variant="outline"
             size="sm"
             data-ui="problems-send-errors"
-            disabled={!problems().totalErrors}
-            onClick={() => sendContextToChat(formatProblemsSummaryForChat(problems()))}
+            disabled={!visible().totalErrors}
+            onClick={() => sendContextToChat(formatProblemsSummaryForChat(visible()))}
           >
             <Icon name="send" size="compact" />
-            <span>{t("problems.send_errors")}</span>
+            <span>
+              {visible().totalErrors > 0
+                ? t(
+                    isFiltered() ? "problems.send_matching_errors" : "problems.send_errors_count",
+                    { count: count(visible().totalErrors) },
+                  )
+                : t("problems.send_errors")}
+            </span>
           </Button>
         </div>
       </div>
+      <Show when={!loadError() && hasCoverageWarning()}>
+        <Feedback
+          tone="warning"
+          class="problems-coverage"
+          data-ui="problems-coverage-notice"
+          details={coverageDetails()}
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="problems-coverage-retry"
+              disabled={!directory()}
+              aria-disabled={loading() || undefined}
+              aria-busy={loading() || undefined}
+              onClick={() => {
+                if (!loading() && directory()) setRefresh((n) => n + 1)
+              }}
+            >
+              {t(loading() ? "common.retrying" : "common.retry")}
+            </Button>
+          }
+        >
+          {coverageSummary()}
+        </Feedback>
+      </Show>
       <Show when={loadError()}>
         {(cause) => (
           <Feedback
@@ -222,7 +295,9 @@ export function ProblemsPanel(props: {
                   ? "common.loading"
                   : problems().files.length
                     ? "problems.no_matches"
-                    : "problems.empty",
+                    : coverage().incomplete || coverage().skippedCount > 0
+                      ? "problems.empty_incomplete"
+                      : "problems.empty",
             )}
           </p>
         </Show>

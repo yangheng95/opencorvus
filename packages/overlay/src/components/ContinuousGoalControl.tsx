@@ -324,10 +324,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                         <span class="oc-goal-pill__status">{t(summary().statusKey)}</span>
                         <Show when={summary().objectivePreview}>
                           {(preview) => (
-                            <>
+                            <span class="oc-goal-pill__objective-group">
                               <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
                               <span class="oc-goal-pill__objective">{preview()}</span>
-                            </>
+                            </span>
                           )}
                         </Show>
                         <Show when={hudBudgetText()}>

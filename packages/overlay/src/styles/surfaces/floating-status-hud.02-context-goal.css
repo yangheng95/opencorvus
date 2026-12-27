@@ -439,9 +439,19 @@
 
 .oc-goal-pill__status {
   flex: none;
+  white-space: nowrap;
+}
+
+.oc-goal-pill__objective-group {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .oc-goal-pill__objective {
+  min-width: 0;
+  flex: 0 1 auto;
   max-width: calc(156px * var(--ui-scale));
   overflow: hidden;
   text-overflow: ellipsis;
@@ -451,6 +461,7 @@
 
 .oc-goal-pill__progress {
   flex: none;
+  white-space: nowrap;
   color: var(--text-soft);
 }
 

@@ -110,6 +110,10 @@
   overflow: auto;
 }
 
+.problems-coverage {
+  margin: var(--ui-gap-xs) var(--ui-gap-md) 0;
+}
+
 .problems-panel .empty-hint {
   margin: 0;
   padding: var(--ui-gap-3xl) var(--ui-gap-lg);

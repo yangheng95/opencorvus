@@ -2,7 +2,11 @@ import vegaEmbed, { vega, type Result } from "vega-embed"
 import { normalize, type TopLevelSpec } from "vega-lite"
 import { createEffect, createUniqueId, onCleanup, onMount } from "solid-js"
 import { observeAppliedTheme } from "../../services/theme"
-import { artifactVegaLocale } from "../../services/artifact-vega-locale"
+import {
+  artifactVegaCountTitle,
+  artifactVegaLocale,
+  localizeVegaSpecTitles,
+} from "../../services/artifact-vega-locale"
 import { artifactLabelFilename } from "../../services/artifact-export"
 import { artifactVisualTheme, type ArtifactVisualTheme } from "./theme-color"
 import { INLINE_VEGA_EMBED_OPTIONS } from "./vega-embed-policy"
@@ -32,10 +36,12 @@ function artifactVegaConfig(
   legendLayout: ResponsiveLegendLayout,
   source: Record<string, unknown> = {},
 ): Record<string, unknown> {
+  const locale = sanitizeLocale(localeTag())
   const responsive = artifactVegaResponsiveConfig(compact, containerSized)
   const defaults = {
     description: label,
-    locale: artifactVegaLocale(sanitizeLocale(localeTag())),
+    countTitle: artifactVegaCountTitle(locale),
+    locale: artifactVegaLocale(locale),
     autosize: containerSized
       ? { type: "fit", contains: "padding" }
       : { type: "pad", contains: "padding", resize: true },
@@ -210,8 +216,9 @@ export function createInlineVegaView(input: {
         input.ready?.(host, false)
         host.replaceChildren()
         const config = nextSource.config
+        const localizedSource = localizeVegaSpecTitles(nextSource, sanitizeLocale(localeTag()))
         const next = await vegaEmbed(host, {
-          ...nextSource,
+          ...localizedSource,
           data: { values: nextData },
           ...(containerSized ? {
             width: nextSource.width ?? measured.width,

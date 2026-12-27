@@ -116,6 +116,74 @@ export function readRecentTerminalBufferText(term: Terminal | undefined, maxLine
   return text
 }
 
+const PROMPT_START_PATTERN = /^(?:PS\s+[^\r\n>]{1,260}>|[A-Za-z]:\\[^\r\n>]{0,260}>)/
+
+function lineFillsRowWidth(
+  line: { translateToString: (trimRight?: boolean) => string } | undefined,
+  cols: number,
+): boolean {
+  if (!line || cols <= 1) return false
+  return line.translateToString(true).length >= cols - 1
+}
+
+export function shouldSendHostClearScreen(input: {
+  status: string
+  bufferType: "normal" | "alternate"
+  profileIcon?: string
+}): boolean {
+  if (input.status !== "running" || input.bufferType !== "normal") return false
+  return input.profileIcon === "powershell" || input.profileIcon === "bash" || input.profileIcon === "terminal"
+}
+
+export function clearTerminalPreservingActivePrompt(terminal: Terminal | undefined) {
+  if (!terminal) return
+  const buf = terminal.buffer.active
+  if (buf.type === "alternate") {
+    terminal.clear()
+    return
+  }
+  const absCursorY = buf.baseY + buf.cursorY
+  const cols = terminal.cols
+  const minStartY = Math.max(0, absCursorY - Math.max(1, terminal.rows - 1))
+  let startY = absCursorY
+  while (startY > minStartY) {
+    const currentLine = buf.getLine(startY)
+    const prevLine = buf.getLine(startY - 1)
+    if (!currentLine || !prevLine) break
+    if (!currentLine.isWrapped && PROMPT_START_PATTERN.test(currentLine.translateToString(true))) break
+    if (currentLine.isWrapped || lineFillsRowWidth(prevLine, cols)) {
+      startY -= 1
+      continue
+    }
+    break
+  }
+  let endY = absCursorY
+  while (endY + 1 < buf.length) {
+    const curLine = buf.getLine(endY)
+    const nextLine = buf.getLine(endY + 1)
+    if (!curLine || !nextLine) break
+    const nextTrimmed = nextLine.translateToString(true)
+    if (nextTrimmed.length > 0 && (nextLine.isWrapped || lineFillsRowWidth(curLine, cols))) {
+      endY += 1
+      continue
+    }
+    break
+  }
+  if (startY === absCursorY && endY === absCursorY) {
+    terminal.clear()
+    return
+  }
+  const preservedRows: string[] = []
+  for (let y = startY; y <= endY; y++) {
+    preservedRows.push(buf.getLine(y)?.translateToString(y === endY) ?? "")
+  }
+  const relRow = absCursorY - startY
+  const cursorCol = buf.cursorX
+  terminal.clear()
+  const redraw = preservedRows.map((row, idx) => `\x1b[${idx + 1};1H${row}`).join("")
+  terminal.write(`\x1b[2J${redraw}\x1b[${relRow + 1};${cursorCol + 1}H`)
+}
+
 export interface TerminalPaneProps extends TerminalPanelProps {
   paneIndex: 0 | 1
   toolbar: HTMLDivElement

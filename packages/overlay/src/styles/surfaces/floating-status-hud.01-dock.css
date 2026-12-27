@@ -144,15 +144,25 @@
   .oc-global-dock .oc-stat-pill__sep {
     margin-inline: var(--ui-gap-xs);
   }
+
+  .oc-composer-dock .oc-goal-pill__objective-group,
+  .oc-global-dock .oc-goal-pill__objective-group {
+    display: none;
+  }
 }
 
 @container (width < 520px) {
   /* breakpoint: --ui-breakpoint-sm */
   .oc-composer-dock .oc-stat-pill__cache,
   .oc-composer-dock [data-running="true"] .oc-stat-pill__counts,
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"][data-running="false"],
   .oc-global-dock .oc-stat-pill__cache,
   .oc-global-dock [data-running="true"] .oc-stat-pill__counts {
     display: none;
+  }
+
+  .oc-composer-dock .oc-goal-pill[data-has-goal="true"] {
+    flex: 0 0 auto;
   }
 }
 

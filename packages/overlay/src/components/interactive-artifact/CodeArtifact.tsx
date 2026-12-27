@@ -77,41 +77,42 @@ export function CodeArtifact(props: {
         </>
       }
     >
-      <Show
-        when={showingPreview()}
-        fallback={
-          <>
-            <div class="msg-artifact-code__toolbar">
-              <div class="msg-artifact-code__details">
-                <span>{props.payload.filename ?? props.payload.language}</span>
-                <Show when={props.payload.editable}>
-                  <p class="msg-artifact-code__note">{t("artifact.code.local_edits")}</p>
-                </Show>
-              </div>
-              <Show when={props.payload.editable && modified()}>
-                <span>{t("artifact.code.modified")}</span>
-              </Show>
-            </div>
-            <CodeEditor
-              class="msg-artifact-code"
-              data-read-only={!props.payload.editable ? "true" : undefined}
-              value={source()}
-              path={artifactCodeFilename(props.payload.language)}
-              ariaLabel={props.payload.title}
-              readOnly={!props.payload.editable}
-              lineRange={props.lineRange}
-              revealRevision={props.revealRevision}
-              onValueChange={setSource}
-              onNavigationReady={setNavigation}
-              initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
-              onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
-              initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
-              onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
-            />
-          </>
-        }
-      >
-        <HtmlPreviewFrame stateKey={props.stateKey} title={props.payload.title} html={source()} />
+      <Show when={isHtmlPreviewable()}>
+        <HtmlPreviewFrame
+          stateKey={props.stateKey}
+          title={props.payload.title}
+          html={source()}
+          hidden={!showingPreview()}
+        />
+      </Show>
+      <Show when={!showingPreview()}>
+        <div class="msg-artifact-code__toolbar">
+          <div class="msg-artifact-code__details">
+            <span>{props.payload.filename ?? props.payload.language}</span>
+            <Show when={props.payload.editable}>
+              <p class="msg-artifact-code__note">{t("artifact.code.local_edits")}</p>
+            </Show>
+          </div>
+          <Show when={props.payload.editable && modified()}>
+            <span>{t("artifact.code.modified")}</span>
+          </Show>
+        </div>
+        <CodeEditor
+          class="msg-artifact-code"
+          data-read-only={!props.payload.editable ? "true" : undefined}
+          value={source()}
+          path={artifactCodeFilename(props.payload.language)}
+          ariaLabel={props.payload.title}
+          readOnly={!props.payload.editable}
+          lineRange={props.lineRange}
+          revealRevision={props.revealRevision}
+          onValueChange={setSource}
+          onNavigationReady={setNavigation}
+          initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
+          onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
+          initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
+          onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
+        />
       </Show>
     </ArtifactFrame>
   )

@@ -17,7 +17,12 @@ import {
   mapLogicalSpanToBufferRange,
   resolveTerminalFileLink,
 } from "../../utils/terminal-links"
-import { sharedTerminalFontSize, type TerminalPaneProps } from "./model"
+import {
+  clearTerminalPreservingActivePrompt,
+  sharedTerminalFontSize,
+  shouldSendHostClearScreen,
+  type TerminalPaneProps,
+} from "./model"
 import { createPaneSession } from "./pane-session"
 
 export { createTerminalPanelController } from "./panel"
@@ -323,6 +328,23 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       return currentSession()
     },
   }
+  function clearTerminal() {
+    const terminal = pane.terminal
+    if (!terminal) return
+    const sendHostClear = shouldSendHostClearScreen({
+      status: status(),
+      bufferType: terminal.buffer.active.type,
+      profileIcon: activeProfile()?.icon,
+    })
+    clearTerminalPreservingActivePrompt(terminal)
+    setScrolledUp(false)
+    if (sendHostClear) {
+      // Clear the host PTY/ConPTY screen buffer as well so subsequent
+      // resizes or splits do not replay cleared lines from the host screen.
+      enqueueInput("\x0c")
+    }
+  }
+
   return {
     primary,
     blocks,
@@ -344,6 +366,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     hasSelection,
     scrolledUp,
     setScrolledUp,
+    clearTerminal,
     adjustTerminalFontSize,
     resetTerminalFontSize,
     runCommandInTerminal,

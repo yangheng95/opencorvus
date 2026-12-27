@@ -401,7 +401,11 @@
   background: canvas;
 }
 
-.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer] > .msg-artifact__body:has(> .conversation-artifact-inspector__html-frame) {
+.conversation-artifact-inspector__html-frame[hidden] {
+  display: none;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer] > .msg-artifact__body:has(> .conversation-artifact-inspector__html-frame:not([hidden])) {
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -48,17 +48,55 @@ export const fetchWorkspaceProblems = (
 
 // One record per path. A live buffer owns its slot even when it has zero issues.
 type Entry = WorkspaceProblems["files"][number] & { owner?: symbol }
-const [workspace, setWorkspace] = createSignal({ scope: "", entries: new Map<string, Entry>() })
+type ScanCoverage = Pick<WorkspaceProblems, "truncated" | "incomplete" | "skippedFiles">
+
+const [workspace, setWorkspace] = createSignal<{
+  scope: string
+  entries: Map<string, Entry>
+  coverage: ScanCoverage
+}>({ scope: "", entries: new Map(), coverage: {} })
+
+export interface ProblemsCoverageSummary {
+  incomplete: boolean
+  truncated: boolean
+  skippedCount: number
+  disabledCount: number
+  unavailableCount: number
+  samplePaths: string[]
+}
+
+export function summarizeProblemsCoverage(problems: WorkspaceProblems): ProblemsCoverageSummary {
+  const skipped = problems.skippedFiles ?? []
+  let disabledCount = 0
+  let unavailableCount = 0
+  for (const item of skipped) {
+    if (item.reason === "disabled") disabledCount += 1
+    else if (item.reason === "unavailable") unavailableCount += 1
+  }
+  return {
+    incomplete: Boolean(problems.incomplete || skipped.length > 0),
+    truncated: Boolean(problems.truncated),
+    skippedCount: skipped.length,
+    disabledCount,
+    unavailableCount,
+    samplePaths: skipped.slice(0, 6).map((item) => item.path),
+  }
+}
 
 export function diagnosticScope(directory: string, authority: ApiAuthority = captureApiAuthority()) {
   return JSON.stringify([authority.revision, directory])
 }
 
-function update(scope: string, fn: (entries: Map<string, Entry>) => void) {
+function update(scope: string, fn: (entries: Map<string, Entry>) => void, coverage?: ScanCoverage) {
   setWorkspace((previous) => {
-    const entries = new Map(previous.scope === scope ? previous.entries : undefined)
+    const sameScope = previous.scope === scope
+    const entries = new Map(sameScope ? previous.entries : undefined)
     fn(entries)
-    return { scope, entries }
+    return {
+      scope,
+      entries,
+      coverage: coverage ?? (sameScope ? previous.coverage : {}),
+    }
   })
 }
 
@@ -82,28 +120,39 @@ export function claimEditorDiagnostics(scope: string, path: string) {
         if (state.scope !== scope || state.entries.get(path)?.owner !== owner) return state
         const entries = new Map(state.entries)
         entries.delete(path)
-        return { scope, entries }
+        return { ...state, entries }
       })
     },
   }
 }
 
 export function publishWorkspaceProblems(scope: string, result: WorkspaceProblems) {
-  update(scope, (entries) => {
-    for (const [file, item] of entries) if (!item.owner) entries.delete(file)
-    for (const file of result.files) if (!entries.has(file.path)) entries.set(file.path, file)
-  })
+  const coverage: ScanCoverage = {
+    ...(result.truncated ? { truncated: true } : {}),
+    ...(result.incomplete ? { incomplete: true } : {}),
+    ...(result.skippedFiles?.length ? { skippedFiles: [...result.skippedFiles] } : {}),
+  }
+  update(
+    scope,
+    (entries) => {
+      for (const [file, item] of entries) if (!item.owner) entries.delete(file)
+      for (const file of result.files) if (!entries.has(file.path)) entries.set(file.path, file)
+    },
+    coverage,
+  )
 }
 
 export function workspaceProblems(directory: string): WorkspaceProblems {
   const state = workspace()
-  const files =
-    state.scope === diagnosticScope(directory)
-      ? [...state.entries.values()].filter((item) => item.diagnostics.length)
-      : []
+  const sameScope = state.scope === diagnosticScope(directory)
+  const files = sameScope ? [...state.entries.values()].filter((item) => item.diagnostics.length) : []
+  const coverage = sameScope ? state.coverage : {}
   return {
     files,
     totalErrors: files.reduce((n, file) => n + file.errors, 0),
     totalWarnings: files.reduce((n, file) => n + file.warnings, 0),
+    ...(coverage.truncated ? { truncated: true } : {}),
+    ...(coverage.incomplete ? { incomplete: true } : {}),
+    ...(coverage.skippedFiles?.length ? { skippedFiles: coverage.skippedFiles } : {}),
   }
 }

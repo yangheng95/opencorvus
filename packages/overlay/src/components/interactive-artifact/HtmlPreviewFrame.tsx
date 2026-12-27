@@ -12,7 +12,7 @@ import {
 } from "../../utils/html-preview-theme"
 import { hasBlockingModalLayer } from "../../utils/top-layer"
 
-export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?: string }) {
+export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?: string; hidden?: boolean }) {
   let iframeRef: HTMLIFrameElement | undefined
   const authority = captureApiAuthority()
   const digest = createMemo(() => htmlPreviewSourceDigest(props.html))
@@ -65,6 +65,8 @@ export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?
       ref={iframeRef}
       class="conversation-artifact-inspector__html-frame"
       title={props.title}
+      hidden={props.hidden}
+      inert={props.hidden ? true : undefined}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       srcdoc={srcdoc()}

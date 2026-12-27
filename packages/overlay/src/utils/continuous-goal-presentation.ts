@@ -83,14 +83,24 @@ function compactGoalObjectivePreview(objective: string, maxUnits = HUD_OBJECTIVE
 }
 
 export function summarizeContinuousGoalHud(
-  goal: Pick<ContinuousGoal, "status" | "objective" | "tokensUsed" | "tokenBudget" | "turnsAccepted" | "turnBudget">,
+  goal: Pick<ContinuousGoal, "status" | "objective" | "tokensUsed" | "tokenBudget" | "turnsAccepted" | "turnBudget"> & {
+    reason?: ContinuousGoal["reason"]
+  },
 ): ContinuousGoalHudSummary {
   let budgetProgress: ContinuousGoalBudgetProgress | null = null
   if (goal.status !== "complete") {
-    if (goal.turnBudget !== undefined && goal.turnBudget > 0) {
-      budgetProgress = { kind: "turns", used: goal.turnsAccepted, limit: goal.turnBudget }
-    } else if (goal.tokenBudget !== undefined && goal.tokenBudget > 0) {
-      budgetProgress = { kind: "tokens", used: goal.tokensUsed, limit: goal.tokenBudget }
+    const hasTurnBudget = goal.turnBudget !== undefined && goal.turnBudget > 0
+    const hasTokenBudget = goal.tokenBudget !== undefined && goal.tokenBudget > 0
+    const turnReached = hasTurnBudget && goal.turnsAccepted >= goal.turnBudget!
+    const tokenReached = hasTokenBudget && goal.tokensUsed >= goal.tokenBudget!
+    if (hasTokenBudget && (goal.reason === "token_budget" || (tokenReached && !turnReached))) {
+      budgetProgress = { kind: "tokens", used: goal.tokensUsed, limit: goal.tokenBudget! }
+    } else if (hasTurnBudget && (goal.reason === "turn_budget" || turnReached)) {
+      budgetProgress = { kind: "turns", used: goal.turnsAccepted, limit: goal.turnBudget! }
+    } else if (hasTurnBudget) {
+      budgetProgress = { kind: "turns", used: goal.turnsAccepted, limit: goal.turnBudget! }
+    } else if (hasTokenBudget) {
+      budgetProgress = { kind: "tokens", used: goal.tokensUsed, limit: goal.tokenBudget! }
     }
   }
   return {

@@ -1,7 +1,49 @@
-import { Compartment, EditorState } from "@codemirror/state"
+import { Compartment, EditorState, type Extension } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import { createEffect, createMemo } from "solid-js"
 import { t } from "../../utils/i18n"
+
+/** Reconfigure editor phrases without allowing re-mounted search panels to steal outside focus. */
+export function reconfigureCodeEditorLocaleViews(
+  views: readonly EditorView[],
+  compartment: Compartment,
+  extension: Extension,
+) {
+  const updates = views
+    .filter((view) => compartment.get(view.state) !== extension)
+    .map((view) => ({ view, scroll: view.scrollSnapshot() }))
+  if (updates.length === 0) return
+  const doc = updates[0]!.view.dom.ownerDocument
+  const priorActive = doc.activeElement
+  const focusWasInsideUpdatedView =
+    priorActive instanceof Node && updates.some(({ view }) => view.dom.contains(priorActive))
+  for (const { view, scroll } of updates) {
+    const previousInert = view.dom.inert
+    if (!focusWasInsideUpdatedView) view.dom.inert = true
+    try {
+      view.dispatch({ effects: compartment.reconfigure(extension) })
+    } finally {
+      if (!focusWasInsideUpdatedView) view.dom.inert = previousInert
+    }
+    // A phrase change redraws the view before its ordinary effect loop.
+    // Restore the same document's reading anchor in the next transaction.
+    view.dispatch({ effects: scroll })
+  }
+  if (!focusWasInsideUpdatedView) {
+    const currentActive = doc.activeElement
+    const stolenByUpdatedView =
+      currentActive instanceof HTMLElement &&
+      currentActive !== priorActive &&
+      updates.some(({ view }) => view.dom.contains(currentActive))
+    if (stolenByUpdatedView) {
+      if (priorActive instanceof HTMLElement && priorActive.isConnected && priorActive !== doc.body) {
+        priorActive.focus({ preventScroll: true })
+      } else {
+        currentActive.blur()
+      }
+    }
+  }
+}
 
 /** The current application catalog owns language; CodeMirror owns its panels and query state. */
 export function createCodeEditorLocale(views: () => readonly EditorView[]) {
@@ -45,16 +87,7 @@ export function createCodeEditorLocale(views: () => readonly EditorView[]) {
   })
   const extension = createMemo(() => EditorState.phrases.of(phrases()))
   createEffect(() => {
-    const current = extension()
-    const updates = views()
-      .filter((view) => compartment.get(view.state) !== current)
-      .map((view) => ({ view, scroll: view.scrollSnapshot() }))
-    for (const { view, scroll } of updates) {
-      view.dispatch({ effects: compartment.reconfigure(current) })
-      // A phrase change redraws the view before its ordinary effect loop.
-      // Restore the same document's reading anchor in the next transaction.
-      view.dispatch({ effects: scroll })
-    }
+    reconfigureCodeEditorLocaleViews(views(), compartment, extension())
   })
   return () => compartment.of(extension())
 }
