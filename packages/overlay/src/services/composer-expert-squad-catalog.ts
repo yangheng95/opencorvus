@@ -5,7 +5,8 @@ import type {
   ExpertSquadInspection,
   ExpertSquadOption,
 } from "./expert-squad"
-import type { ChatCapabilitySettings, MissionSkillCatalogResponse } from "@opencorvus-ai/sdk"
+import type { MissionSkillCatalogResponse } from "@opencorvus-ai/sdk"
+import type { ConversationCapabilitySettings } from "./conversation-capability"
 import type { GlobalComposerReferencesResponse } from "./global-composer-references"
 
 export interface ComposerExpertSquadPackage {
@@ -97,7 +98,7 @@ export function createComposerReferenceCatalogSnapshotFromSettled(
     catalog: PromiseSettledResult<ExpertSquadCatalog>
     squads: PromiseSettledResult<ExpertSquadCatalogPage>
     missionSkills: PromiseSettledResult<MissionSkillCatalogResponse>
-    chatCapability: PromiseSettledResult<ChatCapabilitySettings>
+    chatCapability: PromiseSettledResult<ConversationCapabilitySettings>
     activeInspection: PromiseSettledResult<ExpertSquadInspection>
   },
 ): ComposerExpertSquadCatalogSnapshot {

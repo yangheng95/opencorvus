@@ -450,7 +450,11 @@ export function OverlayRoot() {
               ? async () => {
                   const item = readableSelectedItem()
                   if (!item || item.kind !== "chat" || item.archived !== undefined) {
-                    throw new Error(t("chat.compact.unavailable"))
+                    throw new ComposerCommandError({
+                      code: "failed",
+                      command: "compact",
+                      message: t("chat.compact.unavailable"),
+                    })
                   }
                   const model = appStore.composerModel.trim() || String(appStore.config?.model || "").trim()
                   await compactConversationSession({

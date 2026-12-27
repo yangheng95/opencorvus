@@ -47,6 +47,43 @@ function sameRange(a: ComparisonRange, b: ComparisonRange, delta = 0) {
   return a.from + delta === b.from && a.to + delta === b.to && a.text === b.text
 }
 
+function sameReviewBasis(old: ReviewSnapshot, next: ReviewSnapshot): boolean {
+  return (
+    old.session === next.session &&
+    old.file === next.file &&
+    old.authority === next.authority &&
+    old.resourceID === next.resourceID &&
+    old.loadGeneration === next.loadGeneration &&
+    old.baselineRevision === next.baselineRevision &&
+    old.diskRevision === next.diskRevision &&
+    old.draftRevision === next.draftRevision &&
+    old.mode === next.mode &&
+    !old.data.reason &&
+    !next.data.reason &&
+    old.data.before === next.data.before &&
+    old.data.after === next.data.after
+  )
+}
+
+/** Restore kept hunk decisions when returning to the exact same unchanged comparison basis. */
+export function restoreModeReview(
+  retained: DocumentReview | undefined,
+  current: ReviewSnapshot,
+): DocumentReview {
+  if (!retained || !sameReviewBasis(retained.snapshot, current)) {
+    return { snapshot: current, kept: new Set<ComparisonHunk>() }
+  }
+  if (retained.snapshot === current) return retained
+  const kept = new Set<ComparisonHunk>()
+  for (const original of retained.kept) {
+    const candidates = current.data.hunks.filter(
+      (candidate) => sameRange(original.left, candidate.left) && sameRange(original.right, candidate.right),
+    )
+    if (candidates.length === 1) kept.add(candidates[0]!)
+  }
+  return { snapshot: current, kept }
+}
+
 export function migrateDecisions(review: DocumentReview, applied: ComparisonHunk, next: ReviewSnapshot) {
   const kept = new Set<ComparisonHunk>()
   const old = review.snapshot

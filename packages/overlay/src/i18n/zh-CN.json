@@ -5126,6 +5126,7 @@
   "browser_preview.web.loading": "正在检查网页嵌入预览能力…",
   "browser_preview.web.blocked_body": "该网站通过安全响应头禁止浏览器 iframe 内嵌显示。你可以点击下方按钮在新标签页打开，或使用 OpenCorvus 桌面应用在右侧栏直接浏览。",
   "browser_preview.web.unreachable_body": "当前无法读取该网址的预览信息，你可以重试或直接在新标签页中打开。",
+  "browser_preview.web.self_origin_body": "为避免递归嵌入，OpenCorvus 不会在预览框架中内嵌自身服务地址。你可以在新标签页中打开，或切换到实时 Chromium 查看。",
   "browser_preview.web.open_new_tab": "在新标签页打开",
   "browser_preview.web.copy_url": "复制链接",
   "browser_preview.web.empty_hint": "在上方输入网址，或点击对话中的链接，即可在右侧栏预览。",

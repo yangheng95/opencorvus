@@ -14,6 +14,7 @@ export interface McpForm {
   editingOriginalName?: string
   original?: McpDefinition
   properties: readonly McpProperty[]
+  retainedProperties?: Partial<Record<"remote" | "local", readonly McpProperty[]>>
   name: string
   type: "remote" | "local"
   transport: RemoteMcpTransport
@@ -157,6 +158,28 @@ type Draft = { key: string; form: Readonly<McpForm>; open: boolean }
 const [drafts, setDrafts] = createSignal(new Map<string, Draft>())
 onAuthChange(() => setDrafts(new Map()))
 
+export function updateMcpFormField<K extends keyof McpForm>(
+  form: Readonly<McpForm>,
+  field: K,
+  value: McpForm[K],
+): McpForm {
+  if (field === "type") {
+    const nextType = value as McpForm["type"]
+    if (nextType === form.type) return { ...form }
+    const retainedProperties: Partial<Record<"remote" | "local", readonly McpProperty[]>> = {
+      ...form.retainedProperties,
+      [form.type]: form.properties,
+    }
+    return {
+      ...form,
+      type: nextType,
+      properties: retainedProperties[nextType] ?? [],
+      retainedProperties,
+    }
+  }
+  return { ...form, [field]: value }
+}
+
 export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory" | "mcpPanelActive" | "setShowAddMcp" | "loading" | "refs">) {
   const { selectedDirectory, mcpPanelActive, setShowAddMcp, loading, refs } = scope
   let disposed = false
@@ -169,7 +192,7 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     setDrafts(previous => new Map(previous).set(id, { key: id, form, open }))
   }
   function setMcpForm<K extends keyof McpForm>(field: K, value: McpForm[K]) {
-    update({ ...mcpForm(), ...(field === "type" ? { properties: [] } : {}), [field]: value })
+    update(updateMcpFormField(mcpForm(), field, value))
   }
 
   function openMcpEdit(form: McpForm) {

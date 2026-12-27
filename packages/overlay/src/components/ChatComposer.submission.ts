@@ -153,7 +153,6 @@ export function createComposerSubmission(
       return command
     if (
       command.kind === "compact" &&
-      props.onCompactConversation &&
       !composerQuotation(props.draftKey) &&
       attachments().length === 0
     )
@@ -286,7 +285,11 @@ export function createComposerSubmission(
         return
       }
       if (parseComposerCommand(trimmed).kind === "compact") {
-        throw new Error(t("chat.compact.unavailable"))
+        throw new ComposerCommandError({
+          code: "failed",
+          command: "compact",
+          message: t("chat.compact.unavailable"),
+        })
       }
       const parsedCommand = parseComposerCommand(trimmed)
       const slashCommand =

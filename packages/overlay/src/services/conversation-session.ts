@@ -1,4 +1,5 @@
 import { t } from "../utils/i18n"
+import { ComposerCommandError } from "./composer-command"
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
 import type { ConversationStopTarget, WorkLedgerSelectionRead } from "./work-ledger"
@@ -407,10 +408,18 @@ export async function compactConversationSession(input: {
   const providerID = slash > 0 ? rawModel.slice(0, slash).trim() : ""
   const modelID = slash > 0 ? rawModel.slice(slash + 1).trim() : ""
   if (!sessionID || !directory) {
-    throw new Error(t("chat.compact.unavailable"))
+    throw new ComposerCommandError({
+      code: "failed",
+      command: "compact",
+      message: t("chat.compact.unavailable"),
+    })
   }
   if (!providerID || !modelID) {
-    throw new Error(t("chat.compact.model_required"))
+    throw new ComposerCommandError({
+      code: "failed",
+      command: "compact",
+      message: t("chat.compact.model_required"),
+    })
   }
   const params = new URLSearchParams({ directory })
   return apiJson<boolean>(`session/${encodeURIComponent(sessionID)}/summarize?${params.toString()}`, {

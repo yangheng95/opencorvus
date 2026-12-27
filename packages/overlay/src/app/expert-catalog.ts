@@ -88,15 +88,17 @@ export async function refreshExpertSquads(
         expertSquadLoadedRequestKey = requestKey
         return
       }
+      const productPillar = composerIntent().productPillar
+      const capabilityExperience = productPillar === "work" ? "work" : "chat"
       const catalogPromise = loadExpertSquadCatalog({ ...scope, authority })
       const activeInspectionPromise = catalogPromise.then((catalog) =>
         inspectExpertSquad({ directory: scope.directory, id: catalog.active.effective, authority }),
       )
       const [catalog, squads, missionSkillCatalog, chatCapability, activeInspection] = await Promise.allSettled([
         catalogPromise,
-        searchExpertSquads({ directory: scope.directory, productPillar: composerIntent().productPillar, authority }),
+        searchExpertSquads({ directory: scope.directory, productPillar, authority }),
         loadMissionSkillCatalog({ ...scope, authority }),
-        loadConversationCapability(scope.directory, "chat", authority),
+        loadConversationCapability(scope.directory, capabilityExperience, authority),
         activeInspectionPromise,
       ])
       if (sequence !== expertSquadLoadSequence || !owns()) return

@@ -44,6 +44,8 @@ export function McpServers(input: { model: McpModel }) {
     props,
     refs,
     marketNumber,
+    notice,
+    setNotice,
     loading,
     selectedDirectory,
     mcpPanelActive,
@@ -272,6 +274,7 @@ export function McpServers(input: { model: McpModel }) {
                   ariaLabel={t("mcp.type")}
                   onChange={(value) => {
                     setMcpDraftError(undefined)
+                    if (notice()?.origin === "mcp-add") setNotice(undefined)
                     setMcpForm("type", value as "remote" | "local")
                   }}
                   optionData={(option) => ({ "data-value": option.value })}

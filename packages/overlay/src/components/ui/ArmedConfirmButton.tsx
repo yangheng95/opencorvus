@@ -1,5 +1,6 @@
-import { createUniqueId, splitProps, type JSX } from "solid-js"
+import { createEffect, createUniqueId, splitProps, type JSX } from "solid-js"
 import { useArmedConfirm } from "../../solid/armed-confirm"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 import { Button, type ButtonProps } from "./Button"
 
 export interface ArmedConfirmButtonProps
@@ -11,6 +12,7 @@ export interface ArmedConfirmButtonProps
   armedDescription: string
   confirmWindowMs?: number
   onConfirm: () => void
+  onArmedChange?: (armed: boolean) => void
   children: JSX.Element
   confirmChildren: JSX.Element
 }
@@ -21,12 +23,17 @@ export function ArmedConfirmButton(props: ArmedConfirmButtonProps): JSX.Element 
     "armedDescription",
     "confirmWindowMs",
     "onConfirm",
+    "onArmedChange",
+    "onKeyDown",
     "children",
     "confirmChildren",
   ])
   const confirm = useArmedConfirm(local.confirmWindowMs)
   const instanceID = createUniqueId()
   const descriptionID = () => `${instanceID}-armed-confirm-status`
+  createEffect(() => {
+    local.onArmedChange?.(confirm.armed())
+  })
 
   return (
     <Button
@@ -39,6 +46,19 @@ export function ArmedConfirmButton(props: ArmedConfirmButtonProps): JSX.Element 
       onClick={(event) => {
         event.stopPropagation()
         confirm.confirm(local.onConfirm)
+      }}
+      onKeyDown={(event) => {
+        if (confirm.armed() && !event.defaultPrevented && isPlainEscapeKey(event)) {
+          event.preventDefault()
+          event.stopPropagation()
+          confirm.disarm()
+          return
+        }
+        if (typeof local.onKeyDown === "function") {
+          local.onKeyDown(event)
+        } else if (Array.isArray(local.onKeyDown)) {
+          local.onKeyDown[0](local.onKeyDown[1], event)
+        }
       }}
       onBlur={confirm.disarm}
     >

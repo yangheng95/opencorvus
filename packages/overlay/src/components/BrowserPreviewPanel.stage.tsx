@@ -1,6 +1,7 @@
 import { Disclosure } from "./ui/Disclosure"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
+import { webCardReasonMessageKey } from "../services/browser-preview"
 import { formatErrorDetails } from "../utils/error-details"
 import { BrowserLiveCanvas } from "./BrowserDockLive"
 import { BrowserExtensionCard } from "./BrowserExtensionCard"
@@ -240,7 +241,6 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
         <Match when={stageKind() === "web-card"}>
           <Show when={acceptedWebProbe()}>
             {(probe) => {
-              const isUnreachable = () => probe().blockReason === "unreachable"
               const hostLabel = () => {
                 try {
                   return new URL(probe().finalUrl).host
@@ -264,7 +264,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                       {(desc) => <p class="browser-preview-web-card__description">{desc()}</p>}
                     </Show>
                     <p class="browser-preview-web-card__reason">
-                      {t(isUnreachable() ? "browser_preview.web.unreachable_body" : "browser_preview.web.blocked_body")}
+                      {t(webCardReasonMessageKey(probe().blockReason))}
                     </p>
                     <Show when={probe().detail}>
                       {(detail) => (

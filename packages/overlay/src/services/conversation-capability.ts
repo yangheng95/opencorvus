@@ -1,5 +1,6 @@
 import { appStore } from "../store/app"
-import { apiJson, assertApiAuthorityCurrent, captureApiAuthority } from "./api"
+import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent } from "./api"
+import { markExpertSquadCatalogStale } from "./expert-squad"
 import type {
   ChatCapabilitySettings,
   ConversationCapabilityUpdate,
@@ -39,10 +40,12 @@ export async function updateConversationCapability<Experience extends Conversati
 ): Promise<SettingsByExperience[Experience]> {
   assertApiAuthorityCurrent(authority)
   if (!appStore.connected) throw new Error(`Cannot update ${experience} capabilities while disconnected`)
-  return await apiJson<SettingsByExperience[Experience]>(path(directory, experience), {
+  const response = await apiJson<SettingsByExperience[Experience]>(path(directory, experience), {
     authority,
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(assignment),
   })
+  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  return response
 }

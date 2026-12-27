@@ -15,6 +15,17 @@ export type WebEmbedProbeResult = Omit<GlobalWebEmbedProbeResponses[200], "block
   blockReason?: GlobalWebEmbedProbeResponses[200]["blockReason"] | "self-origin"
 }
 
+export function webCardReasonMessageKey(
+  blockReason: WebEmbedProbeResult["blockReason"],
+):
+  | "browser_preview.web.unreachable_body"
+  | "browser_preview.web.self_origin_body"
+  | "browser_preview.web.blocked_body" {
+  if (blockReason === "unreachable") return "browser_preview.web.unreachable_body"
+  if (blockReason === "self-origin") return "browser_preview.web.self_origin_body"
+  return "browser_preview.web.blocked_body"
+}
+
 const [browserPreviewRevision, setBrowserPreviewRevision] = createSignal(0)
 const latestBrowserPreviewSequenceByTask = new Map<string, number>()
 

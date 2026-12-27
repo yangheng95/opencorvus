@@ -5126,6 +5126,7 @@
   "browser_preview.web.loading": "Checking webpage preview availability…",
   "browser_preview.web.blocked_body": "This website blocks browser iframe embedding via security headers. Open it in a new browser tab, or use the OpenCorvus desktop app to browse it directly inside the right panel.",
   "browser_preview.web.unreachable_body": "Could not load metadata for this address right now. You can retry or open it directly in a new browser tab.",
+  "browser_preview.web.self_origin_body": "OpenCorvus does not embed its own server origin inside the preview frame. Open it in a new browser tab or switch to Live Chromium instead.",
   "browser_preview.web.open_new_tab": "Open in new tab",
   "browser_preview.web.copy_url": "Copy URL",
   "browser_preview.web.empty_hint": "Enter an http(s) address above or click a link in chat to preview it here.",

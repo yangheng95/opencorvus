@@ -16,7 +16,7 @@ import { formatErrorDetails } from "../utils/error-details"
 import { classifyProjectPathInput, isWindowsPath, normalizeProjectFilePath } from "../utils/server-path"
 import { compareText, type ComparisonHunk } from "../utils/text-comparison"
 import {
-  decideHunk, diskBaseForReview, migrateDecisions, ReviewConflict, type ComparisonMode,
+  decideHunk, diskBaseForReview, migrateDecisions, restoreModeReview, ReviewConflict, type ComparisonMode,
   type DocumentReview, type ReviewSnapshot,
 } from "../utils/document-review"
 import {
@@ -63,7 +63,7 @@ export function createFilePersistence(
   const [comparisonMode, setComparisonMode] = createSignal<ComparisonMode>("disk-draft")
   const [comparisonView, setComparisonView] = createSignal<"source" | "rendered">("source")
   const [ignoreWhitespace, setIgnoreWhitespace] = createSignal(false)
-  const [progress, setProgress] = createSignal<DocumentReview>()
+  const [progressByMode, setProgressByMode] = createSignal<Partial<Record<ComparisonMode, DocumentReview>>>({})
   const [reviewError, setReviewError] = createSignal("")
   const [adopting, setAdopting] = createSignal(false)
   let primaryRead: AbortController | undefined
@@ -165,10 +165,9 @@ export function createFilePersistence(
   const review = createMemo<DocumentReview | undefined>(() => {
     const current = snapshot()
     if (!current || current.mode === "base-disk") return
-    return progress()?.snapshot === current ? progress() : { snapshot: current, kept: new Set<ComparisonHunk>() }
+    return restoreModeReview(progressByMode()[current.mode], current)
   })
-  createEffect(on(snapshot, current => {
-    if (progress()?.snapshot !== current) setProgress(undefined)
+  createEffect(on(snapshot, () => {
     setReviewError("")
   }))
   const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !props.active() ||
@@ -185,13 +184,16 @@ export function createFilePersistence(
       const decision = decideHunk(prior, current, hunk, choice)
       setReviewError("")
       if (decision.kind === "keep") {
-        setProgress({ snapshot: current, kept: decision.kept })
+        setProgressByMode((existing) => ({
+          ...existing,
+          [current.mode]: { snapshot: current, kept: decision.kept },
+        }))
         return
       }
       batch(() => {
         updateDraft(decision.draft)
         const next = snapshot()
-        if (next) setProgress({ snapshot: next, kept: migrateDecisions(prior, hunk, next) })
+        setProgressByMode(next ? { [next.mode]: { snapshot: next, kept: migrateDecisions(prior, hunk, next) } } : {})
       })
     } catch (error) {
       if (!(error instanceof ReviewConflict)) throw error
@@ -209,11 +211,10 @@ export function createFilePersistence(
   const changeMode = (mode: ComparisonMode) => batch(() => {
     setComparisonMode(mode)
     setIgnoreWhitespace(false)
-    setProgress(undefined)
   })
   const retireComparison = () => {
     comparison()?.controller.abort()
-    setProgress(undefined)
+    setProgressByMode({})
     setAdopting(false)
     setComparison(null)
   }
