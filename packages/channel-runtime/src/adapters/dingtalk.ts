@@ -149,9 +149,27 @@ export class DingTalkAdapter implements ChannelAdapter {
     }
     if (!res.ok) throw await providerFailure(res, "DingTalk send")
     const body = await res.text()
-    if (body) {
-      const result = JSON.parse(body)
-      if (result.errcode) throw new DeliveryRejectedError("DingTalk error " + result.errcode)
+    if (!body.trim()) {
+      throw new DeliveryRejectedError("DingTalk response body was empty; delivery is not confirmed")
+    }
+    let result: unknown
+    try {
+      result = JSON.parse(body)
+    } catch {
+      throw new DeliveryRejectedError("DingTalk returned a non-JSON acknowledgement body")
+    }
+    if (!isRecord(result)) {
+      throw new DeliveryRejectedError("DingTalk returned a non-object acknowledgement body")
+    }
+    if (result.ok === false) {
+      const detail = typeof result.error === "string" && result.error.trim() ? `: ${result.error.trim()}` : ""
+      throw new DeliveryRejectedError(`DingTalk rejected delivery${detail}`)
+    }
+    if (typeof result.errcode !== "number" || result.errcode !== 0) {
+      if (typeof result.errcode === "number") {
+        throw new DeliveryRejectedError("DingTalk error " + result.errcode)
+      }
+      throw new DeliveryRejectedError("DingTalk acknowledgement missing errcode: 0")
     }
     return { receipt: res.headers.get("x-request-id") ?? String(res.status) }
   }

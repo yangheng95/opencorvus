@@ -313,6 +313,12 @@ export namespace SkillManager {
 
   export async function install(raw: z.input<typeof InstallInput>) {
     const { kind, value, policy } = InstallInput.parse(raw)
+    if (value.includes("\0")) {
+      throw new Skill.InvalidError({
+        path: value,
+        message: "Skill source path contains an invalid NUL byte.",
+      })
+    }
     if (kind === "git") {
       const checked = validateGitSource(value)
       if (!checked.ok) throw new Skill.InvalidError({ path: value, message: checked.message })
@@ -341,18 +347,22 @@ export namespace SkillManager {
           return { source, path: target, kind }
         }
         const definitions = await installDefinitions(kind, source, target)
-        if (policy) {
-          // Name-based policy changes must belong to the same installation.
-          const catalog = Instance.current() ? await Skill.all() : undefined
-          for (const { name } of definitions) {
-            const owner = catalog?.find(skill => skill.name === name)
-            const existing = owner?.location ?? await configuredGlobalSkillDefinition(name, target)
-            if (!existing) continue
-            const sameSource = path.isAbsolute(existing) && (kind === "url"
-              ? await Discovery.publishedSnapshotSource(path.dirname(existing)) === source
+        // Always reject unresolved duplicate explicit skill identities before
+        // publishing to global config, independent of whether a policy was passed.
+        const catalog = Instance.current() ? await Skill.all() : undefined
+        for (const { name } of definitions) {
+          const owner = catalog?.find((skill) => skill.name === name)
+          const existing = owner?.location ?? (await configuredGlobalSkillDefinition(name, target))
+          if (!existing) continue
+          const sameSource =
+            path.isAbsolute(existing) &&
+            (kind === "url"
+              ? (await Discovery.publishedSnapshotSource(path.dirname(existing))) === source
               : Filesystem.contains(target, existing))
-            if (!sameSource) throw new Skill.InvalidError({
-              path: target, message: `Skill name ${JSON.stringify(name)} is already defined by ${existing}.`,
+          if (!sameSource) {
+            throw new Skill.InvalidError({
+              path: target,
+              message: `Skill name ${JSON.stringify(name)} is already defined by ${existing}.`,
             })
           }
         }
@@ -675,6 +685,11 @@ export namespace SkillManager {
           source, remote, projectOnly: Boolean(projectImportDir), deleteDirectory: exists, matchesPath, matchesUrl,
         })
 
+        // Prune explicit project skill mounts before removing the skill from
+        // global config so candidate config validation does not fail on the
+        // very references being retired by this removal.
+        await pruneGrants()
+
         let removedFromGlobal = false
         await patchGlobal((next) => {
           next.skills = next.skills || {}
@@ -700,7 +715,6 @@ export namespace SkillManager {
           await rm(source, { recursive: true, force: false })
         }
         if (!removedFromGlobal && !exists) return false
-        await pruneGrants()
         await Config.state.resetAll()
         await resetInstalledDiscoveryState()
         return true

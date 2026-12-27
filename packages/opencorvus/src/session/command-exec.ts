@@ -15,14 +15,83 @@ import { ConfigMarkdown } from "../config/markdown"
 import { EffectiveConfig } from "../config/effective"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Session } from "."
+import { SessionInbox } from "./inbox"
 import { SessionPromptState } from "./prompt/state"
-import { sessionLifecycleOrderKey } from "./status"
+import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { preflightUserMessageModel, preparedUserMessageFromPreflight, resolvePromptParts, type PreparedUserMessage } from "./prompt/parts"
 import { PromptInput } from "./prompt/schema"
 import { ProjectMemory } from "@/memory/project-memory"
 
 export namespace SessionCommand {
   const { log } = SessionPromptState
+  const commandOrderQueues = new Map<string, Promise<unknown>>()
+
+  function runInCommandOrder<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
+    const previous = commandOrderQueues.get(sessionID) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(fn)
+    const tracked = next.finally(() => {
+      if (commandOrderQueues.get(sessionID) === tracked) commandOrderQueues.delete(sessionID)
+    })
+    commandOrderQueues.set(sessionID, tracked)
+    return next
+  }
+
+  /**
+   * Wait until every older inbox entry that was already pending when this
+   * slash command arrived has left the queue (and the active turn has settled
+   * if the session was busy), preventing busy direct commands from overtaking
+   * older queued inputs or merging into another input's assistant reply.
+   */
+  async function waitForPriorInboxEntries(sessionID: string, capturedItemIDs: ReadonlySet<string>) {
+    if (capturedItemIDs.size === 0 && !SessionStatus.isActive(sessionID)) return
+    const isReady = () => {
+      const view = SessionInbox.view(sessionID)
+      if (view.parked && !SessionStatus.isActive(sessionID)) return true
+      const stillQueued =
+        view.nextTurn.some((item) => capturedItemIDs.has(item.id)) ||
+        view.nextStep.some((item) => capturedItemIDs.has(item.id))
+      if (stillQueued) return false
+      return !SessionStatus.isActive(sessionID)
+    }
+    if (isReady()) return
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const cleanups: Array<() => void> = []
+      const finish = (err?: unknown) => {
+        if (settled) return
+        settled = true
+        for (const cleanup of cleanups) cleanup()
+        if (err) reject(err)
+        else resolve()
+      }
+      const check = () => {
+        try {
+          if (isReady()) finish()
+        } catch (err) {
+          finish(err)
+        }
+      }
+      cleanups.push(
+        Bus.subscribe(SessionInbox.Event.Updated, (evt) => {
+          if (evt.properties.view.sessionID === sessionID) check()
+        }),
+      )
+      cleanups.push(
+        Bus.subscribe(SessionStatus.Event.Status, (evt) => {
+          if (evt.properties.sessionID === sessionID) check()
+        }),
+      )
+      cleanups.push(
+        Bus.subscribe(Session.Event.Deleted, (evt) => {
+          if (evt.properties.info.id === sessionID) {
+            finish(new NamedError.Unknown({ message: `Session ${sessionID} was deleted before command execution` }))
+          }
+        }),
+      )
+      // Re-check immediately after subscribing to close any race window.
+      check()
+    })
+  }
 
   export const CommandInput = z.object({
     messageID: Identifier.schema("message").optional(),
@@ -182,18 +251,30 @@ export namespace SessionCommand {
       variant: input.variant,
     }), typeof input.extra?.taskID === "string" ? input.extra.taskID : undefined)
 
-    // Bind the final plugin-edited parts to the selection checked before expansion.
-    Database.immediateTransaction(db => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))
-    const prepared = preparedUserMessageFromPreflight({ prompt: promptInput, config, session, identity, modelPreflight })
-    const result = await prompt(promptInput, { prepared })
+    // Capture inbox entries that were already ahead of this command when it
+    // arrived, then serialize execution behind them so busy direct commands
+    // never overtake older FIFO inbox items or share another item's reply.
+    const capturedInbox = SessionInbox.view(input.sessionID)
+    const priorInboxIDs = new Set<string>([
+      ...capturedInbox.nextStep.map((item) => item.id),
+      ...capturedInbox.nextTurn.map((item) => item.id),
+    ])
 
-    await Bus.publishAfterCommit(Command.Event.Executed, {
-      name: input.command,
-      sessionID: input.sessionID,
-      arguments: input.arguments,
-      messageID: result.info.id,
+    return await runInCommandOrder(input.sessionID, async () => {
+      await waitForPriorInboxEntries(input.sessionID, priorInboxIDs)
+      // Bind the final plugin-edited parts to the selection checked before expansion.
+      Database.immediateTransaction(db => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))
+      const prepared = preparedUserMessageFromPreflight({ prompt: promptInput, config, session, identity, modelPreflight })
+      const result = await prompt(promptInput, { prepared })
+
+      await Bus.publishAfterCommit(Command.Event.Executed, {
+        name: input.command,
+        sessionID: input.sessionID,
+        arguments: input.arguments,
+        messageID: result.info.id,
+      })
+
+      return result
     })
-
-    return result
   }
 }

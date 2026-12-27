@@ -218,6 +218,12 @@ export async function verifyGitRemote(directory: string, source: string) {
 }
 
 export async function validateSkillDirectory(dir: string): Promise<Skill.Definition[]> {
+  if (dir.includes("\0")) {
+    throw new Skill.InvalidError({
+      path: dir,
+      message: "Skill source path contains an invalid NUL byte.",
+    })
+  }
   const info = await stat(dir).catch((error: unknown) => {
     if (error && typeof error === "object" && "code" in error) {
       if (error.code === "ENOENT") {
@@ -226,6 +232,18 @@ export async function validateSkillDirectory(dir: string): Promise<Skill.Definit
       if (error.code === "ENOTDIR") {
         throw new SkillDirectoryError(dir, "not_directory", `Skill source is not a directory: ${dir}`)
       }
+      if (error.code === "ERR_INVALID_ARG_VALUE") {
+        throw new Skill.InvalidError({
+          path: dir,
+          message: `Invalid skill source path: ${error instanceof Error ? error.message : String(error)}`,
+        })
+      }
+    }
+    if (error instanceof TypeError) {
+      throw new Skill.InvalidError({
+        path: dir,
+        message: `Invalid skill source path: ${error.message}`,
+      })
     }
     throw error
   })

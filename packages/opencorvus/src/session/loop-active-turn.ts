@@ -15,7 +15,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { SessionProcessor } from "./processor"
 import { SessionStatus } from "./status"
 import { ensureTitle } from "./prompt/title"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { SessionPromptLoopFinishedError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
 import { isExecutionCancellationError } from "./prompt/cancellation"
@@ -112,9 +112,39 @@ export async function executeActiveTurn({
       sessionID,
       users.map((user) => user.id),
     )
+    const failedAutomationWakeIDs: string[] = []
     for (const user of users) {
-      if (completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user))
+      if (completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user)) {
         retired.add(user.id)
+        continue
+      }
+      const wakeReason = user.extra?.wake_reason as { source?: string; fireID?: string } | undefined
+      if (wakeReason?.source === "scheduler.automation" && typeof wakeReason.fireID === "string") {
+        failedAutomationWakeIDs.push(user.id)
+      }
+    }
+    if (failedAutomationWakeIDs.length > 0) {
+      // Never admit a scheduled automation wake whose fire/run already settled
+      // terminally failed into a later unrelated user turn.
+      const failedFires = new Set(
+        Database.use((db) =>
+          db
+            .select({
+              fireID: sql<string>`r.fire_id`,
+            })
+            .from(sql`automation_run r`)
+            .innerJoin(sql`automation_run_receipt rec`, sql`rec.run_id = r.id`)
+            .where(sql`rec.outcome = 'failed'`)
+            .all()
+            .map((row) => row.fireID),
+        ),
+      )
+      for (const user of users) {
+        const wakeReason = user.extra?.wake_reason as { source?: string; fireID?: string } | undefined
+        if (wakeReason?.source === "scheduler.automation" && typeof wakeReason.fireID === "string" && failedFires.has(wakeReason.fireID)) {
+          retired.add(user.id)
+        }
+      }
     }
     return retired
   }
@@ -202,14 +232,24 @@ export async function executeActiveTurn({
           )
         : undefined
       // A queue wake has no reply attachment. Advance to the next
-      // real input instead of continuing an interrupted tool step.
+      // real input instead of continuing an interrupted tool step or copied fork history.
       const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)
       const startingInbox =
-        inboxWake && !standby && currentStep === 0 && !attachedTargets.size && !deliver.length && tail?.role === "user"
+        inboxWake && !standby && currentStep === 0 && !attachedTargets.size && !deliver.length
+      const copiedForkTail = startingInbox && tail?.copySources !== undefined
       const priorWake =
-        startingInbox && input.resume_mission_from && !compaction && isPriorConversationWake(session, tail)
+        startingInbox &&
+        tail?.role === "user" &&
+        input.resume_mission_from &&
+        !compaction &&
+        isPriorConversationWake(session, tail)
       const startsWithQueuedInput =
-        startingInbox && !tail.deliveryLane && !tail.extra?.wake_reason && !continuationSource(tail)
+        copiedForkTail ||
+        (startingInbox &&
+          tail?.role === "user" &&
+          !tail.deliveryLane &&
+          !tail.extra?.wake_reason &&
+          !continuationSource(tail))
       if (!turn || startsWithQueuedInput || priorWake || stopped) {
         if (
           await tryAdmitNextTurnInbox({

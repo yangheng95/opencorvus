@@ -4,7 +4,9 @@ import {
   projectAutomationRunsInTransaction,
   type AutomationRow,
 } from "../automation-projection"
-import { Database, eq } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
+import { MessageTable } from "@/session/session.sql"
+import { deterministicAutomationID } from "../automation-identity"
 import { activeControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import {
   AutomationFireAttemptReceiptTable,
@@ -162,5 +164,14 @@ function appendAutomationFailureReceipts(
         time_created: now,
       })
       .run()
+    if (retryAt === null) {
+      const wakeMessageID = deterministicAutomationID("msg", run.id)
+      db.run(sql`
+        UPDATE ${MessageTable}
+        SET data = json_remove(${MessageTable.data}, '$.pendingDelivery')
+        WHERE ${MessageTable.id} = ${wakeMessageID}
+          AND json_extract(${MessageTable.data}, '$.pendingDelivery') = 1
+      `)
+    }
   }
 }

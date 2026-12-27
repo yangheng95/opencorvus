@@ -37,7 +37,9 @@ import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
 import { Message } from "./message"
+import { EffectiveConfig } from "@/config/effective"
 import { preflightInboxSelection } from "./inbox-admission"
+import { preflightUserMessageModel } from "./prompt/parts"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt/execution"
 import { SessionPromptState } from "./prompt/state"
@@ -126,10 +128,32 @@ export namespace SessionHarnessDriver {
               const owner = SessionPromptState.promptPhase(sessionID, session.directory) === "open"
                 ? SessionPromptState.promptOwner(sessionID)
                 : undefined
-              const { agentID } = await preflightInboxSelection(session, {
-                requestID: op.type === "steer" ? op.requestID ?? op.submissionID : submissionID,
+              const reqID = op.type === "steer" ? op.requestID ?? op.submissionID : submissionID
+              const identity = await preflightInboxSelection(session, {
+                requestID: reqID,
                 agent: op.agent, model: op.model, variant: op.variant,
               })
+              const { agentID } = identity
+              // Validate an explicitly supplied model up front even when variant is omitted,
+              // matching direct prompt admission while preserving duplicate-request replay.
+              if (
+                op.model !== undefined &&
+                op.variant === undefined &&
+                !(reqID && SessionInbox.hasRequest(session.id, reqID))
+              ) {
+                const layers = await EffectiveConfig.layers({
+                  sessionID: session.id,
+                  expectedProjectID: session.projectID,
+                })
+                const config = await layers.effective()
+                await preflightUserMessageModel({
+                  prompt: { sessionID: session.id, model: op.model, variant: undefined },
+                  config,
+                  identity,
+                  layers,
+                  requireAvailableModel: true,
+                })
+              }
               // A stop or withdrawal during role resolution precedes this admission.
               options?.signal?.throwIfAborted()
               withdraw.signal.throwIfAborted()

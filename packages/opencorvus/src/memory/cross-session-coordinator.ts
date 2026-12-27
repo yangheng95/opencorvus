@@ -121,10 +121,24 @@ export namespace CrossSessionMemoryCoordinator {
 
         const organized = await ProjectMemoryOrganizer.run({ projectID, abort: input?.abort })
         input?.abort?.throwIfAborted()
-        const globalOrganized = await GlobalUserMemory.organize({
-          sessionID: input?.sessionID,
-          abort: input?.abort,
-        })
+        let globalOrganized: Awaited<ReturnType<typeof GlobalUserMemory.organize>>
+        try {
+          globalOrganized = await GlobalUserMemory.organize({
+            sessionID: input?.sessionID,
+            abort: input?.abort,
+          })
+        } catch (error) {
+          if (input?.abort?.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error
+          log.warn("Global USER_MEMORY.MD organization failed during project sync; returning settled project state", {
+            projectID,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          const snapshot = GlobalUserMemory.read()
+          globalOrganized = {
+            status: snapshot.status,
+            revision: snapshot.revision,
+          }
+        }
 
         return {
           projectID,

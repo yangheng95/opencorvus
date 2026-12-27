@@ -143,7 +143,10 @@ export namespace SessionInboxRunner {
                 () => reservation.signal.throwIfAborted(),
               )
               if (result === "handed_off") return
-              if (!SessionInbox.hasPending(sessionID) && !MessageStore.hasPendingInput(sessionID)) break
+              const pendingWake = SessionPromptOwner.pendingHandoff(sessionID)
+              const hasRequestedInbox =
+                pendingWake > 0 && SessionInbox.hasPendingThrough(sessionID, pendingWake)
+              if (!hasRequestedInbox && !MessageStore.hasPendingInput(sessionID)) break
             }
           },
         })

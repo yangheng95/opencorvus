@@ -155,6 +155,13 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   // Bind the inclusive fork boundary and every later message (including
   // copied messages), even when a new turn has no file changes.
   const priorBoundaries = priorRewindBoundaries(sessionID, worktree, offsets)
+  const pendingAffectedFiles = await filterPendingAffectedFiles({
+    steps,
+    mixed,
+    priorBoundaries,
+    affectedFiles: [...affectedFiles].sort(),
+    worktree,
+  })
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
     matched.map(record => record.id), steps, eviction, [...priorBoundaries],
@@ -168,11 +175,62 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
     messagesAfterTarget: after.length,
     patchCount,
     checkpointCount: matched.length,
-    affectedFiles: [...affectedFiles].sort(),
+    affectedFiles: pendingAffectedFiles,
     steps,
     mixed,
     priorBoundaries,
   }
+}
+
+async function filterPendingAffectedFiles(input: {
+  steps: SessionRewindPlan["steps"]
+  mixed: Map<string, string>
+  priorBoundaries: Map<string, number>
+  affectedFiles: string[]
+  worktree: string
+}): Promise<string[]> {
+  if (input.affectedFiles.length === 0) return []
+  const boundaries = new Map(input.priorBoundaries)
+  const firstByKey = new Map<string, RewindFile>()
+  for (const [index, step] of input.steps.entries()) {
+    const resumeBefore = (file: string) => {
+      const key = Filesystem.normalizeForCompare(path.resolve(input.worktree, file))
+      const offset = boundaries.get(key)
+      return offset !== undefined && index >= offset && boundaries.delete(key)
+    }
+    const stepFiles: RewindFile[] = "messageID" in step
+      ? step.files.map((file) => (resumeBefore(file.filePath) ? { ...file, resumeBefore: true } : file))
+      : await Snapshot.checkpointFiles({ ...step, resumeBefore: step.files.filter(resumeBefore) }).catch(() => [])
+    for (const file of stepFiles) {
+      const key = Filesystem.normalizeForCompare(path.resolve(file.filePath))
+      if (!firstByKey.has(key)) firstByKey.set(key, file)
+    }
+  }
+  const alreadyAtTarget = new Set<string>()
+  for (const [key, first] of firstByKey) {
+    const resolved = path.resolve(first.filePath)
+    if (!first.existedBefore) {
+      if (!fs.existsSync(resolved)) alreadyAtTarget.add(key)
+      continue
+    }
+    if (first.beforeHash) {
+      try {
+        const stat = fs.lstatSync(resolved)
+        if (stat.isFile() && stat.size <= 16 * 1024 * 1024) {
+          const currentBytes = fs.readFileSync(resolved)
+          if (sha256(currentBytes) === first.beforeHash) alreadyAtTarget.add(key)
+        }
+      } catch {
+        // File missing or unreadable when before-state existed: still pending restore.
+      }
+    }
+  }
+  if (alreadyAtTarget.size === 0) return input.affectedFiles
+  return input.affectedFiles.filter((displayPath) => {
+    const resolved = path.isAbsolute(displayPath) ? path.resolve(displayPath) : path.resolve(input.worktree, displayPath)
+    const key = Filesystem.normalizeForCompare(resolved)
+    return !alreadyAtTarget.has(key)
+  })
 }
 
 function formatRewindDisplayPath(file: string, baseDir: string): string {

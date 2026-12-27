@@ -179,7 +179,7 @@ export namespace SessionWake {
     const resolvedPromptInput = { ...prompt, agent: identity.agentID }
     const modelPreflight = await preflightUserMessageModel({
       prompt: resolvedPromptInput, config, identity, layers,
-      requireAvailableModel: reason.source === "continuous_goal",
+      requireAvailableModel: reason.source === "continuous_goal" || reason.source === "scheduler.automation",
       carryVariantFrom: input.carryVariantFrom,
     })
     const prepared = preparedUserMessageFromPreflight({

@@ -356,6 +356,7 @@ export function updatePartRow(
     operation?: "appendContext"
     external?: boolean
     snapshot?: boolean
+    copiedPartTime?: number
   },
   transaction?: Database.TxOrDb,
 ): { outputPart: Message.Part; wrotePart: boolean } {
@@ -408,9 +409,11 @@ export function updatePartRow(
       }
       acceptedToolResult = options.settledToolPartID !== undefined
     }
-    const importedTime = options.snapshot && providedOrderKey
-      ? requireTimelineEntityOrderKey(providedOrderKey, "part", id).timeCreated
-      : undefined
+    const importedTime =
+      options.copiedPartTime ??
+      (options.snapshot && providedOrderKey
+        ? requireTimelineEntityOrderKey(providedOrderKey, "part", id).timeCreated
+        : undefined)
     const time = importedTime ?? Math.max(requestedTime, message.timeCreated)
     messageOrderKey = timelineMessageOrderKey({
       info: {

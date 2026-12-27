@@ -1,4 +1,6 @@
+import fs from "node:fs"
 import path from "node:path"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import {
   ARTIFACT_SPACE_CATEGORIES,
@@ -87,6 +89,25 @@ function safeParseJson<T>(raw: string | null): T | null {
   }
 }
 
+function resolveAvailableSourceDownload(raw: string | null) {
+  const parsed = safeParseJson<{ kind?: string; url?: string; mime?: string; filename?: string; bytes?: number; sha?: string }>(raw)
+  if (!parsed) return null
+  if (parsed.kind === "attachment" && typeof parsed.url === "string") {
+    const match = /^\/attachment\/([^/?#]+)\/([^/?#]+)$/.exec(parsed.url)
+    if (match) {
+      try {
+        const projectID = decodeURIComponent(match[1]!)
+        const name = decodeURIComponent(match[2]!)
+        const abs = AttachmentStore.resolveAbsolute(projectID, name)
+        if (!abs || !fs.existsSync(abs)) return null
+      } catch {
+        return null
+      }
+    }
+  }
+  return parsed
+}
+
 function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
   const projectName = row.project_name?.trim() || basenameOfPath(row.directory) || row.project_id
   return ArtifactSpaceItem.parse({
@@ -108,7 +129,7 @@ function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
     ...(row.subtitle_metrics_json ? { subtitleMetrics: JSON.parse(row.subtitle_metrics_json) } : {}),
     byteSize: row.byte_size,
     coverUrl: row.cover_url,
-    sourceDownload: safeParseJson(row.source_download_json),
+    sourceDownload: resolveAvailableSourceDownload(row.source_download_json),
     locator: JSON.parse(row.locator_json),
     pinned: row.time_pinned !== null,
     pinnedAt: row.time_pinned,

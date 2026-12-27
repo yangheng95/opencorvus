@@ -251,6 +251,21 @@ function idleGoalFrontier(
       if (status.type === "terminal" && status.reason === "aborted") return stop.id
     }
   }
+  // An explicit active resume after a settled non-retryable provider rejection
+  // establishes a new boundary and is eligible for one continuation anchored to
+  // that resumed revision.
+  if (
+    goal?.status === "active" &&
+    assistant &&
+    info &&
+    !assistant.retryable &&
+    info.finish === "error" &&
+    info.error?.name === "APIError" &&
+    assistant.settledSeq !== null &&
+    assistant.settledSeq <= goalReplyBoundary(owner.sessionID, goal.revision)
+  ) {
+    return `${info.id}:${goal.revision}`
+  }
   // Only the first turn of a replacement can follow an earlier goal's completion.
   if (goal?.turnsAccepted) return
   const wake = { sessionID: owner.sessionID, messageID: user.id }

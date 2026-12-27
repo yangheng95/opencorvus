@@ -12,10 +12,12 @@ import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
 import { Instance } from "@/project/instance"
-import { Database, eq } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { registeredDirectories } from "@/project/project-registry"
 import { samePath } from "@/project/project-identity"
 import { SessionTable } from "@/session/session.sql"
+import { AutomationDefinitionTombstoneTable, AutomationTable } from "@/scheduler/automation.sql"
+import { sessionNotDeletedSql } from "@/session/retention-predicate"
 
 const removalLocks = new Map<string, Promise<unknown>>()
 const ownerPath = path.join(Global.Path.data, "provider-removal-owner")
@@ -63,15 +65,79 @@ async function anotherScopeStillUsesProvider(providerID: string, excludedDirecto
       if (excludedDirectory && samePath(directory, excludedDirectory)) continue
       if (usesProvider(await Config.snapshotForProject(directory))) return "shared"
     }
-    const referenced = Database.use((db) => db
-      .select({ metadata: SessionTable.metadata })
-      .from(SessionTable)
-      .all()
-      .some(({ metadata }) => providerOverlayPaths(metadata?.configOverlay, providerID).length > 0))
+    const referenced = Database.use((db) => {
+      const sessionUses = db
+        .select({ metadata: SessionTable.metadata })
+        .from(SessionTable)
+        .where(sessionNotDeletedSql(SessionTable.id))
+        .all()
+        .some(({ metadata }) => providerOverlayPaths(metadata?.configOverlay, providerID).length > 0)
+      if (sessionUses) return true
+      // Also include live non-tombstoned automation definitions bound to this provider.
+      const automationUses = db
+        .select({ id: AutomationTable.id })
+        .from(AutomationTable)
+        .where(
+          and(
+            eq(AutomationTable.model_provider_id, providerID),
+            sql`${AutomationTable.revision} = (
+              SELECT MAX(a2.revision) FROM automation a2 WHERE a2.definition_id = ${AutomationTable.definition_id}
+            )`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${AutomationDefinitionTombstoneTable} t
+              WHERE t.definition_id = ${AutomationTable.definition_id}
+                AND t.revision > ${AutomationTable.revision}
+            )`,
+          ),
+        )
+        .limit(1)
+        .get()
+      return Boolean(automationUses)
+    })
     return referenced ? "shared" : "unused"
   } catch {
     return "unresolved"
   }
+}
+
+async function clearRemovedGlobalProviderSessionOverlays(providerID: string): Promise<string[][]> {
+  // Preserve session overrides in projects that still independently declare this provider.
+  const independentDirectories: string[] = []
+  for (const directory of registeredDirectories()) {
+    if (!directory) continue
+    try {
+      const projectConfig = await Config.snapshotForProject(directory)
+      if (projectConfig.provider && Object.hasOwn(projectConfig.provider, providerID)) {
+        independentDirectories.push(directory)
+      }
+    } catch {
+      // Conservative: if a project config cannot be inspected, preserve its overlays.
+      independentDirectories.push(directory)
+    }
+  }
+  const detached: string[][] = []
+  Database.immediateTransaction((db) => {
+    const rows = db
+      .select({ id: SessionTable.id, directory: SessionTable.directory, metadata: SessionTable.metadata })
+      .from(SessionTable)
+      .where(sessionNotDeletedSql(SessionTable.id))
+      .all()
+    const now = Date.now()
+    for (const row of rows) {
+      if (independentDirectories.some((dir) => samePath(dir, row.directory))) continue
+      const metadata = row.metadata
+      if (!metadata || !isRecord(metadata.configOverlay)) continue
+      const paths = detachOverlayModels(metadata.configOverlay, providerID)
+      if (!paths.length) continue
+      if (Object.keys(metadata.configOverlay).length === 0) delete metadata.configOverlay
+      db.update(SessionTable)
+        .set({ metadata, time_updated: now })
+        .where(eq(SessionTable.id, row.id))
+        .run()
+      for (const path of paths) detached.push(["session", row.id, "configOverlay", ...path])
+    }
+  })
+  return detached
 }
 
 function clearRemovedProviderSessionOverlays(projectID: string, directory: string, providerID: string): string[][] {
@@ -143,41 +209,49 @@ export async function removeProvider(input: {
       const currentProjectID = input.scope === "project" ? Instance.current()?.project.id : undefined
       if (currentProjectID) {
         removedReferences.push(...clearRemovedProviderSessionOverlays(currentProjectID, Instance.directory, input.providerID))
+      } else if (input.scope === "global") {
+        removedReferences.push(...(await clearRemovedGlobalProviderSessionOverlays(input.providerID)))
       }
       const canDisconnect = input.scope === "global" || Boolean(currentProjectID && (ownedInScope || removedReferences.length))
       const dependency = await anotherScopeStillUsesProvider(input.providerID, currentProjectID ? Instance.directory : undefined)
       if (!canDisconnect || dependency !== "unused") {
-        // Keep the wire enum for clients. The receipt explains intentional retention
-        // separately from an incomplete inventory requiring another inspection.
+        // Inspect the stored auth entry so the receipt never reports "absent"
+        // while also claiming a credential was intentionally retained.
         const unresolved = dependency === "unresolved"
-        const storedCredential =
-          dependency === "unused" ? await Auth.inspect(input.providerID).catch(() => undefined) : undefined
-        const retainedUnownedCredential = !canDisconnect && dependency === "unused" && Boolean(storedCredential?.info)
+        const storedCredential = await Auth.inspect(input.providerID).catch(() => undefined)
+        const hasStoredCredential = Boolean(storedCredential?.info)
+        const retainedUnownedCredential = !canDisconnect && dependency === "unused" && hasStoredCredential
+        const retainedSharedCredential = dependency === "shared" && hasStoredCredential
+        const residue: Array<{ owner: "credential"; message: string }> = unresolved
+          ? [
+              {
+                owner: "credential",
+                message: "Credential retained because dependency inspection could not be completed",
+              },
+            ]
+          : retainedSharedCredential
+            ? [
+                {
+                  owner: "credential",
+                  message: "Credential retained because another scope shares this provider",
+                },
+              ]
+            : retainedUnownedCredential
+              ? [
+                  {
+                    owner: "credential",
+                    message: "Global credential retained because this project does not own the shared provider credential",
+                  },
+                ]
+              : []
         return ProviderRemovalReceipt.parse({
           providerID: input.providerID,
           scope: input.scope,
           status: unresolved ? "committed_with_residue" : "committed",
           config: "committed",
           removedReferences,
-          credential: unresolved ? "residue" : "absent",
-          residue:
-            dependency !== "unused"
-              ? [
-                  {
-                    owner: "credential",
-                    message: unresolved
-                      ? "Credential retained because dependency inspection could not be completed"
-                      : "Credential retained because another scope shares this provider",
-                  },
-                ]
-              : retainedUnownedCredential
-                ? [
-                    {
-                      owner: "credential",
-                      message: "Global credential retained because this project does not own the shared provider credential",
-                    },
-                  ]
-                : [],
+          credential: unresolved || hasStoredCredential ? "residue" : "absent",
+          residue,
         })
       }
 

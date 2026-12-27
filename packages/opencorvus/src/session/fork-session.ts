@@ -6,6 +6,7 @@ import { SessionEventTable, TodoTable, type SessionKind } from "./session.sql"
 import { Project } from "../project/project"
 import { Message } from "./message"
 import { MessageCopyEvidence } from "./copy-evidence"
+import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { copiedMcpAppMetadata, prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
 import { copyMessageInteractiveArtifactsInTransaction } from "@/interactive-artifact/persist"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -84,7 +85,11 @@ export function createSessionFork({
   writeMessageContent(
     db: Database.TxOrDb,
     message: Pick<Message.WithParts, "info" | "parts">,
-    options: { publish: false; copiedTools: ReadonlyMap<string, CopiedToolFacts> },
+    options: {
+      publish: false
+      copiedTools: ReadonlyMap<string, CopiedToolFacts>
+      copiedPartTimes?: ReadonlyMap<string, number>
+    },
   ): void
 }) {
   return fn(
@@ -414,7 +419,7 @@ export function createSessionFork({
           }
           return copied
         }
-        const clones: { info: Message.Info; parts: Message.Part[] }[] = []
+        const clones: { info: Message.Info; parts: Message.Part[]; partTimes: Map<string, number> }[] = []
         const artifactCopies: { sourceMessageID: string; messageID: string; artifacts: ReadonlyMap<string, string> }[] =
           []
 
@@ -480,8 +485,13 @@ export function createSessionFork({
             delete clonedInfo.activationID
             clonedInfo = AssistantDiagnostics.rebind(clonedInfo, AssistantDiagnostics.identity(clonedInfo))
           }
+          const copiedPartTimes = new Map<string, number>()
           const clonedParts = msg.parts.map((part) => {
             const { orderKey: _clonedPartOrderKey, ...partInfo } = part
+            const newPartID = partIDs.get(part.id)!
+            if (part.orderKey) {
+              copiedPartTimes.set(newPartID, requireTimelineEntityOrderKey(part.orderKey, "part", part.id).timeCreated)
+            }
             const originalToolPartID = "toolPartID" in part ? part.toolPartID : undefined
             const toolPartID = originalToolPartID === undefined ? undefined : partIDs.get(originalToolPartID)
             if (originalToolPartID !== undefined && toolPartID === undefined) {
@@ -500,7 +510,7 @@ export function createSessionFork({
               ...((part.type === "text" || part.type === "tool") &&
                 part.metadata && { metadata: rebind(part.metadata) }),
               ...(completed && { state: { ...completed, metadata: rebind(completed.metadata) } }),
-              id: partIDs.get(part.id)!,
+              id: newPartID,
               messageID: clonedInfo.id,
               sessionID: prepared.id,
               ...(toolPartID ? { toolPartID } : {}),
@@ -510,7 +520,7 @@ export function createSessionFork({
                 : {}),
             } as Message.Part
           })
-          clones.push({ info: clonedInfo, parts: clonedParts })
+          clones.push({ info: clonedInfo, parts: clonedParts, partTimes: copiedPartTimes })
         }
         // The two arrays share the snapshot order. Index only forks that carry coverage.
         let positions: Map<string, number> | undefined
@@ -712,7 +722,11 @@ export function createSessionFork({
                   timeCreated: session.time.created,
                 })
               }
-              writeMessageContent(db, clone, { publish: false, copiedTools })
+              writeMessageContent(db, clone, {
+                publish: false,
+                copiedTools,
+                copiedPartTimes: clone.partTimes,
+              })
             }
           }
           inheritWindow(window)

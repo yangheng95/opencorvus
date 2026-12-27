@@ -85,6 +85,7 @@ export function writeMessageContent(
     beforeVisibilityEffects?: (createdAt: number) => void
     snapshot?: boolean
     copiedTools?: ReadonlyMap<string, CopiedToolFacts>
+    copiedPartTimes?: ReadonlyMap<string, number>
   },
 ) {
   const existing = db.select({ sessionID: MessageTable.session_id, createdAt: MessageTable.time_created })
@@ -93,7 +94,16 @@ export function writeMessageContent(
   const writtenParts: Message.Part[] = []
   const write = (part: Message.Part) => {
     assertPartOwner(info, part)
-    const written = updatePartRow(part, { publish: false, snapshot: options.snapshot, copiedTool: options.copiedTools?.get(part.id) }, db)
+    const written = updatePartRow(
+      part,
+      {
+        publish: false,
+        snapshot: options.snapshot,
+        copiedTool: options.copiedTools?.get(part.id),
+        copiedPartTime: options.copiedPartTimes?.get(part.id),
+      },
+      db,
+    )
     if (written.wrotePart && options.publish) writtenParts.push(written.outputPart)
   }
   const completing = existing && info.role === "assistant" && info.time.completed !== undefined
