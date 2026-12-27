@@ -99,4 +99,46 @@
 ---
 
 ## Delivery Ledger
-*(To be backfilled after verification and commit completion.)*
+
+### 1. Isolated Commit Sequence
+1. **`c610db13c`** — `docs(specs): record Slices AQ-AR Astra audit and remediation plan` (3 files, +104 lines; surgical +1 index lines in `specs/README.md` & `specs/records/2026-12/README.md`).
+2. **`d9d1f61ea`** — `fix(opencorvus,transport-protocol): resolve Slices AQ-AR provider auth prompts/execute 400 unions, archived session error schemas, attachment variant enum, canonical sessionID boundaries, and session title schema (AQ-01..AQ-05)` (16 files, +432/-65 lines).
+3. **`fb40895d0`** — `fix(overlay): resolve Slices AQ-AR terminal clear focus, provider discovery total under search, SideChat & main scroll-overflow gating, empty squad ZIP localization, squad install & mailbox mark-all-read focus, and mailbox Markdown preview (AR-01..AR-08)` (20 files, +330/-29 lines; surgical +1 `discovery.settings.section_description_filtered` lines in `en-US.json`/`zh-CN.json`).
+4. **`479f719b9`** — `chore(sdk,docs): sync openapi.json, js SDK gen, and bilingual api.mdx from HEAD for Slices AQ-AR contracts` (5 files, +2855/-129 lines; `api:routes-check ok` across 70 files / 14 streams, `docs:check ok` across 483 ops / 29 groups).
+5. **Delivery Ledger backfill commit** — this commit recording the final verification and SHA ledger below.
+
+### 2. Remediation Matrix (13/13 Clean Root-Cause Fixes, Zero Parallel Deferrals)
+
+| ID | Severity | Status | Verified Files |
+|---|---|---|---|
+| `AQ-01` | P2 | Fixed (`d9d1f61ea`, `479f719b9`) | `packages/opencorvus/src/provider/auth.ts`, `server/routes/{provider,global-provider-routes}.ts` (`resolveAuthMethod` shared lookup + typed 400 unions on `auth/prompts` & `auth/execute`) |
+| `AQ-02` | P2 | Fixed (`d9d1f61ea`, `479f719b9`) | `packages/opencorvus/src/server/error.ts`, `server/routes/session/inbox.ts` (`SessionInboxEditUnsupportedError` declared in `SessionExecutionBadRequest` & shared `SessionInboxBadRequest`) |
+| `AQ-03` | P3 | Fixed (`d9d1f61ea`, `479f719b9`) | `packages/transport-protocol/src/conversation-projection.ts`, `server/routes/attachment.ts`, `specs/current/architecture/07-panel.md` (`ATTACHMENT_IMAGE_VARIANTS` single enum + architecture doc alignment) |
+| `AQ-04` | P3 | Fixed (`d9d1f61ea`, `479f719b9`) | `packages/opencorvus/src/server/routes/session/{query,messages,conversation,lifecycle,execution}.ts`, `server/routes/{export,mission-skill}.ts` (23 clean public `sessionID` boundaries unified onto `Identifier.schema("session")`) |
+| `AQ-05` | P3 | Fixed (`d9d1f61ea`, `479f719b9`) | `packages/opencorvus/src/server/routes/session/lifecycle.ts` (`PATCH /session/:sessionID` `title` bound to shared `Session.TitleSchema`) |
+| `AR-01` | P2 | Fixed (`fb40895d0`) | `packages/overlay/src/components/terminal/PaneToolbar.tsx` (`pendingCloseFocus: "rename" \| "terminal" \| null` in `onCloseAutoFocus`) |
+| `AR-02` | P2 | Fixed (`fb40895d0`) | `packages/overlay/src/components/settings/providers/{controller,model,views}.*`, `i18n/{en-US,zh-CN}.json` (`totalDiscoveryCount` preserved alongside filtered match count) |
+| `AR-03` | P3 | Fixed (`fb40895d0`) | `packages/overlay/src/utils/scroll-overflow.ts`, `components/{SideChatPanel.transcript,SideChatPanel}.tsx` (real downward overflow gate; also closes deferred `AP-04`) |
+| `AR-04` | P3 | Fixed (`fb40895d0`) | `packages/overlay/src/utils/scroll-overflow.ts`, `components/conversation/{model,controller,views}.*` (shared downward overflow gate across resizes) |
+| `AR-05` | P3 | Fixed (`fb40895d0`) | `packages/overlay/src/utils/expert-squad-import-error.ts`, `services/expert-squad.ts`, `components/settings/market-model.tsx` (typed `ExpertSquadInvalidArchiveError` -> localized ZIP guidance) |
+| `AR-06` | P3 | Fixed (`fb40895d0`) | `packages/overlay/src/components/settings/{market-model,ExpertSquadMarketPanel}.tsx` (post-install focus handoff from disabled Install button to same card's Details button or search input) |
+| `AR-07` | P3 | Fixed (`fb40895d0`) | `packages/overlay/src/utils/mailbox-presentation.ts` (`formatMailboxDetailPreview` reusing `@opencorvus-ai/util/markdown-preview`) |
+| `AR-08` | P3 | Fixed (`fb40895d0`) | `packages/overlay/src/components/{MailboxPanel,mailbox-model}.tsx` (Mark-all-read focus handoff to search input / search toggle when unread reaches 0) |
+
+### 3. Automated Verification & Visible GUI Chromium Visual Audit
+- **Backend & Attachment Positive Contract Tests**: `bun test --timeout=30000 --cwd packages/opencorvus test/harness-slices-aq-ar-backend-remediation.test.ts test/server/attachment-download.test.ts test/server/attachment-image-display.test.ts` — **14/14 PASS** (4/4 new `AQ-01`–`AQ-05` with 83 expects + 10/10 attachment regression).
+- **Overlay Pure-Logic Positive Contract Tests**: `bun run --cwd packages/overlay test:unit -- test/harness-slices-aq-ar-ui-contracts.test.ts` — **4/4 PASS** (17 expects).
+- **Static & Build Gates**: `packages/overlay` `check:i18n` (**PASS**, 2 locales / 5,981 keys), `check:css-tokens` (**PASS**, 15,113 refs / 0 errors), `tsc --noEmit` (**PASS**), `build:vite` (**PASS**, freshly rebuilt after `AR-06` live refinement); `packages/sdk/js` `typecheck` (**PASS**); `api:routes-check --treeish HEAD` (**PASS**); `docs:check --treeish HEAD` (**PASS**).
+- **Visible GUI Chromium Visual Verification (`headless: false`, Node.js Playwright, isolated port `18515`, `pageErrors: []`, `consoleErrors: []`)**:
+  - All 9 full-viewport PNG screenshots under `scratch/slices-aq-ar/verify-shots-aq-ar/` manually inspected via `read_file`:
+    - `aqar01-en-ar02-providers-filter.png` (`en-US`, `1280×720`): displays `1 of 8 detected on this machine match your search`.
+    - `aqar02-zh-ar02-providers-filter.png` (`zh-CN` Light, `1280×720`): displays `本机共检测到 8 项，当前匹配 1 项`.
+    - `aqar03-zh-ar05-empty-zip.png` (`zh-CN` Light, `1440×900`): selecting zero-byte `empty-review.zip` via real file chooser renders localized Chinese ZIP error (`所选文件不是有效的 ZIP 压缩包。请选择完整的专家团导出包后重试。`) with collapsible details (`Archive "empty-review.zip" is empty (0 bytes)`).
+    - `aqar04-zh-ar06-squad-keyboard-install.png` (`1280×720`): initial live capture caught `finally { finishInstall(captured) }` clearing `activeInstall` before the `queueMicrotask` focus handoff ran; refined post-install guard to check scope & authority, rebuilt `build:vite`, and re-verified `Enter` on `Mining Resource Operations` Install moves focus ring directly to its enabled `Details` button (`[data-ui="expert-squad-market-preview"][data-squad-id="mining-resource-operations"]`).
+    - `aqar05-zh-ar01-terminal-clear-focus.png` (`zh-CN` Light, `1280×720`): after `More -> 清屏`, solid black cursor sits focused inside PowerShell (`document.activeElement` = `textarea.xterm-helper-textarea`), zero focus ring stuck on `...`.
+    - `aqar06-zh-ar03-sidechat-new-no-arrow.png` (`zh-CN` Light, `1440×900`): fresh SideChat (`scrollHeight: 567, clientHeight: 567, scrollTop: 0`) shows zero downward jump arrow (`jumpButtonCount: 0`).
+    - `aqar07-en-ar04-main-resize-no-arrow.png` (`en-US` Dark, `1280×720 -> 1440×900`): full conversation visible after viewport resize with zero downward jump arrow (`jumpButtonCount: 0`) on both Main Chat and SideChat.
+    - `aqar08-en-ar07-mailbox-markdown.png` (`en-US` Dark, `1440×900`): expanded `task.settled` mailbox card displays clean plain-text excerpt (`Verification result for notes/samples.csv - Data row count: 60 ... (item-1,color-1,20)`) with `hasRawStars: false`, `hasRawBackticks: false`.
+    - `aqar09-en-ar08-mailbox-mark-all-read-focus.png` (`en-US` Dark, `1440×900`): pressing `Enter` on Mark-all-read transitions to `All messages read`, disables the button, and moves focus cleanly onto `[data-ui="mailbox-search-toggle"]` with visible focus ring.
+  - Live HTTP verification on `18515` confirmed all 5 backend contracts (`AQ-01`–`AQ-05`).
+- **Cleanup**: `SCRATCH_AQ_AR_AUTH_LEFT=0`, `ALL_AQ_AR_PORTS_FREE=YES` (`18511`, `18512`, `18513`, `18515`).
