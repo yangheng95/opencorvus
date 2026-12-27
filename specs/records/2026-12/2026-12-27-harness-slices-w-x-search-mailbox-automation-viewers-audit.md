@@ -84,4 +84,46 @@
 
 ## Delivery Ledger
 
-_To be backfilled after verification, isolated commits, and push._
+### Commit History
+| Step | Commit SHA | Scope |
+| --- | --- | --- |
+| Spec & Index | `3429cf805` | Audit record, horizontal shared-mechanism analysis, remediation plan, and index links (`specs/README.md`, `specs/records/2026-12/README.md`) |
+| Batch A (Backend / Automations / Mailbox) | `ed1037a6f` | `W-01`–`W-03`, `X-04` + focused positive contract test suite `harness-slices-w-x-backend-remediation.test.ts` (7 files) |
+| Batch B (Overlay UI Workbench) | `371f423dd` | `X-01`–`X-03`, `X-05`–`X-07` + localized `en-US`/`zh-CN` keys + updated/new pure-logic contract test suites (13 files) |
+| OpenAPI & Bilingual API Docs Sync | `6f9fca337` | Synced `packages/sdk/openapi.json` and bilingual `api.mdx` strictly from committed `HEAD` for `W-02` (`POST /config/proxy/test` 400 union) |
+| Delivery Ledger Backfill | _This commit_ | Final SHAs, remediation matrix, automated checks, and 12-screenshot visible GUI Chromium verification evidence |
+
+### Remediation Matrix (10/10 Confirmed Findings Fixed, 0 Deferred)
+| ID | Severity | Area | Root-Cause Fix & Horizontal Coverage |
+| --- | --- | --- | --- |
+| `W-01` | P2 | Sidebar session search | Replaced sole remaining raw SQLite `like(...)` in `packages/opencorvus/src/chat/session.ts` with canonical `literalSessionSearchCondition` (`unicodeCaseInsensitiveGlob`), aligning `/coding/chat/sessions`, `/coding/work/sessions`, `/session`, and `/session/global` |
+| `W-02` | P3 | Proxy test 400 contract | Updated `POST /config/proxy/test` 400 OpenAPI schema in `packages/opencorvus/src/server/routes/config.ts` to `z.union([BAD_REQUEST_SCHEMA, NetworkProxyTestResponse])` matching `provider.test`, and synced `openapi.json` + bilingual `api.mdx` |
+| `W-03` | P3 | Mailbox settlement outcomes | Added `formatSettledAssistantExcerpt(...)` and single-query `PartTable` batch lookup in `packages/opencorvus/src/engine/mailbox.ts` so `task.settled` displays and searches real bounded assistant outcomes (with neutral fallback for silent settlements) while keeping immutable `ProtocolEvent` rows |
+| `X-01` | P2 | Markdown find clear scroll | Batched `setIndex(0)` + `setQuery(...)` in `packages/overlay/src/components/MarkdownPreviewFind.tsx` (`onValueChange`, `onClear`, `close`) so clearing search leaves scroll position stationary (`deltaPx: 0`) |
+| `X-02` | P2 | CSV sorted-edit focus reveal | Added `computeScrollRevealTop(...)` (`packages/overlay/src/utils/table-navigation.ts`) and wired sticky-header-aware reveal inside `WorkspaceTablePreview.tsx`'s scroll region before `focus({ preventScroll: true })` |
+| `X-03` | P2 | PDF/document quote bar overlap | Added `computeSelectionToolbarBottomOffset(...)` (`packages/overlay/src/utils/document-selection.ts`) and live range bounds tracking in `DocumentSelectionActions.tsx` (recalculating on scroll, resize, and comment expansion) while preserving Excel bottom-tab clearance |
+| `X-04` | P2 | Global automation result title | Threaded optional `title` through `GlobalConversationCreator` (`contracts.ts`), `GlobalConversationService.create` (`global-chat-service.ts`), and `wake.ts` (`title: job.name`), persisting the automation name while preserving later user renames |
+| `X-05` | P3 | CSV Tab / Shift+Tab traversal | Added `resolveTablePostCommitTarget(...)` (`packages/overlay/src/utils/table-navigation.ts`) so `Tab` advances and `Shift+Tab` reverses across current visible editable cells while `Enter`/`Escape` retain the committed cell |
+| `X-06` | P3 | ZIP folder count coherence | Aligned `ZipDirectory.directories` to declared directory entries (`files + directories === entries.length`), exposed `logicalDirectories` (`packages/overlay/src/services/zip-archive.ts`), and surfaced explicit localized folder-path breakdown in `ZipPreview.tsx` |
+| `X-07` | P3 | Singular document quote labels | Added `document.page`, `document.line`, and `document.slide` in `en-US.json`/`zh-CN.json` and updated `formatDocumentContextForChat` (`right-dock-chat-bridge.ts`) across PDF, DOCX, PPTX, and Markdown |
+
+### Automated & Visual Verification Results
+- **Positive Contract & Regression Tests**:
+  - `packages/opencorvus`: `harness-slices-w-x-backend-remediation.test.ts` — **4/4 pass** (50 expects).
+  - `packages/overlay`: `harness-slices-w-x-ui-contracts.test.ts` + `zip-archive.test.ts` + `right-dock-chat-bridge.test.ts` + `delimited-text-edit.test.ts` + `harness-slices-u-v-ui-contracts.test.ts` — **68/68 pass** (225 expects).
+- **Static, Build & Contract Checks**:
+  - `packages/overlay`: `check:i18n` **PASS** (2 locales, 5,937 keys); `check:css-tokens` **PASS** (15,030 references, 0 errors); `tsc --noEmit` **PASS** (0 errors); `build:vite` **PASS**.
+  - Repository: `check:architecture-index` **PASS**; `check:module-topology` **PASS** (0 cycles); `api:routes-check --treeish HEAD` **PASS** (7 rules, 70 files, 14 streams); `docs:check --treeish HEAD` **PASS** (479 ops, 29 groups).
+- **Visible GUI Chromium Verification (`headless: false`, isolated port `18485`, `pageErrors: []`, `consoleErrors: []`)**:
+  - Live HTTP verification of `W-01` (`Budget 100%` / `Budget État`) and `W-02` (`400` + `BadRequestError` & `NetworkProxyTestResponse` in `/doc`) confirmed on port `18485`.
+  - All 12 full-viewport bilingual screenshots manually visually inspected via `read_file`:
+    - `wx01-zh-x04-automation-history.png`, `wx02-zh-x04-automation-result.png` (`X-04`, `zh-CN` Light `1440×900`): run history, conversation header, and sidebar all retain `Astra Verify Juniper`.
+    - `wx03b-zh-x03-pdf-footer-clear.png`, `wx11-en-x03-pdf-footer-clear.png` (`X-03`, `zh-CN` Light & `en-US` Dark `1163×654` @ `110%`): PDF footer word `Horizon` is 100% visible & hit-testable (`hitInsideBar: false`) with quote toolbar lifted cleanly `+8.6px` above the selection.
+    - `wx04-zh-x06-zip-counts.png`, `wx08-en-x06-zip-counts.png` (`X-06`, both locales): `3 个文件 · 1 个文件夹成员（含 3 个目录路径）` / `Files: 3 · Folder entries: 1 (3 folder paths)` aligned directly above `4 / 4` members.
+    - `wx05-zh-x02-csv-revealed.png` (`X-02`, `zh-CN` Light `1163×654` @ `110%`): editing `Units` to `999` under ascending sort scrolled table container (`scrollTop: 117.3`) so focused cell `999` stayed 100% inside viewport (`fullyVisible: true`).
+    - `wx06-en-x05-tab-forward.png`, `wx07-en-x05-shift-tab-back.png` (`X-05`, `en-US` Dark `1440×900`): `Tab` moved focus to `South` (`col 3`); `Shift+Tab` returned focus to `17` (`col 2`).
+    - `wx09-en-x01-md-last-match.png`, `wx10-en-x01-md-after-clear.png` (`X-01`, `en-US` Dark `1163×654` @ `110%`): clearing match `48 of 48` via `Escape` kept `Station 12` & `Appendix` stationary (`scrollTop: 3467 → 3467`, `deltaPx: 0`).
+    - `wx12-en-x07-singular-page.png` (`X-07`, `en-US` Dark `1163×654` @ `110%`): quoting page 2 produced singular `report.pdf · Page 2`.
+- **Hygiene & Resource Cleanup**:
+  - Temporary `auth.json` copies deleted (`SCRATCH_WX_AUTH_LEFT=0`).
+  - All isolated audit and verification ports freed (`PORT_18481_FREE=YES`, `PORT_18482_FREE=YES`, `PORT_18483_FREE=YES`, `PORT_18485_FREE=YES`).
