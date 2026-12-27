@@ -2,6 +2,7 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "@tsconfig/bun/tsconfig.json",
   "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     // Squad packages are plugin consumers on the Bun runtime. Bun's ambient
     // types are installed under the opencorvus workspace, not the root.
     "typeRoots": ["../packages/opencorvus/node_modules/@types", "../node_modules/@types"],
