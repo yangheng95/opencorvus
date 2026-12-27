@@ -75,6 +75,14 @@ export namespace Command {
       message: z.string(),
     }),
   )
+  export const InvalidDefinitionError = NamedError.create(
+    "CommandInvalidDefinitionError",
+    z.object({
+      command: z.string(),
+      file: z.string(),
+      message: z.string(),
+    }),
+  )
 
   const templatePlaceholder = /\$(ARGUMENTS\b|0*[1-9]\d*)|\$\{path\}/g
 
@@ -193,7 +201,7 @@ export namespace Command {
   }
 
   async function definitions(requested?: string, sessionID?: string) {
-    const cfg = await Config.getForProjectRuntime()
+    const { config: cfg, commandDiagnostics } = await Config.getForProjectRuntimeState()
 
     const result: Record<string, Definition> = Object.create(null)
     // Preserve catalog order. A named lookup needs external files only if no higher-priority source owns it.
@@ -228,6 +236,12 @@ export namespace Command {
         hints: hints(command.template),
       }
     }
+    for (const name of Object.keys(commandDiagnostics)) {
+      if (requested !== undefined && requested !== name) continue
+      // A malformed higher-priority command override must shadow lower/built-in
+      // definitions instead of silently executing the built-in prompt.
+      delete result[name]
+    }
     for (const [name, prompt] of entries({ ...await MCP.prompts(cfg), ...sessionID ? HostSessionMcpRuntime.attachedPrompts(sessionID) : {} })) {
       if (requested !== undefined && requested !== name) continue
       const argumentsInfo = prompt.arguments ?? []
@@ -253,7 +267,9 @@ export namespace Command {
       }
     }
 
-    if (requested !== undefined && !Object.hasOwn(result, requested)) await loadExternalCommands(result, requested)
+    if (requested !== undefined && !Object.hasOwn(result, requested) && !Object.hasOwn(commandDiagnostics, requested)) {
+      await loadExternalCommands(result, requested)
+    }
     return result
   }
 
@@ -263,8 +279,17 @@ export namespace Command {
 
   export async function get(name: string, sessionID?: string) {
     const command = await find(name, sessionID)
-    if (!command) throw new NotFoundError({ message: `Command not found: ${name}` })
-    return command
+    if (command) return command
+    const { commandDiagnostics } = await Config.getForProjectRuntimeState()
+    const invalid = commandDiagnostics[name]
+    if (invalid) {
+      throw new InvalidDefinitionError({
+        command: name,
+        file: invalid.file,
+        message: `Command ${JSON.stringify(name)} in ${invalid.file} is invalid: ${invalid.message}`,
+      })
+    }
+    throw new NotFoundError({ message: `Command not found: ${name}` })
   }
 
   export async function catalog(sessionID?: string) {

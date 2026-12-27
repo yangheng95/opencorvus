@@ -71,6 +71,7 @@ export type Capability<S extends Shape = Shape, A extends string = string> = {
   description: string
   kind: Kind
   surfaces: readonly Surface[]
+  actors?: readonly PanelActor[]
   params: S
   local_action_types?: readonly Local[]
   local_action_surfaces?: readonly Surface[]
@@ -82,6 +83,7 @@ export function item<const A extends string, const S extends Shape>(input: {
   description: string
   kind: Kind
   surfaces: readonly Surface[]
+  actors?: readonly PanelActor[]
   params: S
   local_action_types?: readonly Local[]
   local_action_surfaces?: readonly Surface[]
@@ -136,12 +138,13 @@ export function capabilitySchema(item: Capability, actor: "panel_ui" | "mission"
     delete params.limit
   }
   if (item.action === "create_task") {
-    if (actor === "panel_ui") delete params.artifact_sources
-    else {
-      delete params.metadata
-      delete params.source
-      params.checks = AgentTaskCheckConfig.optional()
+    if (actor === "panel_ui") {
+      delete params.artifact_sources
+      return z.object(params).strict().required({ productPillar: true }).superRefine(refineCreateTaskChannelBinding)
     }
+    delete params.metadata
+    delete params.source
+    params.checks = AgentTaskCheckConfig.optional()
     if (actor === "mission") {
       return z.object(params).strict().required({ title: true, promptProfile: true }).extend({
           request: z
@@ -181,6 +184,7 @@ const PanelCapability = z.object({
   description: z.string(),
   kind: PanelCapabilityKind,
   surfaces: z.array(PanelSurface),
+  actors: z.array(PanelActor),
   local_only: z.boolean(),
   local_action_types: z.array(PanelLocalActionType).optional(),
   local_action_surfaces: z.array(PanelSurface).optional(),
@@ -192,15 +196,22 @@ export const PanelCapabilityResponse = z.object({
   actions: z.array(PanelCapability),
 })
 
-export function view(item: Capability) {
+export function view(item: Capability, resolvedActors?: readonly PanelActor[]) {
+  const actors = [...(resolvedActors ?? item.actors ?? PanelActor.options)]
+  const schemaActor: "panel_ui" | "mission" | "agent" = actors.includes("panel_ui")
+    ? "panel_ui"
+    : actors.includes("mission")
+      ? "mission"
+      : "agent"
   return {
     action: item.action,
     description: item.description,
     kind: item.kind,
     surfaces: [...item.surfaces],
+    actors,
     local_only: item.surfaces.every((surface) => localSurfaceSet.has(surface)),
     ...(item.local_action_types ? { local_action_types: [...item.local_action_types] } : {}),
     ...(item.local_action_surfaces ? { local_action_surfaces: [...item.local_action_surfaces] } : {}),
-    schema: z.toJSONSchema(capabilitySchema(item, "panel_ui")),
+    schema: z.toJSONSchema(capabilitySchema(item, schemaActor)),
   }
 }

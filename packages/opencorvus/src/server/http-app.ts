@@ -21,6 +21,10 @@ import { StreamTransportRoutes } from "./routes/transport"
 import z from "zod"
 import { AuthRoutes } from "./routes/auth"
 import { GlobalRoutes } from "./routes/global"
+import {
+  AUTOMATION_HAS_MORE_HEADER,
+  AUTOMATION_NEXT_CURSOR_HEADER,
+} from "./routes/global-automations"
 import { OverlayUI, type FrozenOverlayUiSource } from "./overlay-ui"
 import { requestID, serverErrorResponse } from "./error-handler"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
@@ -175,6 +179,8 @@ export function createHttpApp(
             "x-opencorvus-goal-owner-boundary",
             "x-next-cursor-updated",
             "x-next-cursor-session-id",
+            AUTOMATION_HAS_MORE_HEADER,
+            AUTOMATION_NEXT_CURSOR_HEADER,
           ],
         }),
       )

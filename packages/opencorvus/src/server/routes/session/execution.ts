@@ -92,8 +92,9 @@ const PublicSessionShellInput = SessionPrompt.ShellInput.omit({ sessionID: true,
 // SessionInitializer runs the same command execution path as session.command.
 const commandExecutionErrors = {
   400: badRequestOrNamedErrorResponse(
-    "Invalid command request, arguments, model or configuration",
+    "Invalid command request, arguments, definition, model or configuration",
     Command.ArgumentsError.Schema,
+    Command.InvalidDefinitionError.Schema,
     "ProviderModelNotFoundError",
     "ConfigCandidateValidationError",
     "MissingModelConfigError",

@@ -58,6 +58,7 @@ export {
   runtimeIdentity,
   publishGlobalConfigSettlement,
   getForProjectRuntime,
+  getForProjectRuntimeState,
   getGlobal,
   getGlobalState,
 } from "./peers"

@@ -110,6 +110,7 @@ const PanelCapabilityRegistry = list(
       "Read up to eight exact Artifacts together in one reads array, using Host-minted catalog references from owned Tasks in this Mission lineage. One aggregate output budget is shared. Pass returned next_reads unchanged until complete. Running reads support supervision and coordination; only reads bound to the current settled idle Task observation support acceptance, block, or resume. Retain each observation-bound artifact_read_ref from the full chunk sequence. Batch independent required documents instead of making one call per document.",
     kind: "query",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: {
       reads: z
         .array(ArtifactReadReferenceInputSchema.extend({ taskID: z.string().min(1) }))
@@ -124,6 +125,7 @@ const PanelCapabilityRegistry = list(
       "Read a bounded batch of exact visible participant Messages from a child Task in the current Mission lineage. First query the Task with panel_query_task; then pass exact sessionID and messageID pairs (for example, the Orchestrator reply or worker final message) into one messages array. The Host validates Mission lineage and Task observation freshness and returns each real participant's agent identity plus visible text-Part byte windows under one aggregate UTF-8 byte and Part-count bound. When complete is false, pass next_messages unchanged to continue the same exact batch.",
     kind: "query",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: {
       taskID: z.string().min(1).describe("Source Task in the current Mission lineage."),
       messages: z
@@ -155,6 +157,7 @@ const PanelCapabilityRegistry = list(
       "Read exact real worker final Messages and their causal Tool evidence from dispatch_settlement Artifacts of a child Task in this Mission. First query the Task, completely read the relevant dispatch_settlement Artifacts from its catalog, then select sources with kind=dispatch_result and their outcome.final_message_id as message_id; use kind=dispatch_origin with an exact dispatch_id for the root Tool facts preceding that dispatch. The Host binds the current Task observation anchor and Mission ownership; the shared read_agent_message projection validates Task/Session/Message identity, returns paged actual Tool facts and redacts sensitive fields.",
     kind: "query",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: {
       taskID: z.string().min(1).describe("Current child Task in this Mission lineage."),
       ...ReadAgentMessageInputSchema.shape,
@@ -166,6 +169,7 @@ const PanelCapabilityRegistry = list(
       "Record the current Mission outcome as accepted after all child Tasks are settled idle with completely read evidence, or with task_acceptances: [] when bounded coordination finishes without child Tasks. The visible Tool result is the durable completion fact; prose alone does not complete a Mission, and later Mission input requires a newer decision.",
     kind: "mutation",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: MissionCompletionInput.shape,
   }),
   item({
@@ -174,6 +178,7 @@ const PanelCapabilityRegistry = list(
       "Record an evidenced blocked Mission outcome when the complete current child-Task set is settled idle and the remaining original obligation requires external authority or a capability unavailable to this Mission. Supply every Task's exact fully read idle evidence and name each unmet obligation. The Host validates identity and evidence completeness, not whether the business blocker is genuine. This is a durable business outcome, not Mission abort or accepted completion.",
     kind: "mutation",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: MissionBlockInput.shape,
   }),
   item({
@@ -236,6 +241,7 @@ const PanelCapabilityRegistry = list(
       "Recommend or start a Mission from right-sidebar Chat or Work when the request needs durable multi-step workflow orchestration and this conversation does not already own an unresolved Continuous Goal (or when the user explicitly requests Mission). Shows a Yes/No confirmation before starting; unanswered requests stay in this conversation.",
     kind: "mutation",
     surfaces: [RIGHT_SIDEBAR_SURFACE],
+    actors: ["right_sidebar_conversation"],
     params: {
       title: z.string().trim().min(1).max(80).optional().describe("Short Mission title shown in the Work Ledger."),
       request: z.string().trim().min(1).max(32_000).describe("Full workflow request to hand to Mission."),
@@ -255,6 +261,7 @@ const PanelCapabilityRegistry = list(
       "Move the current Chat request into a new Work conversation only when the user explicitly asks to continue that request in Work. Never infer or recommend Work from request length, complexity, deliverable type, or artifact needs. Shows the operator a Yes/No confirmation before creating anything.",
     kind: "mutation",
     surfaces: [RIGHT_SIDEBAR_SURFACE],
+    actors: ["right_sidebar_conversation"],
     params: {
       title: z.string().trim().min(1).max(200).optional().describe("Short title shown for the new Work conversation."),
       request: z.string().trim().min(1).max(32_000).describe("Full request to hand to Work."),
@@ -294,6 +301,7 @@ const PanelCapabilityRegistry = list(
       "Request additional evidence-backed repair obligations on a currently running Mission-owned Task repair wave. Preserve every existing open criterion exactly; reopen contradicted accepted criteria or add open criteria. Acceptance is pending until the Task-root input lease applies it; query/read the request and outcome Artifacts for the actual result. This never revokes running worker grants.",
     kind: "mutation",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: {
       taskID: z.string().min(1),
       acceptance_gap: MissionAcceptanceGapInputSchema.describe(
@@ -307,6 +315,7 @@ const PanelCapabilityRegistry = list(
       "Deliver an evidence-backed acceptance repair message to an idle Mission-owned Task. This writes one visible Mission repair message, appends the acceptance-ledger revision, and wakes the Task.",
     kind: "mutation",
     surfaces: ["panel"],
+    actors: ["mission"],
     params: {
       taskID: z.string().min(1).describe("Settled idle source Task in the current Mission lineage."),
       acceptance_gap: MissionAcceptanceGapInputSchema.describe(
@@ -509,22 +518,39 @@ export function panelLeafActionSchemaForAgent(action: PanelActionID, agent: stri
   return capabilitySchema(capability, actor === "panel_ui" || actor === "mission" ? actor : "agent", true)
 }
 
+function actorPermitsCapability(item: Capability, actor: PanelActor): boolean {
+  if (item.actors && !item.actors.includes(actor)) return false
+  if (actor === "mission") {
+    return MISSION_PANEL_ACTION_IDS.includes(item.action as (typeof MISSION_PANEL_ACTION_IDS)[number])
+  }
+  if (actor === "explore") {
+    return EXPLORE_PANEL_ACTION_IDS.includes(item.action as (typeof EXPLORE_PANEL_ACTION_IDS)[number])
+  }
+  if (actor === "right_sidebar_conversation") {
+    return item.surfaces.includes(RIGHT_SIDEBAR_SURFACE)
+  }
+  return true
+}
+
+function permittedActorsForCapability(item: Capability, surface: Surface): PanelActor[] {
+  return PanelActor.options.filter(
+    (actor) =>
+      actorPermitsCapability(item, actor) &&
+      (actor !== "right_sidebar_conversation" || surface === RIGHT_SIDEBAR_SURFACE),
+  )
+}
+
 export function panelCapabilities(surface: Surface) {
   return PanelCapabilityResponse.parse({
     surface,
-    actions: PanelCapabilityRegistry.filter((item) => item.surfaces.includes(surface)).map(view),
+    actions: PanelCapabilityRegistry.filter((item) => item.surfaces.includes(surface)).map((item) =>
+      view(item, permittedActorsForCapability(item, surface)),
+    ),
   })
 }
 
 function panelCapabilityItemsForActor(actor: PanelActor, surface?: Surface): readonly Capability[] {
-  const actorItems =
-    actor === "mission"
-      ? MissionPanelCapabilityRegistry
-      : actor === "explore"
-        ? ExplorePanelCapabilityRegistry
-        : actor === "right_sidebar_conversation" && surface
-          ? PanelCapabilityRegistry.filter((item) => item.surfaces.includes(surface))
-          : PanelCapabilityRegistry
+  const actorItems = PanelCapabilityRegistry.filter((item) => actorPermitsCapability(item, actor))
   return surface ? actorItems.filter((item) => item.surfaces.includes(surface)) : actorItems
 }
 

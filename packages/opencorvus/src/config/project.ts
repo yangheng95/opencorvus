@@ -25,7 +25,14 @@ import {
   sourceRevisionsAreCurrent,
 } from "./generation"
 import { parseSourceLayer, load, parseEffectiveConfig } from "./parse"
-import { loadPackagedPlugins, loadPlugin, installDependencies, loadCommand, deduplicatePlugins } from "./plugins"
+import {
+  loadPackagedPlugins,
+  loadPlugin,
+  installDependencies,
+  loadCommandInventory,
+  deduplicatePlugins,
+  type CommandLoadDiagnostic,
+} from "./plugins"
 import { assertGlobalConfigFile } from "./global"
 import { setupDefaultTerminalProfiles } from "@/system-terminal/default-profiles"
 
@@ -51,6 +58,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   const resourceRevisions = new Map<string, ResourceDirectoryRevision>()
   const hookSourceFailures = new Set<string>()
   const projectHookSourceFailures = new Set<string>()
+  const commandDiagnostics: Record<string, CommandLoadDiagnostic> = Object.create(null)
   const recordHookFailure = (projectOwned: boolean, sourceLabel?: string) => (source: string) => {
     if (projectOwned) projectHookSourceFailures.add("project:config.hooks")
     else hookSourceFailures.add(sourceLabel ?? source)
@@ -207,7 +215,17 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     }
 
     await trackResourceDirectory(dir, "{command,commands}/**/*.md")
-    result.command = mergeDeep(result.command ?? {}, await loadCommand(dir))
+    const loadedCommands = await loadCommandInventory(dir)
+    for (const name of Object.keys(loadedCommands.commands)) {
+      delete commandDiagnostics[name]
+    }
+    for (const [name, diagnostic] of Object.entries(loadedCommands.diagnostics)) {
+      commandDiagnostics[name] = diagnostic
+      if (result.command && Object.hasOwn(result.command, name)) {
+        delete result.command[name]
+      }
+    }
+    result.command = mergeDeep(result.command ?? {}, loadedCommands.commands)
     result.plugin.push(...localPlugins)
   }
 
@@ -219,7 +237,10 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     onInvalidHookEntry: recordHookFailure(false, "OPENCORVUS_CONFIG_CONTENT:hooks"),
   })
   sourceRevisions.set(ConfigPaths.source(layer.revision.origin), layer.revision)
-  if (inline.text) result = mergeConfigConcatArrays(result, layer.config)
+  if (inline.text) {
+    result = mergeConfigConcatArrays(result, layer.config)
+    for (const name of Object.keys(layer.config.command ?? {})) delete commandDiagnostics[name]
+  }
 
   // Load managed config files last (highest priority) - enterprise admin-controlled
   // Kept separate from directories array to avoid write operations when installing plugins
@@ -235,6 +256,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   const managedFile = await ConfigPaths.assertCanonicalDirectory(currentManagedDir)
   const managed = await loadStateFile(managedFile, managedLoadOptions)
   result = mergeConfigConcatArrays(result, managed)
+  for (const name of Object.keys(managed.command ?? {})) delete commandDiagnostics[name]
 
   if (!result.username) result.username = os.userInfo().username
   if (!result.terminal) {
@@ -274,6 +296,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     projectSource,
     hookSourceFailures: [...hookSourceFailures],
     projectHookSourceFailures: [...projectHookSourceFailures],
+    commandDiagnostics,
     discovery,
     managedDir: currentManagedDir,
     deps,

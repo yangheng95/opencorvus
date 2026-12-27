@@ -369,16 +369,20 @@ export async function currentProjectState(): Promise<LoadedState> {
 }
 
 /** Join the current Project's runtime transition outside configuration and catalog owners. */
-export async function getForProjectRuntime(): Promise<Info> {
+export async function getForProjectRuntimeState(): Promise<LoadedState> {
   const directory = ProjectInstanceContext.use().directory
   while (true) {
-    const { config } = await currentProjectState()
+    const loaded = await currentProjectState()
     const pending = pendingPeerTransitions.get(directory)
-    if (!pending) return config
+    if (!pending) return loaded
     schedulePendingPeerTransition(directory)
     const result = await pendingPeerSettlements.get(directory)
     if (result && pendingPeerTransitions.get(directory) === pending) throw result.error
   }
+}
+
+export async function getForProjectRuntime(): Promise<Info> {
+  return (await getForProjectRuntimeState()).config
 }
 
 async function convergeLoadedPeerStates(): Promise<void> {

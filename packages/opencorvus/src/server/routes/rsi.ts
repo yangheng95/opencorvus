@@ -585,6 +585,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       "/rollback",
       describeRoute({
         summary: "RSI rollback",
+        description:
+          "Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.",
         operationId: op("rollback"),
         responses: { 200: operation, ...errors },
       }),

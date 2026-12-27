@@ -221,8 +221,18 @@ export function migrateLegacyBuiltinMcp(value: Record<string, unknown>, base: In
   return nextMcp ? { ...next, mcp: nextMcp } : value
 }
 
-export async function loadCommand(dir: string) {
-  const result: Record<string, Command> = {}
+export type CommandLoadDiagnostic = {
+  name: string
+  file: string
+  message: string
+}
+
+export async function loadCommandInventory(dir: string): Promise<{
+  commands: Record<string, Command>
+  diagnostics: Record<string, CommandLoadDiagnostic>
+}> {
+  const commands: Record<string, Command> = {}
+  const diagnostics: Record<string, CommandLoadDiagnostic> = {}
   const scanned = (
     await Glob.scan("{command,commands}/**/*.md", {
       cwd: dir,
@@ -249,6 +259,11 @@ export async function loadCommand(dir: string) {
         name,
         files: items,
       })
+      diagnostics[name] = {
+        name,
+        file: items[0]!,
+        message: `Duplicate command definitions in the same config directory: ${items.join(", ")}`,
+      }
       continue
     }
     const item = items[0]!
@@ -257,6 +272,11 @@ export async function loadCommand(dir: string) {
       const template = md.content.trim()
       if (!template) {
         log.warn("skipping empty command template", { dir, name, file: item })
+        diagnostics[name] = {
+          name,
+          file: item,
+          message: "Command template is empty",
+        }
         continue
       }
       const parsed = Command.safeParse({ ...md.data, template })
@@ -267,19 +287,34 @@ export async function loadCommand(dir: string) {
           file: item,
           issues: parsed.error.issues,
         })
+        diagnostics[name] = {
+          name,
+          file: item,
+          message: parsed.error.issues.map((issue) => issue.message).join("; ") || "Invalid command schema",
+        }
         continue
       }
-      result[name] = parsed.data
+      commands[name] = parsed.data
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
       log.warn("quarantining malformed command file", {
         dir,
         name,
         file: item,
-        error: error instanceof Error ? error.message : String(error),
+        error: message,
       })
+      diagnostics[name] = {
+        name,
+        file: item,
+        message,
+      }
     }
   }
-  return result
+  return { commands, diagnostics }
+}
+
+export async function loadCommand(dir: string) {
+  return (await loadCommandInventory(dir)).commands
 }
 
 function packagedPluginRoots() {
