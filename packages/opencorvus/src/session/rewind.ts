@@ -43,6 +43,8 @@ type PriorRewindTransition = {
   beforeMode?: number
 }
 
+type GitRewindStep = Snapshot.StepPatch & { partID: string }
+
 interface SessionRewindPlan {
   completeness: "complete" | "partial"
   evictedCount: number
@@ -53,7 +55,8 @@ interface SessionRewindPlan {
   patchCount: number
   checkpointCount: number
   affectedFiles: string[]
-  steps: (Snapshot.StepPatch | FileCheckpointRecord)[]
+  steps: (GitRewindStep | FileCheckpointRecord)[]
+  resolvedGitSteps: Map<string, RewindFile[]>
   mixed: Map<string, string>
   priorBoundaries: Map<string, number>
   priorRestores: Map<string, PriorRewindTransition[]>
@@ -76,13 +79,20 @@ function priorRewindHistory(
     eq(event.project_id, ProjectInstanceContext.use().project.id),
   )).orderBy(sql`rowid`).all())
   const checkpointStepIndex = new Map<string, number>()
-  const patchStepIndex = new Map<string, number>()
+  const patchPartStepIndex = new Map<string, number>()
+  const patchHashStepIndices = new Map<string, number[]>()
   for (const [index, step] of steps.entries()) {
     if ("messageID" in step) checkpointStepIndex.set(step.id, index)
-    else patchStepIndex.set(step.hash, index)
+    else {
+      patchPartStepIndex.set(step.partID, index)
+      const list = patchHashStepIndices.get(step.hash) ?? []
+      list.push(index)
+      patchHashStepIndices.set(step.hash, list)
+    }
   }
   const boundaries = new Map<string, number>()
   const restores = new Map<string, PriorRewindTransition[]>()
+  const usedLegacyPatchIndices = new Map<string, number>()
   for (const { target, evidence } of rows) {
     if (!Array.isArray(evidence.files)) continue
     const offset = offsets.get(target)
@@ -97,14 +107,23 @@ function priorRewindHistory(
       if (!rawEntry || typeof rawEntry !== "object") continue
       const entry = rawEntry as Partial<RewindRestoredEntry>
       if (typeof entry.filePath !== "string" || typeof entry.existedBefore !== "boolean") continue
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, entry.filePath))
       const checkpointIdx = entry.afterCheckpointID ? checkpointStepIndex.get(entry.afterCheckpointID) : undefined
-      const patchIdx = entry.afterPatchHash ? patchStepIndex.get(entry.afterPatchHash) : undefined
+      let patchIdx = entry.afterPatchPartID ? patchPartStepIndex.get(entry.afterPatchPartID) : undefined
+      if (patchIdx === undefined && !entry.afterPatchPartID && entry.afterPatchHash) {
+        const candidates = patchHashStepIndices.get(entry.afterPatchHash)
+        if (candidates?.length) {
+          const cursorKey = `${key}\0${entry.afterPatchHash}`
+          const used = usedLegacyPatchIndices.get(cursorKey) ?? 0
+          patchIdx = candidates[Math.min(used, candidates.length - 1)]
+          usedLegacyPatchIndices.set(cursorKey, used + 1)
+        }
+      }
       const afterStepIndex =
         checkpointIdx !== undefined && patchIdx !== undefined
           ? Math.max(checkpointIdx, patchIdx)
           : (checkpointIdx ?? patchIdx)
       if (afterStepIndex === undefined) continue
-      const key = Filesystem.normalizeForCompare(path.resolve(worktree, entry.filePath))
       const list = restores.get(key) ?? []
       list.push({
         afterStepIndex,
@@ -182,7 +201,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
           if (canonical) covered.add(canonical)
         }
         collect((end?.time ?? time) + 1, covered)
-        steps.push({ hash: part.hash, files: part.files, after: end?.snapshot })
+        steps.push({ partID: part.id, hash: part.hash, files: part.files, after: end?.snapshot })
         patchCount++
         end = undefined
       }
@@ -202,16 +221,18 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     }
   }
 
-  // Bind the inclusive fork boundary and every later message (including
-  // copied messages), even when a new turn has no file changes.
+  // Bind the inclusive fork boundary, every later message, and the exact
+  // disk-filtered pending file set shown for approval so newly eligible paths
+  // cannot be mutated under a stale preview token. An application receipt
+  // still reports the full boundary (`paths`), while a preview reports only
+  // currently pending paths (`pendingAffectedFiles`).
   const { priorBoundaries, priorRestores } = priorRewindHistory(sessionID, worktree, offsets, steps)
-  // An application receipt describes the entire boundary, including paths
-  // already restored on an earlier attempt. Only a preview filters those out.
   const paths = [...affectedFiles].sort()
-  const pendingAffectedFiles = inspectPending ? await filterPendingAffectedFiles(steps, paths, worktree) : paths
+  const resolvedGitSteps = new Map<string, RewindFile[]>()
+  const pendingAffectedFiles = await filterPendingAffectedFiles(steps, paths, worktree, resolvedGitSteps)
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
-    matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
+    matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores], pendingAffectedFiles,
   ])))
   return {
     previewToken,
@@ -222,8 +243,9 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     messagesAfterTarget: after.length,
     patchCount,
     checkpointCount: matched.length,
-    affectedFiles: pendingAffectedFiles,
+    affectedFiles: inspectPending ? pendingAffectedFiles : paths,
     steps,
+    resolvedGitSteps,
     mixed,
     priorBoundaries,
     priorRestores,
@@ -238,13 +260,18 @@ async function filterPendingAffectedFiles(
   steps: SessionRewindPlan["steps"],
   affectedFiles: string[],
   worktree: string,
+  resolvedGitSteps: Map<string, RewindFile[]>,
 ): Promise<string[]> {
   if (affectedFiles.length === 0) return []
   const firstByKey = new Map<string, RewindFile>()
   // Resuming a partial application changes the expected after image only.
   // The earliest before image always defines the preview target.
   for (const step of steps) {
-    const stepFiles = "messageID" in step ? step.files : await Snapshot.checkpointFiles(step)
+    const stepFiles = "messageID" in step ? step.files : await (async () => {
+      const resolved = await Snapshot.checkpointFiles(step)
+      resolvedGitSteps.set(step.partID, resolved)
+      return resolved
+    })()
     for (const file of stepFiles) {
       const key = Filesystem.normalizeForCompare(path.resolve(file.filePath))
       if (!firstByKey.has(key)) firstByKey.set(key, file)
@@ -348,15 +375,20 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
       }
       continue
     }
-    const patch = { ...step, resumeBefore: step.files.filter(resumeBefore) }
-    // Resolve Git tree entries through the existing mixed-path reader. Every
-    // eligible file now shares one lock, before-image check and receipt writer.
-    const resolved = await Snapshot.checkpointFiles(patch)
+    const resumedKeys = new Set(
+      step.files.filter(resumeBefore).map((file) => Filesystem.normalizeForCompare(path.resolve(worktree, file))),
+    )
+    // Reuse Git tree entries already resolved during planRewind when available.
+    // Every eligible file shares one lock, before-image check and receipt writer.
+    const resolved = plan.resolvedGitSteps.get(step.partID) ?? await Snapshot.checkpointFiles(step)
     for (const file of resolved) {
       const restoredFrom = restoreTransition(file.filePath)
+      const isResumed = resumedKeys.has(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
       files.push({
         ...file,
+        resumeBefore: isResumed || file.resumeBefore,
         patchHash: step.hash,
+        patchPartID: step.partID,
         ...(restoredFrom ? { restoredFrom } : {}),
       })
     }
@@ -370,7 +402,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
         publish: publishRewind,
         get forkedSessionID() { return forkedSession?.id },
         async verify() {
-          // Staging and file-lock acquisition can span further conversation writes.
+          // Staging and file-lock acquisition can span further conversation or disk writes.
           if (expected !== undefined) verifyPreview(await planRewind(plan.sessionID, plan.targetMessageID, false), expected)
         },
       },

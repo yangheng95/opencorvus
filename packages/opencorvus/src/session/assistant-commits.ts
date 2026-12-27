@@ -111,6 +111,24 @@ function settleRecoveredAssistant(
   if (!info.error && turn && !coordinationSettled && disposition === "continue") {
     info.error = Message.fromError(turn.interruption, { providerID: info.providerID })
   }
+  const openTimedParts = db
+    .select({ id: PartTable.id, data: PartTable.data })
+    .from(PartTable)
+    .where(eq(PartTable.message_id, info.id))
+    .all()
+  for (const partRow of openTimedParts) {
+    if (partRow.data.type !== "text" && partRow.data.type !== "reasoning") continue
+    const existingTime = partRow.data.time
+    if (!existingTime || existingTime.start === undefined || existingTime.end !== undefined) continue
+    const closed = Message.Part.parse({
+      ...partRow.data,
+      id: partRow.id,
+      sessionID: info.sessionID,
+      messageID: info.id,
+      time: { ...existingTime, end: Math.max(existingTime.start, now) },
+    })
+    updatePartRow(closed, { publish: true }, db)
+  }
   info.finish = info.error ? "error" : "tool-calls"
   info.time.completed = now
   const completed = upsertMessageRow(info, {

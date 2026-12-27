@@ -3,6 +3,8 @@ import type { Readable } from "node:stream"
 import { text as readText } from "node:stream/consumers"
 import fuzzysort from "fuzzysort"
 import { Identifier } from "../../id/id"
+import { NotFoundError } from "../../storage/db"
+import { ConfigCandidateValidationError } from "../../config/candidate-error"
 import { parseModelReference } from "../../provider/model-ref"
 import { ModelNotFoundError } from "../../provider/provider-declarations"
 import { ProviderProtocolError } from "../../provider/protocol-resolver"
@@ -108,6 +110,76 @@ export async function validateModelSelection(target: Target, model: string, sign
   }
 }
 
+export async function validateExecutionSubmissionPreflight(
+  target: Target,
+  input: { model?: string; variant?: string; command?: string; agent?: string },
+  signal?: AbortSignal,
+) {
+  let commandModel: string | undefined
+  let commandAgent: string | undefined
+  if (input.command !== undefined) {
+    const entries = await runRequest("command.list", target.sdk.command.list({ catalog: "true" }, { signal }))
+    if (!entries.some((entry) => entry.name === input.command)) {
+      throw new NotFoundError({ message: `Command not found: ${input.command}` })
+    }
+    if (input.variant !== undefined && input.model === undefined) {
+      const detailed = await runRequest("command.list", target.sdk.command.list({}, { signal }))
+      const matched = detailed.find((entry) => entry.name === input.command) as
+        | { model?: string; agent?: string }
+        | undefined
+      commandModel = matched?.model
+      commandAgent = matched?.agent
+    }
+  }
+  if (input.model !== undefined) {
+    await validateModelSelection(target, input.model, signal)
+  }
+  if (input.variant === undefined) return
+  const requestedVariant = input.variant.trim()
+  if (!requestedVariant) {
+    throw new ConfigCandidateValidationError({
+      message: `prompt.variant: Variant ${JSON.stringify(input.variant)} must be a non-empty string`,
+    })
+  }
+  const catalog = await runRequest("provider.list", target.sdk.provider.list({}, { signal }))
+  const connected = new Set(catalog.connected)
+  const connectedProviders = new Map(
+    catalog.all.filter((provider) => connected.has(provider.id)).map((provider) => [provider.id, provider]),
+  )
+  let modelRef = input.model ?? commandModel
+  if (!modelRef) {
+    const config = await runRequest("config.get", target.sdk.config.get({}, { signal }))
+    const effectiveAgent = input.agent ?? commandAgent ?? config.default_agent
+    const agentConfig =
+      effectiveAgent && config.agent && typeof config.agent === "object"
+        ? (config.agent as Record<string, { model?: string } | undefined>)[effectiveAgent]
+        : undefined
+    modelRef = agentConfig?.model ?? config.model
+  }
+  let resolved: { providerID: string; modelID: string } | undefined
+  if (modelRef) {
+    resolved = parseModelReference(modelRef)
+  } else {
+    for (const [providerID, modelID] of Object.entries(catalog.default ?? {})) {
+      if (connectedProviders.has(providerID) && modelID) {
+        resolved = { providerID, modelID }
+        break
+      }
+    }
+  }
+  if (!resolved) return
+  const provider = connectedProviders.get(resolved.providerID)
+  const modelInfo = provider?.models?.[resolved.modelID]
+  if (!modelInfo) return
+  const reasoning = Boolean(modelInfo.capabilities?.reasoning)
+  const variants = (modelInfo.variants ?? {}) as Record<string, unknown>
+  if (!reasoning || !Object.hasOwn(variants, requestedVariant)) {
+    throw new ConfigCandidateValidationError({
+      message: `prompt.variant: Variant "${requestedVariant}" is not available for ${resolved.providerID}/${resolved.modelID}`,
+    })
+  }
+}
+
 export async function run(args: Options) {
   let sessionID: string | undefined
   const controller = new AbortController()
@@ -170,7 +242,11 @@ export async function run(args: Options) {
         const { target, session } = await selectSession(initial, { ...args, title, requestId: messageID }, signal,
           async candidate => {
             if (continuationOnly) return
-            if (args.model !== undefined) await validateModelSelection(candidate, args.model, signal)
+            await validateExecutionSubmissionPreflight(
+              candidate,
+              { model: args.model, variant: args.variant, command: args.command, agent },
+              signal,
+            )
             await references(candidate, prompt)
             await inspectAttachments(candidate, args.file ?? [], args.image ?? [], signal)
           })

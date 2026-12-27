@@ -328,6 +328,7 @@ const rewindRestoredEntry = z.strictObject({
   beforeMode: z.number().int().min(0).max(0o777).optional(),
   afterCheckpointID: z.string().min(1).optional(),
   afterPatchHash: z.string().min(1).optional(),
+  afterPatchPartID: z.string().min(1).optional(),
 })
 export type RewindRestoredEntry = z.infer<typeof rewindRestoredEntry>
 
@@ -347,6 +348,7 @@ const rewindJournal = z.strictObject({
     .extend({
       afterCheckpointID: z.string().min(1).optional(),
       afterPatchHash: z.string().min(1).optional(),
+      afterPatchPartID: z.string().min(1).optional(),
     })
     .optional(),
 })
@@ -382,6 +384,7 @@ async function recoverRewind(sessionID: string, publish: PublishRewind) {
           ...(pending.beforeMode !== undefined ? { beforeMode: pending.beforeMode } : {}),
           ...(pending.afterCheckpointID ? { afterCheckpointID: pending.afterCheckpointID } : {}),
           ...(pending.afterPatchHash ? { afterPatchHash: pending.afterPatchHash } : {}),
+          ...(pending.afterPatchPartID ? { afterPatchPartID: pending.afterPatchPartID } : {}),
         })
       }
       delete receipt.pending
@@ -407,6 +410,7 @@ export type RewindFile = FileCheckpointEntry & {
   resumeBefore?: boolean
   checkpointID?: string
   patchHash?: string
+  patchPartID?: string
   restoredFrom?: {
     existedBefore: boolean
     beforeHash?: string
@@ -451,6 +455,7 @@ async function revertFiles(
     afterMode?: number
     lastCheckpointID?: string
     lastPatchHash?: string
+    lastPatchPartID?: string
   }>()
   for (const file of files) {
     const key = Filesystem.normalizeForCompare(file.filePath)
@@ -466,6 +471,7 @@ async function revertFiles(
         afterMode: file.afterMode,
         lastCheckpointID: file.checkpointID,
         lastPatchHash: file.patchHash,
+        lastPatchPartID: file.patchPartID,
       })
       continue
     }
@@ -492,6 +498,7 @@ async function revertFiles(
     prior.after = file.afterHash
     prior.lastCheckpointID = file.checkpointID ?? prior.lastCheckpointID
     prior.lastPatchHash = file.patchHash ?? prior.lastPatchHash
+    prior.lastPatchPartID = file.patchPartID ?? prior.lastPatchPartID
     const nextAfterPath = file.snapshot?.afterFilePath ?? file.filePath
     prior.afterFilePath = path.basename(nextAfterPath) !== path.basename(prior.first.filePath) ? nextAfterPath : undefined
   }
@@ -586,6 +593,7 @@ async function revertFiles(
             ...(first.beforeMode !== undefined ? { beforeMode: first.beforeMode } : {}),
             ...(chain.lastCheckpointID ? { afterCheckpointID: chain.lastCheckpointID } : {}),
             ...(chain.lastPatchHash ? { afterPatchHash: chain.lastPatchHash } : {}),
+            ...(chain.lastPatchPartID ? { afterPatchPartID: chain.lastPatchPartID } : {}),
           }
           await save()
         }
@@ -627,6 +635,7 @@ async function revertFiles(
               ...(receipt.pending.beforeMode !== undefined ? { beforeMode: receipt.pending.beforeMode } : {}),
               ...(receipt.pending.afterCheckpointID ? { afterCheckpointID: receipt.pending.afterCheckpointID } : {}),
               ...(receipt.pending.afterPatchHash ? { afterPatchHash: receipt.pending.afterPatchHash } : {}),
+              ...(receipt.pending.afterPatchPartID ? { afterPatchPartID: receipt.pending.afterPatchPartID } : {}),
             })
           }
           delete receipt.pending
