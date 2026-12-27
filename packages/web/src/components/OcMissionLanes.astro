@@ -1,15 +1,19 @@
 ---
+import type { PublicLocale } from "../content/public-market"
+import { missionNumbers } from "../content/landing-copy"
 import type { CompositionLaneView } from "../lib/landing-compositions"
 
 type Props = {
+  locale: PublicLocale
   lanes: readonly CompositionLaneView[]
   rolesUnit: string
-  tasksUnit: string
+  stagesUnit: string
   milestoneLabel: string
   animated?: boolean
 }
 
-const { lanes, rolesUnit, tasksUnit, milestoneLabel, animated = false } = Astro.props
+const { locale, lanes, rolesUnit, stagesUnit, milestoneLabel, animated = false } = Astro.props
+const { count, unit } = missionNumbers(locale)
 ---
 
 <div class="oc-mission-lanes" data-animated={animated ? "true" : undefined}>
@@ -27,9 +31,9 @@ const { lanes, rolesUnit, tasksUnit, milestoneLabel, animated = false } = Astro.
             <p>{lane.summary}</p>
           </div>
           <p class="oc-lane-total">
-            <strong>{lane.steps.length}</strong> {tasksUnit}
+            <strong>{count(lane.steps.length)}</strong> {unit(lane.steps.length, "stage", stagesUnit)}
             <span aria-hidden="true"> · </span>
-            <strong>{lane.roleCount}</strong> {rolesUnit}
+            <strong>{count(lane.roleCount)}</strong> {unit(lane.roleCount, "named role", rolesUnit)}
           </p>
         </header>
 

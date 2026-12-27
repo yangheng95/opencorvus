@@ -165,9 +165,21 @@ fn exercise_transfer(fail_release: bool, interrupt: bool) {
 
 #[test]
 fn committed_successor_exit_settles_a_surviving_pre_transfer_child() {
-    use super::super::{settlement::SettlementBudget, supervise::settle_transferred_job};
+    exercise_successor_exit(false);
+}
 
-    let root = env::temp_dir().join(format!("oc-transfer-live-{}", std::process::id()));
+#[test]
+fn transferred_exit_publication_failure_still_settles_the_child() {
+    exercise_successor_exit(true);
+}
+
+fn exercise_successor_exit(block_exit: bool) {
+    use super::super::{settlement::SettlementBudget, supervise::finish_transfer};
+
+    let root = env::temp_dir().join(format!(
+        "oc-transfer-live-{block_exit}-{}",
+        std::process::id()
+    ));
     fs::create_dir(&root).unwrap();
     let script = r#"
         $start = New-Object System.Diagnostics.ProcessStartInfo
@@ -192,6 +204,8 @@ fn committed_successor_exit_settles_a_surviving_pre_transfer_child() {
             quote_arg(script)
         ),
         application: executable,
+        ready_file: root.join("ready.json").to_str().unwrap().into(),
+        settled_file: root.join("settled.json").to_str().unwrap().into(),
         cwd: Some(root.to_str().unwrap().into()),
         ..detached_request()
     };
@@ -204,9 +218,9 @@ fn committed_successor_exit_settles_a_surviving_pre_transfer_child() {
     }
     assert!(job_active_process_count(target.job.0).unwrap() >= 2);
     let owner = ProcessOwner {
-        occurrence_id: request.runtime_occurrence_id,
+        occurrence_id: request.runtime_occurrence_id.clone(),
         pid: request.owner_pid,
-        process_instance_id: request.owner_process_instance_id,
+        process_instance_id: request.owner_process_instance_id.clone(),
     };
     let successor = ProcessOwner {
         occurrence_id: "successor".into(),
@@ -238,7 +252,36 @@ fn committed_successor_exit_settles_a_surviving_pre_transfer_child() {
     assert_eq!(code, 21);
     assert!(job_active_process_count(target.job.0).unwrap() > 0);
     let started = Instant::now();
-    settle_transferred_job(&SettlementBudget::new(5000), &target).unwrap();
+    let exit_path = root.join("root-exit.json");
+    if block_exit {
+        fs::create_dir(&exit_path).unwrap();
+    }
+    let outcome = finish_transfer(
+        &SettlementBudget::new(5000),
+        &request,
+        &target,
+        &successor.process_instance_id,
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(root.join("transfer-receipt.json")).unwrap()
+        )
+        .unwrap(),
+        serde_json::to_value(receipt).unwrap()
+    );
+    if block_exit {
+        let error = outcome.unwrap_err();
+        assert!(error.starts_with(&format!("publish {} failed:", exit_path.display())));
+        let marker: serde_json::Value =
+            serde_json::from_slice(&fs::read(&request.settled_file).unwrap()).unwrap();
+        assert_eq!(marker["active_processes"], 0);
+        assert_eq!(
+            marker["terminal"],
+            serde_json::json!({"kind":"supervisor_failure","operation":"root_exit","message":error})
+        );
+    } else {
+        assert_eq!(outcome, Ok(21));
+    }
     assert!(started.elapsed() < Duration::from_secs(6));
     assert_eq!(job_active_process_count(target.job.0).unwrap(), 0);
     drop(target);

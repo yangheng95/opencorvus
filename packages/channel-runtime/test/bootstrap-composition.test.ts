@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { ADAPTER_HINT, bootstrapChannelRuntime } from "../src/index"
+import { monitorDiffThreshold } from "../src/bootstrap"
+
+test("monitor configuration distinguishes a zero threshold from the runtime default", () => {
+  expect(["0", " 2.5 ", "  ", "Infinity", "NaN", undefined].map(monitorDiffThreshold))
+    .toEqual([0, 2.5, undefined, undefined, undefined, undefined])
+})
 
 describe("channel runtime composition", () => {
   test("composes configured native adapters and projects invalid verification settings", async () => {

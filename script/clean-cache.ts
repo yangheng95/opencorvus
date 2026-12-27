@@ -15,27 +15,39 @@ import { fileURLToPath } from "node:url"
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
-async function rm(p: string) {
-  await fs.rm(p, { recursive: true, force: true }).catch(() => undefined)
+function absent(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT"
+}
+
+async function entriesAt(dir: string) {
+  try {
+    return await fs.readdir(dir, { withFileTypes: true })
+  } catch (error) {
+    if (absent(error)) return []
+    throw error
+  }
 }
 
 async function listPackages(): Promise<string[]> {
   const dir = path.join(repoRoot, "packages")
-  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+  const entries = await entriesAt(dir)
   const pkgs: string[] = []
   for (const e of entries) {
     if (!e.isDirectory()) continue
     const full = path.join(dir, e.name)
     pkgs.push(full)
     // One level of nesting (e.g. packages/sdk/js) is enough for current layout.
-    const nested = await fs.readdir(full, { withFileTypes: true }).catch(() => [])
+    const nested = await entriesAt(full)
     for (const n of nested) {
       if (!n.isDirectory()) continue
       const candidate = path.join(full, n.name)
       const hasPkgJson = await fs
         .stat(path.join(candidate, "package.json"))
         .then(() => true)
-        .catch(() => false)
+        .catch((error: unknown) => {
+          if (absent(error)) return false
+          throw error
+        })
       if (hasPkgJson) pkgs.push(candidate)
     }
   }
@@ -48,7 +60,7 @@ async function findTsBuildInfo(): Promise<string[]> {
     if (depth > 6) return
     const base = path.basename(dir)
     if (base === "node_modules" || base === ".git" || base === "dist" || base === "dist-vite") return
-    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    const entries = await entriesAt(dir)
     for (const e of entries) {
       const full = path.join(dir, e.name)
       if (e.isDirectory()) {
@@ -62,24 +74,23 @@ async function findTsBuildInfo(): Promise<string[]> {
   return found
 }
 
-const targets: string[] = [path.join(repoRoot, ".turbo"), path.join(repoRoot, "node_modules", ".cache")]
-
-for (const pkg of await listPackages()) {
-  targets.push(path.join(pkg, ".turbo"))
-  targets.push(path.join(pkg, "node_modules", ".cache"))
+const targets = new Set<string>()
+for (const root of [repoRoot, ...await listPackages()]) {
+  targets.add(path.join(root, ".turbo"))
+  targets.add(path.join(root, "node_modules", ".cache"))
 }
-
-for (const f of await findTsBuildInfo()) targets.push(f)
+for (const file of await findTsBuildInfo()) targets.add(file)
 
 let removed = 0
-for (const t of targets) {
-  const existed = await fs
-    .stat(t)
-    .then(() => true)
-    .catch(() => false)
-  if (!existed) continue
-  await rm(t)
-  removed += 1
-  console.log(`✓ ${path.relative(repoRoot, t)}`)
+for (const target of targets) {
+  try {
+    await fs.rm(target, { recursive: true })
+    removed++
+    console.log(`✓ ${path.relative(repoRoot, target)}`)
+  } catch (error) {
+    if (absent(error)) continue
+    process.exitCode = 1
+    console.error(`Cannot remove ${target}`, error)
+  }
 }
 console.log(`\n${removed} cache path(s) cleared.`)

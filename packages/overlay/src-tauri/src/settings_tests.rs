@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn settings_blank_fields_follow_javascript_whitespace() {
+    let mut settings = overlay_test_settings();
+    settings.server_url = "\u{feff}".into();
+    assert_eq!(
+        validate_overlay_settings(settings.clone()),
+        Err("overlay settings field `serverUrl` must not be blank".into())
+    );
+    settings.server_url = "\u{85}".into();
+    assert_eq!(validate_overlay_settings(settings.clone()), Ok(settings));
+}
+
+#[test]
 fn overlay_settings_filename_is_jsonc() {
     assert_eq!(overlay_settings_filename(), "overlay.jsonc");
 }
@@ -162,11 +174,20 @@ fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
         commit(baseline.clone(), "workspaceTaskID", None),
         Err("settings.concurrent_connection_changed".into())
     );
-    for directory in ["C:/repo", "D:/other", "c:/one/../REPO/"] {
+    for directory in [
+        "C:/repo",
+        "D:/other",
+        "C:/repo\u{85}",
+        "c:/one/../REPO/\u{feff}",
+    ] {
         let mut payload = baseline.clone();
         let intent = ProjectComposerIntent {
             directory: directory.into(),
-            server_url: baseline.server_url.clone(),
+            server_url: if directory.ends_with('\u{feff}') {
+                format!("\u{feff}{}", baseline.server_url)
+            } else {
+                baseline.server_url.clone()
+            },
             product_pillar: "code".into(),
             conversation_target: "chat".into(),
         };
@@ -181,7 +202,7 @@ fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
             .iter()
             .map(|e| e.directory.as_str())
             .collect::<Vec<_>>(),
-        ["D:/other", "c:/one/../REPO/"]
+        ["D:/other", "C:/repo\u{85}", "c:/one/../REPO/\u{feff}"]
     );
     assert_eq!(latest.locale, NativeLocale::EnUs);
     assert_eq!(load_overlay_settings(&path), Ok(Some(latest)));

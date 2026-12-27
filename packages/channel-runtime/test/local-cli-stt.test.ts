@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { LocalCLIProvider } from "../src/stt/providers/local-cli"
+import { LOCAL_CLI_DIAGNOSTIC_BYTES, LOCAL_CLI_TRANSCRIPT_BYTES } from "../src/stt/limits"
 import type { AudioBuffer } from "../src/stt/types"
 
 const tempRoots: string[] = []
@@ -64,7 +65,7 @@ async function waitForExit(pid: number, timeoutMs = 4_000): Promise<boolean> {
   return !isPidAlive(pid)
 }
 
-test("local CLI transcribe releases its temporary output directory for immediate reuse", async () => {
+test.serial("a relative CLI keeps its configuration base and releases the output directory", async () => {
   const root = tempRoot("opencorvus-local-cli-stt-")
   const script = path.join(root, "transcribe.cjs")
   const outputRecord = path.join(root, "output-dir.txt")
@@ -79,11 +80,20 @@ test("local CLI transcribe releases its temporary output directory for immediate
       "fs.writeFileSync(outputRecord, outputDir)",
     ].join("\n"),
   )
-  const provider = new LocalCLIProvider({
-    command: `${process.execPath} ${script} {{OutputDir}} ${outputRecord}`,
-    timeoutMs: 2_000,
-  })
+  const previous = process.cwd()
+  let provider: LocalCLIProvider
+  try {
+    // The runtime and the checkout may be on different Windows drives.
+    process.chdir(path.dirname(process.execPath))
+    provider = new LocalCLIProvider({
+      command: `"./${path.basename(process.execPath)}" "${script}" {{OutputDir}} "${outputRecord}"`,
+      timeoutMs: 2_000,
+    })
+  } finally {
+    process.chdir(previous)
+  }
 
+  expect(await provider.isAvailable()).toBe(true)
   const result = await provider.transcribe(audio())
 
   expect(result.text).toBe("transcribed text")
@@ -126,3 +136,20 @@ test("local CLI timeout settles its owned descendant tree", async () => {
     if (childPID && isPidAlive(childPID)) process.kill(childPID, "SIGKILL")
   }
 })
+
+for (const source of ["diagnostic output", "transcript"]) {
+  test(`local CLI reports a typed ${source} overflow and releases its temporary files`, async () => {
+    const root = tempRoot("opencorvus-local-cli-limits-")
+    const script = path.join(root, "oversize.cjs")
+    const temporary = path.join(root, "temp")
+    mkdirSync(temporary)
+    writeFileSync(script, source === "transcript"
+      ? `require("node:fs").writeFileSync("input.txt", Buffer.alloc(${LOCAL_CLI_TRANSCRIPT_BYTES + 1}))`
+      : `process.stderr.write(Buffer.alloc(${LOCAL_CLI_DIAGNOSTIC_BYTES + 1}))`)
+    const provider = new LocalCLIProvider({ command: `"${process.execPath}" "${script}"`, temporary })
+    await expect(provider.transcribe(audio())).rejects.toMatchObject({
+      reason: "provider_failed", detail: `CLI ${source} exceeds byte limit`,
+    })
+    expect(readdirSync(temporary)).toEqual([])
+  })
+}

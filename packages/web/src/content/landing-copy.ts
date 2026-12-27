@@ -1,3 +1,4 @@
+import { publicNumbers } from "../lib/numbers"
 import type { PublicLocale } from "./public-market"
 
 type LandingCta = { readonly label: string; readonly href: string; readonly variant: "primary" | "secondary" }
@@ -81,7 +82,7 @@ export type LandingCopy = {
     readonly outputsLabel: string
     readonly overviewLabel: string
     readonly workflowLabel: string
-    readonly tasksUnit: string
+    readonly stagesUnit: string
     readonly milestoneLabel: string
     readonly stageHeading: string
     readonly squadHeading: string
@@ -110,6 +111,18 @@ const VIDEO_POSTER_ZH = "/media/showcase/home-rsi-video-poster.png"
 const YOUTUBE_ID_EN = "i-rB-R5MM2w"
 const YOUTUBE_URL_EN = `https://youtu.be/${YOUTUBE_ID_EN}`
 const VIDEO_POSTER_EN = "/media/showcase/home-rsi-video-poster-en.png"
+
+// Mission cards style the formatted numeral separately from its unit.
+export function missionNumbers(locale: PublicLocale) {
+  const { count, englishCount } = publicNumbers(locale)
+  return {
+    count,
+    unit(value: number, singular: string, localizedPlural: string) {
+      if (locale === "zh-cn") return localizedPlural
+      return englishCount(value, singular, localizedPlural).slice(count(value).length + 1)
+    },
+  }
+}
 
 export const landingCopy: Record<PublicLocale, LandingCopy> = {
   "zh-cn": {
@@ -205,7 +218,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       outputsLabel: "最终必须交付",
       overviewLabel: "六项高层交付",
       workflowLabel: "完整执行工作流",
-      tasksUnit: "个阶段",
+      stagesUnit: "个阶段",
       milestoneLabel: "本工作流交付",
       stageHeading: "阶段",
       squadHeading: "专家团",
@@ -320,7 +333,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       outputsLabel: "Required final deliveries",
       overviewLabel: "Six high-level deliveries",
       workflowLabel: "Complete execution workflow",
-      tasksUnit: "stages",
+      stagesUnit: "stages",
       milestoneLabel: "Workstream delivery",
       stageHeading: "Stage",
       squadHeading: "Squad",

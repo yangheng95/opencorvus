@@ -210,7 +210,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
   test("parses Mission-owned and unowned Task Work Ledger hierarchy", () => {
     const task: WorkLedgerMissionTaskRow = {
       kind: "task",
-      id: "task-1",
+      id: "tsk_1",
       title: "Task",
       description: "Description",
       directory: "/repo",
@@ -225,13 +225,13 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
       productPillar: "code",
       pendingInteractions: 0,
       missionID: "mission-1",
-      missionSessionID: "session-1",
+      missionSessionID: "ses_1",
     }
     const mission: WorkLedgerRow = {
       kind: "mission",
       id: "mission-1",
       missionID: "mission-1",
-      sessionID: "session-1",
+      sessionID: "ses_1",
       title: "Mission",
       directory: "/repo",
       created: 1,
@@ -247,7 +247,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
     }
     const unownedTask: WorkLedgerRow = {
       ...task,
-      id: "task-unowned",
+      id: "tsk_unowned",
       title: "Unowned Task",
       source: "operator",
       missionID: undefined,
@@ -255,7 +255,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
     }
     const value = {
       rows: [mission, unownedTask],
-      nextCursor: { pinned: false, updated: 2, rowKey: "task:task-unowned" },
+      nextCursor: { pinned: false, updated: 2, rowKey: "task:tsk_unowned" },
     }
     expect(WorkLedgerList.parse(value)).toEqual(value)
   })
@@ -263,7 +263,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
   test("preserves last settlement time in active and archived Work Ledger snapshots", () => {
     const task: WorkLedgerRow = {
       kind: "task",
-      id: "task-settled",
+      id: "tsk_settled",
       title: "Settled task",
       description: "Latest settled execution",
       directory: "/repo",
@@ -771,6 +771,24 @@ describe("conversation message part projection", () => {
     ).toThrow("must not contain payload")
 
     expect(isConversationRenderableMessagePartType("boundary")).toBe(true)
+  })
+
+  test("activity previews retain whole characters at each truncation width", () => {
+    const base = { id: "part", messageID: "message", orderKey: "order" }
+    for (const char of ["😀", "𠮷", "a"]) {
+      const value = (limit: number) => "x".repeat(limit - 4) + char + "continued"
+      const expected = (limit: number) => "x".repeat(limit - 4) + (char.length === 1 ? char : "") + "..."
+      for (const [part, preview] of [
+        [{ type: "text", text: value(360) }, { text: expected(360) }],
+        [{ type: "tool", tool: value(120) }, { tool: expected(120) }],
+        [{ type: "file", filename: value(180) }, { filename: expected(180) }],
+        [{ type: "patch", files: [value(96)] }, { files: [expected(96)] }],
+        [{ type: "part-error", title: value(160) }, { title: expected(160) }],
+      ] as const) {
+        const result = projectConversationAgentActivityPart({ ...base, ...part })
+        expect(JSON.parse(JSON.stringify(result))).toMatchObject(preview)
+      }
+    }
   })
 
   test("agent activity retains canonical tool identity and bounded payloads", () => {

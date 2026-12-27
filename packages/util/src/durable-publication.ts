@@ -80,9 +80,9 @@ export async function digestFilesystemTree(root: string): Promise<string> {
   let buffer: Buffer | undefined
 
   async function visit(absolute: string, relative: string): Promise<void> {
-    const stat = await lstat(absolute)
+    const stat = await lstat(absolute, { bigint: true })
     if (stat.isDirectory()) {
-      hash.update(`d\0${relative}\0${stat.mode & 0o777}\0`)
+      hash.update(`d\0${relative}\0${stat.mode & 0o777n}\0`)
       const entries = await readdir(absolute, { withFileTypes: true })
       entries.sort((left, right) => left.name.localeCompare(right.name))
       for (const entry of entries) {
@@ -91,23 +91,38 @@ export async function digestFilesystemTree(root: string): Promise<string> {
       return
     }
     if (stat.isFile()) {
-      hash.update(`f\0${relative}\0${stat.mode & 0o777}\0${stat.size}\0`)
-      if (stat.size <= chunkSize) {
-        hash.update(await readFile(absolute))
-        return
-      }
-      // Large resources share one buffer across this serial tree walk.
       const file = await open(absolute, "r")
       try {
-        buffer ??= Buffer.allocUnsafe(chunkSize)
-        let total = 0
-        while (total <= stat.size) {
-          const { bytesRead } = await file.read(buffer)
+        const verify = (current: typeof stat) => {
+          if (current.size !== stat.size) throw new Error(`File size changed while reading ${absolute}`)
+          if (
+            !current.isFile() ||
+            current.dev !== stat.dev ||
+            current.ino !== stat.ino ||
+            current.mode !== stat.mode ||
+            current.mtimeNs !== stat.mtimeNs ||
+            current.ctimeNs !== stat.ctimeNs
+          ) {
+            throw new Error(`File changed while reading ${absolute}`)
+          }
+        }
+        const opened = await file.stat({ bigint: true })
+        verify(opened)
+        hash.update(`f\0${relative}\0${opened.mode & 0o777n}\0${opened.size}\0`)
+        // Probe one byte beyond the advertised size, even for a growing file.
+        const capacity = Math.min(chunkSize, Number(opened.size) + 1)
+        if (!buffer || buffer.length < capacity) buffer = Buffer.allocUnsafe(Math.max(65536, capacity))
+        let total = 0n
+        while (total <= opened.size) {
+          const length = Math.min(buffer.length, Number(opened.size - total) + 1)
+          const { bytesRead } = await file.read(buffer, 0, length, null)
           if (!bytesRead) break
           hash.update(buffer.subarray(0, bytesRead))
-          total += bytesRead
+          total += BigInt(bytesRead)
         }
-        if (total !== stat.size) throw new Error(`File size changed while reading ${absolute}`)
+        if (total !== opened.size) throw new Error(`File size changed while reading ${absolute}`)
+        verify(await file.stat({ bigint: true }))
+        verify(await lstat(absolute, { bigint: true }))
       } finally {
         await file.close()
       }

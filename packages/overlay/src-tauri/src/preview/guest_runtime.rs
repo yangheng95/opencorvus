@@ -26,11 +26,13 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
 
   function px(value) { return Math.max(0, value) + "px"; }
   function text(value) { return value == null ? "" : String(value); }
-  function esc(value) {
-    return text(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function field(container, key, value) {
+    container.querySelector("[data-field='" + key + "']").textContent = text(value);
   }
-  function label(key) {
-    return esc(state.presentation.labels[key]);
+  function renderLabels(container) {
+    container.querySelectorAll("[data-label]").forEach(function (el) {
+      el.textContent = state.presentation.labels[el.dataset.label];
+    });
   }
   function applyPresentation(presentation) {
     state.presentation = presentation;
@@ -104,6 +106,21 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     pointerHint = document.createElement("div");
     pointerHint.setAttribute("role", "status");
     pointerHint.style.cssText = "position:fixed;display:none;pointer-events:none;max-width:220px;box-sizing:border-box;border:1px solid var(--oc-annotation-border);border-radius:8px;background:var(--oc-annotation-surface);color:var(--oc-annotation-text);padding:7px 10px;box-shadow:var(--oc-annotation-shadow);font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;";
+    hud.innerHTML = "<div style='display:flex;justify-content:space-between;gap:24px;font-weight:700;font-size:18px;margin-bottom:12px'><span data-field='label'></span><span data-field='size'></span></div>" +
+      "<div style='display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 20px;color:var(--oc-annotation-text-muted)'><span data-label='color'></span><code style='color:var(--oc-annotation-text);font:600 13px ui-monospace,Menlo,monospace' data-field='computedColor'></code><span data-label='font'></span><code style='color:var(--oc-annotation-text);font:600 13px ui-monospace,Menlo,monospace' data-field='computedFont'></code><span data-label='source'></span><code style='color:var(--oc-annotation-text);font:600 12px ui-monospace,Menlo,monospace;white-space:normal' data-field='sourceHint'></code></div>";
+    panel.innerHTML =
+      "<div style='font-weight:700;font-size:15px;margin-bottom:12px' data-field='label'></div>" +
+      "<div style='display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px 16px;color:var(--oc-annotation-text-muted);margin-bottom:12px'>" +
+      "<span data-label='page'></span><span style='color:var(--oc-annotation-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap' data-field='pageValue'></span>" +
+      "<span data-label='target'></span><span style='color:var(--oc-annotation-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap' data-field='targetValue'></span>" +
+      "<span data-label='source'></span><code style='color:var(--oc-annotation-text);font:600 12px ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' data-field='sourceValue'></code>" +
+      "</div>" +
+      "<textarea id='__oc_preview_comment__' rows='3' style='width:100%;box-sizing:border-box;resize:vertical;min-height:76px;border-radius:12px;border:1px solid var(--oc-annotation-border);background:var(--oc-annotation-surface-inset);color:var(--oc-annotation-text);padding:10px 12px;font-size:13px;line-height:1.5;outline:none'></textarea>" +
+      "<div style='display:flex;justify-content:flex-end;gap:10px;margin-top:12px'>" +
+      "<button id='__oc_preview_cancel__' type='button' style='cursor:pointer;border:none;background:transparent;color:var(--oc-annotation-text-muted);font-size:13px;font-weight:600;padding:8px 10px' data-label='cancel'></button>" +
+      "<button id='__oc_preview_send__' type='button' style='cursor:pointer;border:none;border-radius:10px;background:var(--oc-annotation-surface-hover);color:var(--oc-annotation-text);font-size:13px;font-weight:700;padding:8px 14px' data-label='send'></button>" +
+      "</div>";
+    contextMenu.innerHTML = "<button type='button' role='menuitem' class='oc-annotation-menu-item' data-label='annotate'></button>";
     shadowRoot.replaceChildren(componentStyles, outline, hud, panel, contextMenu, pointerHint);
     return root;
   }
@@ -280,8 +297,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     ensureRoot();
     if (!outline || !hud || !selection) return;
     outline.style.display = "block";
-    outline.style.left = px(selection.x);
-    outline.style.top = px(selection.y);
+    outline.style.left = selection.x + "px";
+    outline.style.top = selection.y + "px";
     outline.style.width = px(selection.width);
     outline.style.height = px(selection.height);
     var left = Math.min(Math.max(12, selection.x + 28), Math.max(12, window.innerWidth - 572));
@@ -290,8 +307,12 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     hud.style.display = "block";
     hud.style.left = px(left);
     hud.style.top = px(top);
-    hud.innerHTML = "<div style='display:flex;justify-content:space-between;gap:24px;font-weight:700;font-size:18px;margin-bottom:12px'><span>" + selection.label + "</span><span>" + selection.width + "×" + selection.height + "</span></div>" +
-      "<div style='display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 20px;color:var(--oc-annotation-text-muted)'><span>" + label("color") + "</span><code style='color:var(--oc-annotation-text);font:600 13px ui-monospace,Menlo,monospace'>" + (selection.computedColor || "…") + "</code><span>" + label("font") + "</span><code style='color:var(--oc-annotation-text);font:600 13px ui-monospace,Menlo,monospace'>" + (selection.computedFont || "…") + "</code><span>" + label("source") + "</span><code style='color:var(--oc-annotation-text);font:600 12px ui-monospace,Menlo,monospace;white-space:normal'>" + (selection.sourceHint || selection.domPath || "DOM") + "</code></div>";
+    renderLabels(hud);
+    field(hud, "label", selection.label);
+    field(hud, "size", selection.width + "×" + selection.height);
+    field(hud, "computedColor", selection.computedColor || "…");
+    field(hud, "computedFont", selection.computedFont || "…");
+    field(hud, "sourceHint", selection.sourceHint || selection.domPath || "DOM");
   }
   function onPointerMove(evt) {
     if (!state.enabled) {
@@ -324,8 +345,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     ensureRoot();
     if (!outline || !panel || !selection) return;
     outline.style.display = "block";
-    outline.style.left = px(selection.x);
-    outline.style.top = px(selection.y);
+    outline.style.left = selection.x + "px";
+    outline.style.top = selection.y + "px";
     outline.style.width = px(selection.width);
     outline.style.height = px(selection.height);
     if (hud) hud.style.display = "none";
@@ -338,22 +359,19 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var pageValue = selection.pageTitle || selection.pageUrl || "…";
     var targetValue = selection.textPreview || selection.label;
     var sourceValue = selection.sourceHint || selection.domPath || selection.selector || "DOM";
-    panel.innerHTML =
-      "<div style='font-weight:700;font-size:15px;margin-bottom:12px'>#1 " + esc(selection.label) + "</div>" +
-      "<div style='display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px 16px;color:var(--oc-annotation-text-muted);margin-bottom:12px'>" +
-      "<span>" + label("page") + "</span><span style='color:var(--oc-annotation-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>" + esc(pageValue) + "</span>" +
-      "<span>" + label("target") + "</span><span style='color:var(--oc-annotation-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>" + esc(targetValue) + "</span>" +
-      "<span>" + label("source") + "</span><code style='color:var(--oc-annotation-text);font:600 12px ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>" + esc(sourceValue) + "</code>" +
-      "</div>" +
-      "<textarea id='__oc_preview_comment__' rows='3' aria-label='" + label("label") + "' placeholder='" + label("placeholder") + "' style='width:100%;box-sizing:border-box;resize:vertical;min-height:76px;border-radius:12px;border:1px solid var(--oc-annotation-border);background:var(--oc-annotation-surface-inset);color:var(--oc-annotation-text);padding:10px 12px;font-size:13px;line-height:1.5;outline:none'></textarea>" +
-      "<div style='display:flex;justify-content:flex-end;gap:10px;margin-top:12px'>" +
-      "<button id='__oc_preview_cancel__' type='button' style='cursor:pointer;border:none;background:transparent;color:var(--oc-annotation-text-muted);font-size:13px;font-weight:600;padding:8px 10px'>" + label("cancel") + "</button>" +
-      "<button id='__oc_preview_send__' type='button' style='cursor:pointer;border:none;border-radius:10px;background:var(--oc-annotation-surface-hover);color:var(--oc-annotation-text);font-size:13px;font-weight:700;padding:8px 14px'>" + label("send") + "</button>" +
-      "</div>";
+    renderLabels(panel);
+    field(panel, "label", "#1 " + selection.label);
+    field(panel, "pageValue", pageValue);
+    field(panel, "targetValue", targetValue);
+    field(panel, "sourceValue", sourceValue);
     var textarea = panel.querySelector("#__oc_preview_comment__");
     var cancelBtn = panel.querySelector("#__oc_preview_cancel__");
     var sendBtn = panel.querySelector("#__oc_preview_send__");
-    if (textarea) { try { textarea.focus(); } catch (err) {} }
+    textarea.value = "";
+    textarea.setCustomValidity("");
+    textarea.setAttribute("aria-label", state.presentation.labels.label);
+    textarea.placeholder = state.presentation.labels.placeholder;
+    try { textarea.focus(); } catch (err) {}
     function validComment(comment) {
       var count = Array.from(comment).length;
       var error = count > 2000 ? count + " / 2000" : "";
@@ -374,15 +392,15 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       cleanup();
       publishResult({ kind: "canceled" });
     }
-    if (cancelBtn) cancelBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); cancel(); }, true);
-    if (sendBtn) sendBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); submit(); }, true);
+    if (cancelBtn) cancelBtn.onclick = function (e) { e.preventDefault(); e.stopPropagation(); cancel(); };
+    if (sendBtn) sendBtn.onclick = function (e) { e.preventDefault(); e.stopPropagation(); submit(); };
     if (textarea) {
-      textarea.addEventListener("input", function () { textarea.setCustomValidity(""); });
-      textarea.addEventListener("keydown", function (e) {
+      textarea.oninput = function () { textarea.setCustomValidity(""); };
+      textarea.onkeydown = function (e) {
         e.stopPropagation();
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); }
         else if (e.key === "Escape") { e.preventDefault(); cancel(); }
-      }, true);
+      };
     }
   }
   function commentOpen() { return !!(panel && panel.style.display !== "none"); }
@@ -390,7 +408,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var owner = generation;
     ensureRoot();
     if (!contextMenu || !state.presentation) return;
-    contextMenu.innerHTML = "<button type='button' role='menuitem' class='oc-annotation-menu-item'>" + label("annotate") + "</button>";
+    renderLabels(contextMenu);
     contextMenu.style.visibility = "hidden";
     contextMenu.style.display = "block";
     var bounds = contextMenu.getBoundingClientRect();
@@ -401,7 +419,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     contextMenu.style.visibility = "visible";
     var annotate = contextMenu.querySelector("button");
     if (annotate) {
-      annotate.addEventListener("click", function (event) {
+      annotate.onclick = function (event) {
         if (owner !== generation) return;
         event.preventDefault();
         event.stopPropagation();
@@ -414,7 +432,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
         state.enabled = false;
         releaseSelectionStyles();
         showCommentPanel(selection);
-      }, true);
+      };
       try { annotate.focus(); } catch (err) {}
     }
   }

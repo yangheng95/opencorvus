@@ -37,6 +37,21 @@ describe("explicit runtime root", () => {
 })
 
 describe("OpenCorvus test runtime paths", () => {
+  test("Windows process isolation requires an explicit drive or share", () => {
+    const resolve = (processRoot: string, root = processRoot + "\\runtime") => resolveOpenCorvusRuntimePaths({
+      platform: "win32", home: "D:\\home",
+      env: { OPENCORVUS_TEST_HOME: "D:\\home", OPENCORVUS_HOME: root, OPENCORVUS_TEST_PROCESS_ROOT: processRoot },
+    })
+    for (const base of ["D:\\test", "\\\\server\\share\\test", "\\\\?\\UNC\\server\\share\\test"]) {
+      expect(resolve(base).root).toBe(base + "\\runtime")
+    }
+    for (const base of ["\\test", "/test", "D:test"]) {
+      expect(() => resolve(base, "D:\\test\\runtime")).toThrow(
+        "OPENCORVUS_TEST_HOME requires an absolute OPENCORVUS_TEST_PROCESS_ROOT from the test-runtime preload",
+      )
+    }
+  })
+
   test("resolves a test runtime only inside its preload-owned process root", () => {
     const processRoot = path.resolve("test-runtime-process")
     const runtimeRoot = path.join(processRoot, "runtime")

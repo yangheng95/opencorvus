@@ -31,6 +31,8 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
   const timestamp = new Date("1980-01-01T00:00:00Z")
   const mutableFiles = ["index.html", "zh-cn/index.html", "docs/index.html", "docs/guide.md", "demos/index.html",
     "downloads/latest.json", "expert-squads/catalog.json"]
+  const rootAssets = ["favicon.svg", "site.webmanifest", "site.zh-cn.webmanifest", "og.png",
+    "web-app-manifest-192x192.png", "web-app-manifest-512x512.png", "robots.txt", "theme.json"]
   async function put(relative, body) {
     const target = path.join(root, "client", relative)
     await mkdir(path.dirname(target), { recursive: true })
@@ -38,6 +40,7 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
     await utimes(target, timestamp, timestamp)
   }
   for (const file of mutableFiles) await put(file, initial)
+  for (const file of rootAssets) await put(file, initial)
   await put("asset.txt", initial)
   await put("examples/parcel-notes.zip", initial)
   await put("demos/demo.js", initial)
@@ -121,6 +124,23 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
         assert.equal(await response.text(), current)
         assert.equal(response.headers.get("cache-control"), "no-store, max-age=0")
       }
+    }
+  })
+  await t.test("mutable root assets serve the current bytes despite matching legacy validators", async () => {
+    for (const file of rootAssets) {
+      const url = "/" + file
+      assert.equal(await (await request(url)).text(), initial)
+      await put(file, current)
+      const headers = { "If-None-Match": etag, "If-Modified-Since": legacy.headers.get("last-modified") }
+      for (const method of ["GET", "HEAD"]) {
+        const response = await request(url, { method, headers })
+        assert.equal(response.status, 200, url)
+        assert.equal(response.headers.get("cache-control"), "public, no-cache, must-revalidate")
+        if (method === "GET") assert.equal(await response.text(), current)
+      }
+      const range = await request(url, { headers: { Range: "bytes=8-9" } })
+      assert.equal(range.status, 206)
+      assert.equal(await range.text(), "61")
     }
   })
   await t.test("HEAD retrieves current publication metadata", async () => {

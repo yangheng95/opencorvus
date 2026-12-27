@@ -260,6 +260,12 @@ test("unavailable rollback storage returns an explicit initialization error", ()
   expect(() => storage.setItem("version", "2")).toThrow(StorageUnavailable)
 })
 
+async function expectUnavailable(promise: Promise<unknown>, detail?: string) {
+  const failure = await rejected(promise)
+  expect(failure).toBeInstanceOf(PublicationUnavailable)
+  if (detail && failure instanceof Error) expect(failure.message).toContain(detail)
+}
+
 test("publication preparation can retry a transport outage with the same signed inputs", async () => {
   const fixture = await publication()
   const fetchPublication = fetcher(fixture)
@@ -274,17 +280,18 @@ test("publication preparation can retry a transport outage with the same signed 
       return fetchPublication(input)
     },
   }
-  await expect(resolveVerifiedExpertSquadBundle(options)).rejects.toBeInstanceOf(PublicationUnavailable)
+  await expectUnavailable(resolveVerifiedExpertSquadBundle(options))
   expect(await resolveVerifiedExpertSquadBundle(options)).toMatchObject({ publicationVersion: 7 })
   expect(attempts).toBe(2)
-  await expect(resolveVerifiedExpertSquadBundle({
+  await expectUnavailable(resolveVerifiedExpertSquadBundle({
     ...options,
     fetchImpl: async () => { throw new TypeError("offline") },
-  })).rejects.toBeInstanceOf(PublicationUnavailable)
-  await expect(fetchVerifiedArchive(fixture.pointer.bundle, async () => new Response(null, { status: 502 })))
-    .rejects.toBeInstanceOf(PublicationUnavailable)
-  await expect(fetchVerifiedArchive(fixture.pointer.bundle, async () => new Response("invalid")))
-    .rejects.toThrow("Invalid Expert Squad publication: bundle byte length does not match")
+  }))
+  await expectUnavailable(fetchVerifiedArchive(fixture.pointer.bundle, async () => new Response(null, { status: 502 })))
+  await expectUnavailable(
+    fetchVerifiedArchive(fixture.pointer.bundle, async () => new Response("invalid")),
+    "Invalid Expert Squad publication: bundle byte length does not match",
+  )
 })
 
 test("market registry reads distinguish a missing record from a temporary service outage", async () => {
@@ -297,4 +304,45 @@ test("market registry reads distinguish a missing record from a temporary servic
     })
     expect([response.status, response.headers.get("Cache-Control")]).toEqual([503, "no-store"])
   }
+})
+
+test("publication transport bounds fragmented, oversized and stalled responses", async () => {
+  const bytes = encoder.encode("revision")
+  using server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname
+      if (path === "/pointer") return new Response(new Uint8Array(65537))
+      return new Response(new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(bytes.slice(0, 3))
+          if (path === "/stall") return
+          await Bun.sleep(5)
+          controller.enqueue(bytes.slice(3))
+          if (path === "/overflow") controller.enqueue(Uint8Array.of(1))
+          controller.close()
+        },
+      }))
+    },
+  })
+  const sha256 = await digest(bytes)
+  const descriptor = (path: string) => ({ path: server.url.origin + path, bytes: bytes.length, sha256 })
+  expect(await (await fetchVerifiedArchive(descriptor("/ok"))).text()).toBe("revision")
+  await expectUnavailable(fetchVerifiedArchive(descriptor("/overflow")), "byte length exceeds 8")
+  await expectUnavailable(fetchVerifiedArchive({ ...descriptor("/ok"), bytes: 9 }), "byte length does not match")
+  await expectUnavailable(fetchVerifiedArchive(descriptor("/stall"), fetch, 150), "Timed out reading")
+  const fixture = await publication()
+  const options = {
+    pointerUrl: server.url.origin + "/pointer",
+    expectedCatalog: fixture.catalog, expectedResources: resources, trustedKeys: fixture.trustedKeys,
+    now: Date.parse("2029-01-01T00:00:00Z"),
+  }
+  await expectUnavailable(resolveVerifiedExpertSquadBundle(options), "byte length exceeds 65536")
+  const read = fetcher(fixture)
+  await expectUnavailable(resolveVerifiedExpertSquadBundle({
+    ...options, pointerUrl: "/expert-squads/catalog.json",
+    fetchImpl: async input => String(input) === fixture.catalog.path
+      ? new Response(new Uint8Array(fixture.catalog.bytes + 1))
+      : read(input),
+  }), `byte length exceeds ${fixture.catalog.bytes}`)
 })

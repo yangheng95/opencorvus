@@ -31,17 +31,74 @@ export class PublicationUnavailable extends Error {
   override readonly name = "PublicationUnavailable"
 }
 
-async function publicationBytes(fetchImpl: FetchLike, path: string, archive = false) {
+const pointerLimit = 64 * 1024
+const metadataLimit = 8 * 1024 * 1024
+const archiveLimit = 512 * 1024 * 1024
+const requestTimeoutMs = 30_000
+
+async function publicationBytes(
+  fetchImpl: FetchLike,
+  path: string,
+  limit: number,
+  expected?: number,
+  archive = false,
+  timeoutMs = requestTimeoutMs,
+) {
+  const name = archive ? "bundle" : path
+  if (expected !== undefined && (!Number.isSafeInteger(expected) || expected <= 0 || expected > limit)) {
+    fail(`${name} byte length is invalid`)
+  }
+  const maximum = expected ?? limit
+  const controller = new AbortController()
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  const timer = setTimeout(() => {
+    controller.abort()
+    void reader?.cancel().catch(() => {})
+  }, timeoutMs)
   try {
     const response = await fetchImpl(path, {
       cache: archive ? "no-store" : "no-cache",
       headers: { Accept: archive ? "application/zip" : "application/json" },
+      signal: controller.signal,
     })
+    reader = response.body?.getReader()
     if (!response.ok) throw new PublicationUnavailable(`${path} returned ${response.status}`)
-    return new Uint8Array(await response.arrayBuffer())
+    if (!reader) throw new PublicationUnavailable(`Missing response body for ${path}`)
+    // Content-Length can describe compressed bytes. Always bound the decoded stream.
+    const length = response.headers.get("content-length")
+    if (length !== null && !response.headers.has("content-encoding") && Number(length) > maximum) {
+      throw new PublicationUnavailable(`${name} byte length exceeds ${maximum}`)
+    }
+    let bytes = new Uint8Array(Math.min(maximum, 64 * 1024))
+    let used = 0
+    while (true) {
+      controller.signal.throwIfAborted()
+      const result = await reader.read()
+      controller.signal.throwIfAborted()
+      if (result.done) break
+      const end = used + result.value.byteLength
+      if (end > maximum) throw new PublicationUnavailable(`${name} byte length exceeds ${maximum}`)
+      if (end > bytes.length) {
+        const next = new Uint8Array(Math.min(maximum, Math.max(end, bytes.length * 2)))
+        next.set(bytes.subarray(0, used))
+        bytes = next
+      }
+      bytes.set(result.value, used)
+      used = end
+    }
+    if (expected !== undefined && used !== expected) {
+      throw new PublicationUnavailable(`Invalid Expert Squad publication: ${name} byte length does not match`)
+    }
+    return bytes.subarray(0, used)
   } catch (cause) {
+    if (controller.signal.aborted) throw new PublicationUnavailable(`Timed out reading ${path}`, { cause })
+    controller.abort()
+    void reader?.cancel().catch(() => {})
     if (cause instanceof PublicationUnavailable) throw cause
     throw new PublicationUnavailable(`Cannot read ${path}`, { cause })
+  } finally {
+    clearTimeout(timer)
+    reader?.releaseLock()
   }
 }
 
@@ -114,8 +171,7 @@ export function createCatalogSignatureMessage(input: {
 }
 
 async function readBoundJSON(fetchImpl: FetchLike, reference: ContentReference) {
-  const bytes = await publicationBytes(fetchImpl, reference.path)
-  if (bytes.byteLength !== reference.bytes) fail(`${reference.path} byte length does not match`)
+  const bytes = await publicationBytes(fetchImpl, reference.path, metadataLimit, reference.bytes)
   if ((await sha256(bytes)) !== reference.sha256) fail(`${reference.path} digest does not match`)
   try {
     return { value: JSON.parse(new TextDecoder().decode(bytes)), bytes }
@@ -205,7 +261,7 @@ export async function resolveVerifiedExpertSquadBundle(options: {
     trustedKeys.set(key.keyId, key)
   }
 
-  const pointerBytes = await publicationBytes(fetchImpl, options.pointerUrl)
+  const pointerBytes = await publicationBytes(fetchImpl, options.pointerUrl, pointerLimit)
   const pointer = JSON.parse(new TextDecoder().decode(pointerBytes))
   if (pointer?.protocol !== "opencorvus/expert-squad-publication@1") fail("pointer protocol is invalid")
   if (!Number.isSafeInteger(pointer.publicationVersion) || pointer.publicationVersion <= 0) fail("version is invalid")
@@ -298,9 +354,8 @@ export async function resolveVerifiedExpertSquadBundle(options: {
   return { ...bundle, publicationVersion: pointer.publicationVersion, expiresAt: pointer.expiresAt }
 }
 
-export async function fetchVerifiedArchive(bundle: ContentReference, fetchImpl: FetchLike = fetch) {
-  const bytes = await publicationBytes(fetchImpl, bundle.path, true)
-  if (bytes.byteLength !== bundle.bytes) fail("bundle byte length does not match")
+export async function fetchVerifiedArchive(bundle: ContentReference, fetchImpl: FetchLike = fetch, timeoutMs = requestTimeoutMs) {
+  const bytes = await publicationBytes(fetchImpl, bundle.path, archiveLimit, bundle.bytes, true, timeoutMs)
   if ((await sha256(bytes)) !== bundle.sha256) fail("bundle digest does not match")
   return new Blob([bytes], { type: "application/zip" })
 }

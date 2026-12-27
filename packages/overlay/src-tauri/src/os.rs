@@ -26,40 +26,35 @@ pub(crate) fn clipboard_write_text<R: Runtime>(
         .map_err(|error| format!("cannot write system clipboard text: {error}"))
 }
 
-fn expand_home_path(raw: &str, home: Option<&Path>) -> String {
-    let trimmed = raw.trim();
-    if trimmed == "~" {
-        return home
-            .map(|dir| dir.to_string_lossy().to_string())
-            .unwrap_or_else(|| trimmed.to_string());
+fn expand_home_path(raw: &str, home: Option<&Path>) -> Result<String, String> {
+    let Some(home) = home else {
+        return Ok(raw.to_owned());
+    };
+    let mut resolved = home.to_path_buf();
+    if raw != "~" {
+        let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) else {
+            return Ok(raw.to_owned());
+        };
+        resolved.extend(
+            rest.split(['/', '\\'])
+                .filter(|segment| !segment.is_empty()),
+        );
     }
-    if let Some(rest) = trimmed
-        .strip_prefix("~/")
-        .or_else(|| trimmed.strip_prefix("~\\"))
-    {
-        if let Some(dir) = home {
-            let mut resolved = dir.to_path_buf();
-            for segment in rest
-                .split(['/', '\\'])
-                .filter(|segment| !segment.is_empty())
-            {
-                resolved.push(segment);
-            }
-            return resolved.to_string_lossy().to_string();
-        }
-    }
-    trimmed.to_string()
+    resolved
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "[unsupported_path_encoding] expanded path is not valid UTF-8".to_string())
 }
 
 mod downloads;
 pub(crate) use downloads::{handle_download, save_file};
 
 pub(crate) fn open_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<bool, String> {
-    if path.trim().is_empty() {
+    if path.trim_matches(crate::paths::path_space).is_empty() {
         return Ok(false);
     }
     let home = app.path().home_dir().ok();
-    let resolved = expand_home_path(&path, home.as_deref());
+    let resolved = expand_home_path(&path, home.as_deref())?;
 
     app.opener()
         .open_path(resolved, None::<&str>)
@@ -252,11 +247,11 @@ pub(crate) fn open_project_editor<R: Runtime>(
     column: Option<u32>,
 ) -> Result<bool, String> {
     validate_editor_location(line, column)?;
-    if path.trim().is_empty() {
+    if path.trim_matches(crate::paths::path_space).is_empty() {
         return Ok(false);
     }
     let home = app.path().home_dir().ok();
-    let path = expand_home_path(&path, home.as_deref());
+    let path = expand_home_path(&path, home.as_deref())?;
 
     if let Some(line) = line {
         let _reaper = launch_editor(editor.line_command(&path, line, column))
@@ -311,6 +306,17 @@ mod tests {
 
     #[test]
     fn directory_selection_preserves_unicode_and_reports_unsupported_encoding() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["项目𠮷", "项目𠮷\u{a0}"] {
+            std::fs::write(root.path().join(name), name).unwrap();
+        }
+        for name in ["项目𠮷", "项目𠮷\u{a0}"] {
+            let path = expand_home_path(&format!("~/{name}"), Some(root.path())).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(expand_home_path(&path, None).unwrap()).unwrap(),
+                name
+            );
+        }
         let path = "项目/𠮷";
         assert_eq!(picked_directory_text(Path::new(path)), Ok(path.into()));
         #[cfg(windows)]
@@ -323,6 +329,10 @@ mod tests {
             use std::os::unix::ffi::OsStringExt;
             std::ffi::OsString::from_vec(vec![0xff])
         };
+        assert_eq!(
+            expand_home_path("~/child", Some(Path::new(&invalid))),
+            Err("[unsupported_path_encoding] expanded path is not valid UTF-8".into())
+        );
         assert_eq!(
             picked_directory_text(Path::new(&invalid)),
             Err("[unsupported_directory_encoding] picked directory has a non-UTF-8 path".into())
@@ -607,22 +617,22 @@ mod tests {
     fn expand_home_path_handles_tilde_prefixes() {
         let home = Path::new("/Users/tester");
         let expected_report = home.join("Desktop").join("report.pdf");
-        assert_eq!(expand_home_path("~", Some(home)), "/Users/tester");
-        assert_eq!(expand_home_path("~/", Some(home)), "/Users/tester");
+        assert_eq!(expand_home_path("~", Some(home)).unwrap(), "/Users/tester");
+        assert_eq!(expand_home_path("~/", Some(home)).unwrap(), "/Users/tester");
         assert_eq!(
-            expand_home_path("~/Desktop/report.pdf", Some(home)),
-            expected_report.to_string_lossy()
+            expand_home_path("~/Desktop/report.pdf", Some(home)).unwrap(),
+            expected_report.to_str().unwrap()
         );
         assert_eq!(
-            expand_home_path("~\\Desktop\\report.pdf", Some(home)),
-            expected_report.to_string_lossy()
+            expand_home_path("~\\Desktop\\report.pdf", Some(home)).unwrap(),
+            expected_report.to_str().unwrap()
         );
         assert_eq!(
-            expand_home_path("~//Desktop/report.pdf", Some(home)),
-            expected_report.to_string_lossy()
+            expand_home_path("~//Desktop/report.pdf", Some(home)).unwrap(),
+            expected_report.to_str().unwrap()
         );
         assert_eq!(
-            expand_home_path("/tmp/report.pdf", Some(home)),
+            expand_home_path("/tmp/report.pdf", Some(home)).unwrap(),
             "/tmp/report.pdf"
         );
     }

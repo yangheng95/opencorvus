@@ -347,7 +347,13 @@ their exact existing contracts across retry and restart.
 
 | 文件                           | 作用                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `ingress.ts`                   | `ChannelIngress.message()` 入口；绑定查找；`panel_response` 回复；委托 ControlMessage |
+| `ingress.ts` | `ChannelIngress.message()` 公共入口，协调受理、执行与恢复 |
+| `ingress/schema.ts`、`ingress/inspection.ts` | 定义请求、结果与冲突契约，核对受理记录和当前所有者 |
+| `ingress/bindings.ts`、`ingress/effect-selection.ts` | 查找会话和任务绑定，`selectEffect` 确定本次消息的处理方式 |
+| `ingress/interaction.ts`、`ingress/effect-execution.ts` | 解析权限和问题回复，`executeMessage` 执行已选操作 |
+| `ingress/effect-recovery.ts` | `recoverAccepted` 根据已持久化的事实恢复已受理操作 |
+| `ingress/outbound.ts`、`ingress/delivery.ts` | 将消息和任务通知加入发送队列，`operateDelivery` 处理投递命令 |
+| `ingress/settlement.ts` | `recordOutcome` 记录结果，`settleOutcome` 完成结算 |
 | `catalog.ts`                   | 转出共享渠道目录、枚举和配置解析函数                                                   |
 | `registry.ts`                  | channel 注册表                                                                        |
 | `supervisor.ts`                | 按项目协调进程内运行时的启动、停止与重连                                                    |

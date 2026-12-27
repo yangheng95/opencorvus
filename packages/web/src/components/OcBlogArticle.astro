@@ -105,8 +105,8 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
 
     <div class="article-visual">
       {visual === "benchmark" && <OcAutomationBench {locale} copy={copy.benchmark} />}
-      {visual === "composition" && <OcMissionCase study={featuredComposition(locale)} caseLabel={copy.compose.caseLabel} copy={copy.compose} />}
-      {visual === "research" && <><OcResearchPaper {locale} /><OcMissionCase study={selfPaperComposition(locale)} caseLabel={copy.compose.paperCaseLabel} copy={copy.compose} /></>}
+      {visual === "composition" && <OcMissionCase {locale} study={featuredComposition(locale)} caseLabel={copy.compose.caseLabel} copy={copy.compose} />}
+      {visual === "research" && <><OcResearchPaper {locale} /><OcMissionCase {locale} study={selfPaperComposition(locale)} caseLabel={copy.compose.paperCaseLabel} copy={copy.compose} /></>}
     </div>
 
     {(primaryHref || caseHref || paperPdfHref || paperHtmlHref) && (

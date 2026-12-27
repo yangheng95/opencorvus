@@ -132,9 +132,9 @@ function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
             "该条目属于数据库当前发布的版本。导入器已对照 OpenCorvus 签名目录、对应的 ZIP 文件和内容摘要逐项核验。签名私钥不会进入生产服务器。第三方发布者身份与独立审核服务尚未开放。",
           installTitle: "安装边界",
           installBody:
-            "网页可以将这一精确修订版交给已安装的 OpenCorvus 客户端，也可以直接流式下载按内容寻址的 ZIP 文件。网页不会安装或激活专家团。客户端重新下载后会再次校验字节、摘要与结构，并要求你明确选择安装范围。",
+            "批量下载时，浏览器先验证签名目录。单独下载此修订版时，浏览器根据详情页的归档信息核对 ZIP 文件的字节数和 SHA-256 摘要。选择在 OpenCorvus 中打开时，网页只传递修订版标识，由客户端获取并校验能力包。",
           installSteps: [
-            ["01", "网站在数据库中定位精确修订版，校验 ZIP 字节数与 SHA-256 后交给客户端或开始下载"],
+            ["01", "将此修订版交给客户端，或下载经浏览器核验的 ZIP 文件后手动导入"],
             ["02", "客户端导入时重新计算摘要并严格验证所选能力包"],
             ["03", "选择安装范围（仅当前项目或当前用户的所有项目）"],
             ["04", "Manager 以原子方式导入并返回变更回执"],
@@ -224,11 +224,11 @@ function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
             "This record belongs to the active database publication. The importer checked it field by field against the OpenCorvus-signed catalog, exact ZIP, and content digest. The signing private key never reaches the production server; third-party publisher identity and independent review services are not open yet.",
           installTitle: "Install boundary",
           installBody:
-            "The page can hand this exact revision to an installed OpenCorvus client, or stream its content-addressed ZIP. Neither path installs or activates a team from the web: the client re-downloads the archive, re-verifies its bytes, digest, and shape, and requires an explicit scope.",
+            "Bulk downloads start with a signed catalog check in the browser. For this individual revision, the browser checks the ZIP length and SHA-256 digest against the archive descriptor on this page. Opening the revision in OpenCorvus passes its identity to the client, which fetches and verifies the package.",
           installSteps: [
             [
               "01",
-              "Resolve the exact revision in the website database, verify ZIP bytes and SHA-256, then hand it to the client or start the download response",
+              "Open this revision in the client or download the verified ZIP for manual import",
             ],
             ["02", "Recompute the digest and strictly validate the selected package during client import"],
             ["03", "Require the operator to choose project or user-global scope"],

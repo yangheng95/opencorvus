@@ -197,7 +197,8 @@ export class EventConsumer {
   ): Promise<void> {
     if (part.state.status !== "completed") return
     const { title, metadata } = part.state
-    const diffPercent = typeof metadata?.diffPercent === "number" ? metadata.diffPercent : undefined
+    const diffPercent =
+      typeof metadata?.diffPercent === "number" && Number.isFinite(metadata.diffPercent) ? metadata.diffPercent : undefined
     try {
       let attachments = part.state.attachments
       if (attachments === undefined) {
@@ -223,7 +224,7 @@ export class EventConsumer {
           )
         }
 
-        // Skip vision for trivial screen changes (cursor blinks, etc.)
+        // Missing difference metadata cannot establish that the screen was unchanged.
         const visionDiffThreshold = this.deps.options.visionDiffThreshold ?? 2
         const lowDiff = diffPercent !== undefined && diffPercent < visionDiffThreshold
         if (lowDiff) {
@@ -250,15 +251,16 @@ export class EventConsumer {
           : Promise.resolve(null)
 
         const [uploads, visionResult] = await Promise.all([uploadPromise, visionPromise])
-        for (const upload of uploads) if (upload.status === "rejected") throw upload.reason
-
-        console.log(`[ChannelRuntime] Uploaded screenshot (${(buffer.length / 1024).toFixed(0)}KB)`)
-
         if (visionResult) {
-          console.log(
-            `[ChannelRuntime] Vision analysis (${visionResult.tokens.prompt + visionResult.tokens.completion} tokens)`,
+          const { description } = visionResult
+          await Promise.all(
+            sessions.map(({ adapter, channel, thread }, index) => {
+              if (uploads[index]?.status !== "fulfilled") return
+              return this.deps.delivery.safeSend(adapter, channel, thread, description)
+            }),
           )
         }
+        for (const upload of uploads) if (upload.status === "rejected") throw upload.reason
       }
     } catch (err) {
       console.error("[ChannelRuntime] processScreenshot error:", deliveryDiagnostic(err))

@@ -81,10 +81,12 @@ async function runControlledWindowsProbe(input: {
   executable: string
   args: string[]
   controlSignal: AbortSignal
+  cwd?: string
   environment?: ProcessSpawnRequest["env"]
   label: string
 }): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   const probe = spawn(input.executable, input.args, {
+    cwd: input.cwd,
     env: input.environment as NodeJS.ProcessEnv | undefined,
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
@@ -160,13 +162,17 @@ async function readWindowsProcessInstanceID(helper: string, pid: number, control
 
 async function resolveWindowsExecutable(
   executable: string,
+  cwd: string | undefined,
   environment: ProcessSpawnRequest["env"],
   controlSignal: AbortSignal,
 ): Promise<string> {
-  if (path.isAbsolute(executable) || executable.includes("\\") || executable.includes("/")) return executable
+  if (path.isAbsolute(executable) || executable.includes("\\") || executable.includes("/")) {
+    return path.resolve(cwd ?? process.cwd(), executable)
+  }
   const result = await runControlledWindowsProbe({
     executable: "where.exe",
     args: [executable],
+    cwd,
     controlSignal,
     environment,
     label: `Windows executable resolution for ${executable}`,
@@ -214,7 +220,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
   let child: ChildProcess
   try {
     const ownerProcessInstanceID = await readWindowsProcessInstanceID(helper, process.pid, request.controlSignal)
-    const executable = await resolveWindowsExecutable(request.command.executable, request.env, request.controlSignal)
+    const executable = await resolveWindowsExecutable(request.command.executable, request.cwd, request.env, request.controlSignal)
     const payload = {
       kind: "command",
       ...(request.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),

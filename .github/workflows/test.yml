@@ -113,6 +113,7 @@ jobs:
           bun run check:process-package-publication
           bun run api:routes-check
           bun run check:control-lease-owners
+          bun run check:control-state-redundancy
 
       - name: Run typecheck
         if: needs.changes.outputs.scope == 'code'
@@ -254,22 +255,41 @@ jobs:
         if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
         run: bun run check:process-package-publication
 
-      - name: Prepare Windows embedded Overlay runtime
+      - name: Test Windows project index
         if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        shell: bash
+        run: |
+          cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml
+
+      - name: Prepare Windows and macOS embedded Overlay runtime
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && startsWith(matrix.shard, '1/')
         shell: bash
         run: |
           bun run --cwd packages/overlay build:vite
           bun run --cwd packages/opencorvus build --overlay-server --single
 
-      - name: Test Windows Overlay native ownership and recovery
-        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+      - name: Check Windows and macOS Overlay native targets
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && startsWith(matrix.shard, '1/')
         env:
           OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
         shell: bash
         run: |
           cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol --all-targets -- -D warnings
           cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features --all-targets -- -D warnings
-          cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol
+
+      - name: Test macOS Overlay keyboard repair
+        if: runner.os == 'macOS' && startsWith(matrix.shard, '1/')
+        env:
+          OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
+        run: cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol macos_webview_keyboard
+
+      - name: Test Windows Overlay native ownership and recovery
+        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        env:
+          OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
+        shell: bash
+        run: cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol
 
       - name: Select backend evidence root
         id: test-evidence
@@ -378,8 +398,10 @@ jobs:
         working-directory: packages/web
         run: bun test ./test/round19-bt-facts.test.ts
 
-      - name: Run desktop update and version contracts
-        run: bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts
+      - name: Run release selection, deadline and desktop update contracts
+        run: |
+          bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts
+          bun test ./script/generate-website-download-manifest.test.ts ./script/website-download-manifest.test.ts ./script/release-automation.test.ts ./packages/web/test/landing-downloads.test.ts
 
       - name: Run channel runtime tests
         run: bun run --cwd packages/channel-runtime test

@@ -1,8 +1,9 @@
-import { isAbsolute, join } from "node:path"
-import { existsSync, readFileSync, rmSync } from "node:fs"
-import { writeFile } from "node:fs/promises"
-import { ProcessDeadlineExceededError } from "@opencorvus-ai/util/process"
+import { isAbsolute, join, resolve } from "node:path"
+import { existsSync, rmSync } from "node:fs"
+import { open, writeFile } from "node:fs/promises"
+import { ProcessDeadlineExceededError, ProcessOutputLimitError } from "@opencorvus-ai/util/process"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
+import { LOCAL_CLI_DIAGNOSTIC_BYTES, LOCAL_CLI_TRANSCRIPT_BYTES } from "../limits"
 import { SttError, type AudioBuffer, type STTProvider, type STTResult } from "../types"
 import { SttTranscriptionError } from "../pipeline"
 import { createManagedTemporaryDirectory } from "@opencorvus-ai/util/runtime-directories"
@@ -15,8 +16,25 @@ function audioExtensionFromMime(mime: string): string {
   return /^[a-z0-9]{1,10}$/.test(mapped) ? mapped : "ogg"
 }
 
+async function readTranscript(path: string) {
+  const file = await open(path, "r")
+  try {
+    const bytes = Buffer.allocUnsafe(LOCAL_CLI_TRANSCRIPT_BYTES + 1)
+    let used = 0
+    while (used < bytes.length) {
+      const { bytesRead } = await file.read(bytes, used, bytes.length - used, null)
+      if (!bytesRead) return bytes.toString("utf8", 0, used)
+      used += bytesRead
+    }
+    throw new SttTranscriptionError("provider_failed", "CLI transcript exceeds byte limit")
+  } finally {
+    await file.close()
+  }
+}
+
 export class LocalCLIProvider implements STTProvider {
   readonly name = "local-cli"
+  private readonly base = process.cwd()
   private command?: string
   private timeoutMs: number
 
@@ -27,16 +45,23 @@ export class LocalCLIProvider implements STTProvider {
     this.timeoutMs = opts.timeoutMs ?? 60_000
   }
 
+  private arguments(command: string) {
+    const parts = parseCommandTemplate(command)
+    const bin = parts[0]
+    if (bin && (bin.includes("/") || bin.includes("\\"))) parts[0] = resolve(this.base, bin)
+    return parts
+  }
+
   async isAvailable(): Promise<boolean> {
     if (!this.command?.trim()) return false
     try {
-      const bin = parseCommandTemplate(this.command)[0]
+      const bin = this.arguments(this.command)[0]
       if (!bin) return false
-      if (isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) {
+      if (isAbsolute(bin)) {
         return existsSync(bin)
       }
       const probe = process.platform === "win32" ? "where.exe" : "which"
-      const result = await runCommand([probe, bin], process.cwd(), 5_000)
+      const result = await runCommand([probe, bin], this.base, 5_000)
       return result.exitCode === 0
     } catch {
       return false
@@ -67,7 +92,7 @@ export class LocalCLIProvider implements STTProvider {
       // argument for a flag that requires a value — one silent malformation
       // traded for another — and leaving the literal token was no better.
       const language = options?.language?.trim()
-      const templateArguments = parseCommandTemplate(this.command)
+      const templateArguments = this.arguments(this.command)
       const parts: string[] = []
       for (let index = 0; index < templateArguments.length; index += 1) {
         const argument = templateArguments[index]!
@@ -87,6 +112,9 @@ export class LocalCLIProvider implements STTProvider {
         )
       }
       const result = await runCommand(parts, outputDir, this.timeoutMs, options?.signal).catch((error) => {
+        if (error instanceof ProcessOutputLimitError) {
+          throw new SttTranscriptionError("provider_failed", "CLI diagnostic output exceeds byte limit")
+        }
         if (error instanceof ProcessDeadlineExceededError) {
           throw SttError.annotate(
             new SttTranscriptionError("timeout", `CLI timed out after ${this.timeoutMs}ms without completing`),
@@ -103,7 +131,7 @@ export class LocalCLIProvider implements STTProvider {
       }
 
       const txtPath = join(outputDir, "input.txt")
-      const text = readFileSync(txtPath, "utf-8")
+      const text = await readTranscript(txtPath)
 
       return {
         text,
@@ -201,6 +229,7 @@ async function runCommand(
     timeoutMs,
     signal,
     nothrow: true,
+    maxOutputBytes: LOCAL_CLI_DIAGNOSTIC_BYTES,
   })
   return {
     exitCode: result.receipt.exitCode,

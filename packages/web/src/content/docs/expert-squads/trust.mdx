@@ -6,8 +6,8 @@ description: The verification boundary from signed publication pointer and catal
 Trust here does not come from a badge. It comes from a chain of checks where every step is able to
 reject the wrong bytes, and where a failed step never silently substitutes another file.
 
-The public catalog is signed by the OpenCorvus publication key. The website verifies the signed
-catalog and the downloaded bytes; the client then validates each package again during installation.
+During publication import, the website verifies the OpenCorvus signature and checks the archives
+against the catalog. The registry then serves the verified revisions and their archive descriptors.
 
 ## Evidence chain
 
@@ -17,14 +17,18 @@ catalog and the downloaded bytes; the client then validates each package again d
     version, expiry, resource counts, and exact digests.
   </li>
   <li>
-    **Verify the publication signature.** The browser uses an embedded trust root to verify Ed25519
-    signatures. Unknown key IDs do not count toward the trusted threshold; an insufficient
-    threshold, an expired publication, or a rollback is rejected.
+    **Download the complete bundle.** The browser verifies the catalog with its embedded Ed25519
+    trust root before enabling bulk download. It checks the signature threshold, version, expiry
+    and resource counts, then verifies the ZIP length and SHA-256 digest against the signed reference.
   </li>
   <li>
-    **Verify downloaded bytes.** The download action enables only after the signed catalog passes.
-    After the ZIP arrives, the browser recomputes SHA-256 and compares it against the
-    content-addressed record.
+    **Download one revision.** The detail page enables download when the registry supplies an archive
+    descriptor. The browser checks the received ZIP length and SHA-256 digest against that descriptor.
+    This action relies on the website’s import-time signature check.
+  </li>
+  <li>
+    **Open in OpenCorvus.** The page passes the selected revision to the desktop client. The client
+    retrieves the archive and verifies it before asking you to choose the installation scope.
   </li>
   <li>
     **Repeat strict validation in the client.** Import rechecks the archive, manifest, identity,

@@ -6,7 +6,7 @@ import { ArtifactProducerSchema } from "./artifact-producer.js"
 
 const SHA256Schema = z.string().regex(/^[a-f0-9]{64}$/)
 
-export const ShellMetricEvaluatorConfigSchema = z
+const ShellMetricConfig = z
   .object({
     scorer_revision: SHA256Schema,
     workspace_digest: SHA256Schema,
@@ -19,6 +19,20 @@ export const ShellMetricEvaluatorConfigSchema = z
     expected_exit_code: z.number().int().optional(),
   })
   .strict()
+
+function validShellPattern(config: { parse: string; pattern?: string }) {
+  if (config.parse !== "stdout_pattern") return true
+  if (!config.pattern) return false
+  try {
+    new RegExp(config.pattern)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const patternIssue = { path: ["pattern"], message: "stdout_pattern requires a non-empty valid regular expression" }
+export const ShellMetricEvaluatorConfigSchema = ShellMetricConfig.refine(validShellPattern, patternIssue)
 
 export const JudgeMetricEvaluatorConfigSchema = z
   .object({
@@ -171,9 +185,9 @@ export const MetricScorerAuthoringSpecSchema = z.discriminatedUnion("evaluator_k
     evaluator_kind: z.literal("shell"),
     // A new scorer runs inside the measured subject workspace, so its cwd can
     // only name a directory there. Frozen specs keep their original shape.
-    evaluator_config: ShellMetricEvaluatorConfigSchema.omit(HOST_STAMPED_CONFIG_FACTS).extend({
+    evaluator_config: ShellMetricConfig.omit(HOST_STAMPED_CONFIG_FACTS).extend({
       cwd: ProjectRelativePathSchema.optional(),
-    }),
+    }).refine(validShellPattern, patternIssue),
   }),
   MetricScorerAuthoringIdentitySchema.extend({
     evaluator_kind: z.literal("judge"),

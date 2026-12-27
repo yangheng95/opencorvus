@@ -637,7 +637,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     for (const script of [
       "typecheck", "check:dead-code", "check:package-topology", "check:module-topology",
       "check:release-mutation-topology", "check:process-package-publication", "api:routes-check",
-      "check:control-lease-owners", "--cwd packages/opencorvus build --single",
+      "check:control-lease-owners", "check:control-state-redundancy", "--cwd packages/opencorvus build --single",
     ]) requiredRun(verify, `bun run ${script}`, code)
     for (const script of ["sync-version.ts --check", "generate.ts", "generated-artifacts.ts --check-clean-worktree"]) {
       requiredRun(verify, `bun ./script/${script}`, code)
@@ -657,11 +657,18 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     expect(unit[native]?.run?.trim().split("\n")[0]).toBe(`cargo fetch --locked --manifest-path ${manifest}`)
     const firstWindows = `${windows} && startsWith(matrix.shard, '1/')`
     expect(requiredRun(unit, "bun run check:process-package-publication", firstWindows)).toBeGreaterThan(native)
-    const overlay = requiredRun(unit, "bun run --cwd packages/opencorvus build --overlay-server --single", firstWindows)
+    const firstDesktop = "(runner.os == 'Windows' || runner.os == 'macOS') && startsWith(matrix.shard, '1/')"
+    const overlay = requiredRun(unit, "bun run --cwd packages/opencorvus build --overlay-server --single", firstDesktop)
+    requiredRun(unit, "cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings", firstWindows)
+    requiredRun(unit, "cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml", firstWindows)
+    expect(requiredRun(unit,
+      "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol macos_webview_keyboard",
+      "runner.os == 'macOS' && startsWith(matrix.shard, '1/')",
+    )).toBeGreaterThan(overlay)
     expect(overlay).toBeGreaterThan(native)
     for (const flags of ["--features tauri/custom-protocol", "--no-default-features"]) {
       const check = `cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml ${flags} --all-targets -- -D warnings`
-      expect(requiredRun(unit, check, firstWindows)).toBeGreaterThan(overlay)
+      expect(requiredRun(unit, check, firstDesktop)).toBeGreaterThan(overlay)
       expect(requiredRun(services, check)).toBeGreaterThan(requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single"))
     }
     requiredRun(services, "cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings")
@@ -707,6 +714,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       "round19-webhook-path",
     ]) requiredRun(services, `bun test --cwd packages/channel-config ./test/${suite}.test.ts`)
     requiredRun(services, "bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts")
+    requiredRun(services, "bun test ./script/generate-website-download-manifest.test.ts ./script/website-download-manifest.test.ts ./script/release-automation.test.ts ./packages/web/test/landing-downloads.test.ts")
     const build = requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single")
     for (const flags of ["", " --no-default-features"]) {
       expect(requiredRun(services, `cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml${flags}`))
@@ -1335,6 +1343,8 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       "patches/@astrojs%2Fstarlight@0.41.7.patch",
       "script/generate-website-download-manifest.ts", "script/release-asset-contract.ts",
       "script/release-platform-contract.ts", "script/sync-version.ts",
+      "packages/opencorvus/script/expert-squad-shipped-inventory.ts",
+      "packages/opencorvus/script/expert-squad-package-file-bytes.ts",
       "packages/channel-runtime/src/registry.ts",
       "packages/overlay/src/opencorvus-logo-light.svg",
       "packages/overlay/src/opencorvus-logo-dark.svg",

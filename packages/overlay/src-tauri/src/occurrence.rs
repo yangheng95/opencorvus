@@ -141,10 +141,16 @@ pub(crate) fn prepare_managed_process_occurrence(
                 locator.schema_version
             ));
         }
-        Some((
-            locator.process_occurrence_id,
-            PathBuf::from(locator.envelope_path),
-        ))
+        let previous = locator.process_occurrence_id;
+        let envelope = PathBuf::from(locator.envelope_path);
+        if previous.trim_matches(crate::paths::path_space).is_empty()
+            || previous.contains(['/', '\\', ':', '\0'])
+            || !envelope.is_absolute()
+            || envelope != directory.join(format!("{previous}.json"))
+        {
+            return Err(format!("invalid supervisor process occurrence locator {}: expected a predecessor ID and its absolute managed envelope path", locator_path.display()));
+        }
+        Some((previous, envelope))
     } else {
         None
     };
@@ -509,6 +515,37 @@ pub(crate) fn managed_parent_arguments(pid: u32, process_instance_id: &str) -> [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn predecessor_locator_links_only_its_managed_envelope() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = || {
+            prepare_managed_process_occurrence(dir.path(), 7878, Path::new("server"), dir.path())
+        };
+        let launch = make().unwrap();
+        publish_managed_process_occurrence_locator(&launch).unwrap();
+        let next = make().unwrap();
+        assert_eq!(next.predecessor_id.as_ref(), Some(&launch.id));
+        assert_eq!(next.predecessor_path.as_ref(), Some(&launch.path));
+        let locator = launch.path.with_file_name("supervisor-current.json");
+        for (id, path) in [
+            ("", launch.path.as_path()),
+            (&launch.id, Path::new("")),
+            (&launch.id, Path::new("relative.json")),
+            ("different", &launch.path),
+            ("../escape", &launch.path),
+        ] {
+            fs::write(
+                &locator,
+                serde_json::to_vec(&serde_json::json!({
+                    "schema_version":1,"process_occurrence_id":id,"envelope_path":path
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(make().err(), Some(format!("invalid supervisor process occurrence locator {}: expected a predecessor ID and its absolute managed envelope path", locator.display())));
+        }
+    }
 
     #[test]
     fn optional_observations_preserve_missing_unreadable_and_valid_shutdown() {

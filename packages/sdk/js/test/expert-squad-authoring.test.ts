@@ -12,6 +12,7 @@ import {
   expertSquadAssetPath,
   renderExpertSquadPackageFiles,
   validateExpertSquadCollaboration,
+  validateExpertSquadSourceCapabilities,
   validateExpertSquadManifestDispatchTopology,
   validateExpertSquadPackageDefinition,
   writeExpertSquadPackage,
@@ -235,6 +236,29 @@ describe("expert squad authoring SDK", () => {
     expect(validateExpertSquadPackageDefinition(packageDefinition)).toEqual(packageDefinition)
   })
 
+  test("source owners must name a declared agent even for inherited property names", () => {
+    const squad = manifest()
+    const owner = { squad_id: squad.id, agent_id: "constructor" }
+    expect(() => validateExpertSquadSourceCapabilities({
+      manifests: [squad],
+      collaborations: [],
+      definition: {
+        schema_version: 1,
+        source_root_hint: import.meta.dir,
+        source_pipeline: { path: "pipeline.json", version: "1" },
+        excluded_sources: ["scratch"],
+        platform_surface_definitions: [{ id: "archive", description: "Archive inputs" }],
+        imported_closures: [],
+        native_replacements: [{ id: "archive", owners: [owner], source: "archive", surfaces: ["read"] }],
+        role_capabilities: [],
+        pipeline_assets: [],
+        collaborations: [],
+        pipeline_groups: [],
+        unavailable: [],
+      },
+    })).toThrow("Native replacement archive references unknown agent constructor in example-squad")
+  })
+
   test("accepts one Mission-owned Task and rejects an empty collaboration", () => {
     const source = manifest()
     source.id = "source-squad"
@@ -257,6 +281,13 @@ describe("expert squad authoring SDK", () => {
       ],
     }
 
+    expect(validateExpertSquadCollaboration({ definition, manifests: [source] })).toBe(definition)
+    definition.stages[0]!.workflow_id = "constructor"
+    expect(() => validateExpertSquadCollaboration({ definition, manifests: [source] })).toThrow(
+      "Collaboration stage delivery references unknown workflow constructor in squad source-squad",
+    )
+    const workflows = source.capability_projection.virtual_workflows!
+    source.capability_projection.virtual_workflows = { constructor: workflows.delivery! }
     expect(validateExpertSquadCollaboration({ definition, manifests: [source] })).toBe(definition)
     definition.stages = []
     expect(() => validateExpertSquadCollaboration({ definition, manifests: [source] })).toThrow(/at least one stage/)

@@ -64,6 +64,11 @@ function matrixSyncStateFile(dataDir: string, projectDir: string | undefined, ho
   return path.join(dataDir, "channel-state", `matrix-${key}.json`)
 }
 
+export function monitorDiffThreshold(raw: string | undefined) {
+  const value = raw?.trim() ? Number(raw) : undefined
+  return value !== undefined && Number.isFinite(value) ? value : undefined
+}
+
 export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Promise<ChannelBootstrap> {
   const env = Object.freeze({ ...input.env })
   const say = input.onDiagnostic ?? (() => {})
@@ -86,7 +91,7 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
     directory: env.OPENCORVUS_PROJECT_DIR?.trim(),
     mirrorStdout: env.OPENCORVUS_MIRROR_STDOUT === "1",
     mirrorChannel: env.SLACK_CHANNEL_ID?.trim() || undefined,
-    visionDiffThreshold: Number(env.OPENCORVUS_MONITOR_DIFF_THRESHOLD) || 2,
+    visionDiffThreshold: monitorDiffThreshold(env.OPENCORVUS_MONITOR_DIFF_THRESHOLD),
     debugToolInput: env.OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT,
     sharedMode: env.OPENCORVUS_SHARED_SESSION_MODE === "1",
     sharedFile: env.OPENCORVUS_SHARED_SESSION_FILE,

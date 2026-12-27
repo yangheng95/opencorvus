@@ -25,6 +25,20 @@
 		-Last-Modified
 	}
 
+	# Root assets keep their URLs across deployments. Equal sizes and normalized
+	# timestamps can produce the same metadata ETag for different bytes.
+	@mutable_root {
+		method GET HEAD
+		path /favicon.svg /site.webmanifest /site.zh-cn.webmanifest /og.png /web-app-manifest-192x192.png /web-app-manifest-512x512.png /robots.txt /theme.json
+	}
+	request_header @mutable_root -If-None-Match
+	request_header @mutable_root -If-Modified-Since
+	header @mutable_root {
+		Cache-Control "public, no-cache, must-revalidate"
+		-Etag
+		-Last-Modified
+	}
+
 	# Unhashed media, papers, examples, demos and games also carry 1980-01-01 mtimes; prevent
 	# multi-year RFC 9111 heuristic browser caching while preserving ETag and Range delivery.
 	@mutable_media {

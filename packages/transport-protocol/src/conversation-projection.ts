@@ -126,7 +126,11 @@ function compactConversationAgentActivityText(value: unknown, limit: number): st
     .replace(/\s+/g, " ")
     .trim()
   if (text.length <= limit) return text
-  return `${text.slice(0, Math.max(0, limit - 3)).trim()}...`
+  let end = Math.max(0, limit - 3)
+  const previous = text.charCodeAt(end - 1)
+  const next = text.charCodeAt(end)
+  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
+  return `${text.slice(0, end).trim()}...`
 }
 
 function boundedConversationAgentActivityValue(value: unknown, depth = 0): unknown {

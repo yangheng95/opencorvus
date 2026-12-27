@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Runtime};
 
-fn path_space(ch: char) -> bool {
+pub(crate) fn path_space(ch: char) -> bool {
     // JavaScript String.trim() includes the byte-order mark but excludes NEL.
     ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace())
 }

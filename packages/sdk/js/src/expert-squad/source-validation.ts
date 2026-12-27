@@ -70,11 +70,11 @@ export function validateExpertSquadSourceCapabilities(
   const agentProjection = (owner: ExpertSquadSourceAgentOwner, context: string) => {
     const manifest = manifests.get(owner.squad_id)
     if (!manifest) throw new Error(`${context} references unknown squad: ${owner.squad_id}`)
-    const projection = manifest.capability_projection.agents[owner.agent_id]
-    if (!projection) {
+    const { agents } = manifest.capability_projection
+    if (!Object.hasOwn(agents, owner.agent_id)) {
       throw new Error(`${context} references unknown agent ${owner.agent_id} in ${owner.squad_id}`)
     }
-    return projection
+    return agents[owner.agent_id]!
   }
   const platformSurfaceIDs = new Set<string>()
   for (const surface of definition.platform_surface_definitions) {
@@ -325,7 +325,8 @@ export function validateExpertSquadCollaboration(
 
     const manifest = manifests.get(stage.squad_id)
     if (!manifest) throw new Error(`Collaboration stage ${stage.id} references unknown squad: ${stage.squad_id}`)
-    if (stage.workflow_id !== undefined && !manifest.capability_projection.virtual_workflows?.[stage.workflow_id]) {
+    const workflows = manifest.capability_projection.virtual_workflows
+    if (stage.workflow_id !== undefined && (!workflows || !Object.hasOwn(workflows, stage.workflow_id))) {
       throw new Error(
         `Collaboration stage ${stage.id} references unknown workflow ${stage.workflow_id} in squad ${stage.squad_id}`,
       )

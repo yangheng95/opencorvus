@@ -1,7 +1,7 @@
 use super::arguments::launch_request;
 use super::handles::SuspendedTarget;
 use super::identity::process_instance_id;
-use super::protocol::{Request, TerminalOutcome};
+use super::protocol::{LaunchRequest, Request, TerminalOutcome};
 use super::receipts::{
     publish_pre_target_settlement_marker, publish_pre_target_settlement_marker_fields,
     publish_ready_marker, publish_root_exit, publish_settlement_marker, ReadyMarkerSpec,
@@ -40,13 +40,63 @@ fn pre_target_identity(request: &Request) -> (String, String, String) {
 // Breakaway applies only to children created after the transfer. Once the
 // successor exits, terminate provisional members and arm the existing budget.
 // The former owner's cancellation file no longer controls this Job.
-pub(super) fn settle_transferred_job(
+fn settle_transferred_job(
     budget: &SettlementBudget,
     target: &SuspendedTarget,
 ) -> Result<(), String> {
     let mut terminated = false;
     terminate_job_once(target.job.0, &mut terminated)?;
     wait_for_job_active_process_zero(budget, target.job.0, "", None, &mut terminated)
+}
+
+fn record_exit(
+    request: &LaunchRequest,
+    target: &SuspendedTarget,
+    identity: &str,
+) -> Result<u32, (&'static str, String)> {
+    let mut code = 0;
+    if unsafe { GetExitCodeProcess(target.process.0, &mut code) } == 0 {
+        return Err((
+            "exit_code",
+            format!(
+                "GetExitCodeProcess failed: {}",
+                std::io::Error::last_os_error()
+            ),
+        ));
+    }
+    publish_root_exit(request, target.pid, identity, code).map_err(|error| ("root_exit", error))?;
+    Ok(code)
+}
+
+pub(super) fn finish_transfer(
+    budget: &SettlementBudget,
+    request: &LaunchRequest,
+    target: &SuspendedTarget,
+    identity: &str,
+) -> Result<u32, String> {
+    let evidence = record_exit(request, target, identity);
+    let settlement = settle_transferred_job(budget, target);
+    match evidence {
+        Ok(code) => settlement.map(|()| code),
+        Err((operation, primary)) => {
+            let result = settlement.and_then(|()| {
+                publish_settlement_marker(
+                    request,
+                    target.pid,
+                    Some(identity),
+                    true,
+                    TerminalOutcome::SupervisorFailure {
+                        operation,
+                        message: &primary,
+                    },
+                )
+            });
+            Err(match result {
+                Ok(()) => primary,
+                Err(cleanup) => format!("{primary}; transferred job settlement failed: {cleanup}"),
+            })
+        }
+    }
 }
 
 pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, String> {
@@ -213,28 +263,11 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             transferred = true;
         }
     }
-    let mut code = 0;
-    if unsafe { GetExitCodeProcess(target.process.0, &mut code) } == 0 {
-        let error = format!(
-            "GetExitCodeProcess failed: {}",
-            std::io::Error::last_os_error()
-        );
-        return Err(if transferred {
-            error
-        } else {
-            fail("exit_code", error)
-        });
-    }
-    publish_root_exit(&request, target.pid, &target_instance_id, code).map_err(|error| {
-        if transferred {
-            error
-        } else {
-            fail("root_exit", error)
-        }
-    })?;
-    if transferred {
-        settle_transferred_job(&budget, &target)?;
+    let code = if transferred {
+        finish_transfer(&budget, &request, &target, &target_instance_id)?
     } else {
+        let code = record_exit(&request, &target, &target_instance_id)
+            .map_err(|(operation, error)| fail(operation, error))?;
         if request.terminate_children_on_root_exit || request.detached {
             terminate_job_once(target.job.0, &mut cancelled)
                 .map_err(|error| fail("terminate", error))?;
@@ -247,7 +280,8 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             &mut cancelled,
         )
         .map_err(|error| fail("membership", error))?;
-    }
+        code
+    };
     publish_settlement_marker(
         &request,
         target.pid,

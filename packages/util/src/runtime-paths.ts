@@ -103,7 +103,7 @@ function assertTestRuntimeIsolation(input: OpenCorvusRuntimePathInput, root: str
   if (!input.env.OPENCORVUS_TEST_HOME?.trim()) return
   const paths = platformPath(input.platform)
   const processRoot = input.env.OPENCORVUS_TEST_PROCESS_ROOT?.trim()
-  if (!processRoot || !paths.isAbsolute(processRoot)) {
+  if (!processRoot || (input.platform === "win32" ? !fullyQualifiedWindowsRoot(processRoot) : !paths.isAbsolute(processRoot))) {
     throw new OpenCorvusTestRuntimeIsolationError(
       "OPENCORVUS_TEST_HOME requires an absolute OPENCORVUS_TEST_PROCESS_ROOT from the test-runtime preload",
     )

@@ -18,6 +18,8 @@ on:
       - "packages/opencorvus/generated/expert-squad-payload.ts"
       - "packages/opencorvus/script/generate-website-boundary.ts"
       - "packages/opencorvus/script/website-boundary/**"
+      - "packages/opencorvus/script/expert-squad-shipped-inventory.ts"
+      - "packages/opencorvus/script/expert-squad-package-file-bytes.ts"
       - "packages/opencorvus/src/expert-squad/**"
       - "packages/opencorvus/src/provider/models-bootstrap.json"
       - "packages/channel-config/src/**"

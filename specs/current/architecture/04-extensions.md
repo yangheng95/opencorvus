@@ -358,9 +358,11 @@ publishes only those exact archives in dependency order. Its Windows helper is b
 check and publish modes run the same preparation and isolated consumer verification before publish can perform an external
 write. `check:process-package-publication`
 then lets offline npm resolve and install the archives one at a time in that order before the Node runtime import and
-deadline check; manually copying all three packages into one `node_modules` tree is not release evidence. The SDK observes
-its atomic startup receipt through a bounded, abortable, stat-based `watchFile` on that exact receipt file; the receipt remains the only readiness fact and its
-positive safe-integer PID must equal the spawned root before acceptance releases the startup control lease.
+deadline check. The SDK reads the atomic startup receipt immediately, then polls the same file every 50 ms.
+Reads are serialized. Ticks during a read request a follow-up read so an intervening rename is observed.
+Success, failure and cancellation clear the interval and remove the abort listener. The launcher owns the
+startup deadline and control lease. Readiness requires the matching occurrence and a positive safe-integer
+process ID (PID) equal to the spawned root before the lease is released.
 
 Plugin 提供生命周期回调、auth 和 rewrite 能力，不承担 Task 调度身份。OpenAI Codex 和
 GitHub Copilot Provider Auth Plugin 把订阅 OAuth（Open Authorization，开放授权）、模型目录和

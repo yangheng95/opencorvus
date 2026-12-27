@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Readable, Writable } from "node:stream"
@@ -42,6 +42,32 @@ async function waitForExit(pid: number, timeoutMs = 4_000): Promise<boolean> {
 }
 
 describe("structured process facade", () => {
+  test("owned processes resolve the executable and working directory together", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "process-cwd-"))
+    try {
+      const windows = process.platform === "win32"
+      const name = windows ? "cwd-proof.exe" : "cwd-proof"
+      for (const label of ["first", "second"]) {
+        const cwd = path.join(root, label)
+        mkdirSync(cwd)
+        const program = path.join(cwd, name)
+        if (windows) copyFileSync(process.env.ComSpec!, program)
+        else writeFileSync(program, `#!/bin/sh\nprintf '${label}:%s' "$PWD"\n`, { mode: 0o755 })
+        writeFileSync(path.join(cwd, "identity.txt"), label)
+        for (const executable of windows ? [name, ".\\" + name] : ["./" + name]) {
+          const args = windows ? ["/d", "/c", "type identity.txt & echo :%CD%:%__APPDIR__%"] : []
+          const result = await NodeProcess.run({
+            command: { executable, args }, cwd, ownership: "owned_tree", timeoutMs: 5_000,
+          })
+          const identity = windows ? `${label}:${cwd}:${cwd}\\` : `${label}:${cwd}`
+          expect(new TextDecoder().decode(result.stdout).trim()).toBe(identity)
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 25_000) // Four independent native launches plus settlement on Windows.
+
   test.skipIf(process.platform === "win32")("reports a closed child pipe and retains its own terminal receipt", async () => {
     const handle = await NodeProcess.spawn({
       command: { executable: "/bin/sh", args: ["-c", "exec 0<&-; printf R; sleep 1; exit 2"] },

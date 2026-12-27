@@ -1,15 +1,18 @@
 ---
-import type { LandingCopy } from "../content/landing-copy"
+import type { PublicLocale } from "../content/public-market"
+import { missionNumbers, type LandingCopy } from "../content/landing-copy"
 import type { CompositionView } from "../lib/landing-compositions"
 import OcMissionLanes from "./OcMissionLanes.astro"
 
 type Props = {
+  locale: PublicLocale
   study: CompositionView
   caseLabel: string
   copy: LandingCopy["compose"]
 }
 
-const { study, caseLabel, copy } = Astro.props
+const { locale, study, caseLabel, copy } = Astro.props
+const { count, unit } = missionNumbers(locale)
 ---
 
 <article class="oc-card-raised oc-mission-case oc-reveal">
@@ -20,10 +23,10 @@ const { study, caseLabel, copy } = Astro.props
       <p class="oc-text-caption oc-text-description">{study.lead}</p>
     </div>
     <p class="oc-mission-total">
-      <span>{study.squadCount}</span>
-      <small>{copy.squadsUnit}</small>
-      <span>{study.roleCount}</span>
-      <small>{copy.rolesUnit}</small>
+      <span>{count(study.squadCount)}</span>
+      <small>{unit(study.squadCount, "squad", copy.squadsUnit)}</small>
+      <span>{count(study.roleCount)}</span>
+      <small>{unit(study.roleCount, "named role", copy.rolesUnit)}</small>
     </p>
   </header>
 
@@ -76,9 +79,10 @@ const { study, caseLabel, copy } = Astro.props
       <section class="oc-mission-production">
         <h4 class="oc-eyebrow">{copy.workflowLabel}</h4>
         <OcMissionLanes
+          {locale}
           lanes={study.lanes}
           rolesUnit={copy.rolesUnit}
-          tasksUnit={copy.tasksUnit}
+          stagesUnit={copy.stagesUnit}
           milestoneLabel={copy.milestoneLabel}
         />
       </section>
@@ -112,12 +116,12 @@ const { study, caseLabel, copy } = Astro.props
             <span>{copy.scale.hint}</span>
           </span>
           <span class="oc-mission-scale-count" aria-hidden="true">
-            <span>{study.squadCount}</span>
+            <span>{count(study.squadCount)}</span>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path>
             </svg>
-            <span>{study.expanded.squadCount}</span>
+            <span>{count(study.expanded.squadCount)}</span>
           </span>
         </summary>
 
@@ -129,16 +133,17 @@ const { study, caseLabel, copy } = Astro.props
               <p class="oc-text-caption oc-text-description">{copy.scale.lead}</p>
             </div>
             <p class="oc-mission-total">
-              <span>{study.expanded.squadCount}</span>
-              <small>{copy.scale.stagesUnit}</small>
-              <span>{study.expanded.roleCount}</span>
-              <small>{copy.rolesUnit}</small>
+              <span>{count(study.expanded.squadCount)}</span>
+              <small>{unit(study.expanded.squadCount, "squad-owned stage", copy.scale.stagesUnit)}</small>
+              <span>{count(study.expanded.roleCount)}</span>
+              <small>{unit(study.expanded.roleCount, "named role", copy.rolesUnit)}</small>
             </p>
           </header>
           <OcMissionLanes
+            {locale}
             lanes={study.expanded.lanes}
             rolesUnit={copy.rolesUnit}
-            tasksUnit={copy.tasksUnit}
+            stagesUnit={copy.stagesUnit}
             milestoneLabel={copy.milestoneLabel}
             animated
           />

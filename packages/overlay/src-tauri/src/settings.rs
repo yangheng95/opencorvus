@@ -1,5 +1,6 @@
 use crate::contracts::{deserialize_present_value, ManagedServerOutcome, NativeLocale};
 use crate::paths::overlay_runtime_paths;
+use crate::paths::path_space;
 use crate::supervisor::Server;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -93,8 +94,8 @@ pub(crate) fn overlay_settings_filename() -> &'static str {
 fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySettings, String> {
     if let Some(entries) = &settings.project_composer_intents {
         for entry in entries {
-            if entry.server_url.trim().is_empty()
-                || entry.directory.trim().is_empty()
+            if entry.server_url.trim_matches(path_space).is_empty()
+                || entry.directory.trim_matches(path_space).is_empty()
                 || !["code", "work"].contains(&entry.product_pillar.as_str())
                 || !["chat", "mission"].contains(&entry.conversation_target.as_str())
             {
@@ -106,7 +107,7 @@ fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySetting
         ("serverUrl", settings.server_url.as_str()),
         ("theme", settings.theme.as_str()),
     ] {
-        if value.trim().is_empty() {
+        if value.trim_matches(path_space).is_empty() {
             return Err(format!("overlay settings field `{name}` must not be blank"));
         }
     }
@@ -150,7 +151,7 @@ fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySetting
             settings.workspace_directory.as_deref(),
         ),
     ] {
-        if value.is_some_and(|candidate| candidate.trim().is_empty()) {
+        if value.is_some_and(|candidate| candidate.trim_matches(path_space).is_empty()) {
             return Err(format!("overlay settings field `{name}` must not be blank"));
         }
     }
@@ -195,7 +196,7 @@ pub(crate) fn format_overlay_settings_text(settings: &OverlaySettings) -> Result
 
 fn parse_overlay_server_base_url(value: &str) -> Result<tauri::Url, String> {
     let failure = |reason: &str, message: &str| format!("[ServerBaseUrlError:{reason}] {message}");
-    let url = tauri::Url::parse(value.trim())
+    let url = tauri::Url::parse(value.trim_matches(path_space))
         .map_err(|_| failure("malformed", "Server URL is not a valid absolute URL."))?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(failure(
@@ -305,7 +306,7 @@ pub(crate) struct OverlaySettingsMutation {
 
 // Project keys use the server path's syntax even for a remote project.
 fn project_key(intent: &ProjectComposerIntent) -> (&str, String) {
-    let path = intent.directory.trim();
+    let path = intent.directory.trim_matches(path_space);
     let drive = path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
     let unc = path.starts_with(r"\\") && !path.starts_with(r"\\\")
         || path.starts_with("//") && !path.starts_with("///");
@@ -341,7 +342,10 @@ fn project_key(intent: &ProjectComposerIntent) -> (&str, String) {
         ""
     };
     (
-        intent.server_url.trim().trim_end_matches('/'),
+        intent
+            .server_url
+            .trim_matches(path_space)
+            .trim_end_matches('/'),
         format!("{prefix}{separator}{}", segments.join("/")),
     )
 }
