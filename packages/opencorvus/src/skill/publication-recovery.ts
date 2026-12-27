@@ -1,5 +1,5 @@
 import { assertCatalogOwner } from "./publication-owner"
-import { lstat, readFile, rename, rm, stat } from "fs/promises"
+import { lstat, readdir, readFile, rename, rm, stat } from "fs/promises"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import path from "path"
@@ -134,12 +134,78 @@ export function importedSkillDirectoryName(name: string): string {
   const trimmed = name.trim()
   if (!trimmed) return ""
   const ascii = slug(trimmed)
-  if (ascii && ascii === trimmed.toLowerCase() && /^[a-z0-9][a-z0-9._-]*$/.test(ascii)) {
+  if (ascii && ascii === trimmed && /^[a-z0-9][a-z0-9._-]*$/.test(ascii)) {
     return ascii
   }
   const digest = createHash("sha256").update(trimmed).digest("hex").slice(0, 12)
   const prefix = ascii.slice(0, 40)
   return prefix ? `${prefix}-u-${digest}` : `skill-u-${digest}`
+}
+
+export const IMPORT_DIRECTORY_VERSION = 2
+
+// Version 1 project imports used slug(name) and recorded the absolute SKILL.md
+// path in their source manifest. The directory rename preserves the entire
+// installation. A v1 manifest at the new path resumes the final atomic write.
+async function readV1Import(directory: string) {
+  const file = path.join(directory, MANIFEST)
+  if (!(await assertPhysicalSkillPath(file, true))) return
+  const manifest = await Filesystem.readJson<Record<string, unknown>>(file).catch(() => undefined)
+  if (
+    manifest?.kind !== "path" ||
+    typeof manifest.source !== "string" ||
+    path.dirname(path.dirname(manifest.source)) !== path.dirname(directory) ||
+    path.basename(manifest.source) !== "SKILL.md" ||
+    !Number.isSafeInteger(manifest.installed_at) ||
+    manifest.directory_version !== undefined
+  ) return
+  return manifest
+}
+
+export async function migrateProjectSkillDirectories() {
+  assertCatalogOwner()
+  const moved = new Map<string, string>()
+  if (!Instance.current()) return moved
+  const root = path.join(Config.projectConfigDirectory(), "skill")
+  if (!(await assertPhysicalSkillPath(root))) return moved
+  // The outer catalog owner recovers journals before admission. A nested
+  // projection during convergence must leave all journal paths intact.
+  if (await SkillReplacementPublication.open()) return moved
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue
+    const directory = path.join(root, entry.name)
+    const manifest = await readV1Import(directory)
+    if (!manifest) continue
+    const identity = await lstat(directory, { bigint: true })
+    if (!(await assertPhysicalSkillPath(directory))) continue
+    if (!(await assertPhysicalSkillPath(path.join(directory, "SKILL.md"), true))) continue
+    const definitions = await validateSkillDirectory(directory)
+    if (definitions.length !== 1) continue
+    const name = definitions[0]!.name
+    const previous = slug(name)
+    if (!previous || previous === "." || previous === "..") continue
+    const source = path.join(root, previous)
+    const target = path.join(root, importedSkillDirectoryName(name))
+    if (source === target || (directory !== source && directory !== target)) continue
+    if (manifest.source !== path.join(source, "SKILL.md")) continue
+    if (directory === source) {
+      if (await assertPhysicalSkillPath(target)) throw new SkillOwnershipError(target)
+      const current = await lstat(source, { bigint: true })
+      if (current.dev !== identity.dev || current.ino !== identity.ino) throw new SkillOwnershipError(source)
+      assertCatalogOwner()
+      await Filesystem.renameNoReplace(source, target)
+    }
+    const relocated = await lstat(target, { bigint: true })
+    if (relocated.dev !== identity.dev || relocated.ino !== identity.ino ||
+        !isDeepStrictEqual(await readV1Import(target), manifest)) throw new SkillOwnershipError(target)
+    assertCatalogOwner()
+    await Filesystem.writeDurableAtomic(path.join(target, MANIFEST), JSON.stringify({
+      ...manifest, source: path.join(target, "SKILL.md"), directory_version: IMPORT_DIRECTORY_VERSION,
+    }, null, 2) + "\n")
+    moved.set(directory, target)
+  }
+  if (moved.size) await refreshDiscoveryState()
+  return moved
 }
 
 export function managedGitTarget(source: string) {
@@ -202,6 +268,7 @@ export async function assertInstallationTarget(
   name: string,
   kind: SkillCatalogConfigurationEffect["kind"],
   requireExisting: boolean,
+  recoveringJournal = false,
 ) {
   const exists = await assertPhysicalSkillPath(target)
   if (kind === "git_install") {
@@ -221,7 +288,11 @@ export async function assertInstallationTarget(
     await assertMarketTargetOwnership(target, id)
   } else {
     const project = path.dirname(path.dirname(path.dirname(target)))
-    const imported = path.join(project, ".opencorvus", "skill", importedSkillDirectoryName(name)) === target &&
+    const root = path.join(project, ".opencorvus", "skill")
+    // Only a recorded replacement can still own an old physical target.
+    // Its immutable before/after tree receipts are checked during convergence.
+    const legacy = recoveringJournal && path.dirname(target) === root && path.basename(target) === slug(name)
+    const imported = (path.join(root, importedSkillDirectoryName(name)) === target || legacy) &&
       (Instance.current()?.directory === project || registeredDirectories().includes(project))
     if (!imported && (!requireExisting || Filesystem.contains(managedRoot(), target) ||
         !(await Config.getGlobal()).skills?.paths?.some((source) => resolveGlobalConfiguredPath(source) === target))) {
@@ -500,11 +571,13 @@ async function validatePublishedReplacement(entry: SkillReplacementPublication.E
 
 export async function convergeSkillReplacement(entry: SkillReplacementPublication.Entry): Promise<"forward" | "backward"> {
   assertReplacementEntryPaths(entry)
+  const verifyTarget = (item: SkillReplacementPublication.Target) =>
+    assertInstallationTarget(item.target, item.name, entry.configuration.kind, entry.requireExisting, true)
   for (const item of entry.targets) {
     const effect = entry.configuration
     if (("target" in effect && effect.target !== item.target) ||
         (effect.kind === "git_install" && effect.source !== item.name)) throw new SkillOwnershipError(item.target)
-    await assertInstallationTarget(item.target, item.name, effect.kind, entry.requireExisting)
+    await verifyTarget(item)
   }
   const states = await Promise.all(
     entry.targets.map(async (target) => ({
@@ -554,7 +627,7 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
       }
     }
     for (const [index, target] of entry.targets.entries()) {
-      await assertInstallationTarget(target.target, target.name, entry.configuration.kind, entry.requireExisting)
+      await verifyTarget(target)
       const staging = await skillTreeState(target.staging)
       if (!stateHasDigest(staging, null) && !stateHasDigest(staging, target.afterDigest)) {
         throw new Error(`Skill replacement ${entry.operationID} staging content changed`)

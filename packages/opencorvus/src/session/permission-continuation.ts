@@ -39,6 +39,8 @@ export type PermissionRuntime = {
   reconstruct?: (config: Config.Info) => Promise<AsyncDisposable & { contract: SessionRuntimeContract }>
 }
 
+export type PermissionLoopHandoff = { owner: AbortSignal; started(): void }
+
 export type PermissionContinuationDependencies = {
   resolveOccurrenceHarnessGrants: (input: {
     runtimeContract?: SessionRuntimeContract
@@ -75,7 +77,10 @@ export type PermissionContinuationDependencies = {
     request: PermissionAuthority.Request
     assistant: Message.Assistant
   }) => Promise<PermissionRuntime>
-  resumeLoop: (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
+  resumeLoop: (
+    input: { sessionID: string; resume_existing: true },
+    handoff: PermissionLoopHandoff,
+  ) => Promise<unknown>
 }
 
 const log = Log.create({ service: "session.permission-continuation" })
@@ -330,7 +335,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         if (primaryFailure) throw primaryFailure.error
         return primary ?? "live"
       }
-      let handedOff = false
+      let resuming = false
       try {
         const owner = SessionPromptOwner.current(session.id)
         if (!owner) throw new Error(`Session ${session.id} recovered Prompt has no durable owner`)
@@ -369,34 +374,37 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
           // A detached projected turn belongs to its Task owner. No Tool remains to reconstruct.
           const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, signal: abort, assistant: settled.info })
           if (!runtime.reconstruct) {
-            // The first reply can resolve while the loop is delivering a
-            // queued turn. Its own finalizer now owns the prompt generation.
-            if (options?.backgroundLoop) {
-              handedOff = true
-              let loopError: unknown
-              const resumedLoop = deps.resumeLoop({ sessionID: session.id, resume_existing: true })
-              void resumedLoop
-                .catch((error: unknown) => {
-                  loopError = error
-                  log.error("background session loop failed after permission continuation", {
-                    requestID: request.id,
-                    sessionID: session.id,
-                    error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-                  })
-                })
-                .finally(() =>
-                  SessionPromptState.finish(session.id, abort, session.directory, loopError).catch(() => undefined),
+            // Admission is asynchronous. Until the detached loop starts, the
+            // continuation still owns cleanup, even if its caller has returned.
+            const resume = async () => {
+              let handedOff = false
+              try {
+                await deps.resumeLoop(
+                  { sessionID: session.id, resume_existing: true },
+                  { owner: abort, started: () => { handedOff = true } },
                 )
+              } finally {
+                if (!handedOff) await SessionPromptState.finish(session.id, abort, session.directory)
+              }
+            }
+            resuming = true
+            if (options?.backgroundLoop) {
+              void resume().catch((error: unknown) => {
+                log.error("background session loop failed after permission continuation", {
+                  requestID: request.id,
+                  sessionID: session.id,
+                  error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+                })
+              })
             } else {
-              await deps.resumeLoop({ sessionID: session.id, resume_existing: true })
-              handedOff = true
+              await resume()
             }
           }
         }
       } catch (error) {
         primaryFailure ??= { error }
       } finally {
-        if (!handedOff) await SessionPromptState.finish(session.id, abort, session.directory)
+        if (!resuming) await SessionPromptState.finish(session.id, abort, session.directory)
       }
       next = readyPeers().next().value
     }

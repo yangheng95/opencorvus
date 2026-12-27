@@ -14,10 +14,9 @@ import {
 import { EngineService } from "@/task-api"
 import {
   badRequestBody,
-  badRequestOrNamedErrorResponse,
   errors,
   namedErrorResponse,
-  PermissionDecisionBadRequest,
+  BAD_REQUEST_SCHEMA,
   TaskCancellationConflict,
   TaskProjectConflict,
 } from "../error"
@@ -25,6 +24,31 @@ import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { ArchiveDeleteQuery, ArchiveDeleteBody } from "../query-schema"
 import { TaskArchiveRequestBody } from "@opencorvus-ai/transport-protocol"
+import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
+import { Question } from "@/question"
+import { PermissionDecisionIneligibleError } from "@/permission/authority-contracts"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
+
+const interactionDecisionResponses = {
+  409: {
+    description: "Task project binding or prior question decision conflicts with this request",
+    content: {
+      "application/json": {
+        schema: resolver(z.union([TaskGlobalProjectBindingError.Schema, Question.AlreadyResolvedError.Schema])),
+      },
+    },
+  },
+  410: {
+    description: "Question abandoned by infrastructure",
+    content: { "application/json": { schema: resolver(Question.RequestAbandonedError.Schema) } },
+  },
+}
+
+const interactionBadRequest = [
+  BAD_REQUEST_SCHEMA,
+  Question.AnswerValidationError.Schema,
+  PermissionDecisionIneligibleError.Schema,
+] as const
 
 export function orchestratorMutations() {
   return new Hono()
@@ -43,13 +67,15 @@ export function orchestratorMutations() {
             },
           },
           ...errors(404),
-          400: badRequestOrNamedErrorResponse(
-            "Invalid interaction reply, answer or permission decision",
-            "ConfigCandidateValidationError",
-            "QuestionAnswerValidationError",
-            "PermissionDecisionIneligibleError",
-          ),
-          409: TaskProjectConflict,
+          400: {
+            description: "Invalid interaction reply, answer or permission decision",
+            content: {
+              "application/json": {
+                schema: resolver(z.union([...interactionBadRequest, ConfigCandidateValidationError.Schema])),
+              },
+            },
+          },
+          ...interactionDecisionResponses,
         },
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),
@@ -93,8 +119,11 @@ export function orchestratorMutations() {
             },
           },
           ...errors(404),
-          400: PermissionDecisionBadRequest,
-          409: TaskProjectConflict,
+          400: {
+            description: "Invalid rejection, expired question or ineligible permission decision",
+            content: { "application/json": { schema: resolver(z.union(interactionBadRequest)) } },
+          },
+          ...interactionDecisionResponses,
         },
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),

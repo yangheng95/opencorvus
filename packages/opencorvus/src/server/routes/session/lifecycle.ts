@@ -38,6 +38,12 @@ import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { compactionRequests, log, MissionSessionAuthorityConflict } from "./shared"
 
+const deletedForkResponse = {
+  description: "Previously forked session for this request ID was deleted",
+  content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
+}
+
+
 const SessionCopyBadRequest = {
   description: "Invalid copy request or archived/nested side conversation source",
   content: {
@@ -381,10 +387,7 @@ export function SessionLifecycleRoutes() {
           400: SessionCopyBadRequest,
           ...errors(404),
           409: SessionForkConflict,
-          410: {
-            description: "Previously forked session for this request ID was deleted",
-            content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
-          },
+          410: deletedForkResponse,
           412: WorktreeNotGitResponse,
         },
       }),
@@ -569,6 +572,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
           400: SessionCopyBadRequest,
           409: SessionForkConflict,
+          410: deletedForkResponse,
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),

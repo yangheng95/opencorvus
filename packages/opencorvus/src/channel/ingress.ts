@@ -15,7 +15,7 @@ import { CHANNEL_CAUSATION_SOURCE, ChannelIngressInput, ChannelIngressResult } f
 import { inspect as inspectIngress, assertCurrentOwner } from "./ingress/inspection"
 import { bindingsByTaskID as taskBindings } from "./ingress/bindings"
 import { selectEffect } from "./ingress/effect-selection"
-import { executeMessage } from "./ingress/effect-execution"
+import { executeMessage, toControlAttachment } from "./ingress/effect-execution"
 import { recoverAccepted } from "./ingress/effect-recovery"
 import { conversationRoot } from "./ingress/delivery"
 import { recordOutcome, findOutcome, settleOutcome, endOriginalLeaseOnError } from "./ingress/settlement"
@@ -145,6 +145,18 @@ export namespace ChannelIngress {
             message: "Control message requires text or an attachment",
           })
         }
+        const attachments = selection.effect?.kind === "control"
+          ? input.attachments.map((attachment, index) => {
+              try {
+                return toControlAttachment(attachment)
+              } catch (error) {
+                throw new ChannelIngressValidationError({
+                  path: `attachments[${index}]`,
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              }
+            })
+          : []
         const row = {
           id: acceptedID,
           project_id: Instance.project.id,
@@ -172,7 +184,7 @@ export namespace ChannelIngress {
           leaseMilliseconds: 120_000,
         })
         if (!lease.acquired) throw new Error(`New Channel ingress ${row.id} already has an effect owner`)
-        return { row, created: true as const, lease: lease.lease }
+        return { row, created: true as const, lease: lease.lease, attachments }
       })
       assertCurrentOwner(accepted.row)
       const outcome = findOutcome(accepted.row.id)
@@ -184,7 +196,7 @@ export namespace ChannelIngress {
         assertCurrentOwner(accepted.row)
         const result = await Bus.withCausation(
           { source: CHANNEL_CAUSATION_SOURCE, occurrenceID: accepted.row.id },
-          () => executeMessage(input, accepted.row.effect!, options?.defaultSource),
+          () => executeMessage(input, accepted.row.effect!, accepted.attachments!, options?.defaultSource),
         )
         afterEffectBeforeOutcome?.()
         return settleOutcome(accepted.row, result, lease, processOwner.occurrenceID)

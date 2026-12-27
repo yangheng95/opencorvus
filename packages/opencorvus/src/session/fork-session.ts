@@ -272,9 +272,25 @@ export function createSessionFork({
           )
           .orderBy(asc(SessionEventTable.seq))
           .all()
+        const todos = !side && !input.throughMessageID && !input.messageID && !input.settledOnly
+          ? db
+            .select()
+            .from(TodoTable)
+            .where(eq(TodoTable.session_id, original.id))
+            .orderBy(asc(TodoTable.position))
+            .all()
+            .map((row) =>
+              Todo.Info.parse({
+                content: redactInlinePayloads(row.content),
+                status: row.status,
+                priority: row.priority,
+              }),
+            )
+          : []
         return {
           transcriptSession,
           sourceEvents,
+          todos,
           messages: SessionObservationMicroCompactor.projectLatchedReceipts(transcriptSession.id, messages),
           tools,
           inheritFileObservations: FileTime.prepareFork(transcriptSession),
@@ -331,8 +347,10 @@ export function createSessionFork({
         }
       }
 
-      let createdWorktree: { name: string; branch: string; directory: string; occurrenceID: string } | undefined
-      let worktreeSourceSnapshot: { commit?: string; dirty?: boolean } | undefined
+      let createdWorktree: {
+        name: string; branch: string; directory: string; occurrenceID: string; baseCommit: string
+      } | undefined
+      let worktreeSourceDirty: boolean | undefined
       if (requestedIsolation === "worktree" && !input.directory) {
         const { Worktree } = await import("@/worktree")
         const created = await Instance.provide({
@@ -340,12 +358,18 @@ export function createSessionFork({
           fn: async () => {
             input.signal?.throwIfAborted()
             const snapshotInfo = await Worktree.inspectSourceSnapshot(original.directory, input.signal)
-            const worktree = await Worktree.create({ name: `fork-${Slug.create()}` })
-            return { worktree, snapshotInfo }
+            input.signal?.throwIfAborted()
+            const worktree = await Worktree.create({
+              name: `fork-${Slug.create()}`,
+              signal: input.signal,
+              includeBaseCommit: true,
+            })
+            if (!worktree.baseCommit) throw new Error("Fresh fork worktree has no creation commit")
+            return { worktree: { ...worktree, baseCommit: worktree.baseCommit }, dirty: snapshotInfo.dirty }
           },
         })
         createdWorktree = created.worktree
-        worktreeSourceSnapshot = created.snapshotInfo
+        worktreeSourceDirty = created.dirty
       }
 
       try {
@@ -552,8 +576,6 @@ export function createSessionFork({
         }
 
         const historical = side ? { found: false, todos: [] } : TodoStore.extractHistoricalTodos(clones)
-        const foundHistoricalTodoTool = historical.found
-        const historicalTodos = historical.found ? historical.todos : undefined
 
         const effectiveIsolation: z.output<typeof ForkIsolationMode> =
           createdWorktree || !Project.samePath(targetDirectory, original.directory) ? "worktree" : requestedIsolation
@@ -597,10 +619,8 @@ export function createSessionFork({
                     worktreeBaseDirectory: original.directory,
                     worktreeBranch: createdWorktree.branch,
                     worktreeName: createdWorktree.name,
-                    ...(worktreeSourceSnapshot?.commit ? { worktreeBaseCommit: worktreeSourceSnapshot.commit } : {}),
-                    ...(worktreeSourceSnapshot?.dirty !== undefined
-                      ? { worktreeSourceDirty: worktreeSourceSnapshot.dirty }
-                      : {}),
+                    worktreeBaseCommit: createdWorktree.baseCommit,
+                    ...(worktreeSourceDirty !== undefined ? { worktreeSourceDirty } : {}),
                   }
                 : !Project.samePath(targetDirectory, original.directory)
                   ? { worktreeBaseDirectory: original.directory }
@@ -767,23 +787,7 @@ export function createSessionFork({
           })
 
           if (!side) {
-            const todosToPersist = foundHistoricalTodoTool
-              ? (historicalTodos ?? [])
-              : boundaryMode === "full"
-                ? db
-                    .select()
-                    .from(TodoTable)
-                    .where(eq(TodoTable.session_id, original.id))
-                    .orderBy(asc(TodoTable.position))
-                    .all()
-                    .map((row) =>
-                      Todo.Info.parse({
-                        content: redactInlinePayloads(row.content),
-                        status: row.status,
-                        priority: row.priority,
-                      }),
-                    )
-                : []
+            const todosToPersist = historical.found ? historical.todos : boundaryMode === "full" ? snapshot.todos : []
             TodoStore.persistProjectionInTransaction(db, {
               sessionID: session.id,
               revision: session.time.created,

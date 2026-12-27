@@ -1,3 +1,4 @@
+import { assertValidDataUrlBase64 } from "@/session/text-mime"
 import { EngineService } from "@/task-api"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput } from "@/control/message-schema"
@@ -16,6 +17,7 @@ import { permissionDecision, questionAnswers } from "./interaction"
 export async function executeMessage(
   input: z.output<typeof ChannelIngressInput>,
   effect: ChannelIngressEffect,
+  attachments: ReturnType<typeof toControlAttachment>[],
   defaultSource?: string,
 ) {
   if (effect.kind === "interaction") return ChannelIngressResult.parse(await replyInteraction(effect, input.text))
@@ -32,15 +34,7 @@ export async function executeMessage(
       request_id: input.request_id,
       source: input.source ?? defaultSource,
       allow_create: input.allow_create,
-      // Forward channel attachments — without this, slack/feishu/etc.
-      // file uploads disappear at the control-plane boundary before
-      // panel.create_task / panel.send_task_message can do anything
-      // with them. Each MessageAttachmentInput (`{filename, mime, url?,
-      // data?}`) is normalized into ControlAttachment's required data-URL
-      // form so the downstream control-plane LLM session sees the bytes
-      // as multimodal file parts and panel.* tools can decode them
-      // strictly via decodeDataUrlBase64.
-      ...(input.attachments.length > 0 ? { attachments: input.attachments.map(toControlAttachment) } : {}),
+      ...(attachments.length ? { attachments } : {}),
     }),
   )
   return ChannelIngressResult.parse(result)
@@ -122,29 +116,9 @@ async function replyInteraction(
  *   throw. Pre-fix, these silently became "the user's reference image" with
  *   garbage bytes once panel.* did its lenient base64 cast. Rule 7.
  */
-function toControlAttachment(att: z.infer<typeof MessageAttachmentInput>): {
-  mime: string
-  url: string
-  filename?: string
-} {
-  const filename = att.filename
-  if (typeof att.data === "string" && att.data.length > 0) {
-    return {
-      mime: att.mime,
-      url: `data:${att.mime};base64,${att.data}`,
-      ...(filename ? { filename } : {}),
-    }
-  }
-  if (typeof att.url === "string" && att.url.startsWith("data:")) {
-    return {
-      mime: att.mime,
-      url: att.url,
-      ...(filename ? { filename } : {}),
-    }
-  }
-  throw new Error(
-    `ChannelIngress attachment "${filename ?? att.mime}": expected base64 \`data\` field or \`url\` of form "data:<mime>;base64,<bytes>"; got ${
-      typeof att.url === "string" && att.url.length > 60 ? `${att.url.slice(0, 60)}…` : JSON.stringify(att.url)
-    }`,
-  )
+export function toControlAttachment(att: z.infer<typeof MessageAttachmentInput>) {
+  const url = att.data ? `data:${att.mime};base64,${att.data}` : att.url
+  if (!url) throw new Error(`ChannelIngress attachment "${att.filename}" requires data or a data URL`)
+  assertValidDataUrlBase64(url, `ChannelIngress attachment "${att.filename}"`)
+  return { mime: att.mime, url, filename: att.filename }
 }

@@ -37,6 +37,7 @@ import {
 import type { PermissionAuthority } from "@/permission/authority"
 import {
   createPermissionContinuationRunner,
+  type PermissionLoopHandoff,
   type PermissionContinuationOutcome as SessionPermissionContinuationOutcome,
 } from "./permission-continuation"
 import { prepareProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
@@ -171,7 +172,9 @@ export namespace SessionLoop {
     )
   }
 
-  type LoopRequest = z.infer<typeof LoopInput>
+  type LoopRequest = z.infer<typeof LoopInput> & {
+    permissionHandoff?: PermissionLoopHandoff
+  }
   function runLoop(input: LoopRequest): Promise<Message.WithParts>
   function runLoop(
     input: LoopRequest,
@@ -205,7 +208,7 @@ export namespace SessionLoop {
         sessionID,
         directory,
         resumeExisting: resume_existing === true,
-        waitSignal: input.peer_wait_signal,
+        waitSignal: input.permissionHandoff?.owner ?? input.peer_wait_signal,
         inboxWake,
         resultMode,
         replyToMessageID: input.reply_to_message_id,
@@ -239,6 +242,10 @@ export namespace SessionLoop {
     // Replay and cancellation can reject the attachment while admission is
     // still awaiting cleanup. Callers receive the original promise or error.
     void firstResult.catch(() => undefined)
+    if (input.permissionHandoff && input.permissionHandoff.owner !== abort) {
+      // A stale admission cannot reject callbacks attached to a newer owner.
+      throw new SessionPromptLoopFinishedError(sessionID)
+    }
     const hasContinuationWork = (
       result?: Message.WithParts,
       mode: "reply" | "summary" = "reply",
@@ -466,8 +473,9 @@ export namespace SessionLoop {
 
     void (async () => {
       let standby: Standby | undefined
-      const taskRootCoordinator = createTaskRootTurnCoordinator()
       try {
+        input.permissionHandoff?.started()
+        const taskRootCoordinator = createTaskRootTurnCoordinator()
         while (true) {
           const runActiveTurn = () =>
             executeActiveTurn({
@@ -632,7 +640,7 @@ export namespace SessionLoop {
     resolveTools,
     structuredOutputReservation,
     prepareProjectedPermissionRuntime,
-    resumeLoop: (input) => loop(input),
+    resumeLoop: (input, permissionHandoff) => runLoop({ ...input, permissionHandoff }),
   })
 
   export function resumePermissionContinuation(

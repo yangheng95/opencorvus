@@ -45,6 +45,7 @@ import fs from "node:fs"
 import path from "node:path"
 import crypto from "node:crypto"
 import { Log } from "@/util/log"
+import { LruCache } from "@/util/lru-cache"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -156,11 +157,13 @@ export namespace AgentTrace {
   /** Buckets whose first event we have already indexed in `_index.jsonl`.
    *  Used to dedupe the index — first-seen sessions write a session_open line,
    *  and first-seen non-session domains write a domain_open line. */
-  const seenBuckets = new Set<string>()
+  const seenBuckets = new LruCache<string, true>(4096)
 
-  function bucketKey(bucket: TraceBucket, agentName: string): string {
-    if ("sessionID" in bucket) return `session:${bucket.sessionID}`
-    return `domain:${bucket.domain}:${agentName}`
+  function bucketKey(file: string, bucket: TraceBucket, agentName: string): string {
+    const index = path.resolve(file)
+    return JSON.stringify("sessionID" in bucket
+      ? [index, "session", bucket.sessionID]
+      : [index, "domain", bucket.domain, agentName])
   }
 
   function maybeWriteIndex(
@@ -173,10 +176,10 @@ export namespace AgentTrace {
     },
   ) {
     if (!event.taskID) return
-    const key = bucketKey(bucket, event.agentName)
-    if (seenBuckets.has(key)) return
     try {
-      ensureDir(event.taskID)
+      const file = indexFile(event.taskID)
+      const key = bucketKey(file, bucket, event.agentName)
+      if (seenBuckets.get(key)) return
       const bucketFields =
         "sessionID" in bucket
           ? { kind: "session_open", sessionID: bucket.sessionID }
@@ -190,10 +193,9 @@ export namespace AgentTrace {
           agentName: event.agentName,
           firstEvent: event.kind,
         }) + "\n"
-      const file = indexFile(event.taskID)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.appendFileSync(file, line, { encoding: "utf-8" })
-      seenBuckets.add(key)
+      seenBuckets.set(key, true)
     } catch (err) {
       log.warn("trace index append failed", {
         ...bucket,
@@ -309,47 +311,48 @@ export namespace AgentTrace {
     }
   }
 
-  function payloadReference(taskID: string, event: { kind: string; payload?: unknown }) {
-    if (event.payload === undefined) return undefined
-    const payloadJSON = safeStringify(event.payload)
-    const bytes = byteLength(payloadJSON)
+  function planPayload(taskID: string, payload: unknown): {
+    receipt: Record<string, unknown>
+    bytes: number
+    publish?: () => void
+  } {
+    const json = safeStringify(payload)
+    const bytes = byteLength(json)
+    const summary = summarizePayload(payload)
     const singleLimit = envBytes("OPENCORVUS_AGENT_TRACE_BLOB_MAX_BYTES", DEFAULT_SINGLE_BLOB_BYTES)
-    const taskLimit = envBytes("OPENCORVUS_AGENT_TRACE_TASK_BLOB_MAX_BYTES", DEFAULT_TASK_BLOB_BYTES)
     if (bytes > singleLimit) {
       return {
-        tracePayloadTruncated: true,
-        reason: "single_blob_limit",
         bytes,
-        maxBytes: singleLimit,
-        summary: summarizePayload(event.payload),
+        receipt: { tracePayloadTruncated: true, reason: "single_blob_limit", bytes, maxBytes: singleLimit, summary },
       }
     }
-    const sha256 = crypto.createHash("sha256").update(payloadJSON).digest("hex")
+    const sha256 = crypto.createHash("sha256").update(json).digest("hex")
     const filename = `${sha256}.json`
     const absolute = path.join(blobDir(taskID), filename)
-    if (!fs.existsSync(absolute)) {
-      const current = taskBlobBytes(taskID)
-      if (current + bytes > taskLimit) {
-        return {
-          tracePayloadTruncated: true,
-          reason: "task_blob_limit",
-          bytes,
-          taskBytes: current,
-          maxTaskBytes: taskLimit,
-          summary: summarizePayload(event.payload),
-        }
+    const receipt = {
+      tracePayloadRef: { sha256, bytes, path: ProjectRuntimePaths.taskRelative(taskID, "trace", "blobs", filename) },
+      summary,
+    }
+    if (fs.existsSync(absolute)) return { receipt, bytes }
+    const taskLimit = envBytes("OPENCORVUS_AGENT_TRACE_TASK_BLOB_MAX_BYTES", DEFAULT_TASK_BLOB_BYTES)
+    const current = taskBlobBytes(taskID)
+    if (current + bytes > taskLimit) {
+      return {
+        bytes,
+        receipt: {
+          tracePayloadTruncated: true, reason: "task_blob_limit", bytes,
+          taskBytes: current, maxTaskBytes: taskLimit, summary,
+        },
       }
-      fs.mkdirSync(path.dirname(absolute), { recursive: true })
-      fs.writeFileSync(absolute, payloadJSON, "utf8")
-      metrics.blobBytesWritten += bytes
     }
     return {
-      tracePayloadRef: {
-        sha256,
-        bytes,
-        path: ProjectRuntimePaths.taskRelative(taskID, "trace", "blobs", filename),
+      receipt,
+      bytes,
+      publish() {
+        fs.mkdirSync(path.dirname(absolute), { recursive: true })
+        fs.writeFileSync(absolute, json, "utf8")
+        metrics.blobBytesWritten += bytes
       },
-      summary: summarizePayload(event.payload),
     }
   }
 
@@ -378,7 +381,7 @@ export namespace AgentTrace {
       kind: string
       payload?: unknown
     },
-  ): { bounded: Record<string, unknown> & { taskID?: string; kind: string }; serialized: string } {
+  ): { bounded: Record<string, unknown> & { taskID?: string; kind: string }; serialized: string; publish?: () => void } {
     const redacted = redactValue(event) as Record<string, unknown> & {
       taskID?: string
       kind: string
@@ -395,54 +398,27 @@ export namespace AgentTrace {
         `OPENCORVUS_AGENT_TRACE_EVENT_MAX_BYTES (${max}) cannot fit trace event ${redacted.kind} (${originalBytes} bytes)`,
       )
     }
-    // Check whether the configured budget can fit at least a minimal bounded envelope
-    // before writing a blob to disk.
-    const minimalProbe = safeStringify({
-      ...redacted,
-      payload: { tracePayloadTruncated: true, reason: "single_blob_limit", bytes: originalBytes },
-      traceBounded: true,
-    })
-    if (byteLength(minimalProbe) > max) {
-      throw new RangeError(
-        `OPENCORVUS_AGENT_TRACE_EVENT_MAX_BYTES (${max}) is smaller than the minimum bounded trace envelope (${byteLength(minimalProbe)} bytes)`,
-      )
-    }
-    const ref = payloadReference(redacted.taskID, redacted)
-    const candidates: Array<Record<string, unknown> & { taskID?: string; kind: string }> = [
-      {
-        ...redacted,
-        payload: ref ? compactPayloadEnvelope(ref, 0) : ref,
-        traceBounded: true,
-        originalEventBytes: originalBytes,
-        eventMaxBytes: max,
-      },
-      {
-        ...redacted,
-        payload: ref ? compactPayloadEnvelope(ref, 1) : ref,
-        traceBounded: true,
-        originalEventBytes: originalBytes,
-        eventMaxBytes: max,
-      },
-      {
-        ...redacted,
-        payload: ref ? compactPayloadEnvelope(ref, 2) : ref,
-        traceBounded: true,
-        originalEventBytes: originalBytes,
-        eventMaxBytes: max,
-      },
-      {
-        ...redacted,
-        payload: ref ? compactPayloadEnvelope(ref, 2) : ref,
-        traceBounded: true,
-      },
+    const { receipt, bytes, publish } = planPayload(redacted.taskID, redacted.payload)
+    const envelope = { ...redacted, traceBounded: true }
+    const detail = { ...envelope, originalEventBytes: originalBytes, eventMaxBytes: max }
+    const candidates = [
+      { ...detail, payload: receipt },
+      { ...detail, payload: compactPayloadEnvelope(receipt, 1) },
+      { ...detail, payload: compactPayloadEnvelope(receipt, 2) },
+      { ...envelope, payload: compactPayloadEnvelope(receipt, 2) },
     ]
+    // A reference can cost more than the remaining event budget. In that
+    // case report the actual payload size without consuming task blob space.
+    if ("tracePayloadRef" in receipt) {
+      candidates.push({ ...envelope, payload: { tracePayloadTruncated: true, reason: "event_limit", bytes } })
+    }
     let smallestBytes = Infinity
     for (const candidate of candidates) {
       const encoded = safeStringify(candidate)
       const encodedBytes = byteLength(encoded)
-      if (encodedBytes < smallestBytes) smallestBytes = encodedBytes
+      smallestBytes = Math.min(smallestBytes, encodedBytes)
       if (encodedBytes <= max) {
-        return { bounded: candidate, serialized: encoded }
+        return { bounded: candidate, serialized: encoded, publish: "tracePayloadRef" in candidate.payload ? publish : undefined }
       }
     }
     throw new RangeError(
@@ -465,13 +441,13 @@ export namespace AgentTrace {
         throw new Error(`trace event ${event.kind} missing taskID`)
       }
       ensureDir(event.taskID)
+      const { bounded, serialized, publish } = boundedEvent(event)
       maybeWriteIndex(bucket, {
         parentSessionID: event.parentSessionID,
         taskID: event.taskID,
         agentName: event.agentName,
         kind: event.kind,
       })
-      const { bounded, serialized } = boundedEvent(event)
       const line = serialized + "\n"
       if ("sessionID" in bucket) {
         writeSessionTraceIndex(bucket.sessionID, event.taskID)
@@ -481,6 +457,7 @@ export namespace AgentTrace {
       // metadata only and never duplicate event payloads.
       const file = taskFile(event.taskID)
       fs.mkdirSync(path.dirname(file), { recursive: true })
+      publish?.()
       fs.appendFileSync(file, line, { encoding: "utf-8" })
       metrics.eventsWritten++
       metrics.bytesWritten += byteLength(line)

@@ -22,7 +22,8 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
   Config, Instance, Skill, Discovery, SkillDirectoryError, SkillOwnershipError, LocalSourceError, RemoveInput,
   validateGitSource, validateSkillDirectory, registeredDirectories, resolveSource, resolveGlobalConfiguredPath,
   sameConfiguredSkillPath, assertInstallationTarget, assertMarketTargetOwnership, assertPhysicalSkillPath,
-  normalizeGit, managedGitTarget, managedMarketTarget, managedRoot, slug, readManifest, patchGlobal,
+  normalizeGit, managedGitTarget, managedMarketTarget, managedRoot, importedSkillDirectoryName,
+  migrateProjectSkillDirectories, readManifest, patchGlobal,
   withSkillSourceMutation, withSkillCatalogMutation, resetInstalledDiscoveryState,
 }: {
   Config: {
@@ -66,7 +67,8 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
   managedGitTarget(value: string): string
   managedMarketTarget(id: string): string
   managedRoot(): string
-  slug(value: string): string
+  importedSkillDirectoryName(value: string): string
+  migrateProjectSkillDirectories(): Promise<Map<string, string>>
   readManifest(dir: string, root: string): Promise<{ kind?: string; market_id?: string } | undefined>
   patchGlobal(mutator: (next: { skills?: Skills }) => void): Promise<unknown>
   withSkillSourceMutation<T>(source: string, run: () => Promise<T>): Promise<T>
@@ -296,13 +298,13 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
           ? url ?? input.source
           : resolveSource(input.source)
     const projectImportDir = !remote && !marketID && input.kind !== "git" ? projectImportSkillDirectory(rawSource) : undefined
-    const source = projectImportDir ?? rawSource
-    if (!remote && !marketID && input.kind !== "git" && Filesystem.contains(managedRoot(), source)) {
-      throw new SkillOwnershipError(source)
-    }
-
-    return withSkillCatalogMutation(() =>
-      withSkillSourceMutation(source, async () => {
+    return withSkillCatalogMutation(async () => {
+      const relocated = projectImportDir ? await migrateProjectSkillDirectories() : undefined
+      const source = projectImportDir ? relocated?.get(projectImportDir) ?? projectImportDir : rawSource
+      if (!remote && !marketID && input.kind !== "git" && Filesystem.contains(managedRoot(), source)) {
+        throw new SkillOwnershipError(source)
+      }
+      return withSkillSourceMutation(source, async () => {
         const ownedDirectory = Boolean(projectImportDir || marketID || input.kind === "git")
         const exists = ownedDirectory && await assertPhysicalSkillPath(source)
         const verifyOwner = async () => {
@@ -311,7 +313,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
           if (!(await assertPhysicalSkillPath(path.join(source, "SKILL.md"), true))) throw new SkillOwnershipError(source)
           const definitions = await validateSkillDirectory(source)
           const name = definitions[0]?.name
-          if (!name || definitions.length !== 1 || (projectImportDir && path.basename(source) !== slug(name))) {
+          if (!name || definitions.length !== 1 || (projectImportDir && path.basename(source) !== importedSkillDirectoryName(name))) {
             throw new SkillOwnershipError(source)
           }
         }
@@ -365,8 +367,8 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
         await Config.state.resetAll()
         await resetInstalledDiscoveryState()
         return true
-      }),
-    )
+      })
+    })
   }
 
   async function installedMarketIDs() {

@@ -76,16 +76,6 @@ const CriticResponseSchema = z
 
 export type CriticDecision = z.infer<typeof CriticResponseSchema> | { verdict: "inconclusive"; notes: string }
 
-function parseJsonBlock(raw: string): unknown {
-  const trimmed = raw.trim()
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed)
-  const body = fenced ? fenced[1]!.trim() : trimmed
-  const start = body.indexOf("{")
-  const end = body.lastIndexOf("}")
-  if (start < 0 || end <= start) throw new Error("No JSON object found in model output")
-  return JSON.parse(body.slice(start, end + 1))
-}
-
 export function deterministicAntiOverfittingCheck(input: {
   capsuleRevisionIDs: readonly string[]
   changedEntries: ReadonlyArray<[string, string | null]>
@@ -227,6 +217,17 @@ export namespace RsiEvolutionEngine {
       maxTier,
       targetModules,
       evidenceRefs: "evidenceRefs" in proposal ? (proposal.evidenceRefs ?? []) : [],
+    }
+  }
+
+  export function parseProposalResponse(raw: string): ProposerDecision {
+    try {
+      return ProposerResponseSchema.parse(JSON.parse(raw.trim()))
+    } catch (error) {
+      log.warn("meta-proposer returned non-conforming JSON", {
+        error: error instanceof Error ? error.message : String(error),
+      })
+      throw new RsiDomainError("invalid_genome")
     }
   }
 
@@ -414,15 +415,7 @@ export namespace RsiEvolutionEngine {
               }),
           })
 
-      let parsed: ProposerDecision
-      try {
-        parsed = ProposerResponseSchema.parse(parseJsonBlock(raw))
-      } catch (error) {
-        log.warn("meta-proposer returned non-conforming JSON", {
-          error: error instanceof Error ? error.message : String(error),
-        })
-        throw new RsiDomainError("invalid_genome")
-      }
+      const parsed = parseProposalResponse(raw)
       const refs = new Set(snapshot.evidence.flatMap((row) => [row.id, row.occurrenceID]))
       if (parsed.action === "propose" && parsed.evidenceRefs?.some((ref) => !refs.has(ref)))
         throw new RsiDomainError("insufficient_evidence")
@@ -701,7 +694,7 @@ export namespace RsiEvolutionEngine {
               }),
           })
           try {
-            return CriticResponseSchema.parse(parseJsonBlock(raw))
+            return CriticResponseSchema.parse(JSON.parse(raw.trim()))
           } catch (error) {
             validationFailed = true
             throw error

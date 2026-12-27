@@ -1,18 +1,15 @@
 import { PanelArtifactQuerySchema } from "./artifact-query"
 import z from "zod"
-import { NamedError } from "@opencorvus-ai/util/error"
 import { numericInput } from "@opencorvus-ai/util/fn"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 import { CheckConfig } from "@/engine/check-config"
-import { ChannelId, ChannelSurface as SharedChannelSurface } from "@/channel/catalog"
+import { ChannelId } from "@/channel/catalog"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { isModelReference } from "@/provider/model-ref"
 import { TaskCallerMetadata } from "@/task-api/task-caller-metadata"
 import {
-  ArtifactReadReferenceInputSchema,
-  CrossTaskArtifactSourceListSchema,
-  refineArtifactReadBatchItems,
+  ArtifactReadReferenceInputSchema, CrossTaskArtifactSourceListSchema, refineArtifactReadBatchItems,
   ArtifactSchemaLimits,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { MissionBlockInput, MissionCompletionInput } from "@/mission/completion"
@@ -20,177 +17,17 @@ import { MissionAcceptanceGapInputSchema } from "@/mission/acceptance-gap"
 import { ReadAgentMessageInputSchema } from "@/tool/read-agent-message"
 import { TaskCancellationReason } from "@opencorvus-ai/transport-protocol"
 import {
-  EXPLORE_PANEL_ACTION_IDS,
-  MISSION_PANEL_ACTION_IDS,
-  PANEL_ACTIONS,
-  panelLeafToolID,
-  type PanelActionID,
+  EXPLORE_PANEL_ACTION_IDS, MISSION_PANEL_ACTION_IDS, PANEL_ACTIONS, panelLeafToolID, type PanelActionID,
 } from "./action-ids"
-
-const RIGHT_SIDEBAR_SURFACE = "right-sidebar"
-export const PanelSurface = z.enum([...SharedChannelSurface.options, RIGHT_SIDEBAR_SURFACE])
-const PanelCapabilityKind = z.enum(["query", "mutation"])
-const PanelLocalActionType = z.enum(["select_task", "select_session", "invalidate_session"])
-
-/**
- * Who initiated a panel action — server-derived, NEVER client-supplied.
- *
- *   panel_ui        external UI / mobile gateway client / direct HTTP call
- *   control_agent   the OpenCorvus control LLM agent (`control`)
- *   mission         the OpenCorvus Mission LLM agent (`mission`)
- *   explore        the read-only exploration subagent (`explore`)
- *   right_sidebar_conversation
- *                  the project-bound Chat embedded in the right sidebar
- *
- * `actor` is the provenance dimension (who); `surface` is the channel
- * dimension (where). They are independent: a control_agent can run on
- * panel surface, a panel_ui can run on the gateway (remote/mobile) surface,
- * etc. Note `gateway` here is the infrastructure access surface, unrelated
- * to the `mission` actor identity.
- *
- * Replaces the prior free-text `source` field as the authoritative input
- * for authorization decisions and audit trails. `source` is preserved
- * for business-meaningful labels (e.g. "channel:slack:thread-123").
- */
-export const PanelActor = z.enum(["panel_ui", "control_agent", "mission", "explore", "right_sidebar_conversation"])
-export type PanelActor = z.infer<typeof PanelActor>
-
-/**
- * Map a declared role name to its fixed Panel actor/schema class.
- *
- * Only LLM agents that legitimately drive the panel are recognized.
- * External user-interface callers are not inferred from an agent name; they
- * must carry the server-created `panel-ui-request` context consumed by the
- * Panel tool.
- * Runtime callers resolve SessionMessageIdentity first; projected worker
- * names do not establish their runtime actor.
- */
-export function derivePanelActor(agent: string | undefined): Exclude<PanelActor, "panel_ui"> | undefined {
-  if (agent === "control") return "control_agent"
-  if (agent === "mission") return "mission"
-  if (agent === "explore") return "explore"
-  return undefined
-}
-export const PanelCapabilityQuery = z.object({
-  surface: PanelSurface.default("panel"),
-})
-
-const allProjectSurfaces = PanelSurface.options
-const sharedSurfaces = SharedChannelSurface.options
-const localSurfaces = ["panel", RIGHT_SIDEBAR_SURFACE] as const
-const localSurfaceSet: ReadonlySet<Surface> = new Set(localSurfaces)
-const nonGatewaySharedSurfaces = SharedChannelSurface.options.filter((surface) => surface !== "gateway")
-const AgentTaskCheckConfig = CheckConfig.omit({ named: true })
-  .strict()
-  .describe(
-    "Executable Host verification configuration. Workflow IDs, phase names, sequencing, planning metadata, and evidence do not belong here.",
-  )
-
-type Shape = z.ZodRawShape
-type Surface = z.infer<typeof PanelSurface>
-type Kind = z.infer<typeof PanelCapabilityKind>
-type Local = z.infer<typeof PanelLocalActionType>
-type Capability<S extends Shape = Shape, A extends string = string> = {
-  action: A
-  description: string
-  kind: Kind
-  surfaces: readonly Surface[]
-  params: S
-  local_action_types?: readonly Local[]
-  local_action_surfaces?: readonly Surface[]
-  schema: z.ZodObject<{ action: z.ZodLiteral<A> } & S>
-}
-
-function item<const A extends string, const S extends Shape>(input: {
-  action: A
-  description: string
-  kind: Kind
-  surfaces: readonly Surface[]
-  params: S
-  local_action_types?: readonly Local[]
-  local_action_surfaces?: readonly Surface[]
-  refine?: (value: z.output<z.ZodObject<{ action: z.ZodLiteral<A> } & S>>, context: z.RefinementCtx) => void
-}) {
-  const { refine, ...definition } = input
-  const schema = z
-    .object({
-      action: z.literal(input.action),
-      ...input.params,
-    })
-    .strict()
-  return {
-    ...definition,
-    schema: refine ? schema.superRefine(refine) : schema,
-  } satisfies Capability<S, A>
-}
-
-function list<const T extends readonly [Capability, ...Capability[]]>(...items: T) {
-  return items
-}
-
-type CapabilityTuple = [Capability, ...Capability[]]
-type SchemaTuple = [z.ZodObject<Shape>, ...z.ZodObject<Shape>[]]
-
-function refineCreateTaskChannelBinding(
-  value: { platform?: unknown; channel?: unknown; thread?: unknown },
-  context: z.RefinementCtx,
-) {
-  const bindingFields = [value.platform, value.channel, value.thread]
-  const suppliedBindingFields = bindingFields.filter((field) => field !== undefined).length
-  if (suppliedBindingFields !== 0 && suppliedBindingFields !== bindingFields.length) {
-    context.addIssue({
-      code: "custom",
-      message: "platform, channel, and thread must be supplied together.",
-      path: ["platform"],
-    })
-  }
-}
-
-function schemas<const T extends readonly Capability[]>(items: T) {
-  return items.map((item) => item.schema) as unknown as {
-    [K in keyof T]: T[K] extends Capability<infer S, infer A> ? z.ZodObject<{ action: z.ZodLiteral<A> } & S> : never
-  }
-}
-
-function capabilitySchema(item: Capability, actor: "panel_ui" | "mission" | "agent", leaf = false) {
-  const params: Record<string, z.core.$ZodType> = { ...item.params }
-  if (!leaf) params.action = z.literal(item.action)
-  if (actor !== "mission" && item.action === "query_task") {
-    delete params.cursor
-    delete params.limit
-  }
-  if (item.action === "create_task") {
-    if (actor === "panel_ui") delete params.artifact_sources
-    else {
-      delete params.metadata
-      delete params.source
-      params.checks = AgentTaskCheckConfig.optional()
-    }
-    if (actor === "mission") {
-      return z.object(params).strict().required({ title: true, promptProfile: true }).extend({
-          request: z
-            .string()
-            .min(1)
-            .max(32_000)
-            .describe(
-              "A clear, actionable assignment authored for this Task. You may paraphrase, organize and clarify the user request and add necessary implementation guidance while preserving the intended outcome, applicable constraints and scope. Distinguish your execution approach from user requirements or permissions. Canonical attachments are forwarded separately; rendered attachment indexes are references to source material, not new user instructions.",
-            ),
-        }).superRefine(refineCreateTaskChannelBinding)
-    }
-    return z.object(params).strict().superRefine(refineCreateTaskChannelBinding)
-  }
-  if (actor !== "panel_ui") {
-    if (item.action === "send_task_message") delete params.source
-    if (item.action === "update_checks") params.checks = AgentTaskCheckConfig
-  }
-  return z.object(params).strict()
-}
-
-function actorSchemas(items: readonly Capability[], actor: "panel_ui" | "mission" | "agent"): SchemaTuple {
-  const [first, ...rest] = items
-  if (!first) throw new Error("Panel action list must have a member")
-  return [capabilitySchema(first, actor), ...rest.map(item => capabilitySchema(item, actor))]
-}
+import {
+  RIGHT_SIDEBAR_SURFACE, PanelActor, derivePanelActor, allProjectSurfaces, sharedSurfaces, localSurfaces,
+  nonGatewaySharedSurfaces, type Surface, type Kind, type Capability, item, list, type CapabilityTuple,
+  refineCreateTaskChannelBinding, schemas, capabilitySchema, actorSchemas, PanelCapabilityResponse, view,
+} from "./capability-schema"
+export {
+  PanelSurface, PanelActor, derivePanelActor, PanelCapabilityQuery, GatewayActionForbiddenError,
+  PanelCapabilityResponse,
+} from "./capability-schema"
 
 function selectCapabilities(actions: readonly string[], context: string): CapabilityTuple {
   const items = actions.map((action) => {
@@ -630,13 +467,7 @@ export const GatewayActionSchema = z.discriminatedUnion(
   "action",
   actorSchemas(GatewayPanelCapabilityRegistry, "panel_ui"),
 ) as unknown as PanelActionParameterSchema
-export const GatewayActionForbiddenError = NamedError.create(
-  "GatewayActionForbiddenError",
-  z.object({
-    action: z.string(),
-    message: z.string(),
-  }),
-)
+
 const MissionPanelCapabilityRegistry = selectCapabilities(
   MISSION_PANEL_ACTION_IDS,
   "mission panel capability registry",
@@ -676,35 +507,6 @@ export function panelLeafActionSchemaForAgent(action: PanelActionID, agent: stri
     throw new Error(`Explore does not own Panel leaf ${action}.`)
   }
   return capabilitySchema(capability, actor === "panel_ui" || actor === "mission" ? actor : "agent", true)
-}
-
-const PanelCapability = z.object({
-  action: z.string(),
-  description: z.string(),
-  kind: PanelCapabilityKind,
-  surfaces: z.array(PanelSurface),
-  local_only: z.boolean(),
-  local_action_types: z.array(PanelLocalActionType).optional(),
-  local_action_surfaces: z.array(PanelSurface).optional(),
-  schema: z.record(z.string(), z.unknown()),
-})
-
-export const PanelCapabilityResponse = z.object({
-  surface: PanelSurface,
-  actions: z.array(PanelCapability),
-})
-
-function view(item: Capability) {
-  return {
-    action: item.action,
-    description: item.description,
-    kind: item.kind,
-    surfaces: [...item.surfaces],
-    local_only: item.surfaces.every((surface) => localSurfaceSet.has(surface)),
-    ...(item.local_action_types ? { local_action_types: [...item.local_action_types] } : {}),
-    ...(item.local_action_surfaces ? { local_action_surfaces: [...item.local_action_surfaces] } : {}),
-    schema: z.toJSONSchema(capabilitySchema(item, "panel_ui")),
-  }
 }
 
 export function panelCapabilities(surface: Surface) {

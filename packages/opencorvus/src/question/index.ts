@@ -212,6 +212,9 @@ export namespace Question {
     if (existing.sessionID !== next.sessionID) {
       throw new Error(`Question request ${next.id} belongs to session ${existing.sessionID}, not ${next.sessionID}`)
     }
+    if (existing.timeCreated !== next.timeCreated) {
+      throw new Error(`Question ${next.id} replay changed its original creation time`)
+    }
     if (JSON.stringify(existing.questions) !== JSON.stringify(next.questions)) {
       throw new Error(`Question request ${next.id} replay changed the question payload`)
     }
@@ -408,8 +411,6 @@ export namespace Question {
     const s = await state()
     const facts = publicationFacts({ projectID: Instance.project.id, sessionID: exact.sessionID, requestID: exact.id })
     assertSameQuestionRequest(facts.request, exact)
-    if (facts.request.timeCreated !== exact.timeCreated)
-      throw new Error(`Question ${exact.id} restore changed its original creation time`)
     if (facts.terminal) {
       const entry = takePending(s.pending, exact.id)
       if (entry) settlePublishedTerminal(entry, facts.terminal)
@@ -468,22 +469,14 @@ export namespace Question {
       throw new Error(`Question ${id} cannot combine automatic answers with unanswered-question expiry`)
     }
     const existing = s.pending[id]
-    const expireOnDeadline = existing
-      ? existing.info.expiry !== undefined
-      : input.expiry !== undefined
-        ? input.expiry !== null
-        : !input.automatic && input.expireOnDeadline !== false
-    const timeout = Math.max(input.timeoutMs ?? input.expiry?.timeoutMs ?? questionExpiryMs(), QUESTION_MIN_TIMEOUT_MS)
-    const timeCreated = existing?.info.timeCreated ?? input.timeCreated ?? Date.now()
-    const expiry =
-      existing?.info.expiry ??
-      (input.expiry === null
-        ? undefined
-        : (input.expiry ??
-          (expireOnDeadline
-            ? { origin: "deadline" as const, timeoutMs: timeout, timeExpires: timeCreated + timeout }
-            : undefined)))
-    if (input.expiry) Expiry.parse(input.expiry)
+    const timeCreated = input.timeCreated !== undefined ? input.timeCreated : existing?.info.timeCreated ?? Date.now()
+    const expiry = (() => {
+      if (input.expiry !== undefined) return input.expiry === null ? undefined : Expiry.parse(input.expiry)
+      if (existing) return existing.info.expiry
+      if (input.automatic || input.expireOnDeadline === false) return undefined
+      const timeoutMs = Math.max(input.timeoutMs ?? questionExpiryMs(), QUESTION_MIN_TIMEOUT_MS)
+      return { origin: "deadline" as const, timeoutMs, timeExpires: timeCreated + timeoutMs }
+    })()
     log.info("asking", {
       id,
       questions: input.questions.length,
@@ -561,57 +554,66 @@ export namespace Question {
     )
   }
 
+  function compareDecision(requestID: string, terminal: TerminalPublication, answers?: Answer[]) {
+    if (terminal.type === "question.replied") {
+      if (answers && sameAnswers(terminal.properties.answers, answers)) return
+      return new AlreadyResolvedError({
+        requestID,
+        resolution: "replied",
+        timeResolved: terminal.properties.timeResolved,
+        message: answers
+          ? `Question ${requestID} was already answered with different answers`
+          : `Question ${requestID} was already answered and cannot be rejected`,
+      })
+    }
+    if (terminal.type === "question.rejected") {
+      if (!answers) return
+      return new AlreadyResolvedError({
+        requestID,
+        resolution: "rejected",
+        timeResolved: terminal.properties.timeResolved,
+        message: `Question ${requestID} was already rejected and cannot be answered`,
+      })
+    }
+    if (terminal.type === "question.expired") return expiredDecision(requestID, terminal.properties.timeExpires)
+    if (terminal.type === "question.abandoned") {
+      return new RequestAbandonedError({
+        requestID,
+        origin: terminal.properties.origin,
+        timeResolved: terminal.properties.timeResolved,
+        message: `Question ${requestID} was abandoned by ${terminal.properties.origin} and can no longer be answered`,
+      })
+    }
+  }
+
   async function decide(requestID: string, answers?: Answer[], userInput?: InteractionUserInput) {
     const { pending } = await state()
-    const entry = pending[requestID]
     const slot = terminalOccurrenceID(requestID)
-    if (!entry) {
-      // A timer, cold-restart abandonment, or simultaneous reply may already have won this exact slot.
-      const terminal = publication.terminalAt(Instance.project.id, slot)
-      if (terminal?.type === "question.replied") {
-        if (answers && sameAnswers(terminal.properties.answers, answers)) return
-        throw new AlreadyResolvedError({
-          requestID,
-          resolution: "replied",
-          timeResolved: terminal.properties.timeResolved,
-          message: answers
-            ? `Question ${requestID} was already answered with different answers`
-            : `Question ${requestID} was already answered and cannot be rejected`,
-        })
-      }
-      if (terminal?.type === "question.rejected") {
-        if (!answers) return
-        throw new AlreadyResolvedError({
-          requestID,
-          resolution: "rejected",
-          timeResolved: terminal.properties.timeResolved,
-          message: `Question ${requestID} was already rejected and cannot be answered`,
-        })
-      }
-      if (terminal?.type === "question.expired") throw expiredDecision(requestID, terminal.properties.timeExpires)
-      if (terminal?.type === "question.abandoned") {
-        throw new RequestAbandonedError({
-          requestID,
-          origin: terminal.properties.origin,
-          timeResolved: terminal.properties.timeResolved,
-          message: `Question ${requestID} was abandoned by ${terminal.properties.origin} and can no longer be answered`,
-        })
-      }
-      throw new NotFoundError({ message: `Question request not found: ${requestID}` })
-    }
-    const { sessionID, automatic } = entry.info
     const result = Database.immediateTransaction(() => {
+      const committed = publication.terminalAt(Instance.project.id, slot)
+      if (committed) return { committed, conflict: compareDecision(requestID, committed, answers) }
+      const entry = pending[requestID]
+      if (!entry) throw new NotFoundError({ message: `Question request not found: ${requestID}` })
+      const { sessionID } = entry.info
       const timeResolved = Date.now()
       const base = { sessionID, requestID, timeResolved }
       const expired = deadlinePublication(entry.info, timeResolved)
-      if (expired) return expired
+      if (expired) return { entry, ...expired }
       if (answers) validateAnswers(entry.info.questions, answers, false)
       const decision = { ...base, ...(userInput && { userInput }) }
-      const publication = answers
+      const published = answers
         ? Bus.publishOwnedExactInTransaction(Event.Replied, { ...decision, answers }, slot)
         : Bus.publishOwnedExactInTransaction(Event.Rejected, { ...decision, origin: "operator" }, slot)
-      return { publication, timeResolved }
+      return { entry, publication: published, timeResolved }
     })
+    if (result.committed) {
+      const survivor = takePending(pending, requestID)
+      if (survivor) settlePublishedTerminal(survivor, result.committed)
+      if (result.conflict) throw result.conflict
+      return
+    }
+    const { entry } = result
+    const { automatic } = entry.info
     if (!("terminal" in result) && userInput) afterUserOutboxCommitForTest?.()
     takePending(pending, requestID)
     try {

@@ -46,7 +46,8 @@ import {
   sameConfiguredSkillPath,
   dedupe,
   normalizeGit,
-  slug,
+  IMPORT_DIRECTORY_VERSION,
+  migrateProjectSkillDirectories,
   importedSkillDirectoryName,
   managedGitTarget,
   managedMarketTarget,
@@ -137,7 +138,8 @@ export namespace SkillManager {
     Config, Instance, Skill, Discovery, SkillDirectoryError, SkillOwnershipError, LocalSourceError, RemoveInput,
     validateGitSource, validateSkillDirectory, registeredDirectories, resolveSource, resolveGlobalConfiguredPath,
     sameConfiguredSkillPath, assertInstallationTarget, assertMarketTargetOwnership, assertPhysicalSkillPath,
-    normalizeGit, managedGitTarget, managedMarketTarget, managedRoot: managedRootImpl, slug: importedSkillDirectoryName, readManifest, patchGlobal,
+    normalizeGit, managedGitTarget, managedMarketTarget, managedRoot: managedRootImpl, importedSkillDirectoryName,
+    migrateProjectSkillDirectories, readManifest, patchGlobal,
     withSkillSourceMutation, withSkillCatalogMutation, resetInstalledDiscoveryState,
   })
   export const { refineInstallSource, remove } = sources
@@ -282,12 +284,15 @@ export namespace SkillManager {
     revision: string
     skills: readonly Installed[]
   }> {
-    return Skill.withCatalogState(async (catalog) =>
-      Object.freeze({
-        revision: catalog.publicationRevision,
-        skills: Object.freeze(await installedForCatalog(catalog)),
-      }),
-    )
+    return withCatalogMutationOwnerImpl(async () => {
+      await migrateProjectSkillDirectories()
+      return Skill.withCatalogState(async (catalog) =>
+        Object.freeze({
+          revision: catalog.publicationRevision,
+          skills: Object.freeze(await installedForCatalog(catalog)),
+        }),
+      )
+    })
   }
 
   export async function installed() {
@@ -396,6 +401,7 @@ export namespace SkillManager {
       const targetSkillFile = path.join(path.resolve(targetDir), "SKILL.md")
       const manifest = {
         kind: "path",
+        directory_version: IMPORT_DIRECTORY_VERSION,
         source: targetSkillFile,
         installed_at: Date.now(),
       }
@@ -423,6 +429,7 @@ export namespace SkillManager {
       withSkillSourceMutations(
         targets.map((item) => item.targetDir),
         async () => {
+          await migrateProjectSkillDirectories()
           await Config.state.reset()
           await resetInstalledDiscoveryState()
           const discovered = await Skill.all()

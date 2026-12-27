@@ -1,7 +1,8 @@
 import { Info, Event, CreateInput, NotGitError, CreateFailedError, StartCommandFailedError } from "./contracts"
 import { GlobalBus } from "@/bus/global"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
-import { withGitLock, exists, canonical, runGit, worktreesRoot, mutateGit, errorText } from "./git-operations"
+import { withGitLock, exists, canonical, runGit, worktreesRoot, mutateGit, errorText, outputText } from "./git-operations"
+import { GitObjectIDSchema } from "@/util/git-object-id"
 import { removeWithAcquisition } from "./removal"
 import { listRegisteredWorktrees, primaryWorktreeInfo, worktreeOccurrenceID } from "./registry"
 import { ProjectGitLock } from "@/worktree/git-lock"
@@ -130,6 +131,7 @@ async function convergeFailedCreate(input: {
 
 const InternalCreateInput = CreateInput.safeExtend({
   signal: z.instanceof(AbortSignal).optional(),
+  includeBaseCommit: z.literal(true).optional(),
   plan: NamedPlan.optional(),
   workspaceID: z.string().min(1).optional(),
 }).refine(
@@ -138,6 +140,8 @@ const InternalCreateInput = CreateInput.safeExtend({
     (!value.plan || (!value.taskID && (value.name === undefined || value.name === value.plan.info.name))),
   "A frozen plan is the sole worktree identity",
 )
+
+type CreatedWorktree = Info & { occurrenceID: string; baseCommit?: string }
 
 export const create = fn(InternalCreateInput.optional(), async (input) => {
   const signal = input?.signal
@@ -267,7 +271,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
     ProjectGitLock.requireOwned()
   }
   if (plan) await withGitLock(assertPlan)
-  return WorktreeReadiness.withOwner(intendedInfo.directory, async (resourceOwner) => {
+  return WorktreeReadiness.withOwner<CreatedWorktree>(intendedInfo.directory, async (resourceOwner) => {
     const assertResourceOwner = async () => {
       if ((await ProjectDirectoryAdmission.key(intendedInfo.directory)) !== resourceOwner.directoryKey)
         throw new CreateFailedError({ message: "Worktree canonical resource changed after owner admission" })
@@ -383,35 +387,33 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
     const ownership = WorktreeOwnershipCriticalSection.acquire(physicalInfo.directory)
     let info = physicalInfo
 
-    let occurrenceID: string
+    let creation: { occurrenceID: string; baseCommit: string }
     let createdOccurrence: string | undefined
     let readinessID: string | undefined
     try {
-      occurrenceID = await withGitLock(async (lease) => {
+      creation = await withGitLock(async (lease) => {
         try {
           await assertResourceOwner()
           await assertPlan()
           await fs.mkdir(root, { recursive: true })
           if (base) info = await reclaimInfo(physicalInfo, ownership, signal)
-          // Project opening maintains local Git metadata only (see
-          // engine/git-project-metadata.ts) and never fabricates an automatic
-          // commit. Creating a Git worktree requires an existing HEAD commit on
-          // the primary repository.
-          const hasCommits =
-            (
-              await runGit(["rev-parse", "--verify", "HEAD"], {
-                cwd: primaryDir,
-                abort: signal,
-                timeoutProfile: "fast",
-              })
-            ).exitCode === 0
-          if (!hasCommits) {
+          // Pin the branch inside the lock. A source Session may be in another
+          // checkout and the primary tip may move before Git creates this tree.
+          const primaryBranch = plan ? primary.branch : (await primaryWorktreeInfo(signal)).branch
+          const tip = await runGit(["rev-parse", "--verify", `refs/heads/${primaryBranch}^{commit}`], {
+            cwd: primaryDir,
+            abort: signal,
+            timeoutProfile: "fast",
+          })
+          signal?.throwIfAborted()
+          if (tip.exitCode !== 0) {
             throw new CreateFailedError({
               message:
                 `Worktree create requires at least one commit on the primary repository (${primaryDir}); ` +
                 `HEAD is currently unborn. Create an initial commit before creating a managed worktree.`,
             })
           }
+          const baseCommit = GitObjectIDSchema.parse(outputText(tip.stdout))
 
           // The readiness occurrence is durable BEFORE the git mutation: a
           // death from here on leaves an open occurrence whose reuse path
@@ -424,14 +426,14 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
               directory: intendedInfo.directory,
               branch: info.branch,
               name: info.name,
-              primaryBranch: primary.branch,
+              primaryBranch,
               startup,
             },
             resourceOwner,
           )
           await assertPlan()
           const created = await mutateGit(
-            ["worktree", "add", "--no-checkout", "-b", info.branch, info.directory, primary.branch],
+            ["worktree", "add", "--no-checkout", "-b", info.branch, info.directory, baseCommit],
             { cwd: primaryDir, abort: signal, timeoutProfile: "default" },
           )
           if (created.exitCode !== 0) {
@@ -456,7 +458,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
           await startWorktree(info, readinessID, startup)
           lease.assertOwned()
           await WorktreeReadiness.commitReady(readinessID, createdOccurrence)
-          return createdOccurrence
+          return { occurrenceID: createdOccurrence, baseCommit }
         } catch (error) {
           lease.assertOwned()
           if (readinessID && signal?.aborted) {
@@ -491,6 +493,6 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
     }
 
     publishCreateReady(projectDirectory, info)
-    return { ...info, occurrenceID }
+    return input?.includeBaseCommit ? { ...info, ...creation } : { ...info, occurrenceID: creation.occurrenceID }
   })
 })
