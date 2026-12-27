@@ -1,4 +1,4 @@
-import { browserDevToolsHeight } from "../utils/layout-tokens"
+import { browserDevToolsHeight, currentUIScale } from "../utils/layout-tokens"
 import { batch, createEffect, createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, untrack } from "solid-js"
 import {
   clearBrowserDevTools, getBrowserDevTools, inspectBrowserElement, type BrowserDevToolsSnapshot,
@@ -430,6 +430,38 @@ function PerformancePanel({ tools }: { tools: Tools }) {
 export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
   let start = 0
   let drawerEl: HTMLElement | undefined
+  const [availableMax, setAvailableMax] = createSignal(tools.bounds.max)
+  createEffect(() => {
+    const el = drawerEl
+    const panel = el?.closest<HTMLElement>(".browser-preview-panel")
+    if (!el || !panel) return
+    const measure = () => {
+      const panelHeight = panel.clientHeight
+      if (!Number.isFinite(panelHeight) || panelHeight <= 0) return
+      const commandHeight = panel.querySelector<HTMLElement>(".browser-preview-command-surface")?.getBoundingClientRect().height ?? 0
+      const viewportBarHeight = panel.querySelector<HTMLElement>('[data-ui="browser-preview-viewport-bar"]')?.getBoundingClientRect().height ?? 0
+      const stageFloor = Math.round(104 * currentUIScale())
+      const budget = Math.floor(panelHeight - commandHeight - viewportBarHeight - stageFloor)
+      const clampedMax = Math.max(Math.min(tools.bounds.min, Math.max(96, budget)), Math.min(tools.bounds.max, budget))
+      setAvailableMax(clampedMax)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel)
+    const commandBar = panel.querySelector<HTMLElement>(".browser-preview-command-surface")
+    if (commandBar) observer.observe(commandBar)
+    const viewportBar = panel.querySelector<HTMLElement>('[data-ui="browser-preview-viewport-bar"]')
+    if (viewportBar) observer.observe(viewportBar)
+    const mutation = new MutationObserver(measure)
+    mutation.observe(panel, { childList: true })
+    onCleanup(() => {
+      observer.disconnect()
+      mutation.disconnect()
+    })
+  })
+  const effectiveMin = () => Math.min(tools.bounds.min, availableMax())
+  const effectiveMax = () => Math.max(effectiveMin(), availableMax())
+  const effectiveHeight = () => Math.min(Math.max(tools.height(), effectiveMin()), effectiveMax())
   const closeDrawer = () => {
     const ownerDoc = drawerEl?.ownerDocument ?? document
     const focusedInside = Boolean(drawerEl && ownerDoc.activeElement && drawerEl.contains(ownerDoc.activeElement))
@@ -448,7 +480,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
     })
   }
   return <section ref={drawerEl} class="browser-devtools" data-ui="browser-devtools-drawer" aria-label={t("browser_devtools.title")}
-    style={{ height: `${tools.height()}px` }}
+    style={{ height: `${effectiveHeight()}px` }}
     onKeyDown={(event) => {
       if (event.defaultPrevented || isImeKeyboardEvent(event)) return
       if (isPlainEscapeKey(event)) {
@@ -458,19 +490,21 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
       }
     }}>
     <div class="bd-handle" role="separator" tabIndex={0} aria-label={t("browser_devtools.resize")} aria-orientation="horizontal"
-      aria-valuemin={tools.bounds.min} aria-valuemax={tools.bounds.max} aria-valuenow={tools.height()}
+      aria-valuemin={effectiveMin()} aria-valuemax={effectiveMax()} aria-valuenow={effectiveHeight()}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.preventDefault()
-        start = tools.height() + event.clientY
+        start = effectiveHeight() + event.clientY
         event.currentTarget.setPointerCapture(event.pointerId)
       }} onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) tools.resize(start - event.clientY)
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          tools.resize(Math.min(effectiveMax(), start - event.clientY))
+        }
       }} onKeyDown={(event) => {
         if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
         event.preventDefault()
-        tools.resize(tools.height() + (event.key === "ArrowUp" ? 16 : -16))
+        tools.resize(Math.min(effectiveMax(), effectiveHeight() + (event.key === "ArrowUp" ? 16 : -16)))
       }} />
     <div class="bd-header">
       <div class="bd-tabs">

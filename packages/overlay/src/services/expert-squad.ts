@@ -28,7 +28,7 @@ import { patchSessionConfig, updateConfig, type SessionConfigResponse } from "./
 import { ExpertSquadInvalidArchiveError } from "../utils/expert-squad-import-error"
 
 export type ExpertSquadCatalog = ExpertSquadCatalogResponse
-export type ExpertSquadCatalogPage = ExpertSquadSearchResponse
+export type ExpertSquadCatalogPage = ExpertSquadSearchResponse & { active_effective?: string }
 export type ExpertSquadInventoryStatus = ExpertSquadInventoryStatusResponse
 export type ExpertSquadDiagnosticsPage = ExpertSquadDiagnosticsResponse
 export type ExpertSquadInspection = ExpertSquadInspectResponse

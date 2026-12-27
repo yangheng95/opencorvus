@@ -8,7 +8,7 @@ type OpenBody = BrowserOpenData["body"]
 export function browserDockScopeTransition(
   previous: DockScope,
   next: DockScope,
-  standalone: string,
+  pendingSessionID: string | undefined,
   connection: { sessionID: string; ownedLiveSession: boolean } | undefined,
 ): "keep" | "disconnect" {
   if (
@@ -16,8 +16,16 @@ export function browserDockScopeTransition(
     previous.authority.revision !== next.authority.revision
   ) return "disconnect"
   if (previous.sessionID === next.sessionID) return "keep"
-  // The first message changes the conversation, but the browser still belongs to the dock.
-  if (previous.sessionID === standalone && connection?.ownedLiveSession && connection.sessionID === standalone) return "keep"
+  // Opening a live browser on an unsent chat creates and selects one real
+  // canonical session; keep the active handshake/connection bound to it.
+  if (
+    previous.sessionID === "" &&
+    next.sessionID !== "" &&
+    ((pendingSessionID !== undefined && pendingSessionID === next.sessionID) ||
+      (connection?.ownedLiveSession && connection.sessionID === next.sessionID))
+  ) {
+    return "keep"
+  }
   return "disconnect"
 }
 

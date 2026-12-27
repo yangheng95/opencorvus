@@ -86,13 +86,17 @@ export function readBrowserLiveStream(
   }
 }
 
+export const BROWSER_LIVE_FIRST_FRAME_TIMEOUT_MS = 15_000
+
 export function createBrowserLiveStream(
   source: () => LiveTarget | undefined,
   events: {
     frame?: (frame: BrowserScreencastFrame, target: LiveTarget) => void
     error?: (cause: Error) => void
+    timeout?: (target: LiveTarget) => void
     close: (target: LiveTarget, failed: boolean) => void
   },
+  options?: { firstFrameTimeoutMs?: number },
 ) {
   const [frame, setFrame] = createSignal<BrowserScreencastFrame>()
   const [error, setError] = createSignal<Error>()
@@ -101,22 +105,50 @@ export function createBrowserLiveStream(
     setFrame(undefined)
     setError(undefined)
     if (!target || !isApiAuthorityCurrent(target.authority)) return
-    onCleanup(readBrowserLiveStream(target, source, {
+    let settled = false
+    const timeoutMs = options?.firstFrameTimeoutMs ?? BROWSER_LIVE_FIRST_FRAME_TIMEOUT_MS
+    let firstFrameTimer: ReturnType<typeof setTimeout> | undefined
+    const clearTimer = () => {
+      if (firstFrameTimer !== undefined) {
+        clearTimeout(firstFrameTimer)
+        firstFrameTimer = undefined
+      }
+    }
+    if (timeoutMs > 0) {
+      firstFrameTimer = setTimeout(() => {
+        firstFrameTimer = undefined
+        if (settled || !ownsBrowserTarget(target, source())) return
+        settled = true
+        events.timeout?.(target)
+      }, timeoutMs)
+    }
+    const dispose = readBrowserLiveStream(target, source, {
       frame(next) {
+        settled = true
+        clearTimer()
         setError(undefined)
         setFrame(next)
         events.frame?.(next, target)
       },
       error(cause) {
+        settled = true
+        clearTimer()
         setFrame(undefined)
         setError(cause)
         events.error?.(cause)
       },
       close(failed) {
+        settled = true
+        clearTimer()
         setFrame(undefined)
         events.close(target, failed)
       },
-    }))
+    })
+    onCleanup(() => {
+      settled = true
+      clearTimer()
+      dispose()
+    })
   })
   return { frame, error }
 }

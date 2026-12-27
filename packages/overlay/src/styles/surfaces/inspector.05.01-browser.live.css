@@ -221,10 +221,10 @@
 
 .browser-devtools {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
   min-width: 0;
-  min-height: var(--devtools-min);
+  min-height: 0;
   max-height: var(--devtools-max);
   color: var(--text-soft);
   background: var(--surface);

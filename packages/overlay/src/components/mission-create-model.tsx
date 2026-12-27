@@ -3,7 +3,6 @@ import type { ProductPillar } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import {
   inspectExpertSquad,
-  loadExpertSquadCatalog,
   searchExpertSquads,
   type ExpertSquadInspection,
   type ExpertSquadMarketIndexItem,
@@ -343,15 +342,14 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     setSquadRead("first")
     if (!retryTrigger) setExpertSquadError(undefined)
     try {
-      const [catalog, page] = await Promise.all([
-        loadExpertSquadCatalog({ kind: "project", directory, authority }),
-        searchExpertSquads({ directory, productPillar: pillar, limit: 20, authority }),
-      ])
+      const page = await searchExpertSquads({ directory, productPillar: pillar, limit: 20, authority })
       if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
       const squads = page.entries
-      const activeID = squads.some((squad) => squad.id === catalog.active.effective)
-        ? catalog.active.effective
-        : (squads[0]?.id ?? "")
+      const preferred = page.active_effective
+      const activeID =
+        preferred && squads.some((squad) => squad.id === preferred)
+          ? preferred
+          : (squads[0]?.id ?? "")
       setExpertSquadResult(mergeExpertSquadPage(page, [], []))
       setExpertSquadIDs(activeID ? [activeID] : [])
       acceptExpertSquadRead(retryTrigger)

@@ -513,7 +513,10 @@ div:has(> .composer-model-selector-popover) {
 .model-selector-popover {
   min-width: 100%;
   width: min(calc(460px * var(--ui-scale)), calc(var(--ui-overlay-shell-width) - 24px));
-  max-height: min(calc(520px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - 32px));
+  max-height: min(
+    calc(520px * var(--ui-scale)),
+    var(--kb-popper-content-available-height, calc(var(--ui-overlay-shell-height) - 32px))
+  );
   overflow: hidden;
   padding: 0;
 }
@@ -524,7 +527,6 @@ div:has(> .composer-model-selector-popover) {
   flex: 1 1 auto;
   min-height: 0;
   gap: var(--ui-gap-md);
-  max-height: calc(390px * var(--ui-scale));
   overflow-y: auto;
   padding: var(--ui-gap-md);
   scrollbar-gutter: stable;

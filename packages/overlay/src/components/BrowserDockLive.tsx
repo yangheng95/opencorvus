@@ -8,6 +8,7 @@ import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { BrowserExtensionTabContent } from "./BrowserExtensionCard"
 import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
+import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { displayedFrameDocument } from "../services/right-dock-controller"
 import type { createDockBrowser } from "./BrowserDockLive.session"
@@ -397,10 +398,45 @@ export function BrowserLiveChrome(props: {
         )}
       </Show>
       <Show when={live.state() && live.error()}>
-        {(error) => <div class="browser-live-row browser-live-feedback" role="alert">
-          <span>{t("browser_preview.live.failure", { error: error() })}</span>
-          <Button type="button" tone="neutral" size="sm" variant="outline" onClick={live.reconnect}>{t("common.retry")}</Button>
-        </div>}
+        <Feedback
+          class="browser-live-row browser-live-feedback"
+          data-ui="browser-live-feedback"
+          tone="error"
+          details={live.failureDetail()}
+          actions={
+            <Button
+              type="button"
+              tone="neutral"
+              size="sm"
+              variant="outline"
+              data-ui="browser-live-retry"
+              onClick={(event) => {
+                const trigger = event.currentTarget
+                const hostPanel = trigger.closest<HTMLElement>(".browser-preview-panel")
+                const hadFocus = document.activeElement === trigger
+                const kind = live.failureKind()
+                if (hadFocus && hostPanel) {
+                  const preferred =
+                    kind === "reload"
+                      ? hostPanel.querySelector<HTMLElement>('[data-ui="browser-preview-reload"]:not(:disabled)')
+                      : hostPanel.querySelector<HTMLElement>('[data-ui="browser-preview-address-input"]:not(:disabled)')
+                  const fallback =
+                    preferred ??
+                    hostPanel.querySelector<HTMLElement>('[data-ui="browser-preview-reload"]:not(:disabled)') ??
+                    hostPanel.querySelector<HTMLElement>('[data-ui="browser-preview-address-input"]:not(:disabled)')
+                  if (fallback?.isConnected && fallback.getClientRects().length > 0) {
+                    fallback.focus({ preventScroll: true })
+                  }
+                }
+                void live.recover()
+              }}
+            >
+              {t("common.retry")}
+            </Button>
+          }
+        >
+          {live.failureSummary()}
+        </Feedback>
       </Show>
       <Show when={live.capture()}>
         {(shot) => <div class="browser-live-row browser-live-shot" data-ui="browser-preview-screenshot-bar">

@@ -242,17 +242,11 @@ export function createOverlayState() {
     const dock = document.getElementById("rightDock")
     const resizer = document.getElementById("rightDockResizer")
     const focused = document.activeElement
-    if (
+    const shouldRestoreToggleFocus =
       !open &&
       (dock?.contains(focused) || focused === resizer) &&
       untrack(primaryWorkspaceSurface) === "conversation" &&
       !untrack(() => dialogStore.config.open)
-    ) {
-      const toggle = document.querySelector<HTMLButtonElement>('[data-ui="chat-header-right-dock-toggle"]')
-      if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
-        toggle.focus({ preventScroll: true })
-      }
-    }
     if (dock) {
       dock.dataset.open = open ? "true" : "false"
       dock.inert = !open
@@ -264,6 +258,26 @@ export function createOverlayState() {
       resizer.tabIndex = open ? 0 : -1
     }
     renderRightDockWidth()
+    if (shouldRestoreToggleFocus) {
+      const focusToggle = () => {
+        if (rightDockOpen() || untrack(primaryWorkspaceSurface) !== "conversation" || untrack(() => dialogStore.config.open)) return
+        const active = document.activeElement
+        if (active && active !== document.body && active !== document.documentElement && !dock?.contains(active) && active !== resizer) {
+          return
+        }
+        const toggle = document.querySelector<HTMLButtonElement>('[data-ui="chat-header-right-dock-toggle"]')
+        if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
+          toggle.focus({ preventScroll: true })
+          return true
+        }
+        return false
+      }
+      if (!focusToggle()) {
+        requestAnimationFrame(() => {
+          focusToggle()
+        })
+      }
+    }
   })
 
   createEffect(() => {

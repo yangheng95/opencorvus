@@ -11,7 +11,9 @@ body {
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--chat-canvas);
   color: var(--text);
 }
@@ -165,10 +167,10 @@ body {
 
 .mission-board__state {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-height: 0;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   flex-direction: column;
   gap: var(--ui-gap-sm);
   padding: calc(2 * var(--ui-gap-lg));
@@ -178,6 +180,8 @@ body {
 
 .mission-board__empty-card {
   display: flex;
+  flex: 0 0 auto;
+  margin-block: auto;
   flex-direction: column;
   align-items: center;
   gap: var(--ui-gap-md);
@@ -220,9 +224,9 @@ body {
 
 .mission-board__lanes {
   display: grid;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
-  min-height: 0;
+  min-height: calc(220px * var(--ui-scale));
   grid-template-columns: repeat(5, minmax(calc(160px * var(--ui-scale)), 1fr));
   gap: var(--ui-gap-md);
   overflow: auto;

@@ -4,6 +4,7 @@
   flex: 1 1 0;
   min-height: 0;
   flex-direction: column;
+  overflow-y: auto;
   background: var(--chat-canvas);
 }
 
@@ -37,7 +38,7 @@
 
 .browser-preview-stage {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: calc(104px * var(--ui-scale));
   display: flex;
   align-items: stretch;
   justify-content: flex-start;
