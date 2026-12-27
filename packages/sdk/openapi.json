@@ -126714,15 +126714,22 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {
+                "schema": {
+                  "description": "Exact byte range served with the verified resource media type.",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/octet-stream": {
                 "schema": {
-                  "description": "Raw byte range, regardless of the original resource media type.",
+                  "description": "Exact byte range when served as binary octet-stream.",
                   "format": "binary",
                   "type": "string"
                 }
               }
             },
-            "description": "Exact immutable Artifact bytes. Content-Range, Content-Type, Content-Disposition, and ETag carry the verified chunk metadata.",
+            "description": "Exact immutable Artifact bytes. Responses retain the verified resource media type in Content-Type; Content-Range, Content-Disposition (inline for decodable text or empty EOF chunks, attachment with UTF-8 filename otherwise), and ETag carry chunk metadata.",
             "headers": {
               "Content-Disposition": {
                 "required": true,
@@ -126731,6 +126738,13 @@
                 }
               },
               "Content-Range": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "description": "Verified resource media type (for example text/plain, image/png, or application/octet-stream).",
                 "required": true,
                 "schema": {
                   "type": "string"
@@ -157447,7 +157461,7 @@
     },
     "/work-ledger/item/{kind}/{itemID}/pin": {
       "patch": {
-        "description": "Persist pin state for a Mission, Task, or Chat shown by the Work Ledger.",
+        "description": "Persist pin state for a Mission, Task, or Chat shown by the Work Ledger. Use the Task row id (tsk_...) for kind=task, the Mission row sessionID (ses_..., not missionID) for kind=mission, and the Chat row sessionID (ses_...) for kind=chat.",
         "operationId": "workLedger.setItemPinned",
         "parameters": [
           {
@@ -157469,6 +157483,7 @@
             }
           },
           {
+            "description": "Work Ledger item kind (task, mission, or chat)",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -157482,6 +157497,7 @@
             }
           },
           {
+            "description": "Canonical backing identifier for the requested kind: Task row `id` (tsk_...) for kind=task; Mission row `sessionID` (ses_..., not missionID) for kind=mission; Chat row `sessionID` (ses_...) for kind=chat.",
             "in": "path",
             "name": "itemID",
             "required": true,
