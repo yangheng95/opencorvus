@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 
 import type { CardNode } from "../store/card-tree"
 import { rootTaskSessionID, activeTaskID, boardStore } from "../store/board"
@@ -20,6 +20,7 @@ import { formatDuration } from "../utils/time"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { localeTag, t } from "../utils/i18n"
+import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { OperatorSteerBox, OperatorSteerForm, createOperatorSteerController } from "./OperatorSteerBox"
 import { Avatar } from "./Avatar"
 import { CardErrorReasonIndicator } from "./CardHeaderChrome"
@@ -308,11 +309,74 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     activeTaskID() && props.node.kind === "agent" ? props.node.sessionID : undefined,
   )
   const [traceOpen, setTraceOpen] = createSignal(false)
+  let articleRef: HTMLElement | undefined
+  let tracePanelEl: HTMLElement | undefined
+  let traceTitleEl: HTMLSpanElement | undefined
+  let traceTriggerEl: HTMLElement | undefined
+  let traceFocusFrame = 0
+  let traceDisposed = false
+  onCleanup(() => {
+    traceDisposed = true
+    if (traceFocusFrame) window.cancelAnimationFrame(traceFocusFrame)
+    traceFocusFrame = 0
+  })
+  const resolveTraceTrigger = (): HTMLElement | undefined => {
+    if (traceTriggerEl?.isConnected) return traceTriggerEl
+    return articleRef?.querySelector<HTMLElement>('[data-ui="conversation-turn-trace"]') ?? undefined
+  }
+  const closeTracePanel = () => {
+    const shouldRestoreFocus = Boolean(
+      tracePanelEl &&
+      document.activeElement instanceof Node &&
+      (tracePanelEl.contains(document.activeElement) || document.activeElement === document.body),
+    )
+    setTraceOpen(false)
+    if (!shouldRestoreFocus) return
+    if (traceFocusFrame) window.cancelAnimationFrame(traceFocusFrame)
+    traceFocusFrame = window.requestAnimationFrame(() => {
+      traceFocusFrame = 0
+      if (traceDisposed) return
+      const trigger = resolveTraceTrigger()
+      if (trigger?.isConnected && !(trigger as HTMLButtonElement).disabled) {
+        trigger.focus({ preventScroll: true })
+        trigger.scrollIntoView({ block: "nearest", inline: "nearest" })
+      }
+    })
+  }
   const onTraceToggle = () => {
     if (!traceSessionID()) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && articleRef?.contains(active)) {
+      traceTriggerEl = active
+    } else {
+      traceTriggerEl = articleRef?.querySelector<HTMLElement>('[data-ui="conversation-turn-trace"]') ?? traceTriggerEl
+    }
+    if (traceOpen()) {
+      closeTracePanel()
+      return
+    }
     if (!expanded()) setExpanded(true)
-    setTraceOpen((value) => !value)
+    setTraceOpen(true)
   }
+  const revealTracePanel = (focusTitle: boolean) => {
+    const panel = tracePanelEl
+    if (panel?.isConnected) {
+      pauseAutoScrollForReading(panel)
+      panel.scrollIntoView({ block: "center", inline: "nearest" })
+    }
+    if (focusTitle && traceTitleEl?.isConnected) {
+      traceTitleEl.focus({ preventScroll: true })
+    }
+  }
+  createEffect(() => {
+    if (!traceOpen() || !traceSessionID()) return
+    if (traceFocusFrame) window.cancelAnimationFrame(traceFocusFrame)
+    traceFocusFrame = window.requestAnimationFrame(() => {
+      traceFocusFrame = 0
+      if (traceDisposed || !traceOpen()) return
+      revealTracePanel(true)
+    })
+  })
 
   const steerTargetSessionID = createMemo(() => workerSteerTargetSessionID(props.node, rootTaskSessionID()))
 
@@ -380,6 +444,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
   return (
     <Show when={!hiddenGoalController()}>
       <article
+        ref={articleRef}
         class="chat-bubble-row"
       data-card-id={props.node.id}
       data-kind={props.node.kind}
@@ -446,13 +511,6 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
           <Show when={expanded()}>
             <div class="chat-bubble__body">
               <div class="chat-bubble__body-inner">
-                <Show when={traceOpen() && traceSessionID()}>
-                  <TracePanel
-                    sessionID={traceSessionID()!}
-                    directory={currentTraceDirectory()}
-                    onClose={() => setTraceOpen(false)}
-                  />
-                </Show>
                 <Show
                   when={hookReview(props.node)}
                   fallback={<Show when={props.node.parts.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>}
@@ -482,6 +540,22 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                     {(item) => <HabitGuardNotice review={item.review} />}
                   </For>
                   <ChatBubbleFailureState node={props.node} />
+                </Show>
+                <Show when={traceOpen() && traceSessionID()}>
+                  <TracePanel
+                    sessionID={traceSessionID()!}
+                    directory={currentTraceDirectory()}
+                    panelRef={(element) => {
+                      tracePanelEl = element
+                    }}
+                    titleRef={(element) => {
+                      traceTitleEl = element
+                    }}
+                    onContentLoaded={() => {
+                      if (!traceDisposed && traceOpen()) revealTracePanel(false)
+                    }}
+                    onClose={closeTracePanel}
+                  />
                 </Show>
                 <Show when={steerTargetSessionID()}>
                   <OperatorSteerForm controller={steerController} />

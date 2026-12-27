@@ -1,5 +1,6 @@
 import { batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, Show } from "solid-js"
 import { handleDocumentFindKey, DocumentMatchButtons } from "./DocumentFind"
+import { formatDocumentFindCount } from "../utils/document-find"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -137,7 +138,7 @@ export function MarkdownPreviewFind(props: {
         onKeyDown={keydown}
       />
       <span class="document-tools__count" role="status">{!query().trim() ? "" : results().length
-        ? t("artifact.file.find_count", { current: number().format(current() + 1), total: number().format(results().length) })
+        ? formatDocumentFindCount(current() + 1, results().length, (value) => number().format(value))
         : t("artifact.file.find_empty")}</span>
       <div class="document-tools__actions">
         <DocumentMatchButtons step={step} disabled={!results().length} />

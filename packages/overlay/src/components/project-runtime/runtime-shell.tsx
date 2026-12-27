@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { boardStore } from "../../store/board"
 import { captureApiAuthority } from "../../services/api"
 import { appStore } from "../../store/app"
-import { browseDirectory, openDirectory } from "../../services/workspace"
+import { browseDirectory, openDirectory, pathRevealLabelKey } from "../../services/workspace"
 import { loadMeta } from "../../services/meta"
 import { formatNumber, t, tc } from "../../utils/i18n"
 import { isPlainEscapeKey } from "../../utils/keyboard"
@@ -516,36 +516,43 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                     </Show>
                     <div class="project-worktree-list project-runtime-bounded-list" data-runtime-list="worktrees">
                       <For each={visibleWorktrees()}>
-                        {(item) => (
-                          <div class="project-worktree-row" data-status={item.status}>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="mini"
-                              tone="neutral"
-                              class="project-worktree-item"
-                              aria-disabled={deletingWorktrees().has(item.directory) || bulkDeleteBusy() || undefined}
-                              aria-busy={deletingWorktrees().has(item.directory) || undefined}
-                              title={item.directory}
-                              onClick={() => {
-                                if (!deletingWorktrees().has(item.directory) && !bulkDeleteBusy()) {
-                                  void openDirectory(item.directory)
-                                }
-                              }}
-                            >
-                              <Icon name="git-branch" aria-hidden="true" />
-                              <span class="project-worktree-name" title={item.directory}>
-                                {item.branch}
-                              </span>
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              tone="danger"
-                              data-chrome="icon-action"
-                              data-ui="project-worktree-remove"
-                              data-busy={deletingWorktrees().has(item.directory) ? "true" : "false"}
+                        {(item) => {
+                          const revealLabel = () => t(pathRevealLabelKey())
+                          return (
+                            <div class="project-worktree-row" data-status={item.status}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="mini"
+                                tone="neutral"
+                                class="project-worktree-item"
+                                aria-disabled={deletingWorktrees().has(item.directory) || bulkDeleteBusy() || undefined}
+                                aria-busy={deletingWorktrees().has(item.directory) || undefined}
+                                aria-label={`${item.branch} — ${revealLabel()}`}
+                                title={`${revealLabel()}: ${item.directory}`}
+                                onClick={() => {
+                                  if (!deletingWorktrees().has(item.directory) && !bulkDeleteBusy()) {
+                                    void openDirectory(item.directory)
+                                  }
+                                }}
+                              >
+                                <Icon name="git-branch" aria-hidden="true" />
+                                <span class="project-worktree-name">
+                                  {item.branch}
+                                </span>
+                                <span class="project-worktree-action" data-ui="project-worktree-reveal">
+                                  {revealLabel()}
+                                </span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                tone="danger"
+                                data-chrome="icon-action"
+                                data-ui="project-worktree-remove"
+                                data-worktree-id={item.occurrenceID}
+                                data-busy={deletingWorktrees().has(item.directory) ? "true" : "false"}
                               title={
                                 deletingWorktrees().has(item.directory)
                                   ? t("common.loading")
@@ -576,7 +583,8 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                               />
                             </Button>
                           </div>
-                        )}
+                          )
+                        }}
                       </For>
                     </div>
                   </section>

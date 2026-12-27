@@ -155,7 +155,20 @@ export function GitDrawers(props: {
   }
 
   return (
-    <div class="git-drawers">
+    <div
+      class="git-drawers"
+      onKeyDown={(event) => {
+        if (!drawer() || event.defaultPrevented || !isPlainEscapeKey(event)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (props.busy) return
+        if (drawer() === "stash" && event.target === stashInputRef && message()) {
+          setMessage("")
+          return
+        }
+        closeDrawerAndRestoreFocus()
+      }}
+    >
       <div class="git-drawer-tabs">
         <For each={["history", "stash"] as const}>
           {(kind) => (
@@ -178,20 +191,7 @@ export function GitDrawers(props: {
         </For>
       </div>
       <Show when={drawer()}>
-        <div
-          class="git-drawer-content"
-          onKeyDown={(event) => {
-            if (event.defaultPrevented || !isPlainEscapeKey(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            if (props.busy) return
-            if (drawer() === "stash" && event.target === stashInputRef && message()) {
-              setMessage("")
-              return
-            }
-            closeDrawerAndRestoreFocus()
-          }}
-        >
+        <div class="git-drawer-content">
           <Show when={drawer() === "stash"}>
             <form
               class="git-form"

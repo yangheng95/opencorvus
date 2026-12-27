@@ -28,6 +28,7 @@ export interface PanelProps {
   class?: string
   /** Ref forwarded to the root element. */
   ref?: ((el: HTMLElement) => void) | HTMLElement
+  onKeyDown?: JSX.EventHandlerUnion<HTMLElement, KeyboardEvent>
   [key: `data-${string}`]: string | boolean | undefined
 }
 

@@ -2,6 +2,7 @@ import { EventBus, FindState, PDFFindController, pdfjs } from "../utils/pdfjs-vi
 import { previewSubscription } from "./interactive-artifact/preview-lifetime"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
 import { createSignal, createUniqueId, createMemo, createResource, createEffect, untrack, batch, onCleanup } from "solid-js"
+import { formatDocumentFindCount } from "../utils/document-find"
 import { localeTag, t } from "../utils/i18n"
 import { pdfFitZoom, PDF_MIN_ZOOM, PDF_MAX_ZOOM } from "../utils/pdf-destination"
 import { type ApiAuthority, captureApiAuthority, fetchResourceAsObjectUrl } from "../services/api"
@@ -84,10 +85,7 @@ export function createPdfReading(props: {
     if (findState() === FindState.PENDING) return t("artifact.file.find_pending")
     if (!findCount().total) return t("artifact.file.find_empty")
     const format = pageNumberFormat()
-    const count = t("artifact.file.find_count", {
-      current: format.format(findCount().current),
-      total: format.format(findCount().total),
-    })
+    const count = formatDocumentFindCount(findCount().current, findCount().total, (value) => format.format(value))
     return findState() === FindState.WRAPPED ? `${count} · ${t("artifact.file.find_wrapped")}` : count
   }
   const [currentPage] = createResource(

@@ -10,6 +10,7 @@ import {
 import type { RsiConversationMessage, RsiConversationSummary, RsiScope } from "../services/rsi-genome"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatTimestamp, reasonLabel } from "./settings/rsi-control"
+import { formatRsiOutcomeNotes, parseRsiChangedAssets } from "./settings/rsi-presentation"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -258,10 +259,22 @@ function Outcome(props: { message: RsiConversationMessage }) {
   const reason = () => text(meta().reasonCode)
   const curation = () => ["curated_noop", "curated_no_qualified_evidence", "evolution_requested"].includes(reason())
   const explanation = () => reasonLabel(reason())
+  const changedAssets = () => parseRsiChangedAssets(meta().changedAssets)
   const changes = () => {
     const assets = meta().changedAssets
     return Array.isArray(assets) ? assets.length : undefined
   }
+  const outcomeNotes = () =>
+    formatRsiOutcomeNotes(
+      {
+        title: text(meta().title),
+        hypothesis: text(meta().hypothesis),
+        versionNotes: text(meta().versionNotes),
+        notesSource: text(meta().notesSource),
+        changedAssets: changedAssets(),
+      },
+      t,
+    )
   return (
     <article class="rsi-gw-card rsi-gw-outcome" data-state={text(meta().state)}>
       <div class="rsi-gw-row">
@@ -282,7 +295,7 @@ function Outcome(props: { message: RsiConversationMessage }) {
       <Show when={explanation() && explanation() !== t(`rsi.operation.${text(meta().state)}`)}>
         <p>{explanation()}</p>
       </Show>
-      <Show when={!curation() && text(meta().versionNotes)}>{(notes) => <p>{notes()}</p>}</Show>
+      <Show when={!curation() && outcomeNotes()}>{(notes) => <p>{notes()}</p>}</Show>
       <Show when={curation() && (text(meta().title) || text(meta().versionNotes))}>
         <Disclosure.Root>
           <Disclosure.Trigger>{t("rsi.chat.original")}</Disclosure.Trigger>

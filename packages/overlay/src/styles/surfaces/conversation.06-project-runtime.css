@@ -567,7 +567,7 @@
   min-width: 0;
   min-height: var(--project-runtime-list-row-height);
   display: grid;
-  grid-template-columns: var(--project-runtime-leading-icon-column) minmax(0, 1fr);
+  grid-template-columns: var(--project-runtime-leading-icon-column) minmax(0, 1fr) auto;
   align-items: center;
   width: 100%;
   gap: var(--project-runtime-leading-gap);
@@ -607,6 +607,18 @@
   font-size: var(--ui-font-code);
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
+}
+
+.project-worktree-action {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  white-space: nowrap;
+}
+
+.project-worktree-item:hover .project-worktree-action,
+.project-worktree-item:focus-visible .project-worktree-action {
+  color: var(--text-strong);
 }
 
 .project-worktree-row .oc-button[data-ui="project-worktree-remove"] {

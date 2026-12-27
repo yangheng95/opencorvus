@@ -492,11 +492,57 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     }
   }
 
+  const restoreWorktreeFocus = (target: {
+    projectDirectory: string
+    occurrenceID?: string
+    bulk?: boolean
+    authority: ApiAuthority
+    selectionEpoch: number
+  }) => {
+    if (disposed || !isApiAuthorityCurrent(target.authority)) return
+    const focusTrigger = () => {
+      if (runtimePanelTrigger?.isConnected && !runtimePanelTrigger.disabled) runtimePanelTrigger.focus()
+    }
+    if (!ownsWorktreeOperation(target.projectDirectory, target.authority, target.selectionEpoch)) {
+      window.requestAnimationFrame(() => {
+        if (!disposed && isApiAuthorityCurrent(target.authority)) focusTrigger()
+      })
+      return
+    }
+    openRuntimePanel()
+    const focusRow = (remainingFrames: number) => {
+      window.requestAnimationFrame(() => {
+        if (disposed || !isApiAuthorityCurrent(target.authority)) return
+        if (!ownsWorktreeOperation(target.projectDirectory, target.authority, target.selectionEpoch)) {
+          focusTrigger()
+          return
+        }
+        const container = panelShell?.isConnected ? panelShell : document.getElementById("projectRuntimeStatusPanel")
+        if (!container && remainingFrames > 0) {
+          focusRow(remainingFrames - 1)
+          return
+        }
+        const selector = target.occurrenceID
+          ? `[data-ui="project-worktree-remove"][data-worktree-id="${CSS.escape(target.occurrenceID)}"]`
+          : target.bulk
+            ? '[data-ui="project-worktree-delete-all"]'
+            : undefined
+        const control = selector ? container?.querySelector<HTMLButtonElement>(selector) : undefined
+        if (control?.isConnected && !control.disabled) {
+          control.focus()
+          return
+        }
+        focusTrigger()
+      })
+    }
+    focusRow(2)
+  }
+
   const { removeWorktree, deleteAllWorktrees } = createWorktreeRemoval({
     dir, ownsProject, openRuntimePanel, worktreeDirectory, gitMetadataFresh, gitReadFailure, worktreeRead,
     ownsWorktreeOperation, bulkDeleteBusyFor, setDeleting, deletingWorktrees, setOperationError, setWorktrees,
     cleanup, inventory, canDeleteAll, syncWorktrees,
-    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory,
+    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory, restoreWorktreeFocus,
     worktreeRefresh: () => worktreeRefresh,
   })
 

@@ -32,12 +32,19 @@ export function createWorktreeRemoval(input: {
   worktreeRefresh: () => Promise<void> | undefined
   bulkDeleteOperationDirectory: () => string
   setBulkDeleteOperationDirectory: (directory: string) => void
+  restoreWorktreeFocus?: (target: {
+    projectDirectory: string
+    occurrenceID?: string
+    bulk?: boolean
+    authority: ApiAuthority
+    selectionEpoch: number
+  }) => void
 }) {
   const {
     dir, ownsProject, openRuntimePanel, worktreeDirectory, gitMetadataFresh, gitReadFailure, worktreeRead,
     ownsWorktreeOperation, bulkDeleteBusyFor, setDeleting, deletingWorktrees, setOperationError, setWorktrees,
     cleanup, inventory, canDeleteAll, syncWorktrees,
-    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory,
+    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory, restoreWorktreeFocus,
   } = input
 
   async function verifyConfirmedRemoval(
@@ -97,7 +104,10 @@ export function createWorktreeRemoval(input: {
       okLabel: t("common.delete"),
       okTone: "danger",
     })
-    if (!confirmed.confirmed) return
+    if (!confirmed.confirmed) {
+      restoreWorktreeFocus?.({ projectDirectory, occurrenceID: item.occurrenceID, authority, selectionEpoch })
+      return
+    }
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
     if (deletingWorktrees().has(item.directory) || bulkDeleteBusyFor(projectDirectory)) return
     setDeleting([item.directory], true)
@@ -172,7 +182,10 @@ export function createWorktreeRemoval(input: {
       okLabel: t("common.delete"),
       okTone: "danger",
     })
-    if (!confirmed.confirmed) return
+    if (!confirmed.confirmed) {
+      restoreWorktreeFocus?.({ projectDirectory, bulk: true, authority, selectionEpoch })
+      return
+    }
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
     const directories = targets.map((item) => item.directory)
     if (bulkDeleteBusyFor(projectDirectory) || directories.some((directory) => deletingWorktrees().has(directory))) return

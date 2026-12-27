@@ -2,6 +2,7 @@ import { pageNumber } from "./interactive-artifact/preview-lifetime"
 import { Show } from "solid-js"
 import { DocxOutline } from "./DocxOutline"
 import { formatErrorDetails } from "../utils/error-details"
+import { formatDocumentFindCount } from "../utils/document-find"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { SpreadsheetCellBar } from "./SpreadsheetCellBar"
@@ -241,10 +242,7 @@ export function OfficePreview(props: Parameters<typeof createOfficePreview>[0]) 
                   : !result()
                     ? t("artifact.file.find_pending")
                     : result()!.total
-                      ? t("artifact.file.find_count", {
-                          current: result()!.current.toLocaleString(localeTag()),
-                          total: result()!.total.toLocaleString(localeTag()),
-                        })
+                      ? formatDocumentFindCount(result()!.current, result()!.total)
                       : t("artifact.file.find_empty")}
             </span>
             <div class="office-preview__group">

@@ -32,12 +32,21 @@ import { Panel } from "./ui/Panel"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { localeTag, t } from "../utils/i18n"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { createVisibilityInterval } from "../utils/visibility-interval"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 
+type TracePanelBaseProps = {
+  directory: string
+  onClose?: () => void
+  onContentLoaded?: () => void
+  panelRef?: (element: HTMLElement) => void
+  titleRef?: (element: HTMLSpanElement) => void
+}
+
 type TracePanelProps =
-  | { sessionID: string; taskID?: never; directory: string; onClose?: () => void }
-  | { taskID: string; sessionID?: never; directory: string; onClose?: () => void }
+  | ({ sessionID: string; taskID?: never } & TracePanelBaseProps)
+  | ({ taskID: string; sessionID?: never } & TracePanelBaseProps)
 
 function formatTime(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return "—"
@@ -234,6 +243,14 @@ export function TracePanel(props: TracePanelProps) {
   const hasTarget = createMemo(() =>
     Boolean(("sessionID" in props && props.sessionID) || ("taskID" in props && props.taskID)),
   )
+  let notifiedContentLoaded = false
+  createEffect(() => {
+    if (notifiedContentLoaded || !hasTarget() || resource.loading) return
+    if (data() || traceError()) {
+      notifiedContentLoaded = true
+      window.requestAnimationFrame(() => props.onContentLoaded?.())
+    }
+  })
   const polling = createVisibilityInterval(
     () => {
       if (hasTarget()) void refresh()
@@ -266,10 +283,23 @@ export function TracePanel(props: TracePanelProps) {
 
   return (
     <Panel
+      ref={props.panelRef}
       class="trace-panel"
+      onKeyDown={(event) => {
+        if (!props.onClose || event.defaultPrevented || !isPlainEscapeKey(event)) return
+        event.preventDefault()
+        event.stopPropagation()
+        props.onClose()
+      }}
       header={
         <>
-          <span class="trace-panel-title oc-section-heading">{titleText()}</span>
+          <span
+            ref={props.titleRef}
+            tabIndex={-1}
+            class="trace-panel-title oc-section-heading"
+          >
+            {titleText()}
+          </span>
           <span class="trace-panel-actions">
             <Button
               type="button"

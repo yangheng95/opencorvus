@@ -63,6 +63,107 @@ export function formatRsiQualificationSourceLabel(
   return [new Date(source.time).toLocaleString(locale), kindLabel, source.title, source.agent].join(" · ")
 }
 
+export interface RsiChangedAssetDescriptor {
+  kind: "prompt" | "skill" | "expert_squad" | "micro_tool" | "hook" | "meta"
+  key: string
+  action: "added" | "modified" | "deleted"
+}
+
+const RSI_ASSET_KINDS = new Set<RsiChangedAssetDescriptor["kind"]>([
+  "prompt",
+  "skill",
+  "expert_squad",
+  "micro_tool",
+  "hook",
+  "meta",
+])
+const RSI_ASSET_ACTIONS = new Set<RsiChangedAssetDescriptor["action"]>(["added", "modified", "deleted"])
+
+export function parseRsiChangedAssets(value: unknown): RsiChangedAssetDescriptor[] {
+  if (!Array.isArray(value)) return []
+  const items: RsiChangedAssetDescriptor[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue
+    const rec = entry as { kind?: unknown; key?: unknown; action?: unknown }
+    if (
+      typeof rec.kind === "string" &&
+      RSI_ASSET_KINDS.has(rec.kind as RsiChangedAssetDescriptor["kind"]) &&
+      typeof rec.key === "string" &&
+      rec.key.trim().length > 0 &&
+      typeof rec.action === "string" &&
+      RSI_ASSET_ACTIONS.has(rec.action as RsiChangedAssetDescriptor["action"])
+    ) {
+      items.push({
+        kind: rec.kind as RsiChangedAssetDescriptor["kind"],
+        key: rec.key,
+        action: rec.action as RsiChangedAssetDescriptor["action"],
+      })
+    }
+  }
+  return items
+}
+
+export function formatRsiChangedAssetsSummary(
+  changedAssets: readonly RsiChangedAssetDescriptor[],
+  translate?: (key: string) => string,
+): string {
+  const grouped = new Map<RsiChangedAssetDescriptor["kind"], string[]>()
+  for (const item of changedAssets) {
+    const list = grouped.get(item.kind) ?? []
+    const actionText = translate ? translate(`rsi.assets.action_${item.action}`) : item.action
+    list.push(`${actionText} ${item.key}`)
+    grouped.set(item.kind, list)
+  }
+  return [...grouped.entries()]
+    .map(([kind, items]) => {
+      const label = translate ? translate(`rsi.module.${kind}`) : kind
+      const suffix = items.length > 4 ? ` (+${items.length - 4})` : ""
+      return `[${label}] ${items.slice(0, 4).join(", ")}${suffix}`
+    })
+    .join(" | ")
+}
+
+export function formatRsiOutcomeNotes(
+  input: {
+    title?: string
+    hypothesis?: string
+    versionNotes?: string
+    notesSource?: string
+    changedAssets?: readonly RsiChangedAssetDescriptor[]
+  },
+  translate: (key: string) => string,
+): string {
+  const title = (input.title ?? "").trim()
+  const hypothesis = (input.hypothesis ?? "").trim()
+  const raw = (input.versionNotes ?? "").trim()
+  const changed = input.changedAssets ?? []
+  const localizedSummary = changed.length > 0 ? formatRsiChangedAssetsSummary(changed, translate) : ""
+  if (input.notesSource === "explicit") {
+    return raw
+  }
+  if (input.notesSource === "generated") {
+    const distinctLead = hypothesis && hypothesis !== title ? hypothesis : ""
+    return [distinctLead, localizedSummary].filter(Boolean).join("\n")
+  }
+  if (!raw) return localizedSummary
+  const rawSummary = changed.length > 0 ? formatRsiChangedAssetsSummary(changed) : ""
+  const base = hypothesis || title
+  const expectedGenerated = rawSummary ? (base ? `${base}\n${rawSummary}` : rawSummary) : base
+  if (raw === expectedGenerated) {
+    const distinctLead = base && base !== title ? base : ""
+    return [distinctLead, localizedSummary].filter(Boolean).join("\n")
+  }
+  if (rawSummary && raw === rawSummary) {
+    return localizedSummary
+  }
+  if (rawSummary && raw.endsWith(`\n${rawSummary}`)) {
+    const lead = raw.slice(0, -(`\n${rawSummary}`).length).trim()
+    const distinctLead = lead && lead !== title ? lead : ""
+    return [distinctLead, localizedSummary].filter(Boolean).join("\n")
+  }
+  return raw === title ? "" : raw
+}
+
 const PENDING_STATES = new Set<RsiEvolveResponse["state"]>(["queued", "running", "cancelling", "reconciling"])
 export const pending = (op: RsiEvolveResponse) => PENDING_STATES.has(op.state)
 
