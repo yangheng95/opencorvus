@@ -2,13 +2,13 @@ import { type ArtifactReadInput } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ArtifactReadRangeError, type ArtifactReadResult } from "./model"
 
 export class UTF8ChunkBudgetError extends ArtifactReadRangeError {
+  override readonly name = "UTF8ChunkBudgetError"
   readonly code = "utf8_chunk_budget_too_small"
 
   constructor(input: { context: string; maxBytes: number; offset: number }) {
     super(
       `${input.context}: max_bytes ${input.maxBytes} cannot contain the complete UTF-8 code point at byte_offset ${input.offset}`,
     )
-    this.name = "UTF8ChunkBudgetError"
   }
 }
 

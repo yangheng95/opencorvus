@@ -165,6 +165,20 @@ function sha256(value: Uint8Array | string): string {
   return createHash("sha256").update(value).digest("hex")
 }
 
+function stableJSON(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJSON(item)).join(",")}]`
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([left], [right]) => compareCatalogCodeUnits(left, right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${stableJSON(entry)}`)
+    return `{${entries.join(",")}}`
+  }
+  return JSON.stringify(value)
+}
+
 function crossTaskImportIdentityKey(item: Pick<CrossTaskArtifactImport, "source_task_id" | "locator">): string {
   return `${item.source_task_id}\u0000${artifactReadLocatorKey(item.locator)}`
 }
@@ -440,11 +454,7 @@ async function prepareResolvedCrossTaskArtifactImports(input: {
   targetTaskID: string
   importer: CrossTaskArtifactImporter
 }): Promise<readonly PreparedCrossTaskArtifactImport[]> {
-  const imports = input.imports.toSorted(
-    (left, right) =>
-      left.source_task_id.localeCompare(right.source_task_id) ||
-      stableJSON(left.locator).localeCompare(stableJSON(right.locator)),
-  )
+  const imports = input.imports.toSorted(compareCrossTaskImports)
   const prepared: PreparedCrossTaskArtifactImport[] = []
   for (const item of imports) {
     requireMissionArtifactSourceAuthority({
@@ -696,7 +706,7 @@ export function listCrossTaskArtifactImportMappings(taskID: string): CrossTaskAr
     const duplicate = mappings.find(
       (mapping) =>
         mapping.source_task_id === envelope.import_lineage!.source_task_id &&
-        stableJSON(mapping.source_locator) === stableJSON(envelope.import_lineage!.source_locator),
+        artifactReadLocatorKey(mapping.source_locator) === artifactReadLocatorKey(envelope.import_lineage!.source_locator),
     )
     if (duplicate) {
       throw new CrossTaskArtifactImportIntegrityError(
@@ -718,8 +728,8 @@ export function listCrossTaskArtifactImportMappings(taskID: string): CrossTaskAr
   }
   return mappings.sort(
     (left, right) =>
-      left.source_task_id.localeCompare(right.source_task_id) ||
-      stableJSON(left.source_locator).localeCompare(stableJSON(right.source_locator)),
+      compareCatalogCodeUnits(left.source_task_id, right.source_task_id) ||
+      compareCatalogCodeUnits(artifactReadLocatorKey(left.source_locator), artifactReadLocatorKey(right.source_locator)),
   )
 }
 
