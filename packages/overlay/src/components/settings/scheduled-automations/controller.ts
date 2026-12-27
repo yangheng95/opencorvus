@@ -241,31 +241,56 @@ export function createScheduledAutomationsController(
           })
           if (!result.confirmed || !ownsForm()) return
         }
-        const target: AutomationTarget =
-          form.scope === "session"
-            ? { scope: "session", sessionId: form.sessionID! }
-            : form.scope === "project"
-              ? {
-                  scope: "project",
-                  projectIds: await resolveAutomationProjectTargets(form.projectTargets),
-                }
-              : { scope: "global" }
+        const projectIds =
+          form.scope === "project" ? await resolveAutomationProjectTargets(form.projectTargets) : null
         if (!ownsForm()) return
-        const base = {
-          name: form.name,
-          target,
-          ...(recurrence !== undefined ? { recurrence } : {}),
-          executionMode: form.scope === "session" ? ("local" as const) : form.executionMode,
-          prompt: form.prompt,
-          ...(form.model ? { model: form.model } : {}),
-          ...(form.reasoningEffort ? { reasoningEffort: form.reasoningEffort } : {}),
-        }
         const requestID = randomUUID()
-        write = edit ? {
-          kind: "edit", id: edit.definition.id,
-          input: { ...base, expectedRevisionId: edit.definition.revisionId, requestID,
-            model: form.model ?? null, reasoningEffort: form.reasoningEffort || null },
-        } : { kind: "create", input: { ...base, recurrence: recurrence!, requestID } }
+        if (edit) {
+          const target: AutomationTarget =
+            form.scope === "session"
+              ? { scope: "session", sessionId: form.sessionID! }
+              : projectIds !== null
+                ? { scope: "project", projectIds }
+                : { scope: "global" }
+          write = {
+            kind: "edit",
+            id: edit.definition.id,
+            input: {
+              name: form.name,
+              target,
+              ...(recurrence !== undefined ? { recurrence } : {}),
+              executionMode: form.scope === "project" ? form.executionMode : "local",
+              prompt: form.prompt,
+              expectedRevisionId: edit.definition.revisionId,
+              requestID,
+              model: form.model ?? null,
+              reasoningEffort: form.reasoningEffort || null,
+            },
+          }
+        } else {
+          const shared = { name: form.name, prompt: form.prompt, recurrence: recurrence!, requestID }
+          const scopedTarget =
+            projectIds !== null
+              ? { target: { scope: "project" as const, projectIds }, executionMode: form.executionMode }
+              : {
+                  target:
+                    form.scope === "session"
+                      ? { scope: "session" as const, sessionId: form.sessionID! }
+                      : { scope: "global" as const },
+                  executionMode: "local" as const,
+                }
+          write = {
+            kind: "create",
+            input: form.model
+              ? {
+                  ...shared,
+                  ...scopedTarget,
+                  model: form.model,
+                  ...(form.reasoningEffort ? { reasoningEffort: form.reasoningEffort } : {}),
+                }
+              : { ...shared, ...scopedTarget },
+          }
+        }
       }
       const preferredID = await automationDefinitionSubmission.submit({ authority, draft, write }, pending)
       if (!ownsForm()) return
