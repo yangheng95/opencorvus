@@ -89,8 +89,8 @@ export const architectureViews: ArchView[] = [
     id: "data",
     title: { en: "Data spine", zh: "数据与证据" },
     summary: {
-      en: "OCV2 SQLite v30 stores execution evidence in engine_artifact and tracks Artifact Space changes across processes.",
-      zh: "OCV2 SQLite v30 通过 engine_artifact 保存执行证据，并跨进程跟踪产物空间的变更。",
+      en: "OCV2 SQLite v32 stores execution evidence in engine_artifact and tracks Artifact Space changes across processes.",
+      zh: "OCV2 SQLite v32 通过 engine_artifact 保存执行证据，并跨进程跟踪产物空间的变更。",
     },
     sequence: ["engine-spine", "a2a-coordination", "worktree-execution", "verification", "overlay-projection", "docs-ops"],
     contracts: [
@@ -233,15 +233,17 @@ export const architectureDomains: ArchDomain[] = [
       "packages/opencorvus/src/storage/migrations/index.ts",
       "packages/opencorvus/src/storage/migrations/artifact-space-coherence-v29.ts",
       "packages/opencorvus/src/storage/migrations/skill-baseline-canonical-v30.ts",
+      "packages/opencorvus/src/storage/migrations/event-policy-blocked-v31.ts",
+      "packages/opencorvus/src/storage/migrations/engine-artifact-media-type-order-v32.ts",
       "packages/opencorvus/src/artifact-space/query.ts",
       "packages/opencorvus/src/server/routes/space.ts",
     ],
     components: [
       {
         id: "sqlite-ocv2",
-        title: { en: "OCV2 SQLite v30", zh: "OCV2 SQLite 第 30 版" },
-        responsibility: { en: "Migration v30 preserves the order of skills in session events and stores their names and descriptions together in baseline_entries.", zh: "第 30 版迁移保留会话事件中的技能顺序，将技能名称和说明统一存入 baseline_entries。" },
-        sources: ["packages/opencorvus/src/storage/schema-migration.ts", "packages/opencorvus/src/storage/migrations/index.ts", "packages/opencorvus/src/storage/migrations/skill-baseline-canonical-v30.ts"],
+        title: { en: "OCV2 SQLite v32", zh: "OCV2 SQLite v32" },
+        responsibility: { en: "v30 records ordered Skill names and descriptions in baseline_entries. v31 adds the policy_blocked event disposition. v32 sorts Engine Artifact resource media types by UTF-16 code unit and updates the metadata digest.", zh: "v30 在 baseline_entries 中按顺序记录技能名称和说明。v31 新增事件处置结果 policy_blocked。v32 按 UTF-16 码元对引擎产物的资源媒体类型排序，并更新元数据摘要。" },
+        sources: ["packages/opencorvus/src/storage/schema-migration.ts", "packages/opencorvus/src/storage/migrations/index.ts", "packages/opencorvus/src/storage/migrations/skill-baseline-canonical-v30.ts", "packages/opencorvus/src/storage/migrations/event-policy-blocked-v31.ts", "packages/opencorvus/src/storage/migrations/engine-artifact-media-type-order-v32.ts"],
       },
       {
         id: "artifact-space",

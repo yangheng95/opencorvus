@@ -1,5 +1,4 @@
 use crate::contracts::ShutdownAdmission;
-use crate::contracts::LOCAL_SERVER_HOST;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Deserialize;
 use std::{io::Read, net::SocketAddr, sync::OnceLock, time::Duration};
@@ -96,12 +95,12 @@ struct ShutdownPayload {
 }
 
 pub(crate) fn request_server_shutdown(
-    port: u16,
+    address: SocketAddr,
     process_occurrence_id: Option<&str>,
 ) -> Result<ShutdownAdmission, String> {
     let mut request = managed_server_request(
         reqwest::Method::POST,
-        format!("http://{LOCAL_SERVER_HOST}:{port}/shutdown"),
+        format!("http://{address}/shutdown"),
         server_shutdown_authorization().as_deref(),
     )?
     .timeout(SERVER_HEALTH_ATTEMPT_TIMEOUT)
@@ -110,6 +109,13 @@ pub(crate) fn request_server_shutdown(
         request = request.header("X-OpenCorvus-Process-Occurrence", id);
     }
     let (status, body) = managed_server_response(request, "shutdown")?;
+    if status == 401 {
+        // Authentication failures use the UnauthorizedError envelope. Never echo its message.
+        return Ok(ShutdownAdmission::Refused {
+            status,
+            detail: "shutdown refused: HTTP 401: unauthorized".into(),
+        });
+    }
     let payload: ShutdownPayload = serde_json::from_slice(&body)
         .map_err(|err| format!("shutdown HTTP {status} invalid response: {err}"))?;
     if (200..300).contains(&status) && payload.ok {
@@ -189,6 +195,7 @@ pub(crate) fn probe_server_health(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::contracts::LOCAL_SERVER_HOST;
     use std::{io::Write, net::TcpListener, thread};
 
     #[test]
@@ -246,9 +253,9 @@ pub(crate) mod tests {
                 Err("shutdown refused: HTTP 503: draining")),
         ] {
             let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
-            let port = listener.local_addr().unwrap().port();
+            let address = listener.local_addr().unwrap();
             let worker = respond_once(listener, response);
-            let result = request_server_shutdown(port, Some("process_test"));
+            let result = request_server_shutdown(address, Some("process_test"));
             worker.join().unwrap();
             let admission = match result.unwrap() {
                 ShutdownAdmission::Admitted => Ok(()),
@@ -275,9 +282,9 @@ pub(crate) mod tests {
             ),
         ] {
             let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
-            let port = listener.local_addr().unwrap().port();
+            let address = listener.local_addr().unwrap();
             let worker = respond_once(listener, response);
-            let error = request_server_shutdown(port, Some("process_test")).unwrap_err();
+            let error = request_server_shutdown(address, Some("process_test")).unwrap_err();
             worker.join().unwrap();
             assert!(error.starts_with(reason), "{error}");
         }

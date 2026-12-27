@@ -158,7 +158,7 @@ enum StartupReceiptObservation {
     },
     Listening {
         host: &'static str,
-        port: u16,
+        address: SocketAddr,
     },
     Failed(StartupHealthFailure),
 }
@@ -180,8 +180,14 @@ fn is_transient_receipt_read_error(error: &std::io::Error) -> bool {
     false
 }
 
-fn read_startup_receipt_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
+fn read_startup_receipt_bytes(
+    path: &std::path::Path,
+    deadline: Option<Instant>,
+) -> Result<Option<Vec<u8>>, String> {
     for attempt in 0..STARTUP_RECEIPT_READ_MAX_ATTEMPTS {
+        if deadline.is_some_and(|end| Instant::now() >= end) {
+            return Ok(None);
+        }
         match fs::read(path) {
             Ok(bytes) => return Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -189,7 +195,11 @@ fn read_startup_receipt_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>,
                 if is_transient_receipt_read_error(&error)
                     && attempt + 1 < STARTUP_RECEIPT_READ_MAX_ATTEMPTS =>
             {
-                thread::sleep(STARTUP_RECEIPT_READ_RETRY_DELAY);
+                let delay = deadline.map_or(STARTUP_RECEIPT_READ_RETRY_DELAY, |end| {
+                    STARTUP_RECEIPT_READ_RETRY_DELAY
+                        .min(end.saturating_duration_since(Instant::now()))
+                });
+                thread::sleep(delay);
             }
             Err(error) => return Err(format!("Cannot read startup receipt: {error}")),
         }
@@ -200,8 +210,9 @@ fn read_startup_receipt_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>,
 fn read_startup_receipt(
     launch: &ManagedProcessOccurrence,
     expected: &OverlayServerInfo,
+    deadline: Option<Instant>,
 ) -> Result<Option<StartupReceiptObservation>, String> {
-    let Some(bytes) = read_startup_receipt_bytes(&launch.startup_receipt_path())? else {
+    let Some(bytes) = read_startup_receipt_bytes(&launch.startup_receipt_path(), deadline)? else {
         return Ok(None);
     };
     let receipt: StartupReceipt = serde_json::from_slice(&bytes)
@@ -242,13 +253,13 @@ fn read_startup_receipt(
                 .strip_prefix("http://")
                 .and_then(|origin| origin.rsplit_once(':'))
                 .ok_or_else(mismatch)?;
-            let host = match host {
-                "127.0.0.1" => "127.0.0.1",
-                "localhost" => "localhost",
-                "[::1]" => "[::1]",
+            let port = digits.parse::<u16>().map_err(|_| mismatch())?;
+            let (host, address) = match host {
+                "127.0.0.1" => ("127.0.0.1", SocketAddr::from((Ipv4Addr::LOCALHOST, port))),
+                "localhost" => ("localhost", SocketAddr::from((Ipv4Addr::LOCALHOST, port))),
+                "[::1]" => ("[::1]", SocketAddr::from((Ipv6Addr::LOCALHOST, port))),
                 _ => return Err(mismatch()),
             };
-            let port = digits.parse::<u16>().map_err(|_| mismatch())?;
             if port == 0
                 || digits != port.to_string()
                 || pid == 0
@@ -262,7 +273,7 @@ fn read_startup_receipt(
             {
                 return Err(mismatch());
             }
-            Ok(Some(StartupReceiptObservation::Listening { host, port }))
+            Ok(Some(StartupReceiptObservation::Listening { host, address }))
         }
         StartupFact::Failed {
             error,
@@ -284,11 +295,13 @@ fn read_startup_receipt(
 pub(super) fn acknowledged(
     launch: &ManagedProcessOccurrence,
     expected: &OverlayServerInfo,
-) -> Result<bool, String> {
-    match read_startup_receipt(launch, expected)? {
-        Some(StartupReceiptObservation::Listening { .. }) => Ok(launch.port.is_some()),
+) -> Result<Option<SocketAddr>, String> {
+    match read_startup_receipt(launch, expected, None)? {
+        Some(StartupReceiptObservation::Listening { address, .. }) => {
+            Ok(launch.port.map(|_| address))
+        }
         Some(StartupReceiptObservation::Failed(failure)) => Err(failure.detail),
-        _ => Ok(false),
+        _ => Ok(None),
     }
 }
 
@@ -498,7 +511,9 @@ fn wait_for_health(
         error
     };
     // A concurrent restart may reuse the port. Only the same launch can satisfy this wait.
-    let verify_owner = |expected: &OverlayServerInfo| -> Result<(), StartupHealthFailure> {
+    let verify_owner = |expected: &OverlayServerInfo,
+                        deadline: Instant|
+     -> Result<(), StartupHealthFailure> {
         match observe_server_process(server) {
             ManagedBackendProcessObservation::Launching(info)
             | ManagedBackendProcessObservation::Running(info)
@@ -515,7 +530,7 @@ fn wait_for_health(
                 // The child can publish the failure and exit between two polls.
                 if let Some(launch) = &launch {
                     if let Ok(Some(StartupReceiptObservation::Failed(fact))) =
-                        read_startup_receipt(launch, expected)
+                        read_startup_receipt(launch, expected, Some(deadline))
                     {
                         return Err(receipt_failure(fact));
                     }
@@ -528,29 +543,38 @@ fn wait_for_health(
             }
         }
     };
-    verify_owner(&expected)?;
+    let mut deadline = started + timeout;
+    verify_owner(&expected, deadline)?;
     let launch = launch
         .as_ref()
         .ok_or_else(|| failure("managed backend launch occurrence missing".into()))?;
-    let mut last_activity = started;
+    let receipt_budget = |end: Instant| {
+        let remaining = end.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(StartupHealthFailure::timeout(failure(format!(
+                "startup receipt deadline expired for {}",
+                launch.id
+            ))));
+        }
+        Ok(remaining)
+    };
     let mut last_observed = None;
-    let mut stage_timeout = timeout;
     let (expected, address) = loop {
-        let observation = read_startup_receipt(launch, &expected).map_err(&failure)?;
-        verify_owner(&expected)?;
-        match observation {
-            Some(StartupReceiptObservation::Listening { host, port }) => {
+        receipt_budget(deadline)?;
+        let observation = read_startup_receipt(launch, &expected, Some(deadline));
+        verify_owner(&expected, deadline)?;
+        if let Ok(Some(StartupReceiptObservation::Failed(error))) = observation {
+            return Err(receipt_failure(error));
+        }
+        receipt_budget(deadline)?;
+        match observation.map_err(&failure)? {
+            Some(StartupReceiptObservation::Listening { host, address }) => {
                 let info = server
-                    .bind_listener(&expected, host, port)
+                    .bind_listener(&expected, host, address.port())
                     .map_err(&failure)?;
-                let address = if host == "[::1]" {
-                    SocketAddr::from((Ipv6Addr::LOCALHOST, port))
-                } else {
-                    SocketAddr::from((Ipv4Addr::LOCALHOST, port))
-                };
+                receipt_budget(deadline)?;
                 break (info, address);
             }
-            Some(StartupReceiptObservation::Failed(error)) => return Err(receipt_failure(error)),
             Some(StartupReceiptObservation::Starting {
                 activity,
                 from_version,
@@ -558,13 +582,14 @@ fn wait_for_health(
             }) if last_observed.as_ref() != Some(&activity) => {
                 // The receipt clock identifies new work. Only a local monotonic
                 // clock determines how long that work may keep the child alive.
-                last_activity = Instant::now();
-                stage_timeout = match activity.stage.as_str() {
+                let stage_timeout = match activity.stage.as_str() {
                     "backing_up" | "migrating" | "reconciling_schema" | "verifying" => {
                         migration_stage_timeout
                     }
                     _ => timeout,
                 };
+                deadline = (Instant::now() + stage_timeout).min(started + migration_max_timeout);
+                receipt_budget(deadline)?;
                 report_progress(
                     activity
                         .progress(locale, total_bytes, from_version, to_version)
@@ -574,43 +599,46 @@ fn wait_for_health(
             }
             _ => {}
         }
-        let mut remaining = stage_timeout.saturating_sub(last_activity.elapsed());
-        if last_observed.is_some() {
-            remaining = remaining.min(migration_max_timeout.saturating_sub(started.elapsed()));
-        }
-        if remaining.is_zero() {
-            return Err(StartupHealthFailure::timeout(failure(format!(
-                "startup receipt deadline expired for {}",
-                launch.id
-            ))));
-        }
-        thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(remaining));
+        thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(receipt_budget(deadline)?));
     };
     // A long migration must leave a readiness window for the actual listener.
-    let health_started = if last_observed.is_some() {
-        Instant::now()
-    } else {
-        started
-    };
+    if last_observed.is_some() {
+        deadline = Instant::now() + timeout;
+    }
     let deadline_detail = |observation: &str| {
         format!(
             "managed backend did not become healthy within {} seconds: {observation}",
             timeout.as_secs()
         )
     };
+    let health_budget = |observation: &str| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(StartupHealthFailure::timeout(failure(deadline_detail(
+                observation,
+            ))));
+        }
+        Ok(remaining)
+    };
+    let mut last_observation = String::from("health probe deadline expired");
     loop {
-        verify_owner(&expected)?;
-        let last_observation = match probe_server_health(
+        health_budget(&last_observation)?;
+        verify_owner(&expected, deadline)?;
+        let remaining = health_budget(&last_observation)?;
+        let observation = probe_server_health(
             address,
-            SERVER_HEALTH_ATTEMPT_TIMEOUT,
+            SERVER_HEALTH_ATTEMPT_TIMEOUT.min(remaining),
             authorization.as_deref(),
-        ) {
+        );
+        match observation {
             Ok(ServerHealth::Healthy) => {
-                verify_owner(&expected)?;
+                health_budget(&last_observation)?;
+                verify_owner(&expected, deadline)?;
+                health_budget(&last_observation)?;
                 return Ok(expected);
             }
             Ok(ServerHealth::DatabaseUnavailable(database)) => {
-                verify_owner(&expected)?;
+                verify_owner(&expected, deadline)?;
                 let mut detail = format!(
                     "database unavailable: {}: {}",
                     database.code, database.message
@@ -620,7 +648,7 @@ fn wait_for_health(
                 }
                 // A probe can finish after the deadline. Keep that timing in the
                 // diagnostic, but the database code always determines the cause.
-                if health_started.elapsed() >= timeout {
+                if Instant::now() >= deadline {
                     detail = deadline_detail(&detail);
                 }
                 return Err(receipt_failure(StartupHealthFailure::terminal(
@@ -630,15 +658,9 @@ fn wait_for_health(
                     database.backup_path,
                 )));
             }
-            Ok(ServerHealth::Unhealthy(detail)) | Err(detail) => detail,
-        };
-        let elapsed = health_started.elapsed();
-        if elapsed >= timeout {
-            return Err(StartupHealthFailure::timeout(failure(deadline_detail(
-                &last_observation,
-            ))));
+            Ok(ServerHealth::Unhealthy(detail)) | Err(detail) => last_observation = detail,
         }
-        thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(timeout - elapsed));
+        thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(health_budget(&last_observation)?));
     }
 }
 

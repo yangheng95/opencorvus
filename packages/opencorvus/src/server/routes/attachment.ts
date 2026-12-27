@@ -31,8 +31,10 @@ const AttachmentReference = z.object({
   filename: z.string().min(1),
 })
 
+const binaryMediaType = "application/octet-stream"
+
 const AttachmentUploadQuery = z.object({
-  filename: z.string().min(1).max(1024),
+  filename: AttachmentDownloadFilenameSchema,
 })
 
 const DirectoryReferenceInput = z.object({
@@ -70,7 +72,7 @@ function attachmentHeaders(name: string, reference: AttachmentStore.Reference, b
   const mediaType = reference.mime.split(";", 1)[0]!.trim().toLowerCase()
   const passive = INLINE_SOURCE_MIMES.has(mediaType)
   const inline = downloadFilename === undefined && passive
-  const mime = passive || OFFICE_SOURCE_MIMES.has(mediaType) ? reference.mime : "application/octet-stream"
+  const mime = passive || OFFICE_SOURCE_MIMES.has(mediaType) ? reference.mime : binaryMediaType
   const disposition = inline ? "inline" : "attachment"
   const headers: Record<string, string> = {
     "content-type": passive && mediaType.startsWith("text/") ? textContentType(bytes, mime) : mime,
@@ -202,7 +204,7 @@ export const AttachmentRoutes = lazy(() =>
         requestBody: {
           required: true,
           content: {
-            "application/octet-stream": { schema: { type: "string", format: "binary" } },
+            [binaryMediaType]: { schema: { type: "string", format: "binary" } },
             "*/*": { schema: { type: "string", format: "binary" } },
           },
         },
@@ -251,8 +253,11 @@ export const AttachmentRoutes = lazy(() =>
             413,
           )
         }
-        await AttachmentStore.validateUploadImageBytes(bytes, rawMime)
-        const reference = await AttachmentStore.write(Instance.project.id, bytes, rawMime, filename, c.req.raw.signal)
+        // The upload contract's wildcard denotes opaque bytes. Persist a concrete
+        // media type so a subsequent explicit binary upload has the same identity.
+        const mime = rawMime === "*/*" ? binaryMediaType : rawMime
+        await AttachmentStore.validateUploadImageBytes(bytes, mime)
+        const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentReference.parse(reference))
       },
     )
@@ -302,7 +307,7 @@ export const AttachmentRoutes = lazy(() =>
           200: {
             description: "Verified attachment bytes. Inline, Office and image representations retain their published media type.",
             content: {
-              "application/octet-stream": { schema: { type: "string", format: "binary" } },
+              [binaryMediaType]: { schema: { type: "string", format: "binary" } },
               "*/*": { schema: { type: "string", format: "binary" } },
             },
             headers: {

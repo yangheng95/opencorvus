@@ -8,58 +8,9 @@ run_tree_check() (
   # Execute the policy from the same commit as the module and release graph it checks.
   check_source=$(git show "$check_treeish:$check_path") || exit $?
   cd "${check_path%/*}" || exit $?
-  printf '%s\n' "$check_source" | bun run - --treeish "$check_treeish"
+  printf '%s\n' "$check_source" | bun run - "$3" "$check_treeish"
 )
 
-# Run typecheck, topology, version, and boundary checks against an isolated
-# archive of the exact pushed commit so ambient working-tree edits neither
-# block valid pushes nor mask broken commits.
-run_snapshot_checks() (
-  PUSH_COMMIT=$1 bun -e '
-    import { execFileSync } from "node:child_process"
-    import path from "node:path"
-    import { extractSnapshotArchive, withSourceSnapshot } from "./packages/opencorvus/script/check/module-topology.ts"
-
-    const commit = process.env.PUSH_COMMIT
-    await withSourceSnapshot(["--treeish", commit], async ({ root }) => {
-      const archive = "release-inputs.tar"
-      execFileSync("git", [
-        "archive", "--format=tar", "--output=" + path.join(root, archive),
-        commit, "--",
-        "package.json", "bun.lock", "turbo.json", "tsconfig.json",
-        "CHANGELOG.md", "README.md", "RELEASE.md", "AGENTS.md",
-        "script", "specs",
-      ])
-      extractSnapshotArchive(root, archive)
-      const check = (args) => execFileSync(process.execPath, args, { cwd: root, stdio: "inherit" })
-      check(["run", "typecheck"])
-      check(["run", "check:control-lease-owners"])
-      check(["run", "check:architecture-index"])
-      check(["run", "check:package-topology"])
-      check(["./script/sync-version.ts", "--check"])
-      check(["./packages/opencorvus/script/generate-website-boundary.ts", "--check"])
-      check(["./packages/opencorvus/script/check/module-topology.ts", "--working-tree"])
-    })
-  '
-)
-
-# Check if bun version matches package.json
-# keep in sync with packages/script/src/index.ts semver qualifier
-bun -e '
-import { semver } from "bun";
-const pkg = await Bun.file("package.json").json();
-const expectedBunVersion = pkg.packageManager?.split("@")[1];
-if (!expectedBunVersion) {
-  throw new Error("packageManager field not found in root package.json");
-}
-const expectedBunVersionRange = `^${expectedBunVersion}`;
-if (!semver.satisfies(process.versions.bun, expectedBunVersionRange)) {
-  throw new Error(`This script requires bun@${expectedBunVersionRange}, but you are using bun@${process.versions.bun}`);
-}
-if (process.versions.bun !== expectedBunVersion) {
-  console.warn(`Warning: Bun version ${process.versions.bun} differs from expected ${expectedBunVersion}`);
-}
-'
 checked_commits=" "
 printf '%s\n' "$pre_push_refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$local_sha" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
@@ -67,10 +18,8 @@ printf '%s\n' "$pre_push_refs" | while read -r local_ref local_sha remote_ref re
       *" $local_sha "*) continue ;;
     esac
     checked_commits="$checked_commits$local_sha "
-    bun run api:routes-check --treeish "$local_sha"
-    bun run docs:check --treeish "$local_sha"
-    run_tree_check script/check-release-mutation-topology.ts "$local_sha"
-    run_snapshot_checks "$local_sha"
+    run_tree_check script/check-release-mutation-topology.ts "$local_sha" --treeish
+    run_tree_check packages/opencorvus/script/check/module-topology.ts "$local_sha" --pre-push
   fi
 done
 # Block in-tree secrets before they reach a remote branch. The script exits 1 on any hit and prints

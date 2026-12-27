@@ -118,7 +118,7 @@ test("WeCom reads direct fields and joins text, character references and CDATA",
   }
 })
 
-test("Slack anchors startup and same-event retries to its first provider timestamp", async () => {
+test("Slack delivers out-of-order channels and preserves the exact request identity on retry", async () => {
   const adapter = new SlackAdapter({ token: "test", appToken: "test" })
   type Event = { message: { ts: string; user: string; channel: string; text: string } }
   let emit!: (event: Event) => Promise<void>
@@ -134,13 +134,15 @@ test("Slack anchors startup and same-event retries to its first provider timesta
   })
   const ids: Array<string | undefined> = []
   adapter.onMessage(async (message) => {
-    ids.push(message.id)
+    ids.push(message.requestID)
   })
   await adapter.start()
   try {
-    for (const ts of ["1700000000.000001", "1700000000.000001", "1700000000.000002"])
-      await emit({ message: { ts, user: "u", channel: "c", text: "hello" } })
-    expect(ids).toEqual(["1700000000.000001", "1700000000.000001", "1700000000.000002"])
+    const later = "1700000001.000002"
+    const earlier = "1700000000.000001"
+    for (const [channel, ts] of [["a", later], ["b", earlier], ["b", earlier], ["a", earlier]] as const)
+      await emit({ message: { ts, user: "u", channel, text: "hello" } })
+    expect(ids).toEqual(["a:" + later, "b:" + earlier, "b:" + earlier, "a:" + earlier])
   } finally {
     await adapter.stop()
   }

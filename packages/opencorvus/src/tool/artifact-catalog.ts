@@ -66,7 +66,7 @@ const ARTIFACT_READ_DESCRIPTION =
   "explicit UTF-8 byte chunks with total bytes and SHA-256. Binary resources return one verified complete media " +
   "attachment; byte_offset must remain zero and binary data is never split into invalid media fragments. " +
   "Inline text must be valid UTF-8; invalid encoding is a decoding error, distinct from an insufficient byte budget. " +
-  "For a text task_artifact_resource requiring byte-preserving inspection, including other encodings, delivery=materialized_file verifies the complete immutable bytes once " +
+  "For a task_artifact_resource (text in any encoding or binary), delivery=materialized_file at byte_offset=0 verifies the complete immutable resource bytes " +
   "and returns a content-addressed local cache path for bounded command-line inspection without copying the body into model context. " +
   "Missing, foreign-Task, corrupt, wrong-path, and digest-mismatched references fail explicitly; no locator is inferred or substituted."
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -121,6 +121,7 @@ const snapshotMaterializationPaths = [
 
 type Graph = Map<string, ReadonlySet<string>>
 type SnapshotRequest = {
+  prePush?: boolean
   treeish: string
   label: string
 }
@@ -200,11 +201,11 @@ function snapshotRequest(args: readonly string[]): SnapshotRequest {
     const tree = gitOutput(["write-tree"]).trim()
     return { treeish: tree, label: `index:${tree.slice(0, 12)}` }
   }
-  if (args.length === 2 && args[0] === "--treeish") {
+  if (args.length === 2 && (args[0] === "--treeish" || args[0] === "--pre-push")) {
     const commit = gitOutput(["rev-parse", "--verify", `${args[1]}^{commit}`]).trim()
-    return { treeish: commit, label: `treeish:${commit.slice(0, 12)}` }
+    return { treeish: commit, label: `treeish:${commit.slice(0, 12)}`, prePush: args[0] === "--pre-push" }
   }
-  throw new Error("Usage: module-topology.ts [--index | --treeish <commit-ish>]")
+  throw new Error("Usage: module-topology.ts [--index | --treeish <commit-ish> | --pre-push <commit-ish>]")
 }
 
 const cleanupRetryableCodes = new Set(["EBUSY", "EPERM", "ENOTEMPTY"])
@@ -246,8 +247,8 @@ async function materializeSnapshot(request: SnapshotRequest): Promise<Materializ
         "--format=tar",
         `--output=${archivePath}`,
         request.treeish,
-        "--",
-        ...snapshotMaterializationPaths,
+        // The hook also needs root scripts, manifests, docs and their transitive inputs.
+        ...(request.prePush ? [] : ["--", ...snapshotMaterializationPaths]),
       ],
       { cwd: repositoryRoot, stdout: "pipe", stderr: "pipe" },
     )
@@ -256,6 +257,7 @@ async function materializeSnapshot(request: SnapshotRequest): Promise<Materializ
     }
     extractSnapshotArchive(snapshotRoot, path.basename(archivePath))
     await removeTemporaryPath(archivePath)
+    if (request.prePush) await checkSnapshotBunVersion(snapshotRoot)
     await linkSnapshotDependencies(snapshotRoot)
     buildSnapshotRuntimeDependencies(snapshotRoot)
     return { root: snapshotRoot, label: request.label, productionModules }
@@ -551,10 +553,44 @@ export async function workingTreeModules() {
   return productionModulesFromListing(listing)
 }
 
+export async function checkSnapshotBunVersion(root: string) {
+  const { packageManager } = await Bun.file(path.join(root, "package.json")).json()
+  const expected = typeof packageManager === "string" && packageManager.startsWith("bun@")
+    ? packageManager.slice(4)
+    : undefined
+  if (!expected) throw new Error("Bun version missing from snapshot packageManager")
+  if (!Bun.semver.satisfies(process.versions.bun, "^" + expected)) {
+    throw new Error(`This script requires bun@^${expected}, but you are using bun@${process.versions.bun}`)
+  }
+  if (process.versions.bun !== expected) {
+    console.warn(`Warning: Bun version ${process.versions.bun} differs from expected ${expected}`)
+  }
+  return expected
+}
+
+export const prePushSnapshotChecks = [
+  ["run", "api:routes-check"],
+  ["run", "docs:check"],
+  ["run", "typecheck"],
+  ["run", "check:control-lease-owners"],
+  ["run", "check:architecture-index"],
+  ["run", "check:package-topology"],
+  ["./script/sync-version.ts", "--check"],
+  ["./packages/opencorvus/script/generate-website-boundary.ts", "--check"],
+  ["./packages/opencorvus/script/check/module-topology.ts", "--working-tree"],
+] as const
+
 async function main() {
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--working-tree") {
     return checkSnapshot({ root: repositoryRoot, label: "working-tree", productionModules: await workingTreeModules() })
+  }
+  if (args[0] === "--pre-push") {
+    return withSourceSnapshot(args, async ({ root }) => {
+      for (const command of prePushSnapshotChecks) {
+        execFileSync(process.execPath, command, { cwd: root, stdio: "inherit" })
+      }
+    })
   }
   await withSourceSnapshot(args, checkSnapshot)
 }

@@ -2,7 +2,7 @@
 import { publicPath, segmentPublicMarketText } from "../../content/public-market"
 import type {DetailModel} from "./model"
 import WorkflowTopology from "../WorkflowTopology.astro"
-const {locale,record,copy,archiveHref,archiveFilename,installHandoffHref} = Astro.props as DetailModel
+const {locale,record,copy,archive,archiveHref,archiveFilename,installHandoffHref} = Astro.props as DetailModel
 ---
     <section class="detail-hero" aria-labelledby="squad-title">
       <div>
@@ -15,7 +15,16 @@ const {locale,record,copy,archiveHref,archiveFilename,installHandoffHref} = Astr
             <a class="oc-btn oc-btn-primary oc-btn-m" href={installHandoffHref} data-install-handoff aria-describedby="install-handoff-status">{copy.install}</a>
           )}
           <button class="oc-btn oc-btn-secondary oc-btn-m" type="button" data-open-demo>{copy.demonstrate}</button>
-          <a class="oc-btn oc-btn-secondary oc-btn-m" href={archiveHref} download={archiveFilename} data-exact-download aria-describedby="exact-download-status">{copy.download}</a>
+          <button
+            type="button"
+            class="oc-btn oc-btn-secondary oc-btn-m"
+            data-exact-download={archiveHref}
+            data-archive-filename={archiveFilename}
+            data-archive-bytes={archive?.bytes}
+            data-archive-sha256={archive?.sha256}
+            disabled={!archive}
+            aria-describedby="exact-download-status"
+          >{copy.download}</button>
           <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/expert-squads/trust/")}>{copy.trust}</a>
           <button class="oc-btn oc-btn-ghost oc-btn-m" type="button" data-open-install>{copy.inspect}</button>
         </div>

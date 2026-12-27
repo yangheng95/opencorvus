@@ -36,7 +36,9 @@ resolveGenomeAsset(assetKey, { projectID, modelFamily, pin })
 - **Project- and Generation-Isolated Caches**: `NativeAgentRegistryCache` and `Skill.catalogSources` mix `GenomeTreeCache.cacheIdentity(projectID)` into their cache digests, guaranteeing projects with identical config and distinct Project Genomes — or concurrent sessions pinned to different generations — never share cached agent or skill state.
 - **Persistent Factory Escape Hatch**: Setting `OPENCORVUS_GENOME_MODE=factory` or rolling back the deployment to `"factory"` preserves `"factory"` as an explicit persistent state across `ensureInitialized()` without reseeding.
 
-## Publication under OpenCorvus database epoch OCV2 (schema baseline v31)
+## Publication under OpenCorvus database epoch OCV2 (schema baseline v32)
+
+OCV2 v32 (`engine-artifact-media-type-order-v32.ts`) orders `catalog_resource_media_types` by UTF-16 code unit, independent of the machine locale. For intact rows in `engine_artifact` and `engine_artifact_version`, it verifies the previous metadata digest before changing the order and recomputes `catalog_metadata_sha256` in the same transaction. It restores the original triggers and preserves payloads, revision history and row identities. Malformed arrays, duplicates and mismatched digests remain unchanged for diagnosis.
 
 OCV2 v31 (`event-policy-blocked-v31.ts`) adds the terminal `policy_blocked` disposition to Event fire receipts. The migration preserves previous receipts and their settlement order. The migration registry in `storage/migrations/index.ts` determines the latest schema.
 

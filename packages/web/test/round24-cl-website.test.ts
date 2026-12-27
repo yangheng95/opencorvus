@@ -14,8 +14,12 @@ test("language quality selects the highest ranked supported range, breaking ties
 })
 
 test("explicit locales and negotiated response metadata retain their precedence", () => {
-  expect(apiLocale(request("en", "?locale=zh-CN"))).toBe("zh-cn")
-  expect(apiLocale(request("zh-CN", "?locale=en"))).toBe("root")
+  for (const tag of ["zh-cn", "zh-CN", "zh-Hans", "ZH-hAnt-TW"]) {
+    expect(apiLocale(request("en", "?locale=" + tag))).toBe("zh-cn")
+  }
+  for (const tag of ["en", "en-US", "EN-gb"]) {
+    expect(apiLocale(request("zh-CN", "?locale=" + tag))).toBe("root")
+  }
   const response = apiError(request("en;q=0.2, zh-CN;q=0.8"), 400, "invalid", "Invalid", "无效")
   expect(response.headers.get("Content-Language")).toBe("zh-CN")
   expect(response.headers.get("Vary")).toBe("Accept-Language")

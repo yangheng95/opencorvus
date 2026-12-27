@@ -1,3 +1,4 @@
+import { fetchVerifiedArchive } from "../../lib/expert-squad-publication"
 import { bindTabs } from "../../lib/tabs"
 const detailRoot = document.querySelector<HTMLElement>("[data-detail-root]")
 if (detailRoot) {
@@ -14,21 +15,24 @@ if (detailRoot) {
     }
   })
 
-  const downloadLink = detailRoot.querySelector<HTMLAnchorElement>("[data-exact-download]")!
+  const downloadButton = detailRoot.querySelector<HTMLButtonElement>("[data-exact-download]")!
   const downloadStatus = detailRoot.querySelector<HTMLElement>("[data-download-status]")!
-  downloadLink.addEventListener("click", async (event) => {
-    event.preventDefault()
-    if (downloadLink.getAttribute("aria-disabled") === "true") return
-    downloadLink.setAttribute("aria-disabled", "true")
+  downloadButton.addEventListener("click", async () => {
+    if (downloadButton.disabled) return
+    downloadButton.disabled = true
     downloadStatus.textContent = detailRoot.dataset.downloadPreparing ?? ""
     try {
-      const response = await fetch(downloadLink.href, { headers: { accept: "application/zip" } })
-      if (!response.ok) throw new Error(`Archive response failed with HTTP ${response.status}`)
-      const archive = await response.blob()
+      const { exactDownload, archiveBytes, archiveSha256, archiveFilename } = downloadButton.dataset
+      if (!exactDownload || !archiveSha256 || !archiveFilename) throw new Error("Incomplete archive descriptor")
+      const archive = await fetchVerifiedArchive({
+        path: exactDownload,
+        bytes: Number(archiveBytes),
+        sha256: archiveSha256,
+      })
       const objectURL = URL.createObjectURL(archive)
       const save = document.createElement("a")
       save.href = objectURL
-      save.download = downloadLink.download
+      save.download = archiveFilename
       save.hidden = true
       document.body.append(save)
       save.click()
@@ -38,7 +42,7 @@ if (detailRoot) {
     } catch {
       downloadStatus.textContent = detailRoot.dataset.downloadFailed ?? ""
     } finally {
-      downloadLink.removeAttribute("aria-disabled")
+      downloadButton.disabled = false
     }
   })
 

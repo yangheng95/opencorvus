@@ -39,7 +39,7 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
     ...detailCopy(locale, record),
     languageHref: publicPath(locale === "zh-cn" ? "root" : "zh-cn", detailPath),
   }
-  return { locale, record, archiveHref, archiveFilename, installHandoffHref, copy } as const
+  return { locale, record, archive, archiveHref, archiveFilename, installHandoffHref, copy } as const
 }
 
 function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
@@ -79,7 +79,7 @@ function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           download: "下载这一精确修订版",
           downloadPreparing: "正在校验并接收这一精确修订版…",
           downloadReady: "已完整接收这一修订版的 ZIP 文件，浏览器已开始下载。",
-          downloadFailed: "未能下载这一精确修订版。请检查网络后重试。",
+          downloadFailed: "无法验证这一修订版的下载文件。请刷新页面后重试。",
           trust: "可信机制",
           revision: "精确修订版",
           identity: "身份",
@@ -171,7 +171,7 @@ function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
           download: "Download this exact revision",
           downloadPreparing: "Verifying and receiving this exact revision…",
           downloadReady: "The exact ZIP was received in full and the browser download was created.",
-          downloadFailed: "This exact revision could not be downloaded. Check your connection and try again.",
+          downloadFailed: "The download could not be verified. Refresh the page and try again.",
           trust: "Trust model",
           revision: "Exact revision",
           identity: "Identity",

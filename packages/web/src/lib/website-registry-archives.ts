@@ -85,7 +85,7 @@ export async function archiveResponse(ctx: RegistryConnection, descriptor: Websi
       "content-type": "application/zip",
       "content-length": String(bytes.byteLength),
       "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(descriptor.filename),
-      "cache-control": "public, max-age=31536000, immutable",
+      "cache-control": "no-store",
       etag: '"' + descriptor.sha256 + '"',
       "x-content-type-options": "nosniff",
       "x-opencorvus-archive-sha256": descriptor.sha256,

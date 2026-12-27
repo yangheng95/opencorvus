@@ -14,23 +14,28 @@ export function isValidCallbackEncodingAesKey(raw: string): boolean {
 
 const CHANNEL_WEBHOOK_HOST_WILDCARDS = new Set(["", "0.0.0.0", "::"])
 
-function canonicalizeBindHost(raw: string): string {
-  const value = raw.trim().toLowerCase()
+function canonicalizeBindHost(raw: string): string | undefined {
+  const value = raw.trim()
   if (!value) return ""
-  if (value === "localhost") return "127.0.0.1"
-  const unbracketed = value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value
-  if (unbracketed.includes(":") && !/[\s/?#@%]/.test(unbracketed)) {
-    try {
-      const hostname = new URL(`http://[${unbracketed}]/`).hostname
-      if (hostname.startsWith("[") && hostname.endsWith("]")) return hostname.slice(1, -1)
-    } catch {
-      return value
-    }
+  if (/[\s/?#@\\\p{Cc}]/u.test(value)) return
+  if (!/[:[\]%]/.test(value)) {
+    const hostname = value.toLowerCase()
+    return hostname === "localhost" ? "127.0.0.1" : hostname
   }
-  return value
+
+  const literal = value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value
+  const match = /^([a-f0-9:.]+)(%[a-z0-9_.~-]+)?$/i.exec(literal)
+  if (!match) return
+  try {
+    // URL canonicalizes the address. Interface names are case-sensitive and outside URL syntax.
+    const address = new URL(`http://[${match[1]}]/`).hostname
+    return address.slice(1, -1) + (match[2] ?? "")
+  } catch {
+    return
+  }
 }
 
-export function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string {
+export function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string | undefined {
   const selected = raw?.trim() || fallback.trim() || "0.0.0.0"
   return canonicalizeBindHost(selected)
 }
@@ -38,6 +43,7 @@ export function normalizeWebhookBindHost(raw: string | undefined, fallback: stri
 export function webhookBindHostsOverlap(left: string, right: string): boolean {
   const a = canonicalizeBindHost(left)
   const b = canonicalizeBindHost(right)
+  if (a === undefined || b === undefined) return false
   if (a === b) return true
   return CHANNEL_WEBHOOK_HOST_WILDCARDS.has(a) || CHANNEL_WEBHOOK_HOST_WILDCARDS.has(b)
 }
@@ -48,6 +54,12 @@ export type ChannelWebhookListener = {
   port: number
 }
 
+function webhookPort(raw: string | number): number | undefined {
+  if (typeof raw === "string" && !/^\d+$/.test(raw.trim())) return
+  const port = Number(raw)
+  if (Number.isInteger(port) && port >= 0 && port <= 65535) return port
+}
+
 export function resolveChannelWebhookListener(
   id: ChannelName,
   values: Record<string, string | undefined>,
@@ -55,19 +67,17 @@ export function resolveChannelWebhookListener(
 ): ChannelWebhookListener | undefined {
   if (!(id in webhookDefaults)) return undefined
   const defaults = webhookDefaults[id as keyof typeof webhookDefaults]
-  const resolvedPort = port ?? Number(defaults.port)
-  if (!Number.isInteger(resolvedPort) || resolvedPort <= 0) return undefined
-  return {
-    channelID: id,
-    host: normalizeWebhookBindHost(values.webhookHost, defaults.host),
-    port: resolvedPort,
-  }
+  const resolvedPort = webhookPort(port ?? values.webhookPort ?? defaults.port)
+  const host = normalizeWebhookBindHost(values.webhookHost, defaults.host)
+  if (!host || resolvedPort === undefined) return undefined
+  return { channelID: id, host, port: resolvedPort }
 }
 
 export function findChannelWebhookListenerConflict(
   claimed: readonly ChannelWebhookListener[],
   candidate: ChannelWebhookListener,
 ): ChannelWebhookListener | undefined {
+  if (candidate.port === 0) return undefined // The kernel assigns each ephemeral port independently.
   return claimed.find(
     (existing) => existing.port === candidate.port && webhookBindHostsOverlap(existing.host, candidate.host),
   )
@@ -122,6 +132,12 @@ export function parseGoogleChatServiceAccountJson(raw: string): { client_email: 
     !(parsed as { private_key: string }).private_key.trim()
   ) {
     throw new Error("GOOGLECHAT_SERVICE_ACCOUNT_JSON is invalid")
+  }
+  if ("token_uri" in parsed) {
+    const uri = parsed.token_uri
+    if (typeof uri !== "string" || !/^https?:\/\/[^/\\]/i.test(uri) || /[\s\\\p{Cc}]/u.test(uri) || !httpEndpoint(uri)) {
+      throw new Error("GOOGLECHAT_SERVICE_ACCOUNT_JSON token_uri must be an absolute HTTP or HTTPS URL.")
+    }
   }
   return parsed as { client_email: string; private_key: string; token_uri?: string }
 }
@@ -204,15 +220,24 @@ export function resolveChannel(
     return acc
   }, {})
   const enabled = raw?.enabled !== false
-  const portText = values.webhookPort?.trim()
-  const invalidPort = portText !== undefined && (!/^\d+$/.test(portText) || Number(portText) > 65535)
+  const port = values.webhookPort === undefined ? undefined : webhookPort(values.webhookPort)
+  const invalidPort = values.webhookPort !== undefined && port === undefined
   const pathname = values.webhookPath === undefined ? undefined : webhookPathname(values.webhookPath)
   const invalidPath = values.webhookPath !== undefined && pathname === undefined
   if (pathname !== undefined) values.webhookPath = pathname
   const required = channelRequiredFields(id)
   const complete = required.length > 0 && required.every((field) => values[field.key])
   const partial = Object.values(values).some((value) => value !== undefined)
-  const endpointError = enabled ? httpEndpointDiagnostic(id, values) : undefined
+  // Unspecified listeners use the same frozen defaults in the adapter and conflict check.
+  const host = values.webhookHost === undefined ? undefined : canonicalizeBindHost(values.webhookHost)
+  const invalidHost = id in webhookDefaults && (
+    (values.webhookHost !== undefined && !host) ||
+    (raw?.webhookHost !== undefined && typeof raw.webhookHost !== "string")
+  )
+  if (host) values.webhookHost = host
+  const endpointError = enabled && invalidHost
+    ? "webhookHost must be a hostname or IP address without a port."
+    : enabled ? httpEndpointDiagnostic(id, values) : undefined
   const callbackKeyError =
     enabled &&
     (id === "wecom" || id === "dingtalk") &&
@@ -260,7 +285,7 @@ export function resolveChannel(
     values,
     status,
     diagnostic,
-    port: !invalidPort && portText !== undefined ? Number(portText) : undefined,
+    port,
   } as const
 }
 

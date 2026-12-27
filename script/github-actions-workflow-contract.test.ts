@@ -1303,6 +1303,12 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     expect(workflow.on?.push).toMatchObject({ paths: expect.arrayContaining([
       "script/generate-website-download-manifest.ts", "script/release-asset-contract.ts",
       "script/release-platform-contract.ts", "script/sync-version.ts",
+      "packages/channel-runtime/src/registry.ts",
+      "packages/overlay/src/opencorvus-logo-light.svg",
+      "packages/overlay/src/opencorvus-logo-dark.svg",
+      "assets/agent-teams-workflow.png",
+      "packages/opencorvus/src/tool/tool-id-catalog.ts",
+      "packages/opencorvus/src/engine/engine.sql.ts",
     ]) })
     expect(workflow.on?.workflow_dispatch).toMatchObject({ inputs: {
       release_version: { type: "string", default: "" },

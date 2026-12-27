@@ -22,7 +22,7 @@ const {locale,record,copy} = Astro.props as DetailModel
       ))}
     </div>
 
-    <section class="detail-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" data-detail-panel>
+    <section class="detail-panel" id="panel-overview" role="tabpanel" tabindex="0" aria-labelledby="tab-overview" data-detail-panel>
       <div class="detail-grid">
         <div><h2>{copy.overviewTitle}</h2><p>{segmentPublicMarketText(locale, copy.overviewBody).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</p></div>
         <ul class="fact-list">
@@ -31,7 +31,7 @@ const {locale,record,copy} = Astro.props as DetailModel
       </div>
     </section>
 
-    <section class="detail-panel" id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" data-detail-panel hidden>
+    <section class="detail-panel" id="panel-agents" role="tabpanel" tabindex="0" aria-labelledby="tab-agents" data-detail-panel hidden>
       <div>
         <div class="detail-grid">
           <div><h2>{copy.agentsTitle}</h2></div>
@@ -72,7 +72,7 @@ const {locale,record,copy} = Astro.props as DetailModel
       </div>
     </section>
 
-    <section class="detail-panel" id="panel-capabilities" role="tabpanel" aria-labelledby="tab-capabilities" data-detail-panel hidden>
+    <section class="detail-panel" id="panel-capabilities" role="tabpanel" tabindex="0" aria-labelledby="tab-capabilities" data-detail-panel hidden>
       <div class="detail-grid">
         <div><h2>{copy.capabilitiesTitle}</h2><p>{copy.capabilitiesBody}</p></div>
         <ul class="fact-list">
@@ -81,7 +81,7 @@ const {locale,record,copy} = Astro.props as DetailModel
       </div>
     </section>
 
-    <section class="detail-panel" id="panel-provenance" role="tabpanel" aria-labelledby="tab-provenance" data-detail-panel hidden>
+    <section class="detail-panel" id="panel-provenance" role="tabpanel" tabindex="0" aria-labelledby="tab-provenance" data-detail-panel hidden>
       <div class="detail-grid">
         <div><h2>{copy.provenanceTitle}</h2><p>{copy.provenanceBody}</p></div>
         <div>
@@ -97,7 +97,7 @@ const {locale,record,copy} = Astro.props as DetailModel
       </div>
     </section>
 
-    <section class="detail-panel" id="panel-install" role="tabpanel" aria-labelledby="tab-install" data-detail-panel hidden>
+    <section class="detail-panel" id="panel-install" role="tabpanel" tabindex="0" aria-labelledby="tab-install" data-detail-panel hidden>
       <div class="detail-grid">
         <div><h2>{copy.installTitle}</h2><p>{copy.installBody}</p></div>
         <ol class="workflow-list">

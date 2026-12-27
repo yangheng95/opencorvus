@@ -34,10 +34,18 @@ export const WorkLedgerProjectRow = z
   })
   .strict()
 
+// Mirrors Identifier.canonicalPattern for the two route parameter kinds.
+function backingID(prefix: "tsk" | "ses") {
+  return z.string().regex(new RegExp("^" + prefix + "_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$"))
+}
+
+const taskBackingID = backingID("tsk")
+const sessionBackingID = backingID("ses")
+
 const WorkLedgerTaskRowObject = z
   .object({
     kind: z.literal("task"),
-    id: z.string(),
+    id: taskBackingID,
     title: z.string(),
     description: z.string(),
     directory: z.string(),
@@ -70,7 +78,7 @@ export const WorkLedgerMissionRow = z
     kind: z.literal("mission"),
     id: WorkLedgerMissionID,
     missionID: WorkLedgerMissionID,
-    sessionID: z.string(),
+    sessionID: sessionBackingID,
     title: z.string(),
     pendingPromptText: z.string().optional(),
     directory: z.string(),
@@ -113,7 +121,7 @@ export const WorkLedgerChatRow = z
     kind: z.literal("chat"),
     experience: z.enum(["chat", "work"]),
     id: z.string(),
-    sessionID: z.string(),
+    sessionID: sessionBackingID,
     title: z.string(),
     directory: z.string(),
     projectDirectory: z.string().optional(),
@@ -168,16 +176,10 @@ export const WorkLedgerArchiveList = z
 export const WorkLedgerItemPinKind = z.enum(["mission", "task", "chat"])
 export type WorkLedgerItemPinKind = z.infer<typeof WorkLedgerItemPinKind>
 
-// Mirrors Identifier.canonicalPattern for the two route parameter kinds.
-function pinID(prefix: "tsk" | "ses") {
-  return z.string().regex(new RegExp("^" + prefix + "_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$"))
-}
-
-const sessionPinID = pinID("ses")
 export const WorkLedgerItemPinTarget = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("task"), itemID: pinID("tsk") }).strict(),
-  z.object({ kind: z.literal("mission"), itemID: sessionPinID }).strict(),
-  z.object({ kind: z.literal("chat"), itemID: sessionPinID }).strict(),
+  z.object({ kind: z.literal("task"), itemID: taskBackingID }).strict(),
+  z.object({ kind: z.literal("mission"), itemID: sessionBackingID }).strict(),
+  z.object({ kind: z.literal("chat"), itemID: sessionBackingID }).strict(),
 ])
 export type WorkLedgerItemPinTarget = z.infer<typeof WorkLedgerItemPinTarget>
 

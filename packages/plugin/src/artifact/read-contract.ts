@@ -20,6 +20,13 @@ export const ArtifactReadMaxBytesSchema = z
     "Maximum text bytes in this exact-read chunk. Web resource transport preserves original encoding; model inline text uses UTF-8 code-point boundaries. Binary resources use one complete attachment and ignore text pagination.",
   )
 
+const ArtifactReadDeliverySchema = z
+  .enum(["inline", "materialized_file"])
+  .default("inline")
+  .describe(
+    "inline returns a bounded text chunk or a complete binary attachment. materialized_file verifies the complete immutable bytes of a text or binary resource at byte_offset=0 and returns its local cache path for bounded inspection.",
+  )
+
 const ArtifactInlineReadFields = {
   locator: ArtifactReadLocatorSchema.describe(
     "Exact typed locator returned by Artifact search, including its immutable digest.",
@@ -38,12 +45,7 @@ export const ArtifactInlineReadInputSchema = z.object(ArtifactInlineReadFields).
 export const ArtifactReadInputSchema = z
   .object({
     ...ArtifactInlineReadFields,
-    delivery: z
-      .enum(["inline", "materialized_file"])
-      .default("inline")
-      .describe(
-        "inline returns one bounded content chunk. materialized_file verifies one complete text resource and returns an immutable local cache path for bounded command-line inspection.",
-      ),
+    delivery: ArtifactReadDeliverySchema,
   })
   .strict()
   .superRefine((value, context) => {
@@ -75,12 +77,7 @@ export const ArtifactReadReferenceInputSchema = z
       .default(0)
       .describe("Zero-based byte offset within the exact locator identified by artifact_locator_ref."),
     max_bytes: ArtifactReadMaxBytesSchema,
-    delivery: z
-      .enum(["inline", "materialized_file"])
-      .default("inline")
-      .describe(
-        "inline returns one bounded content chunk. materialized_file verifies one complete text resource and returns an immutable local cache path for bounded command-line inspection.",
-      ),
+    delivery: ArtifactReadDeliverySchema,
   })
   .strict()
 

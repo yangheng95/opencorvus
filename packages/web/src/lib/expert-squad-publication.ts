@@ -143,6 +143,17 @@ export class PublicationExpired extends Error {
   }
 }
 
+export class PublicationSuperseded extends Error {
+  constructor() {
+    super("Invalid Expert Squad publication: publication version was rolled back")
+  }
+}
+
+function assertCurrent(version: number, storage?: Pick<Storage, "getItem">) {
+  const stored = Number(storage?.getItem(VERSION_STORAGE_KEY) ?? "0")
+  if (Number.isSafeInteger(stored) && stored > version) throw new PublicationSuperseded()
+}
+
 function assertFresh(expiresAt: string, now = Date.now()) {
   const expiry = Date.parse(expiresAt)
   if (!Number.isFinite(expiry) || expiry <= now) throw new PublicationExpired()
@@ -269,20 +280,32 @@ export async function resolveVerifiedExpertSquadBundle(options: {
   assertFresh(pointer.expiresAt, options.now)
   const storage = options.storage
   if (storage) {
-    const stored = Number(storage.getItem(VERSION_STORAGE_KEY) ?? "0")
-    if (Number.isSafeInteger(stored) && stored > pointer.publicationVersion) fail("publication version was rolled back")
+    assertCurrent(pointer.publicationVersion, storage)
     storage.setItem(VERSION_STORAGE_KEY, String(pointer.publicationVersion))
   }
   return { ...bundle, publicationVersion: pointer.publicationVersion, expiresAt: pointer.expiresAt }
 }
 
-export async function fetchVerifiedExpertSquadBundle(bundle: VerifiedExpertSquadBundle, fetchImpl: FetchLike = fetch) {
-  assertFresh(bundle.expiresAt)
-  const response = await fetchImpl(bundle.path, { cache: "no-cache", headers: { Accept: "application/zip" } })
+export async function fetchVerifiedArchive(bundle: ContentReference, fetchImpl: FetchLike = fetch) {
+  const response = await fetchImpl(bundle.path, { cache: "no-store", headers: { Accept: "application/zip" } })
   if (!response.ok) fail(`bundle returned ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (bytes.byteLength !== bundle.bytes) fail("bundle byte length does not match")
   if ((await sha256(bytes)) !== bundle.sha256) fail("bundle digest does not match")
-  assertFresh(bundle.expiresAt)
   return new Blob([bytes], { type: "application/zip" })
+}
+
+export async function fetchVerifiedExpertSquadBundle(
+  bundle: VerifiedExpertSquadBundle,
+  fetchImpl: FetchLike = fetch,
+  storage?: Pick<Storage, "getItem">,
+) {
+  const revalidate = () => {
+    assertFresh(bundle.expiresAt)
+    assertCurrent(bundle.publicationVersion, storage)
+  }
+  revalidate()
+  const archive = await fetchVerifiedArchive(bundle, fetchImpl)
+  revalidate()
+  return archive
 }

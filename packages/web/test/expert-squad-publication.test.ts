@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test"
 import {
   createCatalogSignatureMessage,
   PublicationExpired,
+  PublicationSuperseded,
+  fetchVerifiedArchive,
   matchesDistribution,
   fetchVerifiedExpertSquadBundle,
   resolveVerifiedExpertSquadBundle,
@@ -181,6 +183,33 @@ describe("signed Expert Squad publication resolver", () => {
       }),
       "catalog does not match this website build",
     )
+  })
+
+  test("an open page rechecks the publication before fetching and after receiving the bytes", async () => {
+    const bytes = encoder.encode("signed bundle")
+    const bundle = {
+      path: "/archive", bytes: bytes.length, sha256: await digest(bytes),
+      publicationVersion: 7, expiresAt: "2030-01-01T00:00:00Z",
+    }
+    let version = "8"
+    const storage = { getItem: () => version }
+    const before = fetchVerifiedExpertSquadBundle(bundle, async () => new Response(null, { status: 410 }), storage)
+    expect(await rejected(before)).toBeInstanceOf(PublicationSuperseded)
+    version = "7"
+    const during = fetchVerifiedExpertSquadBundle(bundle, async () => {
+      version = "8"
+      return new Response(bytes)
+    }, storage)
+    expect(await rejected(during)).toBeInstanceOf(PublicationSuperseded)
+  })
+
+  test("a revision download verifies the page descriptor even when the active archive changes", async () => {
+    const bytes = encoder.encode("revision")
+    const descriptor = { path: "/api/registry/v1/squads/test/archive", bytes: bytes.length, sha256: await digest(bytes) }
+    const blob = await fetchVerifiedArchive(descriptor, async () => new Response(bytes))
+    expect(await blob.text()).toBe("revision")
+    await expectFailure(fetchVerifiedArchive(descriptor, async () => new Response("repacked")), "bundle digest does not match")
+    await expectFailure(fetchVerifiedArchive(descriptor, async () => new Response("short")), "bundle byte length does not match")
   })
 
   test("downloads only bytes that match the signed bundle reference", async () => {

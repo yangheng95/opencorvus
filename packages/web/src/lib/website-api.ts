@@ -12,9 +12,7 @@ export function localizedHeaders(language: string, init: HeadersInit) {
 
 export function apiLocale(request: Request) {
   const locale = new URL(request.url).searchParams.get("locale")
-  if (locale) return locale === "zh-CN" ? "zh-cn" : "root"
-
-  const ranges = (request.headers.get("accept-language") ?? "").split(",")
+  const ranges = locale ? [locale] : (request.headers.get("accept-language") ?? "").split(",")
   const preferences = new Map<string, { quality: number; index: number }>()
   for (const [index, range] of ranges.entries()) {
     const match = /^(?:(en|zh)(?:-[a-z0-9]{1,8})*|\*)(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(range.trim())

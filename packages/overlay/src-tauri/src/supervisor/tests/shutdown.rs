@@ -179,6 +179,14 @@ fn replacement_retains_refused_and_timed_out_children_until_explicit_teardown() 
                 detail: refusal.into(),
             },
         ),
+        (
+            "401 Unauthorized",
+            r#"{"name":"UnauthorizedError","data":{"message":"private diagnostic"}}"#,
+            StopReceipt::Refused {
+                status: 401,
+                detail: "shutdown refused: HTTP 401: unauthorized".into(),
+            },
+        ),
         ("200 OK", r#"{"ok":true}"#, StopReceipt::DeadlineExpired),
     ] {
         let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
@@ -187,10 +195,9 @@ fn replacement_retains_refused_and_timed_out_children_until_explicit_teardown() 
             let result =
                 stop_with_timeout(server, StopPolicy::Replacement, Duration::ZERO).unwrap();
             assert_eq!(result, expected);
-            let expected_error = if status == "409 Conflict" {
-                refusal
-            } else {
-                "Managed backend shutdown deadline expired"
+            let expected_error = match &expected {
+                StopReceipt::Refused { detail, .. } => detail.as_str(),
+                _ => "Managed backend shutdown deadline expired",
             };
             assert_eq!(result.require_clean(), Err(expected_error.into()));
             worker.join().unwrap();
@@ -220,10 +227,26 @@ fn replacement_retains_refused_and_timed_out_children_until_explicit_teardown() 
 
 #[test]
 fn admitted_stop_requires_a_settled_application_receipt_and_successful_exit() {
-    let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
-    with_live_child(
-        listener.local_addr().unwrap().port(),
-        |server, _, launch| {
+    for (bind, host) in [(LOCAL_SERVER_HOST, "127.0.0.1"), ("::1", "[::1]")] {
+        let listener = TcpListener::bind((bind, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        with_live_child(0, |server, info, launch| {
+            server.owner().unwrap().port = None;
+            write_managed_process_occurrence(launch, "launching", None, None, None, None, None)
+                .unwrap();
+            let url = format!("http://{host}:{}", address.port());
+            let receipt = serde_json::json!({
+                "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "listening",
+                "pid": info.pid, "url": url
+            });
+            fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
+            let health = respond_once(
+                listener.try_clone().unwrap(),
+                http_response("200 OK", r#"{"healthy":true}"#),
+            );
+            let ready = wait_for_server_health(server, info, Duration::from_secs(3)).unwrap();
+            health.join().unwrap();
+            assert_eq!(ready.url, url);
             let input = server
                 .state
                 .lock()
@@ -257,8 +280,8 @@ fn admitted_stop_requires_a_settled_application_receipt_and_successful_exit() {
             );
             assert_eq!(receipt.require_clean(), Ok(()));
             exit.join().unwrap();
-        },
-    );
+        });
+    }
 }
 
 #[test]
@@ -293,6 +316,35 @@ fn malformed_shutdown_retains_only_evidence_and_retries_original_exit() {
             serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
         assert_eq!(receipt["state"], "early_exit");
     })
+}
+
+#[test]
+fn clean_prepublication_exit_preserves_v2_shutdown_evidence_without_a_listener() {
+    with_live_child(0, |server, _, launch| {
+        server.owner().unwrap().port = None;
+        write_managed_process_occurrence(launch, "launching", None, None, None, None, None)
+            .unwrap();
+        let settlement = serde_json::json!({
+            "schema_version": 1, "process_occurrence_id": launch.id,
+            "source": "managed-parent-watchdog", "reason": "parent exited",
+            "requested_at_ms": launch.started_at_ms, "phase": "settled",
+        });
+        fs::write(&launch.shutdown_request_path, settlement.to_string()).unwrap();
+        exit_live_child(server);
+        assert!(matches!(
+            observe_server_process(server),
+            ManagedBackendProcessObservation::Terminal(_)
+        ));
+        let evidence: serde_json::Value =
+            serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+        assert_eq!(evidence["schema_version"], 2);
+        assert_eq!(evidence["state"], "shutdown_failed");
+        assert_eq!(evidence["port"], serde_json::Value::Null);
+        assert_eq!(evidence["exit_code"], 0);
+        assert_eq!(evidence["shutdown_source"], "managed-parent-watchdog");
+        assert_eq!(evidence["shutdown_reason"], "parent exited");
+        assert!(evidence["terminal_at_ms"].as_u64().unwrap() > 0);
+    });
 }
 
 #[test]

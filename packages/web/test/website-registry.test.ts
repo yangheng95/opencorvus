@@ -495,6 +495,9 @@ test(
     const archive = registry.archive(exact.identity.namespace, exact.identity.id, exact.identity.version, exact.identity.digest)!
     const archiveFile = path.join(root, "data", archive.relativePath)
     const response = await registry.archiveResponse(archive)
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("content-length")).toBe(String(archive.bytes))
+    expect(response.headers.get("x-opencorvus-archive-sha256")).toBe(archive.sha256)
     const saved = archiveFile + ".saved"
     await rename(archiveFile, saved)
     try {

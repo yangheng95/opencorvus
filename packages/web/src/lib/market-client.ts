@@ -1,6 +1,7 @@
 import { publicNumbers } from "./numbers"
 import {
   PublicationExpired,
+  PublicationSuperseded,
   fetchVerifiedExpertSquadBundle,
   resolveVerifiedExpertSquadBundle,
 } from "./expert-squad-publication"
@@ -71,9 +72,10 @@ async function initializeDownload(root: HTMLElement) {
   const action = root.querySelector<HTMLButtonElement>("[data-distribution-action]")!
   const status = root.querySelector<HTMLElement>("[data-distribution-status]")!
   const data = root.dataset
+  const refreshRequired = (error: unknown) => error instanceof PublicationExpired || error instanceof PublicationSuperseded
   const failure = (error: unknown) => {
     status.textContent =
-      error instanceof PublicationExpired
+      refreshRequired(error)
         ? data.expired!
         : error instanceof StorageUnavailable
           ? data.storage!
@@ -82,12 +84,13 @@ async function initializeDownload(root: HTMLElement) {
   try {
     if (data.current !== "true") throw new PublicationExpired()
     status.textContent = data.preparing!
+    const storage = versionStorage()
     const bundle = await resolveVerifiedExpertSquadBundle({
       pointerUrl: data.pointer!,
       expectedCatalog: { path: data.catalogPath!, sha256: data.catalogSha256!, bytes: Number(data.catalogBytes) },
       expectedResources: JSON.parse(data.resources!),
       trustedKeys: JSON.parse(data.trustedKeys!),
-      storage: versionStorage(),
+      storage,
     })
     const label = action.textContent
     action.addEventListener("click", async () => {
@@ -95,7 +98,7 @@ async function initializeDownload(root: HTMLElement) {
       action.disabled = true
       status.textContent = data.verifying!
       try {
-        const blob = await fetchVerifiedExpertSquadBundle(bundle)
+        const blob = await fetchVerifiedExpertSquadBundle(bundle, fetch, storage)
         const url = URL.createObjectURL(blob)
         try {
           const link = document.createElement("a")
@@ -109,7 +112,7 @@ async function initializeDownload(root: HTMLElement) {
         status.textContent = data.ready!
       } catch (error) {
         failure(error)
-        if (error instanceof PublicationExpired) return
+        if (refreshRequired(error)) return
         action.textContent = data.retry!
       }
       action.disabled = false

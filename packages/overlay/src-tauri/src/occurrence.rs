@@ -333,6 +333,7 @@ fn publish_terminal(
         .unwrap_or((shutdown_source, None));
     let state = managed_process_terminal_state(
         observed_state,
+        occurrence.port.is_some(),
         shutdown_request.as_ref().map(|request| request.phase),
         exit_status.is_some_and(|status| status.success()),
         settlement.is_some_and(|result| result.root.forced()),
@@ -359,13 +360,14 @@ fn publish_terminal(
 
 fn managed_process_terminal_state(
     observed_state: &'static str,
+    listener_published: bool,
     phase: Option<ShutdownPhase>,
     successful_exit: bool,
     forced_termination: bool,
 ) -> &'static str {
     if forced_termination {
         "forced_exit"
-    } else if phase == Some(ShutdownPhase::Settled) && successful_exit {
+    } else if listener_published && phase == Some(ShutdownPhase::Settled) && successful_exit {
         "graceful_exit"
     } else if phase.is_some() {
         "shutdown_failed"
@@ -640,17 +642,24 @@ mod tests {
             (ShutdownPhase::Settled, false),
         ] {
             assert_eq!(
-                managed_process_terminal_state("early_exit", Some(phase), success, false),
+                managed_process_terminal_state("early_exit", true, Some(phase), success, false),
                 "shutdown_failed"
             );
         }
         assert_eq!(
-            managed_process_terminal_state("early_exit", Some(ShutdownPhase::Settled), true, false),
+            managed_process_terminal_state(
+                "early_exit",
+                true,
+                Some(ShutdownPhase::Settled),
+                true,
+                false
+            ),
             "graceful_exit"
         );
         assert_eq!(
             managed_process_terminal_state(
                 "early_exit",
+                true,
                 Some(ShutdownPhase::Admitted),
                 false,
                 true
@@ -658,7 +667,7 @@ mod tests {
             "forced_exit"
         );
         assert_eq!(
-            managed_process_terminal_state("early_exit", None, false, false),
+            managed_process_terminal_state("early_exit", true, None, false, false),
             "early_exit"
         );
     }

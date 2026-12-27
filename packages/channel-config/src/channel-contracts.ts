@@ -37,16 +37,16 @@ export type ChannelName = z.infer<typeof ChannelId>
 export const feishuVerificationError = "Feishu requires FEISHU_VERIFICATION_TOKEN for webhook verification."
 
 const webhookHost = "0.0.0.0"
-export const webhookDefaults = {
-  feishu: { host: webhookHost, port: 16666, path: "/feishu" },
-  whatsapp: { host: webhookHost, port: 16667, path: "/whatsapp" },
-  googlechat: { host: webhookHost, port: 16668, path: "/googlechat" },
-  msteams: { host: webhookHost, port: 16669, path: "/msteams" },
-  line: { host: webhookHost, port: 16670, path: "/line" },
-  mattermost: { host: webhookHost, port: 16671, path: "/mattermost" },
-  wecom: { host: webhookHost, port: 16672, path: "/wecom" },
-  dingtalk: { host: webhookHost, port: 16673, path: "/dingtalk" },
-} as const satisfies Partial<Record<ChannelName, { host: string; port: number; path: string }>>
+export const webhookDefaults = Object.freeze({
+  feishu: Object.freeze({ host: webhookHost, port: 16666, path: "/feishu" }),
+  whatsapp: Object.freeze({ host: webhookHost, port: 16667, path: "/whatsapp" }),
+  googlechat: Object.freeze({ host: webhookHost, port: 16668, path: "/googlechat" }),
+  msteams: Object.freeze({ host: webhookHost, port: 16669, path: "/msteams" }),
+  line: Object.freeze({ host: webhookHost, port: 16670, path: "/line" }),
+  mattermost: Object.freeze({ host: webhookHost, port: 16671, path: "/mattermost" }),
+  wecom: Object.freeze({ host: webhookHost, port: 16672, path: "/wecom" }),
+  dingtalk: Object.freeze({ host: webhookHost, port: 16673, path: "/dingtalk" }),
+} as const satisfies Partial<Record<ChannelName, { host: string; port: number; path: string }>>)
 
 export const ChannelFieldPlaceholder = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("example"), value: z.string() }),

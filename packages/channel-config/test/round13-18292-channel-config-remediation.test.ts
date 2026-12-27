@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   ChannelCatalog,
   channelInfo,
+  channelEnv,
   channelRequiredFields,
   findChannelWebhookListenerConflict,
   normalizeWebhookBindHost,
@@ -56,4 +57,30 @@ describe("Round 13 Slice AT channel-config remediation (AT-14, AT-15)", () => {
     expect(line).toEqual({ channelID: "line", host: "::1", port: 18292 })
     expect(findChannelWebhookListenerConflict([feishu!], line!)).toEqual(feishu)
   })
+})
+
+test("resolved listener, adapter input and environment share one bind host", () => {
+  const hostKey = channelInfo("line").fields.find(field => field.key === "webhookHost")!.env!
+  for (const [input, host] of [
+    ["[::1]", "::1"],
+    ["0:0:0:0:0:0:0:1", "::1"],
+    ["[FE80:0:0:0:0:0:0:1%Eth0]", "fe80::1%Eth0"],
+    ["fe80::1%Eth0", "fe80::1%Eth0"],
+  ] as const) {
+    const raw = { ...Object.fromEntries(channelRequiredFields("line").map(field => [field.key, "test"])), webhookHost: input }
+    const resolved = resolveChannel("line", raw, {})
+    expect(resolved.values.webhookHost).toBe(host)
+    expect(channelEnv("line", raw, {})?.[hostKey]).toBe(host)
+    expect(resolveChannelWebhookListener("line", resolved.values, 65535)).toEqual({ channelID: "line", host, port: 65535 })
+  }
+  expect(resolveChannelWebhookListener("line", {}, 0)).toEqual({ channelID: "line", host: "0.0.0.0", port: 0 })
+  const ports = [-1, 0, 100.5, 65535, 65536].flatMap(port => resolveChannelWebhookListener("line", {}, port)?.port ?? [])
+  expect(ports).toEqual([0, 65535])
+  const settings = ["0", "1.5", "65535", "65536"].flatMap(webhookPort =>
+    resolveChannelWebhookListener("line", { webhookPort })?.port ?? [],
+  )
+  expect(settings).toEqual(ports)
+  for (const webhookHost of ["[::1]:16666", "[::1", "::1]", "[[::1]]", "localhost:80", "[localhost]", "fe80::1%"]) {
+    expect(resolveChannel("line", { webhookHost }, {}).diagnostic).toMatchObject({ code: "invalid_configuration", channel: "line" })
+  }
 })

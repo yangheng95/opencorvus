@@ -190,6 +190,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 30 版**（`skill-baseline-canonical-v30.ts`）将 `session_event` 的 `skill_surface_baseline` 统一为 `baseline_entries`，每项保留名称与描述。历史记录只有名称时，迁移为描述为空字符串的条目。已有条目优先，移除冗余 `baseline_names`。读取时校验代理、工具和引用标识的一致性，保留事件序号与归属。
   - 项目身份收敛由 `project/identity-convergence.ts` 统一处理。条目迁入规范项目并更新工作目录，全文索引和置顶记录同步改用规范项目标识。重复项目的 `artifact_space_change` 行按通知缓存失效处理，既有修订号不重新分配。
 - **OCV2 第 31 版**（`event-policy-blocked-v31.ts`）扩展 `event_job_fire_receipt` 的约束。策略明确阻止执行时，写入 `outcome=disposition`、`disposition=policy_blocked` 的终态回执，`retry_at` 为空。迁移保留历史回执、索引、不可变约束与按队列顺序结算的触发器。
+- **OCV2 第 32 版**（`engine-artifact-media-type-order-v32.ts`）在迁移事务内校验 `engine_artifact` 与 `engine_artifact_version` 的原始元数据摘要。对校验通过且顺序需要修正的行，按 UTF-16 码元顺序排列 `catalog_resource_media_types`，同步重算 `catalog_metadata_sha256`，消除语言环境对排序的影响。迁移保留行标识、载荷及版本历史，按原定义恢复元数据更新、历史归档和版本保护触发器。格式错误、重复项或摘要不符的行保留原值供诊断。
 - 第三阶段沿用第 18 版。元评测的两个后继代际由同一操作下的 `purpose=meta` 计划及冻结家族区分。行为精英档案根据完整计划、激活和逐调用费用派生。客户端以数据库实例、主体及订阅范围隔离 IndexedDB 收件箱，事务同时保存通知与扫描位置。它不决定部署状态。
 - 长期保留激活、审批、回滚、最低审计信封、费用关联、验收结论和引用中的胶囊及判据。终态运行的非必要轨迹字段保留 30 天，已拒绝候选的调试字段保留 90 天，其余诊断详情保留 180 天。清理不删除事件序号。启动时核对临时回放目录与本库终态运行身份，只回收匹配的已结束工作区。
 
@@ -225,7 +226,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 命令行、服务及子执行进程经 `Database.Client` 在业务访问和恢复前进入同一个迁移器。
 生产开库以 `skipRegistryReplay` 跳过历史重放，仍检查注册表连续性、基线、准备步骤和实库结构。
 进程内只缓存一份当前建库语句解析出的目标对象和结构。检查器 `check:database-migrations`
-在内存中从第 1 版逐步重放至 `storage/migrations/index.ts` 注册的最新版本（本轮迁移基线为第 31 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
+在内存中从第 1 版逐步重放至 `storage/migrations/index.ts` 注册的最新版本（本轮迁移基线为第 32 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
 另从第 20 版移除全部可协调对象，再走生产升级路径，验证结构收敛和 SQLite 完整性。
 
 `OCV2` 文件升级和旧纪元文件重建共用锁保护。将 `busy_timeout` 临时提高到至少 15 秒，

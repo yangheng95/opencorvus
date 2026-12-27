@@ -102,7 +102,10 @@ export namespace PromotionJournal {
   }
 
   async function exactOpen(projectID: string): Promise<Entry | undefined> {
-    const matches = (await store().listOpen(KIND)).map(fromOccurrence).filter((entry) => entry.projectID === projectID)
+    // read() takes the subject lock. Select intents before reading under the project owner.
+    const matches = (await store().list(KIND, (intent) => intent.subject === subject(projectID)))
+      .filter((occurrence) => !occurrence.terminal)
+      .map(fromOccurrence)
     if (matches.length > 1) throw new Error(`Project ${projectID} has multiple open promotion occurrences`)
     return matches[0]
   }

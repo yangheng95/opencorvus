@@ -59,21 +59,110 @@ fn readiness_timeout_preserves_database_details_and_the_launch_log() {
     with_live_child(
         listener.local_addr().unwrap().port(),
         |server, info, occurrence| {
-            let worker = respond_once(
+            // Let the probe receive real database evidence within budget, then delay
+            // the post-probe ownership observation past the monotonic deadline.
+            let error = delayed_owner_after_response(
+                server,
+                info,
                 listener,
-                http_response(
-                    "200 OK",
-                    r#"{"healthy":false,"databaseUnavailable":{"code":"SQLITE_IOERR_VNODE","message":"disk I/O error"}}"#,
-                ),
+                r#"{"healthy":false,"databaseUnavailable":{"code":"SQLITE_IOERR_VNODE","message":"disk I/O error"}}"#,
             );
-            let error = wait_for_server_health(server, info, Duration::ZERO).unwrap_err();
-            worker.join().unwrap();
+            assert_eq!(error.failure_kind, StartupFailureKind::DatabaseCorrupt);
+            let error = error.detail;
             assert_eq!(error, format!(
                 "managed backend did not become healthy within 0 seconds: database unavailable: SQLITE_IOERR_VNODE: disk I/O error\nsidecar log: {}",
                 occurrence.sidecar_log_path.display()
             ));
         },
     );
+}
+
+fn delayed_owner_after_response(
+    server: &Server,
+    info: OverlayServerInfo,
+    listener: TcpListener,
+    body: &str,
+) -> crate::supervisor::health::StartupHealthFailure {
+    use std::io::{Read, Write};
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            let _owner = server.owner().unwrap();
+            stream
+                .write_all(http_response("200 OK", body).as_bytes())
+                .unwrap();
+            thread::sleep(Duration::from_millis(350));
+        });
+        server
+            .wait_for_startup(
+                info,
+                Duration::from_millis(250),
+                NativeLocale::default(),
+                0,
+                &mut |_| {},
+            )
+            .unwrap_err()
+    })
+}
+
+#[test]
+fn a_late_ownership_confirmation_cannot_admit_a_healthy_listener() {
+    let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+    with_live_child(listener.local_addr().unwrap().port(), |server, info, _| {
+        let failure = delayed_owner_after_response(server, info, listener, r#"{"healthy":true}"#);
+        assert_eq!(failure.failure_kind, StartupFailureKind::StartupTimeout);
+    });
+}
+
+#[test]
+fn a_stalled_health_response_is_bounded_by_the_remaining_startup_budget() {
+    let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+    with_live_child(listener.local_addr().unwrap().port(), |server, info, _| {
+        // A listening socket with no responder keeps the transport waiting.
+        let started = Instant::now();
+        let failure = server
+            .wait_for_startup(
+                info,
+                Duration::from_millis(100),
+                NativeLocale::default(),
+                0,
+                &mut |_| {},
+            )
+            .unwrap_err();
+        let elapsed = started.elapsed();
+        assert_eq!(failure.failure_kind, StartupFailureKind::StartupTimeout);
+        assert!(
+            (Duration::from_millis(100)..Duration::from_millis(600)).contains(&elapsed),
+            "{elapsed:?}"
+        );
+    });
+}
+
+#[test]
+fn a_listener_arriving_after_the_stage_deadline_cannot_restart_readiness() {
+    with_live_child(7878, |server, info, launch| {
+        let path = launch.startup_receipt_path();
+        let listening = fs::read(&path).unwrap();
+        publish_starting(launch, "opening_db", None, 1);
+        let failure = server
+            .wait_for_startup(
+                info,
+                Duration::from_millis(80),
+                NativeLocale::default(),
+                0,
+                &mut |_| {
+                    thread::sleep(Duration::from_millis(100));
+                    fs::write(&path, &listening).unwrap();
+                },
+            )
+            .unwrap_err();
+        assert_eq!(failure.failure_kind, StartupFailureKind::StartupTimeout);
+        assert!(failure
+            .detail
+            .starts_with("startup receipt deadline expired"));
+    });
 }
 
 fn publish_starting(
@@ -115,7 +204,7 @@ fn migration_heartbeats_extend_readiness_and_report_localized_steps_until_listen
                 let path = launch.startup_receipt_path();
                 let listening = fs::read(&path).unwrap();
                 publish_starting(launch, "backing_up", None, 1);
-                assert_eq!(acknowledged(launch, &info), Ok(false));
+                assert_eq!(acknowledged(launch, &info), Ok(None));
                 let worker = respond_once(listener, http_response("200 OK", r#"{"healthy":true}"#));
                 let mut events = Vec::new();
                 let base = Duration::from_millis(25);
@@ -428,7 +517,10 @@ fn transient_sharing_violation_on_startup_receipt_retries_until_readable() {
             thread::sleep(Duration::from_millis(60));
             drop(lock);
         });
-        assert_eq!(acknowledged(launch, &info), Ok(true));
+        assert_eq!(
+            acknowledged(launch, &info),
+            Ok(Some(([127, 0, 0, 1], info.port).into()))
+        );
         releaser.join().unwrap();
     });
 }
@@ -460,7 +552,10 @@ fn process_exit_ends_the_active_migration_wait() {
 #[test]
 fn receipt_binds_launch_pid_and_origin_before_probing() {
     with_live_child(7878, |_, info, launch| {
-        assert_eq!(acknowledged(launch, &info), Ok(true));
+        assert_eq!(
+            acknowledged(launch, &info),
+            Ok(Some(([127, 0, 0, 1], info.port).into()))
+        );
         for (id, pid, url) in [
             (String::from("other"), info.pid, info.url.clone()),
             (launch.id.clone(), 1, info.url.clone()),
@@ -528,7 +623,8 @@ fn unbound_launch_requires_exact_loopback_origin_and_positive_port() {
                 "pid": info.pid, "url": url
             });
             fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
-            let error = wait_for_server_health(server, info.clone(), Duration::ZERO).unwrap_err();
+            let error =
+                wait_for_server_health(server, info.clone(), Duration::from_secs(1)).unwrap_err();
             assert!(error.starts_with("Startup receipt endpoint mismatch"));
         }
     });

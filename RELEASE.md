@@ -9,7 +9,8 @@ For the full package-script and artifact-shape map, see [docs/packaging.md](/doc
 - Release version source of truth: [packages/opencorvus/package.json](/packages/opencorvus/package.json).
 - `script/sync-version.ts` owns the explicit OpenCorvus release-family target registry. It synchronizes eight JavaScript package manifests (channel-config, channel-runtime, opencorvus, overlay, plugin, sdk/js, transport-protocol and util), two Cargo manifests (process-supervisor and overlay/src-tauri), the Tauri configuration and the corresponding Bun and Cargo lock entries.
 - `packages/web` keeps its independent documentation-site version and is not a release-family target.
-- An Expert Squad revision binds its public localized descriptions, agent/workflow facts and archive to the same manifest version. When reviewed copy outside the package changes, advance the affected manifest version before generation and deployment. Package-byte auto-stamping cannot detect external copy edits; the website's immutable revision conflict remains authoritative.
+- Bump the Expert Squad manifest version before changing package-owned files or intrinsic facts, including agent definitions and workflow topology. The registry enforces one immutable package revision for each namespace, identifier and version.
+- Website translations, localized descriptions and display labels belong to a publication. Republish reviewed localization changes against the same revision without a version bump when the package digest and intrinsic facts are unchanged. A repacked archive can have a different byte length and digest for that revision. Each publication binds its own archive descriptor.
 
 Use:
 
@@ -174,9 +175,9 @@ For frontend assets and the renderer surface check, run `bun run --cwd packages/
 
 ## Local pre-push checks
 
-`.husky/pre-push` checks the installed Bun version, then checks each distinct pushed commit tip. The route inventory and generated application programming interface (API) references use `--treeish`. The release mutation topology check runs the policy from that commit.
+For each distinct pushed commit tip, `.husky/pre-push` loads the release mutation policy and snapshot runner from that commit. The release mutation check reads the specified tree directly.
 
-The hook uses `git archive` to assemble a temporary snapshot of the tip, including package sources and release inputs. It runs type checking, control lease ownership, the architecture index, package and module topology, website boundary generation checks and version consistency against that snapshot. The snapshot links the checkout’s installed `node_modules` dependencies. Results therefore depend on the local installation as well as the archived source.
+The runner extracts the tip with `git archive` into a temporary directory. It checks the installed Bun version against that snapshot’s `packageManager` and runs `api:routes-check`, `docs:check`, type checking, control lease ownership, architecture index, package and module topology, website boundary generation and version consistency from the same directory. The route inventory and generated application programming interface (API) references use the archived scripts and inputs. The snapshot links the checkout’s installed root and workspace `node_modules` directories. Results therefore depend on the local dependency installation.
 
 Finally, the hook passes the proposed ref updates and remote name to `script/secret-scan.ts` for the pre-push secret scan.
 

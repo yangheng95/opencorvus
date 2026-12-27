@@ -135,17 +135,14 @@ fn stop_owned(
             .as_ref()
             .ok_or("managed launch missing")?;
         let expected = launch.info(pid, state.sidecar_log_path.clone());
-        let request = acknowledged(launch, &expected).and_then(|listening| {
-            if !listening {
-                return Err(format!(
+        let request = acknowledged(launch, &expected).and_then(|address| {
+            let address = address.ok_or_else(|| {
+                format!(
                     "Managed launch {} has not acknowledged its listener",
                     launch.id
-                ));
-            }
-            if launch.host == "[::1]" {
-                return Err("The shutdown transport requires an IPv4 listener".into());
-            }
-            request_server_shutdown(expected.port, Some(&launch.id))
+                )
+            })?;
+            request_server_shutdown(address, Some(&launch.id))
         });
         match request {
             Ok(ShutdownAdmission::Admitted) => {

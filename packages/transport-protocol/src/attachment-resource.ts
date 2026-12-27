@@ -26,7 +26,7 @@ export const AttachmentDownloadFilenameSchema = z
   .refine((value) => value.trim().length > 0, {
     message: "Attachment download filename must contain non-whitespace characters",
   })
-  .refine((value) => !/[/\\]/.test(value) && isSafeAttachmentSegment(value.trim()), {
+  .refine((value) => !/[/\\]/.test(value) && isSafeAttachmentSegment(value) && isSafeAttachmentSegment(value.trim()), {
     message: "Attachment download filename must be a single safe filename without path separators or control characters",
   })
 

@@ -49,8 +49,8 @@ test("recorded downloads admit exactly well-formed filenames through the size li
   const sha = "b".repeat(64)
   const source = { url: "/attachment/project/" + sha + ".txt", size: 1, sha }
   const boundary = "a".repeat(1023) + "\ud83d\ude00"
-  const valid = [boundary, "file.txt"]
-  const recorded = [...valid, boundary + "x", "\ud800", "\udc00", "", 1].flatMap((filename) => {
+  const valid = [boundary, "file.txt", " 备注.txt "]
+  const recorded = [...valid, "\na", "b\t", "a\x7f", " .. ", boundary + "x", "\ud800", "\udc00", "", 1].flatMap((filename) => {
     const endpoint = recordedAttachmentEndpoint({ ...source, filename })
     return endpoint ? [parseAttachmentResourceUrl(attachmentDownloadUrl(endpoint))?.downloadFilename] : []
   })

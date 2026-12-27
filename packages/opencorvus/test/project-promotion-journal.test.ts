@@ -16,7 +16,7 @@ import { Database, eq } from "../src/storage/db"
 import { Filesystem } from "../src/util/filesystem"
 import { Global } from "../src/global"
 import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { Identifier } from "../src/id/id"
 
 afterEach(async () => {
@@ -85,8 +85,23 @@ describe("anonymous Project promotion journal", () => {
       destinationExists: true,
     })
     const refusal = results.find(result => result.exit === 1)!.stderr
-    expect(refusal).toMatch(/already completed an earlier anonymous promotion|Only a canonical anonymous project can be converted|ENOENT: .*realpath/)
+    // Project.get excludes a generation while its promotion fence is held.
+    // A contender can observe that fence before entering promote() at all.
+    if (refusal.includes("error: Project not found:")) {
+      expect(refusal.split(/\r?\n/)).toContain("error: Project not found: " + prepared.projectID)
+    } else {
+      expect(refusal).toMatch(/already completed an earlier anonymous promotion|Only a canonical anonymous project can be converted|ENOENT: .*realpath/)
+    }
     expect(occurrences[0]!.phases.map(phase => phase.name)).toEqual(["prepared", "published"])
+    const inspection = Bun.spawn([process.execPath, fixture, "inspect", prepared.projectID, destinationParent], {
+      cwd: path.join(import.meta.dir, ".."), env, stdout: "pipe", stderr: "pipe",
+    })
+    const output = await new Response(inspection.stdout).text()
+    expect(await inspection.exited, await new Response(inspection.stderr).text()).toBe(0)
+    expect(JSON.parse(output.trim().split(/\r?\n/).at(-1)!)).toMatchObject({
+      project: { id: prepared.projectID, worktree: await fs.realpath(path.join(destinationParent, "one-winner")) },
+      promotionFences: [],
+    })
     await fs.rm(runtimeRoot, { recursive: true, force: true })
   }, 90_000)
 
@@ -983,6 +998,45 @@ describe("anonymous Project promotion journal", () => {
       protectedContent: "foreign",
     })
     await PromotionJournal.settle(operationID, "rolled_back", { reason: "invalid path test cleanup" })
+  }, 60_000)
+
+  test("distinct owners promote concurrently through retained terminal histories", async () => {
+    await using destinations = await memoryDirectory()
+    const projects = [await ImplicitProject.create(), await ImplicitProject.create()]
+    const destinationParent = destinations.path
+    const promote = (index: number) => {
+      const { project, directory } = projects[index]!
+      return Instance.provide({
+        directory,
+        fn: () => ImplicitProject.promote({ project, name: "parallel-" + index, destinationParent }),
+      })
+    }
+    {
+      using _cut = ImplicitProject.PromotionTestHooks.installAfterAdmissions(() => {
+        throw new Error("retry after admission")
+      })
+      for (const index of projects.keys()) await expect(promote(index)).rejects.toThrow("retry after admission")
+    }
+
+    // Hold both subject locks before either lookup. A global history read would
+    // now require each owner to acquire the lock already held by its peer.
+    const together = Promise.withResolvers<void>()
+    let owners = 0
+    const results = await Promise.all(projects.map(({ project }, index) =>
+      PromotionJournal.withProjectOwner(project.id, async () => {
+        if (++owners === projects.length) together.resolve()
+        await together.promise
+        return promote(index)
+      }),
+    ))
+    const history = await PromotionJournal.all()
+    for (const [index, { project }] of projects.entries()) {
+      const destination = await fs.realpath(path.join(destinationParent, "parallel-" + index))
+      expect(results[index]?.directory).toBe(destination)
+      expect(Project.get(project.id)?.worktree).toBe(destination)
+      expect(history.filter(entry => entry.projectID === project.id).map(entry => entry.terminal).sort())
+        .toEqual(["committed", "rolled_back"])
+    }
   }, 60_000)
 
   test("a completed promotion retains its committed publication receipt", async () => {
