@@ -139,6 +139,7 @@ type TurnDependencies = {
 
 type TurnInput = {
   onReceipt: (result: "verified" | "task" | "provider") => void
+  onAdmitted?: () => void
   step: number
   toolLoop: SessionProcessor.ToolLoopState
   sessionID: string
@@ -381,6 +382,7 @@ export async function processTurn(
           assistantMessage.time.created = committed.time.created
           SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
           turnAdmitted = true
+          input.onAdmitted?.()
           await SessionStatus.set(
             stepInput.sessionID,
             { type: "streaming" },

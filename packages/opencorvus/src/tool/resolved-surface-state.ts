@@ -3,6 +3,7 @@ import { Message } from "@/session/message"
 import type { Provider } from "@/provider/provider"
 import { ConversationCapability } from "@/conversation/capability"
 import { ToolRegistry } from "@/tool/registry"
+import type { SkillManager } from "@/skill/manager"
 import { MCP } from "@/mcp"
 import { MissionSkillTool, SkillTool } from "@/tool/skill"
 import { admitProviderToolName, type ProviderToolNameOwner } from "@/tool/provider-name-authority"
@@ -178,6 +179,7 @@ export async function resolveSkillTool(input: {
   explicitSkillNames?: Iterable<string>
   activeSkillNames: readonly string[]
   missionSurface?: Extract<ResolvedSkillSurface, { family: "mission" }>
+  installedSkills?: readonly SkillManager.Installed[]
 }) {
   const skillRuntime = input.agent
   let surface: ResolvedSkillSurface
@@ -218,6 +220,7 @@ export async function resolveSkillTool(input: {
       availableToolNames: input.availableToolNames,
       explicitSkillNames: input.explicitSkillNames,
       activeSkillNames: input.activeSkillNames,
+      installedSkills: input.installedSkills,
     })
   } else {
     if (input.activeSkillNames.length) {

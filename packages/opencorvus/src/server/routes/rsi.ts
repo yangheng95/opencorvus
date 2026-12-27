@@ -24,6 +24,7 @@ import {
   RsiOperationSchema,
   RsiMutationSchema,
   RsiAssetEditRequestSchema,
+  validateCanonicalGenomeAssetPath,
   RsiRevertRequestSchema,
   RsiEventPageSchema,
   RsiOperationDetailsSchema,
@@ -160,12 +161,16 @@ const GenerationDiffQuerySchema = z.strictObject({
     .optional(),
 })
 
-const AssetContentQuerySchema = z.strictObject({
-  scope: RsiScopeSchema.default("global"),
-  directory: z.string().optional(),
-  projectID: NonBlankOpaqueRefSchema.optional(),
-  path: NonBlankOpaqueRefSchema,
-})
+const AssetContentQuerySchema = z
+  .strictObject({
+    scope: RsiScopeSchema.default("global"),
+    directory: z.string().optional(),
+    projectID: NonBlankOpaqueRefSchema.optional(),
+    path: NonBlankOpaqueRefSchema,
+  })
+  .superRefine((value, ctx) => {
+    validateCanonicalGenomeAssetPath(value.path, ctx, ["path"])
+  })
 
 const SkillsQuerySchema = z.strictObject({
   directory: z.string().optional(),

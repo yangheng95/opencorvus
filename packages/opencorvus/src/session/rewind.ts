@@ -9,7 +9,13 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
 import { Snapshot } from "@/snapshot"
 import { sha256 } from "@/snapshot/rewind-target"
-import { FileCheckpoints, type FileCheckpointRecord, type RewindFile, type RewindReceipt } from "@/snapshot/checkpoint"
+import {
+  FileCheckpoints,
+  type FileCheckpointRecord,
+  type RewindFile,
+  type RewindReceipt,
+  type RewindRestoredEntry,
+} from "@/snapshot/checkpoint"
 import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
@@ -30,6 +36,13 @@ const SessionRewindResultSchema = z.object({
   forkedSession: Session.Info.optional(),
 })
 
+type PriorRewindTransition = {
+  afterStepIndex: number
+  existedBefore: boolean
+  beforeHash?: string
+  beforeMode?: number
+}
+
 interface SessionRewindPlan {
   completeness: "complete" | "partial"
   evictedCount: number
@@ -43,11 +56,17 @@ interface SessionRewindPlan {
   steps: (Snapshot.StepPatch | FileCheckpointRecord)[]
   mixed: Map<string, string>
   priorBoundaries: Map<string, number>
+  priorRestores: Map<string, PriorRewindTransition[]>
 }
 
 /** Only files actually applied by an earlier rewind may start at that
  * boundary. Matching arbitrary intermediate content would erase manual edits. */
-function priorRewindBoundaries(sessionID: string, worktree: string, offsets: Map<string, number>) {
+function priorRewindHistory(
+  sessionID: string,
+  worktree: string,
+  offsets: Map<string, number>,
+  steps: SessionRewindPlan["steps"],
+) {
   const event = RsiFrictionEventTable
   const rows = RewindDatabase.use(db => db.select({
     target: sql<string>`json_extract(${event.occurrence_id}, '$[2]')`,
@@ -56,7 +75,14 @@ function priorRewindBoundaries(sessionID: string, worktree: string, offsets: Map
     eq(event.session_id, sessionID), eq(event.kind, "user_rewind"),
     eq(event.project_id, ProjectInstanceContext.use().project.id),
   )).orderBy(sql`rowid`).all())
+  const checkpointStepIndex = new Map<string, number>()
+  const patchStepIndex = new Map<string, number>()
+  for (const [index, step] of steps.entries()) {
+    if ("messageID" in step) checkpointStepIndex.set(step.id, index)
+    else patchStepIndex.set(step.hash, index)
+  }
   const boundaries = new Map<string, number>()
+  const restores = new Map<string, PriorRewindTransition[]>()
   for (const { target, evidence } of rows) {
     if (!Array.isArray(evidence.files)) continue
     const offset = offsets.get(target)
@@ -66,8 +92,30 @@ function priorRewindBoundaries(sessionID: string, worktree: string, offsets: Map
       if (offset === undefined) boundaries.delete(key)
       else boundaries.set(key, offset)
     }
+    if (!Array.isArray(evidence.restored)) continue
+    for (const rawEntry of evidence.restored) {
+      if (!rawEntry || typeof rawEntry !== "object") continue
+      const entry = rawEntry as Partial<RewindRestoredEntry>
+      if (typeof entry.filePath !== "string" || typeof entry.existedBefore !== "boolean") continue
+      const checkpointIdx = entry.afterCheckpointID ? checkpointStepIndex.get(entry.afterCheckpointID) : undefined
+      const patchIdx = entry.afterPatchHash ? patchStepIndex.get(entry.afterPatchHash) : undefined
+      const afterStepIndex =
+        checkpointIdx !== undefined && patchIdx !== undefined
+          ? Math.max(checkpointIdx, patchIdx)
+          : (checkpointIdx ?? patchIdx)
+      if (afterStepIndex === undefined) continue
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, entry.filePath))
+      const list = restores.get(key) ?? []
+      list.push({
+        afterStepIndex,
+        existedBefore: entry.existedBefore,
+        ...(typeof entry.beforeHash === "string" ? { beforeHash: entry.beforeHash } : {}),
+        ...(typeof entry.beforeMode === "number" ? { beforeMode: entry.beforeMode } : {}),
+      })
+      restores.set(key, list)
+    }
   }
-  return boundaries
+  return { priorBoundaries: boundaries, priorRestores: restores }
 }
 
 async function planRewind(sessionID: string, targetMessageID: string, inspectPending: boolean): Promise<SessionRewindPlan> {
@@ -156,14 +204,14 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
 
   // Bind the inclusive fork boundary and every later message (including
   // copied messages), even when a new turn has no file changes.
-  const priorBoundaries = priorRewindBoundaries(sessionID, worktree, offsets)
+  const { priorBoundaries, priorRestores } = priorRewindHistory(sessionID, worktree, offsets, steps)
   // An application receipt describes the entire boundary, including paths
   // already restored on an earlier attempt. Only a preview filters those out.
   const paths = [...affectedFiles].sort()
   const pendingAffectedFiles = inspectPending ? await filterPendingAffectedFiles(steps, paths, worktree) : paths
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
-    matched.map(record => record.id), steps, eviction, [...priorBoundaries],
+    matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
   ])))
   return {
     previewToken,
@@ -178,6 +226,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     steps,
     mixed,
     priorBoundaries,
+    priorRestores,
   }
 }
 
@@ -235,10 +284,16 @@ function normalizedPathKeys(file: string, baseDir: string): [string] | [string, 
 }
 
 function publishRewind(receipt: RewindReceipt) {
-  const { projectID, sessionID, targetMessageID, operationID, files, forkedSessionID } = receipt
+  const { projectID, sessionID, targetMessageID, operationID, files, restored, forkedSessionID } = receipt
   RewindDatabase.immediateTransaction(db => FrictionCollector.append(db, {
     projectID, sessionID, occurrenceID: JSON.stringify(["rewind", sessionID, targetMessageID, operationID]),
-  }, "user_rewind", targetMessageID, { targetMessageID, operationID, files, forkedSessionID }))
+  }, "user_rewind", targetMessageID, {
+    targetMessageID,
+    operationID,
+    files,
+    ...(restored?.length ? { restored } : {}),
+    forkedSessionID,
+  }))
 }
 
 function verifyPreview(plan: SessionRewindPlan, expected?: string) {
@@ -254,6 +309,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
   const { worktree } = ProjectInstanceContext.use()
   const files: RewindFile[] = []
   const boundaries = new Map(plan.priorBoundaries)
+  const consumedRestoreStep = new Map<string, number>()
   for (const [index, step] of plan.steps.entries()) {
     // The first change to each path after the earlier target owns its before image.
     const resumeBefore = (file: string) => {
@@ -261,14 +317,49 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
       const offset = boundaries.get(key)
       return offset !== undefined && index >= offset && boundaries.delete(key)
     }
+    const restoreTransition = (file: string): RewindFile["restoredFrom"] => {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      const transitions = plan.priorRestores.get(key)
+      if (!transitions?.length) return undefined
+      const lastConsumed = consumedRestoreStep.get(key) ?? -1
+      let matched: PriorRewindTransition | undefined
+      for (const candidate of transitions) {
+        if (candidate.afterStepIndex > lastConsumed && candidate.afterStepIndex < index) {
+          matched = candidate
+        }
+      }
+      if (!matched) return undefined
+      consumedRestoreStep.set(key, matched.afterStepIndex)
+      return {
+        existedBefore: matched.existedBefore,
+        ...(matched.beforeHash ? { beforeHash: matched.beforeHash } : {}),
+        ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
+      }
+    }
     if ("messageID" in step) {
-      for (const file of step.files) files.push(resumeBefore(file.filePath) ? { ...file, resumeBefore: true } : file)
+      for (const file of step.files) {
+        const restoredFrom = restoreTransition(file.filePath)
+        files.push({
+          ...file,
+          checkpointID: step.id,
+          ...(resumeBefore(file.filePath) ? { resumeBefore: true } : {}),
+          ...(restoredFrom ? { restoredFrom } : {}),
+        })
+      }
       continue
     }
     const patch = { ...step, resumeBefore: step.files.filter(resumeBefore) }
     // Resolve Git tree entries through the existing mixed-path reader. Every
     // eligible file now shares one lock, before-image check and receipt writer.
-    files.push(...await Snapshot.checkpointFiles(patch))
+    const resolved = await Snapshot.checkpointFiles(patch)
+    for (const file of resolved) {
+      const restoredFrom = restoreTransition(file.filePath)
+      files.push({
+        ...file,
+        patchHash: step.hash,
+        ...(restoredFrom ? { restoredFrom } : {}),
+      })
+    }
   }
   let forkedSession: Session.Info | undefined
   try {

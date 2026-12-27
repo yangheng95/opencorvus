@@ -1,4 +1,9 @@
 import { Buffer } from "node:buffer"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import fsp from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import { decodeUtf8Prefix, splitsSurrogatePair } from "@/util/utf8"
 import { MAX_RETAINED_SHELL_OUTPUT_CHARS } from "./process-output"
@@ -54,16 +59,35 @@ type StreamBuffer = {
   head: number
   chars: number
   droppedBytes: number
+  spillPath?: string
+  spillFd?: number
+  spillBytes: number
+  spillDroppedBytes: number
 }
+
+function createStreamBuffer(): StreamBuffer {
+  return {
+    decoder: new StringDecoder("utf8"),
+    chunks: [],
+    head: 0,
+    chars: 0,
+    droppedBytes: 0,
+    spillBytes: 0,
+    spillDroppedBytes: 0,
+  }
+}
+
+export const DEFAULT_SHELL_OUTPUT_SPILL_LIMIT_BYTES = 32 * 1024 * 1024
 
 /** Own each pipe's decoded text with a bounded retention cap; live consumers can
  * observe returned chunks in arrival order and detach memory retention after
  * background handoff while preserving seamless UTF-8 decoding. */
 export class ShellOutputAccumulator {
   private readonly maxRetainedChars: number
+  private readonly maxSpillBytes: number
   private readonly streams: Record<"stdout" | "stderr", StreamBuffer> = {
-    stdout: { decoder: new StringDecoder("utf8"), chunks: [], head: 0, chars: 0, droppedBytes: 0 },
-    stderr: { decoder: new StringDecoder("utf8"), chunks: [], head: 0, chars: 0, droppedBytes: 0 },
+    stdout: createStreamBuffer(),
+    stderr: createStreamBuffer(),
   }
   private bytesValue = 0
   private ended = false
@@ -75,8 +99,9 @@ export class ShellOutputAccumulator {
   private previewFull = false
   private tailWindow = ""
 
-  constructor(maxRetainedChars = MAX_RETAINED_SHELL_OUTPUT_CHARS) {
+  constructor(maxRetainedChars = MAX_RETAINED_SHELL_OUTPUT_CHARS, options?: { maxSpillBytes?: number }) {
     this.maxRetainedChars = Math.max(1024, maxRetainedChars)
+    this.maxSpillBytes = Math.max(0, options?.maxSpillBytes ?? 0)
   }
 
   private appendPreview(text: string): void {
@@ -117,8 +142,70 @@ export class ShellOutputAccumulator {
     return this.metadata(description)
   }
 
-  private pushChunk(value: StreamBuffer, text: string): void {
+  private writeToSpill(value: StreamBuffer, text: string): void {
+    if (!text || this.maxSpillBytes <= 0 || value.spillFd === undefined) return
+    const bytes = Buffer.from(text, "utf8")
+    const remaining = this.maxSpillBytes - value.spillBytes
+    if (remaining <= 0) {
+      value.spillDroppedBytes += bytes.byteLength
+      return
+    }
+    if (bytes.byteLength <= remaining) {
+      fs.writeSync(value.spillFd, bytes)
+      value.spillBytes += bytes.byteLength
+      return
+    }
+    const prefix = decodeUtf8Prefix(bytes, remaining)
+    const written = prefix ? Buffer.from(prefix, "utf8") : Buffer.alloc(0)
+    if (written.byteLength > 0) {
+      fs.writeSync(value.spillFd, written)
+      value.spillBytes += written.byteLength
+    }
+    value.spillDroppedBytes += bytes.byteLength - written.byteLength
+  }
+
+  private ensureSpillStarted(stream: "stdout" | "stderr", value: StreamBuffer): void {
+    if (this.maxSpillBytes <= 0 || value.spillFd !== undefined) return
+    const spillPath = path.join(os.tmpdir(), `oc-shell-spill-${randomUUID()}-${stream}.txt`)
+    try {
+      value.spillFd = fs.openSync(spillPath, "w", 0o600)
+      value.spillPath = spillPath
+      for (let i = value.head; i < value.chunks.length; i++) {
+        this.writeToSpill(value, value.chunks[i]!)
+      }
+    } catch {
+      if (value.spillFd !== undefined) {
+        try {
+          fs.closeSync(value.spillFd)
+        } catch {}
+        value.spillFd = undefined
+      }
+      if (value.spillPath) {
+        try {
+          fs.unlinkSync(value.spillPath)
+        } catch {}
+        value.spillPath = undefined
+      }
+    }
+  }
+
+  private closeSpillFd(value: StreamBuffer): void {
+    if (value.spillFd !== undefined) {
+      try {
+        fs.closeSync(value.spillFd)
+      } catch {}
+      value.spillFd = undefined
+    }
+  }
+
+  private pushChunk(stream: "stdout" | "stderr", value: StreamBuffer, text: string): void {
     if (!text) return
+    if (value.spillFd !== undefined) {
+      this.writeToSpill(value, text)
+    } else if (this.maxSpillBytes > 0 && value.chars + text.length > this.maxRetainedChars) {
+      this.ensureSpillStarted(stream, value)
+      if (value.spillFd !== undefined) this.writeToSpill(value, text)
+    }
     value.chunks.push(text)
     value.chars += text.length
     // Drop whole oldest chunks in O(1) amortized whenever the remaining tail
@@ -168,7 +255,7 @@ export class ShellOutputAccumulator {
     if (this.detached) return text
     this.bytesValue += chunk.length
     if (text) {
-      this.pushChunk(value, text)
+      this.pushChunk(stream, value, text)
       this.appendPreview(text)
     }
     return text
@@ -181,6 +268,13 @@ export class ShellOutputAccumulator {
     this.previewValue = ""
     this.previewBytes = 0
     for (const value of [this.streams.stdout, this.streams.stderr]) {
+      this.closeSpillFd(value)
+      if (value.spillPath) {
+        try {
+          fs.unlinkSync(value.spillPath)
+        } catch {}
+        value.spillPath = undefined
+      }
       value.chunks = []
       value.head = 0
       value.chars = 0
@@ -191,16 +285,61 @@ export class ShellOutputAccumulator {
     if (this.ended) return ""
     this.ended = true
     let tail = ""
-    for (const value of [this.streams.stdout, this.streams.stderr]) {
+    for (const [name, value] of [
+      ["stdout", this.streams.stdout],
+      ["stderr", this.streams.stderr],
+    ] as const) {
       const text = value.decoder.end()
       if (!this.detached) {
-        if (text) this.pushChunk(value, text)
+        if (text) this.pushChunk(name, value, text)
         this.trimToCap(value)
       }
+      this.closeSpillFd(value)
       tail += text
     }
     this.appendPreview(tail)
     return tail
+  }
+
+  async cleanupSpill(): Promise<void> {
+    for (const value of [this.streams.stdout, this.streams.stderr]) {
+      this.closeSpillFd(value)
+      const file = value.spillPath
+      value.spillPath = undefined
+      if (file) await fsp.unlink(file).catch(() => undefined)
+    }
+  }
+
+  async readFullResult(): Promise<{ text: string; droppedBytes: number }> {
+    if (!this.ended) this.end()
+    const readStream = async (name: "stdout" | "stderr") => {
+      const value = this.streams[name]
+      if (value.spillPath) {
+        const spilled = await fsp.readFile(value.spillPath, "utf8")
+        return {
+          text:
+            value.spillDroppedBytes > 0
+              ? `${spilled}\n[... ${value.spillDroppedBytes} bytes truncated after capture limit in ${name} ...]`
+              : spilled,
+          droppedBytes: value.spillDroppedBytes,
+        }
+      }
+      const text = this.renderStreamText(value)
+      return {
+        text:
+          value.droppedBytes > 0
+            ? `[... ${value.droppedBytes} bytes truncated from earlier ${name} ...]\n${text}`
+            : text,
+        droppedBytes: value.droppedBytes,
+      }
+    }
+    try {
+      const [stdout, stderr] = await Promise.all([readStream("stdout"), readStream("stderr")])
+      const text = stdout.text || stderr.text ? JSON.stringify({ stdout: stdout.text, stderr: stderr.text }, null, 2) : ""
+      return { text, droppedBytes: stdout.droppedBytes + stderr.droppedBytes }
+    } finally {
+      await this.cleanupSpill()
+    }
   }
 
   get outputBytes() {

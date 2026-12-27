@@ -15,6 +15,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Provider } from "@/provider/provider"
+import { ConversationCapability } from "@/conversation/capability"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -565,6 +566,7 @@ export async function executeActiveTurn({
       })
       const turnOccurrenceID = `${sessionID}:${activationID ?? activeOwnerGeneration}:${stepInput.step}:${stepInput.lastUser.id}`
       // Keep the contract claim through streaming and tool execution.
+      let turnAdmitted = Boolean(openAssistant)
       return await GenomeTreeCache.providePin(genomePin, async () => {
         try {
           if (
@@ -597,6 +599,9 @@ export async function executeActiveTurn({
             {
               onReceipt: (result) => {
                 health.receipt = result
+              },
+              onAdmitted: () => {
+                turnAdmitted = true
               },
               step: stepInput.step,
               toolLoop,
@@ -634,6 +639,23 @@ export async function executeActiveTurn({
               error,
               isExecutionCancellationError(error) ? "cancel" : "unattributed",
             )
+          if (
+            !turnAdmitted &&
+            !stepInput.abort.aborted &&
+            !isExecutionCancellationError(error) &&
+            isPermanentPreAdmissionSetupError(error)
+          ) {
+            await settleTurnPreparationFailure({
+              sessionID,
+              lastUser: stepInput.lastUser,
+              acceptedInputMessageIDs: stepInput.acceptedInputMessageIDs,
+              activationID,
+              openAssistant,
+              model,
+              error,
+            })
+            return "stop"
+          }
           throw error
         }
       })
@@ -689,37 +711,43 @@ export async function executeActiveTurn({
   }
 }
 
+function isPermanentPreAdmissionSetupError(error: unknown): boolean {
+  return (
+    Provider.ModelNotFoundError.isInstance(error) ||
+    Provider.InitError.isInstance(error) ||
+    MissingModelConfigError.isInstance(error) ||
+    ConfigCandidateValidationError.isInstance(error) ||
+    ConversationCapability.InvalidAssignmentError.isInstance(error)
+  )
+}
+
 /** The active Turn owns both the durable assistant and its subsequent error publication. */
-export async function settleModelResolutionFailure({
-  sessionID, lastUser, acceptedInputMessageIDs, activationID, openAssistant, error,
+export async function settleTurnPreparationFailure({
+  sessionID, lastUser, acceptedInputMessageIDs, activationID, openAssistant, model, error,
 }: {
   sessionID: string
   lastUser: Message.User
   acceptedInputMessageIDs: readonly string[]
   activationID?: string
   openAssistant?: Message.Assistant
+  model?: Pick<Provider.Model, "id" | "providerID" | "api">
   error: unknown
 }) {
-  const permanentSetupError =
-    Provider.ModelNotFoundError.isInstance(error) ||
-    Provider.InitError.isInstance(error) ||
-    MissingModelConfigError.isInstance(error) ||
-    ConfigCandidateValidationError.isInstance(error)
-  if (!permanentSetupError) throw error
+  if (!isPermanentPreAdmissionSetupError(error)) throw error
   const now = Date.now()
   const replyError = Provider.ModelNotFoundError.isInstance(error)
     ? new NamedError.Unknown({
         message: `Model not found: ${error.data.providerID}/${error.data.modelID}.` +
           (error.data.suggestions?.length ? ` Did you mean: ${error.data.suggestions.join(", ")}?` : ""),
       }).toObject()
-    : Message.fromError(error, { providerID: openAssistant?.providerID ?? lastUser.model.providerID })
+    : Message.fromError(error, { providerID: openAssistant?.providerID ?? model?.providerID ?? lastUser.model.providerID })
   const assistant = openAssistant ?? {
     id: activationID
       ? Identifier.deterministic("message", `task-root-assistant-v1\0${lastUser.id}`)
       : Identifier.ascending("message"),
     parentID: lastUser.id,
     acceptedInputMessageIDs: [...acceptedInputMessageIDs],
-    role: "assistant",
+    role: "assistant" as const,
     author: lastUser.agent,
     agent: lastUser.agent,
     variant: lastUser.variant,
@@ -735,8 +763,9 @@ export async function settleModelResolutionFailure({
       reasoning: 0,
       cache: { read: 0, write: 0 },
     },
-    modelID: lastUser.model.modelID,
-    providerID: lastUser.model.providerID,
+    modelID: model?.id ?? lastUser.model.modelID,
+    providerID: model?.providerID ?? lastUser.model.providerID,
+    ...(model?.api.protocol ? { protocol: model.api.protocol } : {}),
     ...(activationID ? { activationID } : {}),
     sessionID,
     time: { created: now },
@@ -747,10 +776,22 @@ export async function settleModelResolutionFailure({
     error: replyError,
     time: { ...assistant.time, completed: now },
   })
-  await Session.updateMessage(failedReply)
+  if (openAssistant) await Session.updateMessage(failedReply)
+  else await Session.beginAssistantReply(failedReply)
   await Bus.publish(Session.Event.Error, {
     sessionID,
     orderKey: sessionLifecycleOrderKey(sessionID),
     error: replyError,
   })
+}
+
+export async function settleModelResolutionFailure(input: {
+  sessionID: string
+  lastUser: Message.User
+  acceptedInputMessageIDs: readonly string[]
+  activationID?: string
+  openAssistant?: Message.Assistant
+  error: unknown
+}) {
+  return settleTurnPreparationFailure(input)
 }

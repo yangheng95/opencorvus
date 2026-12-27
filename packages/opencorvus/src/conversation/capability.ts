@@ -394,6 +394,7 @@ export namespace ConversationCapability {
     availableToolNames?: Iterable<string>
     explicitSkillNames?: Iterable<string>
     activeSkillNames?: Iterable<string>
+    installedSkills?: readonly SkillManager.Installed[]
     scope: "project" | "session"
   }): Promise<Extract<ResolvedSkillSurface, { family: "production" }>> {
     return withSkillCatalogReferenceRead(async () => {
@@ -408,7 +409,7 @@ export namespace ConversationCapability {
         allowedToolIDs,
         availableToolNames,
       })
-      const installed = await SkillManager.installed()
+      const installed = input.installedSkills ?? (await SkillManager.installed())
       const installedByName = new Map(installed.map((skill) => [skill.name, skill]))
       // Mentions are turn-local. A skill can leave the live inventory while
       // other tools are still settling. Persisted grants must still resolve.

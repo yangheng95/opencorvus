@@ -203,7 +203,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   const initialLive = await computeLiveCatalog(input.harnessGrants, input.config)
 
-  let currentCatalog: LiveCapabilityCatalog & Pick<typeof initialLive.catalog, "missionSurface"> = initialLive.catalog
+  let currentCatalog: LiveCapabilityCatalog & Pick<typeof initialLive.catalog, "missionSurface" | "installedSkills"> =
+    initialLive.catalog
   const executionHarnessProjection = initialLive.harness
   const visibleOccurrenceToolIDs = initialLive.visibleToolIDs
 
@@ -542,6 +543,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         : await resolveSkillTool({
             agent: skillRuntime,
             missionSurface: currentCatalog.missionSurface,
+            installedSkills: currentCatalog.installedSkills,
             agentID: input.agentID,
             sessionKind: input.session.kind,
             config: input.config,

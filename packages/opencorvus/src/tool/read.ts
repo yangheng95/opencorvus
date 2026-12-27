@@ -34,6 +34,7 @@ import { AsyncLruCache } from "../util/lru-cache"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
   MAX_TEXT_FILE_PAGE_BYTES,
+  fitTextFilePageToRenderedBytes,
   limitTextFilePage,
   renderTextFilePage,
   type TextFilePage,
@@ -106,36 +107,60 @@ function renderDirectoryPage(page: DirectoryPage, limit = page.sliced.length) {
 
 // Allocate only after every bounded page has been observed. A later short
 // file, missing path or image must not strand space that earlier code needs.
-function batchReadWindows(pages: string[][]) {
-  const windows = pages.map(rows => ({ rows, lines: 0, bytes: 0, byteLimited: false, next: 0 }))
-  let bytes = MAX_TEXT_FILE_PAGE_BYTES
+function batchReadWindows(
+  entries: readonly { rows: string[]; offset: number; envelopeBytes: number; numbered: boolean }[],
+  fixedBytes: number,
+  separatorBytes: number,
+) {
+  const renderedRowBytes = (entry: (typeof entries)[number], index: number) => {
+    const row = entry.rows[index]!
+    return entry.numbered
+      ? Buffer.byteLength(`${entry.offset + index}: `, "utf8") + Buffer.byteLength(row, "utf8")
+      : Buffer.byteLength(row, "utf8")
+  }
+  const windows = entries.map((entry) => ({
+    rows: entry.rows,
+    offset: entry.offset,
+    numbered: entry.numbered,
+    envelopeBytes: entry.envelopeBytes,
+    lines: 0,
+    bytes: 0,
+    renderedBudget: 0,
+    byteLimited: false,
+    next: 0,
+  }))
+  const totalEnvelope = entries.reduce((sum, entry) => sum + (entry.rows.length ? entry.envelopeBytes : 0), 0)
+  let bytes = Math.max(0, MAX_TEXT_FILE_PAGE_BYTES - fixedBytes - separatorBytes - totalEnvelope)
   let lines = DEFAULT_TEXT_FILE_LIMIT
-  const active = windows.filter(w => w.rows.length)
+  const active = windows.filter((w) => w.rows.length)
 
   // Every cursor must advance. Split a first line only when even the first
   // lines together exceed the budget. Small entries donate their unused share.
-  const first = active.map(w => ({ w, size: Buffer.byteLength(w.rows[0]!) })).sort((a, b) => a.size - b.size)
+  const first = active
+    .map((w) => ({ w, size: renderedRowBytes(w, 0) }))
+    .sort((a, b) => a.size - b.size)
   for (const [i, { w, size }] of first.entries()) {
-    w.bytes = Math.min(size, Math.floor(bytes / (first.length - i)))
+    const share = Math.max(1, Math.floor(bytes / (first.length - i)))
+    w.bytes = Math.min(size, share)
     w.lines = 1
     w.byteLimited = w.bytes < size
-    bytes -= w.bytes
+    bytes = Math.max(0, bytes - w.bytes)
     lines--
   }
 
   // Give the next whole row to the least-served page across both budgets.
   // Scan at most 16 windows per row and count each UTF-8 row only once.
-  while (lines > 0) {
-    let chosen: typeof active[number] | undefined
+  while (lines > 0 && bytes > 0) {
+    let chosen: (typeof active)[number] | undefined
     let lowest = Infinity
     for (const w of active) {
       if (w.lines === w.rows.length || w.byteLimited) continue
-      if (!w.next) w.next = 1 + Buffer.byteLength(w.rows[w.lines]!)
+      if (!w.next) w.next = 1 + renderedRowBytes(w, w.lines)
       if (w.next > bytes) {
         w.byteLimited = true
         continue
       }
-      const used = Math.max(w.lines / DEFAULT_TEXT_FILE_LIMIT, w.bytes / MAX_TEXT_FILE_PAGE_BYTES)
+      const used = Math.max(w.lines / DEFAULT_TEXT_FILE_LIMIT, w.bytes / Math.max(1, MAX_TEXT_FILE_PAGE_BYTES))
       if (used < lowest) {
         chosen = w
         lowest = used
@@ -147,6 +172,9 @@ function batchReadWindows(pages: string[][]) {
     chosen.next = 0
     chosen.lines++
     lines--
+  }
+  for (const w of active) {
+    w.renderedBudget = w.envelopeBytes + w.bytes
   }
   return windows
 }
@@ -546,9 +574,38 @@ export const ReadTool = Tool.define("read", {
       // A cursor belongs to the delivered window, including repeated paths.
       // Keep fixed entries in place so indices match script textPages.
       const nextPages = Array<ReadCursor | null>(items.length).fill(null)
-      const windows = batchReadWindows(items.map(item =>
-        item.kind === "directory" ? item.page.sliced : item.kind === "text" ? item.page.raw : [],
-      ))
+      const fixedBytes = items.reduce(
+        (sum, item) => sum + (item.kind === "fixed" ? Buffer.byteLength(item.block, "utf8") : 0),
+        0,
+      )
+      const separatorBytes = Math.max(0, items.length - 1) * 2
+      const windowSpecs = items.map((item) => {
+        if (item.kind === "directory") {
+          const emptyOut = renderDirectoryPage(item.page, 0).output
+          return {
+            rows: item.page.sliced,
+            offset: item.page.offset,
+            envelopeBytes: Buffer.byteLength(emptyOut, "utf8") + 48,
+            numbered: false,
+          }
+        }
+        if (item.kind === "text") {
+          const envelope = Buffer.byteLength(
+            [`<path>${item.filepath}</path>`, "<type>file</type>", "<content>", "", "</content>"].join("\n"),
+            "utf8",
+          )
+          // Reserve space for the continuation footer notice.
+          return {
+            rows: item.page.raw,
+            offset: item.page.offset,
+            envelopeBytes: envelope + 120,
+            numbered: true,
+          }
+        }
+        return { rows: [], offset: 1, envelopeBytes: 0, numbered: false }
+      })
+      const windows = batchReadWindows(windowSpecs, fixedBytes, separatorBytes)
+      const fittedTextPages = new Map<number, TextFilePage>()
       for (const [idx, item] of items.entries()) {
         if (item.kind === "fixed") {
           sections.push(item.block)
@@ -569,11 +626,47 @@ export const ReadTool = Tool.define("read", {
           previewParts.push(`${item.title}/ (${page.sliced.length}/${page.total})`)
           continue
         }
-        const page = limitTextFilePage(item.page, window)
+        const rawLimited = limitTextFilePage(item.page, window)
+        const page = fitTextFilePageToRenderedBytes(
+          rawLimited,
+          (candidate) => renderReadTextBlock(item.filepath, candidate),
+          Math.max(1, window.renderedBudget),
+          window.renderedBudget,
+        )
+        fittedTextPages.set(idx, page)
+        sections.push(renderReadTextBlock(item.filepath, page))
+      }
+      // Reconcile any remaining byte overshoot across the combined batch output.
+      let totalBatchBytes = Buffer.byteLength(sections.join("\n\n"), "utf8")
+      if (totalBatchBytes > MAX_TEXT_FILE_PAGE_BYTES && fittedTextPages.size > 0) {
+        const orderedText = [...fittedTextPages.entries()].sort(
+          (a, b) => Buffer.byteLength(sections[b[0]]!, "utf8") - Buffer.byteLength(sections[a[0]]!, "utf8"),
+        )
+        for (const [idx, currentPage] of orderedText) {
+          if (totalBatchBytes <= MAX_TEXT_FILE_PAGE_BYTES) break
+          const item = items[idx]!
+          if (item.kind !== "text") continue
+          const currentBytes = Buffer.byteLength(sections[idx]!, "utf8")
+          const excess = totalBatchBytes - MAX_TEXT_FILE_PAGE_BYTES
+          const targetBytes = Math.max(1, currentBytes - excess)
+          const shrunk = fitTextFilePageToRenderedBytes(
+            currentPage,
+            (candidate) => renderReadTextBlock(item.filepath, candidate),
+            targetBytes,
+            targetBytes,
+          )
+          const nextBlock = renderReadTextBlock(item.filepath, shrunk)
+          totalBatchBytes += Buffer.byteLength(nextBlock, "utf8") - currentBytes
+          sections[idx] = nextBlock
+          fittedTextPages.set(idx, shrunk)
+        }
+      }
+      for (const [idx, page] of fittedTextPages) {
+        const item = items[idx]!
+        if (item.kind !== "text") continue
         nextPages[idx] = nextTextPage(page)
         totalReadLines += page.lines
         totalSourceLines += page.totalLines
-        sections.push(renderReadTextBlock(item.filepath, page))
         const range = page.lineContinues || page.column > 1
           ? `L${page.offset}:${page.column}–L${page.lastReadLine}:${page.lastReadColumn}`
           : `${page.lines}/${page.totalLines} lines`
@@ -688,7 +781,7 @@ export const ReadTool = Tool.define("read", {
         sources: [fileSource(source)],
       }
     }
-    const { page, key, revision } = await readObservedTextPage({
+    const { page: observedPage, key, revision } = await readObservedTextPage({
       ctx,
       files,
       filepath,
@@ -697,6 +790,12 @@ export const ReadTool = Tool.define("read", {
       limit: params.limit ?? DEFAULT_TEXT_FILE_LIMIT,
       original,
     })
+    const page = fitTextFilePageToRenderedBytes(
+      observedPage,
+      (candidate) => renderReadTextBlock(filepath, candidate),
+      MAX_TEXT_FILE_PAGE_BYTES,
+      MAX_TEXT_FILE_PAGE_BYTES,
+    )
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
     return {

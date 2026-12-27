@@ -589,7 +589,16 @@ export namespace EffectiveGenome {
     path: string
     projectID?: string | null
   }): RsiAssetContentResponse {
-    const clean = input.path.replaceAll("\\", "/").replace(/^\/+/, "")
+    const clean = input.path
+    if (
+      clean === "genome.json" ||
+      /[\0\r\n]/.test(clean) ||
+      clean.includes("\\") ||
+      clean.startsWith("/") ||
+      clean.split("/").some((part) => !part || part === "." || part === "..")
+    ) {
+      throw new RsiDomainError("invalid_genome", { affectedAssets: [clean] })
+    }
     const projectID = input.scope === "project" ? (input.projectID ?? currentProjectID()) : null
     const identity = GenomeTreeCache.getDeploymentSync(input.scope, projectID)
     if (!identity) throw new RsiDomainError("project_not_found")

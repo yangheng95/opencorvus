@@ -91,6 +91,8 @@ export namespace Tool {
         output: string
         /** Producer-owned summary for oversized structured results. Consumed before delivery. */
         summarize?: Truncate.Options["summarize"]
+        /** Producer-dropped prefix bytes before truncation so recovery hints stay factual. */
+        earlierDroppedBytes?: number
         /** Host-only paths from completed reads, consumed after the outer preview. */
         observedFiles?: string[]
         /** Captured with the page. Publish only when its consumer can receive it. */
@@ -171,6 +173,10 @@ export namespace Tool {
           if (script) {
             if (result.metadata.truncated === undefined) result.metadata = { ...result.metadata, truncated: false }
           } else if (result.metadata.truncated === undefined) {
+            const earlierDroppedBytes =
+              typeof result.earlierDroppedBytes === "number" && result.earlierDroppedBytes > 0
+                ? result.earlierDroppedBytes
+                : undefined
             const preview = await Truncate.modelResult(
               result,
               {
@@ -179,6 +185,7 @@ export namespace Tool {
                 direction: toolInfo.previewDirection,
                 maxBytes: toolInfo.previewMaxBytes,
                 samplePath: toolInfo.previewSamplePath,
+                ...(earlierDroppedBytes !== undefined ? { earlierDroppedBytes } : {}),
               },
               ctx.executionSurface,
             )
@@ -207,6 +214,7 @@ export namespace Tool {
             result = { ...result, ...preview }
           }
           if (result.summarize) delete result.summarize
+          if (result.earlierDroppedBytes !== undefined) delete result.earlierDroppedBytes
           if (!script && result.observedFiles && InstructionPrompt.carriesFileInstructions(id)) {
             const delivered = await InstructionPrompt.deliver(ctx, result.observedFiles, result.output)
             const { observedFiles, ...page } = result

@@ -6,6 +6,7 @@ import {
   ExpertSquadVirtualWorkflowsSchema,
   ProductPillarsSchema,
 } from "@/expert-squad/protocol-schema"
+import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "@/expert-squad/id"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
 import { ExpertSquadGenerationMetadataSchema } from "@/expert-squad/installation-metadata"
@@ -232,10 +233,32 @@ const EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION =
 const EXPERT_SQUAD_NAMESPACE_DESCRIPTION =
   'Physical package namespace. Required when `installationScope` is "project" or "global"; must be omitted when `installationScope` is "built_in" or omitted.'
 
-function validatePhysicalInstallationNamespace(
-  query: { installationScope?: "built_in" | "project" | "global"; namespace?: string },
+function validatePhysicalInstallationIdentity(
+  query: { id: string; installationScope?: "built_in" | "project" | "global"; namespace?: string },
   context: z.RefinementCtx,
 ) {
+  const idResult = ExpertSquadIDSchema.safeParse(query.id)
+  if (!idResult.success) {
+    for (const issue of idResult.error.issues) {
+      context.addIssue({
+        code: "custom",
+        message: issue.message,
+        path: ["id", ...issue.path],
+      })
+    }
+  }
+  if (query.namespace !== undefined) {
+    const nsResult = ExpertSquadNamespaceSchema.safeParse(query.namespace)
+    if (!nsResult.success) {
+      for (const issue of nsResult.error.issues) {
+        context.addIssue({
+          code: "custom",
+          message: issue.message,
+          path: ["namespace", ...issue.path],
+        })
+      }
+    }
+  }
   const installed = query.installationScope === "project" || query.installationScope === "global"
   if (installed === Boolean(query.namespace)) return
   context.addIssue({
@@ -258,7 +281,7 @@ export const ExpertSquadCatalogInspectionQuerySchema = z
     agentCursor: z.string().min(1).optional(),
   })
   .strict()
-  .superRefine(validatePhysicalInstallationNamespace)
+  .superRefine(validatePhysicalInstallationIdentity)
 
 export const ExpertSquadSettingsDetailQuerySchema = z
   .object({
@@ -270,7 +293,7 @@ export const ExpertSquadSettingsDetailQuerySchema = z
     namespace: z.string().min(1).max(160).optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
   })
   .strict()
-  .superRefine(validatePhysicalInstallationNamespace)
+  .superRefine(validatePhysicalInstallationIdentity)
 
 const ExpertSquadCatalogActiveSchema = z
   .object({

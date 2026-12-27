@@ -6,7 +6,11 @@ export type CompletedToolPart = Message.ToolPart & {
   state: Extract<Message.ToolPart["state"], { status: "completed" }>
 }
 
-export function toolOutputRecoveryHint(file: string) {
+export function toolOutputRecoveryHint(file: string, options?: { earlierDroppedBytes?: number }) {
+  const dropped = options?.earlierDroppedBytes ?? 0
+  if (dropped > 0) {
+    return `The tool output was truncated (${dropped} bytes exceeded the capture limit and were omitted). Retained output saved to: ${file}\nUse Read with offset/limit (or column for long lines) or search_code to view the required sections.`
+  }
   return `The tool output was truncated. Full output saved to: ${file}\nUse Read with offset/limit (or column for long lines) or search_code to view the required sections.`
 }
 

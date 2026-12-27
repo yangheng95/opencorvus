@@ -37,6 +37,7 @@ export namespace Truncate {
     summarize?: (outputPath?: string) => string
     sessionID?: string
     executionAuthority?: SessionExecutionAuthority
+    earlierDroppedBytes?: number
   }
 
   export function init() {
@@ -425,7 +426,7 @@ export namespace Truncate {
     await Filesystem.write(filepath, text)
     if (options.summarize) return { content: options.summarize(filepath), truncated: true, outputPath: filepath }
 
-    const hint = toolOutputRecoveryHint(filepath)
+    const hint = toolOutputRecoveryHint(filepath, { earlierDroppedBytes: options.earlierDroppedBytes })
     if (direction === "both") {
       return { content: `${both(true)}\n\n${hint}`, truncated: true, outputPath: filepath }
     }

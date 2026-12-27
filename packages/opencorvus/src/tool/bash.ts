@@ -36,7 +36,7 @@ import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
-import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
+import { DEFAULT_SHELL_OUTPUT_SPILL_LIMIT_BYTES, ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ProcessOutput } from "@/shell/process-output"
 import { createToolExecutionDeadline, createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import {
@@ -305,7 +305,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         throw error
       })
 
-      const liveOutput = new ShellOutputAccumulator()
+      const liveOutput = new ShellOutputAccumulator(undefined, {
+        maxSpillBytes: DEFAULT_SHELL_OUTPUT_SPILL_LIMIT_BYTES,
+      })
       ctx.metadata({ metadata: liveOutput.metadata(params.description) })
 
       const outputObserver =
@@ -577,13 +579,14 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           throw ProcessSupervisor.combineFailures("Bash yield-settled disposal failed", cleanupErrors)
         }
         liveOutput.end()
+        const capturedBeforeHandoff = await liveOutput.readFullResult()
         const resultMetadata: string[] = []
         if (sandboxEscalated) {
           resultMetadata.push("sandbox_permissions: escalated")
         }
         if (termination === "timeout") resultMetadata.push("command timed out before background handoff")
         if (termination === "cancelled") resultMetadata.push("User aborted the command")
-        const finalOutput = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
+        const finalOutput = shellResultOutput(capturedBeforeHandoff.text, exitCode, resultMetadata)
         return {
           title: params.description,
           metadata: {
@@ -602,6 +605,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
             description: params.description,
           },
+          ...(capturedBeforeHandoff.droppedBytes > 0
+            ? { earlierDroppedBytes: capturedBeforeHandoff.droppedBytes }
+            : {}),
           output: finalOutput,
         }
       }
@@ -645,6 +651,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           cleanupErrors.push(error)
         }
         if (cleanupErrors.length) {
+          await liveOutput.cleanupSpill()
           throw ProcessSupervisor.combineFailures("Bash execution and disposal failed", [
             ...(primaryError ? [primaryError] : []),
             ...cleanupErrors,
@@ -652,7 +659,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
       liveOutput.end()
-      const capturedResult = liveOutput.result
+      const captured = await liveOutput.readFullResult()
+      const capturedResult = captured.text
 
       const resultMetadata: string[] = []
       if (sandboxEscalated) {
@@ -691,6 +699,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
           description: params.description,
         },
+        ...(captured.droppedBytes > 0 ? { earlierDroppedBytes: captured.droppedBytes } : {}),
         output: finalOutput,
       }
     },

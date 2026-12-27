@@ -193,6 +193,73 @@ export function limitTextFilePage(page: TextFilePage, window: { lines: number; b
   return textPage(raw, page.offset, page.column, page.totalLines, partial, partial || window.byteLimited, window.bytes)
 }
 
+/**
+ * Enforce a strict UTF-8 byte ceiling on the rendered tool output (including
+ * wrappers, line-number prefixes, separators, and continuation notices) while
+ * deriving `nextOffset` / `nextColumn` from the exact rows actually emitted.
+ */
+export function fitTextFilePageToRenderedBytes(
+  page: TextFilePage,
+  render: (candidate: TextFilePage) => string,
+  maxRenderedBytes: number,
+  capLabelBytes = maxRenderedBytes,
+): TextFilePage {
+  if (page.raw.length === 0 || Buffer.byteLength(render(page), "utf8") <= maxRenderedBytes) {
+    return page
+  }
+  const makeLineCandidate = (count: number): TextFilePage => {
+    const truncatedByBytes = page.truncatedByBytes || count < page.raw.length
+    const lineContinues = count === page.raw.length ? page.lineContinues : false
+    return textPage(
+      page.raw.slice(0, count),
+      page.offset,
+      page.column,
+      page.totalLines,
+      lineContinues,
+      truncatedByBytes,
+      capLabelBytes,
+    )
+  }
+  let low = 1
+  let high = page.raw.length
+  let bestCount = 0
+  while (low <= high) {
+    const mid = (low + high) >>> 1
+    if (Buffer.byteLength(render(makeLineCandidate(mid)), "utf8") <= maxRenderedBytes) {
+      bestCount = mid
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+  if (bestCount >= 1) {
+    return makeLineCandidate(bestCount)
+  }
+  // Even the first whole line plus envelope exceeds maxRenderedBytes; slice
+  // line 1 cleanly along a UTF-8 boundary so column continuation always advances.
+  const firstBuf = Buffer.from(page.raw[0]!, "utf8")
+  let byteLow = 1
+  let byteHigh = firstBuf.byteLength
+  let bestPrefix = ""
+  while (byteLow <= byteHigh) {
+    const mid = (byteLow + byteHigh) >>> 1
+    const prefix = decodeUtf8Prefix(firstBuf, mid)
+    if (!prefix) {
+      byteLow = mid + 1
+      continue
+    }
+    const candidate = textPage([prefix], page.offset, page.column, page.totalLines, true, true, capLabelBytes)
+    if (Buffer.byteLength(render(candidate), "utf8") <= maxRenderedBytes) {
+      bestPrefix = prefix
+      byteLow = mid + 1
+    } else {
+      byteHigh = mid - 1
+    }
+  }
+  if (!bestPrefix) return makeLineCandidate(1)
+  return textPage([bestPrefix], page.offset, page.column, page.totalLines, true, true, capLabelBytes)
+}
+
 function textFilePageCollector(input: TextFilePageInput) {
   const limit = input.limit ?? DEFAULT_TEXT_FILE_LIMIT
   const offset = input.offset ?? 1

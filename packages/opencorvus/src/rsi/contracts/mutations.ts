@@ -162,6 +162,26 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
     })
   }
 })
+export function validateCanonicalGenomeAssetPath(
+  value: string,
+  ctx: z.RefinementCtx,
+  fieldPath: (string | number)[],
+) {
+  if (
+    value === "genome.json" ||
+    /[\0\r\n]/.test(value) ||
+    value.includes("\\") ||
+    value.startsWith("/") ||
+    value.split("/").some((part) => !part || part === "." || part === "..")
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: fieldPath,
+      message: "Genome asset path must be a canonical repository-relative forward-slash path",
+    })
+  }
+}
+
 export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
   microToolSource: z.string().min(1).nullable().optional(),
   extraEdits: z
@@ -177,6 +197,13 @@ export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
   content: z.string().nullable(),
   title: z.string().min(1).max(200),
   hypothesis: z.string().max(2000).optional(),
+}).superRefine((value, ctx) => {
+  validateCanonicalGenomeAssetPath(value.path, ctx, ["path"])
+  if (value.extraEdits) {
+    for (let index = 0; index < value.extraEdits.length; index++) {
+      validateCanonicalGenomeAssetPath(value.extraEdits[index]!.path, ctx, ["extraEdits", index, "path"])
+    }
+  }
 })
 export const RsiSkillActionRequestSchema = RsiMutationSchema.extend({
   skillName: z.string().regex(/^[a-zA-Z0-9_-]+$/),

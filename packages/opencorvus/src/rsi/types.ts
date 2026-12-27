@@ -101,6 +101,7 @@ export {
   RsiPromoteRequestSchema,
   RsiPolicyUpdateRequestSchema,
   RsiAssetEditRequestSchema,
+  validateCanonicalGenomeAssetPath,
   RsiSkillActionRequestSchema,
   RsiBudgetResolveRequestSchema,
   type RsiMutation,

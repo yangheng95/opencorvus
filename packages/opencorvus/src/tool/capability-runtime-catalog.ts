@@ -73,10 +73,12 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
   caller: CapabilityCaller
   missionSurface?: MissionSkillRuntime.Surface
   missionGrants?: HarnessGrantSet
+  installedSkills?: readonly SkillManager.Installed[]
   snapshot: CapabilityCatalogSnapshot
   mcpToolParentBindings: McpToolParentBindingV2[]
 }> {
   let missionSurface: MissionSkillRuntime.Surface | undefined
+  let installedSkills: readonly SkillManager.Installed[] | undefined
   const contract = SessionRuntimeContractStore.get(input.sessionID)
   const session = await Session.get(input.sessionID)
   const caller = resolveCapabilityCaller({
@@ -353,6 +355,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
       discoverableGrantRefs.filter((ref) => ref.kind === "skill").map((ref) => ref.local_ref),
     )
     const installed = await readOwner("skill-manager", () => SkillManager.installedCatalogSnapshot())
+    installedSkills = installed.skills
     const skillDescriptors = installed.skills.map((skill) =>
       descriptor({
         ref: capabilityRef({
@@ -430,6 +433,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
   return {
     caller,
     ...(missionSurface && { missionSurface, missionGrants: harnessGrants }),
+    ...(installedSkills && { installedSkills }),
     snapshot,
     mcpToolParentBindings: mcpToolParentBindings.sort((left, right) =>
       compareCanonicalStrings(CapabilityRefCodec.encode(left.tool_ref), CapabilityRefCodec.encode(right.tool_ref)),

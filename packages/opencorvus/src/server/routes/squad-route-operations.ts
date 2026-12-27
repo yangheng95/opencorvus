@@ -22,7 +22,7 @@ import { taskPackageRevisionForSession } from "@/engine/task-package-projection"
 import { ExpertSquadPackageError, CatalogQuery, ReleasePayloadInput } from "./squad-route-contracts"
 
 export async function resolvedCatalog(query: z.output<typeof CatalogQuery>) {
-  if (query.sessionID) await assertActiveProjectSession(query.sessionID)
+  if (query.sessionID !== undefined) await assertActiveProjectSession(query.sessionID)
   const { projectConfig, effectiveConfig, projectDirectory, sessionOverlay, owner } = await EffectiveConfig.catalog(
     query.sessionID,
   )

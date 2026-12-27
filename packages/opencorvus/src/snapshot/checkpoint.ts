@@ -321,6 +321,16 @@ function matchesAfter(current: Observation, change: PreparedChange): current is 
   return change.executableAfter === undefined || Boolean(current.mode & 0o100) === change.executableAfter
 }
 
+const rewindRestoredEntry = z.strictObject({
+  filePath: z.string().min(1),
+  existedBefore: z.boolean(),
+  beforeHash: blobHash.optional(),
+  beforeMode: z.number().int().min(0).max(0o777).optional(),
+  afterCheckpointID: z.string().min(1).optional(),
+  afterPatchHash: z.string().min(1).optional(),
+})
+export type RewindRestoredEntry = z.infer<typeof rewindRestoredEntry>
+
 // The same session lock protects staging, publication and restart reconciliation.
 // Only the in-flight file can have changed since the last durable acknowledgement.
 const rewindJournal = z.strictObject({
@@ -332,7 +342,13 @@ const rewindJournal = z.strictObject({
   targetMessageID: z.string().min(1),
   forkedSessionID: z.string().optional(),
   files: z.array(z.string()),
-  pending: checkpointEntry.optional(),
+  restored: z.array(rewindRestoredEntry).optional(),
+  pending: checkpointEntry
+    .extend({
+      afterCheckpointID: z.string().min(1).optional(),
+      afterPatchHash: z.string().min(1).optional(),
+    })
+    .optional(),
 })
 export type RewindReceipt = z.infer<typeof rewindJournal>
 type PublishRewind = (receipt: RewindReceipt) => void
@@ -358,6 +374,15 @@ async function recoverRewind(sessionID: string, publish: PublishRewind) {
     if (pending) {
       if (await atRewindTarget(pending)) {
         receipt.files.push(pending.filePath)
+        receipt.restored ??= []
+        receipt.restored.push({
+          filePath: pending.filePath,
+          existedBefore: pending.existedBefore,
+          ...(pending.beforeHash ? { beforeHash: pending.beforeHash } : {}),
+          ...(pending.beforeMode !== undefined ? { beforeMode: pending.beforeMode } : {}),
+          ...(pending.afterCheckpointID ? { afterCheckpointID: pending.afterCheckpointID } : {}),
+          ...(pending.afterPatchHash ? { afterPatchHash: pending.afterPatchHash } : {}),
+        })
       }
       delete receipt.pending
     }
@@ -380,6 +405,13 @@ type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
 
 export type RewindFile = FileCheckpointEntry & {
   resumeBefore?: boolean
+  checkpointID?: string
+  patchHash?: string
+  restoredFrom?: {
+    existedBefore: boolean
+    beforeHash?: string
+    beforeMode?: number
+  }
   snapshot?: {
     known: boolean
     executableAfter?: boolean
@@ -417,6 +449,8 @@ async function revertFiles(
     continuous: boolean
     executableAfter?: boolean
     afterMode?: number
+    lastCheckpointID?: string
+    lastPatchHash?: string
   }>()
   for (const file of files) {
     const key = Filesystem.normalizeForCompare(file.filePath)
@@ -430,19 +464,34 @@ async function revertFiles(
         continuous,
         executableAfter: file.snapshot?.executableAfter ?? file.executableAfter,
         afterMode: file.afterMode,
+        lastCheckpointID: file.checkpointID,
+        lastPatchHash: file.patchHash,
       })
       continue
     }
     if (file.resumeBefore) prior.resumed = file
-    prior.continuous &&= continuous && prior.after === file.beforeHash && file.existedBefore === Boolean(prior.after)
-    if (prior.afterMode !== undefined && file.beforeMode !== undefined) {
-      prior.continuous &&= (file.beforeMode & 0o777) === (prior.afterMode & 0o777)
-    } else if (prior.executableAfter !== undefined && file.beforeMode !== undefined) {
-      prior.continuous &&= Boolean(file.beforeMode & 0o100) === prior.executableAfter
+    if (file.restoredFrom) {
+      const restoredHash = file.restoredFrom.existedBefore ? file.restoredFrom.beforeHash : undefined
+      prior.continuous &&=
+        continuous &&
+        restoredHash === file.beforeHash &&
+        file.existedBefore === file.restoredFrom.existedBefore
+      if (file.restoredFrom.beforeMode !== undefined && file.beforeMode !== undefined) {
+        prior.continuous &&= (file.beforeMode & 0o777) === (file.restoredFrom.beforeMode & 0o777)
+      }
+    } else {
+      prior.continuous &&= continuous && prior.after === file.beforeHash && file.existedBefore === Boolean(prior.after)
+      if (prior.afterMode !== undefined && file.beforeMode !== undefined) {
+        prior.continuous &&= (file.beforeMode & 0o777) === (prior.afterMode & 0o777)
+      } else if (prior.executableAfter !== undefined && file.beforeMode !== undefined) {
+        prior.continuous &&= Boolean(file.beforeMode & 0o100) === prior.executableAfter
+      }
     }
     prior.executableAfter = file.snapshot?.executableAfter ?? file.executableAfter
     prior.afterMode = file.afterMode
     prior.after = file.afterHash
+    prior.lastCheckpointID = file.checkpointID ?? prior.lastCheckpointID
+    prior.lastPatchHash = file.patchHash ?? prior.lastPatchHash
     const nextAfterPath = file.snapshot?.afterFilePath ?? file.filePath
     prior.afterFilePath = path.basename(nextAfterPath) !== path.basename(prior.first.filePath) ? nextAfterPath : undefined
   }
@@ -498,6 +547,7 @@ async function revertFiles(
       }
       if (rewind) await recoverRewind(sessionID, rewind.publish)
       const revertedFiles: string[] = []
+      const restoredEntries: RewindRestoredEntry[] = []
       const receipt: RewindReceipt | undefined = rewind && {
         version: 1,
         operationID: randomUUID(),
@@ -506,6 +556,7 @@ async function revertFiles(
         directory: ProjectInstanceContext.use().directory,
         targetMessageID: rewind.targetMessageID,
         files: revertedFiles,
+        restored: restoredEntries,
       }
       const save = async () => {
         if (receipt) await Filesystem.writeDurableAtomic(journalPath(sessionID), JSON.stringify(receipt), 0o600)
@@ -526,8 +577,16 @@ async function revertFiles(
           continue
         }
         if (receipt) {
-          const { first } = changes.get(Filesystem.normalizeForCompare(filePath))!
-          receipt.pending = { filePath, existedBefore: first.existedBefore, beforeHash: first.beforeHash, beforeMode: first.beforeMode }
+          const chain = changes.get(Filesystem.normalizeForCompare(filePath))!
+          const { first } = chain
+          receipt.pending = {
+            filePath,
+            existedBefore: first.existedBefore,
+            ...(first.beforeHash ? { beforeHash: first.beforeHash } : {}),
+            ...(first.beforeMode !== undefined ? { beforeMode: first.beforeMode } : {}),
+            ...(chain.lastCheckpointID ? { afterCheckpointID: chain.lastCheckpointID } : {}),
+            ...(chain.lastPatchHash ? { afterPatchHash: chain.lastPatchHash } : {}),
+          }
           await save()
         }
         if (replace) {
@@ -560,6 +619,16 @@ async function revertFiles(
         if (receipt) await Filesystem.syncDirectoryMetadata(path.dirname(filePath))
         revertedFiles.push(filePath)
         if (receipt) {
+          if (receipt.pending) {
+            restoredEntries.push({
+              filePath: receipt.pending.filePath,
+              existedBefore: receipt.pending.existedBefore,
+              ...(receipt.pending.beforeHash ? { beforeHash: receipt.pending.beforeHash } : {}),
+              ...(receipt.pending.beforeMode !== undefined ? { beforeMode: receipt.pending.beforeMode } : {}),
+              ...(receipt.pending.afterCheckpointID ? { afterCheckpointID: receipt.pending.afterCheckpointID } : {}),
+              ...(receipt.pending.afterPatchHash ? { afterPatchHash: receipt.pending.afterPatchHash } : {}),
+            })
+          }
           delete receipt.pending
           await save()
         }

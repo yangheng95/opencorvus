@@ -102,10 +102,10 @@ export namespace InvariantVerifier {
         .map((d) => d.tier),
     ) as RsiTier
   }
-  export function checkInstructions(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>) {
-    const blocks = new Map<string, string>()
-    const review: string[] = []
-    for (const [path, text] of after) {
+  function instructionBlockOccurrences(tree: ReadonlyMap<string, string>) {
+    const counts = new Map<string, Map<string, number>>()
+    const tokensByBlock = new Map<string, number>()
+    for (const [path, text] of tree) {
       if (!/^(?:overrides\/models\/[^/]+\/)?prompts\//.test(path) && !path.endsWith(".md")) continue
       for (const raw of text.split(/\r?\n\s*\r?\n|(?=^#{1,6}\s)/m)) {
         const block = raw
@@ -115,19 +115,55 @@ export namespace InvariantVerifier {
           .toLowerCase()
         const n = Token.estimate(block)
         if (n <= 128) continue
-        const existing = blocks.get(block)
-        if (existing && (before.get(path) !== text || before.get(existing) !== after.get(existing)))
-          throw new RsiDomainError("duplicate_instruction_block", {}, existing + " / " + path)
+        tokensByBlock.set(block, n)
+        let byPath = counts.get(block)
+        if (!byPath) {
+          byPath = new Map<string, number>()
+          counts.set(block, byPath)
+        }
+        byPath.set(path, (byPath.get(path) ?? 0) + 1)
+      }
+    }
+    return { counts, tokensByBlock }
+  }
+
+  export function checkInstructions(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>) {
+    const prior = instructionBlockOccurrences(before)
+    const next = instructionBlockOccurrences(after)
+    const seen = new Map<string, string>()
+    const review: string[] = []
+    for (const [block, afterPaths] of next.counts) {
+      const beforePaths = prior.counts.get(block)
+      let totalAfter = 0
+      for (const count of afterPaths.values()) totalAfter += count
+      if (totalAfter > 1) {
+        let addedPath: string | undefined
+        let existingPath: string | undefined
+        for (const [path, count] of afterPaths) {
+          const prevCount = beforePaths?.get(path) ?? 0
+          if (count > prevCount && !addedPath) addedPath = path
+          else if (!existingPath) existingPath = path
+        }
+        if (addedPath) {
+          const otherPath = existingPath ?? addedPath
+          throw new RsiDomainError("duplicate_instruction_block", {}, otherPath + " / " + addedPath)
+        }
+      }
+      const n = next.tokensByBlock.get(block) ?? 0
+      for (const [path, count] of afterPaths) {
+        const prevCount = beforePaths?.get(path) ?? 0
         if (n > 256) {
           const words = new Set(block.split(" "))
-          for (const [other, source] of blocks) {
-            if (before.get(path) === text && before.get(source) === after.get(source)) continue
+          for (const [other, source] of seen) {
+            const sourcePrev = prior.counts.get(other)?.get(source) ?? 0
+            const sourceNext = next.counts.get(other)?.get(source) ?? 0
+            if (count <= prevCount && sourceNext <= sourcePrev) continue
             const tokens = new Set(other.split(" "))
             const intersection = [...words].filter((t) => tokens.has(t)).length
             if (intersection / (tokens.size + words.size - intersection) > 0.85) review.push(source + " / " + path)
           }
         }
-        blocks.set(block, path)
+        if (!seen.has(block)) seen.set(block, path)
       }
     }
     return review
