@@ -211,6 +211,8 @@ jobs:
 
       - name: Set up Rust for native runtime tests
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Install Linux test runtime dependencies
         if: runner.os == 'Linux'
@@ -242,8 +244,10 @@ jobs:
 
       - name: Test Windows process supervisor
         if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        shell: bash
         run: |
           cargo fetch --locked --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
+          cargo clippy --locked --offline --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --offline --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
 
       - name: Check Windows public package assembly
@@ -261,7 +265,11 @@ jobs:
         if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
         env:
           OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
-        run: cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml
+        shell: bash
+        run: |
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features --all-targets -- -D warnings
+          cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol
 
       - name: Select backend evidence root
         id: test-evidence
@@ -362,6 +370,9 @@ jobs:
         run: |
           bun test --cwd packages/plugin ./test/
           bun test --cwd packages/channel-config ./test/webhook-defaults.test.ts
+          bun test --cwd packages/channel-config ./test/round8-endpoint-validation.test.ts
+          bun test --cwd packages/channel-config ./test/round13-18292-channel-config-remediation.test.ts
+          bun test --cwd packages/channel-config ./test/round19-webhook-path.test.ts
 
       - name: Verify website market capability counts
         working-directory: packages/web
@@ -386,6 +397,8 @@ jobs:
       - uses: ./.github/actions/setup-overlay-runtime
         timeout-minutes: 15
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -393,7 +406,9 @@ jobs:
             packages/opencorvus/native/project-index -> target
 
       - name: Test native project index
-        run: cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml
+        run: |
+          cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml
 
       - name: Build embedded runtime for native tests
         run: |
@@ -404,6 +419,8 @@ jobs:
         env:
           OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
         run: |
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features --all-targets -- -D warnings
           cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml
           cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features
 

@@ -125,7 +125,7 @@ export function architectureSections(locale: ArchLocale, selection = resolveArch
   const sections = {
     "view-tabs": tabs,
     stats,
-    "domain-count": facts[0]!,
+    "domain-count": publicNumbers(locale === "zh" ? "zh-cn" : "root").count(domains.length),
     "domain-list": list,
     "view-title": text(view.title),
     "view-summary": text(view.summary),

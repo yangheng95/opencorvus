@@ -629,3 +629,33 @@ fn unbound_launch_requires_exact_loopback_origin_and_positive_port() {
         }
     });
 }
+
+#[test]
+fn blank_startup_diagnostics_serialize_as_a_minimal_health_failure() {
+    use crate::lifecycle::start_configured_server;
+    with_live_child(7878, |server, info, launch| {
+        let receipt = serde_json::json!({
+            "schemaVersion":1, "occurrenceID":launch.id, "outcome":"failed",
+            "error":"startup failed", "errorCode":"  ", "databasePath":"", "backupPath":"\t"
+        });
+        fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
+        let outcome = start_configured_server(
+            server,
+            Ok(None),
+            |_| Ok(info.clone()),
+            |_| Ok("overlay-startup.log".into()),
+        )
+        .unwrap();
+        let ManagedServerOutcome::Failed(failure) = outcome else {
+            panic!("expected a health failure")
+        };
+        assert_eq!(
+            serde_json::to_value(failure.details().unwrap()).unwrap(),
+            serde_json::json!({"failureKind":"other"})
+        );
+        assert_eq!(
+            acknowledged(launch, &info),
+            Err("Managed backend startup failed: startup failed".into())
+        );
+    });
+}

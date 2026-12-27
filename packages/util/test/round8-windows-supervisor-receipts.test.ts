@@ -11,9 +11,9 @@ describe("Round 8 Windows supervisor post-start cancellation receipt (AA-07)", (
       const base = {
         request_id: "req_1",
         runtime_occurrence_id: "occ_1",
-        helper_pid: 1001,
+        helper_pid: 0xffffffff,
         target_pid: 2002,
-        target_process_instance_id: "inst_2002",
+        target_process_instance_id: "win32:2002",
       }
       await writeFile(
         path.join(dir, "ready.json"),

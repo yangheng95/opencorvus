@@ -286,17 +286,20 @@ pub(crate) async fn pick_dir<R: Runtime>(
     let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
         .await
         .map_err(|error| format!("[folder_dialog_failed] {error}"))?;
-    let result = match picked {
-        Some(item) => Some(
-            item.into_path()
-                .map_err(|_| "picked directory is not a filesystem path".to_string())?
-                .to_string_lossy()
-                .to_string(),
-        ),
-        None => None,
-    };
+    picked
+        .map(|item| {
+            let path = item
+                .into_path()
+                .map_err(|_| "picked directory is not a filesystem path".to_string())?;
+            picked_directory_text(&path)
+        })
+        .transpose()
+}
 
-    Ok(result)
+fn picked_directory_text(path: &Path) -> Result<String, String> {
+    path.to_str().map(str::to_owned).ok_or_else(|| {
+        "[unsupported_directory_encoding] picked directory has a non-UTF-8 path".to_string()
+    })
 }
 
 #[cfg(test)]
@@ -305,6 +308,26 @@ mod tests {
     use super::*;
     #[cfg(windows)]
     use std::fs;
+
+    #[test]
+    fn directory_selection_preserves_unicode_and_reports_unsupported_encoding() {
+        let path = "项目/𠮷";
+        assert_eq!(picked_directory_text(Path::new(path)), Ok(path.into()));
+        #[cfg(windows)]
+        let invalid = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0xd800])
+        };
+        #[cfg(unix)]
+        let invalid = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(vec![0xff])
+        };
+        assert_eq!(
+            picked_directory_text(Path::new(&invalid)),
+            Err("[unsupported_directory_encoding] picked directory has a non-UTF-8 path".into())
+        );
+    }
 
     #[test]
     fn external_launcher_confirms_spawn_and_reaps_the_real_exit() {

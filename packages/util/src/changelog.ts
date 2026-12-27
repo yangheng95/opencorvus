@@ -75,32 +75,28 @@ const releaseParser = createMarkdownParser()
 
 type MarkdownBlockToken = {
   type: string
-  raw?: string
   text?: string
   tokens?: readonly MarkdownBlockToken[]
-  items?: readonly { tokens?: readonly MarkdownBlockToken[] }[]
+  items?: readonly MarkdownBlockToken[]
+  header?: readonly MarkdownBlockToken[]
+  rows?: readonly MarkdownBlockToken[][]
 }
 
 function hasVisibleChangelogContent(tokens: readonly MarkdownBlockToken[]): boolean {
-  for (const token of tokens) {
-    if (token.type === "space" || token.type === "hr" || token.type === "heading") continue
-    if (token.type === "html") {
-      const stripped = (token.raw ?? token.text ?? "").replace(/<!--[\s\S]*?-->/g, "").trim()
-      if (stripped) return true
-      continue
+  return tokens.some((token) => {
+    if (["space", "hr", "heading", "def"].includes(token.type)) return false
+    if (token.type === "table") {
+      return [token.header ?? [], ...(token.rows ?? [])].some(hasVisibleChangelogContent)
     }
-    if (token.type === "list") {
-      if (token.items?.some((item) => hasVisibleChangelogContent(item.tokens ?? []))) return true
-      continue
-    }
-    if (token.type === "blockquote") {
-      if (hasVisibleChangelogContent(token.tokens ?? [])) return true
-      continue
-    }
-    const candidate = (token.text ?? token.raw ?? "").replace(/<!--[\s\S]*?-->/g, "").trim()
-    if (candidate) return true
-  }
-  return false
+    if (token.items) return hasVisibleChangelogContent(token.items)
+    if (token.tokens) return hasVisibleChangelogContent(token.tokens)
+    const text = token.text ?? ""
+    if (token.type === "code" || token.type === "codespan") return Boolean(text.trim())
+    const visible = token.type === "html"
+      ? text.replace(/<!--[\s\S]*?-->|<\/?[a-z][^>]*>/gi, "")
+      : text
+    return Boolean(visible.replace(/&(?:nbsp|#160|#x0*a0);/gi, " ").trim())
+  })
 }
 
 function localizedNotes(body: string, version: string): Record<ChangelogLocale, string> {

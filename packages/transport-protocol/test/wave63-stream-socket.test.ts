@@ -86,3 +86,14 @@ test("socket preserves mixed delimiters and terminal data at every UTF-8 byte sp
     expect(events).toEqual(["你好", "a\n🎤", "", "last"])
   }
 })
+
+test("stream response reason phrases obey HTTP ByteString limits", () => {
+  for (const statusText of ["", "OK\tready", "Caf\u00e9", "\x80\xff"]) {
+    const control = { ...response, statusText }
+    expect(decodeStreamSocketControl(control)).toEqual(control)
+    expect(new Response(null, control).status).toBe(200)
+  }
+  for (const statusText of ["bad\r", "\n", "\x00", "\x01", "\x0b", "\x1f", "\x7f", "\u0100", "错误"]) {
+    expect(() => decodeStreamSocketControl({ ...response, statusText })).toThrow(TypeError)
+  }
+})

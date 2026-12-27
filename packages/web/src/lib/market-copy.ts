@@ -2,6 +2,42 @@ import { publicPath, type PublicLocale } from "../content/public-market"
 import { publicNumbers } from "./numbers"
 import type { WebsitePublicationSummary } from "./website-registry-contract"
 
+/** A missing record is a successful registry read. Only read failures are outages. */
+export async function marketPage<T extends object>(
+  locale: PublicLocale,
+  response: ResponseInit & { headers: Headers },
+  read: () => Promise<T>,
+) {
+  try {
+    return { page: await read() }
+  } catch {
+    response.status = 503
+    response.statusText = "Service Unavailable"
+    response.headers.set("Cache-Control", "no-store")
+    return { error: marketUnavailable(locale) }
+  }
+}
+
+function marketUnavailable(locale: PublicLocale) {
+  return locale === "zh-cn"
+    ? {
+        title: "专家团市场暂时不可用",
+        description: "暂时无法读取专家团目录，请稍后再试。",
+        reload: "重新加载",
+      }
+    : {
+        title: "Expert Squad Market temporarily unavailable",
+        description: "We couldn't load the catalog. Please try again in a moment.",
+        reload: "Reload page",
+      }
+}
+
+export function downloadTransportError(locale: PublicLocale) {
+  return locale === "zh-cn"
+    ? "暂时无法获取发布文件。请检查网络连接后重试。"
+    : "The publication files are temporarily unavailable. Check your connection and try again."
+}
+
 export function marketCopy(locale: PublicLocale, size: number, publication: WebsitePublicationSummary) {
   const { count } = publicNumbers(locale)
   return locale === "zh-cn"
@@ -20,13 +56,13 @@ export function marketCopy(locale: PublicLocale, size: number, publication: Webs
         downloadAllNote: `其中 ${count(publication.embeddedAlreadyAvailable)} 个已经内置于客户端，${count(publication.bundledMarketImportable)} 个可由客户端导入。`,
         enhance: "启用 JavaScript 并完成加载后可搜索、筛选和下载。下方目录与详情链接可直接浏览。",
         expired: "发布已过期或目录已更新。请刷新页面获取最新版本。",
-        storage: "无法访问本地存储，无法验证发布版本。请允许存储后刷新页面。",
+        storage: "无法访问本地存储，无法验证发布版本。请允许存储后重试。",
         retry: "重试下载",
         trust: "查看可信机制",
         downloadPreparing: "正在读取当前签名发布…",
         downloadVerifying: "正在校验资源包字节与 SHA-256…",
         downloadReady: "签名目录与内容寻址资源包已经匹配。",
-        downloadUnavailable: "签名、版本、过期时间或资源摘要未通过校验；不会提供未签名替代文件。",
+        downloadUnavailable: "发布签名、版本或资源摘要未通过验证。下载已停止。",
         chooseTitle: "三步判断适配度",
         chooseSteps: [
           ["01 · 看选择说明", "先确认当前结果是否落在团队边界内，而不是只看名称。"],
@@ -69,14 +105,14 @@ export function marketCopy(locale: PublicLocale, size: number, publication: Webs
         downloadAllNote: `${count(publication.embeddedAlreadyAvailable)} are already embedded in the client and ${count(publication.bundledMarketImportable)} can be imported by the client.`,
         enhance: "Search, filters and downloads require JavaScript. Browse the full catalog and detail links below.",
         expired: "This publication has expired or changed. Refresh the page to get the current version.",
-        storage: "Local storage is unavailable. Allow storage and refresh to verify the publication version.",
+        storage: "Local storage is unavailable. Allow storage and retry to verify the publication version.",
         retry: "Retry download",
         trust: "Read the trust model",
         downloadPreparing: "Reading the current signed publication…",
         downloadVerifying: "Verifying bundle bytes and SHA-256…",
         downloadReady: "The signed catalog matches the content-addressed bundle.",
         downloadUnavailable:
-          "Signature, version, expiry, or resource digest validation failed. No unsigned fallback will be offered.",
+          "The publication signature, version or resource digest failed verification. Download stopped.",
         chooseTitle: "Three checks before choosing",
         chooseSteps: [
           [

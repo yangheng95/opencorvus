@@ -1,4 +1,5 @@
 use super::arguments::launch_request;
+use super::handles::SuspendedTarget;
 use super::identity::process_instance_id;
 use super::protocol::{Request, TerminalOutcome};
 use super::receipts::{
@@ -7,7 +8,7 @@ use super::receipts::{
 };
 use super::settlement::{
     cancellation_reason, settle_suspended_cancellation, settle_target_after_failure,
-    terminate_job_once, wait_for_job_active_process_zero,
+    terminate_job_once, wait_for_job_active_process_zero, SettlementBudget,
 };
 use super::spawn::prepare_target;
 use super::transfer::commit_transfer_if_requested;
@@ -36,8 +37,20 @@ fn pre_target_identity(request: &Request) -> (String, String, String) {
     }
 }
 
+// Breakaway applies only to children created after the transfer. Once the
+// successor exits, terminate provisional members and arm the existing budget.
+// The former owner's cancellation file no longer controls this Job.
+pub(super) fn settle_transferred_job(
+    budget: &SettlementBudget,
+    target: &SuspendedTarget,
+) -> Result<(), String> {
+    let mut terminated = false;
+    terminate_job_once(target.job.0, &mut terminated)?;
+    wait_for_job_active_process_zero(budget, target.job.0, "", None, &mut terminated)
+}
+
 pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, String> {
-    let budget = super::settlement::SettlementBudget::new(budget_ms);
+    let budget = SettlementBudget::new(budget_ms);
     let (launch_failed_file, request_id, runtime_occurrence_id) = pre_target_identity(&request);
     let request = match launch_request(request) {
         Ok(request) => request,
@@ -219,23 +232,22 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             fail("root_exit", error)
         }
     })?;
-    if !transferred && (request.terminate_children_on_root_exit || request.detached) {
-        terminate_job_once(target.job.0, &mut cancelled)
-            .map_err(|error| fail("terminate", error))?;
-    }
-    let (cancel, owner) = if transferred {
-        ("", None)
+    if transferred {
+        settle_transferred_job(&budget, &target)?;
     } else {
-        (request.cancel_file.as_str(), Some(owner.0))
-    };
-    wait_for_job_active_process_zero(&budget, target.job.0, cancel, owner, &mut cancelled)
-        .map_err(|error| {
-            if transferred {
-                error
-            } else {
-                fail("membership", error)
-            }
-        })?;
+        if request.terminate_children_on_root_exit || request.detached {
+            terminate_job_once(target.job.0, &mut cancelled)
+                .map_err(|error| fail("terminate", error))?;
+        }
+        wait_for_job_active_process_zero(
+            &budget,
+            target.job.0,
+            &request.cancel_file,
+            Some(owner.0),
+            &mut cancelled,
+        )
+        .map_err(|error| fail("membership", error))?;
+    }
     publish_settlement_marker(
         &request,
         target.pid,

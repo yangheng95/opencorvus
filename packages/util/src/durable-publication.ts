@@ -69,7 +69,7 @@ type SubjectCallbackScope = {
   lease: string
   parent?: SubjectCallbackScope
   active: boolean
-  pending: Set<Promise<unknown>>
+  tail?: Promise<void>
 }
 
 /** Exact deterministic digest for a file, directory or symbolic-link tree. */
@@ -237,7 +237,10 @@ async function readOptional(file: string): Promise<unknown | undefined> {
  * Physical existence is never interpreted as completion by this layer.
  */
 export class DurablePublicationStore {
-  private static readonly heldSubjects = new AsyncLocalStorage<Map<string, SubjectCallbackScope> | undefined>()
+  private static readonly heldSubjects = new AsyncLocalStorage<{
+    owners: Map<string, SubjectCallbackScope>
+    prepared?: Promise<void>
+  } | undefined>()
   private static readonly activeSubjectLeases = new Map<string, string>()
   private static readonly subjectAdmissions = new Map<string, Promise<void>>()
 
@@ -265,44 +268,61 @@ export class DurablePublicationStore {
     parent: SubjectCallbackScope | undefined,
     run: (owner: DurablePublicationSubjectOwner) => Promise<T>,
   ): Promise<T> {
-    const scope: SubjectCallbackScope = { lease, parent, active: true, pending: new Set() }
-    const next = new Map(DurablePublicationStore.heldSubjects.getStore() ?? [])
-    next.set(key, scope)
+    const scope: SubjectCallbackScope = { lease, parent, active: true }
+    const owners = new Map(DurablePublicationStore.heldSubjects.getStore()?.owners)
+    owners.set(key, scope)
     const owner: DurablePublicationSubjectOwner = Object.freeze({
       isCurrent() {
-        const current = DurablePublicationStore.activeScope(DurablePublicationStore.heldSubjects.getStore()?.get(key))
+        const current = DurablePublicationStore.activeScope(DurablePublicationStore.heldSubjects.getStore()?.owners.get(key))
         return current?.lease === lease && DurablePublicationStore.activeSubjectLeases.get(key) === lease
       },
       assertCurrent() {
         if (!this.isCurrent()) throw new DurablePublicationOwnershipLostError()
       },
     })
-    const operation = Promise.resolve().then(() =>
-      DurablePublicationStore.heldSubjects.run(next, async () => {
+    // Only siblings contend. A child receives a fresh scope for its own
+    // descendants, so a nested mutation never waits on its calling parent.
+    const operation = (parent?.tail ?? Promise.resolve()).then(() =>
+      DurablePublicationStore.heldSubjects.run({ owners }, async () => {
         try {
           owner.assertCurrent()
           const result = await run(owner)
           owner.assertCurrent()
           return result
         } finally {
-          while (scope.pending.size > 0) await Promise.allSettled([...scope.pending])
+          while (scope.tail) {
+            const pending = scope.tail
+            await pending
+            if (scope.tail === pending) break
+          }
           scope.active = false
         }
       }),
     )
-    parent?.pending.add(operation)
-    try {
-      return await operation
-    } finally {
-      parent?.pending.delete(operation)
-    }
+    // A failed child reports to its caller and releases the next sibling.
+    if (parent) parent.tail = operation.then(() => undefined, () => undefined)
+    return operation
   }
 
-  async withSubjectLock<T>(
+  withSubjectLock<T>(
     kind: string,
     subject: string,
     run: (owner: DurablePublicationSubjectOwner) => Promise<T>,
   ): Promise<T> {
+    return this.admitSubject(kind, subject, run)
+  }
+
+  private withOccurrenceLock<T>(
+    kind: string,
+    occurrenceID: string,
+    run: (owner: DurablePublicationSubjectOwner, subject: string) => Promise<T>,
+  ) {
+    const subject = this.readIntent(kind, occurrenceID).then(({ intent }) => intent.subject)
+    return this.admitSubject(kind, subject, run)
+  }
+
+  private async prepareSubject(kind: string, source: string | Promise<string>) {
+    const subject = await source
     segment(kind, "publication kind")
     if (!subject) throw new Error("Durable publication subject must not be empty")
     const lockDirectory = path.join(this.root, ".locks")
@@ -317,9 +337,24 @@ export class DurablePublicationStore {
         : path.resolve(physicalLockDirectory)
     const subjectKey = createHash("sha256").update(`${kind}\0${subject}`).digest("hex")
     const leaseKey = `${rootKey}\0${subjectKey}`
-    const inherited = DurablePublicationStore.activeScope(
-      DurablePublicationStore.heldSubjects.getStore()?.get(leaseKey),
-    )
+    return { lockDirectory, subjectKey, leaseKey, subject }
+  }
+
+  private async admitSubject<T>(
+    kind: string,
+    source: string | Promise<string>,
+    callback: (owner: DurablePublicationSubjectOwner, subject: string) => Promise<T>,
+  ): Promise<T> {
+    // Register before the first await. Concurrent intent reads and realpath
+    // calls may finish in reverse order. Only order their admission here,
+    // never wait for another subject's file lease or callback.
+    const context = DurablePublicationStore.heldSubjects.getStore()
+    const precedingLookup = context?.prepared
+    const lookup = this.prepareSubject(kind, source).finally(() => precedingLookup)
+    if (context) context.prepared = lookup.then(() => undefined, () => undefined)
+    const { lockDirectory, subjectKey, leaseKey, subject } = await lookup
+    const run = (owner: DurablePublicationSubjectOwner) => callback(owner, subject)
+    const inherited = DurablePublicationStore.activeScope(context?.owners.get(leaseKey))
     if (inherited) {
       if (DurablePublicationStore.activeSubjectLeases.get(leaseKey) !== inherited.lease) {
         throw new DurablePublicationOwnershipLostError()
@@ -419,9 +454,8 @@ export class DurablePublicationStore {
     kind: string,
     input: Omit<DurablePublicationPhase, "schemaVersion">,
   ): Promise<DurablePublicationOccurrence> {
-    const initial = await this.readIntent(kind, input.occurrenceID)
-    return this.withSubjectLock(kind, initial.intent.subject, async (owner) => {
-      const occurrence = await this.readOwned(kind, input.occurrenceID, initial.intent.subject)
+    return this.withOccurrenceLock(kind, input.occurrenceID, async (owner, subject) => {
+      const occurrence = await this.readOwned(kind, input.occurrenceID, subject)
       if (occurrence.terminal) {
         throw new Error(`Durable publication ${input.occurrenceID} is already ${occurrence.terminal.outcome}`)
       }
@@ -443,7 +477,7 @@ export class DurablePublicationStore {
       await syncDirectory(occurrence.directory)
       const filename = phaseFilename(phase)
       await writeExclusive(path.join(phases, filename), phase, "phase", kind, owner)
-      return this.readOwned(kind, phase.occurrenceID, initial.intent.subject)
+      return this.readOwned(kind, phase.occurrenceID, subject)
     })
   }
 
@@ -451,12 +485,11 @@ export class DurablePublicationStore {
     kind: string,
     input: Omit<DurablePublicationTerminal, "schemaVersion">,
   ): Promise<DurablePublicationOccurrence> {
-    const initial = await this.readIntent(kind, input.occurrenceID)
-    return this.withSubjectLock(kind, initial.intent.subject, async (owner) => {
-      const occurrence = await this.readOwned(kind, input.occurrenceID, initial.intent.subject)
+    return this.withOccurrenceLock(kind, input.occurrenceID, async (owner, subject) => {
+      const occurrence = await this.readOwned(kind, input.occurrenceID, subject)
       const terminal = DurablePublicationTerminal.parse({ schemaVersion: 1, ...input })
       await writeExclusive(path.join(occurrence.directory, "terminal.json"), terminal, "terminal", kind, owner)
-      return this.readOwned(kind, terminal.occurrenceID, initial.intent.subject)
+      return this.readOwned(kind, terminal.occurrenceID, subject)
     })
   }
 
@@ -474,14 +507,13 @@ export class DurablePublicationStore {
   async read(kind: string, occurrenceID: string): Promise<DurablePublicationOccurrence> {
     // The first intent only selects the lease. A replacement may already
     // have won it, so reload the entire occurrence under that same owner.
-    const { intent } = await this.readIntent(kind, occurrenceID)
-    return this.withSubjectLock(kind, intent.subject, async () => {
-      // Parallel callbacks can share an inherited lease. Pin the immutable
-      // intent inode so even identical replacement contents cannot hide a swap.
+    return this.withOccurrenceLock(kind, occurrenceID, async (_owner, subject) => {
+      // Pin the immutable intent inode so identical replacement contents
+      // cannot hide a generation swap.
       const file = path.join(this.occurrenceDirectory(kind, occurrenceID), "intent.json")
       const pinned = await open(file, "r")
       try {
-        const snapshot = await this.readOwned(kind, occurrenceID, intent.subject)
+        const snapshot = await this.readOwned(kind, occurrenceID, subject)
         const generation = await pinned.stat({ bigint: true })
         const current = await lstat(file, { bigint: true })
         if (generation.dev !== current.dev || generation.ino !== current.ino) {
@@ -550,12 +582,11 @@ export class DurablePublicationStore {
   }
 
   async removeSettled(kind: string, occurrenceID: string): Promise<void> {
-    const initial = await this.readIntent(kind, occurrenceID)
     // Removal mutates the occurrence directory like create/appendPhase/settle,
     // so it takes the same subject lock: without it a peer could delete an
     // occurrence between another writer's read and its write.
-    await this.withSubjectLock(kind, initial.intent.subject, async () => {
-      const occurrence = await this.readOwned(kind, occurrenceID, initial.intent.subject)
+    await this.withOccurrenceLock(kind, occurrenceID, async (_owner, subject) => {
+      const occurrence = await this.readOwned(kind, occurrenceID, subject)
       if (!occurrence.terminal) throw new Error(`Cannot remove unsettled durable publication ${occurrenceID}`)
       await rm(occurrence.directory, { recursive: true, force: false })
     })

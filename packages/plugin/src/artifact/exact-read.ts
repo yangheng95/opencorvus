@@ -90,6 +90,9 @@ export async function readExactArtifact(
       throw new Error("artifact exact-read: Host byte count does not match the exact resource locator")
     }
 
+    if (chunk.materialized_path !== undefined) {
+      throw new Error("artifact exact-read: inline delivery cannot include a materialized path")
+    }
     const attachment = result.attachment
     let bytes: Uint8Array
     if (chunk.attachment) {

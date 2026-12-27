@@ -67,6 +67,9 @@ export type WindowsPreTargetSettlementMarker = {
   runtime_occurrence_id: string
 }
 
+const processID = z.number().int().positive().max(0xffffffff)
+const processInstanceID = z.string().regex(/^win32:[1-9][0-9]*$/)
+
 export function parseWindowsPreTargetSettlementMarker(input: {
   text: string
   requestID: string
@@ -99,7 +102,7 @@ export function parseWindowsPreTargetSettlementMarker(input: {
   ) {
     throw new Error("Windows process supervisor pre-target settlement marker identity does not match")
   }
-  if (!Number.isInteger(marker.helper_pid) || (marker.helper_pid as number) <= 0) {
+  if (!processID.safeParse(marker.helper_pid).success) {
     throw new Error("Windows process supervisor pre-target settlement marker has invalid helper process id")
   }
   if (input.helperPID !== undefined && marker.helper_pid !== input.helperPID) {
@@ -161,16 +164,16 @@ export function parseWindowsReadyMarker(input: {
   if (marker.runtime_occurrence_id !== input.runtimeOccurrenceID) {
     throw new Error("Windows process supervisor ready marker runtime occurrence does not match")
   }
-  if (!Number.isInteger(marker.helper_pid) || (marker.helper_pid as number) <= 0) {
+  if (!processID.safeParse(marker.helper_pid).success) {
     throw new Error("Windows process supervisor ready marker has invalid helper process id")
   }
   if (input.helperPID !== undefined && marker.helper_pid !== input.helperPID) {
     throw new Error("Windows process supervisor ready marker helper process identity does not match")
   }
-  if (!Number.isInteger(marker.target_pid) || (marker.target_pid as number) <= 0) {
+  if (!processID.safeParse(marker.target_pid).success) {
     throw new Error("Windows process supervisor ready marker has invalid target process id")
   }
-  if (typeof marker.target_process_instance_id !== "string" || marker.target_process_instance_id.length === 0) {
+  if (!processInstanceID.safeParse(marker.target_process_instance_id).success) {
     throw new Error("Windows process supervisor ready marker has invalid target process instance identity")
   }
   return marker as WindowsReadyMarker
@@ -197,12 +200,12 @@ const target = z.strictObject({
   protocol: z.literal(2),
   request_id: z.string().min(1),
   runtime_occurrence_id: z.string().min(1),
-  helper_pid: z.number().int().positive(),
-  target_pid: z.number().int().positive(),
+  helper_pid: processID,
+  target_pid: processID,
   active_processes: z.literal(0),
 })
 const rootExit = target.omit({ active_processes: true }).extend({
-  target_process_instance_id: z.string().min(1),
+  target_process_instance_id: processInstanceID,
   exit_code: z.number().int().min(0).max(0xffffffff),
 })
 const cancelled = z.strictObject({
@@ -212,12 +215,12 @@ const cancelled = z.strictObject({
 const settlement = z.discriminatedUnion("stage", [
   target.extend({
     stage: z.literal("target_created_before_ready"),
-    target_process_instance_id: z.string().min(1).nullable(),
+    target_process_instance_id: processInstanceID.nullable(),
     terminal: z.discriminatedUnion("kind", [failure, cancelled]),
   }),
   target.extend({
     stage: z.literal("target_ready"),
-    target_process_instance_id: z.string().min(1),
+    target_process_instance_id: processInstanceID,
     terminal: z.discriminatedUnion("kind", [
       failure,
       cancelled,

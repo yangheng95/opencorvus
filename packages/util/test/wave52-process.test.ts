@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { createProcessFacade, ProcessExecutionError } from "../src/process"
 import { posixMembership } from "../src/posix-process-tree"
 import { observeWindowsRequest, resolveWindowsProcessSupervisor } from "../src/windows-supervisor-receipts"
 
@@ -49,7 +50,7 @@ test("deadline publication binds cancellation and post-ready construction failur
       runtime_occurrence_id: "owner",
       helper_pid: 42,
       target_pid: 43,
-      target_process_instance_id: "target",
+      target_process_instance_id: "win32:43",
     }
     const publish = (file: string, data: unknown) => writeFile(path.join(directory, file), JSON.stringify(data))
     await publish("ready.json", { ...identity, protocol: 3, detached: true })
@@ -104,7 +105,7 @@ test("cancel serializes cleanly against concurrent physical settlement retiremen
       runtime_occurrence_id: "owner-race",
       helper_pid: 77,
       target_pid: 78,
-      target_process_instance_id: "target-race",
+      target_process_instance_id: "win32:78",
     }
     const publish = (file: string, data: unknown) => writeFile(path.join(directory, file), JSON.stringify(data))
     await publish("ready.json", { ...identity, protocol: 3, detached: false })
@@ -125,4 +126,52 @@ test("cancel serializes cleanly against concurrent physical settlement retiremen
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test("a throwing iterator return preserves the input and physical disposal errors", async () => {
+  const events: string[] = []
+  const cleanup = new Error("physical disposal failed")
+  const receipt = { occurrenceID: "input-cleanup", pid: 12, reason: "terminated" as const, exitCode: 1, signal: null }
+  const terminal = Promise.withResolvers<typeof receipt>()
+  const empty = { async *[Symbol.asyncIterator]() {} }
+  const facade = createProcessFacade(async () => ({
+    occurrenceID: receipt.occurrenceID,
+    pid: receipt.pid,
+    stdin: { async write() {}, async close() {} },
+    stdout: empty,
+    stderr: empty,
+    terminal: terminal.promise,
+    outputSettled: Promise.resolve(),
+    settled: terminal.promise,
+    async terminate() {
+      terminal.resolve(receipt)
+      return receipt
+    },
+    async dispose() {
+      events.push("dispose")
+      throw cleanup
+    },
+    unref() {},
+  }))
+  const input = {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => Promise.reject(false),
+        return(): never {
+          events.push("return")
+          throw new Error("producer closed")
+        },
+      }
+    },
+  }
+  const error: unknown = await facade.run({
+    command: { executable: "input-cleanup", args: [] },
+    occurrenceID: receipt.occurrenceID,
+    input,
+  }).catch((cause: unknown) => cause)
+  if (!(error instanceof ProcessExecutionError && error.cause instanceof AggregateError)) {
+    throw new Error("expected aggregate process error")
+  }
+  expect(error.cause.errors).toEqual([false, cleanup])
+  expect(events.sort()).toEqual(["dispose", "return"])
 })

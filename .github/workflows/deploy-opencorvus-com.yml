@@ -8,6 +8,13 @@ on:
       - ".github/workflows/deploy-opencorvus-com.yml"
       - "deploy/racknerd/**"
       - "expert-squads/builtin/**"
+      - "examples/parcel-notes/**"
+      - "packages/util/src/markdown-preview.ts"
+      - "script/release-version.ts"
+      - "script/desktop-update-channel.ts"
+      - "script/release-automation.ts"
+      - "script/verify-release-identity.ts"
+      - "patches/@astrojs%2Fstarlight@0.41.7.patch"
       - "packages/opencorvus/generated/expert-squad-payload.ts"
       - "packages/opencorvus/script/generate-website-boundary.ts"
       - "packages/opencorvus/script/website-boundary/**"
@@ -82,8 +89,6 @@ jobs:
             !/specs/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
       - name: Enforce the original website release deadline
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,8 +113,6 @@ jobs:
             !/specs/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
       - name: Resolve and verify website source
         id: source
         shell: bash
@@ -314,8 +317,6 @@ jobs:
             !/specs/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
       - name: Verify remaining release budget
         env:
           GH_TOKEN: ${{ github.token }}

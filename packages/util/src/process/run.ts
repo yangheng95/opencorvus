@@ -68,7 +68,7 @@ export async function runProcess(facade: ProcessFacade, request: ProcessRunReque
   const stdoutChunks: Uint8Array[] = []
   const stderrChunks: Uint8Array[] = []
   let processSettled = false
-  let inputFailure: unknown
+  let inputFailure: { cause: unknown } | undefined
   let inputWriter: { cancel(): void } | undefined
   let primaryError: unknown
   let hasPrimaryError = false
@@ -104,14 +104,14 @@ export async function runProcess(facade: ProcessFacade, request: ProcessRunReque
         ? undefined
         : startInput(handle.stdin!, request.input, refreshInactivity, (error) => {
             if (processSettled) return
-            inputFailure = error
-            void handle.terminate()
+            inputFailure = { cause: error }
+            void handle.terminate().catch(() => undefined)
           })
     const receipt = await Promise.race([handle.settled, observerFailure])
     processSettled = true
     inputWriter?.cancel()
     const [stdoutBytes, stderrBytes] = await Promise.all([stdout, stderr])
-    if (inputFailure) throw inputFailure
+    if (inputFailure !== undefined) throw inputFailure.cause
     // Physical exit can precede the last buffered output chunk. Completed-run
     // policy is evaluated after both streams drain, without rewriting the
     // handle's physical terminal receipt or an earlier cancellation reason.

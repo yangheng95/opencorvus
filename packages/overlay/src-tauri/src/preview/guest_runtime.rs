@@ -24,7 +24,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   var contextMenu = null;
   var pointerHint = null;
 
-  function px(value) { return Math.max(0, Math.round(value)) + "px"; }
+  function px(value) { return Math.max(0, value) + "px"; }
   function text(value) { return value == null ? "" : String(value); }
   function esc(value) {
     return text(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -57,8 +57,9 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   }
   // A read can outlive its host callback. Only an exact receipt retires it.
   function publishResult(result) {
-    if (generation === null || hasPublishedResult()) return;
+    if (generation === null || hasPublishedResult()) return false;
     pending = { generation: generation, documentId: documentId, resultId: ++nextResultId, payload: result };
+    return true;
   }
   function hasPublishedResult() {
     return pending !== null && pending.generation === generation;
@@ -214,10 +215,10 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var computed = window.getComputedStyle ? window.getComputedStyle(el) : null;
     var font = computed ? [computed.fontSize, computed.fontFamily].filter(Boolean).join(" ") : null;
     var selection = {
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
       label: describe(el),
       capturedAt: Date.now()
     };
@@ -236,8 +237,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     addOptional("sourceHint", el.getAttribute("data-source-location") || el.getAttribute("data-source") || el.getAttribute("data-oc-source") || null);
     addOptional("computedColor", computed ? computed.color : null);
     addOptional("computedFont", font);
-    addOptional("anchorX", anchorPoint ? Math.round(anchorPoint.x) : null);
-    addOptional("anchorY", anchorPoint ? Math.round(anchorPoint.y) : null);
+    addOptional("anchorX", anchorPoint ? anchorPoint.x : null);
+    addOptional("anchorY", anchorPoint ? anchorPoint.y : null);
     return selection;
   }
   function selectableFromPoint(x, y) {
@@ -353,13 +354,20 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var cancelBtn = panel.querySelector("#__oc_preview_cancel__");
     var sendBtn = panel.querySelector("#__oc_preview_send__");
     if (textarea) { try { textarea.focus(); } catch (err) {} }
+    function validComment(comment) {
+      var count = Array.from(comment).length;
+      var error = count > 2000 ? count + " / 2000" : "";
+      textarea.setCustomValidity(error);
+      if (error) textarea.reportValidity();
+      return !error;
+    }
     function submit() {
       if (owner !== generation) return;
       var comment = textarea && typeof textarea.value === "string" ? textarea.value.trim() : "";
       if (!comment) { if (textarea) { try { textarea.focus(); } catch (err) {} } return; }
+      if (!validComment(comment)) return;
       var payloadSelection = state.selection || selection;
-      cleanup();
-      publishResult({ kind: "comment", selection: payloadSelection, comment: comment });
+      if (publishResult({ kind: "comment", selection: payloadSelection, comment: comment })) cleanup();
     }
     function cancel() {
       if (owner !== generation) return;
@@ -369,6 +377,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     if (cancelBtn) cancelBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); cancel(); }, true);
     if (sendBtn) sendBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); submit(); }, true);
     if (textarea) {
+      textarea.addEventListener("input", function () { textarea.setCustomValidity(""); });
       textarea.addEventListener("keydown", function (e) {
         e.stopPropagation();
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); }

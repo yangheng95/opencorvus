@@ -34,7 +34,7 @@ const sections=architectureSections(locale)
 
   <div class="oc-arch-shell">
     <aside class="oc-arch-domain-rail">
-      <div class="oc-arch-panel-head">
+      <div class="oc-arch-panel-head" role="status" aria-live="polite" aria-atomic="true">
         <span>{locale === "zh" ? "领域目录" : "Domain index"}</span>
         <strong data-arch-domain-count set:html={sections["domain-count"]}></strong>
       </div>

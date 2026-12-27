@@ -55,6 +55,16 @@ function fullyQualifiedWindowsRoot(root: string) {
   return /^\\\\(?!\.\\)[^\\]+\\[^\\]+/.test(value)
 }
 
+// win32.normalize treats the device prefix as the root of extended UNC
+// paths. Normalize only the absolute suffix so .. stops at the share.
+export function normalizeWindowsDirectory(directory: string) {
+  const value = directory.replaceAll("/", "\\")
+  const share = /^\\\\(?:\?\\UNC\\)?[^\\]+\\[^\\]+/i.exec(value)?.[0]
+  if (!share) return path.win32.normalize(value)
+  const suffix = value.slice(share.length).replace(/^\\+/, "")
+  return share + path.win32.normalize("\\" + suffix)
+}
+
 function explicitRoot(input: OpenCorvusRuntimePathInput) {
   const raw = input.root ?? input.env.OPENCORVUS_HOME
   if (raw === undefined) return
@@ -64,7 +74,7 @@ function explicitRoot(input: OpenCorvusRuntimePathInput) {
   if (input.platform === "win32" ? !fullyQualifiedWindowsRoot(root) : !paths.isAbsolute(root)) {
     throw new OpenCorvusRuntimeRootError(`OPENCORVUS_HOME must be an absolute path: ${root}`)
   }
-  return paths.resolve(root)
+  return paths.resolve(input.platform === "win32" ? normalizeWindowsDirectory(root) : root)
 }
 
 function defaultRoot(input: OpenCorvusRuntimePathInput) {
@@ -73,11 +83,11 @@ function defaultRoot(input: OpenCorvusRuntimePathInput) {
     throw new OpenCorvusRuntimeRootError(`OpenCorvus user home must be an absolute path: ${input.home}`)
   }
   if (input.platform === "win32") {
-    const localApplicationData = input.env.LOCALAPPDATA?.trim() || paths.join(input.home, "AppData", "Local")
+    const localApplicationData = input.env.LOCALAPPDATA?.trim() || paths.join(normalizeWindowsDirectory(input.home), "AppData", "Local")
     if (!fullyQualifiedWindowsRoot(localApplicationData)) {
       throw new OpenCorvusRuntimeRootError(`LOCALAPPDATA must be an absolute path: ${localApplicationData}`)
     }
-    return paths.join(localApplicationData, APPLICATION_DIRECTORY_NAME)
+    return paths.join(normalizeWindowsDirectory(localApplicationData), APPLICATION_DIRECTORY_NAME)
   }
   if (input.platform === "darwin") {
     return paths.join(input.home, "Library", "Application Support", APPLICATION_DIRECTORY_NAME)
@@ -98,7 +108,7 @@ function assertTestRuntimeIsolation(input: OpenCorvusRuntimePathInput, root: str
       "OPENCORVUS_TEST_HOME requires an absolute OPENCORVUS_TEST_PROCESS_ROOT from the test-runtime preload",
     )
   }
-  const normalizedProcessRoot = paths.normalize(processRoot)
+  const normalizedProcessRoot = input.platform === "win32" ? normalizeWindowsDirectory(processRoot) : paths.normalize(processRoot)
   const relative = paths.relative(normalizedProcessRoot, root)
   if (!relative || relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) {
     throw new OpenCorvusTestRuntimeIsolationError(

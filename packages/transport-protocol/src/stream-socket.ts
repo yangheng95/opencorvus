@@ -30,7 +30,7 @@ export function decodeStreamSocketControl(value: unknown): StreamSocketControl {
         throw new TypeError("Incomplete stream socket response")
       const { status, statusText, streaming } = value
       if (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 599 ||
-          typeof statusText !== "string" || /[\r\n\0]/.test(statusText) ||
+          typeof statusText !== "string" || /[^\t\x20-\x7e\x80-\xff]/.test(statusText) ||
           typeof streaming !== "boolean" || (streaming && (status >= 300 || status === 204 || status === 205)))
         throw new TypeError("Invalid stream socket response")
       return { type: "response", status, statusText, streaming }

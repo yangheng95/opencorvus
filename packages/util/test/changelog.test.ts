@@ -150,3 +150,18 @@ describe("authored release history", () => {
     )
   })
 })
+
+for (const empty of ["<div></div>", "<div><p> &nbsp; </p><!-- draft --></div>", "- <span></span>"]) {
+  test(`empty markup reports missing written content for ${empty}`, () => {
+    expect(() => parseChangelog(`## 0.1.22 - 2026-09-30\n\n### zh-CN\n\n${empty}\n\n### en-US\n\nFixed.`)).toThrow(
+      expect.objectContaining({ code: "changelog_invalid", message: "Changelog 0.1.22 requires written zh-CN change entries" }),
+    )
+  })
+}
+
+for (const body of ["Fixed.", "<div>Fixed.</div>", "- Fixed.", "| Fix |\n| --- |\n| Parser |", "```html\n<div></div>\n```"]) {
+  test(`written notes preserve ${body}`, () => {
+    const [entry] = parseChangelog(`## 0.1.22 - 2026-09-30\n\n### zh-CN\n\n修复。\n\n### en-US\n\n${body}`)
+    expect(entry?.notes["en-US"]).toBe(body)
+  })
+}

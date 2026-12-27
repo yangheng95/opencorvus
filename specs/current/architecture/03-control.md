@@ -268,7 +268,7 @@ Instance context 的 `git` 是所属 Project 主工作树 `project.worktree` 的
   `message_id`、`control_session_id` 和完成的 panel tool-result refs，不复制 assistant
   文本。Channel Runtime 等需要文本的消费者通过这些 refs 读取真实 Session message
 - 支持流式 `ControlMessage.handleStream`（SSE，overlay 实时消费）
-- `surface` 区分入口：`panel` · `gateway` · `ChannelId` 枚举（Slack、Telegram、Discord 等，见 `channel/catalog.ts` / `packages/channel-config/src/index.ts`）
+- `surface` 区分入口：`panel` · `gateway` · `ChannelId` 枚举（Slack、Telegram、Discord 等，定义见 `packages/channel-config/src/channel-contracts.ts`）
 
 **Capability action 真源**：`packages/opencorvus/src/panel/capability.ts` 的 `PanelCapabilityRegistry`。本文档只说明控制流职责，不复制完整 action 清单或数量。
 
@@ -348,7 +348,7 @@ their exact existing contracts across retry and restart.
 | 文件                           | 作用                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------- |
 | `ingress.ts`                   | `ChannelIngress.message()` 入口；绑定查找；`panel_response` 回复；委托 ControlMessage |
-| `catalog.ts`                   | `ChannelId` / `ChannelSurface` 枚举                                                   |
+| `catalog.ts`                   | 转出共享渠道目录、枚举和配置解析函数                                                   |
 | `registry.ts`                  | channel 注册表                                                                        |
 | `supervisor.ts`                | 按项目协调进程内运行时的启动、停止与重连                                                    |
 | `channel.sql.ts` | 渠道持久化结构                                                                            |
@@ -357,8 +357,10 @@ their exact existing contracts across retry and restart.
 服务端 `supervisor.ts` 在当前进程调用 `@opencorvus-ai/channel-runtime` 的
 `bootstrapChannelRuntime`，按实际适配器启动回执更新状态。独立进程入口
 `packages/channel-runtime/src/main.ts` 复用同一组装函数。连接已有服务时由该服务管理权限。
-Slack 适配器位于 `packages/channel-runtime/src/adapters/slack.ts`，字段目录由
-`packages/channel-config/src/index.ts` 定义，核心 `catalog.ts` 复用该目录。
+Slack 适配器位于 `packages/channel-runtime/src/adapters/slack.ts`。
+`packages/channel-config/src/channel-contracts.ts` 定义 `ChannelId`、`ChannelSurface`、字段契约与 Webhook 默认值。
+`native-catalog.ts` 和 `planned-catalog.ts` 分别声明已实现与计划中的渠道字段，`catalog.ts` 合并为 `ChannelCatalog`。
+`resolve.ts` 负责配置解析与校验，`delivery.ts` 负责文本投递限制。包入口 `index.ts` 统一导出，核心 `src/channel/catalog.ts` 复用这些导出。
 
 `engine_channel_binding` 表在 `engine/engine.sql.ts` 定义，记录 `(platform, channel, thread) ↔ task_id` 绑定关系。
 

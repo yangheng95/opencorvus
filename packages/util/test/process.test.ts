@@ -269,6 +269,22 @@ describe("structured process facade", () => {
     })
   })
 
+  for (const cause of [false, 0, ""]) {
+    test(`process execution retains falsy input rejection ${JSON.stringify(cause)}`, async () => {
+      const input = {
+        [Symbol.asyncIterator]() {
+          return { next: () => Promise.reject(cause) }
+        },
+      }
+      await expect(NodeProcess.run({
+        command: { executable: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"] },
+        occurrenceID: "input-rejection",
+        input,
+        timeoutMs: 5000,
+      })).rejects.toMatchObject({ name: "ProcessExecutionError", cause, stage: "execution" })
+    })
+  }
+
   test("normal child exit settles while its input producer remains pending", async () => {
     let release!: () => void
     const pending = new Promise<void>((resolve) => (release = resolve))

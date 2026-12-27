@@ -162,3 +162,85 @@ fn exercise_transfer(fail_release: bool, interrupt: bool) {
     );
     assert_eq!(code, 21);
 }
+
+#[test]
+fn committed_successor_exit_settles_a_surviving_pre_transfer_child() {
+    use super::super::{settlement::SettlementBudget, supervise::settle_transferred_job};
+
+    let root = env::temp_dir().join(format!("oc-transfer-live-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let script = r#"
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = "$PSHOME\powershell.exe"
+        $start.Arguments = '-NoProfile -Command Start-Sleep 30'
+        $start.WorkingDirectory = $PSHOME
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $child = [Diagnostics.Process]::Start($start)
+        [IO.File]::WriteAllText((Join-Path $pwd 'child-ready'), $child.Id.ToString())
+        $until = [DateTime]::UtcNow.AddSeconds(10)
+        while (!(Test-Path transfer-receipt.json) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 20 }
+        if ($child.HasExited) { exit 1 }
+        exit 21
+    "#;
+    let executable =
+        env::var("SystemRoot").unwrap() + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    let request = LaunchRequest {
+        command_line: format!(
+            "{} -NoProfile -NonInteractive -Command {}",
+            quote_arg(&executable),
+            quote_arg(script)
+        ),
+        application: executable,
+        cwd: Some(root.to_str().unwrap().into()),
+        ..detached_request()
+    };
+    let target = create_suspended_target(&request, None).unwrap();
+    assert_eq!(unsafe { ResumeThread(target.thread.0) }, 1);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !root.join("child-ready").exists() {
+        assert!(Instant::now() < deadline, "waiting for pre-transfer child");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(job_active_process_count(target.job.0).unwrap() >= 2);
+    let owner = ProcessOwner {
+        occurrence_id: request.runtime_occurrence_id,
+        pid: request.owner_pid,
+        process_instance_id: request.owner_process_instance_id,
+    };
+    let successor = ProcessOwner {
+        occurrence_id: "successor".into(),
+        pid: target.pid,
+        process_instance_id: process_instance_id(target.process.0).unwrap(),
+    };
+    let receipt = TransferReceipt {
+        protocol: 1,
+        request_id: &request.request_id,
+        outcome: "committed",
+        previous_owner: &owner,
+        successor: &successor,
+        helper: TransferHelper {
+            pid: std::process::id(),
+            process_instance_id: "helper",
+        },
+    };
+    super::super::transfer::commit_receipt(&root, target.job.0, target.process.0, &receipt)
+        .unwrap();
+    assert_eq!(
+        unsafe { WaitForSingleObject(target.process.0, 5000) },
+        WAIT_OBJECT_0
+    );
+    let mut code = 0;
+    assert_eq!(
+        unsafe { GetExitCodeProcess(target.process.0, &mut code) },
+        1
+    );
+    assert_eq!(code, 21);
+    assert!(job_active_process_count(target.job.0).unwrap() > 0);
+    let started = Instant::now();
+    settle_transferred_job(&SettlementBudget::new(5000), &target).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(6));
+    assert_eq!(job_active_process_count(target.job.0).unwrap(), 0);
+    drop(target);
+    fs::remove_dir_all(root).unwrap();
+}

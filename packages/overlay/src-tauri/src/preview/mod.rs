@@ -15,7 +15,7 @@ use guest_runtime::BROWSER_PREVIEW_SELECTION_RUNTIME;
 use navigation::{parse_browser_preview_navigation_url, validate_destination, DocumentCallbacks};
 use page_info::{clear_browser_preview_page_info_store, BROWSER_PREVIEW_PAGE_INFO};
 use scope::{
-    browser_preview_scope_state, browser_preview_webview_label,
+    admit_browser_preview_mount, browser_preview_scope_state, browser_preview_webview_label,
     invalidate_browser_preview_scope_owner, replace_browser_preview_scope,
     require_browser_preview_scope_owner, BrowserPreviewScopeState, BROWSER_PREVIEW_SCOPES,
 };
@@ -253,7 +253,7 @@ pub(crate) async fn sync<R: Runtime>(
             "Missing preview mount generation".to_string(),
         ));
     }
-    let state = browser_preview_scope_state(&surface_id).map_err(BrowserPreviewSyncError::from)?;
+    let state = admit_browser_preview_mount(&surface_id).map_err(BrowserPreviewSyncError::from)?;
     state
         .lock()
         .map_err(|err| BrowserPreviewSyncError::from(err.to_string()))?

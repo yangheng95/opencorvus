@@ -1,8 +1,10 @@
+import { marketPage } from "../src/lib/market-copy"
 import { rejected } from "./rejected"
 import { describe, expect, test } from "bun:test"
 import {
   createCatalogSignatureMessage,
   PublicationExpired,
+  PublicationUnavailable,
   PublicationSuperseded,
   fetchVerifiedArchive,
   matchesDistribution,
@@ -256,4 +258,43 @@ test("unavailable rollback storage returns an explicit initialization error", ()
   })
   expect(() => storage.getItem("version")).toThrow(StorageUnavailable)
   expect(() => storage.setItem("version", "2")).toThrow(StorageUnavailable)
+})
+
+test("publication preparation can retry a transport outage with the same signed inputs", async () => {
+  const fixture = await publication()
+  const fetchPublication = fetcher(fixture)
+  let attempts = 0
+  const options = {
+    pointerUrl: "/expert-squads/catalog.json",
+    expectedCatalog: fixture.catalog,
+    expectedResources: resources,
+    trustedKeys: fixture.trustedKeys,
+    async fetchImpl(input: RequestInfo | URL) {
+      if (String(input) === fixture.catalog.path && ++attempts === 1) return new Response(null, { status: 503 })
+      return fetchPublication(input)
+    },
+  }
+  await expect(resolveVerifiedExpertSquadBundle(options)).rejects.toBeInstanceOf(PublicationUnavailable)
+  expect(await resolveVerifiedExpertSquadBundle(options)).toMatchObject({ publicationVersion: 7 })
+  expect(attempts).toBe(2)
+  await expect(resolveVerifiedExpertSquadBundle({
+    ...options,
+    fetchImpl: async () => { throw new TypeError("offline") },
+  })).rejects.toBeInstanceOf(PublicationUnavailable)
+  await expect(fetchVerifiedArchive(fixture.pointer.bundle, async () => new Response(null, { status: 502 })))
+    .rejects.toBeInstanceOf(PublicationUnavailable)
+  await expect(fetchVerifiedArchive(fixture.pointer.bundle, async () => new Response("invalid")))
+    .rejects.toThrow("Invalid Expert Squad publication: bundle byte length does not match")
+})
+
+test("market registry reads distinguish a missing record from a temporary service outage", async () => {
+  const response = { status: 200, headers: new Headers() }
+  expect(await marketPage("root", response, async () => ({ record: undefined }))).toEqual({ page: { record: undefined } })
+  expect(response.status).toBe(200)
+  for (const locale of ["root", "zh-cn"] as const) {
+    await marketPage(locale, response, async () => {
+      throw new Error("registry unavailable")
+    })
+    expect([response.status, response.headers.get("Cache-Control")]).toEqual([503, "no-store"])
+  }
 })

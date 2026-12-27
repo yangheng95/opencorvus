@@ -48,6 +48,18 @@ pub(super) static BROWSER_PREVIEW_SCOPES: OnceLock<
 pub(super) fn browser_preview_scope_state(
     surface_id: &str,
 ) -> Result<Arc<Mutex<BrowserPreviewScopeState>>, String> {
+    BROWSER_PREVIEW_SCOPES
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|err| err.to_string())?
+        .get(surface_id)
+        .cloned()
+        .ok_or_else(|| "browser preview has no active scope owner".to_string())
+}
+
+pub(super) fn admit_browser_preview_mount(
+    surface_id: &str,
+) -> Result<Arc<Mutex<BrowserPreviewScopeState>>, String> {
     let mut scopes = BROWSER_PREVIEW_SCOPES
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()

@@ -250,7 +250,7 @@ impl BrowserPreviewSelectionState {
             return Ok(None);
         }
         self.last_delivery = Some(receipt);
-        Ok(Some(delivery.result))
+        delivery.result.map(Some)
     }
 
     pub(super) fn enable(
@@ -473,7 +473,7 @@ enum GuestSelectionEnvelope {
         document_id: String,
         #[serde(rename = "resultId")]
         result_id: u64,
-        payload: GuestSelectionPayload,
+        payload: serde_json::Value,
     },
     Error {
         message: String,
@@ -484,7 +484,9 @@ enum GuestSelectionEnvelope {
 pub(super) struct SelectionDelivery {
     pub(super) document_id: String,
     pub(super) result_id: u64,
-    pub(super) result: BrowserPreviewSelectionResult,
+    // Preserve a valid receipt even if the payload fails validation. The
+    // exact rejected slot must be acknowledged before returning the error.
+    pub(super) result: Result<BrowserPreviewSelectionResult, String>,
 }
 
 #[derive(Deserialize)]
@@ -538,7 +540,19 @@ pub(super) fn decode_guest_selection_payload(
             (document_id, result_id, payload)
         }
     };
-    let result = match payload {
+    Ok(Some(SelectionDelivery {
+        document_id,
+        result_id,
+        result: validate_guest_payload(payload),
+    }))
+}
+
+fn validate_guest_payload(
+    payload: serde_json::Value,
+) -> Result<BrowserPreviewSelectionResult, String> {
+    let payload = serde_json::from_value::<GuestSelectionPayload>(payload)
+        .map_err(|err| format!("browser preview guest selection payload is invalid: {err}"))?;
+    Ok(match payload {
         GuestSelectionPayload::Canceled {} => BrowserPreviewSelectionResult::Canceled,
         GuestSelectionPayload::Comment {
             mut selection,
@@ -549,17 +563,15 @@ pub(super) fn decode_guest_selection_payload(
             if comment.is_empty() {
                 return Err("browser preview guest selection comment is empty".to_string());
             }
+            if comment.chars().nth(2000).is_some() {
+                return Err("browser preview selection comment exceeds 2000 code points".into());
+            }
             BrowserPreviewSelectionResult::Comment {
                 selection,
-                comment: comment.chars().take(2000).collect(),
+                comment: comment.to_owned(),
             }
         }
-    };
-    Ok(Some(SelectionDelivery {
-        document_id,
-        result_id,
-        result,
-    }))
+    })
 }
 
 #[test]
@@ -569,12 +581,18 @@ fn selection_wire_preserves_guest_envelope_and_command_result() {
         r#"{{"kind":"completed","generation":"7","documentId":"0123456789abcdef0123456789abcdef","resultId":1,"payload":{comment}}}"#
     );
     let envelope: GuestSelectionEnvelope = serde_json::from_str(&wire).unwrap();
-    assert_eq!(serde_json::to_string(&envelope).unwrap(), wire);
+    assert_eq!(
+        serde_json::to_value(&envelope).unwrap(),
+        serde_json::from_str::<serde_json::Value>(&wire).unwrap()
+    );
     let callback = serde_json::to_string(&wire).unwrap();
     let delivery = decode_guest_selection_payload(&callback, 7)
         .unwrap()
         .unwrap();
-    assert_eq!(serde_json::to_string(&delivery.result).unwrap(), comment);
+    assert_eq!(
+        serde_json::to_string(&delivery.result.unwrap()).unwrap(),
+        comment
+    );
     assert_eq!(
         serde_json::to_string(&BrowserPreviewSelectionResult::Canceled).unwrap(),
         r#"{"kind":"canceled"}"#

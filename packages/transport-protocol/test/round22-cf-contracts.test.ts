@@ -42,3 +42,12 @@ test("mention boundaries use the preceding Unicode character and retain editor o
     expertSquadIDs: ["base"],
   })
 })
+
+test("guest comments preserve 2000 Unicode code points and fractional dimensions", () => {
+  const selection = { ...bounds, width: 0.25, height: 0.125 }
+  const payload = { kind: "comment", selection, comment: "𠮷".repeat(2000) }
+  expect(decodePreviewSelection(payload)).toEqual(payload)
+  expect(() => decodePreviewSelection({ ...payload, comment: payload.comment + "界" })).toThrow(
+    "browser preview selection comment exceeds 2000 code points",
+  )
+})

@@ -9,6 +9,20 @@ type SendResponse = {
   timestamp?: unknown
 }
 
+function signalTimestamp(value: unknown): number | undefined {
+  const timestamp = typeof value === "string" ? Number(value) : value
+  if (typeof timestamp !== "number" || !Number.isSafeInteger(timestamp) || timestamp <= 0) return
+  if (typeof value === "string" && String(timestamp) !== value) return
+  return timestamp
+}
+
+function quoteTimestamp(thread: string) {
+  if (thread === "") return undefined
+  const timestamp = signalTimestamp(thread)
+  if (timestamp === undefined) throw new DeliveryRejectedError("Signal quote timestamp must be a canonical positive safe integer")
+  return timestamp
+}
+
 function parseSignalSource(envelope: Record<string, unknown>): string | undefined | "invalid" {
   for (const field of ["source", "sourceNumber", "sourceUuid"] as const) {
     const raw = envelope[field]
@@ -48,7 +62,7 @@ function parseSignalEnvelope(item: unknown, platform: string): IncomingMessage |
   }
 
   const rawOccurrence = rawDataMessage.timestamp ?? envelope.timestamp
-  if (typeof rawOccurrence !== "number" || !Number.isFinite(rawOccurrence) || rawOccurrence <= 0) {
+  if (typeof rawOccurrence !== "number" || signalTimestamp(rawOccurrence) === undefined) {
     console.warn("[Signal] skipping malformed envelope: missing or invalid numeric timestamp")
     return undefined
   }
@@ -60,18 +74,12 @@ function parseSignalEnvelope(item: unknown, platform: string): IncomingMessage |
       return undefined
     }
     const rawQuoteId = rawDataMessage.quote.id
-    if (rawQuoteId !== undefined && rawQuoteId !== null) {
-      if (typeof rawQuoteId === "number" && Number.isFinite(rawQuoteId) && rawQuoteId > 0) {
-        quoted = String(rawQuoteId)
-      } else {
-        const validQuoteId = nonBlankExternalID(rawQuoteId)
-        if (!validQuoteId) {
-          console.warn("[Signal] skipping malformed envelope: dataMessage.quote.id is invalid")
-          return undefined
-        }
-        quoted = validQuoteId
-      }
+    const timestamp = signalTimestamp(rawQuoteId)
+    if (timestamp === undefined) {
+      console.warn("[Signal] skipping malformed envelope: dataMessage.quote.id is invalid")
+      return undefined
     }
+    quoted = String(timestamp)
   }
 
   const occurrence = String(rawOccurrence)
@@ -164,13 +172,9 @@ export class SignalAdapter implements ChannelAdapter {
     const receipt = await this.send({
       recipients: [channel],
       message: text,
-      quote_timestamp: thread ? Number(thread) || undefined : undefined,
+      quote_timestamp: quoteTimestamp(thread),
     })
-    const timestamp =
-      typeof receipt.timestamp === "number" && Number.isFinite(receipt.timestamp) && receipt.timestamp > 0
-        ? receipt.timestamp
-        : undefined
-    return providerReceipt(timestamp)
+    return providerReceipt(signalTimestamp(receipt.timestamp))
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -178,24 +182,17 @@ export class SignalAdapter implements ChannelAdapter {
       recipients: [channel],
       message: text,
     })
-    if (typeof data.timestamp !== "number" || !Number.isFinite(data.timestamp) || data.timestamp <= 0) {
-      throw new Error("signal missing thread identity")
-    }
-    return requiredProviderID(data.timestamp, "signal missing thread identity")
+    return requiredProviderID(signalTimestamp(data.timestamp), "signal missing thread identity")
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const receipt = await this.send({
       recipients: [channel],
       message: title ?? filename,
-      quote_timestamp: thread ? Number(thread) || undefined : undefined,
+      quote_timestamp: quoteTimestamp(thread),
       base64_attachments: [imageBuffer.toString("base64")],
     })
-    const timestamp =
-      typeof receipt.timestamp === "number" && Number.isFinite(receipt.timestamp) && receipt.timestamp > 0
-        ? receipt.timestamp
-        : undefined
-    return providerReceipt(timestamp)
+    return providerReceipt(signalTimestamp(receipt.timestamp))
   }
 
   private async send(payload: Record<string, unknown>) {

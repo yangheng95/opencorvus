@@ -58,6 +58,52 @@ test("Signal quotes retain the provider reference for conversation and interacti
   }
 })
 
+test("Signal maps exact quote timestamps through ingress and both reply transports", async () => {
+  const last = String(Number.MAX_SAFE_INTEGER)
+  const invalid = ["9007199254740993", "1.5", "01", " 1", "1e3", "0", "-1"]
+  const replies: unknown[] = []
+  const stop = new AbortController()
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      if (request.method === "POST") {
+        replies.push(await request.json())
+        return Response.json({ timestamp: 123 })
+      }
+      return Response.json([...invalid, 1.25, Number.MAX_SAFE_INTEGER + 1, last].map((id) => ({
+        source: "sender", dataMessage: { message: "test", timestamp: 456, quote: { id } },
+      })))
+    },
+  })
+  const adapter = new SignalAdapter({ service: server.url.origin, account: "owner" })
+  const threads: string[] = []
+  adapter.onMessage(async (message) => {
+    threads.push(message.thread)
+    if (message.thread === last) stop.abort()
+  })
+  try {
+    for (const thread of invalid) {
+      for (const delivery of [
+        () => adapter.sendMessage("sender", thread, "reply"),
+        () => adapter.uploadImage("sender", thread, Buffer.from("a"), "file"),
+      ]) {
+        await expect(delivery()).rejects.toMatchObject({ name: "DeliveryRejectedError" })
+      }
+    }
+    await adapter.sendMessage("sender", last, "reply")
+    await adapter.uploadImage("sender", last, Buffer.from("a"), "file")
+    await adapter.start(stop.signal)
+    expect(threads).toEqual([last])
+    expect(replies).toEqual([
+      expect.objectContaining({ quote_timestamp: Number.MAX_SAFE_INTEGER, message: "reply" }),
+      expect.objectContaining({ quote_timestamp: Number.MAX_SAFE_INTEGER, base64_attachments: ["YQ=="] }),
+    ])
+  } finally {
+    await adapter.stop()
+    await server.stop(true)
+  }
+})
+
 function completed(id: string): VisibleMessage {
   return {
     id,

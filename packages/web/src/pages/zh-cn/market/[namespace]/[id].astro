@@ -2,23 +2,44 @@
 import SquadDetailPage from "../../../../components/SquadDetailPage.astro"
 import OcNotFound from "../../../../components/OcNotFound.astro"
 import { getWebsiteRegistry } from "../../../../lib/website-registry"
+import OcLayout from "../../../../components/OcLayout.astro"
+import { marketPage } from "../../../../lib/market-copy"
 
 export const prerender = false
-const registry = await getWebsiteRegistry()
-const record = registry.squad(Astro.params.namespace ?? "", Astro.params.id ?? "")
-// The one-click handoff has to name the exact archive the client will re-verify, so the page
-// resolves the same descriptor the archive route serves and hands over only its byte binding.
-const descriptor = record
-  ? registry.archive(record.identity.namespace, record.identity.id, record.identity.version, record.identity.digest)
-  : undefined
-const archive = descriptor ? { sha256: descriptor.sha256, bytes: descriptor.bytes } : undefined
-if (!record) Astro.response.status = 404
+const locale = "zh-cn"
+const namespace = Astro.params.namespace ?? ""
+const id = Astro.params.id ?? ""
+const languageHref = `/market/${encodeURIComponent(namespace)}/${encodeURIComponent(id)}/`
+const result = await marketPage(locale, Astro.response, async () => {
+  const registry = await getWebsiteRegistry()
+  const record = registry.squad(namespace, id)
+  if (!record) return { record: undefined }
+  const { identity } = record
+  const descriptor = registry.archive(identity.namespace, identity.id, identity.version, identity.digest)
+  const archive = descriptor ? { sha256: descriptor.sha256, bytes: descriptor.bytes } : undefined
+  return { record, archive }
+})
+if (result.page && !result.page.record) {
+  Astro.response.status = 404
+  Astro.response.statusText = "Not Found"
+}
 ---
 
 {
-  record ? (
-    <SquadDetailPage locale="zh-cn" {record} {archive} />
+  result.error ? (
+    <OcLayout {locale} current="market" title={result.error.title} description={result.error.description} {languageHref}>
+      <section class="oc-section oc-container">
+        <p class="oc-eyebrow">503</p>
+        <h1 class="oc-text-h1 oc-cjk-spacing">{result.error.title}</h1>
+        <p class="oc-text-body oc-text-description">{result.error.description}</p>
+        <div class="oc-btn-group">
+          <a class="oc-btn oc-btn-primary oc-btn-m" href={Astro.url.pathname}>{result.error.reload}</a>
+        </div>
+      </section>
+    </OcLayout>
+  ) : result.page.record ? (
+    <SquadDetailPage {locale} record={result.page.record} archive={result.page.archive} />
   ) : (
-    <OcNotFound locale="zh-cn" languageHref={`/market/${encodeURIComponent(Astro.params.namespace ?? "")}/${encodeURIComponent(Astro.params.id ?? "")}/`} />
+    <OcNotFound {locale} {languageHref} />
   )
 }

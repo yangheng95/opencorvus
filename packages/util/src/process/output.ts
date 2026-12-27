@@ -61,8 +61,11 @@ export function startInput(
     cancel() {
       if (cancelled) return
       cancelled = true
-      void Promise.resolve(iterator.return?.()).catch(() => undefined)
-      void sink.close().catch(() => undefined)
+      // A producer may remain blocked in next() even after process exit.
+      // Schedule both cleanup calls without letting a synchronous throw
+      // interrupt physical handle disposal.
+      void Promise.resolve().then(() => iterator.return?.()).catch(() => undefined)
+      void Promise.resolve().then(() => sink.close()).catch(() => undefined)
     },
   }
 }

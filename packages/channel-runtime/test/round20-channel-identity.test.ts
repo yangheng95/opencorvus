@@ -90,3 +90,10 @@ for (const [directory, other, matching] of [
     }
   })
 }
+
+test("Windows share identity is anchored for standard and extended network paths", () => {
+  for (const share of ["\\\\Host\\Team", "\\\\?\\UNC\\Host\\Team"]) {
+    expect(canonicalDirectory(share + "\\..\\App")).toBe(share.toLowerCase() + "\\app")
+    expect(canonicalDirectory(share + "/x/../../App/")).toBe(share.toLowerCase() + "\\app")
+  }
+})

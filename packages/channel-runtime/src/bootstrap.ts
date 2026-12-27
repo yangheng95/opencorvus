@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { homedir } from "node:os"
 import path from "node:path"
 import { resolveOpenCorvusRuntimePaths } from "@opencorvus-ai/util/runtime-paths"
-import { base } from "./adapters/http"
+import { base, type Serve } from "./adapters/http"
 import { ChannelRuntime } from "./core"
 import { registerAdapters, ADAPTER_HINT } from "./registry"
 import { SlackAdapter } from "./adapters/slack"
@@ -40,6 +40,8 @@ export type ChannelBootstrapInput = {
   /** The environment this runtime is configured from. */
   env: Record<string, string | undefined>
   /** Emitted for each human-readable step; a host that wants silence omits it. */
+  /** The adapter owns startup and shutdown of each supplied listener. */
+  serve?: Serve
   onDiagnostic?: (message: string) => void
 }
 
@@ -118,20 +120,20 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
     slack: (opts) => new SlackAdapter(opts),
     telegram: (opts) => new TelegramAdapter(opts),
     discord: (opts) => new DiscordAdapter(opts),
-    feishu: (opts) => new FeishuAdapter(opts),
-    whatsapp: (opts) => new WhatsappAdapter(opts),
-    googlechat: (opts) => new GoogleChatAdapter(opts),
-    msteams: (opts) => new MSTeamsAdapter(opts),
-    line: (opts) => new LineAdapter(opts),
+    feishu: (opts) => new FeishuAdapter({ ...opts, serve: input.serve }),
+    whatsapp: (opts) => new WhatsappAdapter({ ...opts, serve: input.serve }),
+    googlechat: (opts) => new GoogleChatAdapter({ ...opts, serve: input.serve }),
+    msteams: (opts) => new MSTeamsAdapter({ ...opts, serve: input.serve }),
+    line: (opts) => new LineAdapter({ ...opts, serve: input.serve }),
     matrix: (opts) =>
       new MatrixAdapter({
         ...opts,
         stateFile: matrixSyncStateFile(paths.data, env.OPENCORVUS_PROJECT_DIR?.trim(), opts.homeserver),
       }),
-    mattermost: (opts) => new MattermostAdapter(opts),
+    mattermost: (opts) => new MattermostAdapter({ ...opts, serve: input.serve }),
     signal: (opts) => new SignalAdapter(opts),
-    wecom: (opts) => new WeComAdapter(opts),
-    dingtalk: (opts) => new DingTalkAdapter(opts),
+    wecom: (opts) => new WeComAdapter({ ...opts, serve: input.serve }),
+    dingtalk: (opts) => new DingTalkAdapter({ ...opts, serve: input.serve }),
   })
   for (const warning of adapters.warns) say(warning)
 

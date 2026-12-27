@@ -776,9 +776,15 @@ recovery guidance; otherwise it uses the ordinary incremental continuation.
 
 The same scan closes the opposite gap for accepted workers. A dispatch is settled before its outcome is handed to the Orchestrator, so a failure in between leaves a settled lineage — invisible to abandonment recovery, which looks for unsettled work — that woke nothing. Every ingress reduces to `resolved`, no timer is owed, and the Task rests permanently behind a database that looks healthy. A descriptor-backed settled lineage with no ingress carrying its outcome is therefore replayed, keyed to the settlement artifact so the replay collapses through the ingress source index. Pre-acceptance failures reach the Orchestrator through the original visible Tool receipt.
 
-`dispatch_agents` completion is reduced at the collection boundary rather than
-delivered once per member. The exact Task epoch, orchestrator Message, Tool
-part/call and member count in every immutable lineage identify the collection.
+The persisted outer `dispatch_agents` request determines how worker settlements
+wake the Orchestrator. The exact Task epoch, orchestrator Message, Tool part/call
+and declared member count identify the collection across callbacks and recovery.
+With `join_mode="any"`, each settled member uses the direct dispatch wake path.
+Its ingress and recovery are tracked independently. Later siblings can still
+wake the Orchestrator, even after the first member delivers its outcome.
+
+With `join_mode="all"` (the default), delivery waits for every member to settle.
+The following collection rules apply to that mode.
 An index with no lineage is terminal only when the exact outer Tool request's
 append-only progress contains a typed failed checkpoint or a completed
 infrastructure outcome whose authority says `occurrence_not_committed`. Once a

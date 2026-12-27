@@ -18,6 +18,16 @@ describe("explicit runtime root", () => {
     expect(resolve("\uFEFF /work/../My Home/ \n", "linux").root).toBe("/My Home")
   })
 
+  for (const share of ["\\\\server\\share", "\\\\?\\UNC\\server\\share"]) {
+    test("normalization anchors parent segments at " + share, () => {
+      expect(resolve(share + "\\..\\app").root).toBe(share + "\\app")
+      expect(resolve(share + "\\dir\\..\\..\\app").data).toBe(share + "\\app\\data")
+      expect(resolveOpenCorvusRuntimePaths({
+        env: { LOCALAPPDATA: share + "\\..\\app" }, platform: "win32", home: "C:\\home",
+      }).root).toBe(share + "\\app\\opencorvus")
+    })
+  }
+
   test("blank and drive-dependent roots report configuration errors", () => {
     expect(() => resolve("\uFEFF \t\n")).toThrow("OPENCORVUS_HOME must not be blank")
     for (const root of ["\\app", "/app", "C:app", "\\\\server", "\\\\.\\pipe\\app"]) {

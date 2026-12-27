@@ -1,11 +1,31 @@
 ---
 import MarketplacePage from "../../../components/MarketplacePage.astro"
 import { getWebsiteRegistry } from "../../../lib/website-registry"
+import OcLayout from "../../../components/OcLayout.astro"
+import { marketPage } from "../../../lib/market-copy"
 
 export const prerender = false
-const registry = await getWebsiteRegistry()
-const records = registry.squads()
-const publication = registry.publication()
+const locale = "zh-cn"
+const languageHref = "/market/"
+const result = await marketPage(locale, Astro.response, async () => {
+  const registry = await getWebsiteRegistry()
+  return { records: registry.squads(), publication: registry.publication() }
+})
 ---
 
-<MarketplacePage locale="zh-cn" {records} {publication} />
+{
+  result.error ? (
+    <OcLayout {locale} current="market" title={result.error.title} description={result.error.description} {languageHref}>
+      <section class="oc-section oc-container">
+        <p class="oc-eyebrow">503</p>
+        <h1 class="oc-text-h1 oc-cjk-spacing">{result.error.title}</h1>
+        <p class="oc-text-body oc-text-description">{result.error.description}</p>
+        <div class="oc-btn-group">
+          <a class="oc-btn oc-btn-primary oc-btn-m" href={Astro.url.pathname}>{result.error.reload}</a>
+        </div>
+      </section>
+    </OcLayout>
+  ) : (
+    <MarketplacePage {locale} {...result.page} />
+  )
+}

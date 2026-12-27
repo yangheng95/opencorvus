@@ -2,7 +2,6 @@ use crate::{
     contracts::{
         ManagedServerOutcome, ManagedStartupFailure, NativeLocale, OverlayServerInfo,
         StartupFailureDetails, StartupFailureKind, StartupProgress, StartupRecovery, StartupStage,
-        STARTUP_PROGRESS_EVENT,
     },
     paths::overlay_runtime_paths,
     payload::embedded_payload_total_bytes,
@@ -14,11 +13,10 @@ use crate::{
     },
     window::show_window,
 };
-use serde::Serialize;
+#[cfg(test)]
+use std::{fs, path::Path};
 use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
         Once,
@@ -26,8 +24,7 @@ use std::{
     thread,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri::{AppHandle, Manager, Runtime};
 
 // Only the final exit event owns shutdown. A quit request can still be cancelled.
 pub(crate) fn handle_application_event<R: Runtime>(app: &AppHandle<R>, event: tauri::RunEvent) {
@@ -36,121 +33,21 @@ pub(crate) fn handle_application_event<R: Runtime>(app: &AppHandle<R>, event: ta
     }
 }
 
-const OVERLAY_STARTUP_LOG_MAX_BYTES: u64 = 512 * 1024;
-
-fn append_overlay_startup_diagnostic(dir: &Path, message: &str) -> Result<PathBuf, String> {
-    crate::paths::ensure_private_dir(dir).map_err(|err| {
-        format!(
-            "cannot create overlay startup diagnostic directory {}: {err}",
-            dir.to_string_lossy()
-        )
-    })?;
-    let path = dir.join("overlay-startup.log");
-    if fs::metadata(&path).is_ok_and(|meta| meta.len() >= OVERLAY_STARTUP_LOG_MAX_BYTES) {
-        // Replace the previous generation when possible. A locked log must still accept diagnostics.
-        if let Err(error) = fs::rename(&path, dir.join("overlay-startup.prev.log")) {
-            eprintln!("overlay: cannot rotate startup log: {error}");
-        }
-    }
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|err| format!("system clock is before Unix epoch: {err}"))?
-        .as_secs();
-    let entry = format!("[{secs}] {message}\n\n");
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|err| {
-            format!(
-                "cannot open overlay startup diagnostic log {}: {err}",
-                path.to_string_lossy()
-            )
-        })?;
-    crate::paths::harden_private_file(&path).map_err(|err| {
-        format!(
-            "cannot harden overlay startup diagnostic log {}: {err}",
-            path.to_string_lossy()
-        )
-    })?;
-    file.write_all(entry.as_bytes()).map_err(|err| {
-        format!(
-            "cannot write overlay startup diagnostic log {}: {err}",
-            path.to_string_lossy()
-        )
-    })?;
-    Ok(path)
-}
-
 mod archive;
+mod diagnostics;
+mod install;
+mod snapshot;
+
 use archive::regular_member;
 pub(crate) use archive::{archive_database_files, DatabaseArchiveReceipt};
-
-fn startup_failure_diagnostic_message(
-    locale: NativeLocale,
-    failure: &ManagedStartupFailure,
-) -> String {
-    let stage = match failure.stage {
-        StartupStage::Settings => locale.text("Cannot load backend settings", "无法读取后端设置"),
-        StartupStage::Prepare => {
-            locale.text("Cannot prepare the embedded backend", "无法准备内置后端")
-        }
-        StartupStage::Stop => {
-            locale.text("Cannot stop the previous backend", "无法停止上一个后端进程")
-        }
-        StartupStage::Spawn => locale.text("Cannot start the backend process", "无法启动后端进程"),
-        StartupStage::Health | StartupStage::HealthFailure(_) => {
-            locale.text("Backend health check failed", "后端健康检查失败")
-        }
-    };
-    let mut details = format!("{stage}\n\n{}", failure.detail);
-    if let StartupRecovery::Failed { detail } = &failure.recovery {
-        details.push_str(&format!(
-            "\n\n{}: {detail}",
-            locale.text("Backend cleanup failed", "清理后端进程失败")
-        ));
-    }
-    if let Some(path) = &failure.log_path {
-        details.push_str(&format!(
-            "\n\n{}: {path}",
-            locale.text("Overlay diagnostic log", "桌面端诊断日志")
-        ));
-    }
-    details
-}
-
-fn surface_startup_failure<R: Runtime>(
-    app: &AppHandle<R>,
-    locale: NativeLocale,
-    failure: &ManagedStartupFailure,
-) {
-    let details = startup_failure_diagnostic_message(locale, failure);
-    let title = locale.text(
-        "OpenCorvus backend failed to start",
-        "OpenCorvus 后端启动失败",
-    );
-    eprintln!("overlay: {}: {details}", failure.execution_id);
-    if let Err(err) = crate::notification::send_overlay_system_notification(
-        app,
-        title,
-        Some(locale.text(
-            "Open the error dialog for backend diagnostics.",
-            "请查看错误对话框中的后端诊断信息。",
-        )),
-    ) {
-        let retry = format!("native notification failed: {err}\n\n{details}");
-        if let Err(write_error) = overlay_runtime_paths(app)
-            .and_then(|paths| append_overlay_startup_diagnostic(&paths.log_dir, &retry))
-        {
-            eprintln!("overlay: cannot persist notification failure: {write_error}");
-        }
-    }
-    app.dialog()
-        .message(details)
-        .title(title)
-        .kind(MessageDialogKind::Error)
-        .show(|_| {});
-}
+#[cfg(test)]
+use diagnostics::OVERLAY_STARTUP_LOG_MAX_BYTES;
+use diagnostics::{
+    append_overlay_startup_diagnostic, startup_failure_diagnostic_message, surface_startup_failure,
+};
+pub(crate) use install::{install_with_recovery, InstallFailure};
+pub(crate) use snapshot::StartupSnapshot;
+use snapshot::{emit_startup_event, emit_startup_progress, StartupEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StartupIntent {
@@ -359,129 +256,12 @@ pub(crate) fn terminal_progress(
     }
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct StartupEvent {
-    attempt_id: u64,
-    generation: u64,
-    #[serde(flatten)]
-    progress: StartupProgress,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    outcome: Option<ManagedServerOutcome>,
-}
-
-#[derive(Default)]
-struct StartupAttempt {
-    id: u64,
-    latest: Option<StartupEvent>,
-}
-
-#[derive(Default)]
-pub(crate) struct StartupSnapshot(std::sync::Mutex<StartupAttempt>);
-
-impl StartupSnapshot {
-    fn begin(&self, retry_of: Option<u64>) -> Result<u64, String> {
-        let mut current = crate::lock_state(&self.0, "startup snapshot")?;
-        if retry_of.is_some_and(|id| id != current.id) {
-            return Err("Startup retry belongs to a retired document".into());
-        }
-        current.id += 1;
-        current.latest = None;
-        Ok(current.id)
-    }
-
-    // The document reconciles the snapshot after receiving the new id.
-    // Even a failed spawn must return that id so a retry can name it.
-    fn start_worker(
-        &self,
-        retry_of: Option<u64>,
-        spawn: impl FnOnce(u64) -> std::io::Result<()>,
-        on_failure: impl FnOnce(StartupEvent),
-    ) -> Result<u64, String> {
-        let id = self.begin(retry_of)?;
-        if let Err(error) = spawn(id) {
-            let progress =
-                StartupProgress::failed(0, 0, format!("[startup_spawn_failed] {error}"), None);
-            if let Some(event) = self.publish(id, progress, None)? {
-                on_failure(event);
-            }
-        }
-        Ok(id)
-    }
-
-    fn read(&self, id: u64) -> Result<Option<StartupEvent>, String> {
-        let current = crate::lock_state(&self.0, "startup snapshot")?;
-        if current.id != id {
-            return Err("Startup attempt superseded".into());
-        }
-        Ok(current.latest.clone())
-    }
-
-    pub(crate) fn require_archive_attempt(&self, id: u64) -> Result<(), String> {
-        match self
-            .read(id)?
-            .and_then(|event| event.progress.failure.failure_kind)
-        {
-            Some(
-                StartupFailureKind::DatabaseMigrationBlocked | StartupFailureKind::DatabaseCorrupt,
-            ) => Ok(()),
-            _ => Err("This startup attempt is not eligible for database archival".into()),
-        }
-    }
-
-    fn publish(
-        &self,
-        attempt_id: u64,
-        progress: StartupProgress,
-        outcome: Option<&ManagedServerOutcome>,
-    ) -> Result<Option<StartupEvent>, String> {
-        let mut current = crate::lock_state(&self.0, "startup snapshot")?;
-        if current.id != attempt_id {
-            return Ok(None);
-        }
-        let event = StartupEvent {
-            attempt_id,
-            generation: current
-                .latest
-                .as_ref()
-                .map_or(1, |event| event.generation + 1),
-            progress,
-            outcome: outcome.cloned(),
-        };
-        current.latest = Some(event.clone());
-        Ok(Some(event))
-    }
-}
-
 #[tauri::command]
 pub(crate) fn overlay_startup_snapshot(
     state: tauri::State<'_, StartupSnapshot>,
     attempt_id: u64,
 ) -> Result<Option<StartupEvent>, String> {
     state.read(attempt_id)
-}
-
-fn emit_startup_event<R: Runtime>(app: &AppHandle<R>, event: StartupEvent) {
-    let id = event.attempt_id;
-    if let Err(err) = app.emit(STARTUP_PROGRESS_EVENT, event) {
-        eprintln!("overlay: [startup_emit_failed] attempt={id} {err}");
-    }
-}
-
-fn emit_startup_progress<R: Runtime>(
-    app: &AppHandle<R>,
-    id: u64,
-    progress: StartupProgress,
-    outcome: Option<&ManagedServerOutcome>,
-) {
-    match app
-        .state::<StartupSnapshot>()
-        .publish(id, progress, outcome)
-    {
-        Ok(Some(event)) => emit_startup_event(app, event),
-        Ok(None) => (),
-        Err(err) => eprintln!("overlay: [startup_snapshot_failed] attempt={id} {err}"),
-    }
 }
 
 // The worker serializes preparation, replacement and health admission. The
@@ -617,133 +397,6 @@ pub(crate) fn restart_from_tray<R: Runtime>(app: AppHandle<R>) {
             Ok(_) => (),
             Err(error) => eprintln!("overlay: [tray_restart_failed] {error}"),
         }
-    });
-}
-
-pub(crate) enum InstallFailure {
-    Shutdown {
-        detail: String,
-        recovery: Option<Result<Box<ManagedServerOutcome>, String>>,
-    },
-    Install {
-        detail: String,
-        recovery: Result<Box<ManagedServerOutcome>, String>,
-    },
-}
-
-impl InstallFailure {
-    fn before_retirement(detail: String) -> Self {
-        Self::Shutdown {
-            detail,
-            recovery: None,
-        }
-    }
-}
-
-fn install_after_retirement(
-    server: &Server,
-    install: impl FnOnce() -> Result<(), String>,
-    recover: impl FnOnce() -> Result<ManagedServerOutcome, String>,
-) -> Result<(), InstallFailure> {
-    let retirement = server
-        .retire_for_external()
-        .map_err(InstallFailure::before_retirement)?;
-    if let Err(detail) = retirement.outcome {
-        return Err(InstallFailure::Shutdown {
-            detail,
-            recovery: retirement.retired.then(|| recover().map(Box::new)),
-        });
-    }
-    install().map_err(|detail| InstallFailure::Install {
-        detail,
-        recovery: recover().map(Box::new),
-    })
-}
-
-pub(crate) fn install_with_recovery<R: Runtime>(
-    app: &AppHandle<R>,
-    install: impl FnOnce() -> Result<(), String>,
-) -> Result<std::convert::Infallible, InstallFailure> {
-    let server = app.state::<Server>();
-    let _worker = server
-        .worker
-        .acquire()
-        .map_err(InstallFailure::before_retirement)?;
-    install_after_retirement(&server, install, || {
-        run_startup_locked(app, StartupIntent::UpdateRecovery, None)
-    })?;
-    app.restart()
-}
-
-#[test]
-fn update_recovers_after_physical_exit_with_pending_evidence() {
-    use crate::supervisor::tests::{exit_live_child, with_live_child};
-    with_live_child(43320, |server, info, launch| {
-        let worker = server.worker.acquire().unwrap();
-        server
-            .record_attempt(&ManagedServerOutcome::Ready(info))
-            .unwrap();
-        fs::write(&launch.shutdown_request_path, "{").unwrap();
-        exit_live_child(server);
-        with_live_child(43321, |replacement, info, _| {
-            let ready = ManagedServerOutcome::Ready(info);
-            let failure = install_after_retirement(
-                server,
-                || panic!("terminal evidence is pending"),
-                || {
-                    let _operation = server.operation()?;
-                    server.admit_test_replacement(replacement, &ready)?;
-                    Ok(ready.clone())
-                },
-            );
-            let Err(InstallFailure::Shutdown {
-                detail,
-                recovery: Some(Ok(outcome)),
-            }) = failure
-            else {
-                panic!("expected recovered shutdown failure")
-            };
-            assert!(detail.contains("terminal_evidence_pending"));
-            assert_eq!(*outcome, ready);
-            drop(worker);
-            assert_eq!(server.current_outcome(), Ok(ready));
-            exit_live_child(server);
-        });
-    });
-}
-
-#[test]
-fn refused_update_preserves_the_admitted_launch() {
-    use crate::{
-        contracts::LOCAL_SERVER_HOST,
-        process_http::tests::{http_response, respond_once},
-        supervisor::tests::with_live_child,
-    };
-    let listener = std::net::TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
-    with_live_child(listener.local_addr().unwrap().port(), |server, info, _| {
-        let ready = ManagedServerOutcome::Ready(info);
-        server.record_attempt(&ready).unwrap();
-        let reply = respond_once(listener, http_response("409 Conflict", r#"{"ok":false}"#));
-        let worker = server.worker.acquire().unwrap();
-        let result = install_after_retirement(
-            server,
-            || panic!("shutdown was refused"),
-            || panic!("the original launch is still live"),
-        );
-        drop(worker);
-        reply.join().unwrap();
-        let Err(InstallFailure::Shutdown {
-            detail,
-            recovery: None,
-        }) = result
-        else {
-            panic!("expected a refused shutdown")
-        };
-        assert_eq!(
-            detail,
-            "shutdown refused: HTTP 409: supervisor occurrence identity mismatch"
-        );
-        assert_eq!(server.current_outcome(), Ok(ready));
     });
 }
 

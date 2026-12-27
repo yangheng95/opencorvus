@@ -102,6 +102,7 @@ export function isHttpBrowserPreviewUrl(value: unknown): value is string {
   if (!isNonBlankString(value)) return false
   try {
     const url = new URL(value)
+    if (url.port === "0") return false
     const host = url.hostname.toLowerCase().replace(/\.+$/, "")
     if (["tauri.localhost", "ipc.localhost"].some((internal) => host === internal || host.endsWith("." + internal))) {
       return false
@@ -286,9 +287,11 @@ export function decodePreviewSelection(result: unknown): BrowserPreviewNativeSel
       throw new TypeError("browser preview selection comment result is invalid")
     }
     const selection = parseNativeSelection(r.selection)
-    if (selection && typeof r.comment === "string" && r.comment.trim().length > 0) {
-      return { kind: "comment", selection, comment: truncateCodePoints(r.comment.trim(), 2000) }
+    const comment = typeof r.comment === "string" ? r.comment.trim() : ""
+    if (comment.length > 4000 || Array.from(comment).length > 2000) {
+      throw new TypeError("browser preview selection comment exceeds 2000 code points")
     }
+    if (selection && comment) return { kind: "comment", selection, comment }
     throw new TypeError("browser preview selection comment result is invalid")
   }
   throw new TypeError("browser preview selection result kind is invalid")

@@ -8,6 +8,7 @@ import {
   ArtifactJSONValueSchema,
   ArtifactReadChunkSchema,
   ArtifactReadInputSchema,
+  ArtifactReadReferenceInputSchema,
   ArtifactSelectInputSchema,
   ArtifactInspectionError,
   ArtifactConsumptionProvenanceSchema,
@@ -596,6 +597,15 @@ describe("Artifact schema upper bounds", () => {
 })
 
 describe("exact Artifact assembler", () => {
+  test("reference materialization starts at byte zero", () => {
+    const input = { artifact_transport_version: 2, artifact_locator_ref: "al_0123456789abcdef", delivery: "materialized_file" }
+    expect(ArtifactReadReferenceInputSchema.parse(input)).toMatchObject({ ...input, byte_offset: 0 })
+    const result = ArtifactReadReferenceInputSchema.safeParse({ ...input, byte_offset: 1 })
+    expect(result.error?.issues).toEqual([
+      { code: "custom", path: ["byte_offset"], message: "materialized_file requires byte_offset=0" },
+    ])
+  })
+
   test("assembles every contiguous text chunk and accepts the documented page-size default", async () => {
     const bytes = new TextEncoder().encode('{"status":"complete","findings":[]}')
     const locator = engineReadLocator(bytes)
@@ -626,9 +636,8 @@ describe("exact Artifact assembler", () => {
         sha256: digest,
       },
     }
-    const exact = await readExactArtifact(
-      {
-        async read(input) {
+    const host = (materialized_path?: string) => ({
+        async read(input: ArtifactReadRequest) {
           return {
             chunk: {
               locator,
@@ -640,14 +649,17 @@ describe("exact Artifact assembler", () => {
               complete: true,
               sha256: digest,
               attachment: true,
+              materialized_path,
             },
             attachment: { bytes, filename: "reference.png" },
           }
         },
-      },
-      locator,
-    )
+    })
+    const exact = await readExactArtifact(host(), locator)
     expect(exact.bytes).toEqual(bytes)
+    await expect(readExactArtifact(host("/cache/image"), locator)).rejects.toThrow(
+      "inline delivery cannot include a materialized path",
+    )
   })
 
   test("hard-fails locator, media, range, digest, and content corruption", async () => {
@@ -658,6 +670,11 @@ describe("exact Artifact assembler", () => {
       mutate(result: EngineArtifactReadResult): EngineArtifactReadResult
       error: string
     }> = [
+      {
+        label: "materialized path mixed with inline text",
+        mutate: (result) => ({ ...result, chunk: { ...result.chunk, materialized_path: "/cache/text" } }),
+        error: "inline delivery cannot include a materialized path",
+      },
       {
         label: "locator drift",
         mutate: (result) => ({

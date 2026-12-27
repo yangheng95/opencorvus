@@ -163,6 +163,7 @@ fn browser_preview_scope_owners_are_isolated_by_surface() {
         ("native-surface-contract-a", "scope-a"),
         ("native-surface-contract-b", "scope-b"),
     ] {
+        admit_browser_preview_mount(surface).unwrap();
         replace_browser_preview_scope(surface, scope, true, |owner, changed| {
             assert!(changed);
             assert_eq!(owner.scope_key, scope);
@@ -221,7 +222,8 @@ fn browser_preview_guest_comment_is_the_completed_selection_payload() {
     let result = decode_guest_selection_payload(raw, 1)
         .expect("comment callback should decode")
         .expect("comment callback should complete");
-    let value = serde_json::to_value(result.result).expect("comment result should serialize");
+    let value =
+        serde_json::to_value(result.result.unwrap()).expect("comment result should serialize");
     assert_eq!(value["kind"], "comment");
     assert_eq!(value["comment"], "Align this region.");
     assert_eq!(value["selection"]["label"], "main#content");
@@ -476,7 +478,7 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
         Ok(SelectionDelivery {
             document_id: "a".repeat(32),
             result_id: 1,
-            result: BrowserPreviewSelectionResult::Canceled,
+            result: Ok(BrowserPreviewSelectionResult::Canceled),
         }),
     );
     state.callbacks.complete(
@@ -484,7 +486,7 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
         Ok(SelectionDelivery {
             document_id: "a".repeat(32),
             result_id: 1,
-            result: BrowserPreviewSelectionResult::Canceled,
+            result: Ok(BrowserPreviewSelectionResult::Canceled),
         }),
     );
     assert_eq!(
@@ -495,6 +497,7 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
                 .expect("reenabled completion")
                 .unwrap()
                 .result
+                .unwrap()
         )
         .expect("completion should serialize")["kind"],
         "canceled"
@@ -558,7 +561,7 @@ fn browser_preview_page_callback_decodes_guest_error() {
 #[test]
 fn mount_retirement_resolves_only_the_current_registry_owner() {
     let surface = "generation-contract";
-    let scope = super::browser_preview_scope_state(surface).unwrap();
+    let scope = super::admit_browser_preview_mount(surface).unwrap();
     scope.lock().unwrap().mount_generation = Some("second".into());
     let matches = ["first", "second"]
         .into_iter()
@@ -575,6 +578,19 @@ fn mount_retirement_resolves_only_the_current_registry_owner() {
         .lock()
         .unwrap()
         .remove(surface);
+    let retired = "browser preview has no active scope owner";
+    assert_eq!(
+        browser_preview_scope_state(surface).err().as_deref(),
+        Some(retired)
+    );
+    assert_eq!(
+        with_browser_preview_scope(surface, "old", |_| Ok(())),
+        Err(retired.into())
+    );
+    assert_eq!(
+        browser_preview_scope_state(surface).err().as_deref(),
+        Some(retired)
+    );
 }
 
 #[test]
@@ -693,4 +709,41 @@ fn preview_store_identity_is_stable_for_each_runtime_home() {
         preview_store_identifier(Path::new("/b/preview")),
         [202, 22, 87, 62, 37, 65, 143, 91, 173, 35, 49, 66, 18, 113, 230, 149]
     );
+}
+
+#[test]
+fn rejected_guest_payload_retires_its_slot_and_next_subpixel_selection_is_delivered() {
+    let scope = browser_preview_test_scope("preview", 1);
+    let state = Mutex::new(BrowserPreviewSelectionState::default());
+    state.lock().unwrap().enable(scope.clone()).unwrap();
+    let mut receipts = Vec::new();
+    let mut submit = |id, size| {
+        let request = state
+            .lock()
+            .unwrap()
+            .callbacks
+            .begin(&scope)
+            .unwrap()
+            .unwrap();
+        let payload = serde_json::json!({
+            "kind":"completed","generation":"1","documentId":"b".repeat(32),"resultId":id,
+            "payload":{"kind":"comment","comment":"𠮷".repeat(size),
+                "selection":{"x":0,"y":1,"width":0.25,"height":0.125,"label":"target"}}
+        });
+        let raw = serde_json::to_string(&payload.to_string()).unwrap();
+        store_guest_selection_payload(&state, &request, &raw).unwrap();
+        state.lock().unwrap().consume(&scope, |document, id| {
+            receipts.push((document.to_owned(), id));
+            Ok(())
+        })
+    };
+    assert_eq!(
+        submit(1, 2001).unwrap_err(),
+        "browser preview selection comment exceeds 2000 code points"
+    );
+    let result = serde_json::to_value(submit(2, 2000).unwrap().unwrap()).unwrap();
+    assert_eq!(result["selection"]["width"], 0.25);
+    assert_eq!(result["selection"]["height"], 0.125);
+    assert_eq!(result["comment"], "𠮷".repeat(2000));
+    assert_eq!(receipts, vec![("b".repeat(32), 1), ("b".repeat(32), 2)]);
 }

@@ -15,7 +15,7 @@
 	# Signed archives normalize mtimes; metadata cannot validate mutable pages.
 	@mutable_document {
 		method GET HEAD
-		path / */ *.html /downloads/latest.json /expert-squads/catalog.json
+		path / */ *.html *.md /downloads/latest.json /expert-squads/catalog.json
 	}
 	request_header @mutable_document -If-None-Match
 	request_header @mutable_document -If-Modified-Since
@@ -25,12 +25,12 @@
 		-Last-Modified
 	}
 
-	# Unhashed media, papers, and playable games also carry 1980-01-01 mtimes; prevent
+	# Unhashed media, papers, examples, demos and games also carry 1980-01-01 mtimes; prevent
 	# multi-year RFC 9111 heuristic browser caching while preserving ETag and Range delivery.
 	@mutable_media {
 		method GET HEAD
-		path /media/* /papers/* /games/*
-		not path */ *.html
+		path /media/* /papers/* /games/* /examples/parcel-notes.zip /demos/*
+		not path */ *.html *.md
 	}
 	request_header @mutable_media -If-Modified-Since
 	header @mutable_media {

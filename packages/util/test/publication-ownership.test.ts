@@ -49,3 +49,37 @@ test("a lost physical lease fences the active callback and its nested writers", 
     await rm(root, { recursive: true, force: true })
   }
 }, 20000)
+
+for (const sibling of ["append", "settle", "conflict"] as const) {
+  test(`inherited owner orders a concurrent phase before sibling ${sibling}`, async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "publication-siblings-"))
+    const store = new DurablePublicationStore(root)
+    const kind = "siblings"
+    const subject = "catalog"
+    const facts = { occurrenceID: "install", timeCreated: 1, payload: {} }
+    try {
+      await store.create({ ...facts, kind, subject })
+      await store.withSubjectLock(kind, subject, async () => {
+        await store.withSubjectLock(kind, subject, async () => {
+          const first = store.appendPhase(kind, { ...facts, name: "prepare", sequence: 1 })
+          const second = sibling === "settle"
+            ? store.settle(kind, { ...facts, outcome: "committed" })
+            : store.appendPhase(kind, { ...facts, name: "apply", sequence: sibling === "append" ? 2 : 1 })
+          const [prepared] = await Promise.all([
+            first,
+            sibling === "conflict" ? expect(second).rejects.toThrow("phase sequence 1 does not advance 1") : second,
+            store.withSubjectLock(kind, "independent", async (owner) => owner.assertCurrent()),
+          ])
+          expect(prepared.phases.map((phase) => phase.name)).toEqual(["prepare"])
+          const history = await store.read(kind, facts.occurrenceID)
+          expect(history.phases.map((phase) => phase.name)).toEqual(
+            sibling === "append" ? ["prepare", "apply"] : ["prepare"],
+          )
+          if (sibling === "settle") expect(history.terminal?.outcome).toBe("committed")
+        })
+      })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+}

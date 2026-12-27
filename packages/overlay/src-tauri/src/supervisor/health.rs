@@ -80,6 +80,10 @@ impl StartupHealthFailure {
         database_path: Option<String>,
         backup_path: Option<String>,
     ) -> Self {
+        let nonblank = |value: &String| !value.trim().is_empty();
+        let error_code = error_code.filter(nonblank);
+        let database_path = database_path.filter(nonblank);
+        let backup_path = backup_path.filter(nonblank);
         for (field, value) in [
             ("databasePath", &database_path),
             ("backupPath", &backup_path),
@@ -282,7 +286,7 @@ fn read_startup_receipt(
             backup_path,
         } => {
             let mut detail = format!("Managed backend startup failed: {error}");
-            if let Some(code) = &error_code {
+            if let Some(code) = error_code.as_ref().filter(|code| !code.trim().is_empty()) {
                 detail.push_str(&format!("\nerrorCode: {code}"));
             }
             Ok(Some(StartupReceiptObservation::Failed(

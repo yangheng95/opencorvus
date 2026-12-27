@@ -29,7 +29,7 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
   const initial = "version-54"
   const current = "version-61"
   const timestamp = new Date("1980-01-01T00:00:00Z")
-  const mutableFiles = ["index.html", "zh-cn/index.html", "docs/index.html",
+  const mutableFiles = ["index.html", "zh-cn/index.html", "docs/index.html", "docs/guide.md", "demos/index.html",
     "downloads/latest.json", "expert-squads/catalog.json"]
   async function put(relative, body) {
     const target = path.join(root, "client", relative)
@@ -39,6 +39,8 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
   }
   for (const file of mutableFiles) await put(file, initial)
   await put("asset.txt", initial)
+  await put("examples/parcel-notes.zip", initial)
+  await put("demos/demo.js", initial)
   await put("media/showcase/sample.png", initial)
   await put("papers/sample.pdf", initial)
   await put("games/obsidian-bastion/main.js", initial)
@@ -111,7 +113,7 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
       { "If-None-Match": etag },
       { "If-None-Match": etag, "If-Modified-Since": "Tue, 01 Jan 1980 00:00:00 GMT" },
     ]
-    for (const url of ["/", "/zh-cn/", "/docs", "/docs/", "/docs/index.html",
+    for (const url of ["/", "/zh-cn/", "/docs", "/docs/", "/docs/index.html", "/docs/guide.md", "/demos/",
       "/downloads/latest.json", "/expert-squads/catalog.json"]) {
       for (const headers of validators) {
         const response = await request(url, { headers })
@@ -139,8 +141,8 @@ test("signed release HTTP cache contract", { timeout: 30_000 }, async (t) => {
     assert.equal(response.status, 304)
     assert.equal(response.headers.get("cache-control"), "public, max-age=31536000, immutable")
   })
-  await t.test("unhashed media, papers, and games require revalidation without 1980 Last-Modified", async () => {
-    for (const url of ["/media/showcase/sample.png", "/papers/sample.pdf", "/games/obsidian-bastion/main.js"]) {
+  await t.test("unhashed media, papers, games, examples and demos require revalidation without 1980 Last-Modified", async () => {
+    for (const url of ["/media/showcase/sample.png", "/papers/sample.pdf", "/games/obsidian-bastion/main.js", "/examples/parcel-notes.zip", "/demos/demo.js"]) {
       const first = await request(url)
       assert.equal(first.status, 200)
       assert.equal(first.headers.get("cache-control"), "public, no-cache, must-revalidate")

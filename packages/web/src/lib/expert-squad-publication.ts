@@ -27,6 +27,24 @@ const UTC_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
 const VERSION_STORAGE_KEY = "opencorvus.expertSquadPublicationVersion"
 const encoder = new TextEncoder()
 
+export class PublicationUnavailable extends Error {
+  override readonly name = "PublicationUnavailable"
+}
+
+async function publicationBytes(fetchImpl: FetchLike, path: string, archive = false) {
+  try {
+    const response = await fetchImpl(path, {
+      cache: archive ? "no-store" : "no-cache",
+      headers: { Accept: archive ? "application/zip" : "application/json" },
+    })
+    if (!response.ok) throw new PublicationUnavailable(`${path} returned ${response.status}`)
+    return new Uint8Array(await response.arrayBuffer())
+  } catch (cause) {
+    if (cause instanceof PublicationUnavailable) throw cause
+    throw new PublicationUnavailable(`Cannot read ${path}`, { cause })
+  }
+}
+
 function fail(message: string): never {
   throw new Error(`Invalid Expert Squad publication: ${message}`)
 }
@@ -96,9 +114,7 @@ export function createCatalogSignatureMessage(input: {
 }
 
 async function readBoundJSON(fetchImpl: FetchLike, reference: ContentReference) {
-  const response = await fetchImpl(reference.path, { cache: "no-cache", headers: { Accept: "application/json" } })
-  if (!response.ok) fail(`${reference.path} returned ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  const bytes = await publicationBytes(fetchImpl, reference.path)
   if (bytes.byteLength !== reference.bytes) fail(`${reference.path} byte length does not match`)
   if ((await sha256(bytes)) !== reference.sha256) fail(`${reference.path} digest does not match`)
   try {
@@ -189,12 +205,8 @@ export async function resolveVerifiedExpertSquadBundle(options: {
     trustedKeys.set(key.keyId, key)
   }
 
-  const pointerResponse = await fetchImpl(options.pointerUrl, {
-    cache: "no-cache",
-    headers: { Accept: "application/json" },
-  })
-  if (!pointerResponse.ok) fail(`publication pointer returned ${pointerResponse.status}`)
-  const pointer = await pointerResponse.json()
+  const pointerBytes = await publicationBytes(fetchImpl, options.pointerUrl)
+  const pointer = JSON.parse(new TextDecoder().decode(pointerBytes))
   if (pointer?.protocol !== "opencorvus/expert-squad-publication@1") fail("pointer protocol is invalid")
   if (!Number.isSafeInteger(pointer.publicationVersion) || pointer.publicationVersion <= 0) fail("version is invalid")
   if (typeof pointer.expiresAt !== "string" || !UTC_INSTANT.test(pointer.expiresAt)) fail("expiry is invalid")
@@ -287,9 +299,7 @@ export async function resolveVerifiedExpertSquadBundle(options: {
 }
 
 export async function fetchVerifiedArchive(bundle: ContentReference, fetchImpl: FetchLike = fetch) {
-  const response = await fetchImpl(bundle.path, { cache: "no-store", headers: { Accept: "application/zip" } })
-  if (!response.ok) fail(`bundle returned ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  const bytes = await publicationBytes(fetchImpl, bundle.path, true)
   if (bytes.byteLength !== bundle.bytes) fail("bundle byte length does not match")
   if ((await sha256(bytes)) !== bundle.sha256) fail("bundle digest does not match")
   return new Blob([bytes], { type: "application/zip" })

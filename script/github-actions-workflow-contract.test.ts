@@ -419,6 +419,26 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     })
   }
 
+  test("release automation and identity checks run after frozen dependency preparation in every job", async () => {
+    for (const file of ["build.yml", "deploy-opencorvus-com.yml"]) {
+      const workflow = await readWorkflow(file)
+      for (const [job, definition] of Object.entries(workflow.jobs ?? {})) {
+        const steps = definition.steps ?? []
+        const firstConsumer = steps.findIndex(({ run }) =>
+          /script\/(?:release-automation|verify-release-identity|check-release-notes|sync-version)\.ts/.test(run ?? ""),
+        )
+        if (firstConsumer < 0) continue
+        const prepared = steps.slice(0, firstConsumer).some(({ uses, run, with: inputs, if: condition }) =>
+          !condition && (
+            (uses === "./.github/actions/setup-bun" && (inputs?.install_dependencies ?? "true") === "true") ||
+            run === "bun install --frozen-lockfile --no-progress --ignore-scripts"
+          ),
+        )
+        expect(prepared, `${file} / ${job}`).toBe(true)
+      }
+    }
+  })
+
   test("shared Bun setup installs the frozen graph and manages the Unix cache before native work", async () => {
     const setup = Bun.YAML.parse(
       await Bun.file(path.join(workflowRoot, "../actions/setup-bun/action.yml")).text(),
@@ -632,13 +652,20 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     const windows = "runner.os == 'Windows'"
     const manifest = "packages/opencorvus/native/process-supervisor/Cargo.toml"
     const native = requiredRun(unit, `cargo test --locked --offline --manifest-path ${manifest}`, `${windows} && startsWith(matrix.shard, '1/')`)
+    requiredRun(unit, `cargo clippy --locked --offline --manifest-path ${manifest} --all-targets -- -D warnings`, `${windows} && startsWith(matrix.shard, '1/')`)
     expect(native).toBeGreaterThan(requiredRun(unit, "bun packages/opencorvus/script/prepare-test-process-supervisor.ts", windows))
     expect(unit[native]?.run?.trim().split("\n")[0]).toBe(`cargo fetch --locked --manifest-path ${manifest}`)
     const firstWindows = `${windows} && startsWith(matrix.shard, '1/')`
     expect(requiredRun(unit, "bun run check:process-package-publication", firstWindows)).toBeGreaterThan(native)
     const overlay = requiredRun(unit, "bun run --cwd packages/opencorvus build --overlay-server --single", firstWindows)
     expect(overlay).toBeGreaterThan(native)
-    expect(requiredRun(unit, "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml", firstWindows))
+    for (const flags of ["--features tauri/custom-protocol", "--no-default-features"]) {
+      const check = `cargo clippy --locked --manifest-path packages/overlay/src-tauri/Cargo.toml ${flags} --all-targets -- -D warnings`
+      expect(requiredRun(unit, check, firstWindows)).toBeGreaterThan(overlay)
+      expect(requiredRun(services, check)).toBeGreaterThan(requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single"))
+    }
+    requiredRun(services, "cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings")
+    expect(requiredRun(unit, "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol", firstWindows))
       .toBeGreaterThan(overlay)
     expect(native).toBeLessThan(unit.findIndex(({ name }) => name === "Run unit tests"))
     expect(unit.find(({ name }) => name === "Run non-UI release and package contract inventory")?.run?.split(/\s+/))
@@ -673,6 +700,12 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     }
     requiredRun(services, "bun run --cwd packages/sdk/js test")
     requiredRun(services, "bun run --cwd packages/channel-runtime test")
+    for (const suite of [
+      "webhook-defaults",
+      "round8-endpoint-validation",
+      "round13-18292-channel-config-remediation",
+      "round19-webhook-path",
+    ]) requiredRun(services, `bun test --cwd packages/channel-config ./test/${suite}.test.ts`)
     requiredRun(services, "bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts")
     const build = requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single")
     for (const flags of ["", " --no-default-features"]) {
@@ -1199,13 +1232,6 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       },
       run: "bun ./script/verify-release-identity.ts",
     })
-    const frozenDependencyGraph = jobs.prepare?.steps?.find(({ name }) => name === "Verify frozen dependency graph")
-    expect(frozenDependencyGraph).toEqual({
-      name: "Verify frozen dependency graph",
-      shell: "bash",
-      env: { HUSKY: "0" },
-      run: "bun install --frozen-lockfile --no-progress --ignore-scripts",
-    })
     expect(jobs.prepare?.steps?.find(({ name }) => name === "Build generated Software Development Kit")).toEqual({
       name: "Build generated Software Development Kit",
       shell: "bash",
@@ -1226,7 +1252,6 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       "Verify remaining release budget",
       "Verify written release notes",
       "Verify immutable release identity",
-      "Verify frozen dependency graph",
       "Build generated Software Development Kit",
       "Verify Ubuntu policy through sudo",
       "Verify generated repository fixed point",
@@ -1301,6 +1326,13 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     const workflow = await readWorkflow("deploy-opencorvus-com.yml")
     const jobs = workflow.jobs ?? {}
     expect(workflow.on?.push).toMatchObject({ paths: expect.arrayContaining([
+      "examples/parcel-notes/**",
+      "packages/util/src/markdown-preview.ts",
+      "script/release-version.ts",
+      "script/desktop-update-channel.ts",
+      "script/release-automation.ts",
+      "script/verify-release-identity.ts",
+      "patches/@astrojs%2Fstarlight@0.41.7.patch",
       "script/generate-website-download-manifest.ts", "script/release-asset-contract.ts",
       "script/release-platform-contract.ts", "script/sync-version.ts",
       "packages/channel-runtime/src/registry.ts",

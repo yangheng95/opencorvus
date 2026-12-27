@@ -42,6 +42,12 @@ const ArtifactInlineReadFields = {
 
 export const ArtifactInlineReadInputSchema = z.object(ArtifactInlineReadFields).strict()
 
+function refineMaterializedOffset(value: { delivery: string; byte_offset: number }, context: z.RefinementCtx) {
+  if (value.delivery === "materialized_file" && value.byte_offset !== 0) {
+    context.addIssue({ code: "custom", path: ["byte_offset"], message: "materialized_file requires byte_offset=0" })
+  }
+}
+
 export const ArtifactReadInputSchema = z
   .object({
     ...ArtifactInlineReadFields,
@@ -57,13 +63,7 @@ export const ArtifactReadInputSchema = z
         message: "materialized_file requires a task_artifact_resource locator",
       })
     }
-    if (value.byte_offset !== 0) {
-      context.addIssue({
-        code: "custom",
-        path: ["byte_offset"],
-        message: "materialized_file requires byte_offset=0",
-      })
-    }
+    refineMaterializedOffset(value, context)
   })
 
 export const ArtifactReadReferenceInputSchema = z
@@ -80,6 +80,7 @@ export const ArtifactReadReferenceInputSchema = z
     delivery: ArtifactReadDeliverySchema,
   })
   .strict()
+  .superRefine(refineMaterializedOffset)
 
 export const ArtifactReadBatchInputSchema = z
   .object({

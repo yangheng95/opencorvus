@@ -4,6 +4,8 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import {
   observeWindowsRequest,
+  parseWindowsReadyMarker,
+  parseWindowsPreTargetSettlementMarker,
   windowsTargetExitCode,
   WindowsSupervisorFailure,
 } from "../src/windows-supervisor-receipts"
@@ -106,3 +108,34 @@ for (const stage of ["target_created_before_ready", "target_ready"] as const) {
     }),
   )
 }
+
+test("ready and pre-target markers enforce Windows process identity bounds", () => {
+  const options = { requestID: "request", runtimeOccurrenceID: "runtime" }
+  const parse = (value: unknown) => parseWindowsReadyMarker({ ...options, text: JSON.stringify(value) })
+  const maximum = { ...ready, target_pid: 0xffffffff }
+  expect(parse(maximum)).toEqual(maximum)
+  for (const pid of [0, -1, 1.5, 0x100000000]) {
+    expect(() => parse({ ...ready, target_pid: pid })).toThrow("invalid target process id")
+    expect(() => parse({ ...ready, helper_pid: pid })).toThrow("invalid helper process id")
+    const pre = { ...identity, helper_pid: pid, stage: "target_not_created", active_processes: 0, protocol: 1 }
+    expect(() => parseWindowsPreTargetSettlementMarker({ ...options, text: JSON.stringify(pre) })).toThrow(
+      "invalid helper process id",
+    )
+  }
+  for (const id of ["", " ", " win32:28", "win32:28 ", "win32:028", "target"]) {
+    expect(() => parse({ ...ready, target_process_instance_id: id })).toThrow("invalid target process instance identity")
+  }
+})
+
+test("root exit and physical settlement validate identity before correlating receipts", () =>
+  observe(async (observer, put) => {
+    await put("ready.json", ready)
+    const settled = { ...physical, stage: "target_ready", terminal: { kind: "target_exit" } }
+    await put("settled.json", { ...settled, helper_pid: 0x100000000 })
+    await expect(observer.readSettlement()).rejects.toMatchObject({ name: "ZodError" })
+    await put("settled.json", settled)
+    await put("root-exit.json", { ...target, protocol: 2, exit_code: 0, target_process_instance_id: "win32:28 " })
+    await expect(observer.readSettlement()).rejects.toMatchObject({ name: "ZodError" })
+    await put("root-exit.json", { ...target, protocol: 2, exit_code: 0 })
+    expect(windowsTargetExitCode(await observer.waitForSettlement())).toBe(0)
+  }))

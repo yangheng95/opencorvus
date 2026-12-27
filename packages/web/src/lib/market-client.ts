@@ -1,6 +1,8 @@
+import { downloadTransportError } from "./market-copy"
 import { publicNumbers } from "./numbers"
 import {
   PublicationExpired,
+  PublicationUnavailable,
   PublicationSuperseded,
   fetchVerifiedExpertSquadBundle,
   resolveVerifiedExpertSquadBundle,
@@ -72,32 +74,26 @@ async function initializeDownload(root: HTMLElement) {
   const action = root.querySelector<HTMLButtonElement>("[data-distribution-action]")!
   const status = root.querySelector<HTMLElement>("[data-distribution-status]")!
   const data = root.dataset
-  const refreshRequired = (error: unknown) => error instanceof PublicationExpired || error instanceof PublicationSuperseded
-  const failure = (error: unknown) => {
-    status.textContent =
-      refreshRequired(error)
-        ? data.expired!
-        : error instanceof StorageUnavailable
-          ? data.storage!
-          : data.unavailable!
-  }
-  try {
-    if (data.current !== "true") throw new PublicationExpired()
-    status.textContent = data.preparing!
-    const storage = versionStorage()
-    const bundle = await resolveVerifiedExpertSquadBundle({
-      pointerUrl: data.pointer!,
-      expectedCatalog: { path: data.catalogPath!, sha256: data.catalogSha256!, bytes: Number(data.catalogBytes) },
-      expectedResources: JSON.parse(data.resources!),
-      trustedKeys: JSON.parse(data.trustedKeys!),
-      storage,
-    })
-    const label = action.textContent
-    action.addEventListener("click", async () => {
-      if (action.disabled) return
-      action.disabled = true
-      status.textContent = data.verifying!
-      try {
+  const label = action.textContent
+  const storage = versionStorage()
+  let bundle: Awaited<ReturnType<typeof resolveVerifiedExpertSquadBundle>> | undefined
+
+  async function attempt(download: boolean) {
+    action.disabled = true
+    try {
+      if (data.current !== "true") throw new PublicationExpired()
+      if (!bundle) {
+        status.textContent = data.preparing!
+        bundle = await resolveVerifiedExpertSquadBundle({
+          pointerUrl: data.pointer!,
+          expectedCatalog: { path: data.catalogPath!, sha256: data.catalogSha256!, bytes: Number(data.catalogBytes) },
+          expectedResources: JSON.parse(data.resources!),
+          trustedKeys: JSON.parse(data.trustedKeys!),
+          storage,
+        })
+      }
+      if (download) {
+        status.textContent = data.verifying!
         const blob = await fetchVerifiedExpertSquadBundle(bundle, fetch, storage)
         const url = URL.createObjectURL(blob)
         try {
@@ -108,18 +104,26 @@ async function initializeDownload(root: HTMLElement) {
         } finally {
           window.setTimeout(() => URL.revokeObjectURL(url), 60000)
         }
-        action.textContent = label
-        status.textContent = data.ready!
-      } catch (error) {
-        failure(error)
-        if (refreshRequired(error)) return
-        action.textContent = data.retry!
       }
-      action.disabled = false
-    })
-    status.textContent = data.ready!
+      action.textContent = label
+      status.textContent = data.ready!
+    } catch (error) {
+      if (error instanceof PublicationExpired || error instanceof PublicationSuperseded) {
+        status.textContent = data.expired!
+        return
+      }
+      status.textContent = error instanceof StorageUnavailable
+        ? data.storage!
+        : error instanceof PublicationUnavailable
+          ? downloadTransportError(document.documentElement.lang.toLowerCase() === "zh-cn" ? "zh-cn" : "root")
+          : data.unavailable!
+      action.textContent = data.retry!
+    }
     action.disabled = false
-  } catch (error) {
-    failure(error)
   }
+
+  action.addEventListener("click", () => {
+    if (!action.disabled) void attempt(true)
+  })
+  await attempt(false)
 }

@@ -36,8 +36,6 @@ jobs:
             !/specs/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
       - name: Enforce the original whole-release deadline
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,8 +63,6 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
 
       - name: Select all native release platforms
         id: native
@@ -115,12 +111,6 @@ jobs:
           EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha || '' }}
           IDENTITY_MODE: probe
         run: bun ./script/verify-release-identity.ts
-
-      - name: Verify frozen dependency graph
-        shell: bash
-        env:
-          HUSKY: "0"
-        run: bun install --frozen-lockfile --no-progress --ignore-scripts
 
       - name: Build generated Software Development Kit
         shell: bash
@@ -356,8 +346,6 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
 
       - uses: actions/download-artifact@v8
         with:
@@ -469,8 +457,6 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-bun
-        with:
-          install_dependencies: "false"
 
       - name: Verify public release identity
         env:

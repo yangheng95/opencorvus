@@ -44,3 +44,49 @@ describe("channel runtime composition", () => {
     }
   })
 })
+
+test("bootstrap supplies one host listener factory to all eight webhook owners", async () => {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ parts: [] }) })
+  const opened: number[] = []
+  const stopped: number[] = []
+  const { runtime } = await bootstrapChannelRuntime({
+    env: {
+      OPENCORVUS_CHANNEL_SERVER_URL: server.url.origin,
+      OPENCORVUS_PROJECT_DIR: process.cwd(),
+      FEISHU_APP_ID: "app", FEISHU_APP_SECRET: "local", FEISHU_VERIFICATION_TOKEN: "verify",
+      WHATSAPP_ACCESS_TOKEN: "local", WHATSAPP_PHONE_NUMBER_ID: "number",
+      WHATSAPP_APP_SECRET: "local", WHATSAPP_VERIFY_TOKEN: "verify",
+      GOOGLECHAT_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: "test@example.org", private_key: "fixture" }),
+      GOOGLECHAT_AUTH_AUDIENCE: "audience",
+      MSTEAMS_APP_ID: "app", MSTEAMS_APP_SECRET: "local",
+      LINE_CHANNEL_ACCESS_TOKEN: "local", LINE_CHANNEL_SECRET: "local",
+      MATTERMOST_SERVER_URL: server.url.origin, MATTERMOST_BOT_TOKEN: "local", MATTERMOST_WEBHOOK_TOKEN: "local",
+      WECOM_CORP_ID: "corp", WECOM_SECRET: "local", WECOM_AGENT_ID: "1",
+      WECOM_CALLBACK_TOKEN: "local", WECOM_ENCODING_AES_KEY: "a".repeat(43),
+      DINGTALK_APP_KEY: "app", DINGTALK_CALLBACK_TOKEN: "local", DINGTALK_ENCODING_AES_KEY: "a".repeat(43),
+    },
+    serve(options) {
+      const listener = Bun.serve({ ...options, hostname: "127.0.0.1", port: 0 })
+      const port = listener.port
+      if (!port) throw new Error("expected a bound webhook port")
+      opened.push(port)
+      return {
+        port,
+        hostname: listener.hostname,
+        async stop(force) {
+          await listener.stop(force)
+          stopped.push(port)
+        },
+      }
+    },
+  })
+  try {
+    const { channels } = await runtime.start()
+    expect([...channels].sort()).toEqual(["dingtalk", "feishu", "googlechat", "line", "mattermost", "msteams", "wecom", "whatsapp"])
+    expect(new Set(opened).size).toBe(8)
+  } finally {
+    await runtime.stop()
+    await server.stop(true)
+  }
+  expect(stopped.sort()).toEqual(opened.sort())
+})

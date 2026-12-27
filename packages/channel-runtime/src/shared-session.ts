@@ -1,4 +1,5 @@
 import { channelRuntimePaths } from "./runtime-paths"
+import { normalizeWindowsDirectory } from "@opencorvus-ai/util/runtime-paths"
 import path from "node:path"
 import { realpathSync } from "node:fs"
 import { createHash, randomUUID } from "node:crypto"
@@ -15,7 +16,7 @@ function windowsDirectory(directory: string) {
 export function canonicalDirectory(directory: string) {
   const windows = windowsDirectory(directory)
   const syntax = windows ? path.win32 : path.posix
-  const normalized = syntax.normalize(directory)
+  const normalized = windows ? normalizeWindowsDirectory(directory) : syntax.normalize(directory)
   const project =
     normalized.endsWith(syntax.sep) && normalized !== syntax.parse(normalized).root
       ? normalized.slice(0, -1)
@@ -24,7 +25,7 @@ export function canonicalDirectory(directory: string) {
 }
 
 function localDirectory(directory: string) {
-  const resolved = path.resolve(directory)
+  const resolved = path.resolve(process.platform === "win32" ? normalizeWindowsDirectory(directory) : directory)
   let canonical: string
   try {
     canonical = realpathSync.native(resolved)
