@@ -30,7 +30,6 @@ export declare const Terminal: z.ZodObject<{
 }, z.core.$strict>;
 export type Terminal = z.infer<typeof Terminal>;
 export declare const NETWORK_PROXY_CONTROL_CHAR_RE: RegExp;
-export declare function validateNetworkProxyUrl(rawUrl: string): string | undefined;
 export declare const NetworkProxy: z.ZodObject<{
     llmProvider: z.ZodOptional<z.ZodBoolean>;
     webResearch: z.ZodOptional<z.ZodBoolean>;
