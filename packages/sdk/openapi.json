@@ -29475,6 +29475,7 @@
           "default_profile_id": {
             "description": "Default terminal profile id used by Overlay",
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "profiles": {
@@ -29483,6 +29484,8 @@
             },
             "description": "Server-owned terminal profiles",
             "propertyNames": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             },
             "type": "object"
@@ -29492,6 +29495,9 @@
       },
       "TerminalProfile": {
         "properties": {
+          "available": {
+            "type": "boolean"
+          },
           "icon": {
             "enum": [
               "terminal",
@@ -29506,6 +29512,10 @@
             "type": "string"
           },
           "label": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "unavailableReason": {
             "minLength": 1,
             "type": "string"
           }
@@ -80655,6 +80665,9 @@
                         "type": "integer"
                       }
                     },
+                    "required": [
+                      "maxExecutorGroups"
+                    ],
                     "type": "object"
                   },
                   "channelBinding": {
@@ -121319,6 +121332,9 @@
                         "type": "integer"
                       }
                     },
+                    "required": [
+                      "maxExecutorGroups"
+                    ],
                     "type": "object"
                   },
                   "channelBinding": {
@@ -122687,6 +122703,9 @@
                           "type": "integer"
                         }
                       },
+                      "required": [
+                        "maxExecutorGroups"
+                      ],
                       "type": "object"
                     },
                     "cancellation": {
@@ -125428,6 +125447,9 @@
                               "type": "integer"
                             }
                           },
+                          "required": [
+                            "maxExecutorGroups"
+                          ],
                           "type": "object"
                         },
                         "cancellation": {
@@ -129908,6 +129930,9 @@
                             "type": "integer"
                           }
                         },
+                        "required": [
+                          "maxExecutorGroups"
+                        ],
                         "type": "object"
                       },
                       {
@@ -133246,6 +133271,9 @@
                                   "type": "integer"
                                 }
                               },
+                              "required": [
+                                "maxExecutorGroups"
+                              ],
                               "type": "object"
                             },
                             "cancellation": {
@@ -137827,6 +137855,9 @@
                               "type": "integer"
                             }
                           },
+                          "required": [
+                            "maxExecutorGroups"
+                          ],
                           "type": "object"
                         },
                         "cancellation": {
@@ -145615,6 +145646,9 @@
                               "type": "integer"
                             }
                           },
+                          "required": [
+                            "maxExecutorGroups"
+                          ],
                           "type": "object"
                         },
                         "cancellation": {
@@ -147653,6 +147687,7 @@
               "schema": {
                 "properties": {
                   "title": {
+                    "pattern": "^\\s*\\S(?:[\\s\\S]{0,198}\\S)?\\s*$",
                     "type": "string"
                   }
                 },
