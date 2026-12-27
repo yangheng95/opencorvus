@@ -78,7 +78,13 @@ export async function rewindTask(raw: RewindTaskInput): Promise<RewindTaskResult
     })()
 
     const now = Date.now()
-    const nextCount = ProtocolStore.countTaskScopedEventsByType(input.taskID, Event.TaskRewound.type) + 1
+    const appliedRewinds = ProtocolStore.listTaskScopedEventRowsByType(input.taskID, Event.TaskRewound.type).filter(
+      (event) => {
+        const cursor = event.payload?.cursorTime
+        return Number.isSafeInteger(cursor) && Number(cursor) > 0
+      },
+    ).length
+    const nextCount = appliedRewinds + 1
     const anchorEventID = input.anchor.kind === "cursorTime" ? input.anchor.anchorEventID : input.anchor.messageID
 
     EngineProtocol.emitInTransaction(

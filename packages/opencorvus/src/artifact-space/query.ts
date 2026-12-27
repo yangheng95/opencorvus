@@ -251,6 +251,8 @@ type ResolvedArtifactSpaceScope =
   | { kind: "empty" }
 
 function resolveArtifactSpaceScope(input?: ArtifactSpaceScopeFilter): ResolvedArtifactSpaceScope {
+  if (input?.projectID !== undefined && !input.projectID.trim()) return { kind: "empty" }
+  if (input?.directory !== undefined && !input.directory.trim()) return { kind: "empty" }
   let scopedProjectID = input?.projectID?.trim() || undefined
   const directory = input?.directory?.trim() || undefined
   if (directory) {

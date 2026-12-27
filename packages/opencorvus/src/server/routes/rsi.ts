@@ -719,13 +719,15 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       }),
       validator(
         "query",
-        z.object({
-          after: HttpEventCursor.optional(),
-          scope: RsiScopeSchema.optional(),
-          projectID: z.string().min(1).optional(),
-          recover: z.stringbool().optional(),
-          limit: pageLimit(200, 50),
-        }),
+        z
+          .object({
+            after: HttpEventCursor.optional(),
+            scope: RsiScopeSchema.optional(),
+            projectID: z.string().trim().min(1).optional(),
+            recover: z.stringbool().optional(),
+            limit: pageLimit(200, 50),
+          })
+          .strict(),
       ),
       (c) => {
         try {

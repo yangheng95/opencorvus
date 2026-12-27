@@ -66,6 +66,31 @@ export function parseCliBooleanLiteral(raw: unknown, flag: string): "true" | "fa
   return raw
 }
 
+/** Parse an optional singleton positive decimal integer option without yargs numeric increment coercion. */
+export function parseCliPositiveInt(
+  raw: unknown,
+  flag: string,
+  max = 2147483647,
+): number | undefined {
+  if (raw === undefined) return undefined
+  if (Array.isArray(raw)) {
+    throw new TypeError(local(`${flag} may only be specified once`, `${flag} 只能指定一次`))
+  }
+  const text = typeof raw === "string" ? raw : typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : ""
+  if (!/^\d+$/.test(text)) {
+    throw new TypeError(
+      local(`${flag} requires a positive integer up to ${max}`, `${flag} 需要不超过 ${max} 的正整数`),
+    )
+  }
+  const value = Number(text)
+  if (!Number.isSafeInteger(value) || value <= 0 || value > max) {
+    throw new TypeError(
+      local(`${flag} requires a positive integer up to ${max}`, `${flag} 需要不超过 ${max} 的正整数`),
+    )
+  }
+  return value
+}
+
 /** Parse a required strict non-negative decimal integer cursor timestamp. */
 export function parseCliCursorTimestamp(raw: unknown, flag = "--cursor-updated"): number {
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) {

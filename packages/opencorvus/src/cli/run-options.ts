@@ -1,4 +1,4 @@
-import { coerceOptionalSingleChoice, coerceSingleChoice, coerceSingleString, serverAddress } from "./cmd/attach-options"
+import { coerceOptionalSingleChoice, coerceSingleChoice, coerceSingleString, parseCliPositiveInt, serverAddress } from "./cmd/attach-options"
 import { local } from "./interactive/i18n"
 
 export const targetOptions = {
@@ -30,8 +30,9 @@ export const turnOptions = {
     describe: local("final text or newline-delimited JSON events", "最终文本或逐行 JSON 事件"),
   },
   timeout: {
-    type: "number",
+    type: "string",
     requiresArg: true,
+    coerce: (raw: unknown) => parseCliPositiveInt(raw, "--timeout"),
     describe: local("command deadline in milliseconds", "整条命令的时限（毫秒）"),
   },
   "request-id": {
@@ -40,8 +41,9 @@ export const turnOptions = {
     describe: local("stable input message ID (msg_…)", "稳定的输入消息标识（msg_…）"),
   },
   "max-turns": {
-    type: "number",
+    type: "string",
     requiresArg: true,
+    coerce: (raw: unknown) => parseCliPositiveInt(raw, "--max-turns"),
     describe: local("maximum model steps for this input", "本次输入允许的最大模型步数"),
   },
   "append-system-prompt": {

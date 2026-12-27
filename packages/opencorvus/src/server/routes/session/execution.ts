@@ -4,6 +4,9 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { assertValidDataUrlBase64 } from "@/session/text-mime"
 import { Session } from "@/session"
+import { SessionInbox } from "@/session/inbox"
+import { SessionInboxRunner } from "@/session/inbox-runner"
+import { Bus } from "@/bus"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
 import { resolveAgentModel } from "@/agent/model"
@@ -439,6 +442,91 @@ async function convergeShellExecution(sessionID: string, messageID: string): Pro
   })
 }
 
+async function awaitQueuedPublicPromptReply(
+  sessionID: string,
+  messageID: string,
+  itemID: string,
+): Promise<Message.WithParts> {
+  const check = async (): Promise<Message.WithParts | undefined> => {
+    const reply = await completedReplyToUserMessage(sessionID, messageID, true)
+    if (reply && (isCompletedReplyToUserMessage(reply, messageID) || operatorStopForReply(reply))) return reply
+    return undefined
+  }
+  const existing = await check()
+  if (existing) return existing
+
+  return await new Promise<Message.WithParts>((resolve, reject) => {
+    let settled = false
+    let checking = false
+    let recheck = false
+    const unsubs: Array<() => void> = []
+    let timer: ReturnType<typeof setInterval> | undefined
+
+    const finish = (outcome: { ok: true; value: Message.WithParts } | { ok: false; error: unknown }) => {
+      if (settled) return
+      settled = true
+      if (timer) clearInterval(timer)
+      for (const unsub of unsubs) unsub()
+      if (outcome.ok) resolve(outcome.value)
+      else reject(outcome.error)
+    }
+
+    const inspect = async () => {
+      if (settled) return
+      if (checking) {
+        recheck = true
+        return
+      }
+      checking = true
+      try {
+        do {
+          recheck = false
+          const reply = await check()
+          if (reply) {
+            finish({ ok: true, value: reply })
+            return
+          }
+          if (!(await lookupExecutionSession(sessionID))) {
+            finish({ ok: false, error: new NotFoundError({ message: `Session not found: ${sessionID}` }) })
+            return
+          }
+          const view = SessionInbox.view(sessionID)
+          const stillQueued =
+            view.nextTurn.some((item) => item.id === itemID) || view.nextStep.some((item) => item.id === itemID)
+          const hasUserMsg = Boolean(await MessageStore.get({ sessionID, messageID }).catch(() => undefined))
+          if (!stillQueued && !hasUserMsg && !SessionInboxRunner.isDraining(sessionID) && !SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID)) {
+            const late = await check()
+            if (late) {
+              finish({ ok: true, value: late })
+              return
+            }
+            finish({
+              ok: false,
+              error: new PublicSessionPromptIdentityConflictError({
+                sessionID,
+                messageID,
+                message: `Queued message ${messageID} was cancelled before execution started`,
+              }),
+            })
+            return
+          }
+        } while (recheck && !settled)
+      } catch (error) {
+        finish({ ok: false, error })
+      } finally {
+        checking = false
+      }
+    }
+
+    unsubs.push(Bus.subscribe(Message.Event.Updated, () => void inspect()))
+    unsubs.push(Bus.subscribe(SessionInbox.Event.Updated, () => void inspect()))
+    unsubs.push(Bus.subscribe(Session.Event.Deleted, () => void inspect()))
+    timer = setInterval(() => void inspect(), 150)
+    timer.unref?.()
+    void inspect()
+  })
+}
+
 async function executePublicSessionPrompt(
   sessionID: string,
   prompt: SessionPrompt.PromptInput,
@@ -455,6 +543,33 @@ async function executePublicSessionPrompt(
     execute: async () => {
       if (prompt.noReply !== true) {
         await prepareUserMessage(prompt, { requireAvailableModel: true })
+        const session = await Session.get(sessionID)
+        if (session.kind === "assistant" && SessionInbox.hasPending(sessionID)) {
+          const enqueued = SessionInboxRunner.enqueueAndWake({
+            sessionID,
+            directory: session.directory,
+            lane: "next_turn",
+            requestID: messageID,
+            sourceKind: "user",
+            author: prompt.author ?? "user",
+            agent: prompt.agent,
+            ...(prompt.model ? { model: prompt.model } : {}),
+            ...(prompt.variant ? { variant: prompt.variant } : {}),
+            parts: prompt.parts,
+            metadata: {
+              ...(prompt.extra ?? {}),
+              sessionInboxMessageID: messageID,
+              ...(prompt.tools ? { sessionInboxTools: prompt.tools } : {}),
+              ...(prompt.includeMcpTools !== undefined ? { sessionInboxIncludeMcpTools: prompt.includeMcpTools } : {}),
+              ...(prompt.format ? { sessionInboxFormat: prompt.format } : {}),
+            },
+            wakeup: true,
+          })
+          if (enqueued.view.parked) {
+            SessionInboxRunner.resumeParked({ sessionID, directory: session.directory })
+          }
+          return await awaitQueuedPublicPromptReply(sessionID, messageID, enqueued.item.id)
+        }
       } else if (prompt.variant && prompt.agent) {
         const model = await resolveAgentModel(prompt.agent, { sessionID, explicitModel: prompt.model })
         resolveModelVariant(model, prompt.variant, "prompt")

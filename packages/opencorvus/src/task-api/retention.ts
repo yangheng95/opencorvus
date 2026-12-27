@@ -65,6 +65,17 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     })
     if (deleted) {
       assertTaskProjectBinding(deleted, options?.projectID)
+      // Reconcile any historical task-only deletion whose owned session tree was not yet retired.
+      if (deleted.session_id) {
+        Database.immediateTransaction((db) => {
+          const rows = db
+            .select({ id: SessionTable.id })
+            .from(SessionTable)
+            .where(and(eq(SessionTable.project_id, deleted.project_id), or(eq(SessionTable.id, deleted.session_id!), eq(SessionTable.parent_id, deleted.session_id!))))
+            .all()
+          for (const row of rows) appendSessionDeletedBoundaryInTransaction(db, row.id)
+        })
+      }
       // The tombstone is the durable owner. A prior post-commit filesystem
       // failure must converge when the operator repeats the same deletion.
       await removeTombstonedTaskProjections([taskCleanupTarget(deleted)])
@@ -120,6 +131,11 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             assertSessionDeletionPromptOwnersSettledInTransaction(db, settledSessionIDs)
             assertTasksRemainIdle(db, [task])
             assertBuildObservationCleanupsCompleteInTransaction(db, [task.id])
+            deadLetterSchedulerSessionDeliveriesInTransaction(db, {
+              sessionIDs: settledSessionIDs,
+              errorName: "SchedulerRecipientDeletedError",
+              message: `Recipient Session tree for tombstoned Task ${task.id} was tombstoned.`,
+            })
             deadLetterSchedulerTaskDeliveriesInTransaction(db, {
               taskIDs: [task.id],
               errorName: "SchedulerRecipientDeletedError",
@@ -131,6 +147,9 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
               message: `Source Session tree for tombstoned Task ${task.id} no longer admits scheduler work.`,
             })
             appendTaskDeletedBoundaryInTransaction(db, task)
+            for (const id of settledSessionIDs) appendSessionDeletedBoundaryInTransaction(db, id)
+            const rootRow = db.select().from(SessionTable).where(eq(SessionTable.id, task.session_id!)).get()
+            if (rootRow) publishSessionDeletionInTransaction(db, Session.fromRow(rootRow))
           })
         } catch (error) {
           if (!(error instanceof BuildObservationCleanupPendingError) ||

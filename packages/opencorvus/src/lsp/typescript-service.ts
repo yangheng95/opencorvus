@@ -108,14 +108,33 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     : {
         exclude: ["node_modules", "vendor", "dist", "build", "coverage", ".git", ".opencorvus"],
       }
-  const settings = ts.parseJsonConfigFileContent(
+  const ignored = ignore().add(ts.sys.readFile(path.join(root, ".gitignore")) ?? "")
+  const parsedProject = ts.parseJsonConfigFileContent(
     config ?? {},
-    { ...ts.sys, readDirectory: () => [] },
+    configFile ? ts.sys : { ...ts.sys, readDirectory: () => [] },
     root,
     configFile ? { allowJs: true, noEmit: true } : defaults,
     configFile,
-  ).options
-  let files: string[] = []
+  )
+  const settings = parsedProject.options
+  const discoverProjectFiles = () => {
+    const project = configFile
+      ? ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile)
+      : ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings)
+    const selected = new Map<string, string>()
+    for (const name of project.fileNames) {
+      if (selected.size >= maxFiles) break
+      if (!supportsScript(name) || /\.d\.[cm]?ts$/i.test(name)) continue
+      const relative = workspaceRelative(root, name)
+      if (relative && !ignored.ignores(relative) && !/(^|\/)(node_modules|\.git|\.opencorvus)\//.test(relative)) {
+        const resolved = path.resolve(name)
+        const key = Filesystem.normalizeForCompare(resolved)
+        if (!selected.has(key)) selected.set(key, resolved)
+      }
+    }
+    return [...selected.values()]
+  }
+  let files: string[] = configFile ? discoverProjectFiles() : []
   let buffer: { key: string; file: string; text: string; version: string } | undefined
   const diskSnapshots = new Map<string, { text: string; version: string }>()
   let revision = 0
@@ -210,27 +229,26 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     diagnostics,
     position,
     projectFiles(paths: string[]) {
-      const ignored = ignore().add(ts.sys.readFile(path.join(root, ".gitignore")) ?? "")
-      const project = ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile)
-      const selected = new Map<string, string>()
-      for (const candidate of paths) {
+      const discovered = discoverProjectFiles()
+      const merged = new Map<string, string>()
+      for (const candidate of [...paths, ...discovered]) {
         if (!supportsScript(candidate)) continue
         const resolved = path.resolve(candidate)
         const key = Filesystem.normalizeForCompare(resolved)
-        if (!selected.has(key)) selected.set(key, resolved)
+        if (!merged.has(key)) merged.set(key, resolved)
       }
-      for (const name of project.fileNames) {
-        if (selected.size >= maxFiles) break
-        if (!supportsScript(name) || /\.d\.[cm]?ts$/i.test(name)) continue
-        const relative = workspaceRelative(root, name)
-        if (relative && !ignored.ignores(relative) && !/(^|\/)(node_modules|\.git|\.opencorvus)\//.test(relative)) {
-          const resolved = path.resolve(name)
-          const key = Filesystem.normalizeForCompare(resolved)
-          if (!selected.has(key)) selected.set(key, resolved)
-        }
-      }
-      files = [...selected.values()].slice(0, maxFiles)
+      files = [...merged.values()].slice(0, maxFiles)
       buffer = undefined
+      if (paths.length > 0) {
+        const requested = new Map<string, string>()
+        for (const candidate of paths) {
+          if (!supportsScript(candidate)) continue
+          const resolved = path.resolve(candidate)
+          const key = Filesystem.normalizeForCompare(resolved)
+          if (!requested.has(key)) requested.set(key, resolved)
+        }
+        return [...requested.values()]
+      }
       return files
     },
     touch(ms: number) {
@@ -337,8 +355,10 @@ export async function workspaceProblems(
 ) {
   const project = workspace(root, options.idle)
   const paths = options.paths ?? []
+  const discovered = project.projectFiles(paths)
   const candidatesByKey = new Map<string, string>()
-  for (const candidate of [...paths, ...project.projectFiles(paths)]) {
+  const sourceList = paths.length > 0 ? paths : discovered
+  for (const candidate of sourceList) {
     const resolved = path.resolve(candidate)
     const key = Filesystem.normalizeForCompare(resolved)
     if (!candidatesByKey.has(key)) candidatesByKey.set(key, resolved)
@@ -351,18 +371,19 @@ export async function workspaceProblems(
   let checked = 0
   for (const file of candidates) {
     options.signal?.throwIfAborted()
-    if (checked++ >= maxFiles || remaining <= 0) break
+    if (checked++ >= maxFiles) break
     const relative = workspaceRelative(root, file)
     if (!relative) continue
     const items = options.inspect ? await options.inspect(file) : project.diagnostics(file)
     if (!items.length) continue
+    const fileErrors = items.filter((item) => item.severity === "error").length
+    const fileWarnings = items.filter((item) => item.severity === "warning").length
+    totalErrors += fileErrors
+    totalWarnings += fileWarnings
+    if (remaining <= 0) continue
     const diagnostics = items.slice(0, remaining)
-    const errors = diagnostics.filter((item) => item.severity === "error").length
-    const warnings = diagnostics.filter((item) => item.severity === "warning").length
-    totalErrors += errors
-    totalWarnings += warnings
     remaining -= diagnostics.length
-    files.push({ path: relative, diagnostics, errors, warnings })
+    files.push({ path: relative, diagnostics, errors: fileErrors, warnings: fileWarnings })
   }
   return { files, totalErrors, totalWarnings }
 }

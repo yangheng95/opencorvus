@@ -24,6 +24,7 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "follow",
   "live",
   "idle-exit",
+  "archived",
 ])
 
 /** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */

@@ -46,12 +46,20 @@ export async function preflightInboxSelection(
 }
 
 function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): PromptInput {
+  const explicitMessageID =
+    typeof entry.metadata?.sessionInboxMessageID === "string" ? entry.metadata.sessionInboxMessageID : undefined
   const base: PromptInput = {
     sessionID: session.id,
+    ...(explicitMessageID ? { messageID: explicitMessageID } : {}),
     author: entry.author,
     agent: entry.agent,
     ...(entry.model ? { model: entry.model } : {}),
     ...(entry.variant ? { variant: entry.variant } : {}),
+    ...(entry.metadata?.sessionInboxTools ? { tools: entry.metadata.sessionInboxTools as Record<string, boolean> } : {}),
+    ...(entry.metadata?.sessionInboxIncludeMcpTools !== undefined
+      ? { includeMcpTools: Boolean(entry.metadata.sessionInboxIncludeMcpTools) }
+      : {}),
+    ...(entry.metadata?.sessionInboxFormat ? { format: entry.metadata.sessionInboxFormat as PromptInput["format"] } : {}),
     parts: entry.parts,
     extra: {
       ...(entry.metadata ?? {}),

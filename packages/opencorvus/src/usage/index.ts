@@ -111,6 +111,14 @@ export namespace UsageStats {
   export const Period = z.enum(["day", "week", "month", "year"]).meta({ ref: "UsagePeriod" })
   export type Period = z.infer<typeof Period>
 
+  const NUMERIC_TIMEZONE_OFFSET_RE = /^[+-]\d{1,2}(?::?\d{2})?$/
+
+  export function isValidNamedIanaTimeZone(value: string): boolean {
+    const trimmed = value.trim()
+    if (!trimmed || NUMERIC_TIMEZONE_OFFSET_RE.test(trimmed)) return false
+    return IANAZone.isValidZone(trimmed)
+  }
+
   export const Query = z
     .object({
       period: Period.default("month"),
@@ -119,7 +127,7 @@ export namespace UsageStats {
         .trim()
         .min(1)
         .default("UTC")
-        .refine((value) => IANAZone.isValidZone(value), "Expected a valid IANA time zone"),
+        .refine(isValidNamedIanaTimeZone, "Expected a valid IANA time zone"),
     })
     .strict()
 
@@ -289,6 +297,7 @@ export namespace UsageStats {
   }
 
   export function resolveWindow(input: { period: Period; timeZone: string; now?: number }): Window {
+    if (!isValidNamedIanaTimeZone(input.timeZone)) throw new Error(`Invalid time zone ${input.timeZone}`)
     const now = DateTime.fromMillis(input.now ?? Date.now(), { zone: input.timeZone })
     if (!now.isValid) throw new Error(`Invalid time zone ${input.timeZone}`)
     const start = periodStart(now, input.period)

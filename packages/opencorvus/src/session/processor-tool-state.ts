@@ -1,9 +1,13 @@
+import path from "node:path"
 import { Message } from "./message"
 import { NotFoundError } from "@/storage/db"
 import { MessageStore } from "./message-store"
 import { Identifier } from "@/id/id"
 import { Session } from "."
 import { Snapshot } from "@/snapshot"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { ProjectInstanceContext } from "@/project/instance-context"
+import { Filesystem } from "@/util/filesystem"
 import { Bus } from "@/bus"
 import { SessionStatus } from "./status"
 import { isSelfCommittedCompletionTool, isSelfCommittedToolMetadata } from "@/tool/execution-mode"
@@ -26,6 +30,17 @@ import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import { canonicalToolPartTimeCreated } from "./tool-part-facts"
 import type { SessionProcessor } from "./processor"
 import { ProcessorConvergenceError, log } from "./processor-parts"
+
+const CHECKPOINT_OWNED_MUTATING_TOOLS = new Set(["write", "edit", "apply_patch"])
+const PRE_EXECUTION_REJECTION_ERROR_NAMES = new Set([
+  "PermissionRejectedError",
+  "PermissionCorrectedError",
+  "DeclarativeHookBlockedError",
+  "RepeatedToolCallSoftWarningError",
+  "RepeatedToolCallHardBreakerError",
+  "AI_InvalidToolInputError",
+  "ToolInputValidationError",
+])
 
 export function createProcessorToolState(input: Parameters<typeof SessionProcessor.create>[0]) {
   const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
@@ -353,7 +368,10 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
   let pendingSnapshot: { before: string; after?: string } | undefined
   let stepSnapshotPromise: Promise<void> | undefined
 
+  let stepExecutedUncheckpointedMutation = false
+
   function beginToolBatch(idleMs: number) {
+    stepExecutedUncheckpointedMutation = false
     const monitor = createToolExecutionBatchMonitor({
       idleMs,
       signal: input.abort,
@@ -378,6 +396,13 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
     }
   }
 
+  function recordWorkspaceToolOutcome(tool: string, args: unknown, outcome: "completed" | "error", error?: unknown) {
+    if (!mcpAppToolLifecycles.has(tool) && isWorkspaceReadOnlyBuiltin(tool, args)) return
+    if (CHECKPOINT_OWNED_MUTATING_TOOLS.has(tool)) return
+    if (outcome === "error" && error instanceof Error && PRE_EXECUTION_REJECTION_ERROR_NAMES.has(error.name)) return
+    stepExecutedUncheckpointedMutation = true
+  }
+
   async function captureStepStart(signal: AbortSignal) {
     signal.throwIfAborted()
     const before = await Snapshot.track()
@@ -397,18 +422,37 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
 
   async function publishSnapshotPatch() {
     const step = pendingSnapshot
+    const hasUncheckpointedMutation = stepExecutedUncheckpointedMutation
     pendingSnapshot = undefined
+    stepExecutedUncheckpointedMutation = false
     if (!step) return false
+    let ownedFileKeys: Set<string> | undefined
+    if (!hasUncheckpointedMutation) {
+      const committed = await FileCheckpoints.forMessages(input.sessionID, new Set([input.assistantMessage.id]))
+      ownedFileKeys = new Set<string>()
+      for (const record of committed) {
+        for (const file of record.files) {
+          ownedFileKeys.add(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
+        }
+      }
+      if (ownedFileKeys.size === 0) return false
+    }
     const patch = await Snapshot.patch(step.before, step.after)
     Snapshot.assertPatchEvidenceIntegrity(patch)
-    if (!patch.files.length) return false
+    const files = ownedFileKeys
+      ? patch.files.filter((file) => {
+          const resolved = path.resolve(ProjectInstanceContext.use().worktree, file)
+          return ownedFileKeys!.has(Filesystem.normalizeForCompare(resolved))
+        })
+      : patch.files
+    if (!files.length) return false
     await processorSession.updatePart({
       id: Identifier.ascending("part"),
       messageID: input.assistantMessage.id,
       sessionID: input.sessionID,
       type: "patch",
       hash: patch.hash,
-      files: patch.files,
+      files,
     })
     return true
   }
@@ -438,6 +482,7 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
     beginToolBatch,
     endToolBatch,
     observeWorkspaceAccess,
+    recordWorkspaceToolOutcome,
     captureStepEnd,
     publishSnapshotPatch,
     get activeBatchMonitor() { return activeBatchMonitor },

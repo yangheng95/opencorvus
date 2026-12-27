@@ -214,7 +214,14 @@ export async function executeBatch(
     commitStagedPhase1ToolParts,
   } = ctx
 
-  const { completeToolPart, beginToolBatch, endToolBatch, observeWorkspaceAccess, publishSnapshotPatch } = ctx.toolState
+  const {
+    completeToolPart,
+    beginToolBatch,
+    endToolBatch,
+    observeWorkspaceAccess,
+    recordWorkspaceToolOutcome,
+    publishSnapshotPatch,
+  } = ctx.toolState
 
   const { trackCreatedPart } = ctx.attempts
 
@@ -280,6 +287,7 @@ export async function executeBatch(
             await observeWorkspaceAccess(call.toolName, call.input)
           },
           onCompleted: async (call, rawOutput) => {
+            recordWorkspaceToolOutcome(call.toolName, call.input, "completed")
             const output = normalizeToolResult(rawOutput)
             // The unchanged-result reminder is part of the persisted Tool result,
             // so the UI, later steps and compaction all read the same text.
@@ -331,6 +339,7 @@ export async function executeBatch(
             applyToolResultControl(control)
           },
           onError: async (call, error) => {
+            recordWorkspaceToolOutcome(call.toolName, call.input, "error", error)
             await persistToolCallError({
               toolCallId: call.toolCallId,
               toolName: call.toolName,

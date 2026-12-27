@@ -45,12 +45,21 @@ const SessionCopyBadRequest = {
   },
 }
 
-const AbortBody = z.object({
-  clearInbox: z.boolean().optional(),
-  stopBackground: z.boolean().optional(),
-  expectedInputMessageID: Identifier.schema("message").optional(),
-  expectedControlID: Identifier.schema("session_control").optional(),
-}).strict()
+const AbortBody = z
+  .object({
+    clearInbox: z.boolean().optional(),
+    stopBackground: z.boolean().optional(),
+    expectedInputMessageID: Identifier.schema("message").optional(),
+    expectedControlID: Identifier.schema("session_control").optional(),
+  })
+  .strict()
+  .refine(
+    (body) => !(body.clearInbox === true && (body.expectedInputMessageID !== undefined || body.expectedControlID !== undefined)),
+    {
+      path: ["clearInbox"],
+      message: "clearInbox cannot be combined with scoped expectedInputMessageID or expectedControlID",
+    },
+  )
 
 export function SessionLifecycleRoutes() {
   return new Hono()
@@ -467,7 +476,11 @@ export function SessionLifecycleRoutes() {
         }
         const parsedAbortBody = AbortBody.safeParse(payload)
         if (!parsedAbortBody.success) {
-          return c.json(badRequestBody("Invalid session abort payload"), 400)
+          const detail = parsedAbortBody.error.issues[0]?.message
+          return c.json(
+            badRequestBody(detail ? `Invalid session abort payload: ${detail}` : "Invalid session abort payload"),
+            400,
+          )
         }
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")

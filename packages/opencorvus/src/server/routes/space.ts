@@ -17,10 +17,18 @@ import { validator } from "@/server/validator"
 import { errors } from "../error"
 import { HttpCursorTime, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 
-const ArtifactSpaceListQuerySchema = z
-  .object({
-    directory: z.string().optional(),
-    projectID: z.string().min(1).optional(),
+const ArtifactSpaceScopeQuerySchema = z.object({
+  directory: z
+    .string()
+    .refine((value) => value.trim().length > 0, "Expected a non-blank project directory")
+    .optional(),
+  projectID: z
+    .string()
+    .refine((value) => value.trim().length > 0, "Expected a non-blank project ID")
+    .optional(),
+})
+
+const ArtifactSpaceListQuerySchema = ArtifactSpaceScopeQuerySchema.extend({
     category: ArtifactSpaceCategory.optional(),
     ownerKind: ArtifactSpaceOwnerKind.optional(),
     sourceKind: ArtifactSpaceSourceKind.optional(),
@@ -151,13 +159,7 @@ export function ArtifactSpaceRoutes() {
         },
       }),
       validator("param", z.object({ entryID: z.string().min(1) })),
-      validator(
-        "query",
-        z.object({
-          directory: z.string().optional(),
-          projectID: z.string().min(1).optional(),
-        }),
-      ),
+      validator("query", ArtifactSpaceScopeQuerySchema),
       (c) => {
         const { entryID } = c.req.valid("param")
         const query = c.req.valid("query")

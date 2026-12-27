@@ -29,7 +29,11 @@ export const DeclarativeHookEntrySchema = z
       .optional()
       .describe("Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/."),
     type: z.enum(["command", "http"]).optional(),
-    command: z.string().min(1).describe("Shell command to execute; receives redacted event JSON on stdin.").optional(),
+    command: z
+      .string()
+      .refine((value) => value.trim().length > 0, "command hook requires a non-empty 'command' field")
+      .describe("Shell command to execute; receives redacted event JSON on stdin.")
+      .optional(),
     url: z
       .string()
       .refine(isHttpWebpageUrl, "HTTP hook URL must use an http: or https: URL with a host")
@@ -57,8 +61,9 @@ export const DeclarativeHookEntrySchema = z
   })
   .strict()
   .superRefine((entry, ctx) => {
-    const kind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
-    if (kind === "command" && !entry.command) {
+    const hasCommand = typeof entry.command === "string" && entry.command.trim().length > 0
+    const kind = entry.type ?? (entry.url && !hasCommand ? "http" : "command")
+    if (kind === "command" && !hasCommand) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["command"],

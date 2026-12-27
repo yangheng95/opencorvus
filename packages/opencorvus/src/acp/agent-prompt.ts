@@ -85,7 +85,16 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
           const parsed = parseUri(resource.uri ?? "")
           const filename = parsed.type === "file" ? parsed.filename : "file"
           const mime = resource.mimeType ?? "application/octet-stream"
-          const bytes = decodeMcpResourceBlob(resource.blob, `ACP embedded resource ${resource.uri}`)
+          let bytes: Buffer
+          try {
+            bytes = decodeMcpResourceBlob(resource.blob, `ACP embedded resource ${resource.uri}`)
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            if (message.includes("invalid base64")) {
+              throw RequestError.invalidParams({ sessionID, index, field: "blob", uri: resource.uri }, message)
+            }
+            throw error
+          }
           parts.push({ type: "blob", bytes, filename, mime })
         } else {
           throw RequestError.invalidParams(

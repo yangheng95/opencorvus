@@ -3,7 +3,7 @@ import type { Argv } from "yargs"
 import { EOL } from "os"
 import { cmd } from "./cmd"
 import { local, number, language } from "../interactive/i18n"
-import { withAttachOptions } from "./attach-options"
+import { coerceSingleString, withAttachOptions } from "./attach-options"
 import { Answer } from "../../question/types"
 
 /**
@@ -81,6 +81,14 @@ const QuestionReplyCommand = cmd({
       })
       .option("answers", {
         type: "string",
+        requiresArg: true,
+        coerce: (raw: unknown) => {
+          const single = coerceSingleString("--answers")(raw)
+          if (single === undefined) {
+            throw new TypeError(local("--answers requires one non-empty JSON string", "--answers 需要一个非空 JSON 字符串"))
+          }
+          return single
+        },
         describe: local("JSON array of answers in question order", "按提问顺序提供 JSON 答案数组"),
         demandOption: true,
       }),
@@ -118,6 +126,9 @@ const QuestionRejectCommand = cmd({
 })
 
 /** Preserve exact option values and custom text through the server's answer schema. */
-export function parseQuestionAnswers(raw: string): string[][] {
+export function parseQuestionAnswers(raw: unknown): string[][] {
+  if (typeof raw !== "string") {
+    throw new TypeError(local("--answers requires one non-empty JSON string", "--answers 需要一个非空 JSON 字符串"))
+  }
   return Answer.array().parse(JSON.parse(raw))
 }
