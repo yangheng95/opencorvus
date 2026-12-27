@@ -1,3 +1,4 @@
+import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
 import type { MailboxItem } from "../services/mailbox"
 import { matchesSearchTerms } from "../services/text-search"
 import type { LocalizedFeedback } from "./i18n"
@@ -44,6 +45,13 @@ function systemSummary(item: MailboxContent): LocalizedFeedback | undefined {
   // Coordination and other notifications can carry free-form decisions and messages.
 }
 
+export function formatMailboxDetailPreview(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ""
+  const plain = markdownPreviewText(trimmed).replace(/\s+/gu, " ").trim()
+  return plain || trimmed
+}
+
 function systemDetail(item: MailboxContent, summary: LocalizedFeedback | undefined): string | undefined {
   if (!summary) return undefined
   const trimmed = item.body.trim()
@@ -53,7 +61,7 @@ function systemDetail(item: MailboxContent, summary: LocalizedFeedback | undefin
   if (item.eventType === "task.settled" && isMachineTaskSettlementBody(trimmed)) {
     return undefined
   }
-  return trimmed
+  return formatMailboxDetailPreview(trimmed)
 }
 
 export function mailboxPresentation(item: MailboxContent): MailboxPresentation {

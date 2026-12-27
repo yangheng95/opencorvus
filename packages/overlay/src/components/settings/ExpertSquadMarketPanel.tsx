@@ -136,6 +136,7 @@ export default function ExpertSquadMarketPanel() {
               dataUI="expert-squad-market-search"
               inputRef={(element) => {
                 gallerySearchInput = element
+                refs.gallerySearchInput = element
               }}
               inputDataUI="expert-squad-market-search-input"
               clearDataUI="expert-squad-market-search-clear"
@@ -176,7 +177,14 @@ export default function ExpertSquadMarketPanel() {
               </Show>
             }
           >
-            <div class="expert-squad-market-gallery" ref={galleryElement} data-ui="expert-squad-market-gallery">
+            <div
+              class="expert-squad-market-gallery"
+              ref={(element) => {
+                galleryElement = element
+                refs.galleryElement = element
+              }}
+              data-ui="expert-squad-market-gallery"
+            >
               <For each={marketEntries()}>
               {(entry, index) => {
                 const installed = () => entry.installation_scopes.length > 0

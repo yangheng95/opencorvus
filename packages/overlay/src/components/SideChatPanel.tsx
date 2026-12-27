@@ -38,7 +38,10 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
     sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired,
     requestListRefresh, loadSessions, create, quote, scrollToLatest, send, stop,
   } = sessionState
-  const { interactions, tracking, inherited, displayedMessages, history, messages, messageIDs, messageByID, rememberReadingPosition } = transcript
+  const {
+    interactions, tracking, hasOverflowBelow, inherited, displayedMessages, history, messages, messageIDs,
+    messageByID, rememberReadingPosition, measureOverflowBelow,
+  } = transcript
 
   const selectedVariant = () => (variantState().explicit ? variantState().effectiveVariant : "")
   const reasoningLevel = () => reasoningEffortLabel(variantState().effectiveVariant)
@@ -198,7 +201,10 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             <Disclosure.Root
               class="side-chat-history"
               open={historyExpanded()}
-              onOpenChange={(open) => setConversationDisclosureExpanded(historyKey(), open)}
+              onOpenChange={(open) => {
+                setConversationDisclosureExpanded(historyKey(), open)
+                measureOverflowBelow()
+              }}
             >
               <Disclosure.Trigger
                 onClick={(event) => {
@@ -297,7 +303,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             void send()
           }}
         >
-          <Show when={!tracking() && displayedMessages().length}>
+          <Show when={!tracking() && hasOverflowBelow() && displayedMessages().length}>
             <Button
               type="button"
               variant="outline"

@@ -31,7 +31,7 @@ export function PaneToolbar(input: {
     outputOwner, copyTerminalSelection, startSession, toggleSearch, statusLabel, bindings,
   } = input.controller
 
-  let pendingRenameFocus = false
+  let pendingCloseFocus: "rename" | "terminal" | null = null
 
   return (
     <Show when={props.focused}>
@@ -362,14 +362,19 @@ export function PaneToolbar(input: {
                   class="right-dock-menu"
                   data-ui="terminal-more-list"
                   onCloseAutoFocus={(event) => {
-                    if (!pendingRenameFocus) return
-                    pendingRenameFocus = false
+                    const targetAction = pendingCloseFocus
+                    if (!targetAction) return
+                    pendingCloseFocus = null
                     event.preventDefault()
                     queueMicrotask(() => {
-                      const target = bindings.renameInputRef
-                      if (!target?.isConnected) return
-                      target.focus({ preventScroll: true })
-                      target.select()
+                      if (targetAction === "rename") {
+                        const target = bindings.renameInputRef
+                        if (!target?.isConnected) return
+                        target.focus({ preventScroll: true })
+                        target.select()
+                        return
+                      }
+                      if (props.focused) bindings.restoreTerminalFocus()
                     })
                   }}
                 >
@@ -399,7 +404,7 @@ export function PaneToolbar(input: {
                     class="right-dock-menu-item"
                     data-ui="terminal-rename"
                     onSelect={() => {
-                      pendingRenameFocus = true
+                      pendingCloseFocus = "rename"
                       openRename()
                     }}
                   >
@@ -453,9 +458,9 @@ export function PaneToolbar(input: {
                     class="right-dock-menu-item"
                     data-ui="terminal-clear"
                     onSelect={() => {
+                      pendingCloseFocus = "terminal"
                       bindings.terminal?.clear()
                       setScrolledUp(false)
-                      bindings.restoreTerminalFocus()
                     }}
                   >
                     <Icon name="delete" size="compact" />

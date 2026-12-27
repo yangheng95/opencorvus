@@ -8,6 +8,7 @@ import { conversationSessionStore } from "../../store/conversation-session"
 import { localeTag, t } from "../../utils/i18n"
 import { renderedConversationCardTargetForMessage } from "../../services/tree-writer"
 import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../../utils/dom-utils"
+import { observeScrollableContentBelow, type ScrollOverflowObserver } from "../../utils/scroll-overflow"
 import { suppressMessageNativeTooltips } from "../../utils/message-native-tooltip"
 import {
   captureConversationReadingAnchor,
@@ -90,6 +91,7 @@ async function restoreConversationAnchor(
 export function createConversationController(props: ConversationProps): ConversationController {
   const el = props.container
   let scrollController: AutoScrollController | undefined
+  let overflowObserver: ScrollOverflowObserver | undefined
   let reader: {
     key: string
     source: BoardSource
@@ -105,6 +107,7 @@ export function createConversationController(props: ConversationProps): Conversa
   const hasItems = selectedConversationHasVisibleItems
 
   const [tracking, setTracking] = createSignal(true)
+  const [hasOverflowBelow, setHasOverflowBelow] = createSignal(false)
   const readingKey = () => {
     const source = boardStore.selectedSource
     return source ? JSON.stringify([captureApiAuthority().revision, source.kind, source.id]) : ""
@@ -242,6 +245,7 @@ export function createConversationController(props: ConversationProps): Conversa
       }
     }
     scrollController?.contentChanged()
+    overflowObserver?.measure()
   }
   const [pinnedCard, setPinnedCard] = createSignal<{ cardID: string; request?: ConversationCardScrollRequest } | null>(null)
   const historyAnchorPinID = () => pinnedCard()?.cardID ?? null
@@ -609,7 +613,10 @@ export function createConversationController(props: ConversationProps): Conversa
     el.addEventListener("touchstart", onHistoryTouchStart, { passive: true })
     el.addEventListener("touchmove", onHistoryTouchMove, { passive: true })
     el.addEventListener("scroll", onHistoryScroll, { passive: true })
+    overflowObserver = observeScrollableContentBelow(el, setHasOverflowBelow)
     onCleanup(() => {
+      overflowObserver?.dispose()
+      overflowObserver = undefined
       el.removeEventListener("wheel", onHistoryWheel)
       el.removeEventListener("keydown", onHistoryKeyDown)
       el.removeEventListener("touchstart", onHistoryTouchStart)
@@ -664,13 +671,17 @@ export function createConversationController(props: ConversationProps): Conversa
     changeTracking(true)
     scrollController?.scrollToBottom()
     rememberReadingPosition()
+    overflowObserver?.measure()
   }
 
   createEffect(on(() => props.acceptedSubmissionRevision, scrollToBottom, { defer: true }))
 
   return {
-    el, hasItems, tracking, measuredContentChanged,
-    artifactContentChanged: () => scrollController?.contentChanged(), historyAnchorPinID, beginCardNavigation,
+    el, hasItems, tracking, hasOverflowBelow, measuredContentChanged,
+    artifactContentChanged: () => {
+      scrollController?.contentChanged()
+      overflowObserver?.measure()
+    }, historyAnchorPinID, beginCardNavigation,
     scrollButtonMount, scrollToBottom, emptyMissionItem, taskContextID, selectedTaskTitle, selectedTaskStatus,
     selectedTaskPresentationStatus, selectedTaskDirectoryText, selectedTaskLoadError, retryTaskLoad,
     homeContentActive, homeProjectDirectory, homeProjectLabel, homePromptMount, homeAfterMount,

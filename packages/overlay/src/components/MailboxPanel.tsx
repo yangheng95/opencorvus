@@ -148,6 +148,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                 </Button>
               </Show>
               <Button
+                ref={(element) => { refs.markAllReadButton = element }}
                 type="button"
                 variant="ghost"
                 size="icon"

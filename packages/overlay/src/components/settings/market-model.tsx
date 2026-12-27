@@ -20,7 +20,7 @@ import {
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { pickDirectory } from "../../services/workspace"
 import { formatErrorSummary } from "../../utils/error-details"
-import { formatExpertSquadImportError } from "../../utils/expert-squad-import-error"
+import { ExpertSquadInvalidArchiveError, formatExpertSquadImportError } from "../../utils/expert-squad-import-error"
 import { secureContextFailure } from "../../utils/secure-context"
 
 type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}` | `market:${string}`
@@ -90,6 +90,8 @@ export function createMarketModel() {
   const refs: {
     previewReturnFocus: HTMLElement | null
     archiveInput?: HTMLInputElement
+    galleryElement?: HTMLDivElement
+    gallerySearchInput?: HTMLInputElement
     marketBrowseLink?: HTMLAnchorElement
     marketCountFeedback?: HTMLDivElement
     localImportFeedback?: HTMLDivElement
@@ -355,6 +357,11 @@ export function createMarketModel() {
     setLocalImportFailureState(undefined)
     setLocalImportNoticeState(undefined)
     try {
+      if (file.size === 0) {
+        throw new ExpertSquadInvalidArchiveError(
+          file.name ? `Archive "${file.name}" is empty (0 bytes)` : "Selected archive file is empty (0 bytes)",
+        )
+      }
       const archiveBase64 = await blobToBase64(file)
       if (!ownsInstall(captured)) return
       const result = await importExpertSquadArchive({
@@ -382,6 +389,13 @@ export function createMarketModel() {
     const captured = captureInstallScope()
     if (!captured) return
     const { targetScope } = captured
+    const activeBefore = document.activeElement
+    const initiatingButton =
+      activeBefore instanceof HTMLButtonElement &&
+      activeBefore.dataset.ui === "expert-squad-market-install" &&
+      activeBefore.dataset.squadId === entry.id
+        ? activeBefore
+        : null
     setBusyAction(`market:${entry.id}`)
     setError(undefined)
     setNotice(undefined)
@@ -395,7 +409,24 @@ export function createMarketModel() {
       } else {
         setError({ key: "expert_squad.market_install_unconfirmed", vars: { id: entry.id } })
       }
-      void retryMarketRead()
+      await Promise.resolve(retryMarketRead())
+      if (initiatingButton && ownsInstall(captured)) {
+        const restoreFocus = () => {
+          if (disposed || settingsScope() !== captured.project || !isApiAuthorityCurrent(captured.authority)) return
+          const active = document.activeElement
+          if (active && active !== document.body && active !== initiatingButton) return
+          const previewButtons = Array.from(
+            refs.galleryElement?.querySelectorAll<HTMLButtonElement>('[data-ui="expert-squad-market-preview"]:enabled') ?? [],
+          )
+          const sameCardPreview = previewButtons.find((button) => button.dataset.squadId === entry.id)
+          if (sameCardPreview?.isConnected) {
+            sameCardPreview.focus({ preventScroll: true })
+          } else if (refs.gallerySearchInput?.isConnected) {
+            refs.gallerySearchInput.focus({ preventScroll: true })
+          }
+        }
+        queueMicrotask(restoreFocus)
+      }
     } catch (caught) {
       if (ownsInstall(captured)) {
         setError({ cause: caught })

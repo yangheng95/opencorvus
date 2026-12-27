@@ -161,6 +161,7 @@ export interface ProvidersController extends ProviderFields {
   providerEntries: Accessor<ReadonlyMap<string, ReturnType<typeof customProviderEntries>[number]>>
   catalogEntries: Accessor<ReadonlyMap<string, ReturnType<typeof catalogProviderEntries>[number]>>
   filteredDiscoveryItems: Accessor<ProviderDiscoveryItem[]>
+  totalDiscoveryCount: Accessor<number>
   totalProviderCount: Accessor<number>
   visibleProviderCount: Accessor<number>
   hasProviderSearch: Accessor<boolean>

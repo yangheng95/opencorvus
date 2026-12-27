@@ -11,6 +11,7 @@ import { listenConversationCardScroll } from "../services/conversation-scroll"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import { createTargetPulse } from "./ui/target-pulse"
 import { pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
+import { observeScrollableContentBelow, type ScrollOverflowObserver } from "../utils/scroll-overflow"
 import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import {
@@ -68,7 +69,9 @@ export function createSideChatTranscript(
   const [active, setActive] = createSignal(false)
   const [interactions, setInteractions] = createSignal<InteractionData[]>([])
   const [tracking, setTracking] = createSignal(true)
+  const [hasOverflowBelow, setHasOverflowBelow] = createSignal(false)
   let scroll!: HTMLDivElement
+  let overflowObserver: ScrollOverflowObserver | undefined
   let follow: AutoScrollController | undefined
   let reader: {
     token: ReturnType<typeof occurrence>
@@ -99,7 +102,12 @@ export function createSideChatTranscript(
   }
   onMount(() => {
     const stopNativeTooltips = suppressMessageNativeTooltips(scroll)
-    onCleanup(stopNativeTooltips)
+    overflowObserver = observeScrollableContentBelow(scroll, setHasOverflowBelow)
+    onCleanup(() => {
+      overflowObserver?.dispose()
+      overflowObserver = undefined
+      stopNativeTooltips()
+    })
   })
 
   createEffect(
@@ -204,6 +212,7 @@ export function createSideChatTranscript(
     transcript()
     interactions()
     follow?.contentChanged()
+    overflowObserver?.measure()
   })
   function scrollToLatest() {
     const owner = reader
@@ -211,11 +220,13 @@ export function createSideChatTranscript(
     setTracking(true)
     owner.controller.scrollToBottom()
     rememberReadingPosition()
+    overflowObserver?.measure()
   }
 
   return {
-    connected, active, interactions, tracking, inherited, displayedMessages, history, messages,
+    connected, active, interactions, tracking, hasOverflowBelow, inherited, displayedMessages, history, messages,
     messageIDs, messageByID, rememberReadingPosition, scrollToLatest,
+    measureOverflowBelow: () => { overflowObserver?.measure() },
     get scroll() { return scroll },
     set scroll(value: HTMLDivElement) { scroll = value },
     get follow() { return follow },

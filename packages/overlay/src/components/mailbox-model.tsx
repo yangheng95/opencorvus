@@ -94,6 +94,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   const refs: {
     searchInput?: HTMLInputElement
     searchToggle?: HTMLButtonElement
+    markAllReadButton?: HTMLButtonElement
     retryButton?: HTMLButtonElement
     mailboxBody?: HTMLDivElement
     continuationFooter?: HTMLDivElement
@@ -473,10 +474,23 @@ export function createMailboxModel(props: MailboxPanelProps) {
   async function markAllAsRead(): Promise<void> {
     const owner = mutations()
     if (!owner || !hasAcceptedMailbox() || counts().unread === 0 || markAllReadPending()) return
+    const button = refs.markAllReadButton
+    const initiatedFromButton = Boolean(button && document.activeElement === button)
     setMarkAllReadPending(true)
     try {
       await markAllMailboxItemsRead(owner.authority, owner.signal)
       if (ownsMutation(owner)) await refresh()
+      if (ownsMutation(owner) && initiatedFromButton && counts().unread === 0) {
+        queueMicrotask(() => {
+          const active = document.activeElement
+          if (active && active !== document.body && active !== button) return
+          if (refs.searchInput?.isConnected) {
+            refs.searchInput.focus({ preventScroll: true })
+          } else if (refs.searchToggle?.isConnected) {
+            refs.searchToggle.focus({ preventScroll: true })
+          }
+        })
+      }
     } catch (error) {
       if (!ownsMutation(owner)) return
       reportError({

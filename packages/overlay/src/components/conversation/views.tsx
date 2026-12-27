@@ -16,7 +16,7 @@ import { VirtualizedConversationCards } from "./virtualized-cards"
 
 export function ConversationView(props: ConversationProps & { controller: ConversationController }) {
   const {
-    el, hasItems, tracking, measuredContentChanged, artifactContentChanged, historyAnchorPinID,
+    el, hasItems, tracking, hasOverflowBelow, measuredContentChanged, artifactContentChanged, historyAnchorPinID,
     beginCardNavigation, scrollButtonMount, scrollToBottom, emptyMissionItem, taskContextID, selectedTaskTitle,
     selectedTaskStatus, selectedTaskPresentationStatus, selectedTaskDirectoryText, selectedTaskLoadError,
     retryTaskLoad, homeContentActive, homeProjectDirectory, homeProjectLabel, homePromptMount, homeAfterMount,
@@ -299,7 +299,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
       <Show when={scrollButtonMount()} keyed>
         {(mount) => (
           <Portal mount={mount}>
-            <Show when={hasItems() && !tracking()}>
+            <Show when={hasItems() && !tracking() && hasOverflowBelow()}>
               <Button
                 type="button"
                 variant="ghost"

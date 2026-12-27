@@ -34,7 +34,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     providerRefreshError, modelRefreshError, providerSearch, expandedCatalogProviderID,
     setExpandedCatalogProviderID, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
     providerInfoFeedbackVisible, providerScope, retryProviderInfo, handleTest, handleAuth, handleDisconnect,
-    startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, hasProviderSearch,
+    startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, totalDiscoveryCount,
+    hasProviderSearch,
   } = controller
   const [armedWarning, setArmedWarning] = createSignal<{ providerID: string; kind: "delete" | "disconnect"; message: string } | null>(null)
   const setRowArmed = (providerID: string, kind: "delete" | "disconnect", message: string, armed: boolean) => {
@@ -142,7 +143,14 @@ export function ProvidersView(props: { controller: ProvidersController }) {
           <SettingsDetailSection
             class="provider-flat-section"
             title={t("discovery.settings.section_title")}
-            description={t("discovery.settings.section_description", { count: formatNumber(filteredDiscoveryItems().length) })}
+            description={
+              hasProviderSearch()
+                ? t("discovery.settings.section_description_filtered", {
+                    matched: formatNumber(filteredDiscoveryItems().length),
+                    total: formatNumber(totalDiscoveryCount()),
+                  })
+                : t("discovery.settings.section_description", { count: formatNumber(totalDiscoveryCount()) })
+            }
           >
             <div class="provider-flat-list" data-ui="provider-discovery-settings-list">
               <For each={filteredDiscoveryItems()}>

@@ -25,6 +25,7 @@ import { appStore } from "../store/app"
 import { ApiError, apiJson, serverSettledRequest } from "./api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { patchSessionConfig, updateConfig, type SessionConfigResponse } from "./config"
+import { ExpertSquadInvalidArchiveError } from "../utils/expert-squad-import-error"
 
 export type ExpertSquadCatalog = ExpertSquadCatalogResponse
 export type ExpertSquadCatalogPage = ExpertSquadSearchResponse
@@ -327,7 +328,11 @@ export async function importExpertSquadFolder(input: ExpertSquadImportFolderInpu
 export async function importExpertSquadArchive(input: ExpertSquadImportFileInput): Promise<ExpertSquadImportResult> {
   const { authority } = input
   const archiveBase64 = input.archiveBase64.trim()
-  if (!archiveBase64) throw new Error("importExpertSquadArchive: archiveBase64 is required")
+  if (!archiveBase64) {
+    throw new ExpertSquadInvalidArchiveError(
+      input.filename ? `Archive "${input.filename}" is empty (0 bytes)` : "Selected archive file is empty (0 bytes)",
+    )
+  }
   const result = (await apiJson(
     directoryScopedPath("expert-squad/import-file", input.directory, "importExpertSquadArchive"),
     {

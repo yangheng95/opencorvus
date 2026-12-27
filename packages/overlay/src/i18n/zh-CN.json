@@ -5109,6 +5109,7 @@
   "discovery.settings.last_scanned": "本地扫描于 {{when}}",
   "discovery.settings.section_title": "本地环境自动发现",
   "discovery.settings.section_description": "本机共检测到 {{count}} 项凭据、认证工具或本地模型服务",
+  "discovery.settings.section_description_filtered": "本机共检测到 {{total}} 项，当前匹配 {{matched}} 项",
   "discovery.settings.source_label": "来源：{{source}}",
   "discovery.settings.inactive_hint": "服务未运行（{{detail}}）",
   "discovery.auth_method.api": "API 密钥",

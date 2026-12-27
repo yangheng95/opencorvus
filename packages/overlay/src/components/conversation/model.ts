@@ -28,6 +28,7 @@ export interface ConversationController {
   el: HTMLElement
   hasItems: Accessor<boolean>
   tracking: Accessor<boolean>
+  hasOverflowBelow: Accessor<boolean>
   measuredContentChanged: () => void
   artifactContentChanged: () => void
   historyAnchorPinID: Accessor<string | null>

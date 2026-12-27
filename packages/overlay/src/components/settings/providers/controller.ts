@@ -221,6 +221,7 @@ export function createProvidersController(): ProvidersController {
       ]),
     )
   })
+  const totalDiscoveryCount = createMemo(() => currentDiscoveryReport()?.items.length ?? 0)
   const totalProviderCount = createMemo(() => unfilteredProviderEntries().length + unfilteredCatalogEntries().length)
   const visibleProviderCount = createMemo(() => providerEntries().size + catalogEntries().size)
   const hasProviderSearch = createMemo(() => providerSearch().trim().length > 0)
@@ -233,7 +234,7 @@ export function createProvidersController(): ProvidersController {
 
   return {
     ...connectionState, ...fields, handleSaveApiKey, handleDelete, providerEntries, catalogEntries,
-    filteredDiscoveryItems, totalProviderCount, visibleProviderCount, hasProviderSearch, configuredProviderCount,
-    catalogProviderCount, catalogAvailable, configuredUnavailable,
+    filteredDiscoveryItems, totalDiscoveryCount, totalProviderCount, visibleProviderCount, hasProviderSearch,
+    configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
   }
 }

@@ -5109,6 +5109,7 @@
   "discovery.settings.last_scanned": "Local scan {{when}}",
   "discovery.settings.section_title": "Local Environment Discovery",
   "discovery.settings.section_description": "{{count}} detected on this machine",
+  "discovery.settings.section_description_filtered": "{{matched}} of {{total}} detected on this machine match your search",
   "discovery.settings.source_label": "Detected via {{source}}",
   "discovery.settings.inactive_hint": "Not running ({{detail}})",
   "discovery.auth_method.api": "API key",
