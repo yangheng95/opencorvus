@@ -216,6 +216,26 @@ export namespace ProjectDirectoryAdmission {
     return Filesystem.overlaps(left, right)
   }
 
+  /** Determine whether an existing durable admission conflicts with an incoming
+   * request. Reclaiming a strict child worktree fences that child and its
+   * descendants, and blocks parent reclamation, but never blocks registering
+   * or opening the parent Project (including exact child reclamation replay). */
+  function conflictsWithAdmission(
+    existing: Pick<Row, "directory_key" | "kind">,
+    incoming: { directoryKey: string; kind: Token["kind"] },
+  ): boolean {
+    if (!overlaps(existing.directory_key, incoming.directoryKey)) return false
+    if (
+      existing.kind === "reclamation" &&
+      incoming.kind === "registration" &&
+      existing.directory_key !== incoming.directoryKey &&
+      Filesystem.contains(incoming.directoryKey, existing.directory_key)
+    ) {
+      return false
+    }
+    return true
+  }
+
   function projectOperationPrefix(projectID: string): string {
     return `project-directory:${Buffer.from(projectID, "utf8").toString("base64url")}:`
   }
@@ -431,12 +451,13 @@ export namespace ProjectDirectoryAdmission {
       throw new Error(`Project directory occurrence does not match admission key: ${input.directory}`)
     }
     const owner = currentRuntimeProcessOccurrence()
+    const incoming = { directoryKey, kind: input.kind }
     const observed = Database.use((db) =>
       db
         .select()
         .from(ProjectDirectoryAdmissionTable)
         .all()
-        .find((candidate) => overlaps(candidate.directory_key, directoryKey)),
+        .find((candidate) => conflictsWithAdmission(candidate, incoming)),
     )
     const observedOwner = observed ? ownerOf(observed) : undefined
     const ownerObservation =
@@ -463,7 +484,7 @@ export namespace ProjectDirectoryAdmission {
         .select()
         .from(ProjectDirectoryAdmissionTable)
         .all()
-        .find((candidate) => overlaps(candidate.directory_key, directoryKey))
+        .find((candidate) => conflictsWithAdmission(candidate, incoming))
       if (current) {
         if (
           current.directory_key === directoryKey &&

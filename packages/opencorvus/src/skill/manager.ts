@@ -247,13 +247,15 @@ export namespace SkillManager {
   }
 
   async function installedForCatalog(catalog: InventoryInput["catalog"]) {
-    const global = await SkillReadDiagnostics.phase("inventory.config", () => Config.getGlobal())
+    const [global, effective] = await SkillReadDiagnostics.phase("inventory.config", () =>
+      Promise.all([Config.getGlobal(), Config.get()]),
+    )
     const paths = global.skills?.paths ?? []
     const current = await installedInventoryState.peek(Instance.directory)
     if (current && (current.catalog !== catalog || !isDeepStrictEqual(current.paths, paths))) {
       await SkillReadDiagnostics.phase("catalog.inventory-reset", () => installedInventoryState.reset())
     }
-    const rules = CapabilityRules.fromConfig({ skill: global.skill_policy ?? {} })
+    const rules = CapabilityRules.fromConfig({ skill: effective.skill_policy ?? global.skill_policy ?? {} })
     const { entries } = await inventoryInput.provide({ catalog, paths }, () =>
       SkillReadDiagnostics.readState("inventory", installedInventoryState),
     )
@@ -484,6 +486,7 @@ export namespace SkillManager {
                   kind: "policy",
                   names: targets.map((item) => item.root.info.name),
                   policy: input.policy,
+                  projectDirectory: Instance.directory,
                 }
               : { kind: "none" },
           )
@@ -545,9 +548,20 @@ export namespace SkillManager {
           )
         }),
     )
-    if (!hasMountMatch && !hasCapabilityMatch) return
+    const hasPolicyMatch = Boolean(
+      current.skill_policy && [...removedNames].some((name) => Object.hasOwn(current.skill_policy!, name)),
+    )
+    if (!hasMountMatch && !hasCapabilityMatch && !hasPolicyMatch) return
     await Config.updateProjectPatchAtomic((currentProject) => {
       const nextPatch: Config.ProjectMergePatch = {}
+      const existingPolicy = currentProject.skill_policy
+      if (existingPolicy) {
+        const policyPatch: Record<string, null> = {}
+        for (const name of removedNames) {
+          if (Object.hasOwn(existingPolicy, name)) policyPatch[name] = null
+        }
+        if (Object.keys(policyPatch).length > 0) nextPatch.skill_policy = policyPatch
+      }
       const existing = currentProject.skill_mounts
       if (existing) {
         const mountPatch: Record<string, Record<string, Record<string, null>>> = {}
@@ -607,7 +621,7 @@ export namespace SkillManager {
       if (!(await Filesystem.isDir(directory))) continue
       await inProject(directory, async () => {
         const config = await Config.get()
-        if (!config.skill_mounts && !config.primary_assistant_capabilities) return
+        if (!config.skill_mounts && !config.primary_assistant_capabilities && !config.skill_policy) return
         const affected = new Set<string>()
         for (const skill of await Skill.all()) {
           if (skill.builtin || skill.bundle || !path.isAbsolute(skill.location)) continue

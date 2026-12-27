@@ -413,7 +413,13 @@ export namespace Skill {
         delete skills[skill.name]
       }
       const previousLocation = explicitLocations.get(skill.name)
-      if (previousLocation && previousLocation !== skill.location) {
+      if (previousLocation) {
+        if (
+          Filesystem.normalizeForCompare(path.resolve(previousLocation)) ===
+          Filesystem.normalizeForCompare(path.resolve(skill.location))
+        ) {
+          return
+        }
         delete skills[skill.name]
         explicitLocations.delete(skill.name)
         const locations = [previousLocation, skill.location]

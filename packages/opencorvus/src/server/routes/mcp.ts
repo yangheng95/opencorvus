@@ -61,7 +61,7 @@ export const McpRoutes = lazy(() => {
                 },
               },
             },
-            ...errors(400),
+            400: badRequestOrNamedErrorResponse("Invalid MCP server configuration", "ConfigCandidateValidationError"),
           },
         }),
         validator("json", MCP.ConfigureRequest),

@@ -9,7 +9,8 @@ import { SkillNameSchema } from "./name"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { SkillMarket } from "./market"
 
-import { parseDefinition } from "./skill-materialization"
+import { InvalidError, parseDefinition } from "./skill-materialization"
+import { ConfigMarkdown } from "@/config/markdown"
 
 export const Policy = CapabilityRules.Action
 export const Trust = z.enum(["builtin", "official", "curated", "community", "local", "external", "unknown"])
@@ -70,28 +71,45 @@ export const MarketInstallResult = z
   })
   .strict()
 
-export const ImportBundleFile = z
-  .object({
+export const ImportBundleFile = z.union([
+  z.object({
+    path: z.string().min(1),
+    content: z.string(),
+    contentBase64: z.string().optional(),
+  }),
+  z.object({
     path: z.string().min(1),
     content: z.string().optional(),
-    contentBase64: z.string().optional(),
-  })
-  .refine((item) => item.content !== undefined || item.contentBase64 !== undefined, {
-    message: "Import file requires content or contentBase64",
-  })
+    contentBase64: z.string(),
+  }),
+])
 
-export const ImportFileInput = z
-  .object({
+export const ImportFileInput = z.union([
+  z.object({
     filename: z.string().min(1).optional(),
-    content: z.string().optional(),
+    content: z.string(),
     sourceName: z.string().min(1).optional(),
     files: ImportBundleFile.array().optional(),
     archiveBase64: z.string().optional(),
     policy: Policy.optional(),
-  })
-  .refine((input) => input.content !== undefined || input.files?.length || input.archiveBase64, {
-    message: "Import requires a SKILL.md file, a directory file list, or a zip archive",
-  })
+  }),
+  z.object({
+    filename: z.string().min(1).optional(),
+    content: z.string().optional(),
+    sourceName: z.string().min(1).optional(),
+    files: ImportBundleFile.array().min(1),
+    archiveBase64: z.string().optional(),
+    policy: Policy.optional(),
+  }),
+  z.object({
+    filename: z.string().min(1).optional(),
+    content: z.string().optional(),
+    sourceName: z.string().min(1).optional(),
+    files: ImportBundleFile.array().optional(),
+    archiveBase64: z.string().min(1),
+    policy: Policy.optional(),
+  }),
+])
 
 export const ImportError = NamedError.create(
   "SkillImportError",
@@ -313,6 +331,12 @@ function parseSkillRoots(files: NormalizedSkillFile[]) {
     } catch (error) {
       if (error instanceof InvalidSkillEncodingError) {
         throw new ImportError({ reason: "invalid_utf8", message: error.message }, { cause: error })
+      }
+      if (ConfigMarkdown.FrontmatterError.isInstance(error)) {
+        throw new InvalidError(
+          { path: skillFile.path, message: error.data.message },
+          { cause: error },
+        )
       }
       throw error
     }

@@ -1,7 +1,11 @@
 import { Database as SQLite } from "bun:sqlite"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
-import { backfillArtifactSpaceSqlite, populateArtifactSpaceFtsSqlite } from "@/artifact-space/backfill"
+import {
+  backfillArtifactSpaceSqlite,
+  collectExpectedArtifactSpaceEntryIDsSqlite,
+  populateArtifactSpaceFtsSqlite,
+} from "@/artifact-space/backfill"
 import { quoteIdentifier, readSchemaObjects, SchemaMigrationError, type SchemaObject } from "./schema-contract"
 import { queryAllFinalized } from "./sqlite-statement"
 
@@ -327,6 +331,21 @@ function inspectArtifactSpaceFtsConsistency(sqlite: SQLite): string[] {
      )`,
   )
   const problems = rows.map(row => row.problem)
+  const expectedIDs = collectExpectedArtifactSpaceEntryIDsSqlite(sqlite)
+  const actualRows = queryAllFinalized<{ id: string }>(sqlite, "SELECT id FROM artifact_space_entry")
+  const actualIDs = new Set(actualRows.map((row) => row.id))
+  for (const id of expectedIDs) {
+    if (!actualIDs.has(id)) {
+      problems.push("artifact_space_entry missing authoritative artifact")
+      break
+    }
+  }
+  for (const id of actualIDs) {
+    if (!expectedIDs.has(id)) {
+      problems.push("artifact_space_entry extra orphaned entry")
+      break
+    }
+  }
   const text = sqlite.query<Record<string, string>, []>(`SELECT e.title, e.subtitle, e.owner_title, e.search_text,
     f.title ft, f.subtitle fs, f.owner_title fo, f.search_text fx FROM artifact_space_fts f
     JOIN artifact_space_entry e ON e.rowid=f.rowid AND e.id=f.entry_id AND e.project_id=f.project_id`)
@@ -470,7 +489,7 @@ export function reconcileDerivedIndexesInTransaction(
     const force = forceNames !== undefined && (forceNames.size === 0 || forceNames.has(def.name))
     if (!force && !missing.has(def.name) && recorded.get(def.name) === def.definitionVersion &&
         !(options?.inspect && def.inspectConsistency?.(sqlite).length)) continue
-    if ((force || recorded.get(def.name) !== def.definitionVersion) && def.name === "artifact_space_fts") {
+    if (def.name === "artifact_space_fts") {
       // Entry deletion triggers require the virtual table even when repair
       // is recovering a physically missing index.
       if (missing.has(def.name)) sqlite.exec(def.ddl)

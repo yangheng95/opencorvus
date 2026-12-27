@@ -35,6 +35,7 @@ export const SkillCatalogConfigurationEffect = z.discriminatedUnion("kind", [
       kind: z.literal("policy"),
       names: z.array(z.string().min(1)).min(1),
       policy: z.enum(["allow", "deny"]),
+      projectDirectory: z.string().min(1).optional(),
     })
     .strict(),
 ])

@@ -366,6 +366,18 @@ export async function globalConfigRevision() {
   }
 }
 
+async function projectConfigRevision() {
+  const file = path.join(Config.projectConfigDirectory(), ConfigPaths.CANONICAL_FILE_NAME)
+  try {
+    return createHash("sha256")
+      .update(await readFile(file))
+      .digest("hex")
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent"
+    throw error
+  }
+}
+
 function configurationEffectSatisfied(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
   if (effect.kind === "none") return true
   if (effect.kind === "market_install" || effect.kind === "git_install") {
@@ -394,6 +406,19 @@ function configurationEffectScope(effect: SkillCatalogConfigurationEffect, confi
 }
 
 export async function readConfigurationEffect(effect: SkillCatalogConfigurationEffect) {
+  if (effect.kind === "policy" && effect.projectDirectory) {
+    const directory = effect.projectDirectory
+    const run = async () => {
+      await Config.state.reset()
+      const config = await Config.get()
+      return {
+        revision: await projectConfigRevision(),
+        satisfied: configurationEffectSatisfied(effect, config),
+        scope: configurationEffectScope(effect, config),
+      }
+    }
+    return Instance.current()?.directory === directory ? run() : Instance.provide({ directory, fn: run })
+  }
   Config.global.reset()
   await Config.state.resetAll()
   const config = await Config.getGlobal()
@@ -406,6 +431,21 @@ export async function readConfigurationEffect(effect: SkillCatalogConfigurationE
 
 async function applyConfigurationEffect(effect: SkillCatalogConfigurationEffect) {
   if (effect.kind === "none") return
+  if (effect.kind === "policy" && effect.projectDirectory) {
+    const directory = effect.projectDirectory
+    const run = async () => {
+      await Config.updateProjectPatchAtomic((currentProject) => {
+        const nextPolicy: Record<string, Config.PermissionAction> = { ...(currentProject.skill_policy ?? {}) }
+        for (const name of new Set(effect.names)) {
+          nextPolicy[name] = effect.policy
+        }
+        return { skill_policy: nextPolicy }
+      })
+      await refreshDiscoveryState()
+    }
+    await (Instance.current()?.directory === directory ? run() : Instance.provide({ directory, fn: run }))
+    return
+  }
   await patchGlobal((next) => {
     next.skills = next.skills || {}
     if (effect.kind === "market_install" || effect.kind === "git_install") {

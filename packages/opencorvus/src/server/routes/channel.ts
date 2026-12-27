@@ -16,7 +16,7 @@ import { ChannelRegistry } from "@/channel/registry"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelAttachment } from "@/channel/attachment"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { errors } from "../error"
+import { badRequestOrNamedErrorResponse, errors } from "../error"
 import { formatContentDisposition } from "../content-disposition"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
@@ -95,7 +95,10 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid attachment or missing public URL configuration",
+            ChannelAttachment.ConfigError.Schema,
+          ),
         },
       }),
       validator("json", ChannelAttachment.Input),

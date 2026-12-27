@@ -23,6 +23,8 @@ import { SessionControl } from "@/session/control"
 import { SessionPrompt } from "@/session/prompt"
 import { CompactionHandoff } from "@/session/compaction-handoff"
 import { isCompactionNotSmallerError } from "@/session/loop-compaction-control"
+import { Provider } from "@/provider/provider"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { compactionRequests, MissionSessionAuthorityConflict } from "./shared"
 
 async function mutateContent<T>(sessionID: string, mutate: () => Promise<T>) {
@@ -125,8 +127,8 @@ export function SessionMessageRoutes() {
                   z.union([
                     BAD_REQUEST_SCHEMA,
                     NamedError.Unknown.Schema.extend({ name: z.literal("EmptySessionCompactionError") }),
-                    NamedError.Unknown.Schema.extend({ name: z.literal("ProviderModelNotFoundError") }),
-                    NamedError.Unknown.Schema.extend({ name: z.literal("MissingModelConfigError") }),
+                    Provider.ModelNotFoundError.Schema,
+                    MissingModelConfigError.Schema,
                   ]),
                 ),
               },
@@ -157,8 +159,8 @@ export function SessionMessageRoutes() {
       validator(
         "json",
         z.object({
-          providerID: z.string(),
-          modelID: z.string(),
+          providerID: z.string().trim().min(1),
+          modelID: z.string().trim().min(1),
           auto: z.boolean().optional().default(false),
           focus: z.string().optional(),
         }),

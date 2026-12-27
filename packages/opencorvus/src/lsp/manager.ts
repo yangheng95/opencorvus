@@ -1,7 +1,7 @@
 import { awaitWithAbort } from "@/util/abort"
 import { withKeyedLock } from "@/util/lock"
 import { isDeepStrictEqual } from "node:util"
-import { realpathSync } from "node:fs"
+import { realpathSync, statSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { createInstanceState } from "@/project/instance-state"
@@ -139,10 +139,25 @@ function clientKey(workspaceRoot: string, serverID: string): string {
   return `${canonicalWorkspaceKey(workspaceRoot)}\0${serverID}`
 }
 
+function existingExecutablePath(candidate: string): string | undefined {
+  const probes =
+    process.platform === "win32" && !path.extname(candidate)
+      ? [candidate, ...((process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean).map((ext) => candidate + ext))]
+      : [candidate]
+  for (const probe of probes) {
+    try {
+      if (statSync(probe).isFile()) return probe
+    } catch {
+      // Missing or inaccessible executable candidate
+    }
+  }
+  return undefined
+}
+
 function resolveExecutable(command: readonly string[], whichFn: (bin: string) => string | null): string | undefined {
   const bin = command[0]
   if (!bin) return undefined
-  if (path.isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) return bin
+  if (path.isAbsolute(bin) || bin.includes("/") || bin.includes("\\")) return existingExecutablePath(bin)
   return whichFn(bin) ?? undefined
 }
 

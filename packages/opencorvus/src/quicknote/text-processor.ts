@@ -46,6 +46,13 @@ export function validateContent(content: string): boolean {
   return isWellFormedUnicode(content) && content.trim().length > 0 && codePointLength(content) <= MAX_CONTENT_LENGTH
 }
 
-export const QuickNoteContent = z.string().min(1).refine(validateContent, {
-  message: `Content must be well-formed Unicode with non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
-}).meta({ maxLength: MAX_CONTENT_LENGTH })
+export const QuickNoteContent = z
+  .string()
+  .min(1)
+  .regex(/\S/, {
+    message: `Content must be well-formed Unicode with non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+  })
+  .refine(validateContent, {
+    message: `Content must be well-formed Unicode with non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+  })
+  .meta({ maxLength: MAX_CONTENT_LENGTH })

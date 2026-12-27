@@ -14,11 +14,60 @@ import {
   type SpaceEntry,
 } from "./projection"
 
+function scanAuthoritativeArtifactSpaceSqlite(
+  sqlite: SQLite,
+  visit: (row: SpaceEntry) => void,
+): void {
+  const db = drizzle({ client: sqlite, schema: ApplicationSchema })
+  for (const id of spaceKeys(db, sql`
+      SELECT m.rowid key, m.id FROM message m WHERE
+        EXISTS (SELECT 1 FROM interactive_artifact WHERE message_id=m.id)
+        OR EXISTS (SELECT 1 FROM part WHERE message_id=m.id AND json_extract(data,'$.type')='file')
+        OR EXISTS (SELECT 1 FROM tool_part_request r JOIN tool_part_outcome o ON o.request_part_id=r.id
+          WHERE r.message_id=m.id AND json_array_length(o.data,'$.attachments')>0)`)) {
+    projectMessage(db, id, visit)
+  }
+  // Committed Task Artifact catalog snapshots precede engine envelopes so any
+  // envelope carrying richer label/role metadata enriches the single entry.
+  for (const taskRow of db.all<{
+    taskID: string
+    projectID: string
+    directory: string
+    title: string
+    sessionID: string | null
+  }>(sql`
+    SELECT t.id taskID, t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
+    FROM engine_task t JOIN project p ON p.id=t.project_id
+    WHERE p.replay_run_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
+      AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')
+    ORDER BY t.rowid ASC`)) {
+    projectCommittedCatalogSnapshotsForTask(taskRow, visit)
+  }
+  // The most recently published envelope wins for a shared resource.
+  for (const id of spaceKeys(db, sql`
+      SELECT catalog_revision key, id FROM engine_artifact WHERE catalog_resource_count>0`)) {
+    const row = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, id)).get()!
+    syncEngineArtifactInTransaction(db, {
+      taskID: row.task_id, kind: row.kind, label: row.label, payload: row.payload,
+      timeCreated: row.time_created, timeUpdated: row.time_updated,
+    }, visit)
+  }
+}
+
+export function collectExpectedArtifactSpaceEntryIDsSqlite(sqlite: SQLite): Set<string> {
+  const ids = new Set<string>()
+  if (queryAllFinalized(sqlite, "SELECT 1 FROM sqlite_temp_master WHERE name='space_defer_to_v29'").length) return ids
+  scanAuthoritativeArtifactSpaceSqlite(sqlite, (row) => {
+    ids.add(row.id)
+  })
+  return ids
+}
+
 export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
   // A through-upgrade can cross both versions in one writer. The v29
   // preparation defers the scan until its columns and pin trigger exist.
   if (queryAllFinalized(sqlite, "SELECT 1 FROM sqlite_temp_master WHERE name='space_defer_to_v29'").length) return
-  const db = drizzle({ client: sqlite, schema: ApplicationSchema })
   const columns = new Set(queryAllFinalized<{ name: string }>(sqlite, "PRAGMA table_info(artifact_space_entry)").map(c => c.name))
   const keys = (Object.keys(getTableColumns(ArtifactSpaceEntryTable)) as (keyof SpaceEntry)[]).filter(key => columns.has(key))
   const upsert = sqlite.query(`INSERT INTO artifact_space_entry (${keys.join(",")})
@@ -31,40 +80,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
     keep.run(row.id)
   }
   try {
-    for (const id of spaceKeys(db, sql`
-        SELECT m.rowid key, m.id FROM message m WHERE
-          EXISTS (SELECT 1 FROM interactive_artifact WHERE message_id=m.id)
-          OR EXISTS (SELECT 1 FROM part WHERE message_id=m.id AND json_extract(data,'$.type')='file')
-          OR EXISTS (SELECT 1 FROM tool_part_request r JOIN tool_part_outcome o ON o.request_part_id=r.id
-            WHERE r.message_id=m.id AND json_array_length(o.data,'$.attachments')>0)`)) {
-      projectMessage(db, id, write)
-    }
-    // Committed Task Artifact catalog snapshots precede engine envelopes so any
-    // envelope carrying richer label/role metadata enriches the single entry.
-    for (const taskRow of db.all<{
-      taskID: string
-      projectID: string
-      directory: string
-      title: string
-      sessionID: string | null
-    }>(sql`
-      SELECT t.id taskID, t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
-      FROM engine_task t JOIN project p ON p.id=t.project_id
-      WHERE p.replay_run_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
-        AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')
-      ORDER BY t.rowid ASC`)) {
-      projectCommittedCatalogSnapshotsForTask(taskRow, write)
-    }
-    // The most recently published envelope wins for a shared resource.
-    for (const id of spaceKeys(db, sql`
-        SELECT catalog_revision key, id FROM engine_artifact WHERE catalog_resource_count>0`)) {
-      const row = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, id)).get()!
-      syncEngineArtifactInTransaction(db, {
-        taskID: row.task_id, kind: row.kind, label: row.label, payload: row.payload,
-        timeCreated: row.time_created, timeUpdated: row.time_updated,
-      }, write)
-    }
+    scanAuthoritativeArtifactSpaceSqlite(sqlite, write)
     sqlite.exec(`DELETE FROM artifact_space_entry WHERE id NOT IN (SELECT id FROM space_valid_entry);
       DELETE FROM artifact_space_pin WHERE NOT EXISTS (
         SELECT 1 FROM artifact_space_entry e WHERE e.id=entry_id AND e.project_id=artifact_space_pin.project_id

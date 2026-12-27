@@ -172,7 +172,7 @@ function bindProjectPrompt(s: McpState, connection: McpConnection, prompt: Promp
 
 async function promptsForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined) {
   const s = await state()
-  await ensureConfiguredConnections(s, config)
+  await ensureConfiguredConnections(s, config, false)
   const clientsSnapshot = await clients()
 
   const inventories = (
@@ -205,7 +205,7 @@ export async function prompts(configSnapshot?: Config.Info) {
 
 async function resourcesForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined) {
   const s = await state()
-  await ensureConfiguredConnections(s, config)
+  await ensureConfiguredConnections(s, config, false)
   const clientsSnapshot = await clients()
 
   const result = Object.fromEntries(

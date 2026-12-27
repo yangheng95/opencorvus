@@ -1,17 +1,47 @@
 /**
  * QuickNote 服务层
- * 提供笔记创建和按项目清理操作
+ * 提供笔记创建、项目内列表/查询/编辑/删除及按项目清理操作
  */
 
-import { Database, eq } from "@/storage/db"
+import { and, asc, Database, eq, isNull, NotFoundError } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { QuickNoteTable } from "./quicknote.sql"
 import { extractTitle, QuickNoteContent, MAX_CONTENT_LENGTH } from "./text-processor"
 
-interface CreateNoteResult {
+export interface CreateNoteResult {
   note_id: string
   summary: string
+}
+
+export interface QuickNoteItem {
+  id: string
+  project_id: string | null
+  content: string
+  summary: string
+  status: string
+  time_created: number
+  time_updated: number
+}
+
+function resolveProjectScope(projectID?: string): string | null {
+  return projectID !== undefined ? projectID : (ProjectInstanceContext.tryUse()?.project.id ?? null)
+}
+
+function scopeCondition(projectID: string | null) {
+  return projectID === null ? isNull(QuickNoteTable.project_id) : eq(QuickNoteTable.project_id, projectID)
+}
+
+function toQuickNoteItem(row: typeof QuickNoteTable.$inferSelect): QuickNoteItem {
+  return {
+    id: row.id,
+    project_id: row.project_id,
+    content: row.content,
+    summary: row.summary,
+    status: row.status,
+    time_created: row.time_created,
+    time_updated: row.time_updated,
+  }
 }
 
 export function createNote(input: { content: string; projectID?: string }): CreateNoteResult {
@@ -26,7 +56,7 @@ export function createNote(input: { content: string; projectID?: string }): Crea
   const noteId = Identifier.ascending("note")
   const summary = extractTitle(content)
   const now = Date.now()
-  const projectID = input.projectID ?? ProjectInstanceContext.tryUse()?.project.id ?? null
+  const projectID = resolveProjectScope(input.projectID)
 
   Database.use((db) => {
     db.insert(QuickNoteTable)
@@ -44,6 +74,86 @@ export function createNote(input: { content: string; projectID?: string }): Crea
   })
 
   return { note_id: noteId, summary }
+}
+
+export function listNotes(input?: { projectID?: string }): QuickNoteItem[] {
+  const projectID = resolveProjectScope(input?.projectID)
+  return Database.use((db) =>
+    db
+      .select()
+      .from(QuickNoteTable)
+      .where(scopeCondition(projectID))
+      .orderBy(asc(QuickNoteTable.time_created), asc(QuickNoteTable.id))
+      .all()
+      .map(toQuickNoteItem),
+  )
+}
+
+export function getNote(input: { noteID: string; projectID?: string }): QuickNoteItem {
+  const projectID = resolveProjectScope(input.projectID)
+  const row = Database.use((db) =>
+    db
+      .select()
+      .from(QuickNoteTable)
+      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .get(),
+  )
+  if (!row) {
+    throw new NotFoundError({ message: `QuickNote not found: ${input.noteID}` })
+  }
+  return toQuickNoteItem(row)
+}
+
+export function updateNote(input: { noteID: string; content: string; projectID?: string }): QuickNoteItem {
+  const { content } = input
+  if (!content.trim()) {
+    throw new Error("内容不能为空白字符")
+  }
+  if (!QuickNoteContent.safeParse(content).success) {
+    throw new Error(`内容长度不能超过 ${MAX_CONTENT_LENGTH} 字符`)
+  }
+  const projectID = resolveProjectScope(input.projectID)
+  const summary = extractTitle(content)
+  const now = Date.now()
+  return Database.immediateTransaction((db) => {
+    const existing = db
+      .select()
+      .from(QuickNoteTable)
+      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .get()
+    if (!existing) {
+      throw new NotFoundError({ message: `QuickNote not found: ${input.noteID}` })
+    }
+    const updatedAt = Math.max(now, existing.time_updated)
+    db.update(QuickNoteTable)
+      .set({ content, summary, time_updated: updatedAt })
+      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .run()
+    return toQuickNoteItem({
+      ...existing,
+      content,
+      summary,
+      time_updated: updatedAt,
+    })
+  })
+}
+
+export function deleteNote(input: { noteID: string; projectID?: string }): { note_id: string; deleted: true } {
+  const projectID = resolveProjectScope(input.projectID)
+  return Database.immediateTransaction((db) => {
+    const existing = db
+      .select({ id: QuickNoteTable.id })
+      .from(QuickNoteTable)
+      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .get()
+    if (!existing) {
+      throw new NotFoundError({ message: `QuickNote not found: ${input.noteID}` })
+    }
+    db.delete(QuickNoteTable)
+      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .run()
+    return { note_id: input.noteID, deleted: true as const }
+  })
 }
 
 export function deleteProjectNotes(input: { projectID: string }, db?: Database.TxOrDb): void {

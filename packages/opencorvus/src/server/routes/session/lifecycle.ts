@@ -388,7 +388,7 @@ export function SessionLifecycleRoutes() {
             purpose: z.enum(["fork", "side-chat"]).optional(),
             isolation: Session.fork.schema.shape.isolation,
             settledOnly: Session.fork.schema.shape.settledOnly,
-            title: Session.TitleSchema.optional(),
+            title: Session.TitleSchema.optional().describe("Custom title for a forked session; rejected when purpose is side-chat"),
           })
           .strict(),
       ),
@@ -403,6 +403,12 @@ export function SessionLifecycleRoutes() {
         }
         if (body.purpose === "side-chat" && body.isolation === "worktree") {
           return c.json(badRequestBody("Cannot open a side chat in an isolated worktree."), 400)
+        }
+        if (body.purpose === "side-chat" && body.title !== undefined) {
+          return c.json(
+            badRequestBody("Side chats derive their title from the source conversation and do not accept title."),
+            400,
+          )
         }
         const session = await assertActiveProjectSession(sessionID)
         if (body.purpose !== "side-chat") {

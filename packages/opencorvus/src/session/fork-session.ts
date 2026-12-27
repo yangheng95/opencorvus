@@ -158,16 +158,20 @@ export function createSessionFork({
                   boundaryMode?: string
                   forkPointMessageID?: string
                 }
-                sideChat?: unknown
+                sideChat?: {
+                  boundaryMode?: string
+                  forkPointMessageID?: string
+                }
               }
             | undefined
           const priorPurpose: SessionForkPurpose = sideChatIdentity(prior.session.metadata) ? "side-chat" : "fork"
           const priorIsolation = priorMeta?.fork?.isolation ?? "shared"
-          const priorBoundaryMode = priorMeta?.fork?.boundaryMode ?? "full"
-          const priorForkPoint = priorMeta?.fork?.forkPointMessageID
+          const priorBoundarySource = priorPurpose === "side-chat" ? priorMeta?.sideChat : priorMeta?.fork
+          const priorBoundaryMode = priorBoundarySource?.boundaryMode ?? "full"
+          const priorForkPoint = priorBoundarySource?.forkPointMessageID
           const boundaryChanged =
-            purpose === "fork" &&
-            priorPurpose === "fork" &&
+            priorPurpose === purpose &&
+            (purpose === "fork" || purpose === "side-chat") &&
             (priorBoundaryMode !== requestedBoundaryMode ||
               ((requestedBoundaryMode === "through_message" || requestedBoundaryMode === "before_message") &&
                 priorForkPoint !== requestedForkPoint))
@@ -559,7 +563,12 @@ export function createSessionFork({
           if (side) {
             prepared.metadata = {
               ...prepared.metadata,
-              sideChat: { sourceSessionID: original.id, inheritedMessageIDs: clones.map((clone) => clone.info.id) },
+              sideChat: {
+                sourceSessionID: original.id,
+                inheritedMessageIDs: clones.map((clone) => clone.info.id),
+                boundaryMode,
+                ...(forkPointMessageID ? { forkPointMessageID } : {}),
+              },
             }
           } else if (purpose === "fork") {
             forkLineage = buildSessionForkLineage({
