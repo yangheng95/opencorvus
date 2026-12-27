@@ -149,15 +149,25 @@ export function formatSessionRewindPreviewMessage(
   translate: typeof t = t,
 ): string {
   const checkpoints = preview.checkpointCount ?? preview.patchCount
+  const fixEnglishCountGrammar = (text: string) => {
+    let result = text
+    if (preview.messagesAfterTarget === 1) result = result.replace(/\b1 later messages\b/g, "1 later message")
+    if (checkpoints === 1) result = result.replace(/\b1 checkpoints\b/g, "1 checkpoint")
+    result = result.replace(/\b1 workspace file\(s\)/g, "1 workspace file")
+    result = result.replace(/(\d[\d,]*) workspace file\(s\)/g, "$1 workspace files")
+    return result
+  }
   if (preview.affectedFiles.length > 0) {
     const visible = preview.affectedFiles.slice(0, 10)
     const remaining = preview.affectedFiles.length - visible.length
     const lines = [
-      translate("rewind.turn.summary_files", {
-        messages: formatNumber(preview.messagesAfterTarget),
-        checkpoints: formatNumber(checkpoints),
-        files: formatNumber(preview.affectedFiles.length),
-      }),
+      fixEnglishCountGrammar(
+        translate("rewind.turn.summary_files", {
+          messages: formatNumber(preview.messagesAfterTarget),
+          checkpoints: formatNumber(checkpoints),
+          files: formatNumber(preview.affectedFiles.length),
+        }),
+      ),
       ...visible.map((file) => `• ${file}`),
     ]
     if (remaining > 0) {
@@ -166,9 +176,11 @@ export function formatSessionRewindPreviewMessage(
     return lines.join("\n")
   }
   if (preview.messagesAfterTarget > 0) {
-    return translate("rewind.turn.summary_no_files", {
-      messages: formatNumber(preview.messagesAfterTarget),
-    })
+    return fixEnglishCountGrammar(
+      translate("rewind.turn.summary_no_files", {
+        messages: formatNumber(preview.messagesAfterTarget),
+      }),
+    )
   }
   return translate("rewind.turn.no_changes")
 }

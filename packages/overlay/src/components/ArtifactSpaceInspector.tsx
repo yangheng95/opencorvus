@@ -17,6 +17,7 @@ import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
+import { ArtifactExternalDownloadContext } from "./interactive-artifact/ArtifactFrame"
 import { PreviewableImage } from "./ImagePreview"
 import { OfficePreview } from "./OfficePreview"
 import { createDocumentSelection } from "./DocumentSelectionActions"
@@ -335,7 +336,15 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               <Match when={interactivePart()}>
                 {(part) => (
                   <div class="artifact-space-inspector__renderer">
-                    <InteractiveArtifactPart part={part()} directory={props.item.directory} inRightDock />
+                    <ArtifactExternalDownloadContext.Provider
+                      value={() =>
+                        canDownload() && props.item.sourceDownload?.kind === "attachment"
+                          ? props.item.sourceDownload.url
+                          : undefined
+                      }
+                    >
+                      <InteractiveArtifactPart part={part()} directory={props.item.directory} inRightDock />
+                    </ArtifactExternalDownloadContext.Provider>
                   </div>
                 )}
               </Match>

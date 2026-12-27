@@ -163,6 +163,28 @@ export function createFileDraftActions(
     }
   }, { defer: true }))
   createEffect(() => {
+    if (!props.active()) return
+    const onWindowFocus = () => {
+      const loaded = acceptedContent()
+      if (
+        !loaded ||
+        loaded.target.sourceAbsolutePath ||
+        loaded.target.attachment ||
+        !ownsFileTarget(loaded.target) ||
+        !isApiAuthorityCurrent(loaded.readerAuthority)
+      ) {
+        return
+      }
+      requestOpenFileDiskCheck({
+        directory: loaded.target.directory,
+        path: loaded.target.path,
+        resourceID: loaded.value.resourceID,
+      })
+    }
+    window.addEventListener("focus", onWindowFocus)
+    onCleanup(() => window.removeEventListener("focus", onWindowFocus))
+  })
+  createEffect(() => {
     const request = pendingDiskCheck()
     if (!request) return
     if (!ownsFileTarget(request.file) || !isApiAuthorityCurrent(request.authority)) {

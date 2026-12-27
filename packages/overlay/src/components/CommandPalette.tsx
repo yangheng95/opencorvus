@@ -267,10 +267,14 @@ export function CommandPalette(props: CommandPaletteProps) {
     palette.close()
   }
 
-  function executeCommand(cmd: Command, authority: ApiAuthority) {
+  function executeCommand(
+    cmd: Command,
+    authority: ApiAuthority,
+    returnFocusTarget?: HTMLElement | null,
+  ) {
     if (disposed || !isApiAuthorityCurrent(authority)) return
     try {
-      void Promise.resolve(cmd.run()).catch((err) => {
+      void Promise.resolve(cmd.run({ returnFocusTarget })).catch((err) => {
         if (disposed || !isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
         if (err instanceof DOMException && err.name === "AbortError") return
         reportError({
@@ -290,12 +294,19 @@ export function CommandPalette(props: CommandPaletteProps) {
     }
   }
 
+  function resolveOriginFocusTarget(): HTMLElement | null {
+    if (priorFocus?.isConnected && priorFocus.getClientRects().length > 0) return priorFocus
+    if (priorFallbackFocus?.isConnected && priorFallbackFocus.getClientRects().length > 0) return priorFallbackFocus
+    return priorFocus ?? priorFallbackFocus
+  }
+
   function runCommand(cmd: Command | null) {
     if (!cmd) return
     const authority = captureApiAuthority()
-    runAfterClose = cmd.runAfterClose ? () => executeCommand(cmd, authority) : undefined
+    const originFocus = resolveOriginFocusTarget()
+    runAfterClose = cmd.runAfterClose ? () => executeCommand(cmd, authority, originFocus) : undefined
     close()
-    if (!cmd.runAfterClose) executeCommand(cmd, authority)
+    if (!cmd.runAfterClose) executeCommand(cmd, authority, originFocus)
   }
 
   // Global hotkey: Cmd+K (mac) / Ctrl+K (others). Captured in capture

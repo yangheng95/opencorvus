@@ -101,6 +101,7 @@ function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTa
 export function createFileDocuments(
   { openFileTabs, setOpenFileTabs, activeFileTabID, setActiveFileTabID, fileTabByID, fileTargetForTab, selectedFileTarget }: FileTabRegistry,
   { runTabAdmission }: TabAdmission,
+  onReselectActive?: (target: { directory: string; path: string }) => void,
 ) {
   const [fileEditorSplitOpenRequest, setFileEditorSplitOpenRequest] = createSignal<{
     tabID: string
@@ -118,6 +119,7 @@ export function createFileDocuments(
     const openInSplit = Boolean(options?.split)
     const existing = openFileTabs().find((tab) => sameFileEditorResource(tab.target, target))
     if (existing) {
+      const alreadyActive = !openInSplit && activeFileTabID() === existing.id
       return runTabAdmission({
         affectedTabIDs: [existing.id],
         needsDecision: false,
@@ -130,6 +132,12 @@ export function createFileDocuments(
             setFileEditorSplitOpenRequest({ tabID: existing.id, revision: ++splitOpenRequestSeq })
           } else {
             setActiveFileTabID(existing.id)
+            if (alreadyActive && !existing.target.attachment && !existing.target.sourceAbsolutePath) {
+              onReselectActive?.({
+                directory: existing.target.directory,
+                path: existing.target.path,
+              })
+            }
           }
         },
         authority,

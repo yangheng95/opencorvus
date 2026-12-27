@@ -13,6 +13,7 @@ import {
 } from "./api"
 import { nativeMessage } from "./app-dialog"
 import { selectComposerModel } from "./composer-model"
+import { updateConfig, updateGlobalConfig } from "./config"
 import { loadProviderInfo } from "./config-load"
 import { getHostTransport } from "./host-transport-runtime"
 import {
@@ -614,7 +615,24 @@ export async function useDiscoveredModel(input: {
       assertApiAuthorityCurrent(authority)
     }
     if (!owns()) return false
-    await selectComposerModel(`${providerID}/${modelID}`)
+    const modelRef = `${providerID}/${modelID}`
+    // When the active project/global scope has no configured default model yet,
+    // persist this selection to config.model first so General reasoning defaults
+    // and Self-Evolution evaluation model checks resolve immediately even when
+    // no Composer session is active.
+    if (!appStore.config?.model) {
+      if (directory) {
+        await updateConfig((cfg) => {
+          if (!cfg.model) cfg.model = modelRef
+        }, { authority, directory })
+      } else {
+        await updateGlobalConfig((cfg) => {
+          if (!cfg.model) cfg.model = modelRef
+        }, authority)
+      }
+      if (!owns()) return false
+    }
+    await selectComposerModel(modelRef)
     if (!owns()) return false
     await dismissDiscoveryFingerprints(input.fingerprint ? [input.fingerprint] : [], {
       clearReceiptProviders: [providerID],

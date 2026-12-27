@@ -263,7 +263,9 @@ export async function loadDiscoveredProjects(authority = captureApiAuthority(), 
 /**
  * Open a native directory picker and apply the selected directory.
  */
-export async function browseDirectory(): Promise<void> {
+export async function browseDirectory(options?: {
+  returnFocusTarget?: HTMLElement | null
+}): Promise<void> {
   const authority = captureApiAuthority()
   try {
     const selected = await chooseWorkspaceDirectory({
@@ -271,6 +273,9 @@ export async function browseDirectory(): Promise<void> {
       message: t("work_ledger.tooltip.create.existing_folder"),
       start: activeDirectory(),
       okLabel: t("cwd.choose_level"),
+      ...(options?.returnFocusTarget
+        ? { presentation: { returnFocusTarget: () => options.returnFocusTarget! } }
+        : {}),
     })
     if (!selected) return
     assertApiAuthorityCurrent(authority)

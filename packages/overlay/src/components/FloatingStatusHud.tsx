@@ -321,9 +321,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     </>
                   )}
                 </Show>
-                <Show when={snapshot().effectiveScope === "global" && snapshot().requests !== null}>
-                  <dt>{t("floating_hud.meta.requests")}</dt>
-                  <dd>{formatExactTokens(snapshot().requests!, locale())}</dd>
+                <Show when={snapshot().requests !== null}>
+                  <dt>{t(snapshot().effectiveScope === "session" ? "usage.table_calls" : "floating_hud.meta.requests")}</dt>
+                  <dd data-ui="floating-status-hud-requests">{formatExactTokens(snapshot().requests!, locale())}</dd>
                 </Show>
                 <Show when={snapshot().costUSD > 0}>
                   <dt>{t("floating_hud.meta.cost")}</dt>

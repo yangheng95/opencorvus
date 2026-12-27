@@ -1,5 +1,5 @@
 import { Feedback } from "../../ui/Feedback"
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { formatNumber, t } from "../../../utils/i18n"
 import { appStore } from "../../../store/app"
 import {
@@ -35,6 +35,13 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     providerInfoFeedbackVisible, providerScope, retryProviderInfo, handleTest, handleAuth, handleDisconnect,
     startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, hasProviderSearch,
   } = controller
+  const [armedWarning, setArmedWarning] = createSignal<{ providerID: string; kind: "delete" | "disconnect"; message: string } | null>(null)
+  const setRowArmed = (providerID: string, kind: "delete" | "disconnect", message: string, armed: boolean) => {
+    setArmedWarning((current) => {
+      if (armed) return { providerID, kind, message }
+      return current && current.providerID === providerID && current.kind === kind ? null : current
+    })
+  }
   const authLabel = (id: string) => id === GOOGLE_AI_PLAN
     ? t(providerConnected(id) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
     : t("llm.auth_connect")
@@ -324,6 +331,20 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               {authing().has(providerID) ? t("common.loading") : authLabel(providerID)}
                             </Button>
                           </Show>
+                          <Show when={row().modelIds.length > 0 && !appStore.config?.model}>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="md"
+                              tone="neutral"
+                              disabled={isDiscoveryProviderBusy(providerID)}
+                              aria-busy={isDiscoveryProviderBusy(providerID) || undefined}
+                              data-ui="provider-custom-use-default-model"
+                              onClick={() => void useDiscoveredModel({ providerID, modelID: row().modelIds[0]! })}
+                            >
+                              {t("discovery.action.use_model", { model: row().modelIds[0]! })}
+                            </Button>
+                          </Show>
                           <Show when={row().canDisconnect}>
                             <ArmedConfirmButton
                               type="button"
@@ -332,6 +353,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               tone="danger"
                               label={t("llm.auth_disconnect_title")}
                               armedDescription={t("llm.auth_disconnect_armed", { name: row().name })}
+                              onArmedChange={(armed) =>
+                                setRowArmed(providerID, "disconnect", t("llm.auth_disconnect_armed", { name: row().name }), armed)
+                              }
                               onConfirm={() => void handleDisconnect(providerID)}
                               disabled={disconnecting().has(providerID) || authing().has(providerID)}
                               aria-busy={disconnecting().has(providerID) || undefined}
@@ -375,6 +399,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             tone="danger"
                             label={t("provider.delete.label", { id: providerID })}
                             armedDescription={t("provider.delete.armed", { id: providerID })}
+                            onArmedChange={(armed) =>
+                              setRowArmed(providerID, "delete", t("provider.delete.armed", { id: providerID }), armed)
+                            }
                             onConfirm={() => void handleDelete(providerID)}
                             disabled={deletingProviders().has(providerID)}
                             aria-busy={deletingProviders().has(providerID) || undefined}
@@ -384,6 +411,17 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             {deletingProviders().has(providerID) ? t("common.loading") : t("common.delete")}
                           </ArmedConfirmButton>
                         </div>
+                        <Show when={armedWarning()?.providerID === providerID ? armedWarning()!.message : undefined}>
+                          {(warning) => (
+                            <Feedback
+                              tone="warning"
+                              data-ui="provider-armed-warning"
+                              style={{ "grid-column": "1 / -1" }}
+                            >
+                              {warning()}
+                            </Feedback>
+                          )}
+                        </Show>
                         <div class="provider-row-key">
                           <ApiKeyEditor providerId={providerID} />
                         </div>

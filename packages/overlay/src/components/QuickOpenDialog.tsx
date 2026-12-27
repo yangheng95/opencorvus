@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js"
 import { apiJson, captureApiAuthority } from "../services/api"
 import {
   activeFileTab,
@@ -17,7 +17,7 @@ import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } fr
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
-import { projectDirectoryKey } from "../utils/project-directory"
+import { projectDirectoryKey, projectLedgerDisplayName } from "../utils/project-directory"
 import {
   parseQuickOpenQuery,
   rankQuickOpenCandidates,
@@ -35,8 +35,12 @@ const QUICK_OPEN_DEBOUNCE_MS = 90
 const QUICK_OPEN_LISTBOX_ID = "quickOpenListbox"
 const quickOpenOptionID = (index: number) => `quickOpenOption-${index}`
 
-export function openQuickOpenDialog(): void {
-  window.dispatchEvent(new CustomEvent("oc:open-quick-open"))
+export function openQuickOpenDialog(returnFocusTarget?: HTMLElement | null): void {
+  window.dispatchEvent(
+    new CustomEvent("oc:open-quick-open", {
+      detail: returnFocusTarget ? { returnFocusTarget } : undefined,
+    }),
+  )
 }
 
 export function QuickOpenDialog() {
@@ -54,6 +58,16 @@ export function QuickOpenDialog() {
 
   const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
   const directory = createMemo(() => activeDirectory().trim())
+  const scopeID = createUniqueId()
+  const activeWorkspaceLabel = createMemo(() => {
+    const dir = directory()
+    if (!dir) return ""
+    return projectLedgerDisplayName({
+      directory: dir,
+      unknownName: dir,
+      implicitProjectName: dir,
+    })
+  })
 
   const { projectScope, workspacePaths, loading, errorDetails, retry } = createQuickOpenFileSearch({
     directory,
@@ -239,11 +253,14 @@ export function QuickOpenDialog() {
 
   onCleanup(cancelEditorFocusHandoff)
 
-  function open() {
+  function open(returnFocusTarget?: HTMLElement | null) {
     if (!directory() || disclosure.open() || hasBlockingModalLayer()) return
     cancelEditorFocusHandoff()
     openingTarget = false
-    priorFocus = (document.activeElement as HTMLElement | null) ?? null
+    priorFocus =
+      returnFocusTarget?.isConnected
+        ? returnFocusTarget
+        : ((document.activeElement as HTMLElement | null) ?? null)
     disclosure.openIt()
   }
 
@@ -308,7 +325,10 @@ export function QuickOpenDialog() {
   }
 
   onMount(() => {
-    const onEvent = () => open()
+    const onEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ returnFocusTarget?: HTMLElement | null } | undefined>).detail
+      open(detail?.returnFocusTarget)
+    }
     window.addEventListener("oc:open-quick-open", onEvent)
     onCleanup(() => window.removeEventListener("oc:open-quick-open", onEvent))
   })
@@ -357,6 +377,13 @@ export function QuickOpenDialog() {
       }}
     >
       <div class="quick-open-body" data-ui="quick-open-dialog">
+        <Show when={activeWorkspaceLabel()}>
+          {(label) => (
+            <div class="quick-open-line-hint" id={scopeID} data-ui="quick-open-workspace-scope" title={directory()}>
+              {label()}
+            </div>
+          )}
+        </Show>
         <SearchField
           class="quick-open-input"
           clearable
@@ -372,6 +399,7 @@ export function QuickOpenDialog() {
           inputRole="combobox"
           ariaExpanded={disclosure.open()}
           ariaControls={QUICK_OPEN_LISTBOX_ID}
+          ariaDescribedBy={activeWorkspaceLabel() ? scopeID : undefined}
           ariaActiveDescendant={activeOptionID()}
           ariaAutocomplete="list"
           value={rawQuery()}

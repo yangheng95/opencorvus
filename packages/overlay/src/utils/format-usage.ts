@@ -64,6 +64,17 @@ export function formatDetailedCostUSD(n: number): string {
   return formatCurrencyUSD(n, 0, USD_COST_DECIMAL_PLACES)
 }
 
+export function formatUsageSummaryCost(
+  summary: { costUSD: number; tokens: { total: number }; billing?: { pricedTokens: number; unpricedTokens: number } },
+  formatter: (value: number) => string,
+  unpricedLabel: string,
+): string {
+  if (summary.tokens.total > 0 && summary.billing && summary.billing.pricedTokens === 0) {
+    return unpricedLabel
+  }
+  return formatter(summary.costUSD)
+}
+
 /** Format a usage bucket's exact endpoints in the time zone of its report. */
 export function createUsageIntervalFormatter(locale: string, timeZone: string) {
   const dateTime: Intl.DateTimeFormatOptions = {

@@ -24,6 +24,10 @@ import { type IconName } from "./ui/Icon"
 import { projectLedgerDisplayName } from "../utils/project-directory"
 import { presentCommandPaletteEntries } from "./command-palette-grouping"
 
+export interface CommandRunContext {
+  returnFocusTarget?: HTMLElement | null
+}
+
 export interface Command {
   id: string
   kind?: WorkLedgerRow["kind"]
@@ -38,7 +42,7 @@ export interface Command {
   icon: IconName
   visibleWhenEmpty?: boolean
   runAfterClose?: boolean
-  run: () => void | Promise<void>
+  run: (context?: CommandRunContext) => void | Promise<void>
 }
 
 export const RECENT_COMMAND_LIMIT = 9
@@ -71,7 +75,7 @@ export type CommandPaletteProps = {
   onOpenGoal?: () => void
   goalReadOnly?: boolean
   onOpenFiles?: () => void
-  onQuickOpenFile?: () => void
+  onQuickOpenFile?: (returnFocusTarget?: HTMLElement | null) => void
   onOpenSpace?: () => void
   onOpenRightDockPanel?: (panel: RightDockPanel) => void
   onOpenTerminal?: () => void
@@ -102,7 +106,7 @@ export function createPaletteCommands(
         keywords: "quick open file jump go to file switcher 快速打开 跳转 文件",
         icon: "file-code",
         runAfterClose: true,
-        run: quickOpenFile,
+        run: (context) => quickOpenFile(context?.returnFocusTarget),
       })
     }
 
@@ -349,7 +353,8 @@ export function createPaletteCommands(
       keywords: "open folder project workspace directory path 打开文件夹 打开项目 目录 工作区",
       icon: "folder-open",
       visibleWhenEmpty: true,
-      run: browseDirectory,
+      runAfterClose: true,
+      run: (context) => browseDirectory({ returnFocusTarget: context?.returnFocusTarget }),
     })
 
     if (activeDirectory().trim()) {

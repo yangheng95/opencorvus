@@ -222,8 +222,9 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
     const modelsKnown = Boolean(providerEntry(id)) && !modelIssue
     const modelIds = modelsKnown ? modelsForProvider(id) : []
     const canAuthenticate = providerAuthMethods(id).length > 0
-    const canDisconnect = (canAuthenticate || id === GOOGLE_AI_PLAN) &&
-      (providerConnected(id) || providerApiKeyConfigured(id) === true)
+    const canDisconnect =
+      providerApiKeyConfigured(id) === true ||
+      ((canAuthenticate || id === GOOGLE_AI_PLAN) && providerConnected(id))
     const status = providerState(id)
     const statusText = status
       ? status.label === status.detail

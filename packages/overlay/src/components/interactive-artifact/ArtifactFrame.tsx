@@ -24,6 +24,7 @@ export interface InteractiveArtifactDockControl {
 }
 
 export const InteractiveArtifactDockContext = createContext<InteractiveArtifactDockControl>()
+export const ArtifactExternalDownloadContext = createContext<() => string | undefined>()
 
 export function ArtifactFrame(props: {
   title: string
@@ -46,6 +47,7 @@ export function ArtifactFrame(props: {
   let wasImmersive = false
   let focusRestoreFrame: number | undefined
   const dock = useContext(InteractiveArtifactDockContext)
+  const externalDownloadUrl = useContext(ArtifactExternalDownloadContext)
   const [immersive, setImmersive] = createSignal(false)
   const [actionError, setActionError] = createSignal<{ cause: unknown }>()
   // Read ownership metadata only; an export supplier may be expensive or fail.
@@ -55,6 +57,20 @@ export function ArtifactFrame(props: {
   ))
   const expandable = () => props.expandable !== false
   const files = () => (props.exportFiles ? props.exportFiles() : artifactExports(props.payload!, props.downloads))
+  const directDownloadFiles = () => {
+    if (props.exportFiles || !props.payload) return undefined
+    const all = artifactExports(props.payload, props.downloads)
+    const externalUrl = externalDownloadUrl?.()?.trim()
+    return externalUrl ? all.filter((file) => !("url" in file && file.url === externalUrl)) : all
+  }
+  const hideDownload = () => {
+    const resolved = directDownloadFiles()
+    return resolved !== undefined && resolved.length === 0
+  }
+  const singleDirectDownload = () => {
+    const resolved = directDownloadFiles()
+    return resolved !== undefined && resolved.length === 1 ? resolved[0] : undefined
+  }
   const original = () => props.downloads?.find((file) =>
     isStoredAttachmentUrl(file.url) && isPreviewDocument(file.filename || file.url, file.mime))
   const copiesFilename = () =>
@@ -170,6 +186,8 @@ export function ArtifactFrame(props: {
             <Show when={props.payload || props.exportFiles}>
               <ArtifactActions
                 files={files}
+                hideDownload={hideDownload()}
+                singleDirectDownload={singleDirectDownload()}
                 documentOutput={props.documentOutput}
                 onActionStart={() => setActionError(undefined)}
                 onActionError={(cause) => setActionError({ cause })}

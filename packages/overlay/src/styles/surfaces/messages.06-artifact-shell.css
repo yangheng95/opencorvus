@@ -255,6 +255,12 @@
   flex-shrink: 0;
 }
 
+.msg-artifact-document,
+[data-document-selection-root] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .msg-artifact-document {
   flex: 1 1 auto;
   min-height: 0;

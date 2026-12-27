@@ -12,17 +12,71 @@ import { formatErrorDetails } from "../../../utils/error-details"
 import { currentDiscoveryReport, scanLocalProviders } from "../../../services/provider-discovery"
 import { type ProviderFeedback, feedback, describeProviderIssue, type ProviderTestObservation, type ProvidersController } from "./model"
 
+// Retain settled connectivity-test observations across settings-tab switches for
+// the same API authority and project/global scope; retire entries on real
+// provider mutations (edit, auth change, delete, catalog refresh).
+const persistedTestResultsByScope = new Map<string, Map<string, ProviderTestObservation>>()
+let globalMutationListenerRegistered = false
+
+function testResultScopeKey(authorityRevision: number, directory: string): string {
+  return `${authorityRevision}::${directory.trim()}`
+}
+
+function readPersistedTestResults(scopeKey: string): Map<string, ProviderTestObservation> {
+  const existing = persistedTestResultsByScope.get(scopeKey)
+  return existing ? new Map(existing) : new Map()
+}
+
+function writePersistedTestResults(scopeKey: string, results: Map<string, ProviderTestObservation>): void {
+  if (results.size === 0) persistedTestResultsByScope.delete(scopeKey)
+  else persistedTestResultsByScope.set(scopeKey, new Map(results))
+}
+
+function ensureGlobalTestResultInvalidation(): void {
+  if (globalMutationListenerRegistered) return
+  globalMutationListenerRegistered = true
+  onProviderMutation((mutation) => {
+    const revPrefix = `${mutation.authority.revision}::`
+    for (const [scopeKey, map] of [...persistedTestResultsByScope.entries()]) {
+      if (!scopeKey.startsWith(revPrefix)) continue
+      if (mutation.scope.kind === "project" && scopeKey !== testResultScopeKey(mutation.authority.revision, mutation.scope.directory)) {
+        continue
+      }
+      if (mutation.providerIDs === "all") {
+        persistedTestResultsByScope.delete(scopeKey)
+      } else {
+        for (const providerID of mutation.providerIDs) map.delete(providerID)
+        if (map.size === 0) persistedTestResultsByScope.delete(scopeKey)
+      }
+    }
+  })
+}
+
+export function clearPersistedProviderTestResultsForTest(): void {
+  persistedTestResultsByScope.clear()
+}
+
 export function createProviderScope() {
+  ensureGlobalTestResultInvalidation()
   const refs: ProvidersController["refs"] = {}
   const [saving, setSaving] = createSignal(false)
   const [editing, setEditing] = createSignal<string | null>(null)
   const [showAdd, setShowAdd] = createSignal(false)
+  const initialScopeKey = testResultScopeKey(captureApiAuthority().revision, activeDirectory())
   // Per-provider connectivity-test state. testing/results are keyed by
   // provider id so the operator can run several tests in parallel and
   // see each result tagged to its row. Accepted provider mutations retire
-  // the affected observation; scope changes retire the whole panel.
+  // the affected observation; switching settings tabs preserves settled results.
   const [testing, setTesting] = createSignal<Map<string, string | undefined>>(new Map())
-  const [testResults, setTestResults] = createSignal<Map<string, ProviderTestObservation>>(new Map())
+  const [testResults, setTestResultsRaw] = createSignal<Map<string, ProviderTestObservation>>(
+    readPersistedTestResults(initialScopeKey),
+  )
+  const currentTestScopeKey = () => testResultScopeKey(captureApiAuthority().revision, activeDirectory())
+  const setTestResults: typeof setTestResultsRaw = ((value: unknown) => {
+    const next = setTestResultsRaw(value as Parameters<typeof setTestResultsRaw>[0])
+    writePersistedTestResults(currentTestScopeKey(), next)
+    return next
+  }) as typeof setTestResultsRaw
   const [authing, setAuthing] = createSignal<Set<string>>(new Set())
   const [disconnecting, setDisconnecting] = createSignal<Set<string>>(new Set())
   const [savingKey, setSavingKey] = createSignal<Set<string>>(new Set())
@@ -108,10 +162,14 @@ export function createProviderScope() {
   let disposed = false
   const providerTests = new Map<string, AbortController>()
 
-  function retireAllProviderTests() {
+  function abortInFlightProviderTests() {
     for (const request of providerTests.values()) request.abort()
     providerTests.clear()
     setTesting(new Map())
+  }
+
+  function retireAllProviderTests() {
+    abortInFlightProviderTests()
     setTestResults(new Map())
   }
 
@@ -121,7 +179,9 @@ export function createProviderScope() {
     providerRefreshSequence += 1
     modelRefreshSequence += 1
     providerInfoLoadSequence += 1
-    retireAllProviderTests()
+    // Abort in-flight tests on unmount without discarding settled test observations
+    // so returning to Providers from another settings tab preserves latest results.
+    abortInFlightProviderTests()
   })
 
   function retireProviderTest(providerID: string) {
@@ -269,7 +329,8 @@ export function createProviderScope() {
         providerTestScopeGeneration += 1
         providerRefreshSequence += 1
         modelRefreshSequence += 1
-        retireAllProviderTests()
+        abortInFlightProviderTests()
+        setTestResultsRaw(readPersistedTestResults(testResultScopeKey(captureApiAuthority().revision, directory)))
         setRefreshingProviders(false)
         setRefreshingModels(false)
         setAuthing(new Set<string>())

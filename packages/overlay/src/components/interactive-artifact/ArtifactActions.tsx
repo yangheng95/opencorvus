@@ -20,6 +20,8 @@ import { topLayerPortalMount } from "../../utils/top-layer"
 
 export function ArtifactActions(props: {
   files: () => ArtifactExport[]
+  hideDownload?: boolean
+  singleDirectDownload?: ArtifactExport
   documentOutput?: DocumentOutputSource
   copyText?: () => string | Promise<string>
   copyLabel?: string
@@ -182,49 +184,84 @@ export function ArtifactActions(props: {
       >
         <Icon name={showsCopied() ? "check" : "copy"} size="compact" />
       </Button>
-      <DropdownMenu.Root
-        open={downloads.open()}
-        onOpenChange={prepareDownloads}
-        placement="bottom-end"
-        gutter={4}
-        fitViewport
-      >
-        <DropdownMenu.Trigger
-          as={Button}
-          type="button"
-          ref={trigger}
-          variant="ghost"
-          size="sm"
-          tone="neutral"
-          disabled={props.disabled}
-          aria-disabled={Boolean(operation()) || props.disabled || undefined}
-          aria-busy={Boolean(operation()) || undefined}
-          aria-label={t("artifact.actions.download")}
+      <Show when={!props.hideDownload}>
+        <Show
+          when={props.singleDirectDownload}
+          fallback={
+            <DropdownMenu.Root
+              open={downloads.open()}
+              onOpenChange={prepareDownloads}
+              placement="bottom-end"
+              gutter={4}
+              fitViewport
+            >
+              <DropdownMenu.Trigger
+                as={Button}
+                type="button"
+                ref={trigger}
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                disabled={props.disabled}
+                aria-disabled={Boolean(operation()) || props.disabled || undefined}
+                aria-busy={Boolean(operation()) || undefined}
+                aria-label={t("artifact.actions.download")}
+              >
+                <Icon name={operation() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />
+                <span>{t("artifact.actions.download")}</span>
+                <Icon name="chevron-down" size="compact" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal mount={topLayerPortalMount(trigger)}>
+                <DropdownMenu.Content class="msg-artifact__download-menu">
+                  <For each={files()}>
+                    {(file) => (
+                      <DropdownMenu.Item
+                        onSelect={() => void run(async entry => {
+                          const blob = await artifactExportBlob(file, { authority: entry.authority, signal: entry.controller.signal })
+                          if (!owns(entry)) return
+                          const saved = await downloadBlob(blob, file.filename)
+                          if (saved && owns(entry)) showFeedback(entry, "download-started")
+                        }, file)}
+                      >
+                        <Icon name={fileIconName(file.filename, file.mime)} size="compact" />
+                        <span>{file.filename}</span>
+                      </DropdownMenu.Item>
+                    )}
+                  </For>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          }
         >
-          <Icon name={operation() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />
-          <span>{t("artifact.actions.download")}</span>
-          <Icon name="chevron-down" size="compact" />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal mount={topLayerPortalMount(trigger)}>
-          <DropdownMenu.Content class="msg-artifact__download-menu">
-            <For each={files()}>
-              {(file) => (
-                <DropdownMenu.Item
-                  onSelect={() => void run(async entry => {
-                    const blob = await artifactExportBlob(file, { authority: entry.authority, signal: entry.controller.signal })
-                    if (!owns(entry)) return
-                    const saved = await downloadBlob(blob, file.filename)
-                    if (saved && owns(entry)) showFeedback(entry, "download-started")
-                  }, file)}
-                >
-                  <Icon name={fileIconName(file.filename, file.mime)} size="compact" />
-                  <span>{file.filename}</span>
-                </DropdownMenu.Item>
-              )}
-            </For>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+          {(single) => (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              disabled={props.disabled}
+              aria-disabled={Boolean(operation()) || props.disabled || undefined}
+              aria-busy={Boolean(operation()) || undefined}
+              aria-label={t("artifact.actions.download")}
+              onClick={() =>
+                void run(async (entry) => {
+                  const file = single()
+                  const blob = await artifactExportBlob(file, {
+                    authority: entry.authority,
+                    signal: entry.controller.signal,
+                  })
+                  if (!owns(entry)) return
+                  const saved = await downloadBlob(blob, file.filename)
+                  if (saved && owns(entry)) showFeedback(entry, "download-started")
+                }, single())
+              }
+            >
+              <Icon name={operation() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />
+              <span>{t("artifact.actions.download")}</span>
+            </Button>
+          )}
+        </Show>
+      </Show>
       <Show when={props.documentOutput}>{source =>
         <DocumentOutputActions source={source()} disabled={!!props.disabled} busy={!!operation()}
           run={action => void run(entry => action(entry.controller))} />

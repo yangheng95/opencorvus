@@ -20,7 +20,7 @@ import { downloadBlob } from "../../services/file-download"
 import { reportError } from "../../services/diagnostics"
 import { useDisclosure } from "../../solid/disclosure"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
-import { formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../../utils/format-usage"
+import { formatCostUSD, formatDetailedCostUSD, formatTokenCount, formatUsageSummaryCost } from "../../utils/format-usage"
 import { formatNumber, localeTag, t, tc } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
@@ -185,8 +185,11 @@ export default function UsagePanel() {
                   <strong>{formatTokenCount(peakBucket(), localeTag())}</strong>
                   <span class="usage-metric__label">{t("usage.peak_tokens")}</span>
                 </div>
-                <div class="usage-metric" title={formatDetailedCostUSD(resolved().current.summary.costUSD)}>
-                  <strong>{formatCostUSD(resolved().current.summary.costUSD)}</strong>
+                <div
+                  class="usage-metric"
+                  title={formatUsageSummaryCost(resolved().current.summary, formatDetailedCostUSD, t("usage.coverage_unpriced"))}
+                >
+                  <strong>{formatUsageSummaryCost(resolved().current.summary, formatCostUSD, t("usage.coverage_unpriced"))}</strong>
                   <span class="usage-metric__label">{t("usage.cost")}</span>
                 </div>
                 <div class="usage-metric">
@@ -327,7 +330,7 @@ export default function UsagePanel() {
                             <span>
                               {exactNumber(provider.summary.tokens.total)} {t("usage.table_tokens")}
                             </span>
-                            <span>{formatDetailedCostUSD(provider.summary.costUSD)}</span>
+                            <span>{formatUsageSummaryCost(provider.summary, formatDetailedCostUSD, t("usage.coverage_unpriced"))}</span>
                           </div>
                           <div class="usage-provider-row__bar" aria-hidden="true">
                             <span style={{ width: `${provider.share * 100}%` }} />
@@ -449,7 +452,7 @@ export default function UsagePanel() {
                             </td>
                             <td>{exactNumber(model.summary.calls)}</td>
                             <td>{exactNumber(model.summary.tokens.total)}</td>
-                            <td>{formatDetailedCostUSD(model.summary.costUSD)}</td>
+                            <td>{formatUsageSummaryCost(model.summary, formatDetailedCostUSD, t("usage.coverage_unpriced"))}</td>
                             <td>
                               <UsageShare value={model.share * 100} />
                             </td>

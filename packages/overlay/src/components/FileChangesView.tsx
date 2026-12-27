@@ -523,7 +523,7 @@ export function FileChangesView(props: FileChangesViewProps) {
           </div>
         </div>
       </Show>
-      <Show when={files().length === 0 && !summary().hasUnresolvedChanges}>
+      <Show when={files().length === 0 && !summary().hasUnresolvedChanges && props.groupsSettled !== false}>
         <div class="right-dock-panel-empty">
           <span class="right-dock-panel-empty__icon" aria-hidden="true">
             <Icon name="files" size="medium" />

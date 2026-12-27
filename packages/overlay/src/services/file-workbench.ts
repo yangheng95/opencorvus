@@ -155,7 +155,7 @@ const { fileEditorRevealRevision } = admission
 export const {
   fileEditorSplitOpenRequest, openFileEditor, openStoredDocument, openFileReference, returnToFileDocument,
   currentFileDocumentEntry, openSourceFileEditor,
-} = createFileDocuments(registry, admission)
+} = createFileDocuments(registry, admission, (target) => requestOpenFileDiskCheck(target))
 export const {
   uploadDroppedFiles, createFileItem, moveFileItem, copyFileItem, deleteFileItem,
 } = createFileMutations(registry, admission)
