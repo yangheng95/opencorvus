@@ -123,7 +123,7 @@ describe("Expert Squad swimlanes 04-06 packages", () => {
       )
       expect(
         Object.fromEntries(Object.entries(workflow.nodes).map(([nodeID, node]) => [nodeID, node.depends_on])),
-      ).toEqual(definition.dependencies)
+      ).toEqual(Object.fromEntries(Object.entries(definition.dependencies).map(([id, edges]) => [id, [...edges]])))
       for (const evidence of definition.skillEvidence)
         expect(skillText(loaded, definition.skillRef)).toContain(evidence)
     })

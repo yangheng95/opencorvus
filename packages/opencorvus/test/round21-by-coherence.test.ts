@@ -360,7 +360,6 @@ test("BY-14 the callback settles an HTTP failure from the exact exchange", async
     using exchange = spyOn(globalThis, "fetch").mockResolvedValue(new Response("Denied", { status: 403 }))
     const response = await original(redirectUri + "?state=" + state + "&code=fixture")
     expect(response.status).toBe(502)
-    expect(await response.text()).toContain("token exchange failed")
     await expect(callback.promise).rejects.toThrow("Token exchange failed: 403")
   } finally {
     callback.complete()

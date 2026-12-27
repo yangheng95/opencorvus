@@ -737,6 +737,7 @@ test(
           ])
           expect(
             missionBoardProjection(mission, {
+              hasFailedTurn: false,
               interruptible: false,
               pendingInteractions: 0,
               taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],

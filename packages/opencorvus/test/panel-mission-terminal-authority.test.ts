@@ -991,7 +991,7 @@ describe("Mission terminal Task authority", () => {
               time: { start: now + 1, end: now + 2 },
             },
           })
-          const facts = { interruptible: false, pendingInteractions: 0, taskActivityStates: [] }
+          const facts = { hasFailedTurn: false, interruptible: false, pendingInteractions: 0, taskActivityStates: [] }
           expect(missionBoardProjection(mission, facts)).toMatchObject({
             lane: "completed",
             outcome: { kind: "accepted", toolPartID: partID },
@@ -1385,6 +1385,7 @@ describe("Mission terminal Task authority", () => {
         })
         expect(
           missionBoardProjection(mission, {
+            hasFailedTurn: false,
             interruptible: false,
             pendingInteractions: 0,
             taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
@@ -1463,6 +1464,7 @@ describe("Mission terminal Task authority", () => {
         })
         expect(
           missionBoardProjection(mission, {
+            hasFailedTurn: false,
             interruptible: false,
             pendingInteractions: 0,
             taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
@@ -1484,6 +1486,7 @@ describe("Mission terminal Task authority", () => {
         )
         expect(
           missionBoardProjection(mission, {
+            hasFailedTurn: false,
             interruptible: false,
             pendingInteractions: 0,
             taskActivityStates: [{ activityStatus: "running", cancellationStatus: "none" }],
@@ -1501,6 +1504,7 @@ describe("Mission terminal Task authority", () => {
         const currentReference = currentTaskObservationAnchor(taskID)
         expect(
           missionBoardProjection(mission, {
+            hasFailedTurn: false,
             interruptible: false,
             pendingInteractions: 0,
             taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],

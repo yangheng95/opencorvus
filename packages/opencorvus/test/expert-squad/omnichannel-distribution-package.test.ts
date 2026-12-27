@@ -67,7 +67,7 @@ describe("Omnichannel Distribution Expert Squad package", () => {
     const workflow = loaded.manifest.capability_projection.virtual_workflows?.["omnichannel-delivery-pack"]
     if (!workflow) throw new Error("Expected the declared virtual workflow")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
-      dependencies,
+      Object.fromEntries(Object.entries(dependencies).map(([id, edges]) => [id, [...edges]])),
     )
     expect(workflow.nodes["distribution-readiness-reviewer"]!.depends_on).toEqual(["distribution-plan-synthesizer"])
     expect(loaded.manifest.capability_projection.agents["omnichannel-delivery-owner"]!.base_role).toBe("build")

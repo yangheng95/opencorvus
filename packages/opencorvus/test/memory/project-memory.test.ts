@@ -490,10 +490,11 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        const generalID = `mem_general_${"c".repeat(64)}`
         Database.use((db) =>
           db.insert(MemoryFileTable)
             .values({
-              id: `mem_general_${"c".repeat(64)}`,
+              id: generalID,
               project_id: Instance.project.id,
               title: "General memory",
               source: "agent",
@@ -505,6 +506,15 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         )
         await Database.awaitEffectIdle(30_000)
         Database.close()
+        Database.Client()
+        const projectID = Instance.project.id
+        expect(ProjectMemory.read(projectID)).toMatchObject({ revision: 0, content: "", pendingCount: 0, status: "idle" })
+        const files = Database.use(db => db.select({ id: MemoryFileTable.id, kind: MemoryFileTable.kind })
+          .from(MemoryFileTable).where(eq(MemoryFileTable.project_id, projectID)).all())
+        expect(files).toEqual(expect.arrayContaining([
+          { id: generalID, kind: "note" },
+          { id: ProjectMemory.TestHooks.documentFile(projectID), kind: "project_context" },
+        ]))
       },
     })
   }, 60_000)

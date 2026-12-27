@@ -88,6 +88,7 @@ describe("Round 8 backend coherence contracts (R8-01, R8-02, R8-04, R8-05)", () 
             time: { start: Date.now(), end: Date.now() + 2 },
           },
         })
+        if (assistant1.role !== "assistant") throw new Error("Expected the first assistant reply")
         await Session.updateMessage({
           ...assistant1,
           finish: "stop",
@@ -148,6 +149,7 @@ describe("Round 8 backend coherence contracts (R8-01, R8-02, R8-04, R8-05)", () 
           },
         })
 
+        if (user2.role !== "user" || assistant2.role !== "assistant") throw new Error("Expected turn 2 roles")
         const evidence = collectHabitGuardEvidence({
           source: user2,
           message: assistant2,
@@ -201,6 +203,7 @@ describe("Round 8 backend coherence contracts (R8-01, R8-02, R8-04, R8-05)", () 
           cost: 0,
           tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         })
+        if (user3.role !== "user" || assistant3.role !== "assistant") throw new Error("Expected turn 3 roles")
         const evidence3 = collectHabitGuardEvidence({
           source: user3,
           message: assistant3,

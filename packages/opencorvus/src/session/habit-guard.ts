@@ -174,23 +174,26 @@ function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
       AND m.time_created >= ${Math.min(...inputs.map(info => info.time.created))}
       AND (m.time_created,m.id) <= (SELECT time_created,id FROM message WHERE id=${message.id})
     ORDER BY m.time_created,m.id,q.time_created,q.id`))
-  const currentToolIDs = new Set(tools.map(row => row.id))
-  // Mission scheduler wake-ups create new parent messages; preserve earlier
-  // settled operator `question` answers in the same session so delivery review
-  // never claims an already-answered question was never asked (R6-01).
-  const priorQuestions = Database.use(db => db.all<ToolFact>(sql`
-    SELECT m.id messageID, q.id, json_extract(q.data,'$.tool') tool,
-      json_extract(o.data,'$.outcome') outcome, json_extract(o.data,'$.metadata') metadata,
-      json_extract(q.data,'$.input.command') command, json_extract(q.data,'$.input.filePath') filePath
+  // Resolve prompt ownership before limiting evidence. Read only question inputs
+  // and outcome metadata here, leaving full tool outputs in the bounded read.
+  const questions = Database.use(db => db.all<{
+    messageID: string
+    id: string
+    prompts: string
+    outcome: string | null
+    metadata: string | null
+  }>(sql`
+    SELECT m.id messageID, q.id, json_extract(q.data,'$.input.questions') prompts,
+      json_extract(o.data,'$.outcome') outcome, json_extract(o.data,'$.metadata') metadata
     FROM message m JOIN tool_part_request q ON q.message_id=m.id
-    JOIN tool_part_outcome o ON o.request_part_id=q.id
+    LEFT JOIN tool_part_outcome o ON o.request_part_id=q.id
     WHERE m.session_id=${message.sessionID}
       AND json_extract(q.data,'$.tool') = 'question'
-      AND json_extract(o.data,'$.outcome') = 'completed'
+      AND json_type(q.data,'$.input.questions') = 'array'
       AND (m.time_created,m.id) <= (SELECT time_created,id FROM message WHERE id=${message.id})
-    ORDER BY m.time_created,m.id,q.time_created,q.id`)).filter(row => !currentToolIDs.has(row.id))
+    ORDER BY m.time_created DESC,m.id DESC,q.time_created DESC,q.id DESC`))
   signal?.throwIfAborted()
-  return { inputs, blocks, tools, priorQuestions }
+  return { inputs, blocks, tools, questions }
 }
 
 function boundedText(text: string) {
@@ -254,60 +257,58 @@ function normalizedQuestionPrompt(question: string): string {
   return question.trim().replace(/\s+/g, " ").toLowerCase()
 }
 
-function questionPromptsFromInput(input: unknown): string[] {
-  if (!isRecord(input) || !Array.isArray(input.questions)) return []
-  return input.questions
-    .map(item => (isRecord(item) && typeof item.question === "string" ? redact(item.question.trim()).slice(0, 240) : ""))
-    .filter(Boolean)
-    .slice(0, 6)
+function priorQuestionBatches(turn: ReturnType<typeof deliveryTurn>, signal?: AbortSignal) {
+  const current = new Set(turn.tools.map(row => row.id))
+  const seen = new Set<string>()
+  const batches: Array<{
+    id: string
+    messageID: string
+    retained: Array<{ index: number; question: string }>
+    complete: boolean
+  }> = []
+  for (const fact of turn.questions) {
+    signal?.throwIfAborted()
+    const prompts: unknown[] = JSON.parse(fact.prompts)
+    const retained = prompts.flatMap((item, index) => {
+      if (!isRecord(item) || typeof item.question !== "string") return []
+      const prompt = normalizedQuestionPrompt(item.question)
+      if (!prompt || seen.has(prompt)) return []
+      seen.add(prompt)
+      return [{ index, question: redact(item.question.trim()).slice(0, 240) }]
+    })
+    // Skips, timeouts and current-turn requests own their prompts too.
+    if (!retained.length || current.has(fact.id) || fact.outcome !== "completed") continue
+    const metadata = fact.metadata ? JSON.parse(fact.metadata) : undefined
+    if (typeof metadata?.status === "string" && metadata.status !== "answered") continue
+    if (metadata?.answers === null) continue
+    batches.push({ id: fact.id, messageID: fact.messageID, retained, complete: retained.length === prompts.length })
+  }
+  return batches.slice(0, MAX_PRIOR_QUESTIONS).reverse()
 }
 
-function priorAnsweredQuestions(
-  facts: ToolFact[],
-  currentTurnFacts: ToolFact[],
-  parts: Message.ToolPart[],
-  signal?: AbortSignal,
-) {
+function priorAnsweredQuestions(batches: ReturnType<typeof priorQuestionBatches>, parts: Message.ToolPart[]) {
   const details = new Map(parts.map(part => [part.id, part]))
-  // Any question occurrence in the current turn (including a fresh dismissal/skip,
-  // timeout, or updated answer) supersedes earlier answers to those prompts.
-  const supersededPrompts = new Set<string>()
-  for (const fact of currentTurnFacts) {
-    if (fact.tool !== "question") continue
-    const state = details.get(fact.id)?.state
-    if (!state) continue
-    for (const prompt of questionPromptsFromInput(state.input)) {
-      supersededPrompts.add(normalizedQuestionPrompt(prompt))
+  return batches.flatMap(({ id, messageID, retained, complete }) => {
+    const state = details.get(id)?.state
+    if (state?.status !== "completed") return []
+    const questions = retained.map(item => item.question)
+    let answer = state.output.trim()
+    if (!complete) {
+      // The rendered batch also contains superseded answers. Select by the
+      // original question index, never by parsing operator-authored text.
+      const answers = state.metadata.answers
+      if (!Array.isArray(answers)) return []
+      answer = retained.map(({ question, index }) =>
+        `${JSON.stringify(question)} -> ${JSON.stringify(answers[index])}`).join("\n")
     }
-  }
-  const answered: Array<{ messageID: string; questions: string[]; answer: string }> = []
-  // Walk chronologically newest -> oldest so a newer dismissal/skip or updated
-  // answer in an intervening turn also supersedes even older answers to the same prompts.
-  for (let index = facts.length - 1; index >= 0; index--) {
-    signal?.throwIfAborted()
-    const fact = facts[index]!
-    const state = details.get(fact.id)?.state
-    if (state?.status !== "completed") continue
-    const questions = questionPromptsFromInput(state.input)
-    const normalized = questions.map(normalizedQuestionPrompt)
-    const superseded = normalized.some(prompt => supersededPrompts.has(prompt))
-    for (const prompt of normalized) supersededPrompts.add(prompt)
-    if (superseded) continue
-    const metadata = isRecord(state.metadata) ? state.metadata : undefined
-    if (typeof metadata?.status === "string" && metadata.status !== "answered") continue
-    if (metadata && "answers" in metadata && metadata.answers === null) continue
-    const answer = redact(state.output.trim()).slice(0, 500)
-    if (!answer) continue
-    answered.push({ messageID: fact.messageID, questions, answer })
-  }
-  answered.reverse()
-  return answered
+    return answer ? [{ messageID, questions, answer: redact(answer).slice(0, 500) }] : []
+  })
 }
 
 function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const recent = turn.tools.slice(-MAX_TOOLS)
-  const recentPriorQuestions = turn.priorQuestions.slice(-MAX_PRIOR_QUESTIONS)
+  const recentPriorQuestions = priorQuestionBatches(turn, signal)
   const requests = turn.inputs.filter(isOriginalUserMessage).flatMap(info =>
     MessageStore.textParts(info).filter(isUserTextPart).map(part => part.text))
   const combinedFacts = [...recent, ...recentPriorQuestions]
@@ -317,7 +318,7 @@ function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>
     partIDs: combinedFacts.map(tool => tool.id),
   })
   const toolParts = messages.flatMap(row => row.parts.filter(part => part.type === "tool"))
-  const answeredPrior = priorAnsweredQuestions(recentPriorQuestions, recent, toolParts, signal)
+  const answeredPrior = priorAnsweredQuestions(recentPriorQuestions, toolParts)
   const previous = turn.blocks.at(-1)
   return {
     userRequest: boundedText(requests.join("\n\n")),

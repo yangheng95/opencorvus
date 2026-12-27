@@ -92,7 +92,7 @@ describe("Tax Compliance Expert Squad", () => {
           ([nodeID, node]) => [nodeID, node.depends_on],
         ),
       ),
-    ).toEqual(dependencies)
+    ).toEqual(Object.fromEntries(Object.entries(dependencies).map(([id, edges]) => [id, [...edges]])))
 
     await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({

@@ -107,13 +107,9 @@ export function formatDbQueryOutput(
         `JSON output cannot represent duplicate column names (${[...duplicates].join(", ")}); alias columns uniquely or use --format tsv`,
       )
     }
-    const objects = rows.map((row) => {
-      const entry: Record<string, unknown> = {}
-      for (let i = 0; i < columns.length; i++) {
-        entry[columns[i]!] = encodeDbJsonCell(row[i])
-      }
-      return entry
-    })
+    const objects = rows.map((row) =>
+      Object.fromEntries(columns.map((column, index) => [column, encodeDbJsonCell(row[index])])),
+    )
     return JSON.stringify(objects, null, 2)
   }
   if (rows.length === 0) return ""

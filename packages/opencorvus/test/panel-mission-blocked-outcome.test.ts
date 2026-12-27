@@ -215,6 +215,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
       })
       await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: now + 7 }, finish: "tool-calls" })
       expect(missionBoardProjection(mission, {
+        hasFailedTurn: false,
         interruptible: false, pendingInteractions: 0, taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
       })).toMatchObject({
         lane: "attention", outcome: { kind: "blocked", messageID: assistant.id, unresolvedCriteria: args.unresolved_criteria },
@@ -279,6 +280,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
         },
       })
       expect(missionBoardProjection(mission, {
+        hasFailedTurn: false,
         interruptible: false, pendingInteractions: 0, taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
       })).toMatchObject({ lane: "review" })
       expect((await listWorkLedger({ directory: project.path })).rows.find(row => row.kind === "mission" && row.missionID === mission.missionID))

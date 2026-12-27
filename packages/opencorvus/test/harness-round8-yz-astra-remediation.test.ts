@@ -82,7 +82,6 @@ describe("Round 8 Astra Slices Y & Z + U-08 backend positive contract suite", ()
             time: { created: createdUser + 5 },
             modelID: "test-model",
             providerID: "test",
-            mode: "chat",
             agent: "chat",
             path: { cwd: dir, root: dir },
             cost: 0,

@@ -61,7 +61,7 @@ describe("Human Resources Operations expert squad package", () => {
     const workflow = loaded.manifest.capability_projection.virtual_workflows?.["people-operations-plan"]
     if (!workflow) throw new Error("Missing workflow people-operations-plan")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
-      dependencies,
+      Object.fromEntries(Object.entries(dependencies).map(([id, edges]) => [id, [...edges]])),
     )
   })
 

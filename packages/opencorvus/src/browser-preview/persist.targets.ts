@@ -140,7 +140,7 @@ export function promoteBrowserPreviewTarget(input: {
   )
 }
 
-export function findRecentBrowserPreviewTargets(taskID: string, limit = 12): PersistedBrowserPreviewTarget[] {
+export function findRecentBrowserPreviewTargets(taskID: string, limit = 12, selectedID?: string): PersistedBrowserPreviewTarget[] {
   const rows = Database.use((db) =>
     db
       .select({ artifact: EngineArtifactTable })
@@ -158,7 +158,7 @@ export function findRecentBrowserPreviewTargets(taskID: string, limit = 12): Per
   const projected: PersistedBrowserPreviewTarget[] = []
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index]!.artifact
-    if (index === 0) {
+    if (selectedID === undefined ? index === 0 : row.id === selectedID) {
       projected.push(projectTarget(row))
       continue
     }

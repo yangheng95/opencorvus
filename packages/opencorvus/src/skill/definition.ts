@@ -3,27 +3,11 @@ import { SkillNameSchema } from "./name"
 import { SkillPlatform } from "./platform"
 import { SkillRequiredTools } from "./required-tools"
 
-const ISO_CALENDAR_DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/
+const expirationFormat = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
 
 export function parseStrictExpirationTimestamp(value: string): number {
-  const trimmed = value.trim()
-  if (!trimmed) return Number.NaN
-  const isoMatch = ISO_CALENDAR_DATE_PREFIX.exec(trimmed)
-  if (isoMatch) {
-    const year = Number(isoMatch[1])
-    const month = Number(isoMatch[2])
-    const day = Number(isoMatch[3])
-    if (month < 1 || month > 12 || day < 1 || day > 31) return Number.NaN
-    const check = new Date(Date.UTC(year, month - 1, day))
-    if (
-      check.getUTCFullYear() !== year ||
-      check.getUTCMonth() + 1 !== month ||
-      check.getUTCDate() !== day
-    ) {
-      return Number.NaN
-    }
-  }
-  return Date.parse(trimmed)
+  const timestamp = value.trim().toUpperCase()
+  return expirationFormat.safeParse(timestamp).success ? Date.parse(timestamp) : Number.NaN
 }
 
 const ExpirationTimestamp = z

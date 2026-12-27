@@ -61,7 +61,7 @@ describe("Sales Strategy expert squad package", () => {
     const workflow = loaded.manifest.capability_projection.virtual_workflows?.["sales-strategy-playbook"]
     if (!workflow) throw new Error("Missing workflow sales-strategy-playbook")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
-      dependencies,
+      Object.fromEntries(Object.entries(dependencies).map(([id, edges]) => [id, [...edges]])),
     )
   })
 

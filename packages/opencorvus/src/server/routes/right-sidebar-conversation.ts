@@ -2,7 +2,8 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { Session, SessionStatus } from "@/session"
+import { Session } from "@/session"
+import { SessionPromptState } from "@/session/prompt/state"
 import { Identifier } from "@/id/id"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { Instance } from "@/project/instance"
@@ -368,8 +369,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         // Keep admission synchronous through cancelSessionPromptInScope, including on the owning peer.
         if (session.time.archived !== undefined) return c.json(false)
         if (stopKind === "foreground") {
-          const current = SessionStatus.executionOccurrence(sessionID)
-          if (!current?.status || !SessionStatus.isExecuting(current.status) || current.inputMessageID !== expectedInputMessageID)
+          if (!expectedInputMessageID || !SessionPromptState.ownsExecutingInput(sessionID, session.directory, expectedInputMessageID))
             return c.json(false)
         } else if (session.time.updated !== expectedUpdatedAt || resolveSessionActivityStatus(sessionID) !== "idle") {
           return c.json(false)

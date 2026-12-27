@@ -81,7 +81,9 @@ export namespace Discovery {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return { ok: false, message: `Unsupported remote Skill discovery URL scheme: ${parsed.protocol}` }
     }
-    return { ok: true, normalized: parsed.toString().replace(/\/+$/, "") + "/" }
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "") + "/"
+    parsed.hash = ""
+    return { ok: true, normalized: parsed.href }
   }
 
   export function normalizeSource(value: string) {
@@ -90,6 +92,13 @@ export namespace Discovery {
       throw new SkillInvalidError({ path: value, message: checked.message })
     }
     return checked.normalized
+  }
+
+  function resourceUrl(base: string, relative: string) {
+    const source = new URL(base)
+    const resource = new URL(relative, source)
+    resource.search = source.search
+    return resource.href
   }
 
   function sourceKey(source: string) {
@@ -301,7 +310,7 @@ export namespace Discovery {
       const receipts = await mapBounded(declared, DOWNLOAD_CONCURRENCY, async file => {
         try {
           batch.signal.throwIfAborted()
-          const link = new URL(`${skillSegment.remotePath}/${file.remotePath}`, input.base).href
+          const link = resourceUrl(input.base, `${skillSegment.remotePath}/${file.remotePath}`)
           const bytes = await fetchBoundedBytes(link, MAX_SKILL_FILE_BYTES, batch.signal)
           batch.signal.throwIfAborted()
           await Filesystem.write(file.localPath, bytes)
@@ -335,7 +344,7 @@ export namespace Discovery {
   export async function pull(url: string, onIssue?: (issue: DiscoveryIssue) => void): Promise<string[]> {
     const result: string[] = []
     const source = normalizeSource(url)
-    const index = new URL("index.json", source).href
+    const index = resourceUrl(source, "index.json")
 
     const report = (message: string, detail: string, skillName?: string, locations = [index]) =>
       onIssue?.({ sourceKind: "remote", scanScope: "remote", skillName, locations, detail, message })

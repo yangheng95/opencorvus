@@ -102,7 +102,7 @@ describe("Growth and discovery Expert Squad packages", () => {
       expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual([...definition.agentIDs])
       expect(
         Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on])),
-      ).toEqual(definition.dependencies)
+      ).toEqual(Object.fromEntries(Object.entries(definition.dependencies).map(([id, edges]) => [id, [...edges]])))
       expect([...loaded.packageSkills.keys()]).toEqual([
         `${definition.id}/shared/method`,
         `${definition.id}/shared/workflow`,

@@ -71,11 +71,15 @@ export function acceptOccurrence(event: EventEnvelope, beforeInsert: () => void)
     }
     // This fact and all matched Fires share this writer snapshot. Durable
     // empty acceptance is an effect too; a later definition cannot consume it.
-    if (outbox) db.insert(EventOccurrenceTable).values(occurrence).run()
+    let occurrenceInserted = Boolean(outbox)
+    if (occurrenceInserted) db.insert(EventOccurrenceTable).values(occurrence).run()
     const accepted: EventJobFire[] = []
     let causation: FireCausation | undefined
     for (const jobs of definitions.matchingDefinitions(db, event)) {
-      if (!outbox && accepted.length === 0) db.insert(EventOccurrenceTable).values(occurrence).run()
+      if (!occurrenceInserted) {
+        db.insert(EventOccurrenceTable).values(occurrence).run()
+        occurrenceInserted = true
+      }
       causation ??= resolveCausation(event)
       beforeInsert()
       accepted.push(...createFires({ jobs, occurrenceID: event.occurrenceID, causation, now }))

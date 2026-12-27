@@ -121,7 +121,7 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
             assertSandboxAllowsPermissionDescriptor(
               { providerKind: "builtin", toolName: "webfetch" },
               { url: "http://127.0.0.1:18126/sample" },
-              { security_preset: "read-only", permission_mode: "ask" },
+              { security_preset: "read-only", permission_mode: "ask", prompt_profile: { active: "base" } },
             )
           } catch (error) {
             caught = error
@@ -132,7 +132,7 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
             assertSandboxAllowsPermissionDescriptor(
               { providerKind: "builtin", toolName: "webfetch" },
               { url: "https://example.com/docs" },
-              { security_preset: "full-access", permission_mode: "ask" },
+              { security_preset: "full-access", permission_mode: "ask", prompt_profile: { active: "base" } },
             ),
           ).not.toThrow()
         },
@@ -168,7 +168,6 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
             time: { created: Date.now() },
             modelID: "gpt-5",
             providerID: "openai",
-            mode: "build",
             agent: "build",
             path: { cwd: project.path, root: project.path },
             cost: 0,
@@ -310,13 +309,13 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
         directory: project.path,
         fn: async () => {
           const inside = path.join(project.path, "downloads")
-          const allowed = assertBrowserDownloadDirAllowed(inside, { security_preset: "auto" })
+          const allowed = assertBrowserDownloadDirAllowed(inside, { security_preset: "auto", permission_mode: "ask", prompt_profile: { active: "base" } })
           expect(allowed).toBe(path.resolve(inside))
 
           const protectedDir = path.join(project.path, ".opencorvus", "downloads")
           let protectedErr: unknown
           try {
-            assertBrowserDownloadDirAllowed(protectedDir, { security_preset: "auto" })
+            assertBrowserDownloadDirAllowed(protectedDir, { security_preset: "auto", permission_mode: "ask", prompt_profile: { active: "base" } })
           } catch (error) {
             protectedErr = error
           }
@@ -325,13 +324,13 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
 
           // Host-managed default download directory is permitted only when explicitly passed as managedDefaultDir under writable modes.
           expect(
-            assertBrowserDownloadDirAllowed(protectedDir, { security_preset: "auto" }, { managedDefaultDir: protectedDir }),
+            assertBrowserDownloadDirAllowed(protectedDir, { security_preset: "auto", permission_mode: "ask", prompt_profile: { active: "base" } }, { managedDefaultDir: protectedDir }),
           ).toBe(path.resolve(protectedDir))
 
           const outside = path.join(os.homedir(), "round8-outside-download-dir")
           let outsideErr: unknown
           try {
-            assertBrowserDownloadDirAllowed(outside, { security_preset: "auto" })
+            assertBrowserDownloadDirAllowed(outside, { security_preset: "auto", permission_mode: "ask", prompt_profile: { active: "base" } })
           } catch (error) {
             outsideErr = error
           }
@@ -340,7 +339,7 @@ describe("Round 8 Astra real-machine remediation contracts", () => {
 
           let readOnlyErr: unknown
           try {
-            assertBrowserDownloadDirAllowed(inside, { security_preset: "read-only" })
+            assertBrowserDownloadDirAllowed(inside, { security_preset: "read-only", permission_mode: "ask", prompt_profile: { active: "base" } })
           } catch (error) {
             readOnlyErr = error
           }

@@ -571,6 +571,7 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
           resolveExpertSquadIDs: async () => ["dynamic"],
         })
         const projected = missionBoardProjection(draft, {
+          hasFailedTurn: false,
           interruptible: false,
           pendingInteractions: 1,
           taskActivityStates: [],

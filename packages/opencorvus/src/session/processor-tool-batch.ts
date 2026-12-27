@@ -57,6 +57,7 @@ export function createStagedCalls(input: BatchContext["input"], tools: BatchCont
     withToolPartLock,
     retireToolInputDraft,
     priorToolPart,
+    persistedToolPart,
     toolStartTime,
     discardToolInputDraft,
   } = tools
@@ -66,7 +67,10 @@ export function createStagedCalls(input: BatchContext["input"], tools: BatchCont
     const failures: unknown[] = []
     for (const [id, call] of stagedCalls) {
       try {
-        if (call.draft) await discardToolInputDraft(call.draft, reason)
+        // A write may have committed before delivery rejected. Only retire a live draft.
+        if (call.draft && persistedToolPart(id)?.id !== call.draft.id) {
+          await discardToolInputDraft(call.draft, reason)
+        }
         stagedCalls.delete(id)
       } catch (error) {
         failures.push(error)
@@ -80,7 +84,6 @@ export function createStagedCalls(input: BatchContext["input"], tools: BatchCont
         if (stagedCalls.get(toolCallId) !== call) return
         const { request: staged, draft } = call
         const existing = priorToolPart(toolCallId)
-        call.draft = undefined
         if (existing && (existing.state.status === "running" || existing.state.status === "completed")) {
           if (draft && draft.id !== existing.id) await retireToolInputDraft(draft)
           activeToolParts.set(toolCallId, existing)
@@ -88,7 +91,10 @@ export function createStagedCalls(input: BatchContext["input"], tools: BatchCont
           return
         }
         // Only emit PartRemoved if an unpromoted draft has a different ID than the promoted running Part.
-        if (draft && draft.id !== staged.id) await retireToolInputDraft(draft)
+        if (draft && draft.id !== staged.id) {
+          await retireToolInputDraft(draft)
+          call.draft = undefined
+        }
         const metadata = staged.metadata
         const nextPart: Message.ToolPart = {
           id: staged.id,

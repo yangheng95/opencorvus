@@ -1,7 +1,7 @@
 import type { Session } from "."
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
-import type { SessionCompaction } from "./compaction"
+import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
 import { compactionControlKinds } from "./session.sql"
@@ -28,7 +28,10 @@ function compactionControlErrorText(error: unknown): string {
   return String(error)
 }
 
-function compactionControlFailurePayload(error: unknown): { error_name: string; error_reason: string } | undefined {
+function compactionControlFailurePayload(error: unknown): Record<string, string> | undefined {
+  if (SessionCompaction.EmptySessionCompactionError.isInstance(error)) {
+    return { error_name: error.name, error_reason: "empty_session", error_message: error.data.message }
+  }
   if (Message.CompactionSummaryInvalidError.isInstance(error)) {
     return {
       error_name: "CompactionSummaryInvalidError",
@@ -141,9 +144,7 @@ export async function executeCompactionControl(
       ? SessionControl.fail({
           ...target,
           error: compactionControlErrorText(result.error),
-          ...(compactionControlFailurePayload(result.error)
-            ? { payload: compactionControlFailurePayload(result.error) }
-            : {}),
+          payload: compactionControlFailurePayload(result.error),
         })
       : SessionControl.consume({
           ...target, payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },
@@ -173,6 +174,11 @@ export const compactionMaterial = compactionMaterialImpl
 export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncompleteAssistantImpl
 
 export function summaryControlFailure(control: SessionControl.Record) {
+  const { error_name, error_reason, error_message } = control.payload
+  if (error_name === SessionCompaction.EmptySessionCompactionError.name &&
+      error_reason === "empty_session" && typeof error_message === "string") {
+    return new SessionCompaction.EmptySessionCompactionError({ sessionID: control.sessionID, message: error_message })
+  }
   const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
   const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`) as Error & {
     errorName?: string

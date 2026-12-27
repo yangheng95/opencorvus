@@ -372,10 +372,10 @@ export namespace SessionStatus {
   function clearReleasedActivity(sessionID: string) {
     const current = executionOccurrences[sessionID]
     if (!current?.owner || current.owner !== finishedPromptGenerationOwners[sessionID]) return
-    if (!current.status || !isExecuting(current.status)) return
     // Failed delivery can restore an earlier streaming/retry observation.
     // Physical release ends liveness without inventing a lifecycle event.
-    delete current.status
+    if (current.status && isExecuting(current.status)) delete current.status
+    // Preparing owners may release without ever publishing a status.
     notifySettlementWaiters(sessionID)
   }
 

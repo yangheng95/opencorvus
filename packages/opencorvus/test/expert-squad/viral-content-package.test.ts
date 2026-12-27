@@ -62,7 +62,7 @@ describe("Viral Content Expert Squad package", () => {
     const workflow = loaded.manifest.capability_projection.virtual_workflows?.["evidence-backed-content-campaign"]
     if (!workflow) throw new Error("Expected the declared virtual workflow")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
-      dependencies,
+      Object.fromEntries(Object.entries(dependencies).map(([id, edges]) => [id, [...edges]])),
     )
     expect(workflow.nodes["viral-content-reviewer"]!.depends_on).toEqual(["viral-copy-producer"])
     expect(loaded.manifest.capability_projection.agents["viral-delivery-owner"]!.base_role).toBe("build")

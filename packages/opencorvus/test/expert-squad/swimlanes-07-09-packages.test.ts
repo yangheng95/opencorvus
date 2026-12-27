@@ -85,7 +85,7 @@ describe("Expert Squad implementation swimlanes 07-09", () => {
           .filter(([, node]) => node.depends_on.length === 0)
           .map(([agentID]) => agentID),
       ).toEqual([...definition.parallelAgentIDs])
-      expect(workflow.nodes[definition.joinAgentID]!.depends_on).toEqual(definition.joinDependencyIDs)
+      expect(workflow.nodes[definition.joinAgentID]!.depends_on).toEqual([...definition.joinDependencyIDs])
 
       expect([...loaded.packageSkills.keys()]).toEqual([definition.skillRef])
       const skill = loaded.packageSkills.get(definition.skillRef)!

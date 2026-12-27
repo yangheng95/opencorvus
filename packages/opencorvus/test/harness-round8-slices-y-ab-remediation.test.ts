@@ -305,7 +305,6 @@ describe("Round 8 Slices Y-AB Backend Remediation Contracts", () => {
               one_shot: false,
               cooldown_ms: 0,
               time_created: now,
-              time_updated: now,
             })
             .run()
         })
@@ -316,7 +315,6 @@ describe("Round 8 Slices Y-AB Backend Remediation Contracts", () => {
             occurrenceID,
             type: "custom.round8.batch",
             properties: { step: "verify-sibling" },
-            timestamp: now,
           },
           () => {},
         )
@@ -555,8 +553,8 @@ describe("Round 8 Slices Y-AB Backend Remediation Contracts", () => {
             .run()
           db.insert(RsiEventTable)
             .values([
-              { audit_id: orphanAuditID, kind: "history", time_created: now - 1000 },
-              { audit_id: activeAuditID, kind: "history", time_created: now },
+              { audit_id: orphanAuditID, kind: "history" },
+              { audit_id: activeAuditID, kind: "history" },
             ])
             .run()
         })

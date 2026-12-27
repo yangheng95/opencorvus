@@ -142,8 +142,11 @@ describe("Round 7 backend coherence contracts (R7-01, R7-05)", () => {
       title: "Orbit dashboard",
       renderer: "dashboard@1",
       data: [{ sat: "SAT-ALPHA", temp: 64 }],
+      metrics: [],
+      filters: [],
       views: [
         {
+          span: "half",
           id: "temps",
           title: "Temps",
           spec: {

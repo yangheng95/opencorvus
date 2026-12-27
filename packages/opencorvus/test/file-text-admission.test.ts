@@ -15,14 +15,14 @@ const binaryInputs = [
   { name: "no-extension", decodeFailureEncoding: "UTF-8", file: "payload", bytes: Buffer.from([0xc3, 0x28]) },
   { name: "open-document", decodeFailureEncoding: "UTF-8", file: "document.odt", bytes: Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff]) },
   { name: "invalid-text-extension", decodeFailureEncoding: "UTF-8", file: "invalid.txt", bytes: Buffer.from([0xef, 0xbb, 0xbf, 0xc0, 0xaf]) },
-  { name: "nul-text-extension", file: "nul.txt", bytes: Buffer.from("first\0second\n") },
+  { name: "nul-text-extension", file: "embedded-nul.txt", bytes: Buffer.from("first\0second\n") },
   { name: "invalid-after-4KiB", decodeFailureEncoding: "UTF-8", file: "late-invalid.txt", bytes: Buffer.concat([Buffer.alloc(5000, 0x61), Buffer.from([0xff])]) },
   { name: "nul-after-4KiB", file: "late-nul.txt", bytes: Buffer.concat([Buffer.alloc(5000, 0x61), Buffer.from([0])]) },
 ]
 
 function binaryContent(input: typeof binaryInputs[number]) {
   return {
-    type: "binary", content: "", sizeBytes: input.bytes.byteLength,
+    type: "binary" as const, content: "", sizeBytes: input.bytes.byteLength,
     ...(input.decodeFailureEncoding && { decodeFailureEncoding: input.decodeFailureEncoding }),
   }
 }

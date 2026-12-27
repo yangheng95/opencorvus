@@ -3,6 +3,7 @@ import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { CapabilityRules } from "@/capability/rules"
 import type { Skill } from "./skill"
 import { SkillPlatform } from "./platform"
+import { parseStrictExpirationTimestamp } from "./definition"
 
 export type SkillDisabledReason =
   | "skill_tool_unavailable"
@@ -57,8 +58,9 @@ export function skillDisabledReason(input: {
   skillPolicy?: Record<string, CapabilityRules.Action>
 }): SkillDisabledReason | undefined {
   // The public mount contract reports time-limited grants as permission denials.
-  if (input.skill.expires_at !== undefined && Date.parse(input.skill.expires_at) <= (input.now ?? Date.now())) {
-    return "permission_denied"
+  if (input.skill.expires_at !== undefined) {
+    const deadline = parseStrictExpirationTimestamp(input.skill.expires_at)
+    if (Number.isNaN(deadline) || deadline <= (input.now ?? Date.now())) return "permission_denied"
   }
   if (!input.toolAvailable) return "skill_tool_unavailable"
   if (

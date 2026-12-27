@@ -27,7 +27,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { Identifier } from "@/id/id"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { AuthRoutes } from "@/server/routes/auth"
 import { GlobalRoutes } from "@/server/routes/global"
 import { WorkLedgerRoutes } from "@/server/routes/work-ledger"
@@ -338,9 +338,7 @@ describe("Round 7 Astra backend remediation positive contracts", () => {
 
           // U-12: Corrupt raw SQLite payload JSON throws InteractiveArtifactCorruptionError (not SyntaxError)
           Database.use((db) => {
-            db.$client
-              .query(`UPDATE interactive_artifact SET payload = ? WHERE id = ?`)
-              .run("{", artifact.id)
+            db.run(sql`UPDATE interactive_artifact SET payload = ${"{"} WHERE id = ${artifact.id}`)
           })
           let caught: unknown
           try {
@@ -353,7 +351,8 @@ describe("Round 7 Astra backend remediation positive contracts", () => {
             caught = error
           }
           expect(caught).toBeInstanceOf(InteractiveArtifactCorruptionError)
-          expect((caught as InteractiveArtifactCorruptionError).data.artifactID).toBe(artifact.id)
+          if (!(caught instanceof InteractiveArtifactCorruptionError)) throw caught
+          expect(caught.data.artifactID).toBe(artifact.id)
         },
       })
     } finally {

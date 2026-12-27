@@ -64,7 +64,7 @@ export async function resolvePersistedBrowserPreviewTargetByID(input: {
   input.signal?.throwIfAborted()
   const selected = findBrowserPreviewTargetByID(input)
   if (!selected) return
-  const recent = findRecentBrowserPreviewTargets(input.taskID)
+  const recent = findRecentBrowserPreviewTargets(input.taskID, undefined, selected.id)
   const candidates = recent.some(item => item.id === selected.id) ? recent : [selected, ...recent]
   const target = await resolvePersistedBrowserPreviewTarget(selected, candidates, input)
   return { target, targetLocator: selected.locator }

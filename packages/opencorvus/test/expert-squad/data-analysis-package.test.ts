@@ -66,7 +66,7 @@ describe("Data Analysis expert squad package", () => {
     const workflow = loaded.manifest.capability_projection.virtual_workflows?.["operating-insight-report"]
     if (!workflow) throw new Error("Expected operating insight workflow")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
-      dependencies,
+      Object.fromEntries(Object.entries(dependencies).map(([id, edges]) => [id, [...edges]])),
     )
   }, 120_000)
 

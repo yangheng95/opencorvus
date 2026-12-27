@@ -14,53 +14,64 @@
   "exports": {
     ".": {
       "source": "./src/index.ts",
-      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "types": "./src/index.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./client": {
       "source": "./src/client.ts",
-      "types": "./dist/client.d.ts",
+      "bun": "./src/client.ts",
+      "types": "./src/client.ts",
       "import": "./dist/client.js",
       "default": "./dist/client.js"
     },
     "./gen/client": {
-      "types": "./dist/gen/client/index.d.ts",
+      "source": "./src/gen/client/index.ts",
+      "bun": "./src/gen/client/index.ts",
+      "types": "./src/gen/client/index.ts",
+      "import": "./dist/gen/client/index.js",
       "default": "./dist/gen/client/index.js"
     },
     "./server": {
       "source": "./src/server.ts",
-      "types": "./dist/server.d.ts",
+      "bun": "./src/server.ts",
+      "types": "./src/server.ts",
       "import": "./dist/server.js",
       "default": "./dist/server.js"
     },
     "./defaults": {
       "source": "./src/defaults.ts",
-      "types": "./dist/defaults.d.ts",
+      "bun": "./src/defaults.ts",
+      "types": "./src/defaults.ts",
       "import": "./dist/defaults.js",
       "default": "./dist/defaults.js"
     },
     "./expert-squad-authoring": {
       "source": "./src/expert-squad-authoring.ts",
-      "types": "./dist/expert-squad-authoring.d.ts",
+      "bun": "./src/expert-squad-authoring.ts",
+      "types": "./src/expert-squad-authoring.ts",
       "import": "./dist/expert-squad-authoring.js",
       "default": "./dist/expert-squad-authoring.js"
     },
     "./expert-squad-manifest-v2": {
       "source": "./src/expert-squad-manifest-v2.ts",
-      "types": "./dist/expert-squad-manifest-v2.d.ts",
+      "bun": "./src/expert-squad-manifest-v2.ts",
+      "types": "./src/expert-squad-manifest-v2.ts",
       "import": "./dist/expert-squad-manifest-v2.js",
       "default": "./dist/expert-squad-manifest-v2.js"
     },
     "./expert-squad-package-contract": {
       "source": "./src/expert-squad-package-contract.ts",
-      "types": "./dist/expert-squad-package-contract.d.ts",
+      "bun": "./src/expert-squad-package-contract.ts",
+      "types": "./src/expert-squad-package-contract.ts",
       "import": "./dist/expert-squad-package-contract.js",
       "default": "./dist/expert-squad-package-contract.js"
     },
     "./project-path": {
       "source": "./src/project-path.ts",
-      "types": "./dist/project-path.d.ts",
+      "bun": "./src/project-path.ts",
+      "types": "./src/project-path.ts",
       "import": "./dist/project-path.js",
       "default": "./dist/project-path.js"
     }

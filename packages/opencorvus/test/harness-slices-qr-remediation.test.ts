@@ -52,7 +52,7 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
       const fakeModel: Provider.Model = {
         id: model.modelID,
         providerID: model.providerID,
-        api: { id: model.modelID, url: "http://127.0.0.1:1/v1", protocol: "openai-chat" },
+        api: { npm: "@ai-sdk/openai-compatible", id: model.modelID, url: "http://127.0.0.1:1/v1", protocol: "openai-chat" },
         name: "DeepSeek Flash",
         capabilities: {
           temperature: true,
@@ -176,7 +176,7 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
         })
         await Promise.race([
           firstStarted.promise,
-          directResponse.then(async (res) => {
+          Promise.resolve(directResponse).then(async (res) => {
             if (firstTurnStarted) return
             if (routeError) throw routeError
             throw new Error(`directResponse settled before firstStarted: HTTP ${res.status} ${await res.text()}`)
@@ -299,7 +299,6 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
         parentID: userID,
         providerID: "deepseek",
         modelID: "deepseek-flash",
-        mode: "coding",
         agent: "coding",
         path: { cwd: root, root },
         cost: 0,
@@ -335,7 +334,6 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
         parentID: userID,
         providerID: "deepseek",
         modelID: "deepseek-flash",
-        mode: "coding",
         agent: "coding",
         path: { cwd: root, root },
         cost: 0,
@@ -572,7 +570,6 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
           parentID: userID,
           providerID: "deepseek",
           modelID: "deepseek-flash",
-          mode: "coding",
           agent: "coding",
           path: { cwd: projB.path, root: projB.path },
           cost: 0,
