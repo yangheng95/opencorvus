@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Round 14 — OpenCorvus Harness 实机审计与系统性架构优化（Slices BE–BH，端口 `18321`–`18325`，43/43 项 `[CLEAN]` 缺陷全量根治与 21 图双语明暗可见 Chromium 视觉复核）](2026-12-27-round14-18321-astra-real-machine-audit-and-optimization.md)
 - [Harness Slices BG–BH Astra 实机深度审计与源码根因修复记录（13/13 项全量零冲突根治，含 3 P1、系统性队列收敛横向审计与 9 图可见 Chrome 视觉验收）](2026-12-27-harness-slices-bg-bh-astra-audit-and-optimization.md)
 - [OpenCorvus 第二十六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 138–142）](2026-12-27-round26-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 深度实机审计（Build Cancellation / Windows File Path Wire Identity / Task Preflight Errors / Operator Stop Attention & Diagnostics / CLI Tree Limit / QuickNote Duplicate Errors / Artifact Modal Backdrop / Schedule Delete Focus / Browser Bookmark Start URL / Candlestick Fit Layout / Terminal Snippet Focus，Slices AS–AT 11 项确认缺陷 + 横向根治）源码优化与实机复验方案](2026-12-27-harness-slices-as-at-cancellation-files-modal-focus-audit.md)
