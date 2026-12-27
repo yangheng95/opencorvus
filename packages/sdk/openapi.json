@@ -731,6 +731,42 @@
         ],
         "type": "object"
       },
+      "AttachmentProjectBoundaryError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "actualProjectID": {
+                "type": "string"
+              },
+              "expectedProjectID": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "actualProjectID",
+              "expectedProjectID",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "AttachmentProjectBoundaryError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "Auth": {
         "oneOf": [
           {
@@ -27494,6 +27530,44 @@
           }
         ]
       },
+      "SessionForkReplayConflictError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "existingSessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "requestID": {
+                "type": "string"
+              },
+              "sessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "existingSessionID",
+              "requestID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "SessionForkReplayConflictError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "SessionInboxCapabilities": {
         "properties": {
           "clear": {
@@ -28095,7 +28169,8 @@
               "reason": {
                 "enum": [
                   "nested",
-                  "archived"
+                  "archived",
+                  "worktree_unsupported"
                 ],
                 "type": "string"
               },
@@ -28173,6 +28248,7 @@
                 "enum": [
                   "invalid_zip",
                   "invalid_archive",
+                  "invalid_utf8",
                   "missing_skill_md",
                   "duplicate_identity",
                   "invalid_name"
@@ -33686,6 +33762,16 @@
             },
             "description": "Invalid filename or named download combined with an image variant"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentProjectBoundaryError"
+                }
+              }
+            },
+            "description": "Attachment belongs to another project"
+          },
           "404": {
             "content": {
               "text/plain": {
@@ -33800,6 +33886,16 @@
               }
             },
             "description": "Bad request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentProjectBoundaryError"
+                }
+              }
+            },
+            "description": "Attachment belongs to another project"
           },
           "404": {
             "description": "Not found"
@@ -56730,6 +56826,16 @@
               }
             },
             "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelIngressConflict"
+                }
+              }
+            },
+            "description": "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence."
           }
         },
         "summary": "Handle gateway channel message",
@@ -60975,6 +61081,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/IncompleteSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionForkReplayConflictError"
                     }
                   ]
                 }
@@ -87111,6 +87220,9 @@
                       "latestTurnFailed": {
                         "type": "boolean"
                       },
+                      "latestTurnStopped": {
+                        "type": "boolean"
+                      },
                       "missionID": {
                         "maxLength": 64,
                         "minLength": 1,
@@ -87284,6 +87396,9 @@
                               "type": "string"
                             },
                             "latestTurnFailed": {
+                              "type": "boolean"
+                            },
+                            "latestTurnStopped": {
                               "type": "boolean"
                             },
                             "pinned": {
@@ -87990,6 +88105,9 @@
                     "latestTurnFailed": {
                       "type": "boolean"
                     },
+                    "latestTurnStopped": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -88163,6 +88281,9 @@
                             "type": "string"
                           },
                           "latestTurnFailed": {
+                            "type": "boolean"
+                          },
+                          "latestTurnStopped": {
                             "type": "boolean"
                           },
                           "pinned": {
@@ -88509,6 +88630,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "MissionExpertSquadSnapshotMismatchError",
                           "type": "string"
                         }
@@ -88529,7 +88670,7 @@
                 }
               }
             },
-            "description": "Mission wake request or immutable Expert Squad snapshot rejected"
+            "description": "Mission wake request, model configuration, or immutable Expert Squad snapshot rejected"
           },
           "404": {
             "content": {
@@ -88849,6 +88990,26 @@
                     },
                     {
                       "$ref": "#/components/schemas/ArchiveTargetChangedError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionDeleteRetentionOwnedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -89337,6 +89498,9 @@
                     "latestTurnFailed": {
                       "type": "boolean"
                     },
+                    "latestTurnStopped": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -89512,6 +89676,9 @@
                           "latestTurnFailed": {
                             "type": "boolean"
                           },
+                          "latestTurnStopped": {
+                            "type": "boolean"
+                          },
                           "pinned": {
                             "type": "boolean"
                           },
@@ -89684,6 +89851,46 @@
                     },
                     {
                       "$ref": "#/components/schemas/ArchiveTargetChangedError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionDeleteRetentionRequestedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -89805,6 +90012,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -89814,7 +90041,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Mission dispatch request or model configuration rejected"
           },
           "404": {
             "content": {
@@ -90036,6 +90263,9 @@
                     "latestTurnFailed": {
                       "type": "boolean"
                     },
+                    "latestTurnStopped": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -90209,6 +90439,9 @@
                             "type": "string"
                           },
                           "latestTurnFailed": {
+                            "type": "boolean"
+                          },
+                          "latestTurnStopped": {
                             "type": "boolean"
                           },
                           "pinned": {
@@ -91440,6 +91673,9 @@
                     "latestTurnFailed": {
                       "type": "boolean"
                     },
+                    "latestTurnStopped": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -91613,6 +91849,9 @@
                             "type": "string"
                           },
                           "latestTurnFailed": {
+                            "type": "boolean"
+                          },
+                          "latestTurnStopped": {
                             "type": "boolean"
                           },
                           "pinned": {
@@ -94226,6 +94465,17 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "forceDirtyWorktrees": {
+                    "additionalProperties": {
+                      "pattern": "^[a-f0-9]{64}$",
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
                   "reason": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -94317,28 +94567,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "TaskCancellationIncompleteError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeDirtyError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Execution cancellation did not complete"
+            "description": "Cancellation incomplete or worktree changes require confirmation"
           }
         },
         "summary": "Delete current project",
@@ -95336,6 +95610,33 @@
             },
             "description": "Selected worktree changed or contains uncommitted changes"
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -95357,6 +95658,192 @@
       }
     },
     "/project/{projectID}": {
+      "delete": {
+        "operationId": "project.delete",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "forceDirtyWorktrees": {
+                    "additionalProperties": {
+                      "pattern": "^[a-f0-9]{64}$",
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "reason": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "surface": {
+                    "enum": [
+                      "api",
+                      "overlay.work_ledger",
+                      "overlay.selected_task",
+                      "overlay.composer_stop",
+                      "overlay.chat_request_stop",
+                      "overlay.interrupt_task",
+                      "overlay.archive_panel"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "surface",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeleteResult"
+                }
+              }
+            },
+            "description": "Project deleted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeDirtyError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Cancellation incomplete or worktree changes require confirmation"
+          }
+        },
+        "summary": "Delete the selected project by its registered identity",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.project.delete({\n  ...\n})"
+          }
+        ]
+      },
       "patch": {
         "description": "Update project properties such as name, icon, and commands.",
         "operationId": "project.update",
@@ -108336,6 +108823,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/IncompleteSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionForkReplayConflictError"
                     }
                   ]
                 }
@@ -112374,6 +112864,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/IncompleteSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionForkReplayConflictError"
                     },
                     {
                       "$ref": "#/components/schemas/RewindPreviewStaleError"
