@@ -63,8 +63,16 @@ export function unicodeCaseInsensitiveIncludes(text: string, term: string): bool
   return unicodeSimpleCaseFold(text).includes(unicodeSimpleCaseFold(term))
 }
 
+export interface UnicodeGlobOptions {
+  maxBytes?: number
+}
+
 /** A bound SQLite GLOB value with the same case equivalence and literal input characters. */
-export function unicodeCaseInsensitiveGlob(term: string, maxBytes = MAX_SQLITE_GLOB_PATTERN_BYTES): string {
+export function unicodeCaseInsensitiveGlob(term: string, options?: UnicodeGlobOptions): string {
+  const maxBytes =
+    typeof options === "object" && options !== null && typeof options.maxBytes === "number"
+      ? options.maxBytes
+      : MAX_SQLITE_GLOB_PATTERN_BYTES
   // SQLite GLOB evaluates C-strings and truncates at embedded NUL bytes. An unclosed
   // character class ("[]") never matches any string in SQLite GLOB, preserving literal semantics.
   if (term.includes("\0")) return "[]"

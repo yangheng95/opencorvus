@@ -1,4 +1,5 @@
 import { isNonBlankString, finiteNumber } from "./value"
+import { parseHttpDestinationUrl } from "@opencorvus-ai/util/http-url"
 
 export interface BrowserPreviewNativeBounds {
   x: number
@@ -100,17 +101,13 @@ export function isBrowserPreviewSurfaceID(value: unknown): value is string {
 
 export function isHttpBrowserPreviewUrl(value: unknown): value is string {
   if (!isNonBlankString(value)) return false
-  try {
-    const url = new URL(value)
-    if (url.port === "0") return false
-    const host = url.hostname.toLowerCase().replace(/\.+$/, "")
-    if (["tauri.localhost", "ipc.localhost"].some((internal) => host === internal || host.endsWith("." + internal))) {
-      return false
-    }
-    return !url.username && !url.password && (url.protocol === "http:" || url.protocol === "https:")
-  } catch {
+  const url = parseHttpDestinationUrl(value)
+  if (!url) return false
+  const host = url.hostname.toLowerCase().replace(/\.+$/, "")
+  if (["tauri.localhost", "ipc.localhost"].some((internal) => host === internal || host.endsWith("." + internal))) {
     return false
   }
+  return !url.username && !url.password
 }
 
 const BROWSER_PREVIEW_NATIVE_SELECTION_LABEL_KEYS = [

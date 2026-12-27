@@ -171,7 +171,7 @@ const HTTP_ENDPOINT_FIELDS: Partial<Record<ChannelName, readonly string[]>> = {
 function httpEndpoint(raw: string): URL | undefined {
   try {
     const url = new URL(raw)
-    if ((url.protocol === "http:" || url.protocol === "https:") && url.hostname) return url
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.hostname && url.port !== "0") return url
   } catch {
     return undefined
   }
@@ -206,11 +206,12 @@ export function resolveChannel(
   const values = info.fields.reduce<Record<string, string | undefined>>((acc, field) => {
     if (!field.env) return acc
     const configured = raw?.[field.key]
-    // Preserve blank input and surrounding whitespace for listener validation.
+    // Preserve blank input and surrounding whitespace for listener validation,
+    // rejecting non-scalar values (such as one-element arrays or objects).
     if (field.key === "webhookPort" || field.key === "webhookPath") {
       if (configured === undefined) acc[field.key] = env[field.env]
-      else if (field.key === "webhookPath" && typeof configured !== "string") acc[field.key] = ""
-      else acc[field.key] = String(configured)
+      else if (field.key === "webhookPath") acc[field.key] = typeof configured === "string" ? configured : ""
+      else acc[field.key] = typeof configured === "string" || (typeof configured === "number" && Number.isFinite(configured)) ? String(configured) : ""
       return acc
     }
     acc[field.key] =

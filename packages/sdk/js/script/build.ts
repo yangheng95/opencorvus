@@ -326,6 +326,26 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes"
 
   if (kind === "fetch") {
     replace(/body\?: any\b/, 'body?: RequestInit["body"]')
+    replace(
+      /if \(opts\.body !== undefined && opts\.bodySerializer\) \{\s*opts\.serializedBody = opts\.bodySerializer\(opts\.body\) as string \| undefined;?\s*\}/,
+      `if (opts.body !== undefined && opts.bodySerializer) {
+      const rawContentType = opts.headers.get("Content-Type") ?? ""
+      const isBinaryOrFormBody =
+        (typeof Blob !== "undefined" && opts.body instanceof Blob) ||
+        opts.body instanceof ArrayBuffer ||
+        ArrayBuffer.isView(opts.body) ||
+        (typeof FormData !== "undefined" && opts.body instanceof FormData) ||
+        (typeof URLSearchParams !== "undefined" && opts.body instanceof URLSearchParams) ||
+        (typeof ReadableStream !== "undefined" && opts.body instanceof ReadableStream)
+      const isNonJsonTextBody =
+        typeof opts.body === "string" && rawContentType.length > 0 && !/\\bjson\\b|\\+json\\b/i.test(rawContentType)
+      if (!options.bodySerializer && (isBinaryOrFormBody || isNonJsonTextBody)) {
+        opts.bodySerializer = null
+      } else {
+        opts.serializedBody = opts.bodySerializer(opts.body) as string | undefined
+      }
+    }`,
+    )
     replace(/body: getValidRequestBody\(opts\),/, 'body: getValidRequestBody(opts) as RequestInit["body"],')
     replace(/let emptyData: any\b/, "let emptyData: unknown")
     replace(/let data: any\b/, "let data: unknown")
