@@ -105,8 +105,8 @@ export function resolveComposerReferenceEmptyState(input: {
 }): ComposerReferenceEmptyState {
   if (input.matchCount > 0) return "matches"
   if (input.loading) return "loading"
-  if (input.catalogItemCount > 0 || !input.hasError) return "no_matches"
-  return "error_only"
+  if (input.hasError) return "error_only"
+  return "no_matches"
 }
 
 export function findComposerMentionQuery(text: string, caret: number): ComposerMentionQuery | null {

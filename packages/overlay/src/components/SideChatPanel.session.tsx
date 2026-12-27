@@ -514,6 +514,31 @@ export function createSideChatSession(props: {
     const quoted = composerQuotation(draftKey)
     const effort = variantState()
     const variant = command.kind === "slash" || effort.explicit ? effort.effectiveVariant || undefined : undefined
+    const activeBeforeSend = document.activeElement
+    const composerOwnedFocus = Boolean(
+      textarea &&
+        activeBeforeSend &&
+        (activeBeforeSend === textarea ||
+          activeBeforeSend.closest(".side-chat-composer") === textarea.closest(".side-chat-composer")),
+    )
+    const restoreTextareaFocus = () => {
+      if (!composerOwnedFocus || !owns()) return
+      window.requestAnimationFrame(() => {
+        if (!owns() || !textarea?.isConnected || textarea.disabled || textarea.readOnly) return
+        if (textarea.getClientRects().length === 0 || textarea.closest('[inert], [hidden], [aria-hidden="true"]')) return
+        const active = document.activeElement
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          active.isConnected &&
+          active.closest(".side-chat-composer") !== textarea.closest(".side-chat-composer")
+        ) {
+          return
+        }
+        textarea.focus({ preventScroll: true })
+      })
+    }
     setSending(true)
     setError("")
     try {
@@ -540,7 +565,10 @@ export function createSideChatSession(props: {
     } catch (error) {
       if (owns()) report(command.kind === "slash" ? classifyComposerCommandError(command.name, error) : error)
     } finally {
-      if (owns()) setSending(false)
+      if (owns()) {
+        setSending(false)
+        restoreTextareaFocus()
+      }
     }
   }
   async function stop() {

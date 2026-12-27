@@ -170,7 +170,8 @@
 
 .artifact-space-chip small {
   font-size: inherit;
-  opacity: 0.72;
+  font-weight: var(--ui-font-weight-regular);
+  font-variant-numeric: tabular-nums;
 }
 
 .artifact-space__workspace {

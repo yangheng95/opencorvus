@@ -224,7 +224,7 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
                               aria-label={t("workspace_search.replace_in_file", { file: group.fileName })}
                               onClick={(event) => {
                                 event.stopPropagation()
-                                void executeReplaceForPaths([group.path])
+                                void executeReplaceForPaths([group.path], { singleFilePath: group.path })
                               }}
                             >
                               <Icon name="check" size="compact" />

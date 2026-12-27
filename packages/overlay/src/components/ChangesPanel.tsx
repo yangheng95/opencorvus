@@ -48,7 +48,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
       sawRetryLoading = true
       return
     }
-    if (currentError()) {
+    if (currentError() || vcsScopeErrors().length > 0) {
       if (sawRetryLoading) {
         sawRetryLoading = false
         setPendingRetryFocus(false)
@@ -60,7 +60,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const host = toolbarEl?.parentElement
     if (!host) return
     window.requestAnimationFrame(() => {
-      if (currentError() || !host.isConnected) return
+      if (currentError() || vcsScopeErrors().length > 0 || !host.isConnected) return
       const active = document.activeElement
       if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
       const nextTarget =
@@ -454,8 +454,15 @@ export function ChangesPanel(props: ChangesPanelProps) {
               data-ui="changes-partial-load-retry"
               aria-disabled={isLoading() || undefined}
               aria-busy={isLoading() || undefined}
-              onClick={() => {
-                if (!isLoading()) void refetchVcs()
+              onClick={(event) => {
+                if (isLoading()) return
+                const trigger = event.currentTarget
+                const hadFocus = document.activeElement === trigger || trigger.contains(document.activeElement)
+                if (hadFocus) {
+                  sawRetryLoading = false
+                  setPendingRetryFocus(true)
+                }
+                void refetchVcs()
               }}
             >
               {t(isLoading() ? "common.retrying" : "common.retry")}

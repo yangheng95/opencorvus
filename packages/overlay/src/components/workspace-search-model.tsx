@@ -448,7 +448,27 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       setRegex(entry.regex)
       setQuery(entry.pattern)
     })
-    if (executeNow) void runSearch(true)
+    if (executeNow) {
+      const restoreCaret = () => {
+        if (disposed || !refs.searchInput?.isConnected || refs.searchInput.disabled) return
+        const active = document.activeElement
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          active !== refs.searchInput &&
+          active.isConnected
+        ) {
+          return
+        }
+        refs.searchInput.focus({ preventScroll: true })
+        const end = refs.searchInput.value.length
+        refs.searchInput.setSelectionRange(end, end)
+      }
+      queueMicrotask(restoreCaret)
+      window.requestAnimationFrame(restoreCaret)
+      void runSearch(true)
+    }
   }
 
   function stepSearchHistory(direction: -1 | 1) {
@@ -494,7 +514,10 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     disposed: () => disposed,
   })
 
-  async function executeReplaceForPaths(paths: readonly string[]) {
+  async function executeReplaceForPaths(
+    paths: readonly string[],
+    scope?: { singleFilePath?: string },
+  ) {
     const prepared = preview()
     if (!prepared || replacing() || loading()) return
     const { directory, pattern, authority, replacement } = prepared
@@ -520,16 +543,24 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       if (plan.files.length) {
         const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
         const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
-        const message = t("workspace_search.replace_all_confirm", {
+        const singleFilePath = scope?.singleFilePath && plan.files.length === 1 ? scope.singleFilePath : undefined
+        const baseMessage = t("workspace_search.replace_all_confirm", {
           pattern, replacement,
           matches: tc("workspace_search.match_count", plan.totalReplacements, { count: num.format(plan.totalReplacements) }),
           files: tc("workspace_search.file_count", plan.files.length, { count: num.format(plan.files.length) }),
         })
+        const scopedMessage = singleFilePath ? `${singleFilePath}\n\n${baseMessage}` : baseMessage
         const decision = await showAppDialog({
           kind: "confirm",
-          title: t("workspace_search.replace_all_title"),
-          message: overlap ? `${message}\n\n${tc("workspace_search.replace_dirty_warning", overlap, { count: num.format(overlap) })}` : message,
-          okLabel: t("workspace_search.replace_all"),
+          title: singleFilePath
+            ? t("workspace_search.replace_in_file", { file: singleFilePath })
+            : t("workspace_search.replace_all_title"),
+          message: overlap
+            ? `${scopedMessage}\n\n${tc("workspace_search.replace_dirty_warning", overlap, { count: num.format(overlap) })}`
+            : scopedMessage,
+          okLabel: singleFilePath
+            ? t("workspace_search.replace_in_file", { file: singleFilePath })
+            : t("workspace_search.replace_all"),
           okTone: "danger",
           cancel: true,
         })

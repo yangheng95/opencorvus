@@ -9,27 +9,59 @@ type DockController = ReturnType<typeof createRightDockController>
 
 export function renderDockContext(controller: DockController, props: RightDockProps) {
   const { contextMenuTarget, setContextMenuTarget, splitTab, contextMenuTab, closeTab, bindings } = controller
-  let pendingPinFocusTabID: string | null = null
-  const restoreTabFocusAfterPin = (tabID: string) => {
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        const active = document.activeElement
-        if (active && active !== document.body && active.isConnected) return
+  let pendingFocusRestore: { preferredTabID?: string } | null = null
+  const restoreTabFocus = (preferredTabID?: string) => {
+    const focusIfLost = () => {
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+      const candidates = [preferredTabID, props.active()].filter((id): id is string => Boolean(id))
+      for (const tabID of candidates) {
         const tabButton = bindings.stripEl?.querySelector<HTMLButtonElement>(
           `button.right-dock-tab[data-tab="${CSS.escape(tabID)}"]:not(:disabled)`,
         ) ?? document.querySelector<HTMLButtonElement>(
           `button.right-dock-tab[data-tab="${CSS.escape(tabID)}"]:not(:disabled)`,
         )
-        if (tabButton?.isConnected) {
+        if (tabButton?.isConnected && tabButton.getClientRects().length > 0) {
           tabButton.focus({ preventScroll: true })
           return
         }
-        const overflow = bindings.moreBtnEl?.isConnected && !bindings.moreBtnEl.disabled
-          ? bindings.moreBtnEl
-          : document.querySelector<HTMLButtonElement>('[data-ui="right-dock-tab-switcher-trigger"]:not(:disabled)')
-        if (overflow?.isConnected) overflow.focus({ preventScroll: true })
-      })
+      }
+      const firstVisibleTab = bindings.stripEl?.querySelector<HTMLButtonElement>(
+        "button.right-dock-tab:not(:disabled)",
+      )
+      if (firstVisibleTab?.isConnected && firstVisibleTab.getClientRects().length > 0) {
+        firstVisibleTab.focus({ preventScroll: true })
+        return
+      }
+      const overflow = bindings.moreBtnEl?.isConnected && !bindings.moreBtnEl.disabled
+        ? bindings.moreBtnEl
+        : document.querySelector<HTMLButtonElement>('[data-ui="right-dock-tab-switcher-trigger"]:not(:disabled)')
+      if (overflow?.isConnected && overflow.getClientRects().length > 0) {
+        overflow.focus({ preventScroll: true })
+        return
+      }
+      const fallbackControl = bindings.stripEl?.closest<HTMLElement>(".right-dock")?.querySelector<HTMLButtonElement>(
+        '.right-dock-header button:not(:disabled)',
+      )
+      if (fallbackControl?.isConnected && fallbackControl.getClientRects().length > 0) {
+        fallbackControl.focus({ preventScroll: true })
+      }
+    }
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(focusIfLost)
     })
+  }
+  const runTabActionWithFocusRestore = (
+    preferredTabID: string | undefined,
+    action: () => void | Promise<unknown>,
+  ) => {
+    pendingFocusRestore = { preferredTabID }
+    const result = action()
+    if (result && typeof (result as Promise<unknown>).then === "function") {
+      void (result as Promise<unknown>).finally(() => restoreTabFocus(preferredTabID))
+    } else {
+      restoreTabFocus(preferredTabID)
+    }
   }
   return (
     <DropdownMenu.Root
@@ -62,11 +94,11 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                 class="right-dock-menu"
                 data-ui="right-dock-tab-context-menu"
                 onCloseAutoFocus={(event) => {
-                  const id = pendingPinFocusTabID
-                  if (!id) return
-                  pendingPinFocusTabID = null
+                  const restore = pendingFocusRestore
+                  if (!restore) return
+                  pendingFocusRestore = null
                   event.preventDefault()
-                  restoreTabFocusAfterPin(id)
+                  restoreTabFocus(restore.preferredTabID)
                 }}
               >
                 <DropdownMenu.Item
@@ -76,9 +108,7 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                   data-ui="right-dock-ctx-pin"
                   onSelect={() => {
                     const id = targetID()
-                    pendingPinFocusTabID = id
-                    props.onTogglePin(id)
-                    restoreTabFocusAfterPin(id)
+                    runTabActionWithFocusRestore(id, () => props.onTogglePin(id))
                   }}
                 >
                   <Icon name="pin" size="compact" />
@@ -189,7 +219,7 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                   type="button"
                   class="right-dock-menu-item"
                   data-ui="right-dock-ctx-close"
-                  onSelect={() => void closeTab(targetID())}
+                  onSelect={() => runTabActionWithFocusRestore(undefined, () => closeTab(targetID()))}
                 >
                   <Icon name="close" size="compact" />
                   <span>{t("right_dock.tab.close_action")}</span>
@@ -200,7 +230,10 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                   class="right-dock-menu-item"
                   data-ui="right-dock-ctx-close-others"
                   disabled={!otherClosable()}
-                  onSelect={() => void props.onCloseOtherTabs(targetID())}
+                  onSelect={() => {
+                    const id = targetID()
+                    runTabActionWithFocusRestore(id, () => props.onCloseOtherTabs(id))
+                  }}
                 >
                   <Icon name="close" size="compact" />
                   <span>{t("right_dock.tab.close_others")}</span>
@@ -211,7 +244,10 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                   class="right-dock-menu-item"
                   data-ui="right-dock-ctx-close-right"
                   disabled={!rightClosable()}
-                  onSelect={() => void props.onCloseTabsToRight(targetID())}
+                  onSelect={() => {
+                    const id = targetID()
+                    runTabActionWithFocusRestore(id, () => props.onCloseTabsToRight(id))
+                  }}
                 >
                   <Icon name="nav-forward" size="compact" />
                   <span>{t("right_dock.tab.close_right")}</span>
@@ -224,7 +260,7 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                       class="right-dock-menu-item"
                       data-ui="right-dock-ctx-close-saved"
                       disabled={(props.savedClosableCount?.() ?? 0) === 0}
-                      onSelect={() => void closeSaved()()}
+                      onSelect={() => runTabActionWithFocusRestore(undefined, () => closeSaved()())}
                     >
                       <Icon name="check" size="compact" />
                       <span>{t("right_dock.tab.close_saved")}</span>
@@ -237,7 +273,7 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                   class="right-dock-menu-item"
                   data-ui="right-dock-ctx-close-all"
                   disabled={!allClosable()}
-                  onSelect={() => void props.onCloseAllTabs()}
+                  onSelect={() => runTabActionWithFocusRestore(undefined, () => props.onCloseAllTabs())}
                 >
                   <Icon name="delete" size="compact" />
                   <span>{t("right_dock.tab.close_all")}</span>
@@ -249,7 +285,7 @@ export function renderDockContext(controller: DockController, props: RightDockPr
                     type="button"
                     class="right-dock-menu-item"
                     data-ui="right-dock-ctx-reopen"
-                    onSelect={() => props.onReopenClosedTab()}
+                    onSelect={() => runTabActionWithFocusRestore(undefined, () => props.onReopenClosedTab())}
                   >
                     <Icon name="rewind" size="compact" />
                     <span>{t("right_dock.tab.reopen_closed")}</span>

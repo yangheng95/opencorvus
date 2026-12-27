@@ -69,8 +69,40 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
       it.replyEndpoint ?? "interaction",
     )
   })
+  let previousVisibleKey: string | null = null
   createEffect(() => {
+    const nextKey = visibleKey() ?? null
+    const switchedWhileOpen = Boolean(previousVisibleKey && nextKey && previousVisibleKey !== nextKey)
+    previousVisibleKey = nextKey
     setActiveDialogID(visible()?.id ?? null)
+    if (!switchedWhileOpen) return
+    const restoreStackedCardFocus = () => {
+      if ((visibleKey() ?? null) !== nextKey) return
+      const dialog = document.getElementById("interactionDialog")
+      if (!dialog?.isConnected) return
+      const active = document.activeElement
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        active.isConnected &&
+        dialog.contains(active)
+      ) {
+        return
+      }
+      const card = dialog.querySelector<HTMLElement>(".interaction-card")
+      if (!card?.isConnected) return
+      const focusable = card.querySelector<HTMLElement>(
+        'textarea:not(:disabled), input:not(:disabled):not([type="hidden"]), button:not(:disabled):not([aria-disabled="true"]), [tabindex="0"]',
+      )
+      if (focusable?.isConnected && focusable.getClientRects().length > 0) {
+        focusable.focus({ preventScroll: true })
+      } else {
+        card.focus({ preventScroll: true })
+      }
+    }
+    queueMicrotask(restoreStackedCardFocus)
+    window.requestAnimationFrame(restoreStackedCardFocus)
   })
   onCleanup(() => {
     setActiveDialogID(null)

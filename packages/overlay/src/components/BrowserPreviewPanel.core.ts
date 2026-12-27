@@ -111,15 +111,19 @@ export function createBrowserCore(
       setBrowserMenuError({ key: "browser_preview.bookmark.failed", vars: { error: browserPreviewErrorMessage(cause) } })
     }
   }
-  const { requestedViewport, resolvedSize, ...controls } = createBrowserControls(dock, {
-    displayedAddress: () => displayedAddress(),
-    requestAddressNavigation,
-    readAddressInput,
-    focus: () => {
-      if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
-    },
-  })
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
+  const { requestedViewport, resolvedSize, ...controls } = createBrowserControls(
+    dock,
+    {
+      displayedAddress: () => displayedAddress(),
+      requestAddressNavigation,
+      readAddressInput,
+      focus: () => {
+        if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
+      },
+    },
+    webZoomFactor,
+  )
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
   const activePorts = createMemo(() => detectedPortsForDirectory(props.directory()))
   const quickUrlEntries = createMemo(() => {

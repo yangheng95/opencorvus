@@ -33,7 +33,13 @@ import {
   pushWorkspaceLocation,
   replaceWorkspaceLocation,
 } from "./workspace-location"
-import { captureComposerDraftRevision, composerSubmission, moveComposerDraft, workspaceComposerDraftKey } from "./composer-draft"
+import {
+  captureComposerDraftRevision,
+  composerSubmission,
+  forgetComposerSubmission,
+  moveComposerDraft,
+  workspaceComposerDraftKey,
+} from "./composer-draft"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
   assertConfirmedConversationArchive,
@@ -152,6 +158,7 @@ async function createConversationSessionFromPath(options: {
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Conversation creation superseded", "AbortError")
   assertNotAborted(options.signal)
   const body = await options.body()
+  const requestID = typeof body.requestID === "string" ? body.requestID : undefined
   assertApiAuthorityCurrent(authority)
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Conversation creation superseded", "AbortError")
   assertNotAborted(options.signal)
@@ -162,19 +169,29 @@ async function createConversationSessionFromPath(options: {
     body: JSON.stringify(body),
     signal: options.signal,
   }))
-  if (!isApiAuthorityCurrent(authority)) return sessionIDFromResponse(response)
+  const createdSessionID = sessionIDFromResponse(response)
+  if (!isApiAuthorityCurrent(authority)) {
+    if (options.composerDraftKey && requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
+    return createdSessionID
+  }
+  setSessionRow(response.session)
   if (!ownsWorkspaceSelection(selectionEpoch)) {
+    if (options.composerDraftKey && requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
     throw new DOMException("Conversation creation superseded", "AbortError")
   }
-  assertNotAborted(options.signal)
-  if (options.composerDraftKey)
-    moveComposerDraft(options.composerDraftKey, workspaceComposerDraftKey("", sessionIDFromResponse(response), ""))
-  options.onSessionCreated?.(sessionIDFromResponse(response))
-  setSessionRow(response.session)
+  if (options.signal?.aborted) {
+    if (options.composerDraftKey && requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
+    assertNotAborted(options.signal)
+  }
+  if (options.composerDraftKey) {
+    if (requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
+    moveComposerDraft(options.composerDraftKey, workspaceComposerDraftKey("", createdSessionID, ""))
+  }
+  options.onSessionCreated?.(createdSessionID)
   try {
     return await selectConversationSession({
       authority,
-      sessionID: sessionIDFromResponse(response),
+      sessionID: createdSessionID,
       directory: String(response.session.directory || ""),
       experience: options.experience,
       signal: options.signal,
@@ -184,7 +201,7 @@ async function createConversationSessionFromPath(options: {
   } catch (error) {
     // Creation already has its canonical receipt; retired view hydration does not undo it.
     if (!isApiAuthorityCurrent(authority) && error instanceof ApiAuthorityChangedError)
-      return sessionIDFromResponse(response)
+      return createdSessionID
     throw error
   }
 }
@@ -198,8 +215,25 @@ async function conversationCreationRequestBody(scope: readonly string[], options
   const model = options.model?.trim() || undefined
   const variant = options.variant?.trim() || undefined
   const draftKey = options.composerDraftKey
-  const requestID = draftKey && captureComposerDraftRevision(draftKey)
-    ? (await composerSubmission(draftKey, JSON.stringify([...scope, options.experience, model ?? null, variant ?? null]))).messageID
+  const draft = draftKey ? captureComposerDraftRevision(draftKey) : undefined
+  const requestID = draftKey && draft
+    ? (
+        await composerSubmission(
+          draftKey,
+          JSON.stringify([
+            ...scope,
+            options.experience,
+            model ?? null,
+            variant ?? null,
+            draft.entry.draftEpoch ?? null,
+            draft.entry.text,
+            draft.entry.quotation
+              ? [draft.entry.quotation.sessionID, draft.entry.quotation.messageID, draft.entry.quotation.text]
+              : null,
+            draft.entry.attachments?.map((item) => item.attachmentRevision ?? `${item.filename}:${item.url}`) ?? [],
+          ]),
+        )
+      ).messageID
     : randomUUID()
   return { requestID, ...(model ? { model } : {}), ...(variant ? { variant } : {}) }
 }

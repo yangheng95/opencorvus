@@ -24,7 +24,7 @@ describe("resolveComposerReferenceEmptyState", () => {
     ).toBe("loading")
   })
 
-  test("returns no_matches when catalog loaded references with partial warnings and query matches zero", () => {
+  test("returns error_only when a reference source failed and zero matches are visible even with partial catalog items", () => {
     expect(
       resolveComposerReferenceEmptyState({
         loading: false,
@@ -32,7 +32,7 @@ describe("resolveComposerReferenceEmptyState", () => {
         catalogItemCount: 33,
         hasError: true,
       }),
-    ).toBe("no_matches")
+    ).toBe("error_only")
   })
 
   test("returns no_matches when healthy catalog has zero references or zero query matches", () => {

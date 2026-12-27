@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test"
 import { formatErrorDetails, formatErrorSummary } from "../src/utils/error-details"
+import { setLocale, setLocaleData } from "../src/utils/i18n"
+import enUS from "../src/i18n/en-US.json"
+import zhCN from "../src/i18n/zh-CN.json"
 
 function error(message: string, cause?: unknown): Error {
   const value = new Error(message, cause === undefined ? undefined : { cause })
@@ -80,4 +83,20 @@ test("formatErrorSummary extracts concise readable messages without minified sta
   const cyclic = error("cycle")
   cyclic.cause = cyclic
   expect(formatErrorSummary(cyclic)).toBe("cycle")
+})
+
+test("formatErrorSummary localizes raw browser fetch failures while formatErrorDetails preserves raw transport text", async () => {
+  setLocaleData("en-US", enUS)
+  setLocaleData("zh-CN", zhCN)
+  const networkErr = new TypeError("Failed to fetch")
+  networkErr.stack = "TypeError: Failed to fetch"
+  try {
+    await setLocale("zh-CN")
+    expect(formatErrorSummary(networkErr)).toBe("OpenCorvus 后端无法访问，实时数据暂不可用。")
+    await setLocale("en-US")
+    expect(formatErrorSummary(networkErr)).toBe("OpenCorvus backend is unreachable — live data is unavailable.")
+    expect(formatErrorDetails(networkErr)).toContain("TypeError: Failed to fetch")
+  } finally {
+    await setLocale("en-US")
+  }
 })

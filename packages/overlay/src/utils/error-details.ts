@@ -1,4 +1,19 @@
 import { configMutationReceiptDiagnostic, readConfigMutationReceipt } from "../services/config-mutation-receipt"
+import { t } from "./i18n"
+
+const BROWSER_NETWORK_FETCH_MESSAGES = new Set([
+  "failed to fetch",
+  "load failed",
+  "fetch failed",
+  "networkerror when attempting to fetch resource.",
+  "networkerror when attempting to fetch resource",
+])
+
+function isBrowserNetworkFetchSummary(err: Error, primary: string): boolean {
+  const meta = err as Error & { status?: unknown }
+  if (typeof meta.status === "number") return false
+  return BROWSER_NETWORK_FETCH_MESSAGES.has(primary.trim().toLowerCase())
+}
 
 /**
  * Render a thrown value into a multi-line detail string suitable for the
@@ -43,6 +58,9 @@ function errorSummary(err: unknown, ancestors: Set<Error>): string {
       (typeof meta.summary === "string" && meta.summary.trim() ? meta.summary.trim() : "") ||
       stripStackFrames(err.message) ||
       err.name
+    if (isBrowserNetworkFetchSummary(err, primary)) {
+      return t("connection.banner_backend_offline")
+    }
     const causeText = err.cause === undefined ? "" : errorSummary(err.cause, branch)
     if (causeText && !primary.toLowerCase().includes(causeText.toLowerCase())) {
       return `${primary}: ${causeText}`

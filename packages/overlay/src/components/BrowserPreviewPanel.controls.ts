@@ -15,6 +15,19 @@ export function resolveBrowserPreviewViewport(
   )
 }
 
+export function resolveEmbeddedResponsiveViewport(
+  stageSize: { width: number; height: number } | undefined,
+  zoom = 1,
+) {
+  const factor = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+  const width = stageSize?.width ?? 1280
+  const height = stageSize?.height ?? 800
+  return {
+    width: Math.max(1, Math.round(width / factor)),
+    height: Math.max(1, Math.round(height / factor)),
+  }
+}
+
 export function createBrowserControls(
   dock: ReturnType<typeof createDockState>,
   address: {
@@ -23,6 +36,7 @@ export function createBrowserControls(
     readAddressInput: (raw: string) => string | undefined
     focus: () => void
   },
+  webZoomFactor?: () => number,
 ) {
   const {
     isLive, targetMode, panelActive, live, setAddressFeedback, setAddressDirty, setBrowserEngine, setRealSetupMethod,
@@ -75,7 +89,11 @@ export function createBrowserControls(
   const shownViewport = () => {
     const custom = viewportPreset() === "custom" ? customViewport() : undefined
     if (custom) return custom
-    return isLive() && live.state() ? live.state()!.viewport : requestedViewport()
+    if (isLive() && live.state()) return live.state()!.viewport
+    if (!isLive() && resolvedSize().widthPx === null) {
+      return resolveEmbeddedResponsiveViewport(stageSize(), webZoomFactor?.() ?? 1)
+    }
+    return requestedViewport()
   }
   function applySize(width: number, height: number) {
     const size = clampCustomBrowserViewport(width, height)

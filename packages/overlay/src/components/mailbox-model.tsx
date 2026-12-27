@@ -275,25 +275,39 @@ export function createMailboxModel(props: MailboxPanelProps) {
     return operation
   }
 
-  async function markAllAsRead(): Promise<void> {
+  async function markAllAsRead(origin?: HTMLButtonElement): Promise<void> {
     const owner = mutations()
     if (!owner || !hasAcceptedMailbox() || counts().unread === 0 || markAllReadPending()) return
-    const button = refs.markAllReadButton
-    const initiatedFromButton = Boolean(button && document.activeElement === button)
+    const button = origin ?? refs.markAllReadButton
+    const initiatedFromButton = Boolean(
+      origin ||
+        (button && (document.activeElement === button || button.contains(document.activeElement))),
+    )
     setMarkAllReadPending(true)
     try {
       await markAllMailboxItemsRead(owner.authority, owner.signal)
       if (ownsMutation(owner)) await refresh()
       if (ownsMutation(owner) && initiatedFromButton && counts().unread === 0) {
-        queueMicrotask(() => {
+        const restoreFocus = () => {
+          if (disposed || !ownsMutation(owner) || counts().unread > 0) return
           const active = document.activeElement
-          if (active && active !== document.body && active !== button) return
-          if (refs.searchInput?.isConnected) {
+          if (
+            active &&
+            active !== document.body &&
+            active !== document.documentElement &&
+            active !== button &&
+            active.isConnected
+          ) {
+            return
+          }
+          if (refs.searchInput?.isConnected && !refs.searchInput.disabled) {
             refs.searchInput.focus({ preventScroll: true })
-          } else if (refs.searchToggle?.isConnected) {
+          } else if (refs.searchToggle?.isConnected && !refs.searchToggle.disabled) {
             refs.searchToggle.focus({ preventScroll: true })
           }
-        })
+        }
+        queueMicrotask(restoreFocus)
+        window.requestAnimationFrame(restoreFocus)
       }
     } catch (error) {
       if (!ownsMutation(owner)) return

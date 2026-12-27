@@ -159,9 +159,9 @@ export function MailboxPanel(props: MailboxPanelProps) {
                 disabled={counts().unread === 0 || !appStore.connected}
                 aria-disabled={(markAllReadPending() || loading()) || undefined}
                 aria-busy={markAllReadPending() || undefined}
-                onClick={() => {
+                onClick={(event) => {
                   if (!markAllReadPending() && !loading() && counts().unread > 0 && appStore.connected) {
-                    void markAllAsRead()
+                    void markAllAsRead(event.currentTarget)
                   }
                 }}
               >
