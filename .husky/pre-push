@@ -11,8 +11,9 @@ run_tree_check() (
   printf '%s\n' "$check_source" | bun run - --treeish "$check_treeish"
 )
 
-# Both generators read files from disk. Reuse the topology check's isolated
-# package tree and SDK build, adding the root release inputs from the same ref.
+# Run typecheck, topology, version, and boundary checks against an isolated
+# archive of the exact pushed commit so ambient working-tree edits neither
+# block valid pushes nor mask broken commits.
 run_snapshot_checks() (
   PUSH_COMMIT=$1 bun -e '
     import { execFileSync } from "node:child_process"
@@ -24,10 +25,17 @@ run_snapshot_checks() (
       const archive = "release-inputs.tar"
       execFileSync("git", [
         "archive", "--format=tar", "--output=" + path.join(root, archive),
-        commit, "--", "package.json", "bun.lock", "script",
+        commit, "--",
+        "package.json", "bun.lock", "turbo.json", "tsconfig.json",
+        "CHANGELOG.md", "README.md", "RELEASE.md", "AGENTS.md",
+        "script", "specs/README.md", "specs/current",
       ])
       extractSnapshotArchive(root, archive)
       const check = (args) => execFileSync(process.execPath, args, { cwd: root, stdio: "inherit" })
+      check(["run", "typecheck"])
+      check(["run", "check:control-lease-owners"])
+      check(["run", "check:architecture-index"])
+      check(["run", "check:package-topology"])
       check(["./script/sync-version.ts", "--check"])
       check(["./packages/opencorvus/script/generate-website-boundary.ts", "--check"])
       check(["./packages/opencorvus/script/check/module-topology.ts", "--working-tree"])
@@ -52,10 +60,6 @@ if (process.versions.bun !== expectedBunVersion) {
   console.warn(`Warning: Bun version ${process.versions.bun} differs from expected ${expectedBunVersion}`);
 }
 '
-bun typecheck
-bun run check:control-lease-owners
-bun run check:architecture-index
-bun run check:package-topology
 checked_commits=" "
 printf '%s\n' "$pre_push_refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$local_sha" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
