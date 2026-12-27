@@ -111,7 +111,7 @@ export function CodeArtifact(props: {
           </>
         }
       >
-        <HtmlPreviewFrame title={props.payload.title} html={source()} />
+        <HtmlPreviewFrame stateKey={props.stateKey} title={props.payload.title} html={source()} />
       </Show>
     </ArtifactFrame>
   )

@@ -1,10 +1,15 @@
 import type { ContinuousGoalCreateData, ContinuousGoalGetResponse, ContinuousGoalUpdateData } from "@opencorvus-ai/sdk"
-import { apiJson, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { ApiError, apiJson, apiRequest, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { isRecord } from "./tree/event-identity"
 import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 export type ContinuousGoal = NonNullable<ContinuousGoalGetResponse>
+export type ContinuousGoalOwnerBoundary = "mission_closed" | "owner_cancelled" | "owner_archived" | "owner_unavailable"
+export interface ContinuousGoalState {
+  goal: ContinuousGoal | null
+  ownerBoundary?: ContinuousGoalOwnerBoundary
+}
 type GoalVersion = Pick<ContinuousGoal, "id" | "revision">
 export function goalEditorConflict(reviewed: GoalVersion, latest?: GoalVersion | null) {
   if (reviewed.id !== latest?.id) return { kind: "replaced" as const, reviewed, latest }
@@ -101,13 +106,43 @@ function decodeGoal(value: unknown, target: ContinuousGoalTarget, goalID?: strin
     createdAt, updatedAt }
 }
 
+function parseOwnerBoundary(headers: Readonly<Record<string, string>>): ContinuousGoalOwnerBoundary | undefined {
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== "x-opencorvus-goal-owner-boundary") continue
+    const normalized = value.trim()
+    if (
+      normalized === "mission_closed" ||
+      normalized === "owner_cancelled" ||
+      normalized === "owner_archived" ||
+      normalized === "owner_unavailable"
+    ) {
+      return normalized
+    }
+  }
+  return undefined
+}
+
+export async function loadContinuousGoalState(
+  target: ContinuousGoalTarget,
+  authority: ApiAuthority,
+  signal?: AbortSignal,
+): Promise<ContinuousGoalState> {
+  const path = goalPath(target)
+  const response = await apiRequest(path, { authority, signal, responseKind: "json" })
+  if (!response.ok) {
+    throw new ApiError(response.status, path, response.body, response.headers, "GET")
+  }
+  const ownerBoundary = parseOwnerBoundary(response.headers)
+  const goal = response.body === null ? null : decodeGoal(response.body, target)
+  return { goal, ...(ownerBoundary ? { ownerBoundary } : {}) }
+}
+
 export async function loadContinuousGoal(
   target: ContinuousGoalTarget,
   authority: ApiAuthority,
   signal?: AbortSignal,
 ): Promise<ContinuousGoal | null> {
-  const value = await apiJson(goalPath(target), { authority, signal })
-  return value === null ? null : decodeGoal(value, target)
+  return (await loadContinuousGoalState(target, authority, signal)).goal
 }
 
 export async function createContinuousGoal(

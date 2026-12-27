@@ -45,6 +45,18 @@ export function rolloutScope(authority: ApiAuthority, directory: string | undefi
   return { authorityRevision: authority.revision, directory, query }
 }
 
+export function shouldRefreshProjectMemoryForRollouts(
+  doc: Pick<ProjectMemoryDocument, "rolloutCount"> | undefined,
+  query: string,
+  loadedCount: number,
+  limit: number,
+): boolean {
+  if (!doc) return false
+  const headerCount = doc.rolloutCount ?? 0
+  if (loadedCount > headerCount) return true
+  return query.trim() === "" && loadedCount < limit && loadedCount !== headerCount
+}
+
 export type GlobalUserMemoryNote = GlobalUserMemoryGetResponse["notes"][number]
 export type ProjectRolloutListItem = ExperimentalProjectMemoryRolloutListResponse["items"][number]
 export type ProjectRolloutDetail = ExperimentalProjectMemoryRolloutGetResponse

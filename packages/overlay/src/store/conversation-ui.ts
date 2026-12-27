@@ -10,6 +10,7 @@ import type { CodeEditorReadingPosition } from "../services/code-editor-reading"
 import type { PaddingOptions } from "maplibre-gl"
 import type { Position } from "cytoscape"
 import type { VegaReadingPosition } from "../services/artifact-vega-state"
+import type { HtmlPreviewInteractiveState } from "../utils/html-preview-theme"
 
 export type ConversationReadingPosition = {
   top: number
@@ -138,6 +139,7 @@ const [store, setStore] = createStore({
   artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
   artifactTableDisplays: {} as Record<string, ArtifactTableDisplayState>,
   artifactTreeDisplays: {} as Record<string, ArtifactTreeDisplayState>,
+  artifactHtmlPreviewStates: {} as Record<string, { digest: string; state: HtmlPreviewInteractiveState }>,
 })
 
 export { store as conversationUiStore }
@@ -212,6 +214,26 @@ export function setArtifactTreeDisclosureExpanded(
 }
 
 /** Code drafts and their native reading positions retire and expire together. */
+export function artifactHtmlPreviewState(
+  id: string,
+  digest: string,
+  authority: ApiAuthority,
+): HtmlPreviewInteractiveState | undefined {
+  const entry = store.artifactHtmlPreviewStates[JSON.stringify([authority.revision, id])]
+  return entry?.digest === digest ? unwrap(entry.state) : undefined
+}
+
+export function setArtifactHtmlPreviewState(
+  id: string,
+  digest: string,
+  state: HtmlPreviewInteractiveState,
+  authority: ApiAuthority,
+): void {
+  if (!id) return
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactHtmlPreviewStates", remember(key, { digest, state }))
+}
+
 export function artifactCodeSource(id: string, original: string, authority: ApiAuthority): string {
   return store.artifactCodeReaders[JSON.stringify([authority.revision, id])]?.source ?? original
 }

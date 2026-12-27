@@ -3,10 +3,11 @@ import { appStore } from "../store/app"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   createContinuousGoal,
-  loadContinuousGoal,
+  loadContinuousGoalState,
   listenContinuousGoalRefresh,
   updateContinuousGoal,
   type ContinuousGoal,
+  type ContinuousGoalOwnerBoundary,
   goalEditorConflict,
   type ContinuousGoalTarget,
   type ContinuousGoalCreateInput,
@@ -71,9 +72,9 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     activeRead?.controller.abort()
     const controller = new AbortController()
     activeRead = { owner, controller }
-    const value = await loadContinuousGoal(target, authority, controller.signal)
+    const snapshot = await loadContinuousGoalState(target, authority, controller.signal)
     controller.signal.throwIfAborted()
-    return { owner, value }
+    return { owner, value: snapshot.goal, ownerBoundary: snapshot.ownerBoundary }
   })
   onCleanup(() => activeRead?.controller.abort())
   createEffect(() => {
@@ -84,6 +85,11 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     if (projection.error) return undefined
     const current = projection()
     return current?.owner === source() ? current?.value : undefined
+  }
+  const ownerBoundary = (): ContinuousGoalOwnerBoundary | undefined => {
+    if (projection.error) return undefined
+    const current = projection()
+    return current?.owner === source() ? current?.ownerBoundary : undefined
   }
   const [mode, setMode] = createSignal<"details" | "create" | "complete" | "about" | null>(null)
   const [guideReturn, setGuideReturn] = createSignal<"details" | "create" | "complete">()
@@ -127,6 +133,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     completionField?: HTMLTextAreaElement
     detailsObjective?: HTMLParagraphElement
     validationFeedback?: HTMLDivElement
+    errorFeedback?: HTMLDivElement
     closeControl?: HTMLButtonElement
   } = {}
   let noticeState = ""
@@ -160,7 +167,8 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       return conflict
     }
   })
-  const staticDisabled = () => !!editorConflict() || !!props.readOnly || initialLoading() || !source() || !!projection.error
+  const ownerCreateBlocked = () => mode() === "create" && Boolean(ownerBoundary())
+  const staticDisabled = () => !!editorConflict() || !!props.readOnly || initialLoading() || !source() || !!projection.error || ownerCreateBlocked()
   const disabled = () => staticDisabled() || busy()
   const staticSubmitDisabled = () =>
     staticDisabled() ||
@@ -379,6 +387,14 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     } catch (error) {
       if (!owns(current)) return
       setFailure(error)
+      queueMicrotask(() => {
+        window.requestAnimationFrame(() => {
+          const feedback = refs.errorFeedback
+          if (disposed || !owns(current) || !feedback?.isConnected || !refs.dialog?.contains(feedback)) return
+          feedback.scrollIntoView({ block: "nearest" })
+          feedback.focus({ preventScroll: true })
+        })
+      })
       void refetch()
     } finally {
       if (owns(current)) setBusy(false)
@@ -511,7 +527,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
   const clearFailure = () => setFailure(undefined)
 
   return {
-    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, liveGoal, mode, setMode, guideReturn,
+    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, ownerBoundary, ownerCreateBlocked, liveGoal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,

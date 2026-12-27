@@ -3,8 +3,8 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { activeProjectDirectory } from "../../../services/project-directory"
 import {
   captureProjectOrganization, deleteProjectRollout, rolloutScope, listProjectRollouts,
-  organizeProjectMemory, readProjectRollout, refreshProjectMemory, type ProjectMemoryDocument,
-  type ProjectRolloutDetail, type ProjectRolloutListItem,
+  organizeProjectMemory, readProjectRollout, refreshProjectMemory, shouldRefreshProjectMemoryForRollouts,
+  type ProjectMemoryDocument, type ProjectRolloutDetail, type ProjectRolloutListItem,
 } from "../../../services/project-memory"
 import { loadWorkLedger, type WorkLedgerCursor } from "../../../services/work-ledger"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
@@ -259,6 +259,18 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       if (state?.status === "error") void read({ trigger, cause: state.cause })
     }
     void read()
+    const syncOnFocus = () => {
+      if (!ownsLoad() || documentState()?.status !== "ready" || organizingProject()) return
+      void refreshProjectMemory({ authority, directory })
+        .then((value) => {
+          if (ownsLoad() && documentState()?.status === "ready") {
+            setDocumentState({ status: "ready", value })
+          }
+        })
+        .catch(() => undefined)
+    }
+    window.addEventListener("focus", syncOnFocus)
+    onCleanup(() => window.removeEventListener("focus", syncOnFocus))
   })
 
   // Debounce live typing into submittedRolloutQuery while allowing instant submit/clear
@@ -299,6 +311,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       return
     }
 
+    const rolloutLimit = 100
     setLoadingRollouts(true)
     setRolloutListError(undefined)
     void (async () => {
@@ -307,10 +320,19 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
           authority,
           directory,
           signal: controller.signal,
-          limit: 100,
+          limit: rolloutLimit,
         })
         if (!ownsLoad()) return
         setAcceptedRollouts({ owner, items: response.items })
+        if (shouldRefreshProjectMemoryForRollouts(untrack(documentValue), query, response.items.length, rolloutLimit)) {
+          void refreshProjectMemory({ authority, directory, signal: controller.signal })
+            .then((value) => {
+              if (!controller.signal.aborted && ownsLoad()) {
+                setDocumentState({ status: "ready", value })
+              }
+            })
+            .catch(() => undefined)
+        }
       } catch (cause) {
         if (!ownsLoad()) return
         setRolloutListError(cause)

@@ -99,6 +99,7 @@ export type MissionTask = ListedMission["tasks"][number] & {
 export type MissionRecord = Omit<ListedMission, "tasks"> & {
   latestTurnFailed?: boolean
   latestTurnStopped?: boolean
+  requestText?: string
   tasks: MissionTask[]
 }
 export type MissionBoardLane = MissionRecord["boardLane"]
@@ -111,6 +112,21 @@ export const MISSION_BOARD_LANES: readonly MissionBoardLane[] = [
   "review",
   "completed",
 ]
+
+export function missionSearchParts(mission: MissionRecord, projectName: string | undefined): readonly unknown[] {
+  return [
+    mission.title,
+    mission.missionID,
+    mission.sessionID,
+    mission.directory,
+    mission.directory.replaceAll("\\", "/"),
+    projectName,
+    mission.pendingPrompt?.text,
+    mission.requestText,
+    mission.outcome?.summary,
+    ...(mission.outcome?.kind === "blocked" ? mission.outcome.unresolvedCriteria : []),
+  ]
+}
 
 export function missionBoardCounts(records: readonly MissionRecord[]): MissionBoardCounts {
   return records.reduce<MissionBoardCounts>(
@@ -195,6 +211,9 @@ export async function loadMissions(
     )
   }
   for (const mission of data) {
+    if (mission.requestText !== undefined && typeof mission.requestText !== "string") {
+      throw new TypeError("loadMissions: invalid requestText")
+    }
     if ([mission, ...mission.tasks].some(item =>
       (item.latestTurnFailed !== undefined && typeof item.latestTurnFailed !== "boolean") ||
       (item.latestTurnStopped !== undefined && typeof item.latestTurnStopped !== "boolean"))) {

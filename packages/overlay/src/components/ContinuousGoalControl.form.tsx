@@ -19,7 +19,7 @@ export function createFormRenderer(
   reasonValidity: ReturnType<typeof createGoalValidity>,
 ) {
   const {
-    refs, reviewCurrentRevision, isHud, formID, projection, goal, liveGoal, mode, editing, objective, tokens,
+    refs, reviewCurrentRevision, isHud, formID, projection, goal, ownerBoundary, ownerCreateBlocked, liveGoal, mode, editing, objective, tokens,
     turns, budgetOptionsOpen, setObjective, setTokens, setTurns, setBudgetOptionsOpen, reason, setReason,
     resume, setResume, busy, validation, setValidation, objectiveError, completionInvalid, notice, currentReason,
     editorConflict, staticDisabled, disabled, submitDisabled, pendingComposerContext, hasForm, open, changeStatus,
@@ -50,6 +50,15 @@ export function createFormRenderer(
                 <strong class="continuous-goal__scope-owner">{props.ownerLabel}</strong>
               </Show>
             </p>
+          </Show>
+          <Show when={ownerCreateBlocked() && !error()}>
+            <Feedback
+              tone="warning"
+              title={t("continuous_goal.error.owner_unavailable")}
+              data-ui="continuous-goal-owner-closed"
+            >
+              {t(`continuous_goal.reason.${ownerBoundary()!}`)}
+            </Feedback>
           </Show>
           <Show
             when={mode() === "create"}
@@ -104,7 +113,7 @@ export function createFormRenderer(
                 maxLength={OBJECTIVE_MAX_LENGTH}
                 rows={3}
                 placeholder={t("continuous_goal.objective_placeholder")}
-                readOnly={props.readOnly || busy()}
+                readOnly={props.readOnly || ownerCreateBlocked() || busy()}
                 aria-busy={busy() || undefined}
               />
               <Show when={objectiveError()}>
@@ -166,6 +175,8 @@ export function createFormRenderer(
           </Show>
           <Show when={editorConflict() || error()}>
             <Feedback
+              ref={(element) => { refs.errorFeedback = element }}
+              tabIndex={-1}
               tone={editorConflict() ? "warning" : "error"}
               title={editorConflict()
                 ? t(editorConflict()?.kind === "replaced" ? "continuous_goal.replaced" : "continuous_goal.revised")

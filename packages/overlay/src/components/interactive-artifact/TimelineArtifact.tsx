@@ -141,10 +141,24 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const item = selected()
     if (item) revealItem(item.id, false)
   }
+  const focusTimelineHost = () => {
+    if (!host || !navigableItems().length) return
+    if (host.ownerDocument.activeElement !== host) {
+      host.focus({ preventScroll: true })
+    }
+  }
   const navigate = (event: KeyboardEvent) => {
     if (
-      !timeline || event.target !== event.currentTarget || event.defaultPrevented || isImeKeyboardEvent(event) ||
-      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      !timeline ||
+      !(event.currentTarget instanceof HTMLElement) ||
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target) ||
+      event.defaultPrevented ||
+      isImeKeyboardEvent(event) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
     ) return
     const items = navigableItems()
     if (!items.length) return
@@ -238,7 +252,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       }
     })
     resizeObserver.observe(host)
-    timeline.on("select", syncSelection)
+    timeline.on("select", (event?: { event?: unknown }) => {
+      syncSelection()
+      if (event?.event) focusTimelineHost()
+    })
   })
 
   onCleanup(() => {
@@ -288,6 +305,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
         aria-label={props.payload.title}
         aria-describedby={navigableItems().length ? keyboardHintID : undefined}
         tabIndex={navigableItems().length ? 0 : undefined}
+        onPointerDown={focusTimelineHost}
         onKeyDown={navigate}
         ref={(element) => {
           host = element

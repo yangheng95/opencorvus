@@ -3,6 +3,27 @@ import parseCss from "css-tree/parser"
 import walkCss from "css-tree/walker"
 
 export const HTML_PREVIEW_THEME_MESSAGE = "opencorvus:theme"
+export const HTML_PREVIEW_ESCAPE_MESSAGE = "opencorvus:escape"
+export const HTML_PREVIEW_STATE_MESSAGE = "opencorvus:state"
+export const HTML_PREVIEW_RESTORE_MESSAGE = "opencorvus:restore"
+
+export interface HtmlPreviewControlState {
+  key: string
+  tag: "input" | "textarea" | "select" | "details"
+  value?: string
+  checked?: boolean
+  selectedIndices?: number[]
+  open?: boolean
+}
+
+export interface HtmlPreviewInteractiveState {
+  controls: HtmlPreviewControlState[]
+  scrollX: number
+  scrollY: number
+}
+
+const MAX_STATE_CONTROLS = 200
+const MAX_STATE_VALUE_LENGTH = 16_000
 
 const policy = [
   "default-src 'none'",
@@ -67,6 +88,16 @@ function previewMetadata(html: string) {
   return { offset, adaptive: false }
 }
 
+/** Deterministic lightweight digest for invalidating cached preview state when HTML source changes. */
+export function htmlPreviewSourceDigest(html: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < html.length; i++) {
+    hash ^= html.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `${html.length}:${(hash >>> 0).toString(16)}`
+}
+
 /** This self-contained validator runs inside the isolated preview as well. */
 export function previewThemeScheme(
   event: { source: unknown; data?: { type?: unknown; scheme?: unknown } },
@@ -78,29 +109,176 @@ export function previewThemeScheme(
   return scheme === "light" || scheme === "dark" ? scheme : undefined
 }
 
-/** Fixed-palette documents receive no theme overrides. */
-function prepareThemedHtmlSrcdoc(html: string, initialScheme: "light" | "dark", metadata = previewMetadata(html)): string {
-  if (!metadata.adaptive) return html
-  const bridge =
-    `<style id="oc-theme-bridge">:root,body{color-scheme:${initialScheme} !important;}</style>` +
+export function previewEscapeRequested(
+  event: { source: unknown; data?: unknown },
+  frameWindow: unknown,
+): boolean {
+  if (!frameWindow || event.source !== frameWindow) return false
+  const data = event.data as { type?: unknown } | null | undefined
+  return data?.type === HTML_PREVIEW_ESCAPE_MESSAGE
+}
+
+export function previewStateSnapshot(
+  event: { source: unknown; data?: unknown },
+  frameWindow: unknown,
+): HtmlPreviewInteractiveState | undefined {
+  if (!frameWindow || event.source !== frameWindow) return undefined
+  const data = event.data as { type?: unknown; state?: unknown } | null | undefined
+  if (data?.type !== HTML_PREVIEW_STATE_MESSAGE || !data.state || typeof data.state !== "object") return undefined
+  const raw = data.state as { controls?: unknown; scrollX?: unknown; scrollY?: unknown }
+  if (!Array.isArray(raw.controls)) return undefined
+  const controls: HtmlPreviewControlState[] = []
+  for (const entry of raw.controls.slice(0, MAX_STATE_CONTROLS)) {
+    if (!entry || typeof entry !== "object") continue
+    const item = entry as Record<string, unknown>
+    const key = typeof item.key === "string" ? item.key.slice(0, 200) : ""
+    const tag = item.tag
+    if (!key || (tag !== "input" && tag !== "textarea" && tag !== "select" && tag !== "details")) continue
+    const next: HtmlPreviewControlState = { key, tag }
+    if (typeof item.value === "string") next.value = item.value.slice(0, MAX_STATE_VALUE_LENGTH)
+    if (typeof item.checked === "boolean") next.checked = item.checked
+    if (Array.isArray(item.selectedIndices)) {
+      next.selectedIndices = item.selectedIndices.filter(
+        (idx): idx is number => typeof idx === "number" && Number.isInteger(idx) && idx >= 0,
+      )
+    }
+    if (typeof item.open === "boolean") next.open = item.open
+    controls.push(next)
+  }
+  const scrollX = typeof raw.scrollX === "number" && Number.isFinite(raw.scrollX) ? Math.max(0, raw.scrollX) : 0
+  const scrollY = typeof raw.scrollY === "number" && Number.isFinite(raw.scrollY) ? Math.max(0, raw.scrollY) : 0
+  return { controls, scrollX, scrollY }
+}
+
+function previewBridgeScript(adaptive: boolean, initialScheme: "light" | "dark"): string {
+  const themeStyle = adaptive
+    ? `<style id="oc-theme-bridge">:root,body{color-scheme:${initialScheme} !important;}</style>`
+    : ""
+  const script =
     `<script>
       (function () {
-        const style = document.currentScript.previousElementSibling
+        const themeStyle = ${adaptive ? 'document.getElementById("oc-theme-bridge")' : "null"}
         const schemeFor = (${previewThemeScheme.toString()})
+        const SELECTOR = 'input:not([type="password"]):not([type="file"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, details'
+        let restoring = false
+        let scrollTimer = 0
+        function collectElements() {
+          const list = Array.prototype.slice.call(document.querySelectorAll(SELECTOR), 0, ${MAX_STATE_CONTROLS})
+          return list.map(function (el, index) {
+            const tag = el.tagName.toLowerCase()
+            const id = el.getAttribute("id") || ""
+            const name = el.getAttribute("name") || ""
+            return { el: el, tag: tag, key: tag + ":" + index + ":" + id + ":" + name }
+          })
+        }
+        function captureState() {
+          const controls = collectElements().map(function (entry) {
+            const el = entry.el
+            if (entry.tag === "details") return { key: entry.key, tag: "details", open: Boolean(el.open) }
+            if (entry.tag === "select") {
+              const selectedIndices = []
+              for (let i = 0; i < el.options.length; i++) {
+                if (el.options[i].selected) selectedIndices.push(i)
+              }
+              return { key: entry.key, tag: "select", selectedIndices: selectedIndices }
+            }
+            if (entry.tag === "input" && (el.type === "checkbox" || el.type === "radio")) {
+              return { key: entry.key, tag: "input", checked: Boolean(el.checked) }
+            }
+            return { key: entry.key, tag: entry.tag, value: String(el.value || "").slice(0, ${MAX_STATE_VALUE_LENGTH}) }
+          })
+          return {
+            controls: controls,
+            scrollX: typeof window.scrollX === "number" ? window.scrollX : 0,
+            scrollY: typeof window.scrollY === "number" ? window.scrollY : 0,
+          }
+        }
+        function postState() {
+          if (restoring) return
+          try {
+            window.parent.postMessage({ type: "${HTML_PREVIEW_STATE_MESSAGE}", state: captureState() }, "*")
+          } catch (_) {}
+        }
+        function restoreState(state) {
+          if (!state || !Array.isArray(state.controls)) return
+          restoring = true
+          try {
+            const byKey = new Map()
+            for (const item of state.controls) {
+              if (item && typeof item.key === "string") byKey.set(item.key, item)
+            }
+            for (const entry of collectElements()) {
+              const saved = byKey.get(entry.key)
+              if (!saved || saved.tag !== entry.tag) continue
+              const el = entry.el
+              if (entry.tag === "details" && typeof saved.open === "boolean") {
+                el.open = saved.open
+              } else if (entry.tag === "select" && Array.isArray(saved.selectedIndices)) {
+                const chosen = new Set(saved.selectedIndices)
+                for (let i = 0; i < el.options.length; i++) {
+                  el.options[i].selected = chosen.has(i)
+                }
+                el.dispatchEvent(new Event("change", { bubbles: true }))
+              } else if (entry.tag === "input" && (el.type === "checkbox" || el.type === "radio") && typeof saved.checked === "boolean") {
+                if (el.checked !== saved.checked) {
+                  el.checked = saved.checked
+                  el.dispatchEvent(new Event("change", { bubbles: true }))
+                }
+              } else if (typeof saved.value === "string" && el.value !== saved.value) {
+                el.value = saved.value
+                el.dispatchEvent(new Event("input", { bubbles: true }))
+                el.dispatchEvent(new Event("change", { bubbles: true }))
+              }
+            }
+            if (typeof state.scrollX === "number" || typeof state.scrollY === "number") {
+              window.scrollTo(state.scrollX || 0, state.scrollY || 0)
+            }
+          } finally {
+            restoring = false
+          }
+        }
         window.addEventListener("message", function (event) {
-          const scheme = schemeFor(event, window.parent, "${HTML_PREVIEW_THEME_MESSAGE}")
-          if (scheme) {
-            style.textContent = ":root,body{color-scheme:" + scheme + " !important;}"
+          if (themeStyle) {
+            const scheme = schemeFor(event, window.parent, "${HTML_PREVIEW_THEME_MESSAGE}")
+            if (scheme) {
+              themeStyle.textContent = ":root,body{color-scheme:" + scheme + " !important;}"
+              return
+            }
+          }
+          if (event.source === window.parent && event.data && event.data.type === "${HTML_PREVIEW_RESTORE_MESSAGE}") {
+            restoreState(event.data.state)
           }
         })
+        window.addEventListener("keydown", function (event) {
+          if (
+            event.key === "Escape" &&
+            !event.defaultPrevented &&
+            !event.isComposing &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+          ) {
+            try {
+              window.parent.postMessage({ type: "${HTML_PREVIEW_ESCAPE_MESSAGE}" }, "*")
+            } catch (_) {}
+          }
+        })
+        document.addEventListener("input", postState, true)
+        document.addEventListener("change", postState, true)
+        document.addEventListener("toggle", postState, true)
+        window.addEventListener("scroll", function () {
+          if (restoring) return
+          if (scrollTimer) clearTimeout(scrollTimer)
+          scrollTimer = setTimeout(postState, 120)
+        }, { passive: true })
       })()
     </script>`
-  return html.slice(0, metadata.offset) + bridge + html.slice(metadata.offset)
+  return themeStyle + script
 }
 
 export function prepareHtmlPreviewDocument(html: string, initialScheme: "light" | "dark"): string {
   const metadata = previewMetadata(html)
-  const themed = prepareThemedHtmlSrcdoc(html, initialScheme, metadata)
   const csp = `<meta http-equiv="Content-Security-Policy" content="${policy}">`
-  return themed.slice(0, metadata.offset) + csp + themed.slice(metadata.offset)
+  const bridge = previewBridgeScript(metadata.adaptive, initialScheme)
+  return html.slice(0, metadata.offset) + csp + bridge + html.slice(metadata.offset)
 }

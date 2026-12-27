@@ -79,7 +79,7 @@ export function FilePreviewArtifact(props: {
           <DocumentSelectionActions controller={selection} />
         </Match>
         <Match when={htmlDocument() !== undefined && htmlViewMode() === "preview"}>
-          <HtmlPreviewFrame title={props.payload.title} html={htmlDocument()!} />
+          <HtmlPreviewFrame stateKey={props.stateKey} title={props.payload.title} html={htmlDocument()!} />
         </Match>
         <Match when={props.payload.kind === "text"}>
           <ResourceTextPreview

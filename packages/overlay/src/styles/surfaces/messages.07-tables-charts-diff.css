@@ -294,12 +294,20 @@
   overflow: clip;
 }
 
+.msg-artifact-code .cm-panels,
+.msg-artifact-code .cm-panel.cm-search,
 .msg-artifact-diff .cm-panels,
 .msg-artifact-diff .cm-panel.cm-search {
   max-width: 100%;
   box-sizing: border-box;
 }
 
+.msg-artifact-code .cm-panels:has(.cm-search) {
+  max-height: none;
+  overflow-y: visible;
+}
+
+.msg-artifact-code .cm-panel.cm-search,
 .msg-artifact-diff .cm-panel.cm-search {
   display: flex;
   flex-wrap: wrap;
@@ -307,6 +315,7 @@
   gap: var(--ui-gap-xs);
 }
 
+.msg-artifact-code .cm-panel.cm-search input.cm-textfield,
 .msg-artifact-diff .cm-panel.cm-search input.cm-textfield {
   min-width: 0;
   flex: 1 1 calc(110px * var(--ui-scale));

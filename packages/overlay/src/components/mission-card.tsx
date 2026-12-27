@@ -1,5 +1,6 @@
 import { createMemo, createUniqueId, For, Show } from "solid-js"
 import { missionTaskCounts, type MissionRecord, type MissionTask } from "../services/mission-board"
+import { missionSearchParts } from "../services/mission"
 import { workLedgerProject } from "../services/work-ledger"
 import { projectLedgerDisplayName } from "../utils/project-directory"
 import { detailStamp, relativeTime } from "../utils/time"
@@ -34,19 +35,7 @@ export function missionDirectoryLabel(directory: string): string {
   })
 }
 
-export function missionSearchParts(mission: MissionRecord, projectName: string | undefined): readonly unknown[] {
-  return [
-    mission.title,
-    mission.missionID,
-    mission.sessionID,
-    mission.directory,
-    mission.directory.replaceAll("\\", "/"),
-    projectName,
-    mission.pendingPrompt?.text,
-    mission.outcome?.summary,
-    ...(mission.outcome?.kind === "blocked" ? mission.outcome.unresolvedCriteria : []),
-  ]
-}
+export { missionSearchParts }
 
 export function MissionBoardCard(props: {
   mission: MissionRecord
