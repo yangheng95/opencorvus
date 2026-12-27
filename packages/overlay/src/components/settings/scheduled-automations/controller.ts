@@ -18,8 +18,8 @@ import { t } from "../../../utils/i18n"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { randomUUID } from "../../../utils/random-id"
 import {
-  type AutomationError, type AutomationMutationOwner, type AutomationRefreshRequest, type AutomationSuggestion,
-  type ScheduledAutomationsPanelProps, type ScheduledAutomationsController, automationFailure,
+  type AutomationDeleteOrigin, type AutomationError, type AutomationMutationOwner, type AutomationRefreshRequest, type AutomationSuggestion,
+  type ScheduledAutomationsPanelProps, type ScheduledAutomationsController, automationFailure, resolvePostDeleteFocusAutomationID,
 } from "./model"
 import { createAutomationReads, createManualRunWaits } from "./reads"
 
@@ -449,10 +449,14 @@ export function createScheduledAutomationsController(
     }
   }
 
-  async function confirmRemoveAutomation(automation: AutomationView): Promise<void> {
+  async function confirmRemoveAutomation(
+    automation: AutomationView,
+    origin: AutomationDeleteOrigin = "list",
+  ): Promise<void> {
     if (reads.deleteConfirmOpen || busyAction() || loading()) return
     const authority = captureApiAuthority()
     const owns = () => !reads.disposed && props.active && !busyAction() && isApiAuthorityCurrent(authority)
+    const visibleRowIDs = list.filteredAutomations().map((item) => item.id)
     let message = t("automations.delete_confirm", { name: automation.name })
     if (automation.target.scope === "project") {
       const targets = automation.target.projectIds.map((id) => {
@@ -491,7 +495,9 @@ export function createScheduledAutomationsController(
     } finally {
       reads.deleteConfirmOpen = false
     }
-    if (confirmed && owns()) await removeAutomation(automation, randomUUID(), authority)
+    if (confirmed && owns()) {
+      await removeAutomation(automation, randomUUID(), authority, undefined, { origin, visibleRowIDs })
+    }
   }
 
   async function removeAutomation(
@@ -499,6 +505,7 @@ export function createScheduledAutomationsController(
     requestID: string,
     authority: ApiAuthority,
     previous?: AutomationError,
+    deleteFocus?: { origin: AutomationDeleteOrigin; visibleRowIDs: string[] },
   ): Promise<void> {
     if (busyAction() || reads.disposed || !isApiAuthorityCurrent(authority)) return
     const { id } = automation
@@ -506,11 +513,14 @@ export function createScheduledAutomationsController(
     const active = document.activeElement
     const removingFocusedRow = active instanceof HTMLElement && Boolean(active.closest(".automation-list-row"))
     const removingFromRetry = active === refs.errorRetryButton
+    const shouldRestoreListFocus = removingSelected || Boolean(deleteFocus) || removingFocusedRow || removingFromRetry
+    const visibleRowIDs = deleteFocus?.visibleRowIDs ?? list.filteredAutomations().map((item) => item.id)
     if (removingFocusedRow) rememberListFocus()
     const owner: AutomationMutationOwner = { kind: "action", id, operation: "delete" }
     const owns = () => !reads.disposed && mutationOwner() === owner && isApiAuthorityCurrent(authority)
     setMutationOwner(owner)
     if (!previous) setError(null)
+    let postDeleteFocus: { restore: boolean; preferredID?: string } | undefined
     try {
       await deleteAutomation(automation, requestID, authority)
       if (!owns()) return
@@ -519,7 +529,28 @@ export function createScheduledAutomationsController(
         if (removingSelected) setSelectedID("")
       })
       await load(undefined, { authority })
-      if (owns() && (removingSelected || removingFocusedRow || removingFromRetry)) focusListReturn()
+      if (owns() && shouldRestoreListFocus) {
+        const currentActive = document.activeElement
+        const activeRowID = currentActive instanceof HTMLElement
+          ? currentActive.closest(".automation-list-row")?.querySelector<HTMLElement>(".automation-list-item")?.dataset.automationId
+          : undefined
+        const userMovedFocusElsewhere =
+          currentActive instanceof HTMLElement &&
+          currentActive !== document.body &&
+          currentActive !== refs.errorRetryButton &&
+          activeRowID !== id &&
+          !currentActive.closest(".automation-detail-view")
+        if (!userMovedFocusElsewhere) {
+          postDeleteFocus = {
+            restore: true,
+            preferredID: resolvePostDeleteFocusAutomationID(
+              visibleRowIDs,
+              id,
+              list.filteredAutomations().map((item) => item.id),
+            ),
+          }
+        }
+      }
     } catch (cause) {
       if (!owns()) return
       const details = [previous?.details, formatErrorDetails(cause)].filter(Boolean).join("\n\n")
@@ -527,7 +558,7 @@ export function createScheduledAutomationsController(
       if (cause instanceof AutomationWriteUnconfirmedError) {
         const problem: AutomationError = {
           messageKey: "automations.error.delete_unconfirmed", details, source: "delete-retry", automationID: id, tone: "warning",
-          retry: () => void removeAutomation(automation, requestID, authority, error() ?? undefined),
+          retry: () => void removeAutomation(automation, requestID, authority, error() ?? undefined, deleteFocus),
         }
         setError(problem)
         focusAfterRender(() => refs.errorRetryButton)
@@ -548,6 +579,9 @@ export function createScheduledAutomationsController(
       }
     } finally {
       if (mutationOwner() === owner) setMutationOwner(null)
+    }
+    if (postDeleteFocus?.restore && !reads.disposed && props.active && isApiAuthorityCurrent(authority)) {
+      focusListReturn(postDeleteFocus.preferredID)
     }
   }
 

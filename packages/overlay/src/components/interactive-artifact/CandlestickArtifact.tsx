@@ -12,7 +12,9 @@ import {
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
 import {
+  BASE_CANDLE_MAX_BAR_SPACING,
   artifactCandlestickVolumeData,
+  computeCandlestickFitLayout,
   computeCandlestickKeyboardRange,
   createArtifactCandlestickPresentation,
 } from "../../services/artifact-candlestick"
@@ -26,8 +28,6 @@ import { artifactCandlestickPosition, setArtifactCandlestickPosition } from "../
 import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
 
 type CandlestickPayload = Extract<InteractiveArtifactPayload, { renderer: "candlestick@1" }>
-
-const MAX_CANDLE_BAR_SPACING = 32
 
 export function CandlestickArtifact(props: { payload: CandlestickPayload; stateKey: string }) {
   const projection = createMemo(() => projectCandlestickSeries(props.payload.series))
@@ -69,7 +69,20 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   let steppingKeyboard = false
   const fitData = () => {
     fitted = true
-    currentChart?.timeScale().fitContent()
+    if (!currentChart) return
+    const timeScale = currentChart.timeScale()
+    const plotWidth = Math.max(1, timeScale.width() || container.clientWidth)
+    const layout = computeCandlestickFitLayout({ plotWidth, barCount: props.series.length })
+    timeScale.applyOptions({
+      maxBarSpacing: layout.maxBarSpacing,
+      fixLeftEdge: layout.fixEdges,
+      fixRightEdge: layout.fixEdges,
+    })
+    if (layout.visibleRange) {
+      timeScale.setVisibleLogicalRange(layout.visibleRange)
+    } else {
+      timeScale.fitContent()
+    }
   }
   const presentation = createMemo(() => createArtifactCandlestickPresentation(props.series, localeTag()))
   const pointsByTime = createMemo(() => new Map(props.series.map((point) => [point.time, point])))
@@ -178,7 +191,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       timeScale: {
         borderColor: initial.scaleBorderColor,
         timeVisible: true,
-        maxBarSpacing: MAX_CANDLE_BAR_SPACING,
+        maxBarSpacing: BASE_CANDLE_MAX_BAR_SPACING,
         fixLeftEdge: true,
         fixRightEdge: true,
       },
@@ -261,12 +274,24 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       // Resize synchronously so timeScale width settles before fitContent computes barSpacing.
       chart.resize(width, height, true)
       if (initialViewPending) {
-        if (restoreCustomRange) chart.timeScale().setVisibleLogicalRange(restoreCustomRange)
-        else fitData()
+        if (restoreCustomRange) {
+          const plotWidth = Math.max(1, chart.timeScale().width() || width)
+          const layout = computeCandlestickFitLayout({ plotWidth, barCount: props.series.length })
+          const allowUnboundedEdges =
+            !layout.fixEdges || restoreCustomRange.from < 0 || restoreCustomRange.to > props.series.length - 1
+          chart.timeScale().applyOptions({
+            maxBarSpacing: layout.maxBarSpacing,
+            fixLeftEdge: !allowUnboundedEdges,
+            fixRightEdge: !allowUnboundedEdges,
+          })
+          chart.timeScale().setVisibleLogicalRange(restoreCustomRange)
+        } else {
+          fitData()
+        }
         initialViewPending = false
         container.dataset.ready = "true"
       } else if (fitted) {
-        chart.timeScale().fitContent()
+        fitData()
       }
     })
     resizeObserver.observe(container)

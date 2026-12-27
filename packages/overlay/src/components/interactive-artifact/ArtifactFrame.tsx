@@ -141,6 +141,7 @@ export function ArtifactFrame(props: {
         data-artifact-id={dock?.artifactID() ?? props.artifactID}
         data-artifact-immersive={immersive() ? "true" : undefined}
         role={immersive() ? "dialog" : undefined}
+        aria-modal={immersive() ? "true" : undefined}
         aria-label={props.title}
         ref={(element) => {
           frame = element

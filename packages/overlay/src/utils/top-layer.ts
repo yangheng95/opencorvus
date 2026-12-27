@@ -2,15 +2,79 @@ const VIEWPORT_COVERAGE_TRANSITION_EVENT = "opencorvus:viewport-coverage-transit
 const pendingRequests = new Set<{ element: HTMLElement }>()
 type ViewportCoverageTransition = { beforeRequest: boolean; focusTarget?: Node }
 
-function closeWorkspaceOnFocusOut(event: FocusEvent): void {
-  const workspace = event.currentTarget as HTMLElement
-  if (event.relatedTarget instanceof Node && !workspace.contains(event.relatedTarget)) {
-    closeArtifactWorkspace(workspace)
-    workspace.ownerDocument.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(
-      VIEWPORT_COVERAGE_TRANSITION_EVENT,
-      { detail: { beforeRequest: false, focusTarget: event.relatedTarget } },
-    ))
+const WORKSPACE_TABBABLE_SELECTOR = [
+  'a[href]',
+  'area[href]',
+  'button:not(:disabled):not([aria-disabled="true"])',
+  'input:not(:disabled):not([type="hidden"])',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
+  'summary',
+  '[tabindex]:not([tabindex="-1"])',
+  '[contenteditable="true"]',
+].join(", ")
+
+/** True when pointer coordinates fall outside an expanded workspace's border box (i.e. on its modal backdrop). */
+export function isBackdropPointerOutside(
+  rect: Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">,
+  point: Pick<MouseEvent, "clientX" | "clientY">,
+): boolean {
+  return (
+    point.clientX < rect.left ||
+    point.clientX > rect.right ||
+    point.clientY < rect.top ||
+    point.clientY > rect.bottom
+  )
+}
+
+function findWorkspaceTabbableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(WORKSPACE_TABBABLE_SELECTOR)).filter(
+    (el) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && el.getClientRects().length > 0,
+  )
+}
+
+/** Mark every sibling along the ancestor chain inert so the in-place top-layer workspace stays interactive while background chrome cannot receive hover, click, or Tab focus. */
+function isolateWorkspaceBackground(element: HTMLElement): () => void {
+  const applied: HTMLElement[] = []
+  let current: HTMLElement | null = element
+  const body = element.ownerDocument.body
+  while (current && current !== body && current.parentElement) {
+    const parent: HTMLElement = current.parentElement
+    for (const sibling of Array.from(parent.children)) {
+      if (!(sibling instanceof HTMLElement) || sibling === current) continue
+      if (sibling.hasAttribute("inert")) continue
+      sibling.setAttribute("inert", "")
+      applied.push(sibling)
+    }
+    current = parent
   }
+  return () => {
+    for (const node of applied) node.removeAttribute("inert")
+  }
+}
+
+function swallowBackdropClickSequence(doc: Document): void {
+  let cleared = false
+  const block = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    event.stopImmediatePropagation()
+    if (event.type === "click") cleanup()
+  }
+  const cleanup = () => {
+    if (cleared) return
+    cleared = true
+    doc.removeEventListener("mousedown", block, true)
+    doc.removeEventListener("mouseup", block, true)
+    doc.removeEventListener("click", block, true)
+    doc.removeEventListener("pointerdown", cleanup, true)
+  }
+  doc.addEventListener("mousedown", block, true)
+  doc.addEventListener("mouseup", block, true)
+  doc.addEventListener("click", block, true)
+  doc.addEventListener("pointerdown", cleanup, true)
+  // Clear on the next macrotask if the gesture never produces a click (e.g. drag-out or pointercancel).
+  setTimeout(cleanup, 400)
 }
 
 /** Selector covering mounted dialog and expanded modal menu/select overlays. */
@@ -39,13 +103,17 @@ export function topLayerPortalMount(anchor: Element | undefined): Element | unde
 
 const workspaceDismissListeners = new WeakMap<HTMLElement, () => void>()
 
-/** Expand the original mounted artifact inside the application viewport. */
+/** Expand the original mounted artifact inside the application viewport as a modal top-layer workspace. */
 export function openArtifactWorkspace(element: HTMLElement): void {
   const request = { element }
   const doc = element.ownerDocument
   pendingRequests.add(request)
   doc.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: true } }))
   try {
+    const previousActive = doc.activeElement instanceof HTMLElement ? doc.activeElement : undefined
+    const opener = previousActive && previousActive !== doc.body && !element.contains(previousActive)
+      ? previousActive
+      : undefined
     const slot = element.parentElement
     if (slot?.classList.contains("msg-artifact-slot")) {
       slot.style.setProperty("--artifact-inline-height", `${element.getBoundingClientRect().height}px`)
@@ -54,27 +122,78 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     element.setAttribute("tabindex", "-1")
     element.setAttribute("popover", "manual")
     element.showPopover()
-    element.addEventListener("focusout", closeWorkspaceOnFocusOut)
+    const releaseBackground = isolateWorkspaceBackground(element)
+    if (!doc.activeElement || !element.contains(doc.activeElement)) {
+      const initialFocus = findWorkspaceTabbableElements(element)[0] ?? element
+      initialFocus.focus({ preventScroll: true })
+    }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || hasBlockingModalLayer(doc)) return
-      if (!element.matches(":popover-open")) return
-      event.preventDefault()
-      event.stopPropagation()
-      event.stopImmediatePropagation()
-      closeArtifactWorkspace(element)
+      if (hasBlockingModalLayer(doc) || !element.matches(":popover-open")) return
+      if (event.key === "Escape") {
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation()
+        closeArtifactWorkspace(element)
+        return
+      }
+      if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        const tabbable = findWorkspaceTabbableElements(element)
+        if (tabbable.length === 0) {
+          event.preventDefault()
+          element.focus({ preventScroll: true })
+          return
+        }
+        const active = doc.activeElement
+        const first = tabbable[0]!
+        const last = tabbable.at(-1)!
+        if (!active || !element.contains(active) || active === element) {
+          event.preventDefault()
+          ;(event.shiftKey ? last : first).focus({ preventScroll: true })
+          return
+        }
+        if (event.shiftKey && active === first) {
+          event.preventDefault()
+          last.focus({ preventScroll: true })
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault()
+          first.focus({ preventScroll: true })
+        }
+      }
     }
     const onPointerDown = (event: PointerEvent) => {
       if (event.defaultPrevented || hasBlockingModalLayer(doc)) return
       if (!element.matches(":popover-open")) return
       const target = event.target
-      if (target instanceof Node && element.contains(target)) return
+      const insideElement = target instanceof Node && element.contains(target)
+      const onBackdrop =
+        !insideElement ||
+        (target === element && isBackdropPointerOutside(element.getBoundingClientRect(), event))
+      if (!onBackdrop) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      swallowBackdropClickSequence(doc)
       closeArtifactWorkspace(element)
     }
-    doc.addEventListener("keydown", onKeyDown)
+    doc.addEventListener("keydown", onKeyDown, true)
     doc.addEventListener("pointerdown", onPointerDown, true)
     workspaceDismissListeners.set(element, () => {
-      doc.removeEventListener("keydown", onKeyDown)
+      doc.removeEventListener("keydown", onKeyDown, true)
       doc.removeEventListener("pointerdown", onPointerDown, true)
+      releaseBackground()
+      if (opener?.isConnected) {
+        const currentActive = doc.activeElement
+        if (!currentActive || currentActive === doc.body || element.contains(currentActive)) {
+          queueMicrotask(() => {
+            if (!opener.isConnected) return
+            const settled = doc.activeElement
+            if (!settled || settled === doc.body || element.contains(settled)) {
+              opener.focus({ preventScroll: true })
+            }
+          })
+        }
+      }
     })
   } finally {
     pendingRequests.delete(request)
@@ -85,7 +204,6 @@ export function openArtifactWorkspace(element: HTMLElement): void {
 export function closeArtifactWorkspace(element: HTMLElement): void {
   workspaceDismissListeners.get(element)?.()
   workspaceDismissListeners.delete(element)
-  element.removeEventListener("focusout", closeWorkspaceOnFocusOut)
   if (element.matches(":popover-open")) element.hidePopover()
   element.removeAttribute("popover")
   element.removeAttribute("data-artifact-workspace")

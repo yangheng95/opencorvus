@@ -388,23 +388,41 @@ export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {
 
 export function resolveBrowserPreviewUrlActions(input: {
   url: string
+  bookmarkUrl?: string
   title?: string
   embedFrameDiverged: boolean
+  bookmarked?: boolean
 }): {
+  bookmarkUrl: string
+  bookmarkLabelKey:
+    | "browser_preview.bookmark.add"
+    | "browser_preview.bookmark.remove"
+    | "browser_preview.bookmark.add_start_url"
+    | "browser_preview.bookmark.remove_start_url"
   copyLabelKey: "browser_preview.web.copy_url" | "browser_preview.web.copy_start_url"
   sendLabelKey: "browser_preview.send_url_to_chat" | "browser_preview.send_start_url_to_chat"
+  openExternalLabelKey: "browser_preview.web.open_new_tab" | "browser_preview.web.open_start_url_new_tab"
   chatText: string
 } {
+  const bookmarkUrl = (input.bookmarkUrl ?? input.url).trim()
   if (input.embedFrameDiverged) {
     return {
+      bookmarkUrl,
+      bookmarkLabelKey: input.bookmarked
+        ? "browser_preview.bookmark.remove_start_url"
+        : "browser_preview.bookmark.add_start_url",
       copyLabelKey: "browser_preview.web.copy_start_url",
       sendLabelKey: "browser_preview.send_start_url_to_chat",
+      openExternalLabelKey: "browser_preview.web.open_start_url_new_tab",
       chatText: formatBrowserUrlForChat({ url: input.url }),
     }
   }
   return {
+    bookmarkUrl,
+    bookmarkLabelKey: input.bookmarked ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add",
     copyLabelKey: "browser_preview.web.copy_url",
     sendLabelKey: "browser_preview.send_url_to_chat",
+    openExternalLabelKey: "browser_preview.web.open_new_tab",
     chatText: formatBrowserUrlForChat({ url: input.url, title: input.title }),
   }
 }

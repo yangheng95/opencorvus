@@ -153,10 +153,23 @@ export function createAutomationReads(
     setError(problem)
     focusAfterRender(() => refs.errorFeedbackElement)
   }
-  function focusListReturn(): void {
+  function focusListReturn(preferredID?: string): void {
     focusAfterRender(() => {
-      if (listReturnFocusElement?.isConnected) return listReturnFocusElement
-      return refs.listElement?.querySelector<HTMLElement>(".automation-list-item:not(:disabled), input:not(:disabled)")
+      if (preferredID && refs.listElement) {
+        const rows = refs.listElement.querySelectorAll<HTMLElement>(".automation-list-item:not(:disabled)")
+        for (const row of rows) {
+          if (row.dataset.automationId === preferredID && row.isConnected) return row
+        }
+      }
+      if (listReturnFocusElement?.isConnected && !listReturnFocusElement.matches(":disabled")) {
+        return listReturnFocusElement
+      }
+      return (
+        refs.listElement?.querySelector<HTMLElement>(".automation-list-item:not(:disabled)") ??
+        (refs.listSearchInput?.isConnected && !refs.listSearchInput.disabled ? refs.listSearchInput : undefined) ??
+        refs.listElement?.querySelector<HTMLElement>("input:not(:disabled), button:not(:disabled)") ??
+        undefined
+      )
     })
   }
 

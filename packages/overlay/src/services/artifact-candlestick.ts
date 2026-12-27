@@ -6,6 +6,47 @@ type CandleSeries = Extract<InteractiveArtifactPayload, { renderer: "candlestick
 
 export type CandlestickLogicalRange = { from: number; to: number }
 
+export const BASE_CANDLE_MAX_BAR_SPACING = 32
+export const SPARSE_CANDLE_MAX_BAR_SPACING = 112
+
+export type CandlestickFitLayout = {
+  maxBarSpacing: number
+  fixEdges: boolean
+  visibleRange?: CandlestickLogicalRange
+}
+
+/** Single chart-level fit policy for initial layout, resize while fitted, and Fit data.
+ *  Dense series stay edge-locked via fitContent(); sparse series widen bar spacing within
+ *  a readable upper bound and center horizontally instead of bunching on the right axis. */
+export function computeCandlestickFitLayout(input: {
+  plotWidth: number
+  barCount: number
+}): CandlestickFitLayout {
+  const { plotWidth, barCount } = input
+  if (!Number.isFinite(plotWidth) || plotWidth <= 0 || !Number.isInteger(barCount) || barCount <= 0) {
+    return { maxBarSpacing: BASE_CANDLE_MAX_BAR_SPACING, fixEdges: true }
+  }
+  const idealSpacing = plotWidth / Math.max(barCount + 0.5, 2)
+  const maxBarSpacing = Math.max(
+    BASE_CANDLE_MAX_BAR_SPACING,
+    Math.min(SPARSE_CANDLE_MAX_BAR_SPACING, Math.floor(idealSpacing)),
+  )
+  if (barCount * maxBarSpacing >= plotWidth) {
+    return { maxBarSpacing, fixEdges: true }
+  }
+  const visibleBars = plotWidth / maxBarSpacing
+  const center = (barCount - 1) / 2
+  const halfSpan = visibleBars / 2
+  return {
+    maxBarSpacing,
+    fixEdges: false,
+    visibleRange: {
+      from: center - halfSpan,
+      to: center + halfSpan,
+    },
+  }
+}
+
 /** Keep the current zoom span and shift the visible logical range minimally so
  *  a keyboard-selected bar is inside the viewport before placing the crosshair. */
 export function computeCandlestickKeyboardRange(

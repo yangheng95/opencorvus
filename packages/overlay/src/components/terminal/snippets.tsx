@@ -9,26 +9,62 @@ import { Icon } from "../ui/Icon"
 import { TextField } from "../ui/TextField"
 
 export function TerminalSnippets(props: { onRun: (command: string) => void }) {
+  let sectionRef: HTMLElement | undefined
+  let commandInputRef: HTMLInputElement | undefined
+  let saveButtonRef: HTMLButtonElement | undefined
   const [snippets, setSnippets] = createSignal(readTerminalSnippets())
   const [label, setLabel] = createSignal("")
   const [command, setCommand] = createSignal("")
   const [failed, setFailed] = createSignal(false)
 
+  function focusSnippetItemOrCommand(snippetID?: string) {
+    queueMicrotask(() => {
+      if (snippetID && sectionRef) {
+        const items = sectionRef.querySelectorAll<HTMLElement>('[data-ui="terminal-snippet-item"]')
+        for (const item of items) {
+          if (item.dataset.snippetId === snippetID && item.isConnected) {
+            item.focus()
+            return
+          }
+        }
+      }
+      if (commandInputRef?.isConnected && !commandInputRef.disabled) {
+        commandInputRef.focus()
+      }
+    })
+  }
+
   function update(id?: string) {
+    const active = document.activeElement
+    const saveHeldFocus = !id && Boolean(saveButtonRef && active instanceof Node && saveButtonRef.contains(active))
+    const previous = snippets()
+    const deletedIndex = id ? previous.findIndex((item) => item.id === id) : -1
+    const deleteHeldFocus = Boolean(
+      id &&
+      active instanceof HTMLElement &&
+      active.closest<HTMLElement>(".terminal-panel__snippet")?.dataset.snippetId === id,
+    )
     try {
-      setSnippets(id ? removeTerminalSnippet(id) : addTerminalSnippet({ label: label(), command: command() }))
+      const next = id ? removeTerminalSnippet(id) : addTerminalSnippet({ label: label(), command: command() })
+      setSnippets(next)
       if (!id) {
         setLabel("")
         setCommand("")
       }
       setFailed(false)
+      if (saveHeldFocus) {
+        focusSnippetItemOrCommand(next[0]?.id)
+      } else if (deleteHeldFocus) {
+        const surviving = next[deletedIndex] ?? next[deletedIndex - 1]
+        focusSnippetItemOrCommand(surviving?.id)
+      }
     } catch {
       setFailed(true)
     }
   }
 
   return (
-    <section data-ui="terminal-snippets-section">
+    <section ref={(element) => { sectionRef = element }} data-ui="terminal-snippets-section">
       <div class="right-dock-menu-heading">{t("terminal.saved_snippets")}</div>
       <form
         class="terminal-panel__snippet-form"
@@ -65,6 +101,7 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
         </TextField.Root>
         <TextField.Root size="sm">
           <TextField.Input
+            ref={(element) => { commandInputRef = element }}
             data-ui="terminal-snippet-command-input"
             spellcheck={false}
             autocomplete="off"
@@ -76,6 +113,7 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
           />
         </TextField.Root>
         <Button
+          ref={(element: HTMLButtonElement) => { saveButtonRef = element }}
           type="submit"
           variant="outline"
           size="sm"
@@ -91,12 +129,13 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
       </Show>
       <For each={snippets()}>
         {(snippet) => (
-          <div class="terminal-panel__snippet">
+          <div class="terminal-panel__snippet" data-snippet-id={snippet.id}>
             <DropdownMenu.Item
               as="button"
               type="button"
               class="right-dock-menu-item terminal-panel__script-item"
               data-ui="terminal-snippet-item"
+              data-snippet-id={snippet.id}
               title={snippet.command}
               onSelect={() => props.onRun(snippet.command)}
             >

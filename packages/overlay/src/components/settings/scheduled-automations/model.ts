@@ -53,6 +53,30 @@ export function projectChoiceDirectory(option: AutomationProjectOption): string 
 export type AutomationMutationOwner =
   | { kind: "save"; id: string }
   | { kind: "action"; id: string; operation: "run" | "status" | "delete" }
+export type AutomationDeleteOrigin = "list" | "detail"
+
+/** Choose the surviving row to focus after deleting an automation: next surviving row,
+ *  else previous surviving row, else the first remaining row, else undefined when empty. */
+export function resolvePostDeleteFocusAutomationID(
+  visibleIDsBeforeDelete: readonly string[],
+  deletedID: string,
+  remainingVisibleIDs: readonly string[],
+): string | undefined {
+  if (remainingVisibleIDs.length === 0) return undefined
+  const remaining = new Set(remainingVisibleIDs)
+  const deletedIndex = visibleIDsBeforeDelete.indexOf(deletedID)
+  if (deletedIndex >= 0) {
+    for (let index = deletedIndex + 1; index < visibleIDsBeforeDelete.length; index++) {
+      const candidate = visibleIDsBeforeDelete[index]!
+      if (remaining.has(candidate)) return candidate
+    }
+    for (let index = deletedIndex - 1; index >= 0; index--) {
+      const candidate = visibleIDsBeforeDelete[index]!
+      if (remaining.has(candidate)) return candidate
+    }
+  }
+  return remainingVisibleIDs[0]
+}
 export type AutomationRunState = {
   automationID: string
   authority: ApiAuthority
@@ -136,7 +160,7 @@ export interface ScheduledAutomationsController {
   stopWaiting: () => void
   performRun: (id: string) => Promise<void>
   performStatusChange: (current: AutomationView) => Promise<void>
-  confirmRemoveAutomation: (automation: AutomationView) => Promise<void>
+  confirmRemoveAutomation: (automation: AutomationView, origin?: AutomationDeleteOrigin) => Promise<void>
   openRunSession: (session: AutomationRunSession) => Promise<void>
 
   scope: Accessor<AutomationScope>

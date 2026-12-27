@@ -240,7 +240,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                 title={deletionLabel(automation())}
                                 aria-label={deletionLabel(automation())}
                                 disabled={actionDisabled() || Boolean(automation().pendingState)}
-                                onClick={() => void confirmRemoveAutomation(automation())}
+                                onClick={() => void confirmRemoveAutomation(automation(), "list")}
                               >
                                 <Icon name="delete" />
                               </Button>
@@ -421,7 +421,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             disabled={selectedPending() || deletionNeedsRetry(automation().id)}
                             aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
                             onClick={() => {
-                              if (!busyAction() && !checkingStatus()) void confirmRemoveAutomation(automation())
+                              if (!busyAction() && !checkingStatus()) void confirmRemoveAutomation(automation(), "detail")
                             }}
                           >
                             <Icon name="delete" />

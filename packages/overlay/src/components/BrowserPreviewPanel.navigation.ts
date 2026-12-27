@@ -136,12 +136,15 @@ export function createBrowserNavigation(
     const maxZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MAX : WEB_EMBED_ZOOM_MAX
     const zoomLabel = nativeActionsAvailable ? zoomPercentLabel() : webZoomPercentLabel()
     const currentUrl = displayedAddress() || addressDraft().trim()
+    const isBookmarked = bookmarked()
     const urlActions = resolveBrowserPreviewUrlActions({
       url: currentUrl,
+      bookmarkUrl: displayedAddress(),
       title: pageTitle(),
       embedFrameDiverged: !isLive() && webEmbedHostMode() && embedFrameDiverged(),
+      bookmarked: isBookmarked,
     })
-    const canBookmark = Boolean(normalizeBookmarkUrl(displayedAddress()))
+    const canBookmark = Boolean(normalizeBookmarkUrl(urlActions.bookmarkUrl))
     setBrowserMenuError("")
     setBrowserMenuOpen(true)
     try {
@@ -185,9 +188,9 @@ export function createBrowserNavigation(
             items: [
               {
                 id: "bookmark",
-                label: t(bookmarked() ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add"),
+                label: t(urlActions.bookmarkLabelKey),
                 icon: "pin",
-                checked: bookmarked(),
+                checked: isBookmarked,
                 enabled: canBookmark,
               },
               ...(liveConnected
@@ -214,8 +217,8 @@ export function createBrowserNavigation(
               },
               {
                 id: "open-external",
-                label: t("browser_preview.web.open_new_tab"),
-                ariaLabel: t("browser_preview.address.open"),
+                label: t(urlActions.openExternalLabelKey),
+                ariaLabel: t(urlActions.openExternalLabelKey),
                 icon: "open-external",
                 enabled: addressExternalOpenAvailable() && Boolean(currentUrl),
               },
@@ -287,7 +290,7 @@ export function createBrowserNavigation(
               nativeActionsAvailable
                 ? adjustZoom(BROWSER_PREVIEW_ZOOM_STEP)
                 : adjustWebZoom(WEB_EMBED_ZOOM_STEP),
-            bookmark: () => updateBookmarks(displayedAddress()),
+            bookmark: () => updateBookmarks(urlActions.bookmarkUrl),
             screenshot: () => void live.screenshot(),
             "copy-url": () => void chromeUrlCopy.copy(),
             "send-chat": () => {
