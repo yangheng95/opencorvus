@@ -63,6 +63,11 @@ export declare const BrowserConnectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     cdp_endpoint: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }, z.core.$strip>], "mode">;
 export type BrowserUseConfig = z.infer<typeof resolvedBrowserConfig>;
+export type ResolvedBrowserConnection = z.infer<typeof BrowserConnectionSchema>;
+export declare function resolveBrowserConnection(input: {
+    mode: unknown;
+    cdp_endpoint?: unknown;
+}): ResolvedBrowserConnection;
 export declare function resolveBrowserUseSettings(browser?: z.infer<typeof BrowserUseConfigSchema>, preset?: "auto" | "read-only" | "full-access"): BrowserUseConfig;
 export declare const BrowserErrorCodeSchema: z.ZodEnum<{
     BROWSER_DISABLED: "BROWSER_DISABLED";

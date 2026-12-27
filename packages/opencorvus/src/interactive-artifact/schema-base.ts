@@ -12,11 +12,68 @@ const INTERACTIVE_ARTIFACT_MAX_HEIGHT = 720
 export const PRESENTATION_NOTES_MAX_CHARACTERS = 50_000
 
 export const JsonScalar = z.union([z.string(), z.number().finite(), z.boolean(), z.null()])
-type FiniteJsonValue = string | number | boolean | null | FiniteJsonValue[] | { [key: string]: FiniteJsonValue }
-const FiniteJsonValueSchema: z.ZodType<FiniteJsonValue> = z.lazy(() =>
-  z.union([JsonScalar, z.array(FiniteJsonValueSchema), z.record(z.string(), FiniteJsonValueSchema)]),
-)
-export const JsonObject = z.record(z.string(), FiniteJsonValueSchema)
+
+function validateFiniteJsonValue(
+  value: unknown,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+  seen: Set<object>,
+): void {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: "JSON numbers must be finite",
+      })
+    }
+    return
+  }
+  if (typeof value !== "object") {
+    ctx.addIssue({
+      code: "custom",
+      path,
+      message: "JSON values must be string, finite number, boolean, null, array, or plain object",
+    })
+    return
+  }
+  if (seen.has(value)) {
+    ctx.addIssue({
+      code: "custom",
+      path,
+      message: "JSON values must not contain circular references",
+    })
+    return
+  }
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        validateFiniteJsonValue(value[i], [...path, i], ctx, seen)
+      }
+      return
+    }
+    const proto = Object.getPrototypeOf(value)
+    if (proto !== Object.prototype && proto !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: "JSON objects must be plain objects",
+      })
+      return
+    }
+    for (const [key, entry] of Object.entries(value)) {
+      validateFiniteJsonValue(entry, [...path, key], ctx, seen)
+    }
+  } finally {
+    seen.delete(value)
+  }
+}
+
+export const JsonObject = z.record(z.string(), z.unknown()).superRefine((record, ctx) => {
+  validateFiniteJsonValue(record, [], ctx, new Set<object>())
+})
 export const Sha256Digest = z.string().regex(/^[a-f0-9]{64}$/)
 export const StableID = z.string().trim().min(1).max(80)
 export const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)

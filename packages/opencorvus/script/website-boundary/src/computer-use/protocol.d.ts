@@ -601,6 +601,7 @@ export declare const ComputerActionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
 }, z.core.$strict>], "kind">;
 export type ComputerAction = z.infer<typeof ComputerActionSchema>;
 export declare function validateDelivery(action: ComputerAction, platform?: NodeJS.Platform): void;
+export declare const MAX_COMPUTER_ACTIONS_PER_BATCH = 30;
 export declare const ComputerActParamsSchema: z.ZodObject<{
     session_id: z.ZodString;
     snapshot_id: z.ZodOptional<z.ZodString>;
