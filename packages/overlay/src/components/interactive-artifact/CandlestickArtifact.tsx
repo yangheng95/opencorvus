@@ -164,6 +164,8 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         borderColor: initial.scaleBorderColor,
         timeVisible: true,
         maxBarSpacing: MAX_CANDLE_BAR_SPACING,
+        fixLeftEdge: true,
+        fixRightEdge: true,
       },
     })
     const candles = chart.addSeries(CandlestickSeries, {

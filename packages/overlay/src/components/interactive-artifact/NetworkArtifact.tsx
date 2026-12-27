@@ -91,6 +91,16 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     }
     appliedViewport = target
   }
+  let appliedLabelFontSize = 12
+  const syncReadableLabelFont = (elements: ReturnType<NonNullable<typeof graph>["elements"]>, padding: number) => {
+    if (!graph) return
+    const zoom = graph.zoom()
+    const targetFontSize = zoom > 0 && zoom < 0.9 ? Math.min(20, Math.max(12, Math.round(11 / zoom))) : 12
+    if (targetFontSize === appliedLabelFontSize) return
+    appliedLabelFontSize = targetFontSize
+    graph.style().selector("node").style("font-size", targetFontSize).update()
+    graph.fit(elements, padding)
+  }
   const fitGraph = (scope: "all" | "search", animated = false) => {
     fittingScope = scope
     pendingCustomRestore = undefined
@@ -101,8 +111,16 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     const maxPad = Math.max(12, Math.floor(Math.min(viewport.width, viewport.height) * 0.12))
     const padding = Math.min(scope === "all" ? 28 : 48, maxPad)
     graph.stop()
-    if (animated && allowsMotion()) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
-    else graph.fit(elements, padding)
+    if (animated && allowsMotion()) {
+      graph.animate({
+        fit: { eles: elements, padding },
+        duration: 180,
+        complete: () => syncReadableLabelFont(elements, padding),
+      })
+    } else {
+      graph.fit(elements, padding)
+      syncReadableLabelFont(elements, padding)
+    }
     appliedViewport = viewport
   }
   const navigateNode = (direction: 1 | -1) => {
@@ -121,22 +139,26 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     })
     fitGraph("search")
   }
-  const layoutOptions = () => ({
-    name: props.payload.layout,
-    animate: false,
-    fit: true,
-    padding: 48,
-    avoidOverlap: true,
-    nodeDimensionsIncludeLabels: true,
-    spacingFactor: props.payload.layout === "breadthfirst" ? 2.2 : 1.45,
-    ...(props.payload.layout === "cose"
-      ? {
-          idealEdgeLength: 145,
-          nodeRepulsion: 16_000,
-          componentSpacing: 96,
-        }
-      : {}),
-  })
+  const layoutOptions = () => {
+    const width = currentGraphViewport()?.width ?? host?.clientWidth ?? 0
+    const narrow = width > 0 && width <= 380
+    return {
+      name: props.payload.layout,
+      animate: false,
+      fit: true,
+      padding: narrow ? 20 : 48,
+      avoidOverlap: true,
+      nodeDimensionsIncludeLabels: true,
+      spacingFactor: narrow ? 1.15 : props.payload.layout === "breadthfirst" ? 2.2 : 1.45,
+      ...(props.payload.layout === "cose"
+        ? {
+            idealEdgeLength: narrow ? 90 : 145,
+            nodeRepulsion: narrow ? 8_000 : 16_000,
+            componentSpacing: narrow ? 48 : 96,
+          }
+        : {}),
+    }
+  }
 
   const applyTheme = () => {
     if (!graph || !host) return

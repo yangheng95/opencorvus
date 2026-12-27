@@ -1,5 +1,5 @@
 import { Disclosure } from "./ui/Disclosure"
-import { For, Match, Show, Switch } from "solid-js"
+import { createEffect, For, Match, on, onCleanup, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
 import { webCardReasonMessageKey } from "../services/browser-preview"
 import { formatErrorDetails } from "../utils/error-details"
@@ -32,8 +32,111 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     },
     refs,
   } = model
+  let stageNode: HTMLDivElement | undefined
+  let retryFocusOwned = false
+  let retryFocusEpoch = 0
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined
+  const clearReleaseTimer = () => {
+    if (releaseTimer !== undefined) {
+      clearTimeout(releaseTimer)
+      releaseTimer = undefined
+    }
+  }
+  onCleanup(clearReleaseTimer)
+  const handleLiveRetryClick = () => {
+    clearReleaseTimer()
+    retryFocusOwned = true
+    retryFocusEpoch += 1
+    retryLiveConnection()
+  }
+  const handleStageFocusOut = (event: FocusEvent) => {
+    if (!retryFocusOwned) return
+    const next = event.relatedTarget
+    if (next instanceof Node && stageNode?.contains(next)) return
+    if (next instanceof HTMLElement && next !== document.body && next !== document.documentElement) {
+      clearReleaseTimer()
+      retryFocusOwned = false
+    }
+  }
+  createEffect(
+    on(
+      stageKind,
+      (kind) => {
+        if (!retryFocusOwned) return
+        const epoch = retryFocusEpoch
+        if (kind === "live-connecting") {
+          clearReleaseTimer()
+          queueMicrotask(() => {
+            if (!retryFocusOwned || retryFocusEpoch !== epoch || stageKind() !== "live-connecting") return
+            const active = document.activeElement
+            if (
+              active &&
+              active !== document.body &&
+              active !== document.documentElement &&
+              active.isConnected &&
+              !stageNode?.contains(active)
+            ) {
+              retryFocusOwned = false
+              return
+            }
+            const cancelBtn = stageNode?.querySelector<HTMLButtonElement>('[data-ui="browser-live-cancel-btn"]')
+            if (cancelBtn?.isConnected) cancelBtn.focus({ preventScroll: true })
+          })
+          return
+        }
+        if (kind === "live-error") {
+          clearReleaseTimer()
+          queueMicrotask(() => {
+            if (!retryFocusOwned || retryFocusEpoch !== epoch || stageKind() !== "live-error") return
+            retryFocusOwned = false
+            const active = document.activeElement
+            if (
+              active &&
+              active !== document.body &&
+              active !== document.documentElement &&
+              active.isConnected &&
+              !stageNode?.contains(active)
+            ) {
+              return
+            }
+            const retryBtn = stageNode?.querySelector<HTMLButtonElement>('[data-ui="browser-live-retry-btn"]')
+            if (retryBtn?.isConnected) retryBtn.focus({ preventScroll: true })
+          })
+          return
+        }
+        if (kind === "live") {
+          clearReleaseTimer()
+          retryFocusOwned = false
+          return
+        }
+        // `BrowserDockLive.navigate` clears `openingMode` in `finally` one
+        // promise turn before `enqueue`'s `catch` writes `error`, transiently
+        // visiting `"empty"` / `"extension"`. Defer releasing ownership past
+        // the current microtask queue so an immediate failure transition back
+        // to `"live-error"` restores focus to the Retry button, while genuine
+        // disconnects still release ownership cleanly.
+        clearReleaseTimer()
+        releaseTimer = setTimeout(() => {
+          releaseTimer = undefined
+          if (!retryFocusOwned || retryFocusEpoch !== epoch) return
+          const settled = stageKind()
+          if (settled !== "live-connecting" && settled !== "live-error") {
+            retryFocusOwned = false
+          }
+        }, 0)
+      },
+      { defer: true },
+    ),
+  )
   return (
-    <div class="browser-preview-stage" ref={refs.stageElement}>
+    <div
+      class="browser-preview-stage"
+      ref={(el) => {
+        stageNode = el
+        refs.stageElement = el
+      }}
+      onFocusOut={handleStageFocusOut}
+    >
       <Switch
         fallback={
           <div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab">
@@ -111,9 +214,18 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
             <strong>
               {t(isRealBrowser() ? "browser_preview.live.error_real_title" : "browser_preview.live.error_isolated_title")}
             </strong>
-            <code class="browser-live-state-card__detail">{live.error()}</code>
+            <Show when={live.error()}>
+              {(detail) => (
+                <Disclosure.Root>
+                  <Disclosure.Trigger>{t("common.details")}</Disclosure.Trigger>
+                  <Disclosure.Content>
+                    <code class="browser-live-state-card__detail">{detail()}</code>
+                  </Disclosure.Content>
+                </Disclosure.Root>
+              )}
+            </Show>
             <div class="browser-live-state-card__actions">
-              <Button type="button" size="sm" variant="solid" tone="accent" data-ui="browser-live-retry-btn" onClick={retryLiveConnection}>
+              <Button type="button" size="sm" variant="solid" tone="accent" data-ui="browser-live-retry-btn" onClick={handleLiveRetryClick}>
                 <Icon name="refresh" size="compact" />
                 {t("browser_preview.live.retry_connect")}
               </Button>

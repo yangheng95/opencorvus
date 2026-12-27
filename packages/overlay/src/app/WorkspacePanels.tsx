@@ -79,7 +79,13 @@ import {
   reviewFocusSessionScopeKey,
 } from "../services/review-focus"
 import { reviewBadgeCount } from "../store/board.selection"
-import { boardStore, activeSessionID, activeBrowserPreviewTaskID, selectedConversationDirectory } from "../store/board"
+import {
+  boardStore,
+  activeSessionID,
+  rootTaskSessionID,
+  activeBrowserPreviewTaskID,
+  selectedConversationDirectory,
+} from "../store/board"
 import { currentConversationDeliveryCount, ProjectDeliveriesPanel } from "../components/ProjectDeliveries"
 import { cardTreeStore } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
@@ -361,7 +367,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
       >
         <div id="solidBrowserPreviewMount" class="center-workbench-activity chat-browser-preview-activity">
           <BrowserPreviewPanel
-            sessionID={() => activeSessionID() || undefined}
+            sessionID={() => activeSessionID() || rootTaskSessionID() || undefined}
             tabID="browser"
             active={() => !rightDockOverflowMenuOpen() && isRightDockTabVisible("browser")}
             directory={activeDirectory}
@@ -392,7 +398,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
             >
               <div class="center-workbench-activity chat-browser-preview-activity">
                 <BrowserPreviewPanel
-                  sessionID={() => activeSessionID() || undefined}
+                  sessionID={() => activeSessionID() || rootTaskSessionID() || undefined}
                   tabID={tabID}
                   initialUrl={initialTab?.initialUrl}
                   active={() => !rightDockOverflowMenuOpen() && isRightDockTabVisible(tabID)}

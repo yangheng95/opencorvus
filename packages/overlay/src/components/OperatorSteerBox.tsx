@@ -12,7 +12,7 @@
 
 import { acquireOperatorSteer } from "../store/operator-steer"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { createMemo, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
+import { createEffect, createMemo, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
 import { t } from "../utils/i18n"
 import { isFormSubmitShortcut } from "../utils/keyboard"
 import { Icon } from "./ui/Icon"
@@ -75,6 +75,8 @@ export interface OperatorSteerBoxProps {
 export interface OperatorSteerController {
   open: Accessor<boolean>
   setOpen: (value: boolean | ((current: boolean) => boolean)) => void
+  consumePendingOpenFocus: () => boolean
+  restoreOpenerFocus: () => void
   text: Accessor<string>
   setText: (value: string) => void
   sending: Accessor<boolean>
@@ -89,12 +91,38 @@ export function createOperatorSteerController(
   onSend: (requestID: string, message: string) => Promise<{ request_id: string }>,
   stateKey?: string | Accessor<string | undefined>,
 ): OperatorSteerController {
+  let pendingOpenFocus = false
+  let openerElement: HTMLElement | undefined
   const stateForTarget = createMemo(() => {
     const sessionID = (typeof stateKey === "function" ? stateKey() : stateKey)?.trim()
     const state = acquireOperatorSteer(sessionID ?? "")
     onCleanup(state.release)
     return state
   })
+  const setOpen: OperatorSteerController["setOpen"] = (value) => {
+    const state = stateForTarget()
+    const wasOpen = state.open()
+    const nextOpen = typeof value === "function" ? value(wasOpen) : value
+    if (!wasOpen && nextOpen) {
+      pendingOpenFocus = true
+      openerElement = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    } else if (!nextOpen) {
+      pendingOpenFocus = false
+    }
+    state.setOpen(nextOpen)
+  }
+  const consumePendingOpenFocus = () => {
+    if (!pendingOpenFocus) return false
+    pendingOpenFocus = false
+    return true
+  }
+  const restoreOpenerFocus = () => {
+    const target = openerElement
+    openerElement = undefined
+    if (target?.isConnected && target.getClientRects().length > 0 && !target.closest("[inert], [hidden]")) {
+      target.focus({ preventScroll: true })
+    }
+  }
   const canSend = () => !stateForTarget().sending() && !!stateForTarget().text().trim()
   const submit = async (event: SubmitEvent | KeyboardEvent) => {
     event.preventDefault()
@@ -129,7 +157,9 @@ export function createOperatorSteerController(
 
   return {
     open: () => stateForTarget().open(),
-    setOpen: (value) => stateForTarget().setOpen(value),
+    setOpen,
+    consumePendingOpenFocus,
+    restoreOpenerFocus,
     text: () => stateForTarget().text(),
     setText: (value) => stateForTarget().setText(value),
     sending: () => stateForTarget().sending(),
@@ -166,13 +196,29 @@ function OperatorSteerTrigger(props: { controller: OperatorSteerController }) {
 export function OperatorSteerForm(props: { controller: OperatorSteerController }) {
   const helpID = createUniqueId()
   let inputRef: HTMLTextAreaElement | undefined
+  createEffect(() => {
+    if (!props.controller.open()) return
+    if (!props.controller.consumePendingOpenFocus()) return
+    queueMicrotask(() => {
+      if (inputRef?.isConnected && !inputRef.closest("[inert], [hidden]")) {
+        inputRef.focus({ preventScroll: true })
+      }
+    })
+  })
   return (
     <Show when={props.controller.open()}>
       <form
         class="card__agent-reply"
         onSubmit={props.controller.submit}
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation()
+          if (event.key === "Escape") {
+            event.preventDefault()
+            props.controller.setOpen(false)
+            props.controller.restoreOpenerFocus()
+          }
+        }}
       >
         <p id={helpID} class="card__agent-reply-help">
           {t("card.agent_reply_help")}

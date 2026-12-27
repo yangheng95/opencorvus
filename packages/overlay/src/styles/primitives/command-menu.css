@@ -11,7 +11,9 @@
 }
 
 .native-menu-card {
-  width: calc(208px * var(--ui-scale));
+  min-width: calc(208px * var(--ui-scale));
+  width: max-content;
+  max-width: calc(280px * var(--ui-scale));
   padding: var(--ui-gap-sm);
   overflow: hidden;
   border: var(--ui-focused-popup-border);
@@ -21,7 +23,7 @@
 }
 
 .native-menu-card:has(.native-menu-group[data-layout="toolbar"]) {
-  width: calc(240px * var(--ui-scale));
+  min-width: calc(240px * var(--ui-scale));
 }
 
 .native-menu-shell[data-variant="compact-list"] .native-menu-card {

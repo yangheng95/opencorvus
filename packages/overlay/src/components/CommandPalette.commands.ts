@@ -436,7 +436,12 @@ export function createPaletteCommands(
       group: t("cmdk.group.commands"),
       keywords: "logs viewer debug",
       icon: "log-lines",
-      run: () => {
+      runAfterClose: true,
+      run: (context) => {
+        const origin = context?.returnFocusTarget
+        if (origin?.isConnected && origin.getClientRects().length > 0 && !origin.closest("[inert], [hidden]")) {
+          origin.focus({ preventScroll: true })
+        }
         window.dispatchEvent(new CustomEvent("oc:open-logs"))
       },
     })

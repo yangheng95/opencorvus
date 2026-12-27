@@ -352,7 +352,13 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                     <Show when={svgPreviewUrl()}>
                       {(src) => (
                         <div class="file-editor-image file-editor-svg">
-                          <img class="file-editor-svg__image" src={src()} alt={fileIdentityLabel()} />
+                          <PreviewableImage
+                            src={src()}
+                            alt={fileIdentityLabel()}
+                            filename={path()}
+                            imageClass="file-editor-svg__image"
+                            triggerRef={setImagePreviewTrigger}
+                          />
                         </div>
                       )}
                     </Show>
