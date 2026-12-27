@@ -49,6 +49,10 @@ export function compoundCursor(...keys: string[]) {
   }
 }
 
+export function compoundCursorDescription(label: string, keys: readonly string[]) {
+  return `${label}. Must be supplied together with all compound cursor fields: ${keys.join(", ")}.`
+}
+
 export const HttpTaskListQuery = z.object({
   q: z.string().optional(),
   status: TaskActivityStatus.optional(),
@@ -75,8 +79,14 @@ export const HttpGlobalTaskListQuery = HttpTaskListQuery.extend({
   taskID: Identifier.schema("task").optional(),
   directory: HttpOptionalDirectoryQuery,
   limit: HttpQueryLimit.optional(),
-  cursor: HttpCursorTime.optional(),
-  cursorTaskID: Identifier.schema("task").optional(),
+  cursor: HttpCursorTime.optional().meta({
+    description: compoundCursorDescription("Compound cursor timestamp (milliseconds since epoch)", ["cursor", "cursorTaskID"]),
+  }),
+  cursorTaskID: Identifier.schema("task")
+    .optional()
+    .meta({
+      description: compoundCursorDescription("Compound cursor task ID", ["cursor", "cursorTaskID"]),
+    }),
 }).superRefine(compoundCursor("cursor", "cursorTaskID"))
 
 export const HttpTaskEventQuery = z
@@ -101,9 +111,16 @@ export const HttpTaskEventQuery = z
 export const HttpSessionPageQuery = z
   .object({
     cursorUpdated: HttpCursorTime.optional().meta({
-      description: "Compound cursor updated timestamp (milliseconds since epoch)",
+      description: compoundCursorDescription("Compound cursor updated timestamp (milliseconds since epoch)", [
+        "cursorUpdated",
+        "cursorSessionID",
+      ]),
     }),
-    cursorSessionID: Identifier.schema("session").optional().meta({ description: "Compound cursor session ID" }),
+    cursorSessionID: Identifier.schema("session")
+      .optional()
+      .meta({
+        description: compoundCursorDescription("Compound cursor session ID", ["cursorUpdated", "cursorSessionID"]),
+      }),
     search: z.string().optional().meta({ description: "Case-insensitive text search" }),
     limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
   })
@@ -134,10 +151,16 @@ export const HttpSessionHistoryQuery = HttpHistoryFields.extend({
 export const HttpTaskSessionQuery = HttpHistoryFields.extend({
   after_event_sequence: eventCursor,
   after_live_sequence: HttpEventCursor.optional().meta({
-    description: "Resume the live transcript after this sequence.",
+    description: compoundCursorDescription("Resume the live transcript after this sequence", [
+      "after_live_sequence",
+      "after_live_epoch",
+    ]),
   }),
   after_live_epoch: HttpEventCursor.optional().meta({
-    description: "The live projection epoch the after_live_sequence cursor belongs to.",
+    description: compoundCursorDescription("The live projection epoch the after_live_sequence cursor belongs to", [
+      "after_live_sequence",
+      "after_live_epoch",
+    ]),
   }),
 })
   .superRefine(compoundCursor("after_live_sequence", "after_live_epoch"))

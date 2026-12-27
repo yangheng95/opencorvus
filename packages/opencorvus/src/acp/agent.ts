@@ -209,9 +209,14 @@ export namespace ACP {
               sessionID: sourceSessionId,
               directory,
             },
-            { throwOnError: true },
+            { throwOnError: false },
           )
-          .then((x) => x.data)
+          .then((response) => {
+            if (response.error !== undefined) {
+              mapAcpSessionLookupError(sourceSessionId, "session.fork", response.error)
+            }
+            return response.data
+          })
 
         if (!forked) {
           throw new Error("Fork session returned no data")

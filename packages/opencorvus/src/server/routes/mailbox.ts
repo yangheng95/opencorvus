@@ -18,17 +18,28 @@ import {
 } from "@/engine/mailbox"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
-import { compoundCursor, decimalCursor, httpQueryLimit } from "../query-schema"
+import { compoundCursor, compoundCursorDescription, decimalCursor, httpQueryLimit } from "../query-schema"
+
+const MAILBOX_CURSOR_KEYS = ["cursorCreatedAt", "cursorID"] as const
 
 const MailboxListQuery = z
   .object({
     view: MailboxView.optional(),
     limit: httpQueryLimit(100).optional(),
     search: z.string().optional(),
-    cursorCreatedAt: decimalCursor(MailboxCursor.shape.createdAt).optional(),
-    cursorID: MailboxCursor.shape.id.refine((id) => id.trim().length > 0, "Expected a mailbox ID").optional(),
+    cursorCreatedAt: decimalCursor(MailboxCursor.shape.createdAt)
+      .optional()
+      .meta({
+        description: compoundCursorDescription("Compound cursor creation timestamp (milliseconds since epoch)", MAILBOX_CURSOR_KEYS),
+      }),
+    cursorID: MailboxCursor.shape.id
+      .refine((id) => id.trim().length > 0, "Expected a mailbox ID")
+      .optional()
+      .meta({
+        description: compoundCursorDescription("Compound cursor mailbox item ID", MAILBOX_CURSOR_KEYS),
+      }),
   })
-  .superRefine(compoundCursor("cursorCreatedAt", "cursorID"))
+  .superRefine(compoundCursor(...MAILBOX_CURSOR_KEYS))
 
 const MailboxActionInput = z.object({ action: MailboxUpdateAction })
 

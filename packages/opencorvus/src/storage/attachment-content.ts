@@ -121,6 +121,17 @@ const VALIDATED_RASTER_IMAGE_MIMES = new Set([
   "image/avif",
 ])
 
+const RASTER_MIME_BY_SHARP_FORMAT: Record<string, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  avif: "image/avif",
+  heif: "image/avif",
+}
+
 export async function validateUploadImageBytes(bytes: Buffer, mime: string): Promise<void> {
   const mediaType = mediaTypeOf(mime)
   if (!VALIDATED_RASTER_IMAGE_MIMES.has(mediaType)) return
@@ -136,7 +147,17 @@ export async function validateUploadImageBytes(bytes: Buffer, mime: string): Pro
     if (!metadata.width || !metadata.height) {
       throw new Error("Decoded image has no dimensions")
     }
+    const detectedMime = metadata.format ? RASTER_MIME_BY_SHARP_FORMAT[metadata.format.toLowerCase()] : undefined
+    if (detectedMime !== mediaType) {
+      throw new InvalidImageError({
+        mime,
+        size: bytes.byteLength,
+        message: `Uploaded attachment declared as ${mediaType} does not match detected image format (${detectedMime ?? metadata.format ?? "unknown"}).`,
+      })
+    }
+    await sharp(bytes, { failOn: "error" }).stats()
   } catch (cause) {
+    if (InvalidImageError.isInstance(cause)) throw cause
     throw new InvalidImageError(
       {
         mime,

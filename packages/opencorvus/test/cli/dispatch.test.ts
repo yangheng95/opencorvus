@@ -55,7 +55,8 @@ test("run error output follows the root operation, option values and end-of-opti
     [["--format=json", "--session", "bad"], "json"],
     [["--format", "json", "--session", "bad", "-p"], "json"],
     [["github", "run", "--format=json"], "text"],
-    [["session", "list", "--format=json", "-p"], "text"],
+    [["models", "--format=json", "-p"], "text"],
+    [["session", "list", "--format=json", "-p"], "json"],
     [["run", "--", "--format=json"], "text"],
     [["run", "--format=default"], "text"],
   ]

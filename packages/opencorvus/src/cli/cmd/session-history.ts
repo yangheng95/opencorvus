@@ -159,12 +159,14 @@ export const SessionRolloutCommand = cmd({
         if (args.output) {
           await fs.mkdir(path.dirname(path.resolve(args.output)), { recursive: true })
           await fs.writeFile(args.output, rendered, "utf8")
-          process.stdout.write(
-            local(
-              `Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`,
-              `已将会话 ${args.sessionID} 的记录写入 ${args.output}${EOL}`,
-            ),
-          )
+          if (!args.json) {
+            process.stderr.write(
+              local(
+                `Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`,
+                `已将会话 ${args.sessionID} 的记录写入 ${args.output}${EOL}`,
+              ),
+            )
+          }
         } else {
           process.stdout.write(rendered)
         }

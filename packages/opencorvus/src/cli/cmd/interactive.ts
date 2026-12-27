@@ -1,5 +1,5 @@
 import { t } from "../interactive/i18n"
-import { commands } from "../command-info"
+import { registeredCommandNames } from "../registry"
 import type { Options } from "../execution/run"
 
 type Input = Omit<Options, "words"> & {
@@ -35,10 +35,7 @@ export function validateInteractiveOutput(args: Input, term = process.env.TERM) 
 export async function interactive(args: Input, continuation = false) {
   const words = [...(args.prompt ?? []), ...(args["--"] ?? [])]
   if (args.strictCommand && words.length > 0) {
-    const registered = Object.keys(commands)
-      .filter((name) => name !== "interactive")
-      .sort()
-      .join(", ")
+    const registered = registeredCommandNames().join(", ")
     throw new TypeError(
       `Unknown command "${words[0]}". Pass \`opencorvus run ...\` to send a prompt, or use a registered command: ${registered}.`,
     )

@@ -4,6 +4,7 @@ import { commands } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
 const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "session", "db", "export"])
+const DEFAULT_JSON_COMMANDS = new Set(["export"])
 const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "session", "sandbox", "config", "status", "doctor", "db", "auth", "agent", "mcp"])
 const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, option]) => {
   if (option.type !== "boolean") return []
@@ -33,6 +34,7 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "print",
   "uncommitted",
   "staged",
+  "unstaged",
 ])
 
 const NON_BOOLEAN_FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
@@ -109,6 +111,8 @@ export function executionInvocation(args: string[]) {
   let formatCount = 0
   let sawFormatJson = false
   let json = false
+  let jsonCount = 0
+  let sawJsonFlag = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
@@ -130,11 +134,14 @@ export function executionInvocation(args: string[]) {
       } else {
         json = !negated
       }
-    } else if (arg.startsWith("--json=") || arg.startsWith("--no-json=")) {
-      const negated = arg.startsWith("--no-json=")
+      jsonCount++
+      if (json) sawJsonFlag = true
+    } else if (arg.startsWith("--json=")) {
       const value = arg.slice(arg.indexOf("=") + 1)
       if (value === "true" || value === "false") {
-        json = negated ? value !== "true" : value === "true"
+        json = value === "true"
+        jsonCount++
+        if (json) sawJsonFlag = true
       }
     } else if (command === undefined && print < 0) {
       if (arg === "-p" || arg === "--print") print = i
@@ -147,9 +154,15 @@ export function executionInvocation(args: string[]) {
     command === undefined ||
     !explicit.has(command) ||
     ["run", "exec", "fork", "resume", "review"].includes(command)
-  const effectiveFormatJson = formatCount > 1 ? sawFormatJson : format === "json"
+  const effectiveFormatJson =
+    formatCount > 1
+      ? sawFormatJson
+      : formatCount === 0 && command !== undefined && DEFAULT_JSON_COMMANDS.has(command)
+        ? true
+        : format === "json"
   const formatJson = effectiveFormatJson && (run || (command !== undefined && FORMAT_JSON_COMMANDS.has(command)))
-  const flagJson = json && command !== undefined && JSON_FLAG_COMMANDS.has(command)
+  const effectiveFlagJson = jsonCount > 1 ? sawJsonFlag : json
+  const flagJson = effectiveFlagJson && command !== undefined && JSON_FLAG_COMMANDS.has(command)
   return {
     args: print < 0 ? args : ["run", ...args.slice(0, print), ...args.slice(print + 1)],
     json: formatJson || flagJson,

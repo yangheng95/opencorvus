@@ -405,6 +405,13 @@ export namespace Session {
     async (input) => {
       return Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+        const existing = db.select().from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
+        if (!existing) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
+        const currentlyPinned = existing.time_pinned !== null
+        const targetPinned = input.time !== null
+        if (currentlyPinned === targetPinned) {
+          return fromRow(existing)
+        }
         const row = db
           .update(SessionTable)
           .set({
@@ -678,11 +685,70 @@ export namespace Session {
       info: Info,
       messages: z.array(Message.WithParts).superRefine((messages, ctx) => {
         const seen = new Set<string>()
-        for (const [index, { info }] of messages.entries()) {
+        const sessionIDSchema = Identifier.schema("session")
+        const messageIDSchema = Identifier.schema("message")
+        const partIDSchema = Identifier.schema("part")
+        for (const [index, { info, parts }] of messages.entries()) {
           if (seen.has(info.id)) {
             ctx.addIssue({ code: "custom", path: [index, "info", "id"], message: "Duplicate message ID in session snapshot" })
           }
           seen.add(info.id)
+          const parsedMsgID = messageIDSchema.safeParse(info.id)
+          if (!parsedMsgID.success) {
+            ctx.addIssue({
+              code: "custom",
+              path: [index, "info", "id"],
+              message: parsedMsgID.error.issues[0]?.message ?? "Invalid canonical message identifier",
+            })
+          }
+          const parsedMsgSession = sessionIDSchema.safeParse(info.sessionID)
+          if (!parsedMsgSession.success) {
+            ctx.addIssue({
+              code: "custom",
+              path: [index, "info", "sessionID"],
+              message: parsedMsgSession.error.issues[0]?.message ?? "Invalid canonical session identifier",
+            })
+          }
+          if (info.role === "assistant") {
+            const parsedParent = messageIDSchema.safeParse(info.parentID)
+            if (!parsedParent.success) {
+              ctx.addIssue({
+                code: "custom",
+                path: [index, "info", "parentID"],
+                message: parsedParent.error.issues[0]?.message ?? "Invalid canonical message identifier",
+              })
+            }
+          }
+          for (const [partIndex, part] of parts.entries()) {
+            const parsedPartID = partIDSchema.safeParse(part.id)
+            if (!parsedPartID.success) {
+              ctx.addIssue({
+                code: "custom",
+                path: [index, "parts", partIndex, "id"],
+                message: parsedPartID.error.issues[0]?.message ?? "Invalid canonical part identifier",
+              })
+            }
+            const parsedPartMsg = messageIDSchema.safeParse(part.messageID)
+            if (!parsedPartMsg.success || part.messageID !== info.id) {
+              ctx.addIssue({
+                code: "custom",
+                path: [index, "parts", partIndex, "messageID"],
+                message: parsedPartMsg.success
+                  ? `Part ${part.id} does not belong to message ${info.id}`
+                  : (parsedPartMsg.error.issues[0]?.message ?? "Invalid canonical message identifier"),
+              })
+            }
+            const parsedPartSession = sessionIDSchema.safeParse(part.sessionID)
+            if (!parsedPartSession.success || part.sessionID !== info.sessionID) {
+              ctx.addIssue({
+                code: "custom",
+                path: [index, "parts", partIndex, "sessionID"],
+                message: parsedPartSession.success
+                  ? `Part ${part.id} does not belong to session ${info.sessionID}`
+                  : (parsedPartSession.error.issues[0]?.message ?? "Invalid canonical session identifier"),
+              })
+            }
+          }
         }
       }),
       attachments: z.array(SessionSnapshotAttachment).optional(),

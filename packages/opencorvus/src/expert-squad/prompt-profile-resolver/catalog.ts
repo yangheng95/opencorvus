@@ -163,6 +163,7 @@ export async function searchCatalog(input: {
   restrictToExpertSquadIDs?: readonly string[]
   cursor?: string
   limit?: number
+  activeEffective?: string
 }): Promise<ExpertSquadCatalogPage> {
   const inventory = await catalogInventory(input.projectDirectory)
   const sourceRows = input.view === "installations" ? inventory.installationRows : inventory.effectiveRows
@@ -219,12 +220,19 @@ export async function searchCatalog(input: {
   const offset = input.cursor ? decodeCatalogCursor(input.cursor, inventory.revision, queryFingerprint) : 0
   const pageRows = ranked.slice(offset, offset + limit)
   const nextOffset = offset + pageRows.length
+  const activeEffective =
+    input.activeEffective && inventory.effectiveRows.some((row) => row.index.id === input.activeEffective)
+      ? input.activeEffective
+      : input.activeEffective !== undefined
+        ? DEFAULT_PROMPT_PROFILE_ID
+        : undefined
   return ExpertSquadCatalogPageSchema.parse({
     catalog_revision: inventory.revision,
     entries: pageRows,
     next_cursor:
       nextOffset < ranked.length ? encodeCatalogCursor(inventory.revision, queryFingerprint, nextOffset) : null,
     total_count: ranked.length,
+    ...(activeEffective ? { active_effective: activeEffective } : {}),
   })
 }
 

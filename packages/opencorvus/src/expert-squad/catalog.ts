@@ -160,6 +160,7 @@ export const ExpertSquadCatalogPageSchema = z
     entries: z.array(ExpertSquadCatalogIndexEntrySchema).max(20),
     next_cursor: z.string().min(1).nullable(),
     total_count: z.number().int().nonnegative(),
+    active_effective: z.string().min(1).optional(),
   })
   .strict()
   .meta({ ref: "ExpertSquadCatalogPage" })

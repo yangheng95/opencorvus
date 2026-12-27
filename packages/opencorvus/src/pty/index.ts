@@ -56,6 +56,9 @@ export namespace Pty {
     .refine((input) => input.title !== undefined || input.size !== undefined, {
       message: "PTY update must include a title or size",
     })
+    .meta({
+      anyOf: [{ required: ["title"] }, { required: ["size"] }],
+    })
 
   export type UpdateInput = z.infer<typeof UpdateInput>
 

@@ -214,7 +214,8 @@ const AuthListCommand = cmd({
     const homedir = os.homedir()
     const displayPath = authPath.startsWith(homedir) ? authPath.replace(homedir, "~") : authPath
     prompts.intro(local("Credentials ", "凭据 ") + displayPath)
-    const results = Object.entries(await Auth.all())
+    const snapshot = await Auth.snapshotWithIssues()
+    const results = Object.entries(snapshot.credentials)
     const database = await ModelsDev.get()
 
     for (const [providerID, result] of results) {
@@ -231,7 +232,16 @@ const AuthListCommand = cmd({
       )
     }
 
-    prompts.outro(number(results.length) + local(" credentials", " 条凭据"))
+    for (const issue of snapshot.issues) {
+      const label = issue.providerID ? `${issue.providerID}: ${issue.message}` : issue.message
+      prompts.log.warn(label)
+    }
+
+    const issueSummary =
+      snapshot.issues.length > 0
+        ? local(` (${snapshot.issues.length} issue${snapshot.issues.length === 1 ? "" : "s"})`, `（${number(snapshot.issues.length)} 个问题）`)
+        : ""
+    prompts.outro(number(results.length) + local(" credentials", " 条凭据") + issueSummary)
 
     // Environment variables section
     const activeEnvVars: Array<{ provider: string; envVar: string }> = []

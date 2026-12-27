@@ -2,7 +2,14 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { compoundCursor, HttpCursorTime, HttpOptionalDirectoryQuery, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+import {
+  compoundCursor,
+  compoundCursorDescription,
+  HttpCursorTime,
+  HttpOptionalDirectoryQuery,
+  HttpQueryBoolean,
+  HttpQueryLimit,
+} from "../query-schema"
 import path from "node:path"
 import z from "zod"
 import {
@@ -55,16 +62,31 @@ import { Event as ServerEvent } from "../event"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { isTaskListProjectionEventType, taskListProtocolEvent } from "@/task-api/list-projection"
 
+const WORK_LEDGER_CURSOR_KEYS = ["cursorPinned", "cursorUpdated", "cursorRowKey"] as const
+
 const WorkLedgerListQuery = z
   .object({
     directory: HttpOptionalDirectoryQuery,
     search: z.string().optional(),
     limit: HttpQueryLimit.optional(),
-    cursorUpdated: HttpCursorTime.optional(),
-    cursorPinned: HttpQueryBoolean.optional(),
-    cursorRowKey: z.string().refine(key => key.trim().length > 0, "Expected a work ledger row key").optional(),
+    cursorUpdated: HttpCursorTime.optional().meta({
+      description: compoundCursorDescription(
+        "Compound cursor updated timestamp (milliseconds since epoch)",
+        WORK_LEDGER_CURSOR_KEYS,
+      ),
+    }),
+    cursorPinned: HttpQueryBoolean.optional().meta({
+      description: compoundCursorDescription("Compound cursor pin state (true or false)", WORK_LEDGER_CURSOR_KEYS),
+    }),
+    cursorRowKey: z
+      .string()
+      .refine(key => key.trim().length > 0, "Expected a work ledger row key")
+      .optional()
+      .meta({
+        description: compoundCursorDescription("Compound cursor work ledger row key", WORK_LEDGER_CURSOR_KEYS),
+      }),
   })
-  .superRefine(compoundCursor("cursorPinned", "cursorUpdated", "cursorRowKey"))
+  .superRefine(compoundCursor(...WORK_LEDGER_CURSOR_KEYS))
 
 const WorkLedgerPinInput = z.object({ pinned: z.boolean() })
 const WorkLedgerPinResult = z.object({ pinned: z.boolean() })

@@ -1,3 +1,5 @@
+import { PromptProfile } from "@/agent/prompt-profile"
+import { Config } from "@/config/config"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Instance } from "@/project/instance"
@@ -77,6 +79,7 @@ export function squadReads() {
       validator("query", ExpertSquadCatalogSearchQuerySchema),
       async (c) => {
         const query = c.req.valid("query")
+        const config = await Config.get()
         return c.json(
           await PromptProfileResolver.searchCatalog({
             projectDirectory: Instance.project.worktree,
@@ -85,6 +88,7 @@ export function squadReads() {
             productPillar: query.productPillar,
             cursor: query.cursor,
             limit: query.limit,
+            activeEffective: PromptProfile.activeID(config),
           }),
         )
       },

@@ -17,6 +17,8 @@ import { randomUUID } from "node:crypto"
 import { targetOptions } from "../run-options"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { HttpQueryLimit } from "@/server/query-schema"
+import { Identifier } from "@/id/id"
+import { NotFoundError } from "@/storage/db"
 
 async function pagerCmd() {
   const { Filesystem } = await import("../../util/filesystem")
@@ -78,6 +80,7 @@ const SessionForkCommand = cmd({
       })
       .option("through", {
         type: "string",
+        requiresArg: true,
         describe: local(
           "inclusive message ID checkpoint to fork through (keeps this message and earlier turns)",
           "派生至此消息（包含该消息）",
@@ -85,6 +88,7 @@ const SessionForkCommand = cmd({
       })
       .option("before", {
         type: "string",
+        requiresArg: true,
         describe: local(
           "exclusive message ID boundary to fork strictly before (omits this message and later turns)",
           "派生至此消息之前（不含该消息）",
@@ -117,20 +121,36 @@ const SessionForkCommand = cmd({
       })
       .option("dir", targetOptions.dir),
   handler: async (args) => {
-    const { Session } = await import("../../session")
-    const { Plugin } = await import("@/plugin")
-    const { bootstrap } = await import("../bootstrap")
-    if (args.through && args.before) {
+    const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
+    if (!parsedSession.success) {
+      throw new TypeError(`Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`)
+    }
+    if (args.through !== undefined && args.before !== undefined) {
       throw new Error(
         "Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.",
       )
     }
+    if (args.through !== undefined) {
+      const parsedThrough = Identifier.schema("message").safeParse(args.through)
+      if (!parsedThrough.success) {
+        throw new TypeError(`Invalid --through message ID: ${parsedThrough.error.issues[0]?.message ?? "Invalid canonical message identifier"}`)
+      }
+    }
+    if (args.before !== undefined) {
+      const parsedBefore = Identifier.schema("message").safeParse(args.before)
+      if (!parsedBefore.success) {
+        throw new TypeError(`Invalid --before message ID: ${parsedBefore.error.issues[0]?.message ?? "Invalid canonical message identifier"}`)
+      }
+    }
+    const { Session } = await import("../../session")
+    const { Plugin } = await import("@/plugin")
+    const { bootstrap } = await import("../bootstrap")
     await bootstrap(targetDirectory(args.dir), async () => {
-      const port = await Plugin.openHarnessPort(args.sessionID)
+      const port = await Plugin.openHarnessPort(parsedSession.data)
       const receipt = await port.submit({
         type: "fork",
-        ...(args.before ? { messageID: args.before } : {}),
-        ...(args.through ? { throughMessageID: args.through } : {}),
+        ...(args.before !== undefined ? { messageID: args.before } : {}),
+        ...(args.through !== undefined ? { throughMessageID: args.through } : {}),
         ...(args.title ? { title: args.title } : {}),
         ...(args.worktree ? { isolation: "worktree" as const } : {}),
         ...(args.settledOnly ? { settledOnly: true } : {}),
@@ -340,9 +360,16 @@ const SessionDeleteCommand = cmd({
       let targets: Session.Info[] = []
 
       if (args.sessionID) {
-        const session = await Session.get(args.sessionID).catch(() => null)
+        const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
+        if (!parsedSession.success) {
+          throw new TypeError(`Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`)
+        }
+        const session = await Session.get(parsedSession.data).catch((error) => {
+          if (NotFoundError.isInstance(error)) return null
+          throw error
+        })
         if (!session) {
-          UI.error(local(`Session not found: ${args.sessionID}`, `未找到会话 ${args.sessionID}`))
+          UI.error(local(`Session not found: ${parsedSession.data}`, `未找到会话 ${parsedSession.data}`))
           process.exitCode = ExitCode.FAILURE
           return
         }
@@ -461,7 +488,7 @@ const SessionListCommand = cmd({
         type: "string",
         coerce(raw: unknown) {
           const limit = HttpQueryLimit.safeParse(raw)
-          if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || !limit.success)
+          if (typeof raw !== "string" || !limit.success)
             throw new TypeError(local("--max-count must be an integer from 1 to 200", "--max-count 必须是 1 到 200 之间的整数"))
           return limit.data
         },

@@ -65,6 +65,16 @@ const groups = {
 
 const completion = { command: "completion", describe: "generate shell completion script" }
 
+export function registeredCommandNames(): string[] {
+  const names = new Set<string>([completion.command])
+  for (const { command } of Object.values(groups).flat()) {
+    const primary = command.split(" ")[0]!
+    names.add(primary)
+    if (command === commands.run.command) names.add("exec")
+  }
+  return [...names].sort()
+}
+
 export function commandHelp() {
   const lines: string[] = []
   for (const [title, commands] of Object.entries(groups)) {

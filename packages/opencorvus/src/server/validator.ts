@@ -1,11 +1,15 @@
 import type { Context, MiddlewareHandler } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { validator as openapiValidator } from "hono-openapi"
-import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import {
+  isTaskRecordReadRoute,
+  routeRequiresProjectDirectory,
+  STREAM_INSTANCE_QUERY_KEY,
+} from "@opencorvus-ai/transport-protocol"
 import type z from "zod"
 import { badRequestBody } from "./error"
 
-function schemaDeclaresDirectory(schema: unknown): boolean {
+function schemaDeclaresQueryKey(schema: unknown, key: string): boolean {
   let current: unknown = schema
   for (let depth = 0; depth < 8 && current && typeof current === "object"; depth++) {
     const candidate = current as {
@@ -18,32 +22,35 @@ function schemaDeclaresDirectory(schema: unknown): boolean {
       candidate.def?.shape ??
       (typeof candidate._def?.shape === "function" ? candidate._def.shape() : candidate._def?.shape)
     if (shape && typeof shape === "object") {
-      return Object.prototype.hasOwnProperty.call(shape, "directory")
+      return Object.prototype.hasOwnProperty.call(shape, key)
     }
     current = candidate.def?.innerType ?? candidate.def?.in ?? candidate.def?.schema ?? candidate._def?.innerType ?? candidate._def?.schema
   }
   return false
 }
 
-function contextWithoutDirectoryQuery(c: Context): Context {
+function acceptsEventStream(accept: string | undefined): boolean {
+  if (!accept) return false
+  return accept.split(",").some((part) => part.split(";", 1)[0]?.trim().toLowerCase() === "text/event-stream")
+}
+
+function contextWithoutQueryKeys(c: Context, omitted: ReadonlySet<string>): Context {
   const realReq = c.req
   const proxiedReq = new Proxy(realReq, {
     get(target, prop, receiver) {
       if (prop === "query") {
         return (key?: string) => {
-          if (key === "directory") return undefined
-          if (key !== undefined) return target.query(key)
+          if (key !== undefined) return omitted.has(key) ? undefined : target.query(key)
           const all = { ...target.query() }
-          delete all.directory
+          for (const name of omitted) delete all[name]
           return all
         }
       }
       if (prop === "queries") {
         return (key?: string) => {
-          if (key === "directory") return undefined
-          if (key !== undefined) return target.queries(key)
+          if (key !== undefined) return omitted.has(key) ? undefined : target.queries(key)
           const all = { ...target.queries() }
-          delete all.directory
+          for (const name of omitted) delete all[name]
           return all
         }
       }
@@ -117,15 +124,28 @@ export function validator<
     }
     return wrapped as typeof inner
   }
-  if (target !== "query" || schemaDeclaresDirectory(schema)) {
+  if (target !== "query") {
+    return inner
+  }
+  const declaresDirectory = schemaDeclaresQueryKey(schema, "directory")
+  const declaresStreamInstance = schemaDeclaresQueryKey(schema, STREAM_INSTANCE_QUERY_KEY)
+  if (declaresDirectory && declaresStreamInstance) {
     return inner
   }
   const wrapped: MiddlewareHandler = (c, next) => {
-    if (
+    const stripDirectory =
+      !declaresDirectory &&
       (routeRequiresProjectDirectory(c.req.path, c.req.method) || isTaskRecordReadRoute(c.req.path, c.req.method)) &&
       c.req.query("directory") !== undefined
-    ) {
-      return inner(contextWithoutDirectoryQuery(c), next)
+    const stripStreamInstance =
+      !declaresStreamInstance &&
+      acceptsEventStream(c.req.header("accept")) &&
+      c.req.query(STREAM_INSTANCE_QUERY_KEY) !== undefined
+    if (stripDirectory || stripStreamInstance) {
+      const omitted = new Set<string>()
+      if (stripDirectory) omitted.add("directory")
+      if (stripStreamInstance) omitted.add(STREAM_INSTANCE_QUERY_KEY)
+      return inner(contextWithoutQueryKeys(c, omitted), next)
     }
     return inner(c, next)
   }

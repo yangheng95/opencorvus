@@ -6,8 +6,8 @@ import * as writers from "./message-row-writers"
 import { Bus } from "@/bus"
 import z from "zod"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, eq } from "../storage/db"
-import { SessionTable, MessageTable } from "./session.sql"
+import { Database, NotFoundError, asc, eq } from "../storage/db"
+import { SessionTable, MessageTable, PartTable } from "./session.sql"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { SessionRuntimeContext } from "./runtime-context"
@@ -91,6 +91,23 @@ export function writeMessageContent(
   const existing = db.select({ sessionID: MessageTable.session_id, createdAt: MessageTable.time_created })
     .from(MessageTable).where(eq(MessageTable.id, info.id)).get()
   assertMessageOwner(info, existing)
+  if (options.snapshot && existing && info.role === "user") {
+    const storedParts = db
+      .select({ id: PartTable.id })
+      .from(PartTable)
+      .where(eq(PartTable.message_id, info.id))
+      .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+      .all()
+    if (
+      storedParts.length !== parts.length ||
+      storedParts.some((stored, index) => stored.id !== parts[index]?.id)
+    ) {
+      throw new mutations.ImmutableContentError(
+        `Snapshot conflicts with user Message ${info.id} part membership`,
+        "immutable_message",
+      )
+    }
+  }
   const writtenParts: Message.Part[] = []
   const write = (part: Message.Part) => {
     assertPartOwner(info, part)

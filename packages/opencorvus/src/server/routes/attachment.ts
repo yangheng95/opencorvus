@@ -240,6 +240,15 @@ export const AttachmentRoutes = lazy(() =>
           },
           413: {
             description: "Uploaded attachment exceeds the maximum allowed byte size",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    message: z.string().describe("Human-readable maximum attachment byte limit error."),
+                  }),
+                ),
+              },
+            },
           },
           422: {
             description: "Uploaded image bytes are empty or unreadable",
@@ -255,23 +264,20 @@ export const AttachmentRoutes = lazy(() =>
         if (!AttachmentStore.parseValidMimeType(rawMime)) {
           return c.json(badRequestBody(`Invalid Content-Type media type: ${rawMime}`), 400)
         }
-        const declaredLength = Number(c.req.header("content-length"))
-        if (Number.isFinite(declaredLength) && declaredLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
-          return c.json(
+        const sizeLimitResponse = () =>
+          c.json(
             {
               message: `Attachment exceeds maximum upload size of ${AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES} bytes`,
             },
             413,
           )
+        const declaredLength = Number(c.req.header("content-length"))
+        if (Number.isFinite(declaredLength) && declaredLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
+          return sizeLimitResponse()
         }
         const bytes = Buffer.from(await c.req.arrayBuffer())
         if (bytes.byteLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
-          return c.json(
-            {
-              message: `Attachment exceeds maximum upload size of ${AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES} bytes`,
-            },
-            413,
-          )
+          return sizeLimitResponse()
         }
         // The upload contract's wildcard denotes opaque bytes. Persist a concrete
         // media type so a subsequent explicit binary upload has the same identity.
@@ -301,7 +307,10 @@ export const AttachmentRoutes = lazy(() =>
               },
             },
           },
-          404: { description: "Not found" },
+          404: {
+            description: "Unknown attachment",
+            content: { "text/plain": { schema: resolver(z.literal("Not found")) } },
+          },
         },
       }),
       validator("query", AttachmentProjectDirectoryQuery),

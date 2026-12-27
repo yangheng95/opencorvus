@@ -29,9 +29,18 @@ export const MissionVisibleExpertSquadIDs = MissionRequestedExpertSquadIDs.min(
 
 export type MissionVisibleExpertSquadIDs = z.infer<typeof MissionVisibleExpertSquadIDs>
 
+export function nonBlankTrimmedString(maxLength: number, emptyMessage: string) {
+  return z
+    .string()
+    .regex(/\S/, emptyMessage)
+    .max(maxLength)
+    .transform((value) => value.trim())
+    .refine((text) => hasAuthoredInput(text), emptyMessage)
+}
+
 export const MissionPendingPrompt = z
   .object({
-    text: z.string().trim().max(32_000).refine(text => hasAuthoredInput(text), "Mission prompt requires text"),
+    text: nonBlankTrimmedString(32_000, "Mission prompt requires text"),
   })
   .strict()
 

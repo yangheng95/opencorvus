@@ -24,6 +24,9 @@ export const AttachError = NamedError.create(
     requestID: z.string().optional(),
     status: z.number().int().optional(),
     detail: z.string().optional(),
+    serverErrorName: z.string().optional(),
+    issues: z.array(z.unknown()).optional(),
+    serverData: z.record(z.string(), z.unknown()).optional(),
   }),
 )
 
@@ -77,13 +80,21 @@ export function attach(args: Partial<AttachOptions>): AttachSession {
       try {
         return await runRequest(operation, call)
       } catch (cause) {
-        const { data } = runErrorObject(cause)
+        const { name, data } = runErrorObject(cause)
+        const issues = Array.isArray(data.error) ? data.error : undefined
+        const extraEntries = Object.entries(data).filter(
+          ([key]) => key !== "message" && key !== "statusCode" && key !== "requestID" && key !== "operation" && key !== "error",
+        )
+        const serverData = extraEntries.length > 0 ? Object.fromEntries(extraEntries) : undefined
         throw new AttachError({
           operation,
           baseUrl,
           status: typeof data.statusCode === "number" ? data.statusCode : undefined,
           requestID: typeof data.requestID === "string" ? data.requestID : undefined,
           detail: typeof data.message === "string" ? data.message : undefined,
+          ...(name && name !== "RunError" && name !== "Error" ? { serverErrorName: name } : {}),
+          ...(issues ? { issues } : {}),
+          ...(serverData ? { serverData } : {}),
         })
       }
     },

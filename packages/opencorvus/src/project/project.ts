@@ -715,7 +715,31 @@ export namespace Project {
     }
   }
 
-  export const UpdateBody = z.object(UpdatePatchShape).strict().superRefine(validateUpdatePatch)
+  export const UpdateBody = z
+    .object(UpdatePatchShape)
+    .strict()
+    .superRefine(validateUpdatePatch)
+    .meta({
+      anyOf: [
+        { required: ["name"] },
+        {
+          required: ["icon"],
+          properties: {
+            icon: {
+              anyOf: [{ required: ["url"] }, { required: ["color"] }],
+            },
+          },
+        },
+        {
+          required: ["commands"],
+          properties: {
+            commands: {
+              required: ["start"],
+            },
+          },
+        },
+      ],
+    })
 
   export const update = fn(
     z
@@ -736,7 +760,42 @@ export namespace Project {
       projectID: z.string(),
       pinned: z.boolean(),
     }),
-    async (input) => writeAttributes(input.projectID, { time_pinned: input.pinned ? Date.now() : null }),
+    async (input) => {
+      const instance = ProjectInstanceContext.tryUse()
+      const expected = instance?.project.id === input.projectID ? instance.projectGeneration : undefined
+      return Database.immediateTransaction((db) => {
+        const row = db
+          .select()
+          .from(ProjectTable)
+          .where(and(eq(ProjectTable.id, input.projectID), registeredProject))
+          .get()
+        if (!row) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
+        assertRegistryAdmissionOpen(db, input.projectID)
+        if (expected && row.generation !== expected) {
+          throw new DirectoryOccurrenceChangedError({
+            directory: row.worktree,
+            message: `Project ${input.projectID} occurrence changed before attribute update`,
+          })
+        }
+        const currentlyPinned = row.time_pinned !== null
+        if (currentlyPinned === input.pinned) return fromRow(row)
+        const updated = db
+          .update(ProjectTable)
+          .set({ time_pinned: input.pinned ? Date.now() : null, time_updated: row.time_updated })
+          .where(and(eq(ProjectTable.id, input.projectID), eq(ProjectTable.generation, row.generation), registeredProject))
+          .returning()
+          .get()
+        if (!updated) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
+        const data = fromRow(updated)
+        Database.effect(() => {
+          GlobalBus.emit("event", {
+            directory: data.worktree,
+            payload: { type: Event.Updated.type, properties: data },
+          })
+        })
+        return data
+      })
+    },
   )
 
   export const addSandbox = projectSandboxes.addSandbox

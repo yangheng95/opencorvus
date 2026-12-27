@@ -12,7 +12,13 @@ import {
   listGlobalMissionSessions,
   editMissionPendingPrompt,
 } from "@/mission/session"
-import { MissionID, MissionPendingPrompt, MissionRequestedExpertSquadIDs, ProductPillarSchema } from "@/mission/schema"
+import {
+  MissionID,
+  MissionPendingPrompt,
+  MissionRequestedExpertSquadIDs,
+  nonBlankTrimmedString,
+  ProductPillarSchema,
+} from "@/mission/schema"
 import { resolveMissionLaunchExpertSquadIDs } from "@/mission/expert-squad-authority"
 import { MissionRecord, missionRecord, missionStatusRecord } from "@/mission/projection"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -34,8 +40,8 @@ const ProjectArchiveUnsupportedProjectResponse = z.object({
 
 const MissionDraftInput = z
   .object({
-    requestID: z.string().trim().min(1).max(200).optional(),
-    title: z.string().trim().min(1).max(200),
+    requestID: nonBlankTrimmedString(200, "Mission draft requestID requires text").optional(),
+    title: nonBlankTrimmedString(200, "Mission draft title requires text"),
     request: MissionPendingPrompt.shape.text,
     productPillar: ProductPillarSchema,
     expertSquadIDs: MissionRequestedExpertSquadIDs.optional(),
