@@ -304,19 +304,32 @@ export async function mergeConfigOverlayInProject(raw: z.input<typeof ProjectOve
 }
 
 /** Repair an unfrozen root under the same session owner used by overlay edits. */
-export async function replaceRootPromptProfile(sessionID: string, from: string, to: string) {
+export async function replaceRootPromptProfile(
+  sessionID: string,
+  from: string,
+  to: string,
+  options?: { clearSkillMounts?: boolean },
+) {
   const identity = { sessionID, projectID: Instance.project.id }
   return withKeyedLock(configOverlayLocks, `${identity.projectID}:${sessionID}`, async () => {
     if (taskRootOwnsPackageRevisionBinding(identity)) return false
-    let selected = false
+    let changed = false
     const prepared = await prepareConfigOverlayMergeInProject({
       ...identity,
       patch: (current) => {
-        selected = current.prompt_profile?.active === from
-        return selected ? { prompt_profile: { active: to } } : {}
+        const hasProfile = current.prompt_profile?.active === from
+        const hasMounts =
+          options?.clearSkillMounts === true &&
+          Boolean(current.skill_mounts && Object.hasOwn(current.skill_mounts, from))
+        changed = hasProfile || hasMounts
+        if (!changed) return {}
+        return {
+          ...(hasProfile ? { prompt_profile: { active: to } } : {}),
+          ...(hasMounts ? { skill_mounts: { [from]: null } } : {}),
+        }
       },
     })
-    if (!selected) return false
+    if (!changed) return false
     return Database.immediateTransaction((db) => {
       if (taskRootOwnsPackageRevisionBinding(identity)) return false
       prepared.commitInTransaction(db)

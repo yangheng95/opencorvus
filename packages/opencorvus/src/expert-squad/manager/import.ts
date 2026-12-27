@@ -41,6 +41,7 @@ export async function importArchive(input: ImportArchiveInput): Promise<PackageM
         sourceDirectory: sourceRoot,
         installationScope: input.installationScope,
         expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+        beforeReplace: input.beforeReplace,
       })
     },
     () => rm(sourceRoot, { recursive: true, force: true }),

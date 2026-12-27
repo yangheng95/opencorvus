@@ -127,6 +127,7 @@ export function SessionMessageRoutes() {
                 schema: resolver(
                   z.union([
                     BAD_REQUEST_SCHEMA,
+                    EditUnsupportedError.Schema,
                     NamedError.Unknown.Schema.extend({ name: z.literal("EmptySessionCompactionError") }),
                     Provider.ModelNotFoundError.Schema,
                     MissingModelConfigError.Schema,
@@ -216,11 +217,32 @@ export function SessionMessageRoutes() {
           )
           return c.json(success)
         } catch (error) {
-          if (EditUnsupportedError.isInstance(error) && error.data.sessionID === sessionID) {
-            return c.json(badRequestBody(error.data.message), 400)
-          }
           const cancelled = findCompactionCancelledError(error, { sessionID, controlID: pending.controlID })
           if (cancelled) {
+            if (pending.controlID) {
+              let persisted = SessionControl.get(pending.controlID)
+              if (persisted?.status === "pending") {
+                SessionControl.cancelPendingUnleased({
+                  sessionID,
+                  controlIDs: [pending.controlID],
+                  error: `CompactionCancelledError: ${cancelled.data.message}`,
+                  payload: {
+                    error_name: "CompactionCancelledError",
+                    error_reason: "cancelled",
+                    error_message: cancelled.data.message,
+                    error_data: cancelled.data,
+                  },
+                })
+                persisted = SessionControl.get(pending.controlID)
+              }
+              if (persisted?.status === "consumed") {
+                const committedID = persisted.payload.result_summary_message_id
+                if (typeof committedID === "string") {
+                  const committed = await MessageStore.get({ sessionID, messageID: committedID }).catch(() => undefined)
+                  if (committed) return c.json(CompactionHandoff.isCheckpoint(committed))
+                }
+              }
+            }
             return c.json(cancelled.toObject(), 409)
           }
           const invalidSummary = findCompactionSummaryInvalidError(error)

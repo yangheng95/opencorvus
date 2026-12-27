@@ -3,7 +3,7 @@ import { canonicalForkSearchPattern } from "@/session/fork-search"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { taskUpdatedTimeSql } from "@/engine/store"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
-import { Project } from "@/project/project"
+import { matchingStoredDirectories } from "@/session/directory-filter"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, sql } from "@/storage/db"
@@ -53,7 +53,7 @@ function canonicalDirectoryFilterValues(db: Database.TxOrDb, rawDirectory: strin
   for (const row of db.selectDistinct({ directory: SessionTable.directory }).from(SessionTable).all()) {
     candidates.add(row.directory)
   }
-  const matched = [...candidates].filter((candidate) => Project.samePath(candidate, trimmed))
+  const matched = matchingStoredDirectories(candidates, trimmed)
   return matched.length > 0 ? matched : [trimmed]
 }
 

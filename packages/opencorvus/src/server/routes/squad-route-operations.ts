@@ -46,7 +46,8 @@ export async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
       error instanceof ExpertSquadPackageError ||
       error instanceof ExpertSquadCatalogCursorInvalidError ||
       error instanceof ExpertSquadCatalogRevisionConflictError ||
-      error instanceof ExpertSquadPackageManager.ExpertSquadPackageMutationConflictError
+      error instanceof ExpertSquadPackageManager.ExpertSquadPackageMutationConflictError ||
+      error instanceof ExpertSquadPackageManager.ExpertSquadReplacementSkillMountConflictError
     ) {
       throw error
     }
@@ -81,6 +82,66 @@ export async function packageConfiguration(input: {
   }
 }
 
+export async function assertReplacementSkillMountsCompatible(input: {
+  id: string
+  installationScope: ExpertSquadPackageLocations.InstallationScope
+  projectDirectory: string
+  manifest: ExpertSquadRegistry.Manifest
+}): Promise<void> {
+  const directories = await squadRemovalDirectories({
+    id: input.id,
+    installationScope: input.installationScope,
+    projectDirectory: input.projectDirectory,
+  })
+  const conflicts: Array<{
+    scope: "project" | "session"
+    targetID: string
+    agentID: string
+    reason: "undeclared_agent" | "not_skill_mountable"
+    skillRefs: string[]
+  }> = []
+  for (const directory of directories) {
+    if (input.installationScope === "global") {
+      const discovered = await ExpertSquadRegistry.discoverInstalledPackageIdentities(directory)
+      if (discovered.some((entry) => entry.id === input.id && entry.location === "project")) continue
+    }
+    await Instance.provide({
+      directory,
+      fn: async () => {
+        const projectConfig = await Config.getProject()
+        for (const issue of PromptProfileResolver.findIncompatibleSkillMountsForManifest({
+          expertSquadID: input.id,
+          manifest: input.manifest,
+          skillMounts: projectConfig.skill_mounts,
+        })) {
+          conflicts.push({ scope: "project", targetID: Instance.project.id, ...issue })
+        }
+        for (const session of Session.rootSessionsByID()) {
+          if (taskPackageRevisionForSession(session.id)) continue
+          const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
+          for (const issue of PromptProfileResolver.findIncompatibleSkillMountsForManifest({
+            expertSquadID: input.id,
+            manifest: input.manifest,
+            skillMounts: overlay.skill_mounts,
+          })) {
+            conflicts.push({ scope: "session", targetID: session.id, ...issue })
+          }
+        }
+      },
+    })
+  }
+  if (conflicts.length === 0) return
+  const summary = conflicts
+    .map((item) => `${item.scope}:${item.targetID} agent ${item.agentID} (${item.skillRefs.join(", ")})`)
+    .join("; ")
+  throw new ExpertSquadPackageManager.ExpertSquadReplacementSkillMountConflictError({
+    id: input.id,
+    installationScope: input.installationScope,
+    conflicts,
+    message: `Cannot replace expert squad ${input.id} while existing skill_mounts reference incompatible agents: ${summary}. Clear or reassign those skill mounts before retrying.`,
+  })
+}
+
 export async function replacePackageReferences(input: {
   id: string
   installationScope: ExpertSquadPackageLocations.InstallationScope
@@ -100,20 +161,41 @@ export async function replacePackageReferences(input: {
     }
   }
   for (const directory of directories) {
+    const discovered = await ExpertSquadRegistry.discoverInstalledPackageIdentities(directory)
+    const clearSkillMounts = !discovered.some(
+      (entry) => entry.id === input.id && entry.location !== input.installationScope,
+    )
     await Instance.provide({
       directory,
       fn: async () => {
         const projectConfig = await Config.getProject()
-        if (PromptProfileConfigSchema.parse(projectConfig.prompt_profile).active === input.id) {
+        const projectActiveMatches = PromptProfileConfigSchema.parse(projectConfig.prompt_profile).active === input.id
+        const projectMountsMatch =
+          clearSkillMounts &&
+          Boolean(projectConfig.skill_mounts && Object.hasOwn(projectConfig.skill_mounts, input.id))
+        if (projectActiveMatches || projectMountsMatch) {
           await Config.updateProjectPatchAtomic((current) => {
-            if (current.prompt_profile?.active !== input.id) return {}
-            replaced.projects++
-            return { prompt_profile: { active: input.replacementID } }
+            const hasActive = current.prompt_profile?.active === input.id
+            const hasMounts =
+              clearSkillMounts && Boolean(current.skill_mounts && Object.hasOwn(current.skill_mounts, input.id))
+            if (!hasActive && !hasMounts) return {}
+            if (hasActive) replaced.projects++
+            return {
+              ...(hasActive ? { prompt_profile: { active: input.replacementID } } : {}),
+              ...(hasMounts ? { skill_mounts: { [input.id]: null } } : {}),
+            }
           })
         }
         for (const session of Session.rootSessionsByID()) {
-          if (Config.parseStoredOverlay(session.metadata?.configOverlay).prompt_profile?.active === input.id) {
-            if (await Session.replaceRootPromptProfile(session.id, input.id, input.replacementID)) replaced.sessions++
+          const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
+          const hasActive = overlay.prompt_profile?.active === input.id
+          const hasMounts =
+            clearSkillMounts && Boolean(overlay.skill_mounts && Object.hasOwn(overlay.skill_mounts, input.id))
+          if (hasActive || hasMounts) {
+            const updated = await Session.replaceRootPromptProfile(session.id, input.id, input.replacementID, {
+              clearSkillMounts,
+            })
+            if (updated && hasActive) replaced.sessions++
           }
         }
       },

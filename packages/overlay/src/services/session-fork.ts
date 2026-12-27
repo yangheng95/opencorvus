@@ -1,6 +1,8 @@
 import { createSignal } from "solid-js"
+import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
+import type { ComposerDraftAttachment } from "./composer-draft-records"
 import type { CardNode } from "../store/card-tree"
 import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
@@ -124,6 +126,66 @@ export function canForkChatInWorktree(
     return false
   }
   return true
+}
+
+export function extractTurnForkDraftAttachments(
+  parts: readonly unknown[] | undefined,
+  targetDirectory?: string,
+): ComposerDraftAttachment[] {
+  if (!Array.isArray(parts)) return []
+  const attachments: ComposerDraftAttachment[] = []
+  const seen = new Set<string>()
+  for (const raw of parts) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue
+    const part = raw as Record<string, unknown>
+    if (part.type !== "file") continue
+    const url = typeof part.url === "string" ? part.url.trim() : ""
+    if (!url || seen.has(url)) continue
+    seen.add(url)
+    const mime =
+      typeof part.mime === "string" && part.mime.trim() ? part.mime.trim() : "application/octet-stream"
+    const fallbackName = (() => {
+      const segment = url.split("?")[0]?.split("/").pop()
+      return segment ? decodeURIComponent(segment) : "attachment"
+    })()
+    const filename =
+      typeof part.filename === "string" && part.filename.trim() ? part.filename.trim() : fallbackName
+    const kind: "file" | "folder" = mime === DIRECTORY_REFERENCE_MIME ? "folder" : "file"
+    const shaMatch = url.match(/^\/attachment\/[^/]+\/([a-f0-9]{64})(?:\.[^/?#]+)?(?:[?#]|$)/i)
+    const sha =
+      typeof part.sha === "string" && part.sha.trim()
+        ? part.sha.trim()
+        : shaMatch?.[1]
+    const size = typeof part.size === "number" && Number.isFinite(part.size) ? part.size : 0
+    attachments.push({
+      url,
+      mime,
+      filename,
+      kind,
+      size,
+      ...(sha ? { sha } : {}),
+      ...(targetDirectory?.trim() ? { directory: targetDirectory.trim() } : {}),
+    })
+  }
+  return attachments
+}
+
+export async function loadTurnForkDraftAttachments(input: {
+  sessionID: string
+  messageID: string
+  directory: string
+  targetDirectory: string
+  authority?: ApiAuthority
+}): Promise<ComposerDraftAttachment[]> {
+  const path = directoryScopedPath(
+    `session/${encodeURIComponent(input.sessionID)}/message/${encodeURIComponent(input.messageID)}`,
+    input.directory,
+    "load fork source message",
+  )
+  const response = await apiJson<{ parts?: unknown[] }>(path, {
+    authority: input.authority,
+  })
+  return extractTurnForkDraftAttachments(response?.parts, input.targetDirectory)
 }
 
 export function resolveTurnForkBoundary(

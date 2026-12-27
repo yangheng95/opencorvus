@@ -6,7 +6,11 @@ import { assertSessionExecutionNotArchivedInTransaction } from "./archive-target
 import { SessionEventLog } from "./event-log"
 import { sessionControlKinds, SessionControlEventTable as Receipt, SessionControlRecordTable as Request } from "./session.sql"
 import { isDeepStrictEqual } from "node:util"
-import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
+import {
+  activeControlLeaseInTransaction,
+  assertControlLeaseInTransaction,
+  releaseControlLeaseInTransaction,
+} from "@/engine/control-lease"
 
 export namespace SessionControl {
   const PersistedPayload = z.record(z.string(), z.json())
@@ -259,5 +263,60 @@ export namespace SessionControl {
       publishTransition(db, current)
       return current
     })
+  }
+
+  /** Atomically fail matching pending controls that do not hold an active control lease. */
+  export function cancelPendingUnleasedInTransaction(
+    db: Database.TxOrDb,
+    input: {
+      sessionID: string
+      controlIDs?: readonly string[]
+      kinds?: readonly Kind[]
+      error: string
+      payload?: z.input<typeof PersistedPayload>
+    },
+  ): Record[] {
+    Database.requireActiveTransaction("SessionControl.cancelPendingUnleasedInTransaction")
+    const ids = input.controlIDs ? [...new Set(input.controlIDs.filter(Boolean))] : []
+    const kinds = input.kinds ? [...new Set(input.kinds)] : []
+    if (ids.length === 0 && kinds.length === 0) return []
+    const pendingRows = read(db, eq(Request.session_id, input.sessionID), pendingReceipt).filter(
+      (record) =>
+        (ids.length > 0 && ids.includes(record.id)) ||
+        (kinds.length > 0 && kinds.includes(record.kind)),
+    )
+    if (pendingRows.length === 0) return []
+    const checkedAt = Date.now()
+    const basePayload = input.payload ? PersistedPayload.parse(input.payload) : {}
+    const settled: Record[] = []
+    for (const current of pendingRows) {
+      if (activeControlLeaseInTransaction(db, "session_control", current.id, checkedAt)) continue
+      const now = Math.max(checkedAt, current.time.created + 1, current.time.updated + 1)
+      const failurePayload: { [key: string]: unknown } = { ...basePayload, error: input.error }
+      if (
+        failurePayload.error_data &&
+        typeof failurePayload.error_data === "object" &&
+        !Array.isArray(failurePayload.error_data)
+      ) {
+        failurePayload.error_data = {
+          ...(failurePayload.error_data as { [key: string]: unknown }),
+          controlID: current.id,
+        }
+      }
+      writeTerminal(db, current, "failed", now, failurePayload)
+      publishTransition(db, current)
+      settled.push(current)
+    }
+    return settled
+  }
+
+  export function cancelPendingUnleased(input: {
+    sessionID: string
+    controlIDs?: readonly string[]
+    kinds?: readonly Kind[]
+    error: string
+    payload?: z.input<typeof PersistedPayload>
+  }): Record[] {
+    return Database.immediateTransaction((db) => cancelPendingUnleasedInTransaction(db, input))
   }
 }

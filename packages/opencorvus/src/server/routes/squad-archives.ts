@@ -15,7 +15,7 @@ import {
   ExportResult,
   ExportInput,
 } from "./squad-route-contracts"
-import { packageRoute, assertEmptyJsonBody } from "./squad-route-operations"
+import { packageRoute, assertEmptyJsonBody, assertReplacementSkillMountsCompatible } from "./squad-route-operations"
 
 export function squadArchives() {
   return new Hono()
@@ -99,7 +99,11 @@ export function squadArchives() {
             },
           },
           400: badRequestOrNamedErrorResponse("Expert squad package import rejected", "ExpertSquadPackageError"),
-          409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
+          409: namedErrorResponse(
+            "Expert squad package changed or existing skill mounts are incompatible with replacement",
+            "ExpertSquadPackageMutationConflictError",
+            "ExpertSquadReplacementSkillMountConflictError",
+          ),
         },
       }),
       validator("json", ImportFolderInput),
@@ -112,6 +116,13 @@ export function squadArchives() {
               sourceDirectory: input.sourceDirectory,
               installationScope: input.installationScope,
               expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+              beforeReplace: (loaded) =>
+                assertReplacementSkillMountsCompatible({
+                  id: loaded.id,
+                  installationScope: input.installationScope,
+                  projectDirectory: Instance.project.worktree,
+                  manifest: loaded.manifest,
+                }),
             }),
           ),
         )
@@ -134,7 +145,11 @@ export function squadArchives() {
             },
           },
           400: badRequestOrNamedErrorResponse("Expert squad package import rejected", "ExpertSquadPackageError"),
-          409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
+          409: namedErrorResponse(
+            "Expert squad package changed or existing skill mounts are incompatible with replacement",
+            "ExpertSquadPackageMutationConflictError",
+            "ExpertSquadReplacementSkillMountConflictError",
+          ),
         },
       }),
       validator("json", ImportFileInput),
@@ -148,6 +163,13 @@ export function squadArchives() {
               filename: input.filename,
               installationScope: input.installationScope,
               expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+              beforeReplace: (loaded) =>
+                assertReplacementSkillMountsCompatible({
+                  id: loaded.id,
+                  installationScope: input.installationScope,
+                  projectDirectory: Instance.project.worktree,
+                  manifest: loaded.manifest,
+                }),
             }),
           ),
         )
@@ -166,7 +188,11 @@ export function squadArchives() {
             content: { "application/json": { schema: resolver(PackageMutationReceipt) } },
           },
           400: badRequestOrNamedErrorResponse("Expert squad package import rejected", "ExpertSquadPackageError"),
-          409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
+          409: namedErrorResponse(
+            "Expert squad package changed or existing skill mounts are incompatible with replacement",
+            "ExpertSquadPackageMutationConflictError",
+            "ExpertSquadReplacementSkillMountConflictError",
+          ),
         },
       }),
       validator("json", ImportExactFileInput),
@@ -184,6 +210,13 @@ export function squadArchives() {
               expectedID: input.expectedID,
               expectedVersion: input.expectedVersion,
               expectedPackageDigest: input.expectedPackageDigest,
+              beforeReplace: (loaded) =>
+                assertReplacementSkillMountsCompatible({
+                  id: loaded.id,
+                  installationScope: input.installationScope,
+                  projectDirectory: Instance.project.worktree,
+                  manifest: loaded.manifest,
+                }),
             }),
           ),
         )

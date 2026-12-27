@@ -161,6 +161,7 @@
     display: none;
   }
 
+  .oc-composer-dock .oc-goal-hud:has(.oc-goal-pill[data-has-goal="true"]),
   .oc-composer-dock .oc-goal-pill[data-has-goal="true"] {
     flex: 0 0 auto;
   }
@@ -169,7 +170,29 @@
 @container (width < 420px) {
   /* breakpoint: --ui-breakpoint-xs */
   .oc-composer-dock .oc-stat-pill__speed,
+  .oc-composer-dock .oc-goal-pill__progress-group,
   .oc-global-dock .oc-stat-pill__speed {
+    display: none;
+  }
+}
+
+@container (width < 340px) {
+  .oc-composer-dock .oc-goal-hud:has(.oc-goal-pill[data-has-goal="false"]),
+  .oc-composer-dock .oc-goal-pill[data-has-goal="false"] {
+    flex: 0 0 auto;
+  }
+
+  .oc-composer-dock .oc-goal-pill[data-has-goal="false"] .oc-goal-pill__label {
+    display: none;
+  }
+
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"] {
+    display: none;
+  }
+}
+
+@container (width < 220px) {
+  .oc-composer-dock .oc-goal-pill .oc-goal-pill__label {
     display: none;
   }
 }

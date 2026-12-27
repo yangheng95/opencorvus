@@ -22,7 +22,12 @@ export {
   type ResolvedSkillProjection,
 } from "./contract"
 export { schedulerHarnessGrants, workerHarnessGrants } from "./harness"
-export { assertSkillMountConfig } from "./package"
+export {
+  assertSkillMountConfig,
+  findIncompatibleSkillMountsForManifest,
+  SkillMountReferenceError,
+  type SkillMountManifestIncompatibility,
+} from "./package"
 export {
   packageToolProviderName,
   packageMcpToolProviderName,

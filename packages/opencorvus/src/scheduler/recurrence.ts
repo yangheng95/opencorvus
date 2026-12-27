@@ -46,23 +46,26 @@ export namespace Recurrence {
     return Object.freeze({ normalized: normalize(rule) })
   }
 
-  function canonicalDatePropertyPrefix(rule: string, property: string, prefix: string): string {
+  function canonicalDatePropertyPrefix(rule: string, property: string, prefix: string): { prefix: string; hasTimeZone: boolean } {
     const params = prefix.split(";").slice(1)
-    if (params.length === 0) return property
+    if (params.length === 0) return { prefix: property, hasTimeZone: false }
     const canonicalParams: string[] = []
+    let hasTimeZone = false
     for (const param of params) {
       const eq = param.indexOf("=")
       if (eq === -1) invalid(rule, `Invalid ${property} parameter: ${param}`)
       const key = param.slice(0, eq).toUpperCase()
       const paramValue = param.slice(eq + 1)
       if (key === "TZID") {
+        if (hasTimeZone) invalid(rule, `Duplicate TZID parameter on ${property}`)
         assertTimeZone(rule, paramValue)
+        hasTimeZone = true
         canonicalParams.push(`TZID=${paramValue}`)
       } else {
         canonicalParams.push(`${key}=${paramValue}`)
       }
     }
-    return `${property};${canonicalParams.join(";")}`
+    return { prefix: `${property};${canonicalParams.join(";")}`, hasTimeZone }
   }
 
   function parseRaw(rule: string) {
@@ -83,10 +86,13 @@ export namespace Recurrence {
       const property = prefix.split(";")[0]!.toUpperCase()
       const value = line.slice(separator + 1)
       if (["DTSTART", "RDATE", "EXDATE"].includes(property)) {
-        const canonicalPrefix = canonicalDatePropertyPrefix(rule, property, prefix)
+        const { prefix: canonicalPrefix, hasTimeZone } = canonicalDatePropertyPrefix(rule, property, prefix)
         const canonicalDates: string[] = []
         for (const date of value.split(",")) {
           const upperDate = date.toUpperCase()
+          if (hasTimeZone && upperDate.endsWith("Z")) {
+            invalid(rule, `${property} cannot combine TZID with UTC Z suffix: ${date}`)
+          }
           assertCalendarDate(rule, upperDate, property)
           canonicalDates.push(upperDate)
         }

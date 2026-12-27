@@ -13,6 +13,30 @@ function physicalDirectory(directory: string): string {
   }
 }
 
+export function samePhysicalOrLexicalDirectory(candidate: string, rawDirectory: string): boolean {
+  const resolved = Filesystem.resolve(rawDirectory)
+  const resolvedPhysical = physicalDirectory(rawDirectory)
+  return (
+    Project.samePath(candidate, resolved) ||
+    Project.samePath(physicalDirectory(candidate), resolvedPhysical)
+  )
+}
+
+export function matchingStoredDirectories(candidates: Iterable<string>, rawDirectory: string): string[] {
+  const resolved = Filesystem.resolve(rawDirectory)
+  const resolvedPhysical = physicalDirectory(rawDirectory)
+  const matched: string[] = []
+  for (const candidate of candidates) {
+    if (
+      Project.samePath(candidate, resolved) ||
+      Project.samePath(physicalDirectory(candidate), resolvedPhysical)
+    ) {
+      matched.push(candidate)
+    }
+  }
+  return matched
+}
+
 /** Match lexical and physical symlink/junction directory variants through the
  * existing Project primitive (while still separating distinct Git worktrees),
  * then bind actual saved values before the caller's ordering and pagination.
@@ -24,17 +48,14 @@ export function sessionDirectoryFilterCondition(
 ): SQL | undefined {
   const trimmed = directory?.trim()
   if (!trimmed) return undefined
-  const resolved = Filesystem.resolve(trimmed)
-  const resolvedPhysical = physicalDirectory(trimmed)
-  const values = db.selectDistinct({ directory: SessionTable.directory })
-    .from(SessionTable)
-    .where(projectID ? eq(SessionTable.project_id, projectID) : undefined)
-    .all()
-    .filter(
-      (row) =>
-        Project.samePath(row.directory, resolved) ||
-        Project.samePath(physicalDirectory(row.directory), resolvedPhysical),
-    )
-    .map((row) => row.directory)
+  const values = matchingStoredDirectories(
+    db
+      .selectDistinct({ directory: SessionTable.directory })
+      .from(SessionTable)
+      .where(projectID ? eq(SessionTable.project_id, projectID) : undefined)
+      .all()
+      .map((row) => row.directory),
+    trimmed,
+  )
   return inArray(SessionTable.directory, values)
 }

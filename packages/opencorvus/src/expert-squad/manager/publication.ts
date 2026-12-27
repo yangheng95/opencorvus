@@ -58,6 +58,7 @@ export async function publishLoadedSourceDirectory(input: {
   targetLocation: ExpertSquadPackageLocations.Location
   generation?: ExpertSquadGenerationMetadata
   durableReceipt?: DurableMutationReceipt
+  beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>
 }): Promise<PackageMutationReceipt> {
   const source = Filesystem.resolve(input.sourceDirectory)
   const loaded = input.loaded
@@ -153,6 +154,9 @@ export async function publishLoadedSourceDirectory(input: {
           },
           configuration: loaded.manifest.configuration,
         })
+      }
+      if (input.beforeReplace) {
+        await input.beforeReplace(loaded)
       }
     }
 
@@ -391,6 +395,7 @@ export async function installSourceDirectory(input: ImportDirectoryInput & { all
     replacementOperation: input.expectedCurrentPackageDigest === undefined ? undefined : "replaced",
     targetLocation: ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory),
     generation: input.generation,
+    beforeReplace: input.beforeReplace,
   })
 }
 

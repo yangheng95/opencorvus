@@ -36,10 +36,12 @@ import {
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
+import { SessionControl } from "./control"
 import { SessionContext } from "./context"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
+import { CompactionCancelledError, findCompactionCancelledError } from "./loop-compaction-control"
 import { Message } from "./message"
 import { EffectiveConfig } from "@/config/effective"
 import { Provider } from "@/provider/provider"
@@ -135,7 +137,10 @@ export namespace SessionHarnessDriver {
               const reqID = op.type === "steer" ? op.requestID ?? op.submissionID : submissionID
               const identity = await preflightInboxSelection(session, {
                 requestID: reqID,
-                agent: op.agent, model: op.model, variant: op.variant,
+                agent: op.agent,
+                model: op.model,
+                variant: op.variant,
+                wakeup: op.type === "steer" ? op.wakeup === true : true,
               })
               const { agentID } = identity
               // A stop or withdrawal during role resolution precedes this admission.
@@ -279,6 +284,25 @@ export namespace SessionHarnessDriver {
               stopBackground: op.stopBackground === true,
               expectedInputMessageID: op.expectedInputMessageID,
             })
+            if (!op.expectedInputMessageID) {
+              const cancelMessage = origin.reason || "Compaction cancelled"
+              SessionControl.cancelPendingUnleased({
+                sessionID,
+                kinds: ["manual_summarize"],
+                error: `CompactionCancelledError: ${cancelMessage}`,
+                payload: {
+                  error_name: "CompactionCancelledError",
+                  error_reason: "cancelled",
+                  error_message: cancelMessage,
+                  error_data: {
+                    sessionID,
+                    message: cancelMessage,
+                    source: origin.source,
+                    ...(origin.requestID ? { requestID: origin.requestID } : {}),
+                  },
+                },
+              })
+            }
             return {
               submissionID,
               sessionID,
@@ -323,16 +347,46 @@ export namespace SessionHarnessDriver {
             const shouldSettle =
               op.wait === true || (op.wait !== false && !SessionPrompt.hasOwnedPrompt(sessionID, session.directory))
             if (shouldSettle) {
-              const settled = await SessionPrompt.loop({
-                sessionID,
-                result_mode: "summary",
-                summary_source_message_id: lastUser.info.id,
-                summary_control_id: control.id,
-                peer_wait_signal: options?.signal,
-              })
-              settledMessageID = settled.info.id
-              validSummary =
-                CompactionHandoff.isCheckpoint(settled)
+              try {
+                const settled = await SessionPrompt.loop({
+                  sessionID,
+                  result_mode: "summary",
+                  summary_source_message_id: lastUser.info.id,
+                  summary_control_id: control.id,
+                  peer_wait_signal: options?.signal,
+                })
+                settledMessageID = settled.info.id
+                validSummary = CompactionHandoff.isCheckpoint(settled)
+              } catch (error) {
+                const cancelled = findCompactionCancelledError(error, { sessionID, controlID: control.id })
+                if (!cancelled) throw error
+                let persisted = SessionControl.get(control.id)
+                if (persisted?.status === "pending") {
+                  SessionControl.cancelPendingUnleased({
+                    sessionID,
+                    controlIDs: [control.id],
+                    error: `CompactionCancelledError: ${cancelled.data.message}`,
+                    payload: {
+                      error_name: CompactionCancelledError.name,
+                      error_reason: "cancelled",
+                      error_message: cancelled.data.message,
+                      error_data: cancelled.data,
+                    },
+                  })
+                  persisted = SessionControl.get(control.id)
+                }
+                if (persisted?.status === "consumed") {
+                  const committedID = persisted.payload.result_summary_message_id
+                  if (typeof committedID === "string") {
+                    const committed = await MessageStore.get({ sessionID, messageID: committedID }).catch(() => undefined)
+                    if (committed) {
+                      settledMessageID = committed.info.id
+                      validSummary = CompactionHandoff.isCheckpoint(committed)
+                    }
+                  }
+                }
+                if (settledMessageID === undefined) throw cancelled
+              }
             }
             return {
               submissionID,

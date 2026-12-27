@@ -685,6 +685,7 @@ export namespace SessionPromptOwner {
     generation: string,
     mode: "finish" | "stop",
     onExecutingInput?: (db: Database.TxOrDb, messageID: string) => void,
+    onClose?: (db: Database.TxOrDb) => void,
   ) {
     const table = SessionPromptOwnerTable
     Database.immediateTransaction((db) => {
@@ -694,6 +695,7 @@ export namespace SessionPromptOwner {
       if (onExecutingInput && owner.active_input_message_id && ownedByProcess(owner, currentRuntimeProcessOccurrence())) {
         onExecutingInput(db, owner.active_input_message_id)
       }
+      onClose?.(db)
       db.update(table).set({ inbox_closing: true, active_input_message_id: null })
         .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run()
     })

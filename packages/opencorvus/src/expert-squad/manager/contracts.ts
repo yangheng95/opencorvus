@@ -1,5 +1,6 @@
 import { ExpertSquadPackageLocations } from "../locations"
 import type { ExpertSquadGenerationMetadata } from "../installation-metadata"
+import type { ExpertSquadRegistry } from "../registry"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import type { ProductPillar } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
@@ -81,6 +82,7 @@ export interface ImportDirectoryInput {
   installationScope: ExpertSquadPackageLocations.InstallationScope
   generation?: ExpertSquadGenerationMetadata
   expectedCurrentPackageDigest?: string
+  beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>
 }
 
 export interface ValidateDirectoryInput {
@@ -98,6 +100,7 @@ export interface ImportArchiveInput {
   expectedID?: string
   expectedVersion?: string
   expectedPackageDigest?: string
+  beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>
 }
 
 export interface ExportInput {
@@ -144,6 +147,24 @@ export const ExpertSquadPackageMutationConflictError = NamedError.create(
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .nullable(),
+  }),
+)
+
+export const ExpertSquadReplacementSkillMountConflictError = NamedError.create(
+  "ExpertSquadReplacementSkillMountConflictError",
+  z.object({
+    message: z.string(),
+    id: z.string(),
+    installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
+    conflicts: z.array(
+      z.object({
+        scope: z.enum(["project", "session"]),
+        targetID: z.string(),
+        agentID: z.string(),
+        reason: z.enum(["undeclared_agent", "not_skill_mountable"]),
+        skillRefs: z.array(z.string()),
+      }),
+    ),
   }),
 )
 

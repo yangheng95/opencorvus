@@ -97,9 +97,14 @@ export const Expiry = z
   .meta({ ref: "QuestionExpiry" })
 export type Expiry = z.infer<typeof Expiry>
 
+export const QuestionIdentity = z
+  .string()
+  .regex(Identifier.canonicalPattern("question"), { message: "Invalid canonical question identifier" })
+  .meta({ ref: "QuestionIdentity" })
+
 export const Request = z
   .object({
-    id: Identifier.schema("question"),
+    id: QuestionIdentity,
     sessionID: Identifier.schema("session"),
     timeCreated: z.number().int().positive(),
     questions: z.array(Info).describe("Questions to ask"),

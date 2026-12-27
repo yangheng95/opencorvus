@@ -12,8 +12,15 @@ type Capabilities = {
   enqueue: boolean; edit: boolean; remove: boolean; reorder: boolean
   steer: boolean; resume: boolean; clear: boolean
 }
+type ParkedFailure = { reason: string; name?: string; message?: string }
 type InboxView<T> = {
-  sessionID: string; revision: number; nextTurn: T[]; nextStep: T[]; parked: boolean; capabilities: Capabilities
+  sessionID: string
+  revision: number
+  nextTurn: T[]
+  nextStep: T[]
+  parked: boolean
+  lastFailure?: ParkedFailure
+  capabilities: Capabilities
 }
 
 export function cursorForView({ revision, parked, capabilities }: InboxView<unknown>): ViewCursor {
@@ -28,7 +35,7 @@ type Read<Db> = <T>(read: (db: Db) => T, ...sync: T extends PromiseLike<unknown>
 
 export function createInboxView<
   Db, Entry extends { id: string; sourceKind: string; author: string },
-  ProjectionState extends Lanes<Entry> & { sessionID: string; revision: number },
+  ProjectionState extends Lanes<Entry> & { sessionID: string; revision: number; lastFailure?: ParkedFailure },
   Queue extends Lanes<Position> & { sessionID: string; revision: number; activeClaim?: { claimID: string; ownerGeneration: string; items: readonly Position[] } }, Authority extends Owner, Observation,
   Row extends { sessionID: string },
 >({
@@ -177,12 +184,14 @@ export function createInboxView<
         ? SessionPromptOwner.pendingDeadOwnerWakeThroughInTransaction(db, state.sessionID, recovery.observed)
         : 0
     const recoveringWake = deadWakeThrough > 0 && pendingThrough(recovery!.queue, deadWakeThrough)
+    const parked = !activeExecution && !recoveringWake && hasPendingItems
     return {
       sessionID: state.sessionID,
       revision: state.revision,
       nextTurn: [...state.nextTurn],
       nextStep: [...state.nextStep],
-      parked: !activeExecution && !recoveringWake && hasPendingItems,
+      parked,
+      ...(parked && state.lastFailure ? { lastFailure: state.lastFailure } : {}),
       capabilities: capabilitiesForSessionInTransaction(db, state, activeExecution, recoveringWake),
     }
   }

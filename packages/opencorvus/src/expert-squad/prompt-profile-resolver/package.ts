@@ -223,6 +223,66 @@ export function skillInventoryByName(skills: Skill.Info[]): ReadonlyMap<string, 
   return result
 }
 
+export const SkillMountReferenceError = NamedError.create(
+  "SkillMountReferenceError",
+  z.object({
+    expertSquadID: z.string(),
+    agentID: z.string().optional(),
+    defaultSkillRef: z.string().optional(),
+    reason: z.enum([
+      "unknown_squad",
+      "undeclared_agent",
+      "not_skill_mountable",
+      "missing_default_skill",
+      "builtin_collision",
+      "manifest_mismatch",
+    ]),
+    message: z.string(),
+  }),
+)
+
+export interface SkillMountManifestIncompatibility {
+  agentID: string
+  reason: "undeclared_agent" | "not_skill_mountable"
+  skillRefs: string[]
+}
+
+export function findIncompatibleSkillMountsForManifest(input: {
+  expertSquadID: string
+  manifest: ExpertSquadRegistry.Manifest
+  skillMounts: Config.Info["skill_mounts"] | Config.Overlay["skill_mounts"]
+}): SkillMountManifestIncompatibility[] {
+  const mounts = input.skillMounts?.[input.expertSquadID]
+  if (!mounts) return []
+  const projections = new Map(
+    ExpertSquadRegistry.agentProjectionEntries(input.manifest).map((entry) => [entry.agentID, entry]),
+  )
+  const conflicts: SkillMountManifestIncompatibility[] = []
+  for (const [agentID, overrides] of Object.entries(mounts)) {
+    if (!overrides) continue
+    const skillRefs = Object.entries(overrides)
+      .filter(([, value]) => value !== null && value !== undefined)
+      .map(([ref]) => ref)
+      .sort(compareCanonicalStrings)
+    if (skillRefs.length === 0) continue
+    const baseRole =
+      agentID === "orchestrator"
+        ? "orchestrator"
+        : agentID === UNIVERSAL_BUILD_AGENT_ID
+          ? universalBuildProjection.base_role
+          : projections.get(agentID)?.baseRole
+    if (!baseRole) {
+      conflicts.push({ agentID, reason: "undeclared_agent", skillRefs })
+      continue
+    }
+    const skillMountable = baseRole === "orchestrator" ? true : RuntimeTemplateRegistry.get(baseRole).skillMountable
+    if (!skillMountable) {
+      conflicts.push({ agentID, reason: "not_skill_mountable", skillRefs })
+    }
+  }
+  return conflicts
+}
+
 function assertPackageSkillMounts(input: {
   active: SkillMountProfilePackage
   defaultSkillsByName: ReadonlyMap<string, Skill.Info>
@@ -243,22 +303,32 @@ function assertPackageSkillMounts(input: {
           ? universalBuildProjection.base_role
           : projections.get(agentID)?.baseRole
     if (!baseRole) {
-      throw new Error(
-        `Expert squad ${input.active.profileID} skill_mounts references undeclared dynamic agent ${JSON.stringify(agentID)}.`,
-      )
+      throw new SkillMountReferenceError({
+        expertSquadID: input.active.profileID,
+        agentID,
+        reason: "undeclared_agent",
+        message: `Expert squad ${input.active.profileID} skill_mounts references undeclared dynamic agent ${JSON.stringify(agentID)}.`,
+      })
     }
     const skillMountable = baseRole === "orchestrator" ? true : RuntimeTemplateRegistry.get(baseRole).skillMountable
     if (!skillMountable) {
-      throw new Error(
-        `Expert squad ${input.active.profileID} agent ${agentID} uses base role ${baseRole}, which does not allow operator skill mounts.`,
-      )
+      throw new SkillMountReferenceError({
+        expertSquadID: input.active.profileID,
+        agentID,
+        reason: "not_skill_mountable",
+        message: `Expert squad ${input.active.profileID} agent ${agentID} uses base role ${baseRole}, which does not allow operator skill mounts.`,
+      })
     }
     for (const ref of Object.keys(overrides)) {
       const name = defaultSkillNameFromRef(ref)
       if (!input.defaultSkillsByName.has(name)) {
-        throw new Error(
-          `Expert squad ${input.active.profileID} agent ${agentID} skill_mounts references missing default skill ${ref}.`,
-        )
+        throw new SkillMountReferenceError({
+          expertSquadID: input.active.profileID,
+          agentID,
+          defaultSkillRef: ref,
+          reason: "missing_default_skill",
+          message: `Expert squad ${input.active.profileID} agent ${agentID} skill_mounts references missing default skill ${ref}.`,
+        })
       }
     }
   }
@@ -291,7 +361,11 @@ export async function assertSkillMountConfig(input: {
         ? await ExpertSquadRegistry.loadPackageRevisionSnapshot(input.packageRevision.packageDigest)
         : undefined
     if (builtIn && !pinned && discovered.issues.some((issue) => issue.id === expertSquadID)) {
-      throw new Error(builtInCollisionMessage(expertSquadID))
+      throw new SkillMountReferenceError({
+        expertSquadID,
+        reason: "builtin_collision",
+        message: builtInCollisionMessage(expertSquadID),
+      })
     }
     const active: SkillMountProfilePackage = pinned
       ? {
@@ -311,12 +385,18 @@ export async function assertSkillMountConfig(input: {
               pkg: projectEntry,
             }
           : (() => {
-              throw new Error(`skill_mounts references unknown expert squad ${JSON.stringify(expertSquadID)}.`)
+              throw new SkillMountReferenceError({
+                expertSquadID,
+                reason: "unknown_squad",
+                message: `skill_mounts references unknown expert squad ${JSON.stringify(expertSquadID)}.`,
+              })
             })()
     if (active.pkg.id !== expertSquadID) {
-      throw new Error(
-        `Discovered expert squad ${JSON.stringify(expertSquadID)} loaded mismatched manifest id ${JSON.stringify(active.pkg.id)}.`,
-      )
+      throw new SkillMountReferenceError({
+        expertSquadID,
+        reason: "manifest_mismatch",
+        message: `Discovered expert squad ${JSON.stringify(expertSquadID)} loaded mismatched manifest id ${JSON.stringify(active.pkg.id)}.`,
+      })
     }
     assertPackageSkillMounts({
       active,

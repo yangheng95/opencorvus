@@ -271,3 +271,29 @@ export async function validateConfigModelReferences(
   }
   return supported
 }
+
+/** Validate newly authored or changed project-layer model references even when
+ * a higher-priority inline or managed override shadows them in `effective`. */
+export async function validateProjectAuthoredModelReferences(
+  effective: Config.Info,
+  authoredProject: Config.Source,
+  previousProject: Config.Source | undefined,
+  root = "config",
+) {
+  const previousRefs = new Map(
+    activeModelReferences(previousProject ?? {}).map((ref) => [
+      ref.path.join("."),
+      `${ref.providerID}/${ref.modelID}#${ref.variant ?? ""}`,
+    ]),
+  )
+  const changed = activeModelReferences(authoredProject).filter(
+    (ref) => previousRefs.get(ref.path.join(".")) !== `${ref.providerID}/${ref.modelID}#${ref.variant ?? ""}`,
+  )
+  if (changed.length === 0) return
+  const catalog = await Provider.validationCatalog(effective, "project")
+  for (const ref of changed) {
+    const model = Provider.getModelFromCatalog(catalog, ref.providerID, ref.modelID)
+    if (ref.variant === undefined) continue
+    resolveModelVariant(model, ref.variant, ref.path[0] === "model" ? root : [root, ...ref.path.slice(0, -1)].join("."))
+  }
+}

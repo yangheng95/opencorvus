@@ -459,6 +459,12 @@
   color: var(--text-soft);
 }
 
+.oc-goal-pill__progress-group {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
 .oc-goal-pill__progress {
   flex: none;
   white-space: nowrap;

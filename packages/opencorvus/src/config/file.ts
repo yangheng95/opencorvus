@@ -96,7 +96,7 @@ export async function writeConfigFile<T>(
     mode?: number
     resolve(source: Source): Promise<Info>
     scope: "project" | "global"
-    commit(merged: Source, persist: () => Promise<void>, explicitVariant: boolean): Promise<T>
+    commit(merged: Source, persist: () => Promise<void>, explicitVariant: boolean, existing: Source): Promise<T>
   },
 ) {
   const mode = configFileMode(Filesystem.resolve(filepath), hooks.mode)
@@ -157,6 +157,6 @@ export async function writeConfigFile<T>(
       candidate = await prepare(patchJsonc(candidate.text, CONFIG_SCHEMA_URL, ["$schema"]))
     }
     const { text: updated, merged } = candidate
-    return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated, mode), typeof selection.variant === "string")
+    return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated, mode), typeof selection.variant === "string", existing)
   }, "literal", mode)
 }

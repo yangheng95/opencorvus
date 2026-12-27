@@ -31,13 +31,13 @@ import { SessionPromptState } from "./prompt/state"
 // when the original selection has since disappeared from the catalog.
 export async function preflightInboxSelection(
   session: Session.Info,
-  input: { requestID?: string; agent?: string; variant?: string; model?: SessionInbox.ModelSelection },
+  input: { requestID?: string; agent?: string; variant?: string; model?: SessionInbox.ModelSelection; wakeup?: boolean },
 ) {
   const layers = await EffectiveConfig.layers({ sessionID: session.id, expectedProjectID: session.projectID })
   const config = await layers.effective()
   const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
   if (
-    (input.model !== undefined || input.variant !== undefined) &&
+    (input.model !== undefined || input.variant !== undefined || input.wakeup === true) &&
     !(input.requestID && SessionInbox.hasRequest(session.id, input.requestID))
   ) {
     await preflightUserMessageModel({
@@ -193,12 +193,25 @@ export async function claimAndAdmitSessionInbox(input: {
     return true
   } catch (error) {
     if (!committed) {
+      const failure = !abort.aborted
+        ? (() => {
+            if (error && typeof error === "object" && "name" in error && "data" in error) {
+              const rec = error as { name?: unknown; data?: { message?: unknown } }
+              if (typeof rec.name === "string" && typeof rec.data?.message === "string") {
+                return { name: rec.name, message: rec.data.message }
+              }
+            }
+            if (error instanceof Error) return { name: error.name, message: error.message }
+            return { name: "UnknownError", message: String(error) }
+          })()
+        : undefined
       SessionInbox.returnClaim({
         sessionID: session.id,
         claimID: claim.claimID,
         reason: abort.aborted ? "aborted_before_admission" : "failed_before_admission",
         failedWakeSeq: abort.aborted ? undefined : claimed.wakeSeq,
         activeExecution: error instanceof SessionPromptOwner.GenerationLostError ? undefined : !abort.aborted,
+        ...(failure ? { failure } : {}),
       })
     }
     throw error

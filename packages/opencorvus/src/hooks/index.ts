@@ -3,6 +3,7 @@ import path from "node:path"
 import { readHookEntries, resolveDeclarativeHookKind, ALL_DECLARATIVE_HOOK_EVENTS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
 import { Flag } from "@/flag/flag"
 import { Global } from "@/global"
+import { ProviderError } from "@/provider/error"
 import {
   RuntimeExecutionAdmissionClosedError,
   RuntimeExecutionSettlement,
@@ -523,7 +524,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
           event,
           hookName,
           source,
-          reason: sliceUtf16(reason, 0, MAX_LOG_PREVIEW_CHARS),
+          reason: sliceUtf16(ProviderError.redactSensitiveProviderText(reason), 0, MAX_LOG_PREVIEW_CHARS),
         })
         appendFeedback(reason)
         return "observed"
@@ -547,7 +548,11 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         return { block: undefined, causeClass: "command" as const }
       }
       log.warn("declarative hook exited non-zero", {
-        ...fields, exitCode: result.exitCode, stderr: sliceUtf16(result.stderr, 0, MAX_LOG_PREVIEW_CHARS),
+        ...fields,
+        exitCode: result.exitCode,
+        hasStderr: result.stderr.length > 0,
+        stderrBytes: Buffer.byteLength(result.stderr, "utf8"),
+        stderrTruncated: result.stderr.length > MAX_LOG_PREVIEW_CHARS,
       })
       const reason = result.stderr || result.stdout || (result.exitCode === 2
         ? "Blocked by declarative hook (exit code 2)" : `Hook exited with code ${result.exitCode}`)
@@ -625,15 +630,15 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         if (result.timedOut) {
           reportAsyncGenomeHookFault(`timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`)
         } else if (result.exitCode !== 0 && result.exitCode !== null) {
-          reportAsyncGenomeHookFault(`exit ${result.exitCode}${result.stderr ? `: ${result.stderr}` : ""}`)
+          reportAsyncGenomeHookFault(`exit ${result.exitCode}`)
         }
       }).catch((err) => {
-        const message = err instanceof Error ? err.message : String(err)
+        const message = ProviderError.redactSensitiveProviderText(err instanceof Error ? err.message : String(err))
         log.warn("async declarative hook failed", {
           event,
           hookName,
           source,
-          error: message,
+          error: sliceUtf16(message, 0, MAX_LOG_PREVIEW_CHARS),
         })
         if (!(err instanceof Error && err.name === "AbortError") && message !== "sandbox_unavailable") {
           reportAsyncGenomeHookFault(message)

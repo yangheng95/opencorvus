@@ -41,6 +41,7 @@ const SkillOwnershipErrorSchema = z
 const SkillMountBadRequest = badRequestOrNamedErrorResponse(
   "Invalid skill mount query or unknown expert squad prompt profile",
   "PromptProfileNotFoundError",
+  "SkillMountReferenceError",
 )
 
 const ProjectSkillInstallInput = SkillManager.InstallInput.superRefine((input, ctx) => {

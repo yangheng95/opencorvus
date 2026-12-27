@@ -64,9 +64,11 @@ const CleanupCandidates = z.object({
   worktreeGCPreservations: WorktreeGCPreservation.array(),
 })
 
-const CurrentProjectUpdateInput = z.object({
-  name: Project.NameSchema,
-})
+const CurrentProjectUpdateInput = z
+  .object({
+    name: Project.NameSchema,
+  })
+  .strict()
 
 const ProjectDeleteInput = TaskCancellationRequestBody.extend({
   forceDirtyWorktrees: z.record(z.string().min(1), Worktree.RemoveInput.shape.forceDirtyDigest.unwrap()).optional(),
@@ -166,7 +168,8 @@ export const ProjectRoutes = lazy(() =>
       "/current",
       describeRoute({
         summary: "Update current project",
-        description: "Rename the currently active project record. The source directory on disk is not renamed.",
+        description:
+          "Rename the currently active project record only (strict `{ name }` body; use `PATCH /project/:projectID` for icon or startup command edits). The source directory on disk is not renamed.",
         operationId: "project.current.update",
         responses: {
           200: {

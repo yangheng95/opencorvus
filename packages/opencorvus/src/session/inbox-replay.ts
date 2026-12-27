@@ -59,6 +59,15 @@ export const Capabilities = z
   .meta({ ref: "SessionInboxCapabilities" })
 export type Capabilities = z.infer<typeof Capabilities>
 
+export const ParkedFailure = z
+  .object({
+    reason: z.string(),
+    name: z.string().optional(),
+    message: z.string().optional(),
+  })
+  .meta({ ref: "SessionInboxParkedFailure" })
+export type ParkedFailure = z.infer<typeof ParkedFailure>
+
 export const View = z
   .object({
     sessionID: Identifier.schema("session"),
@@ -66,6 +75,7 @@ export const View = z
     nextTurn: z.array(Entry),
     nextStep: z.array(Entry),
     parked: z.boolean(),
+    lastFailure: ParkedFailure.optional(),
     capabilities: Capabilities,
   })
   .meta({ ref: "SessionInboxView" })
@@ -150,6 +160,7 @@ export interface ProjectionState<T = Entry> {
   readonly nextTurn: readonly T[]
   readonly nextStep: readonly T[]
   readonly activeClaim?: ActiveClaim<T>
+  readonly lastFailure?: ParkedFailure
 }
 
 export const EnqueueInput = z.object({
@@ -228,6 +239,7 @@ export interface Queue {
   nextTurn: Position[]
   nextStep: Position[]
   activeClaim?: ActiveClaim<Position>
+  lastFailure?: ParkedFailure
 }
 
 /** One transaction-local projection for both replay and freshly inserted events. */
@@ -289,6 +301,7 @@ function applyEvent(queue: Queue, event: QueueEvent) {
     case "cleared": {
       nextStep.length = 0
       nextTurn.length = 0
+      queue.lastFailure = undefined
       break
     }
     case "claimed": {
@@ -315,6 +328,7 @@ function applyEvent(queue: Queue, event: QueueEvent) {
     case "admitted": {
       const claimID = String(payload.claimID ?? "")
       if (activeClaim?.claimID === claimID) queue.activeClaim = undefined
+      queue.lastFailure = undefined
       break
     }
     case "returned": {
@@ -330,6 +344,17 @@ function applyEvent(queue: Queue, event: QueueEvent) {
         }))
       queue.nextTurn = [...restored, ...nextTurn]
       queue.activeClaim = undefined
+      const reason = typeof payload.reason === "string" ? payload.reason : ""
+      if (reason === "failed_before_admission") {
+        const failure = payload.failure as { name?: unknown; message?: unknown } | undefined
+        queue.lastFailure = {
+          reason,
+          ...(typeof failure?.name === "string" && failure.name ? { name: failure.name } : {}),
+          ...(typeof failure?.message === "string" && failure.message ? { message: failure.message } : {}),
+        }
+      } else {
+        queue.lastFailure = undefined
+      }
       break
     }
   }
@@ -383,11 +408,15 @@ export function readPositions(db: Database.TxOrDb, sessionID: string, events = r
 
 /** A claim remains exclusive only while its exact physical generation owns it. */
 export function reclaimInTransaction(
-  db: Database.TxOrDb, queue: Queue, retainedGeneration?: string, reason = "dead_owner_recovery",
+  db: Database.TxOrDb,
+  queue: Queue,
+  retainedGeneration?: string,
+  reason = "dead_owner_recovery",
+  failure?: { name: string; message: string },
 ) {
   const claim = queue.activeClaim
   if (!claim || claim.ownerGeneration === retainedGeneration) return false
-  appendEvent(db, queue, "returned", { claimID: claim.claimID, reason })
+  appendEvent(db, queue, "returned", { claimID: claim.claimID, reason, ...(failure ? { failure } : {}) })
   retireDeletedChildWakes(db, queue)
   return true
 }
@@ -404,7 +433,7 @@ export function readOriginals(db: Database.TxOrDb, queue: Queue) {
 }
 
 export function materialize(db: Database.TxOrDb, queue: Queue, originals = readOriginals(db, queue)): ProjectionState {
-  const { sessionID, revision, nextTurn, nextStep, activeClaim } = queue
+  const { sessionID, revision, nextTurn, nextStep, activeClaim, lastFailure } = queue
   const hydrate = (position: Position) =>
     itemRowToEntry(originals.get(position.id)!, position.lane, position.edit, position.timeUpdated)
   return {
@@ -413,6 +442,7 @@ export function materialize(db: Database.TxOrDb, queue: Queue, originals = readO
     nextTurn: nextTurn.map(hydrate),
     nextStep: nextStep.map(hydrate),
     ...(activeClaim ? { activeClaim: { ...activeClaim, items: activeClaim.items.map(hydrate) } } : {}),
+    ...(lastFailure ? { lastFailure } : {}),
   }
 }
 

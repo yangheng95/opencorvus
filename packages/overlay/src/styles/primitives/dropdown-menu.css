@@ -1,7 +1,12 @@
 .oc-menu {
   box-sizing: border-box;
   display: grid;
+  align-content: start;
   gap: var(--ui-gap-3xs);
+  max-block-size: calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-gap-lg));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--ui-gap-sm);
   border: var(--ui-focused-popup-border);
   border-radius: var(--oc-radius-medium);
@@ -17,6 +22,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: var(--oc-density-button-height);
+  scroll-margin-block: var(--ui-gap-sm);
   display: flex;
   align-items: center;
   gap: var(--ui-gap-md);

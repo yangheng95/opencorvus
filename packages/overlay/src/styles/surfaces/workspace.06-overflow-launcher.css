@@ -18,6 +18,10 @@
   width: max-content;
   min-width: calc(204px * var(--ui-scale));
   max-width: min(calc(340px * var(--ui-scale)), calc(100vw - 24px * var(--ui-scale)));
+  max-block-size: calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-gap-lg));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .right-dock-menu-heading {

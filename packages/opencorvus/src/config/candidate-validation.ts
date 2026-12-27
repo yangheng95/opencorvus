@@ -4,7 +4,7 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { SELECTABLE_DEFAULT_AGENT_IDS, SelectableDefaultAgentID } from "./assistant-schemas"
-import { validateConfigModelReferences } from "./model-reference-validation"
+import { validateConfigModelReferences, validateProjectAuthoredModelReferences } from "./model-reference-validation"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 
 export { ConfigCandidateValidationError }
@@ -12,6 +12,8 @@ export { ConfigCandidateValidationError }
 export async function validateConfigCandidate(input: {
   config: Config.Info
   previousConfig?: Config.Info
+  authoredProjectSource?: Config.Source
+  previousProjectSource?: Config.Source
   allowExternallyRemovedSkills?: boolean
   allowBrokenActiveProfile?: boolean
   root: string
@@ -28,9 +30,17 @@ export async function validateConfigCandidate(input: {
       message: `${input.root}.default_agent: default agent "${input.config.default_agent}" is hidden or not selectable; use ${SELECTABLE_DEFAULT_AGENT_IDS.join(", ")}.`,
     })
   }
-  await SkillReadDiagnostics.phase("config.validate.models", () =>
-    validateConfigModelReferences(input.config, input.root, input.providerScope, input.explicitVariant === true),
-  )
+  await SkillReadDiagnostics.phase("config.validate.models", async () => {
+    await validateConfigModelReferences(input.config, input.root, input.providerScope, input.explicitVariant === true)
+    if (input.authoredProjectSource) {
+      await validateProjectAuthoredModelReferences(
+        input.config,
+        input.authoredProjectSource,
+        input.previousProjectSource,
+        input.root,
+      )
+    }
+  })
   try {
     const activeProfileID = PromptProfile.activeID(input.config)
     const unchangedPersistedProfile =

@@ -20,6 +20,7 @@ import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "./layo
 import { SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import { SettingsProjectScope, SettingsProjectScopeLabel } from "./SettingsProjectScope"
 import { createChannelsPanel, type ChannelsPanelProps, type ChannelEntry } from "./ChannelsPanel.controller"
+import { channelRuntimeBadgeTooltip } from "../../utils/channel-runtime-tooltip"
 
 const CHANNEL_RUNTIME_TONES: Record<ChannelEntry["runtime_status"], SettingsStatusTone> = {
   disabled: "muted",
@@ -206,7 +207,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                           <Badge tone={channelConfigurationStatusToneFromString(item.status)}>
                             {channelConfigurationStatusLabelFromString(item.status)}
                           </Badge>
-                          <Badge tone={CHANNEL_RUNTIME_TONES[item.runtime_status]} title={item.runtime_detail}>
+                          <Badge tone={CHANNEL_RUNTIME_TONES[item.runtime_status]} title={channelRuntimeBadgeTooltip(item, t)}>
                             {t(`channel.runtime.${item.runtime_status}`)}
                           </Badge>
                           <Show when={canOpenTutorialDocs()}>

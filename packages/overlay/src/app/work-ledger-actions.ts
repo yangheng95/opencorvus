@@ -24,7 +24,11 @@ import { settingsStore } from "../store/settings"
 import { type Board, type TaskBoard, boardStore, type BoardSource } from "../store/board"
 import { currentOpenCorvusVariant } from "../services/task"
 import {
-  type SessionForkIsolation, type ForkedSessionResponse, forkConversationSession, listConversationForks,
+  type SessionForkIsolation,
+  type ForkedSessionResponse,
+  forkConversationSession,
+  listConversationForks,
+  loadTurnForkDraftAttachments,
 } from "../services/session-fork"
 import {
   isConversationForkPendingForSession,
@@ -209,8 +213,28 @@ export async function forkWorkLedgerChat(
     if (!isApiAuthorityCurrent(authority)) return
     refreshWorkLedgerViews(forkCompletion(forked.id, row.experience, origin, forkSelection()).change)
     const initialDraft = options.initialDraft?.trim()
-    if (options.sourceDraft || initialDraft) {
-      await transferForkDraft(options.sourceDraft, workspaceComposerDraftKey("", forked.id, forked.directory), initialDraft ?? "")
+    let initialAttachments: Awaited<ReturnType<typeof loadTurnForkDraftAttachments>> = []
+    let attachmentRestoreFailed = false
+    if (options.messageID && !options.throughMessageID) {
+      try {
+        initialAttachments = await loadTurnForkDraftAttachments({
+          sessionID: row.sessionID,
+          messageID: options.messageID,
+          directory: row.directory,
+          targetDirectory: forked.directory,
+          authority,
+        })
+      } catch {
+        attachmentRestoreFailed = true
+      }
+    }
+    if (options.sourceDraft || initialDraft || initialAttachments.length > 0) {
+      await transferForkDraft(
+        options.sourceDraft,
+        workspaceComposerDraftKey("", forked.id, forked.directory),
+        initialDraft ?? "",
+        initialAttachments,
+      )
     }
     if (!isApiAuthorityCurrent(authority) || !sameForkSelection(origin, forkSelection())) return
 
@@ -222,6 +246,12 @@ export async function forkWorkLedgerChat(
       focusOrigin,
       initialDraft,
     })
+    if (attachmentRestoreFailed && isApiAuthorityCurrent(authority)) {
+      void showAppDialog({
+        title: t("fork.error.turn_attachments_title"),
+        message: t("fork.error.turn_attachments_failed"),
+      })
+    }
   } finally {
     if (pendingConversationFork() === pending) setPendingConversationFork(null)
   }

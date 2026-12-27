@@ -440,9 +440,20 @@ export function launcherDraftTransfer(entry: ComposerDraftEntry) {
   return { preview, movable, retained, attachmentCount }
 }
 
-/** A fork receipt can publish and consume prose only as one committed write. */
-export function transferForkDraft(source: ComposerDraftRevision | undefined, target: string, initialDraft: string) {
+/** A fork receipt can publish and consume prose and verified attachments as one committed write. */
+export function transferForkDraft(
+  source: ComposerDraftRevision | undefined,
+  target: string,
+  initialDraft: string,
+  initialAttachments?: readonly ComposerDraftAttachment[],
+) {
   const text = initialDraft.trim()
+  const attachments = (initialAttachments ?? [])
+    .filter((item) => Boolean(item && typeof item.url === "string" && item.url.trim()))
+    .map((item) => ({
+      ...item,
+      attachmentRevision: randomUUID(),
+    }))
   return mutateComposerDrafts(source?.key ?? target, records => {
     if (!target || target === source?.key || records[target]) return { records, value: false }
     if (source) {
@@ -453,7 +464,14 @@ export function transferForkDraft(source: ComposerDraftRevision | undefined, tar
     }
     const next = { ...records }
     if (source) delete next[source.key]
-    if (text) next[target] = { text, draftEpoch: randomUUID(), updated: Date.now() }
+    if (text || attachments.length > 0) {
+      next[target] = {
+        text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+        draftEpoch: randomUUID(),
+        updated: Date.now(),
+      }
+    }
     return { records: pruneComposerDraftRecords(next), value: true }
   })
 }

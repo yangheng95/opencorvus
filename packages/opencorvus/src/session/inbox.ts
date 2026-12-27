@@ -583,13 +583,14 @@ export namespace SessionInbox {
     reason: string
     failedWakeSeq?: number
     activeExecution?: boolean
+    failure?: { name: string; message: string }
   }): View | undefined {
     const active = input.activeExecution ?? isSessionActive(input.sessionID)
     const viewAfter = Database.immediateTransaction((db) => {
       const current = positionsForUpdate(db, input.sessionID)
       const activeClaim = current.activeClaim
       if (activeClaim?.claimID !== input.claimID) return undefined
-      replay.reclaimInTransaction(db, current, undefined, input.reason)
+      replay.reclaimInTransaction(db, current, undefined, input.reason, input.failure)
       if (input.reason === "failed_before_admission" && input.failedWakeSeq) {
         const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
         if (

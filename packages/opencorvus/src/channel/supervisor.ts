@@ -14,6 +14,17 @@ import z from "zod"
 const log = Log.create({ service: "channel.supervisor" })
 
 type RuntimeStatus = "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
+export type RuntimeReason =
+  | "planned"
+  | "config_error"
+  | "disabled_by_profile"
+  | "not_configured"
+  | "disabled"
+  | "unavailable_install"
+  | "starting"
+  | "running"
+  | "stopped"
+  | "error"
 
 type InProcessRuntime = Pick<ChannelRuntime, "health" | "stop">
 type RuntimePlan = ReturnType<typeof desired>
@@ -137,21 +148,66 @@ export namespace ChannelSupervisor {
     return disabledByProfile() ?? snapshot(await state())
   }
 
-  export async function channelStatus(id: string) {
+  export async function channelStatus(id: string): Promise<{
+    runtime_status: RuntimeStatus
+    runtime_reason: RuntimeReason
+    runtime_detail: string
+  }> {
     const disabled = disabledByProfile()
-    if (disabled) return { runtime_status: disabled.status, runtime_detail: disabled.detail }
+    if (disabled) {
+      return {
+        runtime_status: disabled.status,
+        runtime_reason: "disabled_by_profile",
+        runtime_detail: disabled.detail,
+      }
+    }
     const current = await state()
     const view = snapshot(current)
     const failure = current.runtime?.health.failedChannels.find((item) => item.channel === id)
-    if (failure) return { runtime_status: "error", runtime_detail: failureDetail(failure.detail, current.plan?.env, failure.channel) }
+    if (failure) {
+      return {
+        runtime_status: "error",
+        runtime_reason: "error",
+        runtime_detail: failureDetail(failure.detail, current.plan?.env, failure.channel),
+      }
+    }
     if (view.channels.includes(id)) {
-      return { runtime_status: view.status, runtime_detail: `Managed runtime active for ${id}.` }
+      return {
+        runtime_status: view.status,
+        runtime_reason:
+          view.status === "running"
+            ? "running"
+            : view.status === "starting"
+              ? "starting"
+              : view.status === "stopped"
+                ? "stopped"
+                : view.status === "error"
+                  ? "error"
+                  : view.status === "unavailable"
+                    ? "unavailable_install"
+                    : "disabled",
+        runtime_detail: `Managed runtime active for ${id}.`,
+      }
     }
     if (view.status !== "running" && current.plan?.channels.includes(id)) {
-      return { runtime_status: view.status, runtime_detail: view.detail }
+      return {
+        runtime_status: view.status,
+        runtime_reason:
+          view.status === "starting"
+            ? "starting"
+            : view.status === "stopped"
+              ? "stopped"
+              : view.status === "error"
+                ? "error"
+                : view.status === "unavailable"
+                  ? "unavailable_install"
+                  : "disabled",
+        runtime_detail: view.detail,
+      }
     }
     return {
       runtime_status: view.status === "unavailable" ? "unavailable" : "disabled",
+      runtime_reason: view.status === "unavailable" ? "unavailable_install" : "disabled",
       runtime_detail: view.status === "unavailable" ? view.detail : "Channel runtime disabled.",
     }
   }

@@ -332,10 +332,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                         </Show>
                         <Show when={hudBudgetText()}>
                           {(progress) => (
-                            <>
+                            <span class="oc-goal-pill__progress-group">
                               <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
                               <span class="oc-goal-pill__progress">{progress()}</span>
-                            </>
+                            </span>
                           )}
                         </Show>
                       </>

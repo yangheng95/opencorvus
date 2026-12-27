@@ -217,6 +217,18 @@ function modelListIssue(providerID: string): boolean {
   )
 }
 
+/** A partial unscoped catalog warning must not hide models already validated in
+ * the current provider response; only missing entries or provider-scoped errors
+ * mark a provider's model list unavailable. */
+export function hasKnownCustomProviderModels(
+  entry: ProviderListResponse["all"][number] | undefined,
+  providerID: string,
+  issues: readonly { resource: string; providerID?: string }[],
+): boolean {
+  if (!entry || typeof entry.models !== "object" || entry.models === null) return false
+  return !issues.some((issue) => issue.resource === "provider" && issue.providerID === providerID)
+}
+
 export function providerModelSearchTerms(providerID: string): string[] {
   const models = providerEntry(providerID)?.models
   if (!models || typeof models !== "object") return []
@@ -232,8 +244,9 @@ export function providerModelSearchTerms(providerID: string): string[] {
 
 export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>) {
   return Object.entries(configProviders()).map(([id, provider]) => {
+    const entry = providerEntry(id)
     const modelIssue = modelListIssue(id)
-    const modelsKnown = Boolean(providerEntry(id)) && !modelIssue
+    const modelsKnown = hasKnownCustomProviderModels(entry, id, appStore.providerLoadIssues)
     const modelIds = modelsKnown ? modelsForProvider(id) : []
     const canAuthenticate = providerAuthMethods(id).length > 0
     const canDisconnect =

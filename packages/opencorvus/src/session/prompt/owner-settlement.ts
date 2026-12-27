@@ -6,6 +6,7 @@ import { inboxExecution } from "@/application/execution"
 import { Log } from "../../util/log"
 import { recordOperatorInputStop } from "../completed-reply"
 import { SessionStatus } from "../status"
+import { SessionControl } from "../control"
 import { ExecutionCancellationError, isOperatorSessionStop, isTaskWideCancellationReason, type ExecutionCancellationOrigin } from "./cancellation"
 import {
   releaseManagedWorktreeSessionOwner
@@ -221,13 +222,48 @@ function cancelMatch(
   // matches the active executing turn) retires pending inbox wakes so queued
   // items remain parked until explicit resume (R7-01).
   const stop = isOperatorSessionStop(error.origin, sessionID) || isTaskWideCancellationReason(error)
-  SessionPromptOwner.beginInboxClose(sessionID, generation, stop ? "stop" : "finish", (db, executingID) => {
-    const occurrence = SessionStatus.executionOccurrence(sessionID)
-    if (occurrence?.owner === match.abort.signal && occurrence.inputMessageID === executingID &&
-        occurrence.status && !SessionStatus.isExecuting(occurrence.status)) return
-    inputMessageID = executingID
-    recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
-  })
+  const attachedSummaryControlIDs = match.callbacks
+    .map((cb) => cb.summaryControlID)
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
+  const compactionCancelMessage = error.origin.reason || error.message || "Compaction cancelled"
+  SessionPromptOwner.beginInboxClose(
+    sessionID,
+    generation,
+    stop ? "stop" : "finish",
+    (db, executingID) => {
+      const occurrence = SessionStatus.executionOccurrence(sessionID)
+      if (
+        occurrence?.owner === match.abort.signal &&
+        occurrence.inputMessageID === executingID &&
+        occurrence.status &&
+        !SessionStatus.isExecuting(occurrence.status)
+      )
+        return
+      inputMessageID = executingID
+      recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
+    },
+    stop || attachedSummaryControlIDs.length > 0
+      ? (db) => {
+          SessionControl.cancelPendingUnleasedInTransaction(db, {
+            sessionID,
+            ...(attachedSummaryControlIDs.length > 0 ? { controlIDs: attachedSummaryControlIDs } : {}),
+            ...(stop ? { kinds: ["manual_summarize"] as const } : {}),
+            error: `CompactionCancelledError: ${compactionCancelMessage}`,
+            payload: {
+              error_name: "CompactionCancelledError",
+              error_reason: "cancelled",
+              error_message: compactionCancelMessage,
+              error_data: {
+                sessionID,
+                message: compactionCancelMessage,
+                source: error.origin.source,
+                ...(error.origin.requestID ? { requestID: error.origin.requestID } : {}),
+              },
+            },
+          })
+        }
+      : undefined,
+  )
   const resourceSettlement = createFinishSignal()
   const receipt: CancellationReceipt = {
     // A detached stop can run outside any Instance or inside a different

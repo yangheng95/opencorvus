@@ -17,7 +17,8 @@
   --conversation-agent-rail-tick-gap: 0;
 
   position: absolute;
-  inset-block: 0;
+  inset-block-start: var(--ui-panel-header-height);
+  inset-block-end: 0;
   inset-inline-start: 0;
   z-index: var(--ui-z-raised);
   width: var(--conversation-agent-rail-width);
@@ -27,6 +28,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
+  pointer-events: none;
   border-right: 0 solid transparent;
   background: transparent;
   box-shadow: none;
@@ -148,6 +150,7 @@
   color: var(--text-soft);
   background: transparent;
   overflow: hidden;
+  pointer-events: none;
   transition: background-color var(--ui-duration-base) var(--ui-timing-standard);
 }
 
@@ -168,6 +171,7 @@
   padding: var(--ui-gap-3xs) 0;
   scrollbar-width: none;
   touch-action: pan-y;
+  pointer-events: none;
 }
 
 .conversation-agent-rail__lanes::-webkit-scrollbar {
@@ -211,6 +215,7 @@
   min-width: 0;
   min-height: var(--conversation-agent-rail-tick-height);
   padding: 0;
+  pointer-events: auto;
 }
 
 .conversation-agent-rail .oc-button[data-ui="conversation-agent-rail-locate"] {

@@ -51,6 +51,10 @@ function turnExtra({ maxSteps, appendSystemPrompt }: { maxSteps?: number; append
   return maxSteps || appendSystemPrompt ? { turnOptions: { maxSteps, appendSystemPrompt } } : {}
 }
 
+const PublicCanonicalMessageID = z
+  .string()
+  .regex(Identifier.canonicalPattern("message"), { message: "Invalid canonical message identifier" })
+
 const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
   sessionID: true,
   author: true,
@@ -62,7 +66,7 @@ const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
 })
   .extend({
     ...turnOptions,
-    messageID: Identifier.schema("message").meta({
+    messageID: PublicCanonicalMessageID.meta({
       description:
         "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
     }),
@@ -72,14 +76,14 @@ type SessionPromptRouteBody = z.infer<typeof PublicSessionPromptInput>
 
 const PublicSessionCommandInput = SessionPrompt.CommandInput.omit({ sessionID: true, extra: true }).extend({
   ...turnOptions,
-  messageID: Identifier.schema("message").meta({
+  messageID: PublicCanonicalMessageID.meta({
     description:
       "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
   }),
 })
 
 const PublicSessionShellInput = SessionPrompt.ShellInput.omit({ sessionID: true, extra: true }).extend({
-  messageID: Identifier.schema("message").meta({
+  messageID: PublicCanonicalMessageID.meta({
     description:
       "Caller-minted stable identity of the input Message; a retry with the same identity returns the durable occurrence instead of running the command again",
   }),

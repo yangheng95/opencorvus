@@ -119,7 +119,8 @@ export const FileRoutes = lazy(() =>
       "/find/file",
       describeRoute({
         summary: "Find files",
-        description: "Search for files or directories by name or pattern in the project directory.",
+        description:
+          "Fuzzy-search files or directories by filename or relative path (for example `query=.txt` or `query=note`), or look up an exact label/absolute path. Wildcard glob patterns like `*.txt` are not supported here; use `GET /find` with `glob` for glob-constrained content search.",
         operationId: "find.files",
         responses: {
           200: {
@@ -137,7 +138,10 @@ export const FileRoutes = lazy(() =>
       validator(
         "query",
         z.object({
-          query: z.string(),
+          query: z.string().meta({
+            description:
+              "Fuzzy filename or path query (e.g. `.txt` or `note`), or exact path. Does not interpret wildcard globs such as `*.txt`.",
+          }),
           dirs: z.enum(["true", "false"]).optional(),
           type: z.enum(["file", "directory"]).optional(),
           limit: httpQueryLimit(200).optional(),

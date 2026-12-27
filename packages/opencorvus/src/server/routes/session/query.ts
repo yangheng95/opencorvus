@@ -34,6 +34,7 @@ const SessionConfigBadRequest = {
         Session.ChildSessionConfigError.Schema,
         Provider.ModelNotFoundError.Schema,
         ConfigCandidateValidationError.Schema,
+        PromptProfileResolver.SkillMountReferenceError.Schema,
         ConversationCapability.InvalidAssignmentError.Schema,
       ])),
     },

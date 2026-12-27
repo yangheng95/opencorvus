@@ -13,6 +13,7 @@ export declare function publishLoadedSourceDirectory(input: {
     targetLocation: ExpertSquadPackageLocations.Location;
     generation?: ExpertSquadGenerationMetadata;
     durableReceipt?: DurableMutationReceipt;
+    beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>;
 }): Promise<PackageMutationReceipt>;
 export declare function installSourceDirectory(input: ImportDirectoryInput & {
     allowUnchangedSameBytes?: boolean;

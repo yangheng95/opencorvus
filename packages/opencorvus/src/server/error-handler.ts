@@ -78,6 +78,8 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["SkillInvalidError", 400],
   ["SkillImportError", 400],
   ["SkillSelectionError", 400],
+  ["SkillMountReferenceError", 400],
+  ["ExpertSquadReplacementSkillMountConflictError", 409],
   ["ConfigFrontmatterError", 400],
   ["LogFileNotFoundError", 404],
   ["ProviderModelNotFoundError", 400],

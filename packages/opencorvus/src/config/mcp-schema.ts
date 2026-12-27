@@ -167,6 +167,12 @@ export namespace McpConfigSchema {
         })
       }
     }
+    if (config.credential?.type === "header" && !HTTP_HEADER_NAME_RE.test(config.credential.name)) {
+      issues.push({
+        path: ["credential", "name"],
+        message: `Invalid header name: ${JSON.stringify(config.credential.name)}.`,
+      })
+    }
     return issues
   }
 }
