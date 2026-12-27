@@ -34,7 +34,7 @@ test("AH-05 DingTalkAdapter confirms only explicit errcode: 0 JSON acknowledgeme
       headers: { "Content-Type": "application/json", "x-request-id": "ding-ok-1" },
     }),
   )
-  const receipt = await fixture.adapter.sendMessage("AH0", "ANSWER-2")
+  const receipt = await fixture.adapter.sendMessage("AH0", "", "ANSWER-2")
   expect(receipt).toEqual({ receipt: "ding-ok-1" })
 })
 
@@ -51,5 +51,5 @@ test.each([
       headers: { "Content-Type": "application/json" },
     }),
   )
-  await expect(fixture.adapter.sendMessage("AH1", "ANSWER-4")).rejects.toBeInstanceOf(DeliveryRejectedError)
+  await expect(fixture.adapter.sendMessage("AH1", "", "ANSWER-4")).rejects.toBeInstanceOf(DeliveryRejectedError)
 })
