@@ -18336,6 +18336,33 @@
         ],
         "type": "object"
       },
+      "MissingModelConfigError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "MissingModelConfigError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "MissionSessionAuthorityError": {
         "properties": {
           "data": {
@@ -18388,6 +18415,63 @@
           },
           "name": {
             "const": "MissionSessionAuthorityError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MissionVisibleExpertSquadCatalogError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "catalogRevision": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "code": {
+                "const": "MISSION_VISIBLE_EXPERT_SQUAD_CATALOG_UNAVAILABLE",
+                "type": "string"
+              },
+              "heldCount": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "heldSnapshotHash": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "incompatibleCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "unknownCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "message",
+              "code",
+              "heldCount",
+              "unknownCount",
+              "incompatibleCount",
+              "heldSnapshotHash",
+              "catalogRevision"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "MissionVisibleExpertSquadCatalogError",
             "type": "string"
           }
         },
@@ -90783,6 +90867,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/MissionVisibleExpertSquadCatalogError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -90795,7 +90882,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Mission draft request or Expert Squad selection rejected"
           },
           "409": {
             "content": {
@@ -91043,6 +91130,12 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/MissingModelConfigError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -91052,7 +91145,7 @@
                           "type": "object"
                         },
                         "name": {
-                          "const": "MissingModelConfigError",
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -91081,6 +91174,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MissionVisibleExpertSquadCatalogError"
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
@@ -92494,6 +92590,12 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/MissingModelConfigError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -92503,7 +92605,7 @@
                           "type": "object"
                         },
                         "name": {
-                          "const": "MissingModelConfigError",
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -116411,6 +116513,18 @@
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "completeness": {
+                      "enum": [
+                        "complete",
+                        "partial"
+                      ],
+                      "type": "string"
+                    },
+                    "evictedCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "filesReverted": {
                       "type": "boolean"
                     },
@@ -116446,6 +116560,8 @@
                   },
                   "required": [
                     "previewToken",
+                    "completeness",
+                    "evictedCount",
                     "sessionID",
                     "targetMessageID",
                     "messagesAfterTarget",
