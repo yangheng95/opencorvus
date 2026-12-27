@@ -1165,11 +1165,12 @@ export class Quicknote extends HeyApiClient {
   /**
    * List QuickNotes
    *
-   * List QuickNote drafts owned by the active project in creation order.
+   * List QuickNote drafts owned by the active project in creation order, optionally filtered by a case-insensitive substring query.
    */
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
+      query?: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -1180,6 +1181,7 @@ export class Quicknote extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "query", key: "query" },
             { in: "query", key: "directory" },
           ],
         },

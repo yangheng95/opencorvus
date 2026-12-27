@@ -9358,6 +9358,7 @@ export type Workspace = {
 
 export type WorkspaceProblems = {
   files: Array<{
+    diagnosticStatus?: "received" | "unversioned" | "timeout" | "superseded" | "closed"
     diagnostics: Array<EditorDiagnostic>
     errors: number
     /**
@@ -9524,8 +9525,9 @@ export type QuicknoteListData = {
   path?: never
   query?: {
     /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
+     * Optional case-insensitive substring filter matched against QuickNote content and summary.
      */
+    query?: string
     directory?: string
   }
   url: "/api/v1/notes"
@@ -32648,6 +32650,7 @@ export type ProjectCurrentCleanupCandidatesResponses = {
     }>
     worktreeGCPreservations: Array<{
       code: string
+      directory?: string
       operation: "inspect-worktree-gc"
       projectID: string
       reason:
@@ -36583,6 +36586,7 @@ export type SessionConversationResponses = {
       scope: "task" | "mission"
       settlementEventID: string
       task: {
+        catalogAvailable: boolean
         id: string
         reason?: string
         status: "settled" | "stopped"
@@ -37111,6 +37115,7 @@ export type SessionConversationHistoryResponses = {
       scope: "task" | "mission"
       settlementEventID: string
       task: {
+        catalogAvailable: boolean
         id: string
         reason?: string
         status: "settled" | "stopped"
@@ -39878,6 +39883,7 @@ export type SessionTurnArtifactsResponses = {
     scope: "task" | "mission"
     settlementEventID: string
     task: {
+      catalogAvailable: boolean
       id: string
       reason?: string
       status: "settled" | "stopped"
@@ -46029,6 +46035,7 @@ export type TaskConversationResponses = {
       scope: "task" | "mission"
       settlementEventID: string
       task: {
+        catalogAvailable: boolean
         id: string
         reason?: string
         status: "settled" | "stopped"
@@ -47547,6 +47554,7 @@ export type TaskConversationHistoryResponses = {
       scope: "task" | "mission"
       settlementEventID: string
       task: {
+        catalogAvailable: boolean
         id: string
         reason?: string
         status: "settled" | "stopped"
@@ -49781,6 +49789,7 @@ export type TaskTurnArtifactsResponses = {
     scope: "task" | "mission"
     settlementEventID: string
     task: {
+      catalogAvailable: boolean
       id: string
       reason?: string
       status: "settled" | "stopped"

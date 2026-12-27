@@ -33738,6 +33738,16 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "diagnosticStatus": {
+                  "enum": [
+                    "received",
+                    "unversioned",
+                    "timeout",
+                    "superseded",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
                 "diagnostics": {
                   "items": {
                     "$ref": "#/components/schemas/EditorDiagnostic"
@@ -34148,23 +34158,29 @@
     },
     "/api/v1/notes": {
       "get": {
-        "description": "List QuickNote drafts owned by the active project in creation order.",
+        "description": "List QuickNote drafts owned by the active project in creation order, optionally filtered by a case-insensitive substring query.",
         "operationId": "quicknote.list",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
-            "in": "header",
-            "name": "x-opencorvus-directory",
-            "required": false,
+            "description": "Optional case-insensitive substring filter matched against QuickNote content and summary.",
+            "in": "query",
+            "name": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
             "schema": {
               "type": "string"
             }
@@ -100920,6 +100936,9 @@
                           "code": {
                             "type": "string"
                           },
+                          "directory": {
+                            "type": "string"
+                          },
                           "operation": {
                             "const": "inspect-worktree-gc",
                             "type": "string"
@@ -112261,6 +112280,9 @@
                           "task": {
                             "additionalProperties": false,
                             "properties": {
+                              "catalogAvailable": {
+                                "type": "boolean"
+                              },
                               "id": {
                                 "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
@@ -112282,7 +112304,8 @@
                             "required": [
                               "id",
                               "title",
-                              "status"
+                              "status",
+                              "catalogAvailable"
                             ],
                             "type": "object"
                           },
@@ -114604,6 +114627,9 @@
                           "task": {
                             "additionalProperties": false,
                             "properties": {
+                              "catalogAvailable": {
+                                "type": "boolean"
+                              },
                               "id": {
                                 "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
@@ -114625,7 +114651,8 @@
                             "required": [
                               "id",
                               "title",
-                              "status"
+                              "status",
+                              "catalogAvailable"
                             ],
                             "type": "object"
                           },
@@ -122343,6 +122370,9 @@
                       "task": {
                         "additionalProperties": false,
                         "properties": {
+                          "catalogAvailable": {
+                            "type": "boolean"
+                          },
                           "id": {
                             "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                             "type": "string"
@@ -122364,7 +122394,8 @@
                         "required": [
                           "id",
                           "title",
-                          "status"
+                          "status",
+                          "catalogAvailable"
                         ],
                         "type": "object"
                       },
@@ -143407,6 +143438,9 @@
                           "task": {
                             "additionalProperties": false,
                             "properties": {
+                              "catalogAvailable": {
+                                "type": "boolean"
+                              },
                               "id": {
                                 "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
@@ -143428,7 +143462,8 @@
                             "required": [
                               "id",
                               "title",
-                              "status"
+                              "status",
+                              "catalogAvailable"
                             ],
                             "type": "object"
                           },
@@ -149369,6 +149404,9 @@
                           "task": {
                             "additionalProperties": false,
                             "properties": {
+                              "catalogAvailable": {
+                                "type": "boolean"
+                              },
                               "id": {
                                 "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
@@ -149390,7 +149428,8 @@
                             "required": [
                               "id",
                               "title",
-                              "status"
+                              "status",
+                              "catalogAvailable"
                             ],
                             "type": "object"
                           },
@@ -156746,6 +156785,9 @@
                       "task": {
                         "additionalProperties": false,
                         "properties": {
+                          "catalogAvailable": {
+                            "type": "boolean"
+                          },
                           "id": {
                             "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                             "type": "string"
@@ -156767,7 +156809,8 @@
                         "required": [
                           "id",
                           "title",
-                          "status"
+                          "status",
+                          "catalogAvailable"
                         ],
                         "type": "object"
                       },
