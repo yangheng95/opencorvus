@@ -23,8 +23,8 @@ import { Scheduler } from "@/scheduler"
 import { EventService } from "@/scheduler/event-service"
 import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
 import { joinAll, mapBounded, settledWork } from "@/util/queue"
-import { Database, and, asc, desc, eq, gt, isNotNull, ne } from "@/storage/db"
-import { MessageTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, gt, ne } from "@/storage/db"
+import { MessageTable, SessionInboxEventTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { findStrandedAdmittedInputInTransaction } from "@/session/inbox-replay"
 import { SessionInboxRunner } from "@/session/inbox-runner"
@@ -517,23 +517,23 @@ function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
     for (const { request, kind, ...row } of failedToolQuestions(db)) {
       if (kind !== "mission") include(row)?.questions.push(request)
     }
-    const strandedOwners = db
-      .select({
+    const admittedSessions = db
+      .selectDistinct({
         projectID: SessionTable.project_id,
         sessionID: SessionTable.id,
         directory: SessionTable.directory,
       })
-      .from(SessionPromptOwnerTable)
-      .innerJoin(SessionTable, eq(SessionTable.id, SessionPromptOwnerTable.session_id))
+      .from(SessionInboxEventTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, SessionInboxEventTable.session_id))
       .where(
         and(
-          isNotNull(SessionPromptOwnerTable.active_input_message_id),
+          eq(SessionInboxEventTable.kind, "admitted"),
           sessionNotDeletedSql(SessionTable.id),
           ne(SessionTable.kind, "mission"),
         ),
       )
       .all()
-    for (const row of strandedOwners) {
+    for (const row of admittedSessions) {
       const stranded = findStrandedAdmittedInputInTransaction(db, row.sessionID)
       if (!stranded) continue
       const entry = include(row)

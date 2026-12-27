@@ -190,12 +190,14 @@ export async function refresh(input?: {
 
         input?.abort?.throwIfAborted()
         const rawText = await organizer.stream({
-          sessionID: evidence.ownerSessionID ?? "welcome-suggestions",
+          sessionID: "welcome-suggestions",
           requestID: `welcome-suggestions:${resolved.scopeKey}:${locale}:${evidence.sourceDigest.slice(0, 12)}`,
           prompt: WELCOME_SUGGESTIONS_SYSTEM_PROMPT,
           messages: [{ role: "user", content: evidence.renderedEvidence }],
           policy: { ...NonReplayableLLMActivityPolicy, totalMs: 25_000 },
           abort: input?.abort,
+          usagePurpose: resolved.scope === "global" ? "global-memory" : "project_memory",
+          omitSessionAttribution: true,
         })
         input?.abort?.throwIfAborted()
 

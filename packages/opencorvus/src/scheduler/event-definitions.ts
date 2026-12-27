@@ -109,9 +109,21 @@ export const EventJobValidationError = NamedError.create(
   }),
 )
 
-async function assertSessionInProject(input: { sessionId?: string; projectId: string }) {
-  const sessionId = input.sessionId
-  if (!sessionId) return
+async function assertSessionInProject(input: { sessionId?: string; projectId: string }): Promise<string | undefined> {
+  if (input.sessionId === undefined) return undefined
+  const sessionId = input.sessionId.trim()
+  if (!sessionId) {
+    throw new EventJobValidationError({
+      path: "sessionId",
+      message: "Event job sessionId must be non-empty when provided",
+    })
+  }
+  if (!Identifier.schema("session").safeParse(sessionId).success) {
+    throw new EventJobValidationError({
+      path: "sessionId",
+      message: `Event job sessionId is not a valid session identifier: ${input.sessionId}`,
+    })
+  }
   await Session.assertLineageInProject({ sessionID: sessionId, projectID: input.projectId })
   Database.readSnapshot((db) => {
     const session = db
@@ -126,6 +138,7 @@ async function assertSessionInProject(input: { sessionId?: string; projectId: st
       })
     }
   })
+  return sessionId
 }
 
 export function definitionReceiptInTransaction(row: typeof EventJobTable.$inferSelect) {
@@ -204,7 +217,7 @@ async function createEventJob(
   if (!input.prompt.trim()) {
     throw new EventJobValidationError({ path: "prompt", message: "Event job prompt must be non-empty" })
   }
-  await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
+  const normalizedSessionId = await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
   const row = Database.immediateTransaction((db) => {
     assertSchedulerProjectOwner(db, {
       occurrenceID: id,
@@ -219,7 +232,7 @@ async function createEventJob(
         definition_id: id,
         revision: 1,
         project_id: input.projectId,
-        session_id: input.sessionId,
+        session_id: normalizedSessionId ?? null,
         name: normalizedName,
         event_type: normalizedEventType,
         match_json: input.match,

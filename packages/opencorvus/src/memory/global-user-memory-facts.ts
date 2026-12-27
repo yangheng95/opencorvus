@@ -317,13 +317,19 @@ export function read(options?: { tokenLimit?: number }) {
   })
 }
 
+export const globalDocumentContent = z
+  .string()
+  .max(32_000)
+  .refine((value) => value.isWellFormed(), "Content must be well-formed Unicode without unpaired surrogates")
+
 export function updateContent(input: {
   content: string
   expectedRevision: number
   tokenLimit?: number
 }) {
   const limit = GlobalMemoryTokenLimit.parse(input.tokenLimit)
-  const cleaned = sanitizeMemoryText(input.content).replace(/\r\n/g, "\n").trim()
+  const validated = globalDocumentContent.parse(input.content)
+  const cleaned = sanitizeMemoryText(validated).replace(/\r\n/g, "\n").trim()
   const nextMarkdown = cleaned ? `${cleaned}\n` : ""
   const nextTokens = nextMarkdown ? Token.estimate(nextMarkdown) : 0
   if (nextTokens > limit) {

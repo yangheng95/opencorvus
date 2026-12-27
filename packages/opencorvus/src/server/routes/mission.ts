@@ -698,6 +698,9 @@ export function MissionRoutes() {
         const missionID = input.missionID ?? firstMissionWakeID(requestID)
         const existingSessionID = findExistingMissionSession({ missionID, directory: Instance.directory })
         const existingSession = existingSessionID ? await Session.get(existingSessionID) : undefined
+        if (!firstLaunch && !existingSession) {
+          throw new NotFoundError({ message: `Mission not found: ${missionID}` })
+        }
         const configPatch = missionWakePatch(input.model, input.variant)
         const resolveLaunchSquads = async () => {
           try {

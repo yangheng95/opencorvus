@@ -95,26 +95,37 @@ export async function exportSession(
           }
         })()
       : undefined
+  const renderPartText = (part: (typeof messages)[number]["parts"][number]): string | undefined => {
+    if (part.type === "text") return part.text
+    if (part.type === "file") return part.filename ?? part.mime
+    if (part.type === "tool" && part.state.status === "completed") return part.tool + " · " + part.state.output
+    if (part.type === "tool" && part.state.status === "error") return part.tool + " · " + part.state.failure.message
+    return undefined
+  }
+  const isSystemContextPart = (part: (typeof messages)[number]["parts"][number]): boolean => {
+    if (part.type !== "text") return false
+    const record = part as { source?: unknown; kind?: unknown; synthetic?: unknown }
+    return record.source === "system" || record.kind === "context" || record.synthetic === true
+  }
+  const formatMessageSections = (row: (typeof messages)[number]): string[] => {
+    const speaker = participantLabel(row.info)
+    const systemSpeaker = local("System context", "系统上下文")
+    const sections: Array<{ heading: string; entries: string[] }> = []
+    for (const part of row.parts) {
+      const rendered = renderPartText(part)
+      if (rendered === undefined) continue
+      const heading = row.info.role === "user" && isSystemContextPart(part) ? systemSpeaker : speaker
+      const tail = sections.at(-1)
+      if (tail && tail.heading === heading) tail.entries.push(rendered)
+      else sections.push({ heading, entries: [rendered] })
+    }
+    if (sections.length === 0) return [(md ? "## " : "") + speaker]
+    return sections.map((section) => [(md ? "## " : "") + section.heading, ...section.entries].join("\n\n"))
+  }
   const text =
     (format === "json"
       ? JSON.stringify(jsonPayload, null, 2)
-      : [
-          (md ? "# " : "") + info.title,
-          ...messages.map((row) =>
-            [
-              (md ? "## " : "") + participantLabel(row.info),
-              ...row.parts.flatMap((part) => {
-                if (part.type === "text") return [part.text]
-                if (part.type === "file") return [part.filename ?? part.mime]
-                if (part.type === "tool" && part.state.status === "completed")
-                  return [part.tool + " · " + part.state.output]
-                if (part.type === "tool" && part.state.status === "error")
-                  return [part.tool + " · " + part.state.failure.message]
-                return []
-              }),
-            ].join("\n\n"),
-          ),
-        ].join("\n\n")) + "\n"
+      : [(md ? "# " : "") + info.title, ...messages.flatMap(formatMessageSections)].join("\n\n")) + "\n"
   if (path) await saveResult(path, text, signal)
   return text
 }

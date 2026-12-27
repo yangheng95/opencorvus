@@ -11,7 +11,7 @@ import { FileTime } from "./time"
 import { Format } from "../format"
 import { log } from "./contracts"
 import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64 } from "./paths"
-import { readResolvedContent, readOnlyFile, isUtf8Text } from "./read"
+import { assertLosslessEditableText, readResolvedContent, readOnlyFile } from "./read"
 import * as Contracts from "./contracts"
 import * as Read from "./read"
 import * as Indexing from "./indexing"
@@ -125,13 +125,7 @@ export namespace File {
       }
       if (current.revision === undefined) throw readOnlyFile(file)
       if (current.revision !== expectedRevision) throw conflict()
-      const bytes = Buffer.from(content, "utf8")
-      if (!isUtf8Text(bytes) || bytes.toString("utf8") !== content) {
-        throw fileInvalidPath({
-          path: file,
-          message: `Cannot save content as lossless UTF-8 text without null bytes: ${file}`,
-        })
-      }
+      const bytes = assertLosslessEditableText(file, content)
       if (expectedEntryIdentity !== undefined) {
         const stamp = entryStamp(await fs.promises.lstat(full, { bigint: true }))
         if (stamp.entryKind !== "file" || stamp.entryIdentity !== expectedEntryIdentity) throw conflict()

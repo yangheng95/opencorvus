@@ -414,7 +414,7 @@ export function projectEventFireInTransaction(
   const eventType = bus?.eventType ?? occurrence?.event_type
   if (!definition || !occurrence || !projectID || !eventType)
     throw new Error(`Event fire ${row.id} has incomplete immutable definition/occurrence authority`)
-  const targetSessionID = definition.sessionID ?? row.created_session_id
+  const targetSessionID = definition.sessionID?.trim() || row.created_session_id
   if (!targetSessionID) throw new Error(`Event fire ${row.id} has no exact target Session authority`)
   const ancestry: Array<{ fireID: string; jobID: string }> = []
   const seen = new Set<string>([row.id])

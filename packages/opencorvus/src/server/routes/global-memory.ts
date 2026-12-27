@@ -85,7 +85,7 @@ export function GlobalMemoryRoutes() {
         "json",
         z
           .object({
-            content: z.string().max(32_000),
+            content: GlobalUserMemory.globalDocumentContent,
             expectedRevision: z.number().int().nonnegative(),
           })
           .strict(),
@@ -244,7 +244,14 @@ export function GlobalMemoryRoutes() {
         },
       }),
       async (c) => {
-        const result = await GlobalUserMemory.organize()
+        let result: { status: string; revision: number }
+        try {
+          result = await GlobalUserMemory.organize({ abort: c.req.raw.signal })
+        } catch (error) {
+          if (c.req.raw.signal.aborted) throw error
+          const settled = GlobalUserMemory.read()
+          result = { status: settled.status, revision: settled.revision }
+        }
         return c.json({
           result,
           document: GlobalUserMemory.read(await GlobalUserMemory.policy()),

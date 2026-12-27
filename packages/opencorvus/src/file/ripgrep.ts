@@ -374,7 +374,11 @@ export namespace Ripgrep {
       if (code !== 0 && !empty) {
         const message = ripgrepFailure(action === "raw" ? "search" : action, code, stderrBuffer)
         if (code === 2 && stderrText) {
-          const kind = /error parsing glob/i.test(stderrText) ? "glob" : /regex parse error/i.test(stderrText) ? "regex" : undefined
+          const kind = /error parsing glob/i.test(stderrText)
+            ? "glob"
+            : /regex parse error|the literal .* is not allowed|null byte/i.test(stderrText)
+              ? "regex"
+              : undefined
           if (kind) {
             const error = new InvalidQueryError({ kind, message })
             // Command consumers expose the native diagnostic verbatim.
@@ -482,7 +486,25 @@ export namespace Ripgrep {
     signal?: AbortSignal
   }
 
+  function validateHostQuery(input: Pick<HostQuery, "pattern" | "glob">, replacement?: string) {
+    if (input.pattern.includes("\0")) {
+      throw new InvalidQueryError({ kind: "regex", message: "Search pattern must not contain null bytes" })
+    }
+    if (input.pattern.includes("\n") || input.pattern.includes("\r")) {
+      throw new InvalidQueryError({ kind: "regex", message: "Single-line search pattern must not contain line breaks" })
+    }
+    for (const glob of input.glob ?? []) {
+      if (glob.includes("\0")) {
+        throw new InvalidQueryError({ kind: "glob", message: "Search glob must not contain null bytes" })
+      }
+    }
+    if (replacement !== undefined && replacement.includes("\0")) {
+      throw new InvalidQueryError({ kind: "regex", message: "Replacement text must not contain null bytes" })
+    }
+  }
+
   function hostArgs(input: HostQuery) {
+    validateHostQuery(input)
     const args = ["--no-config", "--hidden", "--glob=!.git/*", "--crlf"]
     if (input.follow) args.push("--follow")
     if (input.caseSensitive === false) args.push("--ignore-case")
@@ -504,6 +526,7 @@ export namespace Ripgrep {
   }
 
   export async function* expandHost(input: HostQuery, source: string, replacement: string) {
+    validateHostQuery(input, replacement)
     const request = { ...input, owner: "host" as const }
     const baseArgs = hostArgs(input)
     const records: ParsedSearchRecord[] = []

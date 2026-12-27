@@ -95,6 +95,23 @@ export function isUtf8Text(bytes: Uint8Array): boolean {
   return isUtf8(bytes) && !bytes.includes(0)
 }
 
+export function assertLosslessEditableText(file: string, content: string): Buffer {
+  if (!content.isWellFormed()) {
+    throw fileInvalidPath({
+      path: file,
+      message: `Cannot save content as lossless UTF-8 text without null bytes: ${file}`,
+    })
+  }
+  const bytes = Buffer.from(content, "utf8")
+  if (!isUtf8Text(bytes) || bytes.toString("utf8") !== content) {
+    throw fileInvalidPath({
+      path: file,
+      message: `Cannot save content as lossless UTF-8 text without null bytes: ${file}`,
+    })
+  }
+  return bytes
+}
+
 function previewFormat(file: string, full: string, reference?: AttachmentStore.Reference): {
   kind: "text" | "base64" | "binary"
   mimeType?: string
@@ -194,6 +211,9 @@ async function hasPersistedSourceCitation(
 }
 
 async function resolveSourceFilePath(file: string): Promise<string> {
+  if (file.includes("\0")) {
+    throw fileInvalidPath({ path: file, message: `File path contains a null byte: ${file}` })
+  }
   if (!path.isAbsolute(file)) {
     throw fileInvalidPath({ path: file, message: `Source file path must be absolute: ${file}` })
   }

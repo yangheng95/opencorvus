@@ -77,7 +77,12 @@ export function parseCandidateSuggestions(rawText: string): WelcomeSuggestionIte
     if (seenLabels.has(labelKey) || seenPrompts.has(promptKey)) continue
     seenLabels.add(labelKey)
     seenPrompts.add(promptKey)
-    const uniqueId = seenIds.has(item.id) ? `${item.id}-${i + 1}` : item.id
+    let uniqueId = item.id
+    let suffix = i + 1
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${item.id}-${suffix}`
+      suffix += 1
+    }
     seenIds.add(uniqueId)
     accepted.push({ ...item, id: uniqueId })
   }

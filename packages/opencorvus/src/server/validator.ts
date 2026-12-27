@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono"
 import { validator as openapiValidator } from "hono-openapi"
-import { routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import { badRequestBody } from "./error"
 
 function schemaDeclaresDirectory(schema: unknown): boolean {
@@ -58,6 +58,8 @@ function contextWithoutDirectoryQuery(c: Context): Context {
   })
 }
 
+const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
+
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
   Schema extends Parameters<typeof openapiValidator>[1],
@@ -65,11 +67,32 @@ export function validator<
   const inner = openapiValidator(target, schema, (result, c) => {
     if (!result.success) return c.json(badRequestBody("Request validation failed", result.error), 400)
   })
+  if (target === "json") {
+    const wrapped: MiddlewareHandler = async (c, next) => {
+      try {
+        const bytes = await c.req.raw.clone().arrayBuffer()
+        fatalUtf8Decoder.decode(bytes)
+      } catch (error) {
+        if (error instanceof TypeError) {
+          return c.json(badRequestBody("Request body must be valid UTF-8 JSON"), 400)
+        }
+        throw error
+      }
+      return inner(c, next)
+    }
+    for (const symbol of Object.getOwnPropertySymbols(inner)) {
+      ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
+    }
+    return wrapped as typeof inner
+  }
   if (target !== "query" || schemaDeclaresDirectory(schema)) {
     return inner
   }
   const wrapped: MiddlewareHandler = (c, next) => {
-    if (routeRequiresProjectDirectory(c.req.path, c.req.method) && c.req.query("directory") !== undefined) {
+    if (
+      (routeRequiresProjectDirectory(c.req.path, c.req.method) || isTaskRecordReadRoute(c.req.path, c.req.method)) &&
+      c.req.query("directory") !== undefined
+    ) {
       return inner(contextWithoutDirectoryQuery(c), next)
     }
     return inner(c, next)

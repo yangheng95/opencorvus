@@ -262,9 +262,14 @@ export namespace SystemProxy {
     })
   }
 
+  export function isIsolatedRuntimeProfile(env: Environment = process.env): boolean {
+    return Boolean(env.OPENCORVUS_TEST_PROCESS_ROOT?.trim() || env.OPENCORVUS_TEST_HOME?.trim())
+  }
+
   export function discover(input?: { platform?: NodeJS.Platform; env?: Environment; exec?: Exec }) {
     const platform = input?.platform ?? process.platform
     const env = input?.env ?? process.env
+    if (isIsolatedRuntimeProfile(env)) return undefined
     const exec = input?.exec ?? defaultExec
     if (platform === "win32") {
       return parseWindowsRegistry(

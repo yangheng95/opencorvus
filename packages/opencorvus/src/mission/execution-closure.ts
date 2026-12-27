@@ -26,7 +26,11 @@ import { Log } from "@/util/log"
 import { canonicalDigestSource, canonicalJSONValue } from "@/util/canonical-digest"
 import { Session } from "@/session"
 import { assertSessionArchiveTarget } from "@/session/archive-target"
-import { consumeMissionPendingPromptInTransaction } from "./session"
+import {
+  consumeMissionPendingPromptInTransaction,
+  MissionDispatchDraftConflictError,
+  missionPendingPrompt,
+} from "./session"
 import { MessageStore } from "@/session/message-store"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
@@ -364,6 +368,18 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
           if (before?.state === "closing" || before?.state === "closed") {
             throw closedWakeError(before,
               `Mission ${input.missionID} closure changed before operator wake commit.`)
+          }
+          if (input.source === "mission.dispatch") {
+            const currentRow = db.select().from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
+            const pending = currentRow ? missionPendingPrompt(Session.fromRow(currentRow)) : undefined
+            throw new MissionDispatchDraftConflictError({
+              message:
+                "Mission pending draft changed before dispatch acceptance; submit the current draft with a new or unaccepted request identity.",
+              missionID: input.missionID,
+              sessionID: input.sessionID,
+              requestID: input.requestID,
+              reason: pending ? "changed" : "missing",
+            })
           }
           throw new Error(`Mission ${input.missionID} execution occurrence changed before operator wake commit`)
         }

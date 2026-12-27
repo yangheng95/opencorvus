@@ -471,7 +471,7 @@ export function findStrandedAdmittedInputInTransaction(
   if (!claimID || !messageID) return undefined
 
   const userRow = db
-    .select({ id: MessageTable.id })
+    .select({ id: MessageTable.id, time_created: MessageTable.time_created })
     .from(MessageTable)
     .where(
       and(
@@ -490,7 +490,7 @@ export function findStrandedAdmittedInputInTransaction(
       and(
         eq(MessageTable.session_id, sessionID),
         sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
-        gt(MessageTable.id, messageID),
+        sql`(${MessageTable.time_created} > ${userRow.time_created} OR (${MessageTable.time_created} = ${userRow.time_created} AND ${MessageTable.id} > ${userRow.id}))`,
       ),
     )
     .limit(1)

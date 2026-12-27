@@ -1,5 +1,8 @@
 import { belongsToRegisteredProject } from "@/project/project.sql"
-import { actionableMissionProcessRecoveryWakeSql } from "./process-recovery-facts"
+import {
+  actionableMissionProcessRecoveryWakeSql,
+  unansweredMissionOperatorInputSql,
+} from "./process-recovery-facts"
 import { assistantOwnedByActiveSchedulerSessionWakeSql } from "@/protocol/session-wake-state"
 import { Database, NotFoundError, and, desc, eq, isNull, or, sql } from "../storage/db"
 import fs from "node:fs/promises"
@@ -66,7 +69,7 @@ const MissionDraftEditConflictError = NamedError.create(
   }),
 )
 
-const MissionDispatchDraftConflictError = NamedError.create(
+export const MissionDispatchDraftConflictError = NamedError.create(
   "MissionDispatchDraftConflictError",
   z.object({
     message: z.string(),
@@ -591,6 +594,11 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
               SELECT 1
               FROM ${MessageTable}
               WHERE ${actionableMissionProcessRecoveryWakeSql(sql`${SessionTable.id}`)}
+            )
+            OR EXISTS (
+              SELECT 1
+              FROM ${MessageTable}
+              WHERE ${unansweredMissionOperatorInputSql(sql`${SessionTable.id}`)}
             )
               )
             )

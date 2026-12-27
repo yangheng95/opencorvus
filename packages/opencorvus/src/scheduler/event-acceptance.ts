@@ -105,8 +105,9 @@ function createFires(input: {
       const fireID = Identifier.ascending("call")
       const queuePosition = queuePositions.get(job.definition_id)
       if (!queuePosition) throw new Error(`Event definition ${job.definition_id} has no queue position`)
+      const targetSessionID = job.session_id?.trim() || null
       const cycle = input.causation.ancestry.some((entry) => entry.jobID === job.definition_id)
-      const missionReservation = schedulerMissionReservationInTransaction(db, job.session_id)
+      const missionReservation = schedulerMissionReservationInTransaction(db, targetSessionID)
       if (missionReservation.kind === "mission_not_opened") {
         // An undispatched Mission draft cannot accept scheduler executions yet.
         // Skip only this ineligible target so valid sibling event jobs settle
@@ -124,7 +125,7 @@ function createFires(input: {
           project_generation: Instance.projectGeneration,
           causation_fire_id: input.causation.parentFireID,
           causal_cycle: cycle,
-          created_session_id: job.session_id === null ? Identifier.ascending("session") : null,
+          created_session_id: targetSessionID === null ? Identifier.ascending("session") : null,
           mission_opened_event_id: missionReservation.openedEventID,
           mission_disposition: missionReservation.disposition,
           mission_closure_event_id: missionReservation.closureEventID,

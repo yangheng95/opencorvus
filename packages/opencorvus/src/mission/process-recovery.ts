@@ -23,6 +23,7 @@ import { applyMissionControlPromptOverlay, requireMissionSession } from "./sessi
 import {
   readActionableMissionProcessRecoveryWake,
   readIncompleteMissionAssistantMessageIDs,
+  readUnansweredMissionOperatorInput,
   type MissionProcessRecoveryReason as RecoveryReason,
 } from "./process-recovery-facts"
 import { assistantOwnedByActiveSchedulerSessionWakeSql } from "@/protocol/session-wake-state"
@@ -254,8 +255,14 @@ export async function recoverMissionProcessSession(
       const interruptedAssistantMessageIDs = persistedWake
         ? persistedWake.reason.interruptedAssistantMessageIDs
         : trailingIncomplete
-      if (!persistedWake && interruptedAssistantMessageIDs.length === 0) return { status: "not_needed", sessionID }
-      if (!persistedWake && !owner) {
+      const unansweredInput =
+        !persistedWake && interruptedAssistantMessageIDs.length === 0
+          ? readUnansweredMissionOperatorInput({ sessionID, openedEventID: closure.eventID })
+          : undefined
+      if (!persistedWake && interruptedAssistantMessageIDs.length === 0 && !unansweredInput) {
+        return { status: "not_needed", sessionID }
+      }
+      if (!persistedWake && !unansweredInput && !owner) {
         throw new Error(`Mission Session ${sessionID} has an interrupted frontier without its exact dead Prompt owner`)
       }
       const interruptedFrontierDigest = SessionWake.recoveryFrontierDigest(interruptedAssistantMessageIDs)
@@ -266,11 +273,18 @@ export async function recoverMissionProcessSession(
             wakeTextPartID: "",
             wakeControlID: "",
           }
-        : recoveryIdentity({
-            closureEventID: closure.eventID,
-            deadOwnerGeneration: owner!.generation,
-            interruptedFrontierDigest,
-          })
+        : unansweredInput
+          ? {
+              occurrenceID: closure.eventID,
+              wakeMessageID: unansweredInput.messageID,
+              wakeTextPartID: "",
+              wakeControlID: "",
+            }
+          : recoveryIdentity({
+              closureEventID: closure.eventID,
+              deadOwnerGeneration: owner!.generation,
+              interruptedFrontierDigest,
+            })
 
       const exactIncompleteFrontier = [
         ...new Set([
@@ -292,7 +306,7 @@ export async function recoverMissionProcessSession(
           missionID: mission.missionID,
           sessionID,
           wake: async (missionAdmission) => {
-            if (!persistedWake) {
+            if (!persistedWake && !unansweredInput) {
               await beforeRecoveryWriteAheadForTest?.({ sessionID, wakeMessageID: identity.wakeMessageID })
               deadline.signal.throwIfAborted()
               const reason: RecoveryReason = {
@@ -362,9 +376,10 @@ export async function recoverMissionProcessSession(
               await afterRecoveryWriteAheadForTest?.({ sessionID, wakeMessageID: identity.wakeMessageID })
               deadline.signal.throwIfAborted()
             } else {
-              const persistedMessage = await MessageStore.get({ sessionID, messageID: persistedWake.messageID })
+              const targetMessageID = persistedWake?.messageID ?? unansweredInput!.messageID
+              const persistedMessage = await MessageStore.get({ sessionID, messageID: targetMessageID })
               if (persistedMessage.info.role !== "user") {
-                throw new Error(`Mission recovery Message ${persistedWake.messageID} changed participant role`)
+                throw new Error(`Mission recovery Message ${targetMessageID} changed participant role`)
               }
               const persistedUserInfo = persistedMessage.info
               const persistedUserParts = persistedMessage.parts
@@ -377,15 +392,26 @@ export async function recoverMissionProcessSession(
                   ownerOccurrenceID,
                   now: Date.now(),
                 })
-                if (
-                  !readActionableMissionProcessRecoveryWake({
+                if (persistedWake) {
+                  if (
+                    !readActionableMissionProcessRecoveryWake({
+                      sessionID,
+                      missionID: mission.missionID,
+                      openedEventID: closure.eventID,
+                    })
+                  ) {
+                    throw new RecoveryClaimConflictError(
+                      `Mission Session ${sessionID} recovery wake ${persistedWake.messageID} settled before recovery claim`,
+                    )
+                  }
+                } else if (
+                  readUnansweredMissionOperatorInput({
                     sessionID,
-                    missionID: mission.missionID,
                     openedEventID: closure.eventID,
-                  })
+                  })?.messageID !== targetMessageID
                 ) {
                   throw new RecoveryClaimConflictError(
-                    `Mission Session ${sessionID} recovery wake ${persistedWake.messageID} settled before recovery claim`,
+                    `Mission Session ${sessionID} unanswered input ${targetMessageID} settled before recovery claim`,
                   )
                 }
                 assertExactIncompleteFrontierInTransaction({

@@ -12,7 +12,8 @@ import { HTTPException } from "hono/http-exception"
 import { cors } from "hono/cors"
 import { basicAuth } from "hono/basic-auth"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import { provideTaskProjectScope } from "@/engine/task-project-read"
 import { Flag } from "../flag/flag"
 import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance, InstanceProcessAdmissionClosedError, runOutsideInstanceContext } from "../project/instance"
@@ -195,6 +196,13 @@ export function createHttpApp(
           headerDirectory: c.req.header("x-opencorvus-directory"),
         })
         if (!routeRequiresProjectDirectory(c.req.path, c.req.method)) {
+          if (selectedDirectory && isTaskRecordReadRoute(c.req.path, c.req.method)) {
+            const directory = Filesystem.resolve(selectedDirectory)
+            return PersistedProjectContext.provide({
+              directory,
+              fn: () => provideTaskProjectScope(PersistedProjectContext.currentProject().id, () => next()),
+            })
+          }
           return next()
         }
         if (!selectedDirectory) {

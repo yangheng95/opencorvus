@@ -118,6 +118,10 @@ export function activate(
   }
   const breaker = op.kind === "circuit_break"
   const rollback = op.kind === "rollback" || breaker
+  if (changed && op.kind === "rollback" && sha === prior.commit_sha && changed.changed.length === 0) {
+    Store.finish(db, op, "noop", "no_changes")
+    return
+  }
   if (scope.scope === "global") {
     const published = op.kind === "approve" ? Store.row(db, String(op.request.stagedOperationID)) : op
     assertGlobalProjectCompatibility(

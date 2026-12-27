@@ -89,6 +89,7 @@ export namespace GlobalUserMemory {
     const { Config } = await import("@/config/config")
     return globalMemoryPolicy((await Config.getGlobal()).experimental?.memory)
   }
+  export const globalDocumentContent = GlobalFacts.globalDocumentContent
   export const globalNoteContent = GlobalFacts.globalNoteContent
   export type UpdateConflictError = GlobalFacts.UpdateConflictError
   export const UpdateConflictError = GlobalFacts.UpdateConflictError

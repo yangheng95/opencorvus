@@ -1,6 +1,7 @@
 import path from "node:path"
 import z from "zod"
 import { File } from "./index"
+import { assertLosslessEditableText } from "./read"
 import { Ripgrep } from "./ripgrep"
 
 const Match = z.strictObject({
@@ -80,6 +81,7 @@ export async function planReplace(
     const normalized = path.normalize(rawPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
     return process.platform === "win32" ? normalized.toLowerCase() : normalized
   }
+  assertLosslessEditableText(request.path ?? "replacement", request.replacement)
   let scopedPath: string | undefined
   let scopedKey: string | undefined
   if (request.path !== undefined) {
@@ -160,6 +162,7 @@ export async function planReplace(
     if (changes.length) {
       chunks.push(bytes.subarray(cursor))
       const nextContent = Buffer.concat(chunks).toString("utf8")
+      assertLosslessEditableText(file, nextContent)
       if (nextContent !== loaded.content) {
         plan.files.push({
           path: file,

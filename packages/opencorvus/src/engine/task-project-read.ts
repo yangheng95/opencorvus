@@ -1,7 +1,14 @@
 import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
+import { Context } from "@/util/context"
 import { TaskGlobalProjectBindingError } from "./task-project-error"
 import { requireTask, type TaskRow } from "./store"
+
+const taskProjectScope = Context.create<string>("task-project-scope")
+
+export function provideTaskProjectScope<R>(projectID: string, fn: () => R): R {
+  return taskProjectScope.provide(projectID, fn)
+}
 
 export function requireTaskInCurrentProject(taskID: string, projectID?: string): TaskRow {
   const task = requireTask(taskID)
@@ -18,7 +25,8 @@ export function assertTaskProjectBinding(task: Pick<TaskRow, "id" | "project_id"
     })
   }
   const current = Instance.current()
-  if ((current && task.project_id !== current.project.id) || (projectID && task.project_id !== projectID)) {
+  const scopedProjectID = projectID ?? taskProjectScope.tryUse()
+  if ((current && task.project_id !== current.project.id) || (scopedProjectID && task.project_id !== scopedProjectID)) {
     throw new NotFoundError({ message: `Task not found: ${task.id}` })
   }
 }

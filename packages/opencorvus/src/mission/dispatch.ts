@@ -2,7 +2,7 @@ import type { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
 import { SessionWake } from "@/session/wake"
 import { missionOperatorWakeReason, openMissionExecutionWithWake } from "./execution-closure"
-import { missionPendingPrompt, type MissionSession } from "./session"
+import { MissionDispatchDraftConflictError, missionPendingPrompt, type MissionSession } from "./session"
 
 export function missionWakePatch(model?: string, variant?: string | null): Config.Overlay {
   return { prompt_profile: null, ...(model ? { model } : {}), ...(variant !== undefined ? { variant } : {}) }
@@ -26,7 +26,15 @@ export async function dispatchMissionDraft(
     requestID,
     acceptedInput: async (persisted) => {
       const pending = persisted ?? missionPendingPrompt(session)
-      if (!pending) throw invalidPrompt(new Error(`Mission ${missionID} has no pending operator prompt.`))
+      if (!pending) {
+        throw new MissionDispatchDraftConflictError({
+          message: `Mission ${missionID} has no pending operator prompt.`,
+          missionID,
+          sessionID: session.id,
+          requestID,
+          reason: "missing",
+        })
+      }
       if (!persisted) await validate(configPatch)
       prompt = pending.text
       return {
