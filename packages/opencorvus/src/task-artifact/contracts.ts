@@ -12,6 +12,11 @@ import { type TaskToolExecutionScope } from "@/tool/task-tool-execution-scope"
 /** A verified storage invariant was violated. Transport and worker faults remain operational. */
 export class ArtifactIntegrityError extends Error {}
 
+/** The requested committed snapshot directory does not exist in this Task's artifact store. */
+export class TaskArtifactSnapshotNotFoundError extends Error {
+  override readonly name = "TaskArtifactSnapshotNotFoundError"
+}
+
 export type SnapshotFile = Readonly<{
   path: string
   bytes: number

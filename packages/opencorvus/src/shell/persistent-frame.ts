@@ -259,11 +259,17 @@ export function startFrameOnEntry(
   const errMarkerMaxLen = Math.max(errMarker.length, crlfErrMarker.length)
 
   const flavor = detectPersistentShellFlavor(entry.shell)
-  const combinedCommand = input.explicitWorkdir
+  // Native Windows PowerShell ignores wildcard-bearing initial cwd (e.g. `AU [draft]`)
+  // and starts in System32\WindowsPowerShell\v1.0. Explicitly set the planned directory
+  // via `-LiteralPath` on a fresh PowerShell worker's first frame while preserving
+  // session-mutated directories on subsequent frames unless explicitWorkdir is given.
+  const targetWorkdir =
+    input.explicitWorkdir ?? (flavor === "powershell" && entry.commandCount === 0 ? entry.cwd : undefined)
+  const combinedCommand = targetWorkdir
     ? flavor === "powershell"
-      ? `Set-Location -LiteralPath ${powerShellSingleQuote(input.explicitWorkdir)}; if ($?) {\n${input.command}\n}`
+      ? `Set-Location -LiteralPath ${powerShellSingleQuote(targetWorkdir)}; if ($?) {\n${input.command}\n}`
       : `cd -- ${posixShellQuote(
-          process.platform === "win32" ? input.explicitWorkdir.replace(/\\/g, "/") : input.explicitWorkdir,
+          process.platform === "win32" ? targetWorkdir.replace(/\\/g, "/") : targetWorkdir,
         )} && {\n${input.command}\n}`
     : input.command
   const normalizedLines = combinedCommand.replace(/\r\n/g, "\n").split("\n")

@@ -3,6 +3,7 @@ import { ProjectedAgentWorkScopeSchema } from "@/agent/projected-agent-work-scop
 import { isModelReference } from "@/provider/model-ref"
 import { ToolFailureCause } from "@/session/tool-failure-cause"
 import { EvidenceLocatorInputListSchema } from "@opencorvus-ai/plugin/artifact-catalog"
+import { minimatch } from "minimatch"
 import z from "zod"
 import { DispatchWorkflowSubjectSchema } from "./workflow-binding"
 
@@ -243,19 +244,68 @@ export function renderTeamCharterPrompt(
   return lines.join("\n")
 }
 
-function normalizeOwnedPathPrefix(raw: string): string {
+const GLOB_META_RE = /[*?[\]{}!+@]/
+
+function normalizeOwnedPath(raw: string): string {
   let value = raw.trim().replace(/\\/g, "/")
   while (value.startsWith("./")) value = value.slice(2)
-  value = value.replace(/\/+\*\*$/g, "").replace(/\/+\*$/g, "")
   while (value.length > 1 && value.endsWith("/")) value = value.slice(0, -1)
   return value || "."
 }
 
-function ownedPathsOverlap(leftRaw: string, rightRaw: string): boolean {
-  const left = normalizeOwnedPathPrefix(leftRaw)
-  const right = normalizeOwnedPathPrefix(rightRaw)
-  if (left === right || left === "." || right === "." || left === "*" || right === "*") return true
+function hasGlobMeta(value: string): boolean {
+  return GLOB_META_RE.test(value)
+}
+
+function staticOwnedPathRoot(pattern: string): string {
+  const segments = pattern.split("/")
+  const prefix: string[] = []
+  for (const segment of segments) {
+    if (!segment || hasGlobMeta(segment)) break
+    prefix.push(segment)
+  }
+  return prefix.length > 0 ? prefix.join("/") : "."
+}
+
+function literalAncestryOverlaps(left: string, right: string): boolean {
+  if (left === right || left === "." || right === ".") return true
   return left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
+}
+
+function trailingLiteralExtension(pattern: string): string | undefined {
+  const base = pattern.split("/").at(-1) ?? ""
+  const dot = base.lastIndexOf(".")
+  if (dot <= 0 || dot === base.length - 1) return undefined
+  const ext = base.slice(dot)
+  return hasGlobMeta(ext) ? undefined : ext.toLowerCase()
+}
+
+function globOverlapsLiteral(pattern: string, literal: string): boolean {
+  if (minimatch(literal, pattern, { dot: true })) return true
+  const root = staticOwnedPathRoot(pattern)
+  // A literal directory owns everything beneath it, including a glob rooted inside that directory.
+  if (literal === "." || root === literal || root.startsWith(`${literal}/`)) return true
+  // A pure directory wildcard (e.g. `src/**` or `src/*`) overlaps a nested literal directory/file under its root.
+  if (/^(?:.+\/)?\*\*$/.test(pattern) && literalAncestryOverlaps(root, literal)) return true
+  return false
+}
+
+function ownedPathsOverlap(leftRaw: string, rightRaw: string): boolean {
+  const left = normalizeOwnedPath(leftRaw)
+  const right = normalizeOwnedPath(rightRaw)
+  if (left === right || left === "." || right === "." || left === "*" || right === "*" || left === "**" || right === "**") {
+    return true
+  }
+  const leftGlob = hasGlobMeta(left)
+  const rightGlob = hasGlobMeta(right)
+  if (!leftGlob && !rightGlob) return literalAncestryOverlaps(left, right)
+  if (leftGlob && !rightGlob) return globOverlapsLiteral(left, right)
+  if (!leftGlob && rightGlob) return globOverlapsLiteral(right, left)
+  if (!literalAncestryOverlaps(staticOwnedPathRoot(left), staticOwnedPathRoot(right))) return false
+  const leftExt = trailingLiteralExtension(left)
+  const rightExt = trailingLiteralExtension(right)
+  if (leftExt && rightExt && leftExt !== rightExt) return false
+  return true
 }
 
 export function detectOwnedPathOverlaps(

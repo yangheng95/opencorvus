@@ -266,7 +266,9 @@ function mailboxState(): Map<string, MailboxState> {
       .from(ProtocolEventTable)
       .innerJoin(EngineTaskTable, protocolEventTaskJoin())
       .where(eq(ProtocolEventTable.type, MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE))
-      .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
+      // Every acknowledgement for a given messageID lives on that message's owning
+      // task aggregate, where `seq` is strictly monotonic even when `emitted_at` ties.
+      .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
       .all(),
   )
   const state = new Map<string, MailboxState>()

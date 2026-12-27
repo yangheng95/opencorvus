@@ -82,13 +82,17 @@ function normalizeCommandToken(value: string) {
   return stripped.replace(/\.(?:cmd|exe|ps1)$/i, "").toLowerCase()
 }
 
+function normalizeOptionToken(value: string) {
+  return stripShellQuotes(value)
+}
+
 function firstCommandArgumentIndex(tokens: string[], start: number) {
   for (let index = start; index < tokens.length; index++) {
     const token = tokens[index]
     if (!token || token === "--") continue
     if (!token.startsWith("-")) return index
-    const normalized = normalizeCommandToken(token)
-    if (!token.includes("=") && OPTION_TAKES_VALUE.has(normalized)) index++
+    const option = normalizeOptionToken(token)
+    if (!option.includes("=") && OPTION_TAKES_VALUE.has(option)) index++
   }
   return -1
 }
@@ -101,7 +105,13 @@ function commandArgument(tokens: string[], start: number) {
 function isDirectFrontendServerCommand(tokens: string[]) {
   const executable = normalizeCommandToken(tokens[0] ?? "")
   if (!executable) return false
-  if (tokens.slice(1).some((token) => DIRECT_FRONTEND_INFORMATION_FLAGS.has(normalizeCommandToken(token)))) return false
+  for (let index = 1; index < tokens.length; index++) {
+    const option = normalizeOptionToken(tokens[index] ?? "")
+    if (DIRECT_FRONTEND_INFORMATION_FLAGS.has(option)) return false
+    if ((option === "--host" || option === "-H" || option === "--port" || option === "-p" || OPTION_TAKES_VALUE.has(option)) && index + 1 < tokens.length) {
+      index++
+    }
+  }
   const subcommand = commandArgument(tokens, 1)
   if (DIRECT_FRONTEND_SERVE_ONLY_COMMANDS.has(executable)) return subcommand === "serve"
   if (!DIRECT_FRONTEND_SERVER_COMMANDS.has(executable)) return false
@@ -110,17 +120,16 @@ function isDirectFrontendServerCommand(tokens: string[]) {
 }
 
 function optionValue(tokens: string[], names: string[]): string | undefined {
-  const normalizedNames = new Set(names.map((name) => normalizeCommandToken(name)))
+  const exactNames = new Set(names)
   for (let index = 0; index < tokens.length; index++) {
     const token = stripShellQuotes(tokens[index] ?? "")
     const equals = token.indexOf("=")
     if (equals > 0) {
-      const name = normalizeCommandToken(token.slice(0, equals))
-      if (normalizedNames.has(name)) return stripShellQuotes(token.slice(equals + 1))
+      const name = token.slice(0, equals)
+      if (exactNames.has(name)) return stripShellQuotes(token.slice(equals + 1))
       continue
     }
-    const name = normalizeCommandToken(token)
-    if (!normalizedNames.has(name)) continue
+    if (!exactNames.has(token)) continue
     const next = tokens[index + 1]
     if (!next || next.startsWith("-")) return undefined
     return stripShellQuotes(next)
@@ -135,8 +144,8 @@ function validPort(value: string): boolean {
 
 function browserReachableHost(value: string | undefined): string {
   const host = stripShellQuotes(value ?? "").trim()
-  if (!host || host === "0.0.0.0" || host === "::" || host === "*") return "127.0.0.1"
-  if (host === "::1") return "[::1]"
+  if (!host || host === "*") return "127.0.0.1"
+  if (host.includes(":") && !host.startsWith("[")) return `[${host}]`
   return host
 }
 

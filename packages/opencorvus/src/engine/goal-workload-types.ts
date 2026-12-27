@@ -6,12 +6,19 @@ import {
 import { Identifier } from "@/id/id"
 import { isDeepStrictEqual } from "node:util"
 
+const NonBlankTextSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value.trim().length > 0, {
+    message: "must contain at least one non-whitespace character",
+  })
+
 export const WorkloadBriefSchema = z
   .object({
     goal_id: Identifier.schema("goal").describe("Exact persisted Delivery Slice revision ID this brief covers."),
-    decomposition_concern: z.string().min(1).optional(),
-    why_not_smaller: z.array(z.string().min(1)).min(1),
-    underestimation_traps: z.array(z.string().min(1)),
+    decomposition_concern: NonBlankTextSchema.optional(),
+    why_not_smaller: z.array(NonBlankTextSchema).min(1),
+    underestimation_traps: z.array(NonBlankTextSchema),
     execution_inventory: z
       .object({
         surfaces: z.number().int().nonnegative(),
@@ -20,14 +27,14 @@ export const WorkloadBriefSchema = z
         verification_points: z.number().int().nonnegative(),
       })
       .strict(),
-    verification_inventory: z.array(z.string().min(1)),
+    verification_inventory: z.array(NonBlankTextSchema),
     references: z
       .object({
-        contract_ids: z.array(z.string().min(1)),
-        reference_coverage_ids: z.array(z.string().min(1)),
-        acceptance_spec_ids: z.array(z.string().min(1)),
-        visual_spec_ids: z.array(z.string().min(1)),
-        design_sections: z.array(z.string().min(1)),
+        contract_ids: z.array(NonBlankTextSchema),
+        reference_coverage_ids: z.array(NonBlankTextSchema),
+        acceptance_spec_ids: z.array(NonBlankTextSchema),
+        visual_spec_ids: z.array(NonBlankTextSchema),
+        design_sections: z.array(NonBlankTextSchema),
       })
       .strict(),
   })

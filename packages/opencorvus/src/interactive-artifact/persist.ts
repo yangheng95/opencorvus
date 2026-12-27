@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import { Identifier } from "@/id/id"
 import { InteractiveArtifactTable, MessageTable, SessionTable } from "@/session/session.sql"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { sameMimeIdentity } from "@/storage/attachment-names"
 import { Database, and, eq } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
@@ -170,7 +171,11 @@ export async function validateInteractiveArtifact(
     await attachmentReads.run(async () => {
       signal?.throwIfAborted()
       const { reference: canonical, bytes } = await read(reference)
-      if (canonical.sha !== reference.sha || canonical.size !== reference.size || canonical.mime !== reference.mime) {
+      if (
+        canonical.sha !== reference.sha ||
+        canonical.size !== reference.size ||
+        !sameMimeIdentity(canonical.mime, reference.mime)
+      ) {
         throw new Error(`attachment payload does not match canonical metadata: ${reference.url}`)
       }
       if (payload.renderer === "model-3d@1" && reference === payload.source) {

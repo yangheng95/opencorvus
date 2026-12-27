@@ -5,6 +5,7 @@ import {
   type TaskArtifactReadAuthority,
   readTaskArtifactContent,
   readTaskArtifactSnapshotManifest,
+  TaskArtifactSnapshotNotFoundError,
 } from "@/task-artifact/store"
 import {
   ArtifactReadLocatorSchema,
@@ -26,6 +27,13 @@ import {
 } from "./engine-read"
 import { textReadResult } from "./text-window"
 
+function translateSnapshotNotFound(error: unknown): never {
+  if (error instanceof TaskArtifactSnapshotNotFoundError) {
+    throw new ArtifactReadNotFoundError(`artifact_read: ${error.message}`)
+  }
+  throw error
+}
+
 /** Resolve immutable identity without requesting a presentation window. */
 export async function verifyArtifactLocator(input: {
   authority: TaskArtifactReadAuthority
@@ -37,10 +45,12 @@ export async function verifyArtifactLocator(input: {
       requireEngineArtifactByLocator({ taskID: input.authority.taskID, locator })
       return
     case "task_artifact_snapshot":
-      await readTaskArtifactSnapshotManifest({ ...input.authority, snapshot: locator.snapshot })
+      await readTaskArtifactSnapshotManifest({ ...input.authority, snapshot: locator.snapshot }).catch(
+        translateSnapshotNotFound,
+      )
       return
     case "task_artifact_resource":
-      await verifyTaskArtifactRef({ ...input.authority, ref: locator.ref })
+      await verifyTaskArtifactRef({ ...input.authority, ref: locator.ref }).catch(translateSnapshotNotFound)
       return
   }
 }
@@ -80,7 +90,7 @@ export async function readTaskArtifactBytes(input: {
       ...input.authority,
       ref,
       window: { offset: read.byte_offset, maxBytes: read.max_bytes },
-    })
+    }).catch(translateSnapshotNotFound)
     return {
       bytes,
       byteStart: read.byte_offset,
@@ -91,14 +101,58 @@ export async function readTaskArtifactBytes(input: {
       filename: text || read.byte_offset === ref.bytes ? undefined : (ref.path.split("/").at(-1) ?? "artifact"),
     }
   }
-  const result = await readTaskArtifact({ authority: input.authority, read })
+  if (read.locator.source === "engine_artifact") {
+    const locator = read.locator
+    return Database.transaction((db) => {
+      const index = exactEngineArtifactReadIndex({
+        db,
+        taskID: input.authority.taskID,
+        artifactID: locator.artifact_id,
+        catalogRevision: locator.catalog_revision,
+        expectedSHA256: locator.expected_sha256,
+      })
+      const window = exactEngineArtifactReadWindow({
+        db,
+        index,
+        byteOffset: read.byte_offset,
+        maxBytes: read.max_bytes,
+      })
+      const relativeOffset = read.byte_offset - window.windowStart
+      const available = Math.max(0, index.payloadBytes - read.byte_offset)
+      const count = Math.min(read.max_bytes, available)
+      const bytes = Uint8Array.from(window.bytes.subarray(relativeOffset, relativeOffset + count))
+      return {
+        bytes,
+        byteStart: read.byte_offset,
+        byteEnd: read.byte_offset + bytes.byteLength,
+        totalBytes: index.payloadBytes,
+        mediaType: "application/json",
+        sha256: index.payloadSHA256,
+        filename: undefined,
+      }
+    })
+  }
+  if (read.locator.snapshot.task_id !== input.authority.taskID) {
+    throw new ArtifactReadNotFoundError(`artifact_read: Task Artifact snapshot belongs to another Task`)
+  }
+  const record = await readTaskArtifactSnapshotManifest({
+    ...input.authority,
+    snapshot: read.locator.snapshot,
+  }).catch(translateSnapshotNotFound)
+  const totalBytes = record.manifestBytes.byteLength
+  if (read.byte_offset > totalBytes) {
+    throw new ArtifactReadRangeError(
+      `artifact_read snapshot ${record.identity.snapshot_id}: byte_offset ${read.byte_offset} exceeds ${totalBytes}`,
+    )
+  }
+  const bytes = Uint8Array.from(record.manifestBytes.subarray(read.byte_offset, read.byte_offset + read.max_bytes))
   return {
-    bytes: Uint8Array.from(Buffer.from(result.chunk.text ?? "", "utf8")),
-    byteStart: result.chunk.byte_start,
-    byteEnd: result.chunk.byte_end,
-    totalBytes: result.chunk.total_bytes,
-    mediaType: result.chunk.media_type,
-    sha256: result.chunk.sha256,
+    bytes,
+    byteStart: read.byte_offset,
+    byteEnd: read.byte_offset + bytes.byteLength,
+    totalBytes,
+    mediaType: "application/json",
+    sha256: record.identity.manifest_sha256,
     filename: undefined,
   }
 }
@@ -115,7 +169,9 @@ export async function readTaskArtifact(input: {
     if (read.locator.ref.snapshot.task_id !== input.authority.taskID) {
       throw new ArtifactReadNotFoundError(`artifact_read: Task Artifact resource belongs to another Task`)
     }
-    const file = await materializeTaskArtifactResource({ ...input.authority, ref: read.locator.ref })
+    const file = await materializeTaskArtifactResource({ ...input.authority, ref: read.locator.ref }).catch(
+      translateSnapshotNotFound,
+    )
     return {
       chunk: {
         locator: read.locator,
@@ -163,7 +219,7 @@ export async function readTaskArtifact(input: {
     const record = await readTaskArtifactSnapshotManifest({
       ...input.authority,
       snapshot: read.locator.snapshot,
-    })
+    }).catch(translateSnapshotNotFound)
     return textReadResult({
       locator: read.locator,
       bytes: record.manifestBytes,
@@ -187,7 +243,7 @@ export async function readTaskArtifact(input: {
       ...input.authority,
       ref,
       window: { offset: read.byte_offset, maxBytes: read.max_bytes + 1 },
-    })
+    }).catch(translateSnapshotNotFound)
     return textReadResult({
       locator: read.locator,
       bytes,
@@ -204,7 +260,9 @@ export async function readTaskArtifact(input: {
       "artifact_read binary resource: byte_offset must be 0 because binary media is returned as one complete attachment",
     )
   }
-  const { bytes, sha256: digest } = await readTaskArtifactContent({ ...input.authority, ref })
+  const { bytes, sha256: digest } = await readTaskArtifactContent({ ...input.authority, ref }).catch(
+    translateSnapshotNotFound,
+  )
   return {
     chunk: {
       locator: read.locator,

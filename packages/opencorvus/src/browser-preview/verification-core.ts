@@ -289,7 +289,6 @@ function rebaseVerificationJob(
         artifactPaths: operation.artifactPaths.map((artifactPath) =>
           rebaseVerificationJobPath(artifactPath, preparedDir, outDir),
         ),
-        diagnosticsPath: rebaseVerificationJobPath(operation.diagnosticsPath, preparedDir, outDir),
       })),
     },
   }

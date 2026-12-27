@@ -27,5 +27,27 @@ export function extractBrowserPreviewUrlsFromText(text: string): string[] {
 }
 
 function trimUrlToken(token: string): string {
-  return token.replace(/[),.;\]}]+$/g, "")
+  let result = token
+  while (result.length > 0) {
+    const last = result[result.length - 1]!
+    if (last === "," || last === "." || last === ";") {
+      result = result.slice(0, -1)
+      continue
+    }
+    if (last === ")" || last === "]" || last === "}") {
+      const open = last === ")" ? "(" : last === "]" ? "[" : "{"
+      let openCount = 0
+      let closeCount = 0
+      for (const ch of result) {
+        if (ch === open) openCount += 1
+        else if (ch === last) closeCount += 1
+      }
+      if (closeCount > openCount) {
+        result = result.slice(0, -1)
+        continue
+      }
+    }
+    break
+  }
+  return result
 }

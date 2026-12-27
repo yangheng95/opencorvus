@@ -141,9 +141,18 @@ function flattenCloneElements(root: CompiledWebpageNode): CloneElementCandidate[
     }
     const attrs = new Map<string, string>()
     const classTokens = new Set<string>()
+    const isHtml = !node.namespace || node.namespace === "http://www.w3.org/1999/xhtml"
     for (const attr of node.attrs ?? []) {
-      if (attr.value !== undefined) attrs.set(attr.name, attr.value)
-      for (const token of attr.classTokens ?? []) classTokens.add(token)
+      const semanticName = isHtml ? attr.name.toLowerCase() : attr.name
+      if (attr.value !== undefined) {
+        if (!attrs.has(semanticName)) attrs.set(semanticName, attr.value)
+        attrs.set(attr.name, attr.value)
+      }
+      if (attr.classTokens?.length) {
+        for (const token of attr.classTokens) classTokens.add(token)
+      } else if (semanticName === "class" && attr.value) {
+        for (const token of attr.value.trim().split(/\s+/).filter(Boolean)) classTokens.add(token)
+      }
     }
     elements.push({
       node,

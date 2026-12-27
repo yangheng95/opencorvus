@@ -13,7 +13,6 @@ export type BrowserEvidenceManifestSummary = {
     status: "completed" | "failed"
     viewportIDs: BrowserPreviewViewportID[]
     artifactPaths: string[]
-    diagnosticsPath: string
   }>
 }
 

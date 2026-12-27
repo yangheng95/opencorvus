@@ -5,12 +5,21 @@ import {
   type EngineArtifactEnvelope,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { createHash } from "node:crypto"
+import { sliceUtf16 } from "@/util/utf8"
 import {
   BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE,
   FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE,
   FRONTEND_RESEARCH_BRIEF_PRODUCER,
 } from "./artifact-catalog-constants"
 import type { EngineArtifactKind, EngineMetadata } from "./engine.sql"
+
+export function compareCatalogCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+export function canonicalSortedMediaTypes(mediaTypes: Iterable<string>): string[] {
+  return [...new Set(mediaTypes)].sort(compareCatalogCodeUnits)
+}
 
 const CATALOG_SEARCH_TEXT_MAX_CHARS = 32 * 1024
 /** Fixed payload block size used by exact reads. A block digest verifies the
@@ -128,7 +137,7 @@ export function engineArtifactCatalogMetadataSHA256(index: EngineArtifactCatalog
 function boundedCatalogSearchText(value: string): { value: string; truncated: boolean } {
   return value.length <= CATALOG_SEARCH_TEXT_MAX_CHARS
     ? { value, truncated: false }
-    : { value: value.slice(0, CATALOG_SEARCH_TEXT_MAX_CHARS), truncated: true }
+    : { value: sliceUtf16(value, 0, CATALOG_SEARCH_TEXT_MAX_CHARS), truncated: true }
 }
 
 function deriveEnvelopeCatalogIndex(input: {
@@ -137,9 +146,7 @@ function deriveEnvelopeCatalogIndex(input: {
   payloadBytes: number
   blockSHA256s: string[]
 }): EngineArtifactDerivedCatalogIndex {
-  const mediaTypes = [...new Set(input.envelope.resources.map((resource) => resource.media_type))].sort((left, right) =>
-    left.localeCompare(right),
-  )
+  const mediaTypes = canonicalSortedMediaTypes(input.envelope.resources.map((resource) => resource.media_type))
   const producerSearchFields =
     input.envelope.producer.owner_kind === "mission"
       ? [input.envelope.producer.mission_id, input.envelope.producer.session_id]

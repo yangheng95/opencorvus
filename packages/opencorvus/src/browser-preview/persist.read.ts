@@ -3,6 +3,7 @@ import {
   BrowserPreviewEvidenceCorruptionError,
   PersistedBrowserPreviewEvidence,
   BROWSER_PREVIEW_EVIDENCE_KIND,
+  BROWSER_PREVIEW_TARGET_KIND,
   PersistedBrowserPreviewEvidencePayload,
   StoredBrowserPreviewOperationEvidence,
   resolvePreviewResourceRoles,
@@ -10,15 +11,19 @@ import {
   PublicBrowserPreviewEvidence,
 } from "./persist.schema"
 import z from "zod"
-import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin/artifact-catalog"
+import {
+  EngineArtifactEnvelopeSchema,
+  type EngineArtifactLocator,
+} from "@opencorvus-ai/plugin/artifact-catalog"
 import type { EngineArtifactRow } from "@/engine/artifact"
 import { BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE } from "@/engine/artifact-catalog-constants"
 import type { TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { Database } from "@/storage/db"
-import { EngineArtifactTable } from "@/engine/engine.sql"
+import { EngineArtifactTable, EngineArtifactVersionTable } from "@/engine/engine.sql"
 import { and, eq, desc } from "drizzle-orm"
 import { readTaskArtifactRef } from "@/task-artifact/store"
 import { requireTask } from "@/engine/store"
+import { canonicalBrowserPreviewUrl } from "./url-identity"
 
 function browserPreviewEvidenceCorruption(
   input: { taskID: string; evidenceID?: string; id?: string },
@@ -283,14 +288,56 @@ export function publicBrowserPreviewEvidence(
   })
 }
 
+function resolveBrowserPreviewTargetCanonicalUrl(
+  taskID: string,
+  locator: EngineArtifactLocator,
+): string | undefined {
+  const payload = Database.use((db) => {
+    const current = db
+      .select({ payload: EngineArtifactTable.payload })
+      .from(EngineArtifactTable)
+      .where(
+        and(
+          eq(EngineArtifactTable.id, locator.artifact_id),
+          eq(EngineArtifactTable.task_id, taskID),
+          eq(EngineArtifactTable.kind, BROWSER_PREVIEW_TARGET_KIND),
+          eq(EngineArtifactTable.catalog_revision, locator.catalog_revision),
+          eq(EngineArtifactTable.payload_sha256, locator.expected_sha256),
+        ),
+      )
+      .get()
+    if (current) return current.payload
+    return db
+      .select({ payload: EngineArtifactVersionTable.payload })
+      .from(EngineArtifactVersionTable)
+      .where(
+        and(
+          eq(EngineArtifactVersionTable.artifact_id, locator.artifact_id),
+          eq(EngineArtifactVersionTable.task_id, taskID),
+          eq(EngineArtifactVersionTable.kind, BROWSER_PREVIEW_TARGET_KIND),
+          eq(EngineArtifactVersionTable.catalog_revision, locator.catalog_revision),
+          eq(EngineArtifactVersionTable.payload_sha256, locator.expected_sha256),
+        ),
+      )
+      .get()?.payload
+  })
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined
+  return canonicalBrowserPreviewUrl((payload as Record<string, unknown>).url)
+}
+
 export async function latestBrowserPreviewEvidenceIDs(input: {
   projectRoot: string
   taskID: string
   targetID: string
-  targetLocator: import("@opencorvus-ai/plugin/artifact-catalog").EngineArtifactLocator
+  targetLocator: EngineArtifactLocator
   viewports: readonly import("./viewport").BrowserPreviewViewport[]
   signal?: AbortSignal
 }): Promise<Partial<Record<string, string>>> {
+  const currentTargetUrl = resolveBrowserPreviewTargetCanonicalUrl(input.taskID, input.targetLocator)
+  if (!currentTargetUrl) return {}
+  const targetUrlByRevision = new Map<string, string | undefined>([
+    [`${input.targetLocator.catalog_revision}:${input.targetLocator.expected_sha256}`, currentTargetUrl],
+  ])
   const rows = Database.use((db) =>
     db
       .select({ id: EngineArtifactTable.id, payload: EngineArtifactTable.payload })
@@ -305,16 +352,25 @@ export async function latestBrowserPreviewEvidenceIDs(input: {
   for (const row of rows) {
     input.signal?.throwIfAborted()
     const meta = sqlEvidenceMeta(row.payload)
-    if (meta?.targetID !== input.targetID || meta.targetContent !== input.targetLocator.expected_sha256) continue
+    if (meta?.targetID !== input.targetID) continue
     if (latest[meta.viewportID]) continue
+    const revisionKey = `${meta.targetLocator.catalog_revision}:${meta.targetLocator.expected_sha256}`
+    let recordedTargetUrl: string | undefined
+    if (targetUrlByRevision.has(revisionKey)) {
+      recordedTargetUrl = targetUrlByRevision.get(revisionKey)
+    } else {
+      recordedTargetUrl = resolveBrowserPreviewTargetCanonicalUrl(input.taskID, meta.targetLocator)
+      targetUrlByRevision.set(revisionKey, recordedTargetUrl)
+    }
+    if (recordedTargetUrl !== currentTargetUrl) continue
     const readable = await findReadableBrowserPreviewEvidenceByID({
       projectRoot: input.projectRoot,
       taskID: input.taskID,
       evidenceID: row.id,
     })
     if (!readable || readable.operationKind !== "preview-capture" || browserPreviewVerificationLevel(readable) !== "verification") continue
-    // The immutable capture contract is the URL identity plus the named
-    // viewport and both dimensions. Promotion alone does not change it.
+    // The immutable capture contract is target identity + canonical URL + named
+    // viewport dimensions. Display labels and unrelated viewports do not invalidate it.
     const preset = input.viewports.find((item) => item.id === meta.viewportID)
     const { requested_viewport: requested, viewport: actual } = readable.capture
     if (
@@ -343,5 +399,5 @@ function sqlEvidenceMeta(payload: unknown) {
   if (!targetID || !viewportID) return undefined
   const [source] = envelope.data.source_artifact_locators
   if (source?.source !== "engine_artifact" || source.artifact_id !== targetID) return undefined
-  return { targetID, viewportID, targetContent: source.expected_sha256 }
+  return { targetID, viewportID, targetLocator: source }
 }

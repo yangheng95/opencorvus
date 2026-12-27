@@ -154,7 +154,7 @@ export namespace Memory {
       .replace(/\s+/g, " ")
       .trim()
     if (text.length <= max) return text
-    return text.slice(0, max - 1).trimEnd() + "…"
+    return sliceUtf16(text, 0, max - 1).trimEnd() + "…"
   }
 
   function summarizeLine(raw: string, max = 84) {
@@ -556,7 +556,7 @@ export namespace Memory {
       let content = ""
       for (const chunk of chunks) {
         if (!content) content = chunk.content
-        else if (/[\r\n]$/.test(content) || chunk.content.startsWith("\n")) content += chunk.content
+        else if (/[\r\n\u2028\u2029]$/.test(content) || /^[\r\n\u2028\u2029]/.test(chunk.content)) content += chunk.content
         else content += "\n\n" + chunk.content
       }
       return { file, chunks, content }

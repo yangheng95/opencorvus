@@ -1,6 +1,7 @@
 import { InteractiveArtifactAttachment } from "@/interactive-artifact/schema"
 import type { AttachmentStore } from "@/storage/attachment-store"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
+import { isWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import path from "node:path"
 import z from "zod"
 import { WORK_ARTIFACT_PROFILE_IDS } from "./profile-registry"
@@ -13,7 +14,10 @@ export const OfficeSourceInput = z.strictObject({
   profile: z.enum(WORK_ARTIFACT_PROFILE_IDS),
   source_url: CanonicalUrl,
   source_filename: z.string().min(1).max(255)
-    .refine(value => classifyEntryBasename(value, true) === "valid", "Use a filename without a directory.")
+    .refine(
+      value => isWellFormedUnicode(value) && classifyEntryBasename(value, true) === "valid",
+      "Use a well-formed Unicode filename without a directory.",
+    )
     .describe("Pass source.filename from the same read or author result as source.url. A display name belongs to this reference, even when identical bytes have other names. Omit only for an unnamed source.")
     .optional(),
 })

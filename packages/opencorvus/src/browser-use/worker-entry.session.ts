@@ -2,7 +2,7 @@ import z from "zod"
 import { awaitWithAbort } from "../util/abort"
 import { parseBrowserNetworkPolicy } from "./worker-entry.model"
 import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab } from "./worker-entry.model"
-import { type BrowserSessionParams, BrowserSessionParamsSchema, BrowserConnectionSchema, BrowserUseError } from "./protocol"
+import { type BrowserSessionParams, BrowserSessionParamsSchema, resolveBrowserConnection, BrowserUseError } from "./protocol"
 import {
   realIdentity,
   realViewport,
@@ -78,7 +78,7 @@ async function handleSession(
 ): Promise<Record<string, unknown>> {
   const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, _networkGeneration, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
-  const resolved = BrowserConnectionSchema.parse({
+  const resolved = resolveBrowserConnection({
     mode: _resolvedMode ?? params.mode ?? "isolated",
     cdp_endpoint: _cdpEndpoint,
   })

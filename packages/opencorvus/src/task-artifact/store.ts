@@ -1,6 +1,7 @@
 export {
   type TaskArtifactStoreExecution,
   TaskArtifactGitCommitUnavailableError,
+  TaskArtifactSnapshotNotFoundError,
   type TaskArtifactReadAuthority,
   type TaskArtifactSnapshotRecord,
 } from "./contracts"

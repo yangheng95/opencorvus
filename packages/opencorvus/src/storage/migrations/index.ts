@@ -1,4 +1,5 @@
 import { EVENT_POLICY_BLOCKED_V31_DDL } from "./event-policy-blocked-v31"
+import { migrateEngineArtifactMediaTypeOrderV32 } from "./engine-artifact-media-type-order-v32"
 import { migrateSkillBaselineV30 } from "./skill-baseline-canonical-v30"
 import { ARTIFACT_SPACE_COHERENCE_V29_DDL, migrateArtifactSpaceCoherenceV29 } from "./artifact-space-coherence-v29"
 import { RSI_RECEIPTS_V27_DDL } from "./rsi-receipts-v27"
@@ -182,5 +183,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 31,
     name: "Record policy-blocked event fire dispositions without retry",
     sql: EVENT_POLICY_BLOCKED_V31_DDL,
+  },
+  {
+    version: 32,
+    name: "Canonicalize engine artifact catalog resource media types to UTF-16 code-unit order",
+    migrate: migrateEngineArtifactMediaTypeOrderV32,
   },
 ]

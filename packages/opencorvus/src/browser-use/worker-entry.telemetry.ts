@@ -1,15 +1,19 @@
 import type { ManagedTab } from "./worker-entry.model"
 import type { BrowserConsoleEntry } from "./protocol"
+import { sliceUtf16 } from "@/util/utf8"
 
 function diagnostics(tab: ManagedTab) {
   return {
     consoleErrors: tab.consoleEntries
       .filter(({ level }) => level === "error" || level === "warning")
       .slice(-50)
-      .map(({ level, text, url, lineNumber }) => ({ type: level, text: text.slice(0, 500), url, lineNumber })),
+      .map(({ level, text, url, lineNumber }) => ({ type: level, text: sliceUtf16(text, 0, 500), url, lineNumber })),
     pageErrors: tab.pageErrors
       .slice(-50)
-      .map(({ message, stack }) => ({ message: message.slice(0, 500), stack: stack?.slice(0, 800) })),
+      .map(({ message, stack }) => ({
+        message: sliceUtf16(message, 0, 500),
+        stack: stack !== undefined ? sliceUtf16(stack, 0, 800) : undefined,
+      })),
     failedRequests: tab.networkEntries
       .filter((entry) => entry.failureReason !== undefined)
       .slice(-50)

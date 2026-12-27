@@ -1,4 +1,5 @@
 import { ATTACHMENT_WRITE_URL_PATTERN } from "@opencorvus-ai/transport-protocol"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { WorkArtifactProfileRegistry } from "./profile-registry"
 
 export const WORK_ARTIFACT_VALIDATION_RECEIPT_MIME = "application/vnd.opencorvus.work-artifact-validation-receipt+json"
@@ -10,9 +11,9 @@ const formats = [
 ] as const
 
 export function officeCategoryFromMimeOrFilename(mime?: string | null, filename?: string | null) {
-  const media = mime?.trim().toLowerCase()
+  const media = mime ? baseMediaType(mime) : ""
   const name = filename?.trim().toLowerCase()
-  return formats.find(format => WorkArtifactProfileRegistry.require(format.profile).mimeTypes.includes(media ?? ""))?.category ??
+  return formats.find(format => WorkArtifactProfileRegistry.require(format.profile).mimeTypes.includes(media))?.category ??
     formats.find(format => name?.endsWith(format.extension))?.category
 }
 

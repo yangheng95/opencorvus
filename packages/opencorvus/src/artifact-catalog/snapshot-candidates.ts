@@ -1,20 +1,21 @@
 import { type TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import {
-  compareCodeUnits,
   type CatalogCandidate,
   CATALOG_LABEL_PREVIEW_CHARS,
   CATALOG_ENTRY_MEDIA_TYPE_LIMIT,
 } from "./model"
+import { canonicalSortedMediaTypes } from "@/engine/artifact-catalog-metadata"
+import { sliceUtf16 } from "@/util/utf8"
 import { type TaskArtifactSnapshotRecord, taskArtifactSnapshotResourceRefs } from "@/task-artifact/store"
 import { type ArtifactCatalogEntry } from "@opencorvus-ai/plugin/artifact-catalog"
 
 export function boundedCatalogText(value: string, maxChars: number): { value: string; truncated: boolean } {
   if (value.length <= maxChars) return { value, truncated: false }
-  return { value: value.slice(0, maxChars), truncated: true }
+  return { value: sliceUtf16(value, 0, maxChars), truncated: true }
 }
 
 export function sortedMediaTypes(resources: readonly TaskArtifactRef[]): string[] {
-  return [...new Set(resources.map((resource) => resource.media_type))].sort(compareCodeUnits)
+  return canonicalSortedMediaTypes(resources.map((resource) => resource.media_type))
 }
 
 function snapshotCandidate(

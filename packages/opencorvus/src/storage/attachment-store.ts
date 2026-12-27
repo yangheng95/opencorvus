@@ -326,13 +326,17 @@ export namespace AttachmentStore {
   type Resource = { name: string; reference: Reference; data: Buffer }
 
   async function publish(projectID: string, name: string, reference: Reference, data: Buffer, signal?: AbortSignal) {
-    await withStagedResources(projectID, [{ name, reference, data }], async moves => {
+    const resource: Resource = { name, reference, data }
+    await withStagedResources(projectID, [resource], async moves => {
       for (const move of moves) {
         await fs.rename(move.staging, move.target)
         move.installed = true
       }
     }, signal)
-    return reference
+    return {
+      ...resource.reference,
+      ...(reference.filename !== undefined ? { filename: reference.filename } : {}),
+    }
   }
 
   /** Hold all pair locks through the database commit, always in canonical path order.

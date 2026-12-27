@@ -344,7 +344,7 @@ export function boundedEngineArtifactTextReadResult(input: {
 }): ArtifactReadResult {
   const relativeOffset = input.byteOffset - input.windowStart
   if (relativeOffset < input.bytes.byteLength && (input.bytes[relativeOffset]! & 0xc0) === 0x80) {
-    throw new Error(`artifact_read ${input.index.id}: byte_offset ${input.byteOffset} is not a UTF-8 boundary`)
+    throw new ArtifactReadRangeError(`artifact_read ${input.index.id}: byte_offset ${input.byteOffset} is not a UTF-8 boundary`)
   }
   const { text, byteEnd } = decodeUTF8Window({
     bytes: input.bytes.subarray(relativeOffset),

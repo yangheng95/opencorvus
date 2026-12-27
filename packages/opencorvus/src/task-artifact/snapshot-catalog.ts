@@ -1,4 +1,4 @@
-import { ArtifactIntegrityError } from "./contracts"
+import { ArtifactIntegrityError, TaskArtifactSnapshotNotFoundError } from "./contracts"
 import { sameFileIdentity } from "./file-digest"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -212,12 +212,22 @@ export async function verifySnapshotManifestAtRoot(
     throw new ArtifactIntegrityError("TaskArtifactStore: snapshot identity is outside the current Task")
   }
   validateScope()
-  await assertManagedDirectoryPath({
-    projectDirectory: scope.projectDirectory,
-    target: root,
-    create: false,
-    context: "TaskArtifactStore snapshot",
-  })
+  try {
+    await assertManagedDirectoryPath({
+      projectDirectory: scope.projectDirectory,
+      target: root,
+      create: false,
+      context: "TaskArtifactStore snapshot",
+    })
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      throw new TaskArtifactSnapshotNotFoundError(
+        `TaskArtifactStore: snapshot ${identity.snapshot_id} does not exist`,
+        { cause },
+      )
+    }
+    throw cause
+  }
   const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest", undefined, undefined, TASK_ARTIFACT_MAX_READ_BYTES)
   if (sha256(manifestBytes) !== identity.manifest_sha256) throw new ArtifactIntegrityError("TaskArtifactStore: manifest digest mismatch")
   let decoded: unknown

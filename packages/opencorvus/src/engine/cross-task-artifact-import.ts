@@ -1,4 +1,5 @@
 import {
+  artifactReadLocatorKey,
   CrossTaskArtifactImportListSchema,
   CrossTaskArtifactSourceListSchema,
   ArtifactConsumptionProvenanceSchema,
@@ -28,7 +29,11 @@ import {
   type TaskArtifactReadAuthority,
 } from "@/task-artifact/store"
 import { insertEngineArtifact } from "./artifact"
-import { deriveEngineArtifactCatalogMetadata, serializeEngineArtifactPayload } from "./artifact-catalog-metadata"
+import {
+  compareCatalogCodeUnits,
+  deriveEngineArtifactCatalogMetadata,
+  serializeEngineArtifactPayload,
+} from "./artifact-catalog-metadata"
 import { EngineArtifactTable, EngineTaskTable, type EngineArtifactKind, type EngineMetadata } from "./engine.sql"
 import { projectTaskRowInTransaction, requireTask } from "./store"
 import {
@@ -160,23 +165,22 @@ function sha256(value: Uint8Array | string): string {
   return createHash("sha256").update(value).digest("hex")
 }
 
-function stableJSON(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJSON).join(",")}]`
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, child]) => `${JSON.stringify(key)}:${stableJSON(child)}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value)
+function crossTaskImportIdentityKey(item: Pick<CrossTaskArtifactImport, "source_task_id" | "locator">): string {
+  return `${item.source_task_id}\u0000${artifactReadLocatorKey(item.locator)}`
+}
+
+function compareCrossTaskImports(
+  left: Pick<CrossTaskArtifactImport, "source_task_id" | "locator">,
+  right: Pick<CrossTaskArtifactImport, "source_task_id" | "locator">,
+): number {
+  return (
+    compareCatalogCodeUnits(left.source_task_id, right.source_task_id) ||
+    compareCatalogCodeUnits(artifactReadLocatorKey(left.locator), artifactReadLocatorKey(right.locator))
+  )
 }
 
 function normalizedImportSet(imports: readonly CrossTaskArtifactImport[]): CrossTaskArtifactImport[] {
-  return CrossTaskArtifactImportListSchema.parse(imports).toSorted(
-    (left, right) =>
-      left.source_task_id.localeCompare(right.source_task_id) ||
-      stableJSON(left.locator).localeCompare(stableJSON(right.locator)),
-  )
+  return CrossTaskArtifactImportListSchema.parse(imports).toSorted(compareCrossTaskImports)
 }
 
 export function sameCrossTaskArtifactImportSet(
@@ -187,11 +191,7 @@ export function sameCrossTaskArtifactImportSet(
   const normalizedRight = normalizedImportSet(right)
   return (
     normalizedLeft.length === normalizedRight.length &&
-    normalizedLeft.every(
-      (item, index) =>
-        item.source_task_id === normalizedRight[index]!.source_task_id &&
-        stableJSON(item.locator) === stableJSON(normalizedRight[index]!.locator),
-    )
+    normalizedLeft.every((item, index) => crossTaskImportIdentityKey(item) === crossTaskImportIdentityKey(normalizedRight[index]!))
   )
 }
 
@@ -268,13 +268,7 @@ export function resolveCrossTaskArtifactSources(input: {
   }
   CrossTaskArtifactImportListSchema.parse(imports.map(({ source_task_id, locator }) => ({ source_task_id, locator })))
   return Object.freeze({
-    imports: Object.freeze(
-      imports.toSorted(
-        (left, right) =>
-          left.source_task_id.localeCompare(right.source_task_id) ||
-          stableJSON(left.locator).localeCompare(stableJSON(right.locator)),
-      ),
-    ),
+    imports: Object.freeze(imports.toSorted(compareCrossTaskImports)),
     authorities: Object.freeze(authorities),
   })
 }

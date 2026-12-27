@@ -1,6 +1,19 @@
 import { isTaskArtifactRef } from "./persist.resources"
+import { comparePath } from "@/project/project-identity"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import path from "node:path"
+
+function relativeUnderRoot(root: string, candidate: string): string | undefined {
+  const resolvedRoot = path.resolve(root)
+  const resolvedCandidate = path.resolve(candidate)
+  const cmpRoot = comparePath(resolvedRoot)
+  const cmpCandidate = comparePath(resolvedCandidate)
+  if (cmpCandidate === cmpRoot) return ""
+  const rootPrefix = cmpRoot.endsWith(path.sep) ? cmpRoot : cmpRoot + path.sep
+  if (!cmpCandidate.startsWith(rootPrefix)) return undefined
+  const sliceStart = resolvedRoot.endsWith(path.sep) ? resolvedRoot.length : resolvedRoot.length + 1
+  return resolvedCandidate.slice(sliceStart).replaceAll(path.sep, "/")
+}
 
 function stripBrowserPreviewCaptureTransport(input: unknown): unknown {
   if (Array.isArray(input)) return input.map((item) => stripBrowserPreviewCaptureTransport(item))
@@ -28,12 +41,12 @@ function toRuntimeRelativePath(projectRoot: string, input: string): string {
   if (!path.isAbsolute(input)) {
     throw new Error(`Browser preview artifact path must be runtime-relative or absolute: ${input}`)
   }
-  const absolute = path.resolve(input)
-  const runtimeRoot = path.resolve(ProjectRuntimePaths.projectRuntimeRoot(projectRoot))
-  if (absolute !== runtimeRoot && !absolute.startsWith(runtimeRoot + path.sep)) {
+  const rel = relativeUnderRoot(ProjectRuntimePaths.projectRuntimeRoot(projectRoot), input)
+  if (rel === undefined) {
     throw new Error(`Browser preview artifact path is outside task runtime: ${input}`)
   }
-  return path.relative(path.resolve(projectRoot), absolute).replaceAll(path.sep, "/")
+  const runtimeRelativeRoot = ProjectRuntimePaths.relativeRuntimeRoot()
+  return rel ? `${runtimeRelativeRoot}/${rel}` : runtimeRelativeRoot
 }
 
 function toBrowserPreviewRuntimeRelativePath(projectRoot: string, taskID: string, input: string): string {
@@ -51,14 +64,11 @@ function toBrowserPreviewRuntimeRelativePath(projectRoot: string, taskID: string
   if (!path.isAbsolute(input)) {
     throw new Error(`Browser preview artifact path must be runtime-relative or absolute: ${input}`)
   }
-  const absolute = path.resolve(input)
-  const absoluteBrowserPreviewRoot = path.resolve(
-    ProjectRuntimePaths.taskAbsolute(projectRoot, taskID, "browser-preview"),
-  )
-  if (absolute !== absoluteBrowserPreviewRoot && !absolute.startsWith(absoluteBrowserPreviewRoot + path.sep)) {
+  const rel = relativeUnderRoot(ProjectRuntimePaths.taskAbsolute(projectRoot, taskID, "browser-preview"), input)
+  if (rel === undefined) {
     throw new Error(`Browser preview artifact path must be under task browser-preview job root: ${input}`)
   }
-  return path.relative(path.resolve(projectRoot), absolute).replaceAll(path.sep, "/")
+  return rel ? `${browserPreviewRoot}/${rel}` : browserPreviewRoot
 }
 
 export function resolveRuntimeRelativePath(projectRoot: string, input: string): string {

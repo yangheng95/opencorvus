@@ -68,6 +68,26 @@ export const BrowserConnectionSchema = z.discriminatedUnion("mode", [
   }),
 ])
 export type BrowserUseConfig = z.infer<typeof resolvedBrowserConfig>
+export type ResolvedBrowserConnection = z.infer<typeof BrowserConnectionSchema>
+
+export function resolveBrowserConnection(input: {
+  mode: unknown
+  cdp_endpoint?: unknown
+}): ResolvedBrowserConnection {
+  const parsed = BrowserConnectionSchema.safeParse(input)
+  if (parsed.success) return parsed.data
+  const issue = parsed.error.issues[0]
+  const field = issue?.path.length ? issue.path.join(".") : "connection"
+  const message =
+    input.mode === "cdp_endpoint"
+      ? `Configure a valid HTTP(S) or WebSocket URL for browser.${field} before opening a cdp_endpoint browser session.`
+      : `Invalid browser.${field}: ${issue?.message ?? "connection configuration is invalid."}`
+  throw new BrowserUseError("BROWSER_ATTACH_FAILED", message, {
+    mode: input.mode,
+    field,
+    reason: issue?.message,
+  })
+}
 
 export function resolveBrowserUseSettings(
   browser: z.infer<typeof BrowserUseConfigSchema> = {},

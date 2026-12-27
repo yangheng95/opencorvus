@@ -1,4 +1,5 @@
 import { awaitWithAbort } from "../util/abort"
+import { sliceUtf16 } from "../util/utf8"
 import type { Frame, Dialog, Page, Request as PageRequest, CDPSession, Browser, BrowserContext } from "playwright-core"
 import type { ManagedSession, ExtensionSession, ManagedTab, PlaywrightPage, BrowserNetworkPolicy } from "./worker-entry.model"
 import { sessionsById, pageOperations, ownerSessions } from "./worker-entry.registry"
@@ -352,7 +353,7 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
         id: randomUUID(),
         timestamp: Date.now(),
         level: consoleLevel(message.type()),
-        text: message.text().slice(0, 8000),
+        text: sliceUtf16(message.text(), 0, 8000),
         url: url || undefined,
         lineNumber,
         columnNumber,
@@ -366,8 +367,8 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
       {
         id: randomUUID(),
         timestamp: Date.now(),
-        message: String(error.message ?? error).slice(0, 8000),
-        stack: error.stack?.slice(0, 8000),
+        message: sliceUtf16(String(error.message ?? error), 0, 8000),
+        stack: error.stack !== undefined ? sliceUtf16(error.stack, 0, 8000) : undefined,
       },
       BROWSER_TELEMETRY_LIMITS.pageErrors,
     )

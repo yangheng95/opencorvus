@@ -1,5 +1,7 @@
 import z from "zod"
 import { isoDateTimeSchema } from "@opencorvus-ai/util/iso-date-time"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
+import { isWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH, INTERACTIVE_TABLE_LIMITS } from "@opencorvus-ai/util/interactive-artifact-limits"
 import { CANDLESTICK_MAX_TIME } from "@opencorvus-ai/util/candlestick-series"
@@ -10,7 +12,11 @@ const INTERACTIVE_ARTIFACT_MAX_HEIGHT = 720
 export const PRESENTATION_NOTES_MAX_CHARACTERS = 50_000
 
 export const JsonScalar = z.union([z.string(), z.number().finite(), z.boolean(), z.null()])
-export const JsonObject = z.record(z.string(), z.unknown())
+type FiniteJsonValue = string | number | boolean | null | FiniteJsonValue[] | { [key: string]: FiniteJsonValue }
+const FiniteJsonValueSchema: z.ZodType<FiniteJsonValue> = z.lazy(() =>
+  z.union([JsonScalar, z.array(FiniteJsonValueSchema), z.record(z.string(), FiniteJsonValueSchema)]),
+)
+export const JsonObject = z.record(z.string(), FiniteJsonValueSchema)
 export const Sha256Digest = z.string().regex(/^[a-f0-9]{64}$/)
 export const StableID = z.string().trim().min(1).max(80)
 export const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)
@@ -46,7 +52,12 @@ const InteractiveArtifactPresentationOptions = z
 
 export const InteractiveArtifactBase = z.object({
   schemaVersion: z.literal(INTERACTIVE_ARTIFACT_SCHEMA_VERSION),
-  title: z.string().trim().min(1).max(160),
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(160)
+    .refine(isWellFormedUnicode, { message: "Interactive artifact title must be well-formed Unicode" }),
   presentation: InteractiveArtifactPresentationOptions.optional(),
 })
 
@@ -187,7 +198,7 @@ export const InteractiveArtifactFilePreview = InteractiveArtifactBase.extend({
   .refine(
     (payload) =>
       payload.kind === "pdf"
-        ? payload.source.mime.toLowerCase() === "application/pdf"
+        ? baseMediaType(payload.source.mime) === "application/pdf"
         : isDecodableText(payload.source.mime, payload.source.filename),
     {
       message: "file preview kind must match attachment MIME",

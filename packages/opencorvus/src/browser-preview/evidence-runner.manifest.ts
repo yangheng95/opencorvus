@@ -19,7 +19,6 @@ async function writeBrowserEvidenceManifest(input: {
 }): Promise<BrowserEvidenceManifestSummary> {
   requireBrowserEvidenceIdentity(input)
   await fs.mkdir(input.outDir, { recursive: true })
-  const diagnosticsPath = path.join(input.outDir, "diagnostics.json")
   const requestedCaptureComplete =
     input.viewportIDs.length > 0 &&
     input.viewportIDs.every((viewportID) => {
@@ -42,26 +41,9 @@ async function writeBrowserEvidenceManifest(input: {
         status: requestedCaptureComplete ? "completed" : "failed",
         viewportIDs: input.viewportIDs,
         artifactPaths: input.artifactPaths,
-        diagnosticsPath,
       },
     ],
   }
-  await fs.writeFile(
-    diagnosticsPath,
-    JSON.stringify(
-      {
-        jobID: input.jobID,
-        taskID: input.taskID,
-        targetID: input.targetID,
-        url: input.url,
-        viewportIDs: input.viewportIDs,
-        diagnostics: input.diagnostics,
-      },
-      null,
-      2,
-    ),
-    { signal: input.signal },
-  )
   await fs.writeFile(
     manifest.manifestPath,
     JSON.stringify(

@@ -14,19 +14,26 @@ const IMAGE_DOWNLOAD_MAX_TOTAL_BYTES = 20 * 1024 * 1024
 const IMAGE_DOWNLOAD_CONCURRENCY = 6
 const IMAGE_DOWNLOAD_TIMEOUT_MS = 10_000
 const INLINE_IMAGE_DATA_URL_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i
-const CSS_URL_RE = /url\(["']?(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)["']?\)/
+const CSS_URL_GLOBAL_RE = /url\(\s*["']?(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)["']?\s*\)/gi
 
 // ─── Image download ───────────────────────────────────────────────────────
 
+const IMAGE_MIME_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+  "image/bmp": "bmp",
+  "image/x-icon": "ico",
+  "image/vnd.microsoft.icon": "ico",
+  "image/avif": "avif",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+}
+
 function mimeToExt(mime: string): string {
-  if (mime.includes("png")) return "png"
-  if (mime.includes("gif")) return "gif"
-  if (mime.includes("webp")) return "webp"
-  if (mime.includes("svg")) return "svg"
-  if (mime.includes("bmp")) return "bmp"
-  if (mime.includes("ico")) return "ico"
-  if (mime.includes("avif")) return "avif"
-  return "jpg"
+  const base = mime.split(";")[0]?.trim().toLowerCase() ?? ""
+  return IMAGE_MIME_EXTENSIONS[base] ?? "jpg"
 }
 
 export async function nodeDownloadImages(
@@ -129,7 +136,7 @@ Promise.all(payload.urls.map(async (url) => {
 function decodeInlineImageDataUrl(dataUrl: string): { mime: string; bytes: Buffer } | undefined {
   const match = INLINE_IMAGE_DATA_URL_RE.exec(dataUrl)
   if (!match) return undefined
-  return { mime: match[1]!, bytes: Buffer.from(match[2]!, "base64") }
+  return { mime: match[1]!.toLowerCase(), bytes: Buffer.from(match[2]!, "base64") }
 }
 
 async function writeCategorizedInlineImage(input: {
@@ -166,14 +173,15 @@ async function mapInlineImage(input: {
   source: string
   alt?: string
   outputDir: string
-  imageMap: Record<string, string>
+  inlineImageMap: Map<string, string>
   counters: Record<"canvas" | "background" | "inline", number>
   files: ToolFiles
 }): Promise<string | undefined> {
   if (!INLINE_IMAGE_DATA_URL_RE.test(input.source)) return undefined
   const category = classifyInlineImage(input.alt)
   const key = `${category}:${input.source}`
-  if (input.imageMap[key]) return input.imageMap[key]
+  const existing = input.inlineImageMap.get(key)
+  if (existing) return existing
   const rel = await writeCategorizedInlineImage({
     outputDir: input.outputDir,
     category,
@@ -181,7 +189,7 @@ async function mapInlineImage(input: {
     index: input.counters[category]++,
     files: input.files,
   })
-  if (rel) input.imageMap[key] = rel
+  if (rel) input.inlineImageMap.set(key, rel)
   return rel
 }
 
@@ -203,7 +211,7 @@ async function materializeScreenshot(input: {
 async function localizeElementInlineImages(
   element: ExtractedElement,
   outputDir: string,
-  imageMap: Record<string, string>,
+  inlineImageMap: Map<string, string>,
   counters: Record<"canvas" | "background" | "inline", number>,
   files: ToolFiles,
 ): Promise<ExtractedElement> {
@@ -220,30 +228,43 @@ async function localizeElementInlineImages(
       source: next.imageSrc,
       alt: next.imageAlt,
       outputDir,
-      imageMap,
+      inlineImageMap,
       counters,
       files,
     })
     if (rel) next.imageSrc = rel
   }
 
-  const bgMatch = next.styles.backgroundImage ? CSS_URL_RE.exec(next.styles.backgroundImage) : undefined
-  if (bgMatch) {
-    const source = bgMatch[1]!
-    const rel = await mapInlineImage({
-      source,
-      alt: `bg: ${next.tag}`,
-      outputDir,
-      imageMap,
-      counters,
-      files,
-    })
-    if (rel) next.styles.backgroundImage = next.styles.backgroundImage!.replace(source, rel)
+  if (next.styles.backgroundImage) {
+    const originalBg = next.styles.backgroundImage
+    const matches = [...originalBg.matchAll(CSS_URL_GLOBAL_RE)]
+    if (matches.length > 0) {
+      let rebuilt = ""
+      let lastIndex = 0
+      for (const match of matches) {
+        const fullMatch = match[0]!
+        const source = match[1]!
+        const start = match.index ?? 0
+        rebuilt += originalBg.slice(lastIndex, start)
+        const rel = await mapInlineImage({
+          source,
+          alt: `bg: ${next.tag}`,
+          outputDir,
+          inlineImageMap,
+          counters,
+          files,
+        })
+        rebuilt += rel ? fullMatch.replace(source, rel) : fullMatch
+        lastIndex = start + fullMatch.length
+      }
+      rebuilt += originalBg.slice(lastIndex)
+      next.styles.backgroundImage = rebuilt
+    }
   }
 
   if (next.children) {
     next.children = await Promise.all(
-      next.children.map((child) => localizeElementInlineImages(child, outputDir, imageMap, counters, files)),
+      next.children.map((child) => localizeElementInlineImages(child, outputDir, inlineImageMap, counters, files)),
     )
   }
   return next
@@ -255,7 +276,8 @@ export async function materializeInlineExtractedPageAssets(
   files: ToolFiles,
   processIdentity: Readonly<{ taskID: string; cwd: string }>,
 ): Promise<ExtractedPage> {
-  const imageMap: Record<string, string> = { ...(page.assets.imageMap ?? {}) }
+  const externalImageMap: Record<string, string> = { ...(page.assets.imageMap ?? {}) }
+  const inlineImageMap = new Map<string, string>()
   const counters = { canvas: 0, background: 0, inline: 0 }
 
   for (const image of page.assets.images) {
@@ -263,22 +285,22 @@ export async function materializeInlineExtractedPageAssets(
       source: image.src,
       alt: image.alt,
       outputDir,
-      imageMap,
+      inlineImageMap,
       counters,
       files,
     })
   }
 
   const tree = await Promise.all(
-    page.tree.map((element) => localizeElementInlineImages(element, outputDir, imageMap, counters, files)),
+    page.tree.map((element) => localizeElementInlineImages(element, outputDir, inlineImageMap, counters, files)),
   )
   const images = page.assets.images.map((image) => ({
     ...image,
-    src: imageMap[`${classifyInlineImage(image.alt)}:${image.src}`] ?? imageMap[image.src] ?? image.src,
+    src: inlineImageMap.get(`${classifyInlineImage(image.alt)}:${image.src}`) ?? externalImageMap[image.src] ?? image.src,
   }))
   const persistedImageMap = Object.fromEntries(
-    Object.entries(imageMap).filter(
-      ([source, target]) => !source.includes("data:image/") && !target.includes("data:image/"),
+    Object.entries(externalImageMap).filter(
+      ([source, target]) => !/data:image\//i.test(source) && !/data:image\//i.test(target),
     ),
   )
 

@@ -1,7 +1,8 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import path from "node:path"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { parse, type DefaultTreeAdapterMap } from "parse5"
+import { sliceUtf16 } from "@/util/utf8"
 import {
   CompiledWebpageAssetGraphSchema,
   CompiledWebpageStructureSchema,
@@ -12,6 +13,8 @@ import {
   type CompiledWebpageNamespace,
   type CompiledWebpageStructure,
 } from "@opencorvus-ai/plugin"
+
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
 
 interface DomNode {
   type?: string
@@ -86,7 +89,7 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
       chars: inputAsset.value.length,
       mime: inputAsset.mime,
       semanticRole: inputAsset.role ?? inputAsset.kind,
-      preview: inputAsset.value.replace(/\s+/g, " ").slice(0, 160),
+      preview: sliceUtf16(inputAsset.value.replace(/\s+/g, " "), 0, 160),
       usedBy: [
         {
           nodeId: inputAsset.nodeId,
@@ -101,10 +104,17 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
     return id
   }
 
-  function encodeAttribute(nodeId: string, tag: string, name: string, rawValue: string) {
+  function encodeAttribute(
+    nodeId: string,
+    tag: string,
+    namespace: CompiledWebpageNamespace,
+    name: string,
+    rawValue: string,
+  ) {
     stats.attributes++
     const value = String(rawValue)
-    if (name === "class" && Buffer.byteLength(value, "utf8") <= threshold) {
+    const semanticName = namespace === HTML_NAMESPACE ? name.toLowerCase() : name
+    if (semanticName === "class" && Buffer.byteLength(value, "utf8") <= threshold) {
       return {
         name,
         value,
@@ -129,19 +139,21 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
       }
     }
 
-    const kind = containsEmbeddedDataUri(value) ? "large-attribute" : classifyLongAttribute(tag, name, value, threshold)
+    const kind = containsEmbeddedDataUri(value)
+      ? "large-attribute"
+      : classifyLongAttribute(tag, semanticName, value, threshold)
     if (kind) {
       return {
         name,
         value: `__COMPILED_WEBPAGE_ASSET_REF_${assets.length}__`,
-        classTokens: name === "class" ? value.trim().split(/\s+/).filter(Boolean) : undefined,
+        classTokens: semanticName === "class" ? value.trim().split(/\s+/).filter(Boolean) : undefined,
         assetId: createAsset({
           kind,
           value,
           nodeId,
           tag,
           attribute: name,
-          role: name === "d" ? "svg-geometry" : "attribute-value",
+          role: semanticName === "d" ? "svg-geometry" : "attribute-value",
         }),
       }
     }
@@ -149,7 +161,12 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
     return { name, value }
   }
 
-  function encodeText(node: DomNode, parentTag: string | undefined, sourcePath: string): CompiledWebpageNode {
+  function encodeText(
+    node: DomNode,
+    parentTag: string | undefined,
+    parentAttribs: Record<string, string> | undefined,
+    sourcePath: string,
+  ): CompiledWebpageNode {
     const nodeId = nextNodeId()
     const text = node.data ?? ""
     stats.nodes++
@@ -173,6 +190,7 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
     }
 
     if ((parentTag ?? "").toLowerCase() === "script") {
+      const descriptor = resolveScriptDescriptor(findAttributeCaseInsensitive(parentAttribs, "type"))
       return {
         id: nodeId,
         type: "text",
@@ -183,8 +201,8 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
           value: text,
           nodeId,
           tag: parentTag,
-          role: "script-text",
-          mime: "application/javascript",
+          role: descriptor.role,
+          mime: descriptor.mime,
         }),
       }
     }
@@ -194,7 +212,7 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
         id: nodeId,
         type: "text",
         sourcePath,
-        text: text.slice(0, 160),
+        text: sliceUtf16(text, 0, 160),
         assetId: createAsset({
           kind: "large-text",
           value: text,
@@ -211,6 +229,7 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
   function encodeNode(
     node: DomNode,
     parentTag: string | undefined,
+    parentAttribs: Record<string, string> | undefined,
     sourcePath: string,
   ): CompiledWebpageNode | undefined {
     if (node.type === "root") {
@@ -220,7 +239,7 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
         id,
         type: "document",
         sourcePath,
-        children: encodeChildren(node.children, parentTag, sourcePath),
+        children: encodeChildren(node.children, parentTag, parentAttribs, sourcePath),
       }
     }
     if (node.type === "directive") {
@@ -235,12 +254,13 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
       stats.comments++
       return { id, type: "comment", sourcePath, text: node.data ?? "" }
     }
-    if (node.type === "text") return encodeText(node, parentTag, sourcePath)
+    if (node.type === "text") return encodeText(node, parentTag, parentAttribs, sourcePath)
     if (node.type !== "tag" && node.type !== "script" && node.type !== "style") return undefined
 
     const id = nextNodeId()
     const tag = node.name ?? "unknown"
     if (!node.namespace) throw new Error(`Compiled webpage element ${tag} is missing parser namespace`)
+    const namespace = node.namespace
     stats.nodes++
     stats.elements++
     return {
@@ -248,23 +268,26 @@ export function compileArchivedWebpageHtml(input: ExtractArchiveHtmlInput): Comp
       type: "element",
       sourcePath,
       tag,
-      namespace: node.namespace,
-      attrs: Object.entries(node.attribs ?? {}).map(([name, value]) => encodeAttribute(id, tag, name, value)),
-      children: encodeChildren(node.children, tag, sourcePath),
+      namespace,
+      attrs: Object.entries(node.attribs ?? {}).map(([name, value]) =>
+        encodeAttribute(id, tag, namespace, name, value),
+      ),
+      children: encodeChildren(node.children, tag, node.attribs, sourcePath),
     }
   }
 
   function encodeChildren(
     nodes: DomNode[] | undefined,
     parentTag: string | undefined,
+    parentAttribs: Record<string, string> | undefined,
     parentPath: string,
   ): CompiledWebpageNode[] {
     return (nodes ?? [])
-      .map((child, index) => encodeNode(child, parentTag, `${parentPath}/${sourcePathToken(child, index)}`))
+      .map((child, index) => encodeNode(child, parentTag, parentAttribs, `${parentPath}/${sourcePathToken(child, index)}`))
       .filter((child): child is CompiledWebpageNode => Boolean(child))
   }
 
-  const root = encodeNode(document, undefined, "document")
+  const root = encodeNode(document, undefined, undefined, "document")
   if (!root) throw new Error("Compiled webpage extraction failed to produce a document root")
 
   const pageIr = CompiledWebpageStructureSchema.parse({
@@ -337,16 +360,20 @@ function parse5NodeToDom(node: DefaultTreeAdapterMap["node"], source: string): D
     const location = locationEntries[index]!
     const spelling = source.slice(location.startOffset, location.endOffset).match(/^\s*([^\s=/>]+)/)?.[1]
     if (!spelling) throw new Error(`Parsed webpage attribute ${attribute.name} has no source spelling`)
-    const sourceLocalName = spelling.includes(":") ? spelling.slice(spelling.lastIndexOf(":") + 1) : spelling
-    if (sourceLocalName.toLowerCase() !== attribute.name.toLowerCase()) {
-      throw new Error(`Parsed webpage attribute order drift: expected ${attribute.name}, found ${spelling}`)
+    const expectedQualifiedName = attribute.prefix ? `${attribute.prefix}:${attribute.name}` : attribute.name
+    if (spelling.toLowerCase() !== expectedQualifiedName.toLowerCase()) {
+      throw new Error(`Parsed webpage attribute order drift: expected ${expectedQualifiedName}, found ${spelling}`)
     }
     attribs[spelling] = attribute.value
   }
-  const childNodes =
-    element.nodeName === "template"
-      ? (element as DefaultTreeAdapterMap["template"]).content.childNodes
-      : element.childNodes
+  const isHtmlTemplate =
+    element.nodeName === "template" &&
+    element.namespaceURI === HTML_NAMESPACE &&
+    "content" in element &&
+    Boolean((element as DefaultTreeAdapterMap["template"]).content)
+  const childNodes = isHtmlTemplate
+    ? (element as DefaultTreeAdapterMap["template"]).content.childNodes
+    : element.childNodes
   return {
     type: element.tagName === "script" || element.tagName === "style" ? element.tagName : "tag",
     name: element.tagName,
@@ -361,21 +388,79 @@ export async function writeCompiledWebpageEvidence(
   extraction: CompiledWebpageExtraction,
   files: ToolFiles,
 ): Promise<void> {
-  await files.mkdir(path.join(outputDir, "assets"), { recursive: true })
-  await files.writeFile(path.join(outputDir, "page.ir.json"), JSON.stringify(extraction.pageIr, null, 2), "utf8")
-  await files.writeFile(
-    path.join(outputDir, "assets", "manifest.json"),
-    JSON.stringify(extraction.assetGraph, null, 2),
-    "utf8",
-  )
-
+  // Verify every referenced sidecar payload exists before writing anything.
   for (const asset of extraction.assetGraph.assets) {
-    const content = extraction.assetContents[asset.id]
-    if (content === undefined) throw new Error(`Missing content for compiled webpage asset ${asset.id}`)
-    const absolutePath = path.join(outputDir, asset.path)
-    await files.mkdir(path.dirname(absolutePath), { recursive: true })
-    await files.writeFile(absolutePath, content, "utf8")
+    if (extraction.assetContents[asset.id] === undefined) {
+      throw new Error(`Missing content for compiled webpage asset ${asset.id}`)
+    }
   }
+  await files.mkdir(path.join(outputDir, "assets"), { recursive: true })
+  const writtenAssetPaths: string[] = []
+  const stagedFiles: string[] = []
+  try {
+    // Write every sidecar asset before publishing completion markers (`assets/manifest.json`, `page.ir.json`).
+    for (const asset of extraction.assetGraph.assets) {
+      const content = extraction.assetContents[asset.id]!
+      const absolutePath = path.join(outputDir, asset.path)
+      await files.mkdir(path.dirname(absolutePath), { recursive: true })
+      await files.writeFile(absolutePath, content, "utf8")
+      writtenAssetPaths.push(absolutePath)
+    }
+    const token = randomUUID()
+    const manifestTmp = path.join(outputDir, "assets", `.manifest.${token}.tmp.json`)
+    const irTmp = path.join(outputDir, `.page.ir.${token}.tmp.json`)
+    stagedFiles.push(manifestTmp, irTmp)
+    await files.writeFile(manifestTmp, JSON.stringify(extraction.assetGraph, null, 2), "utf8")
+    await files.writeFile(irTmp, JSON.stringify(extraction.pageIr, null, 2), "utf8")
+    await files.rename(manifestTmp, path.join(outputDir, "assets", "manifest.json"))
+    await files.rename(irTmp, path.join(outputDir, "page.ir.json"))
+  } catch (error) {
+    await Promise.allSettled([
+      ...stagedFiles.map((file) => files.rm(file, { force: true })),
+      ...writtenAssetPaths.map((file) => files.rm(file, { force: true })),
+    ])
+    throw error
+  }
+}
+
+function findAttributeCaseInsensitive(attribs: Record<string, string> | undefined, name: string): string | undefined {
+  if (!attribs) return undefined
+  const target = name.toLowerCase()
+  for (const [key, value] of Object.entries(attribs)) {
+    if (key.toLowerCase() === target) return value
+  }
+  return undefined
+}
+
+function resolveScriptDescriptor(rawType: string | undefined): { mime: string; ext: string; role: string } {
+  const base = (rawType ?? "").split(";")[0]?.trim().toLowerCase() ?? ""
+  if (
+    !base ||
+    base === "module" ||
+    base === "text/javascript" ||
+    base === "application/javascript" ||
+    base === "text/ecmascript" ||
+    base === "application/ecmascript"
+  ) {
+    return { mime: "application/javascript", ext: "js", role: "script-text" }
+  }
+  if (
+    base === "importmap" ||
+    base === "speculationrules" ||
+    base === "application/json" ||
+    base === "application/ld+json" ||
+    base.endsWith("+json")
+  ) {
+    return {
+      mime: base === "importmap" || base === "speculationrules" ? "application/json" : base,
+      ext: "json",
+      role: "structured-data-script",
+    }
+  }
+  if (base === "application/xml" || base === "text/xml" || base.endsWith("+xml")) {
+    return { mime: base, ext: "xml", role: "structured-data-script" }
+  }
+  return { mime: base, ext: "txt", role: "script-data" }
 }
 
 function sourcePathToken(node: DomNode, index: number): string {
@@ -391,15 +476,16 @@ function classifyLongAttribute(
   value: string,
   thresholdBytes: number,
 ): CompiledWebpageAssetKind | undefined {
-  if (tag.toLowerCase() === "path" && name === "d") return "svg-path-data"
+  if (tag.toLowerCase() === "path" && name.toLowerCase() === "d") return "svg-path-data"
   if (Buffer.byteLength(value, "utf8") > thresholdBytes) return "large-attribute"
   return undefined
 }
 
 function parseDataUri(value: string): { mime: string; body: string; placeholder: string } | undefined {
-  const match = /^data:([^,;]+)(?:;[^,]+)?,(.+)$/s.exec(value)
+  const match = /^data:([^,;]*)(?:;[^,]*)?,(.*)$/is.exec(value)
   if (!match) return undefined
-  const mime = match[1] ?? "application/octet-stream"
+  const rawMime = (match[1] ?? "").trim().toLowerCase()
+  const mime = rawMime || "text/plain"
   const body = match[2] ?? ""
   return {
     mime,
@@ -409,25 +495,35 @@ function parseDataUri(value: string): { mime: string; body: string; placeholder:
 }
 
 function containsEmbeddedDataUri(value: string): boolean {
-  return /data:[^,;'"()\s]+(?:;[^,;'"()\s]+)*;base64,[A-Za-z0-9+/=]+/.test(value)
+  return /data:[^,;'"()\s]*(?:;[^,;'"()\s]*)*;base64,[A-Za-z0-9+/=]+/i.test(value)
 }
 
 function assetPathFor(id: string, kind: CompiledWebpageAssetKind, mime?: string): string {
   if (kind === "css") return `assets/styles/${id}.css`
-  if (kind === "script") return `assets/scripts/${id}.js`
+  if (kind === "script") return `assets/scripts/${id}.${resolveScriptDescriptor(mime).ext}`
   if (kind === "svg-path-data") return `assets/svg/${id}.path.txt`
   if (kind === "image-data-uri") return `assets/images/${id}.${extensionForMime(mime)}.txt`
   if (kind === "data-uri") return `assets/values/${id}.data-uri.txt`
   return `assets/values/${id}.txt`
 }
 
+const IMAGE_MIME_TO_EXTENSION: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+  "image/x-icon": "ico",
+  "image/vnd.microsoft.icon": "ico",
+  "image/avif": "avif",
+}
+
 function extensionForMime(mime?: string): string {
   if (!mime) return "bin"
-  if (mime.includes("png")) return "png"
-  if (mime.includes("jpeg") || mime.includes("jpg")) return "jpg"
-  if (mime.includes("svg")) return "svg"
-  if (mime.includes("webp")) return "webp"
-  return "bin"
+  const base = mime.split(";")[0]?.trim().toLowerCase() ?? ""
+  return IMAGE_MIME_TO_EXTENSION[base] ?? "bin"
 }
 
 function sha256(value: string): string {

@@ -359,12 +359,14 @@ export function validateDelivery(action: ComputerAction, platform = process.plat
   }
 }
 
+export const MAX_COMPUTER_ACTIONS_PER_BATCH = 30
+
 export const ComputerActParamsSchema = z
   .object({
     session_id: z.string().min(1),
     snapshot_id: z.string().min(1).optional(),
     observation_digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-    actions: z.array(ComputerActionSchema).min(1).max(30).describe(
+    actions: z.array(ComputerActionSchema).min(1).max(MAX_COMPUTER_ACTIONS_PER_BATCH).describe(
       "One observation per batch. All window actions, including close_app, target that same window. Observe each other window before its own batch. Launching an app needs no observation.",
     ),
     return_observe: z.enum(["diff", "tree", "screenshot", "none"]).default("diff"),
@@ -458,9 +460,30 @@ export function nativeComputerParams(call: ComputerCall): ComputerActParams {
   if (!target.observationId && !(call.actions.length === 1 && call.actions[0]?.type === "screenshot")) {
     throw new ComputerUseError("STALE_OBSERVATION", "A fresh computer screenshot is required.")
   }
+  const expanded: ComputerAction[] = []
+  let firstOverflowIndex: number | undefined
+  for (let index = 0; index < call.actions.length; index++) {
+    const mapped = nativeComputerActions(call.actions[index]!, target)
+    expanded.push(...mapped)
+    if (firstOverflowIndex === undefined && expanded.length > MAX_COMPUTER_ACTIONS_PER_BATCH) {
+      firstOverflowIndex = index
+    }
+  }
+  if (expanded.length > MAX_COMPUTER_ACTIONS_PER_BATCH) {
+    throw new ComputerUseError(
+      "COMPUTER_UNSUPPORTED_ACTION",
+      `Computer action batch expands ${call.actions.length} incoming actions into ${expanded.length} driver operations (limit ${MAX_COMPUTER_ACTIONS_PER_BATCH}; first overflowing action index ${firstOverflowIndex}). Split diagonal scrolls or reduce the batch size and re-observe between batches.`,
+      {
+        incomingCount: call.actions.length,
+        expandedCount: expanded.length,
+        limit: MAX_COMPUTER_ACTIONS_PER_BATCH,
+        firstOverflowIndex,
+      },
+    )
+  }
   return ComputerActParamsSchema.parse({
     session_id: target.desktopSessionId, snapshot_id: target.observationId ?? undefined,
-    actions: call.actions.flatMap(action => nativeComputerActions(action, target)), return_observe: "screenshot",
+    actions: expanded, return_observe: "screenshot",
   })
 }
 

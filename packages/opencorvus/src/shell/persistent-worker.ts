@@ -98,7 +98,7 @@ export function buildPersistentPowerShellWorkerScript(): string {
     `  }`,
     `  if ($__oc_threw) {`,
     `    $__oc_ec = if ($null -ne $global:LASTEXITCODE -and [int]$global:LASTEXITCODE -ne 0) { [int]$global:LASTEXITCODE } else { 1 }`,
-    `  } elseif ($null -ne $global:LASTEXITCODE) {`,
+    `  } elseif ($null -ne $global:LASTEXITCODE -and [int]$global:LASTEXITCODE -ne 0) {`,
     `    $__oc_ec = [int]$global:LASTEXITCODE`,
     `  } elseif (-not $__oc_ok -or $global:Error.Count -gt $__oc_err0) {`,
     `    $__oc_ec = 1`,

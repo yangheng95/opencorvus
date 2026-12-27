@@ -196,6 +196,14 @@ export function integrityCheckGraphIssues(report: IntegrityReview, requirements?
         `pass judgment was recorded with missing/inconclusive coverageAudit rows: ${nonCoveredAuditRows.join(", ")}.`,
       )
     }
+    const blockingRisks = report.uninspectedRisks
+      .filter((row) => row.action === "block")
+      .map((row) => (row.checkIDs.length > 0 ? `${row.risk} (${row.checkIDs.join(", ")})` : row.risk))
+    if (blockingRisks.length > 0) {
+      issues.push(
+        `pass judgment was recorded with blocking uninspectedRisks: ${blockingRisks.join("; ")}.`,
+      )
+    }
   }
   const rows: Array<{ label: string; id: string; checkIDs: readonly string[] }> = [
     ...report.reviewers.flatMap((row) => integrityReviewerCheckIDRows(row)),
@@ -219,12 +227,17 @@ export function integrityCheckGraphIssues(report: IntegrityReview, requirements?
   ]
   for (const row of rows) issues.push(...integrityUnknownCheckIDIssues(report, row.label, row.id, row.checkIDs))
   const knownFindingIDs = new Set(report.findings.map((finding) => finding.id))
+  const repairedFindingIDs = new Set<string>()
   for (const repair of report.requiredRepairs) {
     issues.push(...unknownIntegrityRepairFindingIDIssues(knownFindingIDs, repair.id, repair.sourceFindingIDs))
+    for (const findingID of repair.sourceFindingIDs) repairedFindingIDs.add(findingID)
   }
   issues.push(...unsupportedIntegrityEvidenceIssues(report))
   for (const finding of report.findings) {
     if (finding.severity !== "blocking") continue
+    if (!repairedFindingIDs.has(finding.id)) {
+      issues.push(`blocking finding "${finding.id}" has no registered requiredRepair citing it.`)
+    }
     const linked = finding.checkIDs.map((checkID) => checkByID.get(checkID)).filter((item) => item !== undefined)
     if (linked.length > 0 && linked.every((item) => item.status === "passed")) {
       issues.push(
