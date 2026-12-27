@@ -6,6 +6,8 @@ import {
 import { normalizeProjectFilePath } from "../utils/server-path"
 import { createQuickOpenFileSearch, type QuickOpenProjectScope } from "../services/quick-open-search"
 import { activeDirectory } from "../services/workspace"
+import { workLedgerProject } from "../services/work-ledger"
+import { t } from "../utils/i18n"
 import { useDisclosure } from "../solid/disclosure"
 import { useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
@@ -39,8 +41,9 @@ export function createQuickOpenController() {
     if (!dir) return ""
     return projectLedgerDisplayName({
       directory: dir,
-      unknownName: dir,
-      implicitProjectName: dir,
+      customName: workLedgerProject(dir)?.title,
+      unknownName: t("task.project.unknown"),
+      implicitProjectName: t("work_ledger.implicit_project_row"),
     })
   })
 

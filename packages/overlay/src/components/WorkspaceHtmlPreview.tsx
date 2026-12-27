@@ -222,13 +222,30 @@ export function WorkspaceHtmlPreview(props: {
     owner = target
     resourceID = input.resourceID
     setFailure(undefined)
+    const current = () => !signal.aborted && isApiAuthorityCurrent(authority)
+    const focusFrameOnReady = (allowLinkReturn: boolean) => {
+      if (!current() || !frame) return
+      if (allowLinkReturn && returnEntry === target) {
+        returnEntry = undefined
+        // Only this visit may reclaim focus. The retained document owns
+        // the actual link, including when several links open the same file.
+        if (channel && props.claimReturnFocus(frame)) {
+          frame.focus({ preventScroll: true })
+          if (frame.ownerDocument.activeElement === frame) channel.postMessage("returnToLink")
+        }
+        return
+      }
+      if (props.claimReturnFocus(frame)) {
+        frame.focus({ preventScroll: true })
+      }
+    }
     if (target.sourceAbsolutePath || target.attachment) {
       if (displayed) replaceDocument()
       setDocument(draft)
       setReady(true)
+      queueMicrotask(() => focusFrameOnReady(false))
       return
     }
-    const current = () => !signal.aborted && isApiAuthorityCurrent(authority)
     const pass = dependencies.begin(signal, async (path, requestSignal) => {
       const file = await props.read({ directory: target.directory, path }, authority, requestSignal)
       if (!file) throw new Error(path)
@@ -253,15 +270,7 @@ export function WorkspaceHtmlPreview(props: {
       if (!current()) return
       present(result.markup)
       setReady(true)
-      if (returnEntry === target) {
-        returnEntry = undefined
-        // Only this visit may reclaim focus. The retained document owns
-        // the actual link, including when several links open the same file.
-        if (frame && channel && props.claimReturnFocus(frame)) {
-          frame.focus({ preventScroll: true })
-          if (frame.ownerDocument.activeElement === frame) channel.postMessage("returnToLink")
-        }
-      }
+      focusFrameOnReady(true)
       reportMissing = () => {
         const missing = new Map(result.missing)
         for (const image of requested.values()) {

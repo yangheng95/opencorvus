@@ -245,10 +245,12 @@
 
   .s-row:not([data-value-row="true"]) > .s-row-main {
     flex: 1 1 100%;
+    min-width: 0;
   }
 
   .s-row:not([data-value-row="true"]) > .s-row-actions {
     width: 100%;
+    margin-inline-start: 0;
     justify-content: flex-start;
   }
 }

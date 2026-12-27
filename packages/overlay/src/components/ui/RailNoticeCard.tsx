@@ -1,4 +1,4 @@
-import { Show, type JSX } from "solid-js"
+import { onCleanup, onMount, Show, type JSX } from "solid-js"
 import { Badge, type BadgeTone } from "./Badge"
 import { Button } from "./Button"
 import { Icon, type IconName } from "./Icon"
@@ -20,8 +20,36 @@ export interface RailNoticeTrayProps {
  * floating capsule when the left sidebar is collapsed.
  */
 export function RailNoticeTray(props: RailNoticeTrayProps): JSX.Element {
+  let trayRef: HTMLDivElement | undefined
+
+  onMount(() => {
+    const el = trayRef
+    if (!el) return
+    const root = el.ownerDocument.documentElement
+    const updateClearance = () => {
+      const rect = el.getBoundingClientRect()
+      const height = rect.height
+      if (height > 0) {
+        const bottomGap = Math.max(8, Math.round(height * 0.12))
+        root.style.setProperty("--rail-notice-tray-clearance", `${Math.ceil(height + bottomGap)}px`)
+      } else {
+        root.style.removeProperty("--rail-notice-tray-clearance")
+      }
+    }
+    updateClearance()
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(updateClearance) : undefined
+    observer?.observe(el)
+    window.addEventListener("resize", updateClearance)
+    onCleanup(() => {
+      observer?.disconnect()
+      window.removeEventListener("resize", updateClearance)
+      root.style.removeProperty("--rail-notice-tray-clearance")
+    })
+  })
+
   return (
     <div
+      ref={trayRef}
       id={props.id}
       class="rail-notice-tray"
       role="group"

@@ -208,14 +208,14 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   ])
   const projectOptions = createMemo<SelectOption[]>(() =>
     props.projectDirectories.map((directory) => {
-      const label = projectDirectoryLabel(directory, t("task.project.unknown"), t("work_ledger.implicit_project"))
+      const label = projectDirectoryLabel(directory, t("task.project.unknown"), t("work_ledger.implicit_project_row"))
       return {
         value: directory,
         label: projectLedgerDisplayName({
           directory,
           customName: workLedgerProject(directory)?.title,
           unknownName: t("task.project.unknown"),
-          implicitProjectName: t("work_ledger.implicit_project"),
+          implicitProjectName: t("work_ledger.implicit_project_row"),
         }),
         description: label.parent,
       }

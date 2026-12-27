@@ -14,7 +14,7 @@ import {
   replacedDirectories, type FileListingNode, type FileRefreshReceipt, type FileRefreshState, type FileRefreshTarget,
 } from "../services/file-workbench"
 import { parentProjectPath } from "../utils/server-path"
-import { projectDirectoryKey, projectDisplayName } from "../utils/project-directory"
+import { projectDirectoryKey, projectLedgerDisplayName } from "../utils/project-directory"
 import { t } from "../utils/i18n"
 import {
   type ExplorerDirectoryFailure, type ExplorerOperationScope, type ExplorerDirectoryReadState,
@@ -43,11 +43,11 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
   const [directoryErrors, setDirectoryErrors] = createSignal(new Map<string, ExplorerDirectoryFailure>())
   const active = createMemo(() => props.active?.() ?? true)
   const directory = createMemo(() => (props.directory ? props.directory().trim() : ""))
-  const projectName = () => projectDisplayName({
+  const projectName = () => projectLedgerDisplayName({
     directory: directory(),
     customName: workLedgerProject(directory())?.title,
     unknownName: t("task.project.unknown"),
-    implicitProjectName: t("work_ledger.implicit_project"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
   })
 
   const {

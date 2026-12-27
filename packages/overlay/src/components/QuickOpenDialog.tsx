@@ -141,8 +141,12 @@ export function QuickOpenDialog() {
                 data-ui="quick-open-retry"
                 aria-disabled={loading() || undefined}
                 aria-busy={loading() || undefined}
-                onClick={() => {
-                  if (!loading()) retry()
+                onClick={(event) => {
+                  if (loading()) return
+                  if (document.activeElement === event.currentTarget) {
+                    controller.inputRef?.focus({ preventScroll: true })
+                  }
+                  retry()
                 }}
               >
                 {t(loading() ? "common.retrying" : "common.retry")}

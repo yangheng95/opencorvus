@@ -274,9 +274,10 @@
 
 .s-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
   min-width: 0;
   min-height: calc(40px * var(--ui-scale));
   padding: var(--ui-gap-md) 0;
@@ -379,8 +380,8 @@ button.s-row:focus-visible {
 }
 
 .s-row-main {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 min(100%, calc(220px * var(--ui-scale)));
+  min-width: min(100%, calc(192px * var(--ui-scale)));
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-3xs);
@@ -434,6 +435,7 @@ button.s-row:focus-visible {
   align-items: center;
   gap: var(--ui-gap-xs);
   max-width: 100%;
+  margin-inline-start: auto;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
