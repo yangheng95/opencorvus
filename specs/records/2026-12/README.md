@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 深度实机审计（Blank Prompt / Ledger CLI & Pin / Task Snapshot Space / Artifact-Read / Review Focus & Badge / Settings Focus & Suspense，Slices Y–Z 18 项确认缺陷 + 横向根治）源码优化与实机复验方案](2026-12-27-harness-slices-y-z-mission-artifacts-review-settings-audit.md)
 - [OpenCorvus 第二十三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 123–127）](2026-12-27-round23-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AG–AH，14 项确证缺陷 / 13 项零冲突根治）源码优化与复验方案](2026-12-27-harness-slices-ag-ah-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 第十轮 Astra 实机深度审计（Slices AG–AJ，端口 17971–17984，37 项活跃独立缺陷 / 30 项零冲突根治）与源码优化方案](2026-12-27-round10-harness-slices-ag-aj-ports-17971-17984-audit-and-optimization.md)
