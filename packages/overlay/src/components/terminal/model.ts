@@ -102,14 +102,18 @@ export function readRecentTerminalBufferText(term: Terminal | undefined, maxLine
   if (!term) return ""
   const buffer = term.buffer.active
   const end = buffer.length
-  const start = Math.max(0, end - maxLines)
-  const lines: string[] = []
+  let start = Math.max(0, end - maxLines)
+  // If the trailing slice begins mid-wrapped line, walk back to its logical start.
+  while (start > 0 && buffer.getLine(start)?.isWrapped) start -= 1
+  let text = ""
   for (let i = start; i < end; i += 1) {
     const line = buffer.getLine(i)
     if (!line) continue
-    lines.push(line.translateToString(true))
+    const wrappedNext = i + 1 < end && Boolean(buffer.getLine(i + 1)?.isWrapped)
+    text += line.translateToString(!wrappedNext)
+    if (i + 1 < end && !wrappedNext) text += "\n"
   }
-  return lines.join("\n")
+  return text
 }
 
 export interface TerminalPaneProps extends TerminalPanelProps {

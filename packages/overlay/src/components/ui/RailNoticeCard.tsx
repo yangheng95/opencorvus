@@ -137,7 +137,7 @@ export function RailNoticeItem(props: RailNoticeItemProps): JSX.Element {
                 return
               }
               const sidebarFallback = doc.querySelector<HTMLElement>(
-                '[data-ui="nav-settings"]:not(:disabled), [data-ui="new-chat"]:not(:disabled), .rail-nav button:not(:disabled)',
+                '[data-ui="work-ledger-settings"]:not(:disabled), [data-ui="work-ledger-new-chat"]:not(:disabled), [data-ui="nav-settings"]:not(:disabled), [data-ui="new-chat"]:not(:disabled), .work-ledger button:not(:disabled), .rail-nav button:not(:disabled)',
               )
               sidebarFallback?.focus()
             })

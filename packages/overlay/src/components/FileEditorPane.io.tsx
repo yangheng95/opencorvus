@@ -71,6 +71,8 @@ export async function writeFileContent(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: target.path, content, expectedRevision }),
+    // Align with the server's 30s post-write formatter budget plus atomic persistence overhead.
+    timeoutMilliseconds: 45_000,
   })
 }
 

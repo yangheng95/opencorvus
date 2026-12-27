@@ -9,7 +9,7 @@ import { appStore } from "../store/app"
 import {
   currentBrowserHistoryUrl, mountBrowserHistory, type BrowserHistoryState,
 } from "../utils/browser-history"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   type BrowserPreviewLatestEvidenceScope, type BrowserPreviewLatestEvidenceResult, isAbortError,
   type BrowserPreviewRenderedEvidence, type BrowserPreviewNativeScope,
@@ -17,6 +17,40 @@ import {
   type BrowserPreviewPanelProps,
 } from "./BrowserPreviewPanel.contract"
 import { browserPreviewErrorMessage } from "./BrowserPreviewPanel.format"
+
+function isLoopbackHostName(hostname: string): boolean {
+  const normalized = hostname.replace(/^\[|\]$/g, "").toLowerCase()
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1" || normalized.endsWith(".localhost")
+}
+
+function effectiveUrlPort(url: URL): string {
+  if (url.port) return url.port
+  return url.protocol === "https:" ? "443" : url.protocol === "http:" ? "80" : ""
+}
+
+export function isSameOriginBrowserEmbedTarget(targetUrl: string, viewerOrigin?: string): boolean {
+  if (!viewerOrigin) return false
+  let target: URL
+  let selfUrl: URL
+  try {
+    target = new URL(targetUrl)
+    selfUrl = new URL(viewerOrigin)
+  } catch {
+    return false
+  }
+  if (target.origin === selfUrl.origin) return true
+  return (
+    isLoopbackHostName(target.hostname) &&
+    isLoopbackHostName(selfUrl.hostname) &&
+    target.protocol === selfUrl.protocol &&
+    effectiveUrlPort(target) === effectiveUrlPort(selfUrl)
+  )
+}
+
+function isSelfOriginProbeError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 400) return false
+  return /opencorvus server origin/i.test(browserPreviewErrorMessage(error))
+}
 
 export function createBrowserEvidence(
   props: BrowserPreviewPanelProps,
@@ -112,10 +146,22 @@ export function createBrowserEvidence(
         authority: captureApiAuthority(),
       }
     },
-    async (scope) => {
+    async (scope): Promise<{ scope: typeof scope; probe: WebEmbedProbeResult } | undefined> => {
       webProbeAbort?.abort()
       const controller = new AbortController()
       webProbeAbort = controller
+      if (isSameOriginBrowserEmbedTarget(scope.url, scope.viewerOrigin)) {
+        return {
+          scope,
+          probe: {
+            url: scope.url,
+            finalUrl: scope.url,
+            embeddable: false,
+            blockReason: "self-origin",
+            detail: "Refusing to probe the OpenCorvus server origin.",
+          },
+        }
+      }
       try {
         const probe = await probeWebEmbedTarget({
           url: scope.url,
@@ -130,7 +176,7 @@ export function createBrowserEvidence(
           url: scope.url,
           finalUrl: scope.url,
           embeddable: false,
-          blockReason: "unreachable",
+          blockReason: isSelfOriginProbeError(error) ? "self-origin" : "unreachable",
           detail: browserPreviewErrorMessage(error),
         }
         return { scope, probe }

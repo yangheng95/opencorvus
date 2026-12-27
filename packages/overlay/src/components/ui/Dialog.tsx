@@ -132,6 +132,8 @@ export function Dialog(rawProps: DialogProps) {
     | undefined
   const [dialogOffset, setDialogOffset] = createSignal({ x: 0, y: 0 })
   const [dialogForm, setDialogForm] = createSignal<HTMLDivElement>()
+  const [dialogHeader, setDialogHeader] = createSignal<HTMLDivElement>()
+  const [dialogFooter, setDialogFooter] = createSignal<HTMLDivElement>()
   const [dialogContent, setDialogContent] = createSignal<HTMLElement>()
   const [dragging, setDragging] = createSignal(false)
 
@@ -340,6 +342,33 @@ export function Dialog(rawProps: DialogProps) {
     })
   })
 
+  createEffect(() => {
+    const form = dialogForm()
+    if (!form) return
+    if (!local.open || local.fullscreen) {
+      form.style.removeProperty("--dialog-sticky-header-height")
+      form.style.removeProperty("--dialog-sticky-footer-height")
+      return
+    }
+    const header = dialogHeader()
+    const footer = dialogFooter()
+    const syncStickyScrollPadding = () => {
+      const headerHeight = header?.isConnected ? Math.ceil(header.getBoundingClientRect().height) : 0
+      const footerHeight = footer?.isConnected ? Math.ceil(footer.getBoundingClientRect().height) : 0
+      form.style.setProperty("--dialog-sticky-header-height", `${headerHeight}px`)
+      form.style.setProperty("--dialog-sticky-footer-height", `${footerHeight}px`)
+    }
+    syncStickyScrollPadding()
+    const observer = new ResizeObserver(syncStickyScrollPadding)
+    if (header) observer.observe(header)
+    if (footer) observer.observe(footer)
+    onCleanup(() => {
+      observer.disconnect()
+      form.style.removeProperty("--dialog-sticky-header-height")
+      form.style.removeProperty("--dialog-sticky-footer-height")
+    })
+  })
+
   onCleanup(() => {
     stopDragging()
     dialogConstraintOnFrame.cancel()
@@ -399,6 +428,7 @@ export function Dialog(rawProps: DialogProps) {
             <div
               class={["dialog-header", local.headerClass].filter(Boolean).join(" ")}
               data-dialog-drag-handle={dialogCanDrag() ? "true" : undefined}
+              ref={(el) => setDialogHeader(el)}
               onPointerDown={dialogCanDrag() ? startDialogDrag : undefined}
             >
               <KobalteDialogTitle as={local.titleAs} class="dialog-title">
@@ -410,7 +440,11 @@ export function Dialog(rawProps: DialogProps) {
             </div>
             {local.children}
             <ResolvedSlot slot={local.footer}>
-              {(content) => <div class="dialog-actions">{content()}</div>}
+              {(content) => (
+                <div class="dialog-actions" ref={(el) => setDialogFooter(el)}>
+                  {content()}
+                </div>
+              )}
             </ResolvedSlot>
           </div>
         </KobalteDialogContent>

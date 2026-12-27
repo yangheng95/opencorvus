@@ -14,6 +14,8 @@ import { renderDockBody } from "./views.body"
 export function RightDock(props: RightDockProps): JSX.Element {
   const controller = createRightDockController(props)
   const { splitTab, saving, progress, saveAll, tabsValue, handleTabsValueChange } = controller
+  const dirtyCount = () => (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag())
+  const saveAllLabel = () => t("file_editor.save_all", { count: dirtyCount() })
   return (
     <Tabs
       class="right-dock-tabs-root"
@@ -39,9 +41,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
               tone="accent"
               class="right-dock-save-all"
               data-ui="right-dock-save-all"
-              title={t("file_editor.save_all_hint", {
-                count: (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag()),
-              })}
+              title={t("file_editor.save_all_hint", { count: dirtyCount() })}
+              aria-label={saveAllLabel()}
               aria-disabled={saving() || undefined}
               aria-busy={saving() || undefined}
               onClick={() => {
@@ -49,23 +50,9 @@ export function RightDock(props: RightDockProps): JSX.Element {
               }}
             >
               <Icon name="check" size="compact" />
-              <span>
-                {t("file_editor.save_all", { count: (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag()) })}
-              </span>
+              <span class="right-dock-save-label">{saveAllLabel()}</span>
+              <span class="right-dock-save-count" aria-hidden="true">({dirtyCount()})</span>
             </Button>
-          </Show>
-
-          <Show when={progress()}>
-            {(value) => (
-              <span role="status" class="right-dock-save-all">
-                {t(saving() ? "file_editor.batch_progress" : "file_editor.batch_result", {
-                  done: (value().saved + value().failed).toLocaleString(localeTag()),
-                  total: value().total.toLocaleString(localeTag()),
-                  saved: value().saved.toLocaleString(localeTag()),
-                  failed: value().failed.toLocaleString(localeTag()),
-                })}
-              </span>
-            )}
           </Show>
 
           <span class="right-dock-header-sep" aria-hidden="true" />
@@ -123,6 +110,19 @@ export function RightDock(props: RightDockProps): JSX.Element {
           </Button>
         </div>
       </div>
+
+      <Show when={progress()}>
+        {(value) => (
+          <div role="status" class="right-dock-save-status" data-ui="right-dock-save-status">
+            {t(saving() ? "file_editor.batch_progress" : "file_editor.batch_result", {
+              done: (value().saved + value().failed).toLocaleString(localeTag()),
+              total: value().total.toLocaleString(localeTag()),
+              saved: value().saved.toLocaleString(localeTag()),
+              failed: value().failed.toLocaleString(localeTag()),
+            })}
+          </div>
+        )}
+      </Show>
 
       {renderDockBody(controller, props)}
     </Tabs>

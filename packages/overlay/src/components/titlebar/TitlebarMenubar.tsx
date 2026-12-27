@@ -649,10 +649,13 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
               onClick={(event) => {
                 const resetButton = event.currentTarget
                 const shouldMoveFocus = resetButton.ownerDocument.activeElement === resetButton
-                const rangeInput = resetButton
-                  .closest(".dialog")
-                  ?.querySelector<HTMLInputElement>('[data-testid="titlebar-zoom-range"]')
-                if (shouldMoveFocus && rangeInput?.isConnected) rangeInput.focus()
+                const dialog = resetButton.closest(".dialog")
+                const sliderThumb = dialog?.querySelector<HTMLElement>('.oc-slider-thumb, [role="slider"]')
+                const rangeInput = dialog?.querySelector<HTMLInputElement>('[data-testid="titlebar-zoom-range"]')
+                if (shouldMoveFocus) {
+                  if (sliderThumb?.isConnected) sliderThumb.focus()
+                  else if (rangeInput?.isConnected) rangeInput.focus()
+                }
                 runTitlebarAction(t("about.shortcut_zoom_reset"), () => setZoomPercent(100))
               }}
             >

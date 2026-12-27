@@ -106,7 +106,8 @@
   min-width: 100%;
 }
 
-.changes-diff-pane .diff-preview-body--text:has(.diff-lines--split) {
+.changes-diff-pane .diff-preview-body--text:has(.diff-lines--split),
+.changes-diff-pane .diff-preview-body--text:has(.diff-text-comparison:not([data-diff-wrap="off"])) {
   width: 100%;
 }
 

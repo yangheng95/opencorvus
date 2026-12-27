@@ -4,6 +4,7 @@ import { boardStore } from "../store/board"
 import { setConversationDisclosureExpanded } from "../store/conversation-ui"
 import { fileEditorReserved } from "../services/file-workbench"
 import { type SideChatSession } from "../services/side-chat"
+import { ComposerCommandError, formatComposerCommandError } from "../services/composer-command"
 import {
   composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
 } from "../services/composer-draft"
@@ -156,14 +157,37 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                 </Button>
               </Show>
               <Show when={sessionListState() !== "error"}>
-                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => setError("")}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  onClick={(event) => {
+                    const hadFocus = event.currentTarget.ownerDocument.activeElement === event.currentTarget
+                    setError("")
+                    if (hadFocus) {
+                      queueMicrotask(() => {
+                        if (sessionState.textarea?.isConnected && !sessionState.textarea.disabled) {
+                          sessionState.textarea.focus({ preventScroll: true })
+                        } else if (sessionState.listTrigger?.isConnected && !sessionState.listTrigger.disabled) {
+                          sessionState.listTrigger.focus({ preventScroll: true })
+                        }
+                      })
+                    }
+                  }}
+                >
                   {t("common.dismiss")}
                 </Button>
               </Show>
             </>
           }
         >
-          {t(errorCancelled() ? "side_chat.stopped" : "side_chat.failed")}
+          {(() => {
+            const cause = error()
+            return cause instanceof ComposerCommandError
+              ? formatComposerCommandError(cause)
+              : t(errorCancelled() ? "side_chat.stopped" : "side_chat.failed")
+          })()}
         </Feedback>
       </Show>
       <div class="side-chat-panel__scroll" ref={sessionState.scroll} onScroll={rememberReadingPosition}>
@@ -286,40 +310,40 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
               <Icon name="chevron-down" size="medium" />
             </Button>
           </Show>
-          <Show when={!submittedDraftAccepted()}>
-            <Show when={composerQuotation(key())}>
-              {(value) => (
-                <QuotationChip
-                  quotation={value()}
-                  onRemove={() => {
-                    if (fileEditorReserved() || creating()) return
-                    setComposerQuotation(key(), undefined)
-                    if (sessionState.textarea?.isConnected && !sessionState.textarea.disabled && sessionState.textarea.getClientRects().length &&
-                      !sessionState.textarea.closest('[inert], [hidden], [aria-hidden="true"]')) sessionState.textarea.focus({ preventScroll: true })
-                  }}
-                />
-              )}
-            </Show>
-            <AutoGrowTextarea
-              ref={(element) => (sessionState.textarea = element)}
-              value={composerDraftText(key())}
-              surface="composer"
-              disabled={fileEditorReserved()}
-              readOnly={creating() || sending()}
-              aria-busy={sending() || undefined}
-              aria-label={t("side_chat.placeholder")}
-              placeholder={t("side_chat.placeholder")}
-              onInput={(event) => {
-                if (!fileEditorReserved() && !creating() && !sending()) setComposerDraft(key(), event.currentTarget.value)
-              }}
-              onKeyDown={(event) => {
-                if (isFormSubmitShortcut(event, false)) {
-                  event.preventDefault()
-                  void send()
-                }
-              }}
-            />
+          <Show when={!submittedDraftAccepted() && composerQuotation(key())}>
+            {(value) => (
+              <QuotationChip
+                quotation={value()}
+                onRemove={() => {
+                  if (fileEditorReserved() || creating()) return
+                  setComposerQuotation(key(), undefined)
+                  if (sessionState.textarea?.isConnected && !sessionState.textarea.disabled && sessionState.textarea.getClientRects().length &&
+                    !sessionState.textarea.closest('[inert], [hidden], [aria-hidden="true"]')) sessionState.textarea.focus({ preventScroll: true })
+                }}
+              />
+            )}
           </Show>
+          <AutoGrowTextarea
+            ref={(element) => (sessionState.textarea = element)}
+            value={submittedDraftAccepted() ? "" : composerDraftText(key())}
+            surface="composer"
+            disabled={fileEditorReserved()}
+            readOnly={creating() || sending() || submittedDraftAccepted()}
+            aria-busy={(sending() || submittedDraftAccepted()) || undefined}
+            aria-label={t("side_chat.placeholder")}
+            placeholder={t("side_chat.placeholder")}
+            onInput={(event) => {
+              if (!fileEditorReserved() && !creating() && !sending() && !submittedDraftAccepted()) {
+                setComposerDraft(key(), event.currentTarget.value)
+              }
+            }}
+            onKeyDown={(event) => {
+              if (isFormSubmitShortcut(event, false)) {
+                event.preventDefault()
+                if (!submittedDraftAccepted()) void send()
+              }
+            }}
+          />
           <div class="side-chat-composer__actions">
             <div class="side-chat-composer__controls">
               <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>

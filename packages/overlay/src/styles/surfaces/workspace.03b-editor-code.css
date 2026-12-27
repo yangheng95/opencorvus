@@ -147,6 +147,9 @@
 
 @container file-editor-pane (width < 480px) {
   .file-editor-language {
+    flex-wrap: wrap;
+    row-gap: var(--ui-gap-3xs);
+    overflow-x: visible;
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
     column-gap: var(--ui-gap-xs);
   }
@@ -162,8 +165,7 @@
     padding-inline: 0;
   }
 
-  .file-editor-language [data-ui="code-editor-whitespace"],
-  .file-editor-language .file-editor-font-controls {
+  .file-editor-language [data-ui="code-editor-whitespace"] {
     display: none;
   }
 }

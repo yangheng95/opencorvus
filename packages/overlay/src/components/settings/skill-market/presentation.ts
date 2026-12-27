@@ -13,7 +13,8 @@ const REMOTE_MCP_HTTP_STATUS_RE =
 const REMOTE_MCP_CONNECTION_REFUSED_RE = /\bECONNREFUSED\b|unable to connect|connection refused/i
 const REMOTE_MCP_TIMEOUT_RE = /\bETIMEDOUT\b|timed?\s*out|\bTimeoutError\b/i
 const REMOTE_MCP_DNS_RE = /\bENOTFOUND\b|\bEAI_AGAIN\b|getaddrinfo/i
-const REMOTE_MCP_TRANSPORT_RE = /fetch failed|failed to fetch|socket hang up|\bECONNRESET\b/i
+const REMOTE_MCP_TRANSPORT_RE =
+  /Streamable HTTP error:|Error POSTing to endpoint|SSE error:|fetch failed|failed to fetch|socket hang up|\bECONNRESET\b/i
 const MCP_DELETE_REFERENCE_CONFLICT_RE = /^(chat|work)\s+mcp_servers references an unknown MCP server:\s*(.+)$/i
 const SKILL_MALFORMED_ZIP_RE =
   /end of central directory not found|file format is not recognized|invalid signature|unexpected eof|invalid zip|corrupt(?:ed)? zip|not a valid zip|unsupported zip/i

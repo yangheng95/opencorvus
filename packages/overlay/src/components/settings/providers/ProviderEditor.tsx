@@ -118,6 +118,7 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
     !modelLimitError() &&
     (!editing() || formDirty())
   const [discardConfirmOpen, setDiscardConfirmOpen] = createSignal(false)
+  let discardReturnFocus: HTMLElement | null = null
   const hasUnsavedProviderInput = () => {
     if (editing()) return formDirty()
     return Boolean(
@@ -133,18 +134,32 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
   const requestCloseProviderForm = () => {
     if (saving()) return
     if (hasUnsavedProviderInput()) {
+      const active = document.activeElement
+      discardReturnFocus =
+        active instanceof HTMLElement && refs.providerForm?.contains(active) ? active : null
       setDiscardConfirmOpen(true)
       return
     }
     closeProviderForm(true)
   }
   const keepEditingProviderForm = () => {
+    const returnTarget = discardReturnFocus
+    discardReturnFocus = null
     setDiscardConfirmOpen(false)
     queueMicrotask(() => {
-      if (refs.providerFormApiInput?.isConnected) refs.providerFormApiInput.focus({ preventScroll: true })
+      const target =
+        returnTarget?.isConnected && !returnTarget.matches(":disabled")
+          ? returnTarget
+          : refs.providerFormApiInput?.isConnected
+            ? refs.providerFormApiInput
+            : undefined
+      if (!target) return
+      target.scrollIntoView({ block: "nearest", inline: "nearest" })
+      target.focus({ preventScroll: true })
     })
   }
   const confirmDiscardProviderForm = () => {
+    discardReturnFocus = null
     setDiscardConfirmOpen(false)
     closeProviderForm(true)
   }
@@ -413,6 +428,13 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
         <Dialog
           open={discardConfirmOpen()}
           title={t("mission_board.unsaved.title")}
+          returnFocusTarget={() =>
+            discardReturnFocus?.isConnected && !discardReturnFocus.matches(":disabled")
+              ? discardReturnFocus
+              : refs.providerFormApiInput?.isConnected
+                ? refs.providerFormApiInput
+                : null
+          }
           onClose={keepEditingProviderForm}
           footer={(
             <>

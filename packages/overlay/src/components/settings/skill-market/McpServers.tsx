@@ -1,6 +1,7 @@
 import { PanelFeedback } from "./PanelFeedback"
 import { Feedback } from "../../ui/Feedback"
-import { For, Show } from "solid-js"
+import { For, Index, Show } from "solid-js"
+import { canKeepMcpCredential, canKeepMcpProperty } from "./mcp-add-draft"
 import { Key } from "@solid-primitives/keyed"
 import { t, tc } from "../../../utils/i18n"
 import { guardNativeFormEnter } from "../../../utils/keyboard"
@@ -20,6 +21,7 @@ import {
 } from "../../../utils/settings-status-labels"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
+import { Disclosure } from "../../ui/Disclosure"
 import { TextField } from "../../ui/TextField"
 import { Icon } from "../../ui/Icon"
 import { SelectField } from "../../ui/SelectField"
@@ -62,6 +64,7 @@ export function McpServers(input: { model: McpModel }) {
     handleImportDiscoveredMcp,
     handleDeleteAllMcp,
     handleDeleteSingleMcp,
+    handleEditMcp,
     handleMcpConnection,
     handleMcpAuthorization,
     mcpProjectPicker,
@@ -78,6 +81,18 @@ export function McpServers(input: { model: McpModel }) {
     toggleMcpAddForm,
     handleAddMcp,
   } = input.model
+  const editing = () => mcpForm().editingOriginalName !== undefined
+  const staticCredential = () => {
+    const original = mcpForm().original
+    return original?.type === "remote" && Boolean(original.credential)
+  }
+  const formLabel = () => editing()
+    ? `${t("common.edit")} · ${displayMcpName(mcpForm().editingOriginalName!)}`
+    : t("mcp.add_action")
+  const propertyLabel = () => t(mcpForm().type === "local" ? "project_runtime.local_environment_variables" : "mcp.credential.header")
+  function changeProperty(index: number, field: "key" | "value", value: string) {
+    setMcpForm("properties", mcpForm().properties.map((row, i) => index === i ? { ...row, [field]: value } : row))
+  }
   const discoveryFailure = () => {
     const discovery = mcpDiscovery()
     return discovery?.status === "failed" ? discovery : undefined
@@ -167,8 +182,8 @@ export function McpServers(input: { model: McpModel }) {
               size="sm"
               tone="accent"
               data-ui="tool-panel-action"
-              title={t("mcp.add_action")}
-              aria-label={t("mcp.add_action")}
+              title={formLabel()}
+              aria-label={formLabel()}
               aria-expanded={showAddMcp()}
               aria-controls={showAddMcp() ? mcpAddFormID : undefined}
               aria-disabled={loading() || undefined}
@@ -176,10 +191,10 @@ export function McpServers(input: { model: McpModel }) {
               ref={(node) => {
                 refs.mcpAddTrigger = node
               }}
-              onClick={() => runPanelAction(t("mcp.add_action"), toggleMcpAddForm)}
+              onClick={() => runPanelAction(formLabel(), toggleMcpAddForm)}
             >
-              <Icon name="plus" />
-              <span class="tool-panel-action-label">{t("mcp.add_action")}</span>
+              <Icon name={editing() ? "edit" : "plus"} />
+              <span class="tool-panel-action-label">{formLabel()}</span>
             </Button>
             <Button
               type="button"
@@ -200,10 +215,11 @@ export function McpServers(input: { model: McpModel }) {
         }
       >
         <div class="extension-settings-body">
-          {/* Add MCP inline form */}
+          {/* One project-owned draft for adding or editing a connection. */}
           <Show when={showAddMcp()}>
             <form
               id={mcpAddFormID}
+              aria-label={formLabel()}
               class="config-inline-form"
               data-ui="mcp-add-form"
               spellcheck={false}
@@ -228,7 +244,7 @@ export function McpServers(input: { model: McpModel }) {
                   data-ui="mcp-add-name"
                   autocomplete="off"
                   autocapitalize="off"
-                  readOnly={loading()}
+                  readOnly={loading() || staticCredential()}
                   value={mcpForm().name}
                   placeholder="exa"
                   onInput={(e) => {
@@ -252,7 +268,7 @@ export function McpServers(input: { model: McpModel }) {
                 <SelectField<FormSelectOption>
                   value={mcpForm().type}
                   options={mcpTypeOptions()}
-                  disabled={loading()}
+                  disabled={loading() || editing()}
                   ariaLabel={t("mcp.type")}
                   onChange={(value) => {
                     setMcpDraftError(undefined)
@@ -302,7 +318,7 @@ export function McpServers(input: { model: McpModel }) {
                   <SelectField<FormSelectOption>
                     value={mcpForm().credentialType}
                     options={mcpCredentialOptions()}
-                    disabled={loading()}
+                    disabled={loading() || editing()}
                     ariaLabel={t("mcp.credential.type")}
                     onChange={(value) => setMcpForm("credentialType", value as RemoteMcpCredentialType)}
                     optionData={(option) => ({ "data-value": option.value })}
@@ -332,9 +348,12 @@ export function McpServers(input: { model: McpModel }) {
                       readOnly={loading()}
                       value={mcpForm().credentialSecret}
                       autocomplete="off"
-                      placeholder={t("mcp.credential.secret_placeholder")}
+                      placeholder={t(canKeepMcpCredential(mcpForm()) ? "channel.secret_stored_placeholder" : "mcp.credential.secret_placeholder")}
                       onInput={(event) => setMcpForm("credentialSecret", event.currentTarget.value)}
                     />
+                    <Show when={canKeepMcpCredential(mcpForm())}>
+                      <TextField.Description>{t("channel.secret_stored_hint")}</TextField.Description>
+                    </Show>
                   </TextField.Root>
                 </Show>
               </Show>
@@ -383,6 +402,45 @@ export function McpServers(input: { model: McpModel }) {
                   </Show>
                 </TextField.Root>
               </Show>
+              <div class="project-runtime-local-environment-variable-section">
+                <div class="project-runtime-local-environment-variable-head">
+                  <span>{propertyLabel()}</span>
+                  <Button type="button" size="sm" tone="neutral" variant="outline" disabled={loading()}
+                    aria-label={`${t("provider.action.add")} · ${propertyLabel()}`}
+                    onClick={() => setMcpForm("properties", [...mcpForm().properties, { key: "", value: "" }])}>
+                    <Icon name="plus" size="compact" />{t("provider.action.add")}
+                  </Button>
+                </div>
+                <Index each={mcpForm().properties}>
+                  {(row, index) => {
+                    const keep = () => canKeepMcpProperty(mcpForm(), row())
+                    const required = () => Boolean(row().storedKey && !keep() && !row().value)
+                    return (
+                      <div class="project-runtime-local-environment-variable-row">
+                        <TextField.Root as="label">
+                          <TextField.Label>
+                            {t(mcpForm().type === "local" ? "project_runtime.local_environment_key" : "project_runtime.local_environment_name")}
+                          </TextField.Label>
+                          <TextField.Input autocomplete="off" autocapitalize="off" readOnly={loading()}
+                            value={row().key} onInput={e => changeProperty(index, "key", e.currentTarget.value)} />
+                        </TextField.Root>
+                        <TextField.Root as="label" invalid={required()}>
+                          <TextField.Label>{t("project_runtime.local_environment_value")}</TextField.Label>
+                          <TextField.Input type={row().storedKey || mcpForm().type === "remote" ? "password" : "text"}
+                            autocomplete="off" readOnly={loading()} value={row().value}
+                            placeholder={keep() ? t("channel.secret_stored_placeholder") : required() ? t("dialog.input_required") : ""}
+                            onInput={e => changeProperty(index, "value", e.currentTarget.value)} />
+                        </TextField.Root>
+                        <Button type="button" variant="ghost" size="icon" tone="danger" disabled={loading()}
+                          aria-label={`${t("common.delete")} · ${row().key || propertyLabel()}`}
+                          onClick={() => setMcpForm("properties", mcpForm().properties.filter((_, i) => i !== index))}>
+                          <Icon name="delete" size="compact" />
+                        </Button>
+                      </div>
+                    )
+                  }}
+                </Index>
+              </div>
               <PanelFeedback model={input.model} location="mcp-add" />
               <div class="dialog-actions compact">
                 <Button
@@ -406,7 +464,7 @@ export function McpServers(input: { model: McpModel }) {
                   aria-disabled={loading() || undefined}
                   aria-busy={loading() || undefined}
                 >
-                  {t("mcp.add_action")}
+                  {t(editing() ? "common.save" : "mcp.add_action")}
                 </Button>
               </div>
             </form>
@@ -623,9 +681,19 @@ export function McpServers(input: { model: McpModel }) {
                           title={<span class="mcp-connection-name">{displayName()}</span>}
                           desc={
                             detail() ? (
-                              <span title={rawError() && rawError() !== detail() ? rawError() : undefined}>
-                                {detail()}
-                              </span>
+                              <div class="mcp-connection-error-copy">
+                                <span>{detail()}</span>
+                                <Show when={rawError() && rawError() !== detail()}>
+                                  {(raw) => (
+                                    <Disclosure.Root class="mcp-connection-error-details">
+                                      <Disclosure.Trigger>{t("common.details")}</Disclosure.Trigger>
+                                      <Disclosure.Content>
+                                        <code>{raw()}</code>
+                                      </Disclosure.Content>
+                                    </Disclosure.Root>
+                                  )}
+                                </Show>
+                              </div>
                             ) : undefined
                           }
                           interactive
@@ -673,6 +741,12 @@ export function McpServers(input: { model: McpModel }) {
                                   </Button>
                                 )}
                               </Show>
+                              <Button type="button" variant="ghost" size="sm" tone="neutral"
+                                data-ui="mcp-connection-edit" aria-disabled={loading() || undefined}
+                                aria-label={`${t("common.edit")} · ${displayName()}`}
+                                onClick={() => void handleEditMcp(name())}>
+                                {t("common.edit")}
+                              </Button>
                               <Button
                                 type="button"
                                 variant="ghost"

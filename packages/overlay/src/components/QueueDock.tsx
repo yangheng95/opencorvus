@@ -102,6 +102,10 @@ export function QueueDock(props: QueueDockProps) {
       const toIndex = moveIndex() + offset
       const neighbor = movable()[toIndex]
       if (!neighbor || anyActionBusy()) return
+      const restoreFocus = queue.captureRowActionFocus(
+        entry.id,
+        offset < 0 ? "move_up" : "move_down",
+      )
       void runRowAction(
         entry.id,
         () =>
@@ -114,7 +118,7 @@ export function QueueDock(props: QueueDockProps) {
             authority: captureApiAuthority(),
           }),
         "queue.error_reorder_failed",
-      )
+      ).finally(() => restoreFocus?.())
     }
     const isSingleStrip = () => !showHeader()
     const notice = createMemo(() => {
@@ -335,7 +339,8 @@ export function QueueDock(props: QueueDockProps) {
                       hint={t(notice() ? "queue.steer_notice_hint" : "queue.steer_now_hint")}
                       accent
                       busy={anyActionBusy()}
-                      onClick={() =>
+                      onClick={() => {
+                        const restoreFocus = queue.captureRowActionFocus(entry.id, "queue-dock-steer")
                         void runRowAction(
                           entry.id,
                           () =>
@@ -346,8 +351,8 @@ export function QueueDock(props: QueueDockProps) {
                               authority: captureApiAuthority(),
                             }),
                           "queue.error_steer_failed",
-                        )
-                      }
+                        ).finally(() => restoreFocus?.())
+                      }}
                     />
                   </Show>
 
@@ -359,7 +364,8 @@ export function QueueDock(props: QueueDockProps) {
                       accent
                       disabled={props.parkedEditPending}
                       busy={anyActionBusy()}
-                      onClick={() =>
+                      onClick={() => {
+                        const restoreFocus = queue.captureRowActionFocus(entry.id, "queue-dock-send-now")
                         void runRowAction(
                           entry.id,
                           () =>
@@ -370,8 +376,8 @@ export function QueueDock(props: QueueDockProps) {
                               authority: captureApiAuthority(),
                             }),
                           "queue.error_send_now_failed",
-                        )
-                      }
+                        ).finally(() => restoreFocus?.())
+                      }}
                     />
                   </Show>
 
@@ -380,7 +386,8 @@ export function QueueDock(props: QueueDockProps) {
                     icon="delete"
                     label={t(notice() ? "queue.remove_notice" : "queue.remove")}
                     busy={anyActionBusy()}
-                    onClick={() =>
+                    onClick={() => {
+                      const restoreFocus = queue.captureRowActionFocus(entry.id, "queue-dock-remove")
                       void runRowAction(
                         entry.id,
                         () =>
@@ -391,8 +398,8 @@ export function QueueDock(props: QueueDockProps) {
                             authority: captureApiAuthority(),
                           }),
                         "queue.error_remove_failed",
-                      )
-                    }
+                      ).finally(() => restoreFocus?.())
+                    }}
                   />
                 </>
               }

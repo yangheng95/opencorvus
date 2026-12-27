@@ -216,11 +216,9 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                       class="browser-preview-web-frame-shell"
                       data-constrained={resolvedSize().widthPx !== null ? "true" : undefined}
                       style={{
-                        ...(resolvedSize().widthPx !== null
-                          ? { "--browser-viewport-width": `${resolvedSize().widthPx}px` }
-                          : {}),
-                        ...(viewportPreset() === "custom" ? { width: `${resolvedSize().widthPx}px`, height: `${resolvedSize().heightPx}px` } : {}),
-                        ...(zoomed() ? { "--browser-viewport-zoom": String(webZoomFactor()) } : {}),
+                        "--browser-viewport-width": resolvedSize().widthPx === null ? undefined : `${resolvedSize().widthPx}px`,
+                        "--browser-viewport-height": resolvedSize().heightPx === null ? undefined : `${resolvedSize().heightPx}px`,
+                        "--browser-viewport-zoom": String(webZoomFactor()),
                       }}
                     >
                       <iframe
@@ -311,16 +309,18 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                         <Icon name={webCardUrlCopy.copied() ? "check" : "copy"} size="compact" />
                         <span>{t("browser_preview.web.copy_url")}</span>
                       </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        tone="neutral"
-                        onClick={() => void refetchWebProbe()}
-                      >
-                        <Icon name="refresh" size="compact" />
-                        <span>{t("common.retry")}</span>
-                      </Button>
+                      <Show when={probe().blockReason !== "self-origin"}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          tone="neutral"
+                          onClick={() => void refetchWebProbe()}
+                        >
+                          <Icon name="refresh" size="compact" />
+                          <span>{t("common.retry")}</span>
+                        </Button>
+                      </Show>
                     </div>
                   </article>
                 </div>

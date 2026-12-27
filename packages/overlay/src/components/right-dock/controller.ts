@@ -349,6 +349,7 @@ export function createRightDockController(props: RightDockProps) {
 
   createEffect(() => {
     props.tabs()
+    props.dirtyFileCount?.()
     const activeID = props.open() ? props.active() : null
     if (activeID && hidden().has(activeID)) {
       const next = new Set(hidden())

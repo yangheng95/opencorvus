@@ -77,6 +77,7 @@ export function renderDockStrip(controller: DockController, props: RightDockProp
               data-dragging={draggingTabID() === tabID ? "true" : undefined}
               data-drop-position={dropPos()}
               aria-hidden={!isOpen() || hidden().has(tabID)}
+              inert={!isOpen() || hidden().has(tabID)}
               draggable={isOpen()}
               onDragStart={(event: DragEvent) => handleTabDragStart(event, tabID)}
               onDragOver={(event: DragEvent) => handleTabDragOver(event, tabID)}

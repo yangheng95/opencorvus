@@ -170,8 +170,12 @@ export function artifactExports(
 
 function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPlan[] {
   const name = artifactLabelFilename(payload.title)
+  const withExtension = (extension: string) => {
+    const suffix = `.${extension}`
+    return name.toLowerCase().endsWith(suffix.toLowerCase()) ? name : `${name}${suffix}`
+  }
   const text = (extension: string, content: ExportText, mime = "text/plain"): ArtifactExportPlan[] => [
-    { filename: `${name}.${extension}`, mime, text: content },
+    { filename: withExtension(extension), mime, text: content },
   ]
   const json = (value: unknown, extension = "json") =>
     text(extension, () => JSON.stringify(value, null, 2), "application/json")

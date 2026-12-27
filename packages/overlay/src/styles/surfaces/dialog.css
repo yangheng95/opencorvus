@@ -35,6 +35,8 @@
 .dialog-form {
   --dialog-form-padding-block: var(--ui-gap-lg);
   --dialog-form-padding-inline: var(--ui-gap-xl);
+  --dialog-sticky-header-height: var(--ui-gap-2xl);
+  --dialog-sticky-footer-height: var(--ui-gap-2xl);
   position: absolute;
   top: 50%;
   left: 50%;
@@ -153,6 +155,11 @@
   background: transparent;
   box-shadow: none;
   flex-shrink: 0;
+}
+
+.dialog:not(.dialog-fullscreen) > .dialog-form {
+  scroll-padding-block-start: calc(var(--dialog-sticky-header-height) + var(--ui-gap-sm));
+  scroll-padding-block-end: calc(var(--dialog-sticky-footer-height) + var(--ui-gap-sm));
 }
 
 .dialog:not(.dialog-fullscreen) > .dialog-form > .dialog-header {

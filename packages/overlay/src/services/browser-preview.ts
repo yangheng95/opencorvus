@@ -11,7 +11,9 @@ export type BrowserPreviewTarget = BrowserPreviewTaskTargetResponses[200]
 export type BrowserPreviewEvidence = BrowserPreviewReadTaskEvidenceResponses[200]
 type BrowserPreviewViewport = BrowserPreviewTarget["viewports"][number]
 export type BrowserPreviewViewportID = BrowserPreviewViewport["id"]
-export type WebEmbedProbeResult = GlobalWebEmbedProbeResponses[200]
+export type WebEmbedProbeResult = Omit<GlobalWebEmbedProbeResponses[200], "blockReason"> & {
+  blockReason?: GlobalWebEmbedProbeResponses[200]["blockReason"] | "self-origin"
+}
 
 const [browserPreviewRevision, setBrowserPreviewRevision] = createSignal(0)
 const latestBrowserPreviewSequenceByTask = new Map<string, number>()

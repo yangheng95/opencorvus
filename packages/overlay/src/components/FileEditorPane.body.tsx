@@ -5,6 +5,7 @@ import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { fileIconName } from "../utils/file-icon"
 import { StaticTextPart } from "./TextPart"
+import { artifactFilename } from "../services/artifact-export"
 import { documentChatTarget } from "../services/right-dock-chat-bridge"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -325,6 +326,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                       <TreeArtifact
                         stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision()])}
                         payload={payload()}
+                        exportFiles={() => [{ filename: artifactFilename(fileTitleLabel()), mime: "application/json", text: draft() }]}
                       />
                     </Suspense>
                   )}</Match>

@@ -113,6 +113,7 @@
 
 .right-dock-tabs {
   --right-dock-control-height: var(--oc-density-button-height);
+  --right-dock-active-width: calc(136px * var(--ui-scale));
 
   flex: 0 0 auto;
   height: calc(40px * var(--ui-scale));
@@ -148,10 +149,41 @@
 
   position: relative;
   flex: 1 1 0;
-  min-width: 0;
+  min-width: var(--right-dock-active-width);
   align-self: center;
   overflow-x: clip;
   overflow-y: visible;
+}
+
+.right-dock-save-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+}
+
+@container right-dock-shell (width < 460px) {
+  .right-dock-tabs {
+    flex-wrap: wrap;
+    height: auto;
+    max-height: none;
+    padding-inline: var(--ui-gap-sm);
+    gap: var(--ui-gap-3xs);
+  }
+
+  .right-dock-header-actions {
+    margin-inline-start: auto;
+    gap: 0;
+  }
+
+  .right-dock-header-sep {
+    display: none;
+  }
 }
 
 .workspace-main[data-right-dock-expanded="true"] .conversation-workspace,

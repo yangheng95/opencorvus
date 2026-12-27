@@ -16,6 +16,15 @@ export interface QueueDockProps {
   disabled?: boolean
 }
 
+type MoveAction = "move_up" | "move_down"
+const moveUI = { move_up: "queue-dock-move-up", move_down: "queue-dock-move-down" } as const
+
+export function queueReorderFocusTarget(action: MoveAction, enabled: readonly MoveAction[]) {
+  if (enabled.includes(action)) return action
+  const inverse = action === "move_up" ? "move_down" : "move_up"
+  return enabled.includes(inverse) ? inverse : "row"
+}
+
 function inboxConflictName(error: ApiError) {
   const body = error.body
   return body && typeof body === "object" && "name" in body ? body.name : undefined
@@ -58,8 +67,10 @@ export function createQueueState(props: QueueDockProps) {
     focusEditorID = undefined
   })
   let disposed = false
+  let pendingFocus: AbortController | undefined
   onCleanup(() => {
     disposed = true
+    pendingFocus?.abort()
   })
 
   const view = createMemo(() => sessionInboxView(props.sessionID))
@@ -179,6 +190,53 @@ export function createQueueState(props: QueueDockProps) {
     })
   }
 
+  function captureRowActionFocus(id: string, action: MoveAction | "queue-dock-steer" | "queue-dock-send-now" | "queue-dock-remove") {
+    const owner = occurrence()
+    const row = () => list?.querySelector<HTMLElement>(`[data-queue-item-id="${CSS.escape(id)}"]`)
+    const doc = list?.ownerDocument
+    const active = doc?.activeElement
+    if (!doc || !row()?.contains(active ?? null)) return
+    const move = action === "move_up" || action === "move_down" ? action : undefined
+    pendingFocus?.abort()
+    const intent = pendingFocus = new AbortController()
+    const relinquish = () => intent.abort()
+    doc.addEventListener("focusin", relinquish, { capture: true, signal: intent.signal })
+    doc.addEventListener("pointerdown", relinquish, { capture: true, signal: intent.signal })
+    const priorRows = list ? Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]")) : []
+    const priorIndex = priorRows.findIndex((el) => el.dataset.queueItemId === id)
+    return () => queueMicrotask(() => {
+      if (intent.signal.aborted) return
+      intent.abort()
+      if (disposed || occurrence() !== owner || !list?.isConnected || list.ownerDocument !== doc) return
+      const nowActive = doc.activeElement
+      if (nowActive && nowActive !== doc.body && nowActive.isConnected && !nowActive.matches(":disabled")) return
+      const current = row()
+      const enabled = (name: string) =>
+        current?.querySelector<HTMLElement>(`[data-ui="${name}"]:not(:disabled):not([aria-disabled="true"])`)
+      const first = current?.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])')
+      if (move) {
+        const directions = (["move_up", "move_down"] as const).filter((key) => enabled(moveUI[key]))
+        const choice = queueReorderFocusTarget(move, directions)
+        const target = choice === "row" ? first : enabled(moveUI[choice])
+        target?.focus({ preventScroll: true })
+        return
+      }
+      const rowTarget = enabled(action) ?? first
+      if (rowTarget) {
+        rowTarget.focus({ preventScroll: true })
+        return
+      }
+      const remainingRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]"))
+      const fallbackRow =
+        remainingRows[Math.min(Math.max(0, priorIndex), Math.max(0, remainingRows.length - 1))] ??
+        remainingRows[0]
+      const fallbackTarget =
+        fallbackRow?.querySelector<HTMLElement>("button:not(:disabled)") ??
+        doc.querySelector<HTMLElement>('[data-ui="queue-dock-toggle"]:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)')
+      fallbackTarget?.focus({ preventScroll: true })
+    })
+  }
+
   async function saveEdit(current: InboxEdit | undefined, expectedText = current?.original) {
     if (!current || expectedText === undefined || anyActionBusy()) return
     const sessionID = props.sessionID
@@ -268,7 +326,7 @@ export function createQueueState(props: QueueDockProps) {
   return {
     listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
     unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
-    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, saveEdit, handleResumeAll, handleClearAll,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, saveEdit, handleResumeAll, handleClearAll,
     get list() { return list },
     set list(value: typeof list) { list = value },
     get focusEditorID() { return focusEditorID },
