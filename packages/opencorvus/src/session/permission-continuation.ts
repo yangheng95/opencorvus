@@ -27,6 +27,12 @@ import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { Log } from "@/util/log"
 
 export type PermissionContinuationOutcome = "resumed" | "unresumable" | "live"
+export type PermissionContinuationOptions = {
+  /** When true (HTTP permission reply), settle durable tool/message state
+   * synchronously and hand the subsequent model loop off in the background so
+   * the HTTP reply returns immediately without awaiting the full LLM turn. */
+  backgroundLoop?: boolean
+}
 
 export type PermissionRuntime = {
   contract?: SessionRuntimeContract
@@ -271,6 +277,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
 
   return async function resumePermissionContinuation(
     request: PermissionAuthority.Request,
+    options?: PermissionContinuationOptions,
   ): Promise<PermissionContinuationOutcome> {
     const session = await Session.get(request.sessionID)
     if (request.projectID !== Instance.project.id || session.projectID !== request.projectID) {
@@ -364,8 +371,26 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
           if (!runtime.reconstruct) {
             // The first reply can resolve while the loop is delivering a
             // queued turn. Its own finalizer now owns the prompt generation.
-            await deps.resumeLoop({ sessionID: session.id, resume_existing: true })
-            handedOff = true
+            if (options?.backgroundLoop) {
+              handedOff = true
+              let loopError: unknown
+              const resumedLoop = deps.resumeLoop({ sessionID: session.id, resume_existing: true })
+              void resumedLoop
+                .catch((error: unknown) => {
+                  loopError = error
+                  log.error("background session loop failed after permission continuation", {
+                    requestID: request.id,
+                    sessionID: session.id,
+                    error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+                  })
+                })
+                .finally(() =>
+                  SessionPromptState.finish(session.id, abort, session.directory, loopError).catch(() => undefined),
+                )
+            } else {
+              await deps.resumeLoop({ sessionID: session.id, resume_existing: true })
+              handedOff = true
+            }
           }
         }
       } catch (error) {

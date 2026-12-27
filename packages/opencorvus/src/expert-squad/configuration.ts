@@ -138,6 +138,36 @@ export namespace ExpertSquadConfigurationStore {
     return value
   }
 
+  function isCompatibleFieldValue(field: ExpertSquadConfiguration["fields"][number], value: unknown): value is ConfigurationValue {
+    if (field.type === "boolean") return typeof value === "boolean"
+    return typeof value === "string" && value.trim().length > 0
+  }
+
+  export async function assertStoredCompatible(input: {
+    identity: ExpertSquadConfigurationIdentity
+    configuration?: ExpertSquadConfiguration
+  }): Promise<void> {
+    if (!input.configuration) return
+    const identity = ExpertSquadConfigurationIdentitySchema.parse(input.identity)
+    const stored = (await read())[storageKey(identity)]
+    if (!stored) return
+    const mismatches: string[] = []
+    for (const field of input.configuration.fields) {
+      const value = stored[field.key]
+      if (value === undefined) continue
+      if (!isCompatibleFieldValue(field, value)) {
+        const actual = typeof value
+        const expected = field.type === "boolean" ? "boolean" : "non-empty string"
+        mismatches.push(`${field.key} (expected ${expected}, stored ${actual})`)
+      }
+    }
+    if (mismatches.length > 0) {
+      throw new Error(
+        `Expert squad ${identity.id} cannot replace this package because stored configuration is incompatible with the new schema: ${mismatches.join(", ")}. Clear or update the conflicting configuration field(s) before replacing the package.`,
+      )
+    }
+  }
+
   export async function inspect(input: {
     identity: ExpertSquadConfigurationIdentity
     configuration: ExpertSquadConfiguration
@@ -149,7 +179,8 @@ export namespace ExpertSquadConfigurationStore {
       installationScope: identity.installationScope,
       namespace: identity.namespace,
       fields: input.configuration.fields.map((field) => {
-        const value = values[field.key]
+        const raw = values[field.key]
+        const value = raw !== undefined && isCompatibleFieldValue(field, raw) ? raw : undefined
         return {
           ...field,
           configured: value !== undefined,
@@ -208,7 +239,7 @@ export namespace ExpertSquadConfigurationStore {
     const values: Record<string, ConfigurationValue> = {}
     for (const field of input.configuration.fields) {
       const value = stored[field.key]
-      if (value === undefined) continue
+      if (value === undefined || !isCompatibleFieldValue(field, value)) continue
       values[field.key] = value
     }
     return Object.freeze(values)

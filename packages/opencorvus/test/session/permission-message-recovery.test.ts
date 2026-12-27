@@ -472,6 +472,9 @@ test("an approved command after process exit owns its deadline and reaches the n
           expect(progress?.metadata?.execution_deadline).toMatchObject({
             deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
           })
+          // Cold permission replies settle tool execution synchronously and hand off the resumed LLM turn in the background.
+          const resumedOwner = SessionPrompt.capturePromptOwner(request.sessionID, project.path)
+          if (resumedOwner) await SessionPrompt.waitForOwnedFinish(request.sessionID, project.path, resumedOwner)
           const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
           expect(next.messages.findLast(msg => msg.role === "tool")?.content).toContain("Recovery recorded")
           const recovered = surfaces.mock.calls.find(([input]) => input.processor.message.id === request.messageID)?.[0]

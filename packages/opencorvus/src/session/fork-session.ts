@@ -332,15 +332,20 @@ export function createSessionFork({
       }
 
       let createdWorktree: { name: string; branch: string; directory: string; occurrenceID: string } | undefined
+      let worktreeSourceSnapshot: { commit?: string; dirty?: boolean } | undefined
       if (requestedIsolation === "worktree" && !input.directory) {
         const { Worktree } = await import("@/worktree")
-        createdWorktree = await Instance.provide({
+        const created = await Instance.provide({
           directory: original.directory,
-          fn: () => {
+          fn: async () => {
             input.signal?.throwIfAborted()
-            return Worktree.create({ name: `fork-${Slug.create()}` })
+            const snapshotInfo = await Worktree.inspectSourceSnapshot(original.directory, input.signal)
+            const worktree = await Worktree.create({ name: `fork-${Slug.create()}` })
+            return { worktree, snapshotInfo }
           },
         })
+        createdWorktree = created.worktree
+        worktreeSourceSnapshot = created.snapshotInfo
       }
 
       try {
@@ -592,6 +597,10 @@ export function createSessionFork({
                     worktreeBaseDirectory: original.directory,
                     worktreeBranch: createdWorktree.branch,
                     worktreeName: createdWorktree.name,
+                    ...(worktreeSourceSnapshot?.commit ? { worktreeBaseCommit: worktreeSourceSnapshot.commit } : {}),
+                    ...(worktreeSourceSnapshot?.dirty !== undefined
+                      ? { worktreeSourceDirty: worktreeSourceSnapshot.dirty }
+                      : {}),
                   }
                 : !Project.samePath(targetDirectory, original.directory)
                   ? { worktreeBaseDirectory: original.directory }
@@ -618,6 +627,10 @@ export function createSessionFork({
               inherited_message_count: clones.length,
               isolation: effectiveIsolation,
               directory: session.directory,
+              ...(forkLineage?.worktreeBaseCommit ? { worktree_base_commit: forkLineage.worktreeBaseCommit } : {}),
+              ...(forkLineage?.worktreeSourceDirty !== undefined
+                ? { worktree_source_dirty: forkLineage.worktreeSourceDirty }
+                : {}),
             },
             timeCreated: session.time.created,
           })

@@ -637,8 +637,9 @@ export namespace SessionLoop {
 
   export function resumePermissionContinuation(
     request: PermissionAuthority.Request,
+    options?: import("./permission-continuation").PermissionContinuationOptions,
   ): Promise<PermissionContinuationOutcome> {
-    return runPermissionContinuation(request)
+    return runPermissionContinuation(request, options)
   }
 
   export const TestHooks = {

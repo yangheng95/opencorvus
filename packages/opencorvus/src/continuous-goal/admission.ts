@@ -17,7 +17,11 @@ import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { projectTaskRootIngress } from "@/engine/task-root-fact-store"
 import { isTaskStopping } from "@/engine/task-stop-fence"
 import { pendingInteractionCounts } from "@/engine/store"
-import { readTaskRootIngressEvidence, taskRootIngressContinuationFrontier } from "@/engine/task-root-ingress-delivery"
+import {
+  inspectTaskRootIngressContinuation,
+  readTaskRootIngressEvidence,
+  taskRootIngressContinuationFrontier,
+} from "@/engine/task-root-ingress-delivery"
 import {
   assertTaskDispatchesSettledInTransaction,
   TaskDispatchSettlementPendingError,
@@ -134,6 +138,13 @@ export function inspectGoalFrontier(scope: GoalScope, goal?: ContinuousGoalView,
   const reply = latestGoalReply(scope)
   const fault = nonRetryableProviderErrorForGoal(scope, reply, goal)
   if (fault) return { blockedReason: fault }
+  if (scope.owner.kind === "task") {
+    const taskIngress = inspectTaskRootIngressContinuation(scope.owner.id, options?.now)
+    if (taskIngress.status === "blocked") {
+      return goal?.status === "active" ? { blockedReason: taskIngress.reason } : { frontier: undefined }
+    }
+    return { frontier: taskIngress.status === "ready" ? taskIngress.frontier : undefined }
+  }
   return { frontier: idleGoalFrontier(scope, reply, goal, supervised, options?.now) }
 }
 

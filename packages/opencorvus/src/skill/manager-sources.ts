@@ -2,6 +2,9 @@ import { rm } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { Filesystem } from "@/util/filesystem"
+import { ConfigMarkdown } from "@/config/markdown"
+import { InvalidSkillEncodingError } from "./external"
+import { ImportError } from "./manager-bundles"
 import { SkillMarket } from "./market"
 
 type Skills = { paths?: string[]; urls?: string[] }
@@ -33,7 +36,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
     provide(input: { directory: string; fn(): Promise<void> }): Promise<unknown>
   }
   Skill: {
-    InvalidError: new (data: { path: string; message: string }) => Error
+    InvalidError: new (data: { path: string; message: string }, options?: ErrorOptions) => Error
     hasBuiltin(name: string): boolean
     all(): Promise<readonly { name: string; location: string; builtin?: unknown; bundle?: unknown }[]>
     snapshotForConfig(config: ConfigInfo, removed?: string): Promise<{
@@ -97,6 +100,27 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
     }
   }
 
+  async function validateSkillSourceDirectory(dir: string) {
+    return validateSkillDirectory(dir).catch((error) => {
+      if (error instanceof SkillDirectoryError) {
+        throw new LocalSourceError(
+          { path: error.path, reason: error.reason, message: error.message },
+          { cause: error },
+        )
+      }
+      if (error instanceof InvalidSkillEncodingError) {
+        throw new ImportError({ reason: "invalid_utf8", message: error.message }, { cause: error })
+      }
+      if (ConfigMarkdown.FrontmatterError.isInstance(error)) {
+        throw new Skill.InvalidError(
+          { path: error.data.path, message: error.data.message },
+          { cause: error },
+        )
+      }
+      throw error
+    })
+  }
+
   async function installDefinitions(kind: "url" | "path", source: string, target: string) {
     if (kind === "url") {
       const issues: DiscoveryIssue[] = []
@@ -110,17 +134,9 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
           : `No skills discovered from ${source}`
         throw new Skill.InvalidError({ path: source, message })
       }
-      return (await Promise.all(pulled.map(validateSkillDirectory))).flat()
+      return (await Promise.all(pulled.map(validateSkillSourceDirectory))).flat()
     }
-    return validateSkillDirectory(target).catch((error) => {
-      if (error instanceof SkillDirectoryError) {
-        throw new LocalSourceError(
-          { path: error.path, reason: error.reason, message: error.message },
-          { cause: error },
-        )
-      }
-      throw error
-    })
+    return validateSkillSourceDirectory(target)
   }
 
   function projectImportSkillDirectory(source: string): string | undefined {

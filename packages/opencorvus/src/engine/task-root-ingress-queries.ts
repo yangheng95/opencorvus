@@ -13,25 +13,52 @@ import { readTaskRootIngressEvidence } from "./task-ingress-evidence"
 
 /** A goal can follow a settled reply or stop. FIFO release on its own also
  * includes failures that still require the original recovery or operator. */
-export function taskRootIngressContinuationFrontier(taskID: string, now = Date.now()) {
+export type TaskRootIngressContinuationInspection =
+  | { status: "ready"; frontier: string }
+  | { status: "waiting" }
+  | { status: "blocked"; ingressID: string; reason: string }
+
+export function inspectTaskRootIngressContinuation(
+  taskID: string,
+  now = Date.now(),
+): TaskRootIngressContinuationInspection {
   const settled = ["resolved", "terminal_inapplicable"] as const
   const unconfirmed = taskIngressWithoutDisposition(settled)
   return Database.transaction((db) => {
     const latest = latestTaskIngressInTransaction(db, taskID)
-    if (!latest) return "start"
+    if (!latest) return { status: "ready", frontier: "start" }
     let candidate = latestTaskIngressInTransaction(db, taskID, unconfirmed)
     while (candidate) {
       const facts = taskRootIngressFactsInTransaction(db, candidate.id, readTaskRootIngressEvidence)
       const projection = reduceTaskRootIngressFacts(facts, now)
-      if (!settled.some((state) => state === projection.state)) return undefined
+      if (projection.state === "exhausted") {
+        return {
+          status: "blocked",
+          ingressID: candidate.id,
+          reason: `task_root_ingress_exhausted: ${projection.reason}`,
+        }
+      }
+      if (projection.state === "host_fault") {
+        return {
+          status: "blocked",
+          ingressID: candidate.id,
+          reason: `task_root_ingress_host_fault: ${projection.reason}`,
+        }
+      }
+      if (!settled.some((state) => state === projection.state)) return { status: "waiting" }
       const ingress = EngineTaskRootIngressTable
       candidate = latestTaskIngressInTransaction(db, taskID, and(
         unconfirmed,
         sql`(${ingress.execution_epoch}, ${ingress.sequence}) < (${candidate.epoch}, ${candidate.sequence})`,
       ))
     }
-    return latest.id
+    return { status: "ready", frontier: latest.id }
   })
+}
+
+export function taskRootIngressContinuationFrontier(taskID: string, now = Date.now()) {
+  const inspection = inspectTaskRootIngressContinuation(taskID, now)
+  return inspection.status === "ready" ? inspection.frontier : undefined
 }
 
 export function taskRootIngressDebugProjection(taskID: string, now = Date.now()) {

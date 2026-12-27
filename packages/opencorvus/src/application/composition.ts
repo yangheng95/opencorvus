@@ -25,8 +25,8 @@ sessionExecution.install({
   harness: async () => (await import("@/session/harness-driver")).SessionHarnessDriver,
   resumeWake: async () => (await import("@/session/wake")).SessionWake.resumePersistedWakeWithReceipt,
   resumeShell: async (input) => (await import("@/session/loop")).SessionLoop.loop(input),
-  resumePermission: async (request) =>
-    (await import("@/session/loop")).SessionLoop.resumePermissionContinuation(request),
+  resumePermission: async (request, options) =>
+    (await import("@/session/loop")).SessionLoop.resumePermissionContinuation(request, options),
 })
 
 missionExecution.install({

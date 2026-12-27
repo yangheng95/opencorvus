@@ -455,7 +455,7 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
   })
   const waiterCount = await deliverDecision(publication, request)
   if (won && waiterCount === 0) {
-    await resumeRequest(request)
+    await resumeRequest(request, { backgroundLoop: true })
   }
   const outcomeStatus =
     settled.event_type === "cancelled" || settled.event_type === "stale" ? settled.event_type : "resolved"

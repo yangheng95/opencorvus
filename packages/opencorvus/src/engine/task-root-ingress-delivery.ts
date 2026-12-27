@@ -782,4 +782,8 @@ export const TestHooks = {
   ...timingHooks,
 }
 
-export { taskRootIngressContinuationFrontier, taskRootIngressDebugProjection } from "./task-root-ingress-queries"
+export {
+  inspectTaskRootIngressContinuation,
+  taskRootIngressContinuationFrontier,
+  taskRootIngressDebugProjection,
+} from "./task-root-ingress-queries"

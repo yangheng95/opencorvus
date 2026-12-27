@@ -45,6 +45,8 @@ import { assertInside } from "../package-archive-input"
 import path from "path"
 import { Database } from "@/storage/db"
 import { ExpertSquadCleanup } from "../cleanup"
+import { ExpertSquadConfigurationStore } from "../configuration"
+import { findExactWorktreeRow } from "@/project/project-identity"
 
 export async function publishLoadedSourceDirectory(input: {
   projectDirectory: string
@@ -137,6 +139,21 @@ export async function publishLoadedSourceDirectory(input: {
         expectedCurrentPackageDigest: null,
         actualCurrentPackageDigest: before!.packageDigest,
       })
+    }
+    if (existing) {
+      const projectID =
+        targetLocation.kind === "project" ? (await findExactWorktreeRow(input.projectDirectory))?.id ?? null : null
+      if (targetLocation.kind === "global" || projectID) {
+        await ExpertSquadConfigurationStore.assertStoredCompatible({
+          identity: {
+            installationScope: targetLocation.kind,
+            projectID,
+            namespace: loaded.namespace,
+            id: loaded.id,
+          },
+          configuration: loaded.manifest.configuration,
+        })
+      }
     }
 
     await mkdir(base, { recursive: true })

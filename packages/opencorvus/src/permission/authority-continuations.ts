@@ -103,8 +103,11 @@ export function pendingOrRequestedRequest(requestIDValue: string): Request | und
   return Database.use(db => readPermissionRequestFacts(db, requestIDValue)?.request)
 }
 
-export async function resumeRequest(request: Request): Promise<SessionLoopContinuationOutcome> {
-  return sessionExecution.get().resumePermission(request)
+export async function resumeRequest(
+  request: Request,
+  options?: { backgroundLoop?: boolean },
+): Promise<SessionLoopContinuationOutcome> {
+  return sessionExecution.get().resumePermission(request, options)
 }
 
 /** Exact approval identity belongs to one invocation, not its next model Turn. */

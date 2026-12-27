@@ -53,6 +53,10 @@ export const QuestionRoutes = lazy(() =>
             description: "Invalid request or answer for the numbered question",
             content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, Question.AnswerValidationError.Schema])) } },
           },
+          409: {
+            description: "Question request was already resolved with a conflicting decision",
+            content: { "application/json": { schema: resolver(Question.AlreadyResolvedError.Schema) } },
+          },
           410: {
             description: "Question request was abandoned by infrastructure and can no longer be answered",
             content: { "application/json": { schema: resolver(Question.RequestAbandonedError.Schema) } },
@@ -101,6 +105,10 @@ export const QuestionRoutes = lazy(() =>
           400: {
             description: "Invalid request or expired question decision",
             content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, Question.AnswerValidationError.Schema])) } },
+          },
+          409: {
+            description: "Question request was already resolved with a conflicting decision",
+            content: { "application/json": { schema: resolver(Question.AlreadyResolvedError.Schema) } },
           },
           410: {
             description: "Question request was abandoned by infrastructure and can no longer be rejected",

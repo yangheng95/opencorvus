@@ -372,7 +372,7 @@ export class RsiDomainError extends Error {
         message: this.message,
         ...this.context,
         correlationID: this.context.correlationID ?? crypto.randomUUID(),
-        retryable: [409, 429, 503].includes(this.status),
+        retryable: this.code === "lease_busy" || this.status === 429 || this.status === 503,
       },
     }
   }

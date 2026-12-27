@@ -243,6 +243,18 @@ export namespace Question {
       .strict(),
   )
 
+  export const AlreadyResolvedError = NamedError.create(
+    "QuestionAlreadyResolvedError",
+    z
+      .object({
+        requestID: z.string(),
+        resolution: z.enum(["replied", "rejected"]),
+        timeResolved: z.number().int().positive(),
+        message: z.string(),
+      })
+      .strict(),
+  )
+
   function validateQuestions(questions: Info[]) {
     questions.forEach((question, index) => {
       const questionNumber = index + 1
@@ -541,6 +553,14 @@ export namespace Question {
     return decide(requestID, undefined, userInput)
   }
 
+  function sameAnswers(left: readonly Answer[], right: readonly Answer[]): boolean {
+    if (left.length !== right.length) return false
+    return left.every(
+      (answer, index) =>
+        answer.length === right[index]!.length && answer.every((value, valueIndex) => value === right[index]![valueIndex]),
+    )
+  }
+
   async function decide(requestID: string, answers?: Answer[], userInput?: InteractionUserInput) {
     const { pending } = await state()
     const entry = pending[requestID]
@@ -548,6 +568,26 @@ export namespace Question {
     if (!entry) {
       // A timer, cold-restart abandonment, or simultaneous reply may already have won this exact slot.
       const terminal = publication.terminalAt(Instance.project.id, slot)
+      if (terminal?.type === "question.replied") {
+        if (answers && sameAnswers(terminal.properties.answers, answers)) return
+        throw new AlreadyResolvedError({
+          requestID,
+          resolution: "replied",
+          timeResolved: terminal.properties.timeResolved,
+          message: answers
+            ? `Question ${requestID} was already answered with different answers`
+            : `Question ${requestID} was already answered and cannot be rejected`,
+        })
+      }
+      if (terminal?.type === "question.rejected") {
+        if (!answers) return
+        throw new AlreadyResolvedError({
+          requestID,
+          resolution: "rejected",
+          timeResolved: terminal.properties.timeResolved,
+          message: `Question ${requestID} was already rejected and cannot be answered`,
+        })
+      }
       if (terminal?.type === "question.expired") throw expiredDecision(requestID, terminal.properties.timeExpires)
       if (terminal?.type === "question.abandoned") {
         throw new RequestAbandonedError({

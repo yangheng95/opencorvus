@@ -32,6 +32,8 @@ export const SessionForkLineage = z
     worktreeBaseDirectory: z.string().min(1).optional(),
     worktreeBranch: z.string().min(1).optional(),
     worktreeName: z.string().min(1).optional(),
+    worktreeBaseCommit: z.string().min(1).optional(),
+    worktreeSourceDirty: z.boolean().optional(),
     requestID: z.string().trim().min(1).optional(),
     requestedTitle: z.string().optional(),
   })
@@ -60,6 +62,8 @@ export function buildSessionForkLineage(input: {
   worktreeBaseDirectory?: string
   worktreeBranch?: string
   worktreeName?: string
+  worktreeBaseCommit?: string
+  worktreeSourceDirty?: boolean
   requestID?: string
   requestedTitle?: string
 }): SessionForkLineage {
@@ -92,6 +96,8 @@ export function buildSessionForkLineage(input: {
     ...(input.worktreeBaseDirectory ? { worktreeBaseDirectory: input.worktreeBaseDirectory } : {}),
     ...(input.worktreeBranch ? { worktreeBranch: input.worktreeBranch } : {}),
     ...(input.worktreeName ? { worktreeName: input.worktreeName } : {}),
+    ...(input.worktreeBaseCommit ? { worktreeBaseCommit: input.worktreeBaseCommit } : {}),
+    ...(input.worktreeSourceDirty !== undefined ? { worktreeSourceDirty: input.worktreeSourceDirty } : {}),
     ...(input.requestID ? { requestID: input.requestID } : {}),
     ...(input.requestedTitle !== undefined ? { requestedTitle: input.requestedTitle } : {}),
   })

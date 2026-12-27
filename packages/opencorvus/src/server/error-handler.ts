@@ -124,6 +124,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["OperatorSteerTargetError", 400],
   ["OperatorSteerRequestConflictError", 409],
   ["QuestionRequestAbandonedError", 410],
+  ["QuestionAlreadyResolvedError", 409],
   ["SessionRuntimeContractMissingError", 410],
   ["TaskEmptyMessageError", 400],
   ["TaskOperatorMessageRequestConflictError", 409],

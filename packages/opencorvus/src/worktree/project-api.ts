@@ -2,7 +2,7 @@ import { Instance } from "../project/instance"
 import { occurrenceChanged, ProjectWorktreeInfo, NotGitError, RemoveFailedError, RemoveInput, ResetInput } from "./contracts"
 import { Project } from "../project/project"
 import { listRegisteredWorktrees, worktreeOccurrenceID } from "./registry"
-import { canonical, withGitLock } from "./git-operations"
+import { canonical, outputText, runGit, withGitLock } from "./git-operations"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import path from "path"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -164,6 +164,10 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
     forceDirtyDigest: input.forceDirtyDigest,
   })
   if (!result.removed) {
+    if (result.reason === "stale_snapshot") throw occurrenceChanged(target.info.directory)
+    if (result.reason === "admission_closed") {
+      throw new RemoveFailedError({ message: `Worktree removal admission is closed: ${target.info.directory}` })
+    }
     throw new RemoveFailedError({ message: `Worktree is actively owned: ${target.info.directory}` })
   }
   return { target: target.info, receipt: result.receipt }
@@ -185,6 +189,25 @@ export const resetProjectWorktree = fn(ResetInput, async (input) => {
   await reset({ directory: input.directory, baseRef: input.baseRef, operationID: input.operationID })
   return target
 })
+
+export async function inspectSourceSnapshot(
+  directory: string,
+  signal?: AbortSignal,
+): Promise<{ commit?: string; dirty?: boolean }> {
+  const head = await runGit(["rev-parse", "--verify", "HEAD"], {
+    cwd: directory,
+    abort: signal,
+    timeoutProfile: "fast",
+  })
+  const commit = head.exitCode === 0 ? outputText(head.stdout) || undefined : undefined
+  const status = await runGit(["status", "--porcelain"], {
+    cwd: directory,
+    abort: signal,
+    timeoutProfile: "fast",
+  })
+  const dirty = status.exitCode === 0 ? outputText(status.stdout).length > 0 : undefined
+  return { commit, dirty }
+}
 
 export { TestHooks } from "./lifecycle-hooks"
 export {
