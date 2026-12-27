@@ -178,6 +178,9 @@ export function classifyGenomeAssetPath(
   relativePath: string,
   options?: { microToolReadonly?: boolean; hookHasExecutableCommand?: boolean; expertSquadHighRisk?: boolean },
 ): ClassifiedGenomePath {
+  if (/[\0\r\n]/.test(relativePath)) {
+    throw new Error(`Illegal Genome asset path: ${JSON.stringify(relativePath)}`)
+  }
   const clean = relativePath.replaceAll("\\", "/").replace(/^\/+/, "")
   if (!clean || clean.includes("..") || clean.startsWith(".git/")) {
     throw new Error(`Illegal Genome asset path: ${JSON.stringify(relativePath)}`)

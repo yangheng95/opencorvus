@@ -17,7 +17,7 @@ import { QualityDiversity } from "./quality-diversity"
 import { evolutionPolicy, pointer } from "./operator-policy"
 import { daemonLimits } from "./kernel-limits"
 import { assessPatrol, assessAutoEvolutionTrigger, scheduleGatewayCuration } from "./learning-queue"
-import { assertToolPromptWrites, manualAssetEdits } from "./generation-basis"
+import { assertToolPromptWrites, assertValidGenomeEditPath, manualAssetEdits } from "./generation-basis"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
 import { RsiEventFeed } from "./event-feed"
@@ -639,6 +639,11 @@ export namespace GatewayRsiDaemon {
           ? (db) => {
               const current = pointer(db, request.expected.scopeKey)
               const edits = manualAssetEdits(RsiAssetEditRequestSchema.parse(request))
+              const seen = new Set<string>()
+              for (const edit of edits) {
+                assertValidGenomeEditPath(edit.path, seen)
+                seen.add(edit.path)
+              }
               assertToolPromptWrites(
                 edits.filter((edit) => edit.content !== null).map((edit) => edit.path),
                 current.policy.allowBuiltinToolEvolution,
@@ -677,6 +682,7 @@ export namespace GatewayRsiDaemon {
       })
     if (
       wait &&
+      kind !== "cancel" &&
       ["failed", "rejected", "conflict"].includes(result.state) &&
       Object.hasOwn(errorStatuses, result.reasonCode)
     )

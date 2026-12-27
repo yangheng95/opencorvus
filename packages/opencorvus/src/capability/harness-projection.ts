@@ -108,7 +108,17 @@ function freezeGrantSet<T extends HarnessGrantSet | HarnessProjection>(value: T)
   return Object.freeze({
     ...value,
     context: Object.freeze({ ...value.context }),
-    grants: Object.freeze(value.grants.map((grant) => Object.freeze(grant))),
+    grants: Object.freeze(
+      value.grants.map((grant) =>
+        Object.freeze({
+          ...grant,
+          ref: Object.freeze({ ...grant.ref }),
+          ...(grant.descendant_scope
+            ? { descendant_scope: Object.freeze([...grant.descendant_scope]) as CapabilityKind[] }
+            : {}),
+        }),
+      ),
+    ),
   }) as T
 }
 

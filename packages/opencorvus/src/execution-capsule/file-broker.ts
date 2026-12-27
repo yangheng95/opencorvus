@@ -92,6 +92,20 @@ async function* decodeStream(stream: NodeJS.ReadableStream) {
   yield decoder.end()
 }
 
+const STRICT_BASE64_FRAME = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+const MAX_DECODED_FRAME_BYTES = 65_536
+
+function decodeStrictFileFrame(encoded: string): Buffer {
+  if (encoded.length === 0 || encoded.length % 4 !== 0 || !STRICT_BASE64_FRAME.test(encoded)) {
+    throw new Error("Invalid Capsule file frame encoding")
+  }
+  const bytes = Buffer.from(encoded, "base64")
+  if (bytes.length === 0 || bytes.length > MAX_DECODED_FRAME_BYTES) {
+    throw new Error("Invalid Capsule file frame size")
+  }
+  return bytes
+}
+
 // The worker emits one bounded frame per chunk followed by its normal terminal receipt.
 export async function collectFileFrames(stream: NodeJS.ReadableStream, consume: (bytes: Uint8Array) => void) {
   let pending = ""
@@ -100,7 +114,7 @@ export async function collectFileFrames(stream: NodeJS.ReadableStream, consume: 
     let end: number
     while ((end = pending.indexOf("\n")) >= 0) {
       if (end > 90_000) throw new Error("Oversized Capsule file frame")
-      consume(Buffer.from(pending.slice(0, end), "base64"))
+      consume(decodeStrictFileFrame(pending.slice(0, end)))
       PhysicalOperationScope.current()?.activity()
       pending = pending.slice(end + 1)
     }

@@ -199,6 +199,13 @@ export namespace RsiOperationStore {
       }
       const target = kind === "cancel" ? row(db, String(request.operationID)) : undefined
       if (target && target.scope_key !== scope_key) throw new RsiDomainError("operation_not_found")
+      if (target) {
+        correlationID = target.correlation_id
+        if (!["queued", "running", "reconciling", "staged"].includes(target.state)) {
+          assertDeployment(db, request.expected, false)
+          return { op: target, created: false }
+        }
+      }
       if (kind === "approve") {
         const staged = row(db, String(request.stagedOperationID))
         correlationID = staged.correlation_id

@@ -69,6 +69,15 @@ function scan(db: Database.TxOrDb, input: Logs, forward?: { after: number; high:
     .all()
 }
 
+function policyRevisionChanged(details: Record<string, unknown>): boolean {
+  const before = details.before as { revision?: unknown } | undefined
+  const after = details.after as { revision?: unknown } | undefined
+  if (typeof before?.revision === "number" && typeof after?.revision === "number") {
+    return after.revision !== before.revision
+  }
+  return details.reasonCode !== "noop"
+}
+
 function envelope(row: ReturnType<typeof scan>[number]) {
   const { audit: a, activation, operationID, correlationID, seq } = row
   const before: DeploymentRef | null = row.expected ? JSON.parse(row.expected) : null
@@ -85,7 +94,7 @@ function envelope(row: ReturnType<typeof scan>[number]) {
             scopeKey: before.scopeKey,
             activationID: before.activationID,
             commitSha: before.commitSha,
-            revision: before.revision + 1,
+            revision: before.revision + (policyRevisionChanged(a.details) ? 1 : 0),
           }
         : null
   return RsiDurableEventSchema.parse({

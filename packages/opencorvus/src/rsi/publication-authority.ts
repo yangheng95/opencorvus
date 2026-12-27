@@ -289,9 +289,12 @@ export namespace RsiPublicationAuthority {
         }
         if (op.kind === "policy") {
           const details = updatePolicy(db, req as RsiPolicyUpdateRequest)
-          Store.supersede(db, scopeKey, "revision")
-          RsiConversation.notifyStateInTransaction(db, Store.row(db, expected.activationID).correlation_id)
-          Store.finish(db, op, "done", "policy_updated", { details })
+          const changed = details.after.revision !== details.before.revision
+          if (changed) {
+            Store.supersede(db, scopeKey, "revision")
+            RsiConversation.notifyStateInTransaction(db, Store.row(db, expected.activationID).correlation_id)
+          }
+          Store.finish(db, op, "done", changed ? "policy_updated" : "noop", { details })
           return
         }
         if (op.kind === "approve") {

@@ -12,6 +12,7 @@ import {
   GenomeSmokeBootError,
 } from "./genome-repo"
 import {
+  classifyGenomeAssetPath,
   RsiDomainError,
   GenomeMetaPolicySchema,
   type RsiTier,
@@ -106,6 +107,23 @@ type Tree = ReadonlyMap<string, string>
 export function revision(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex")
 }
+export function assertValidGenomeEditPath(path: string, seen?: ReadonlySet<string>) {
+  if (
+    path === "genome.json" ||
+    seen?.has(path) ||
+    /[\0\r\n]/.test(path) ||
+    path.includes("\\") ||
+    path.split("/").some((part) => !part || part === "." || part === "..")
+  ) {
+    throw new RsiDomainError("invalid_genome")
+  }
+  try {
+    classifyGenomeAssetPath(path)
+  } catch {
+    throw new RsiDomainError("invalid_genome")
+  }
+}
+
 export function prepareCandidate(input: {
   proposal: Proposal
   scope: ScopeRef
@@ -120,13 +138,7 @@ export function prepareCandidate(input: {
   const tree = new Map(search)
   const seen = new Set<string>()
   for (const { path, content } of proposal.edits) {
-    if (
-      path === "genome.json" ||
-      seen.has(path) ||
-      path.includes("\\") ||
-      path.split("/").some((part) => !part || part === "." || part === "..")
-    )
-      throw new RsiDomainError("invalid_genome")
+    assertValidGenomeEditPath(path, seen)
     seen.add(path)
     if (content === null) tree.delete(path)
     else if (path === "meta/policy.json") {

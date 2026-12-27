@@ -50,10 +50,18 @@ export function diffGenomeTrees(
   allKeys.delete("genome.json")
   const patches: string[] = []
   for (const key of [...allKeys].sort()) {
-    const prev = beforeTree.get(key) ?? ""
-    const next = afterTree.get(key) ?? ""
+    const prev = beforeTree.get(key)
+    const next = afterTree.get(key)
     if (prev === next) continue
-    patches.push(createTwoFilesPatch(`a/${key}`, `b/${key}`, prev, next, "", "", { context: 3 }))
+    if (prev === undefined && next === "") {
+      patches.push(`Index: b/${key}\n===================================================================\n--- /dev/null\n+++ b/${key}\n`)
+      continue
+    }
+    if (prev === "" && next === undefined) {
+      patches.push(`Index: a/${key}\n===================================================================\n--- a/${key}\n+++ /dev/null\n`)
+      continue
+    }
+    patches.push(createTwoFilesPatch(`a/${key}`, `b/${key}`, prev ?? "", next ?? "", "", "", { context: 3 }))
   }
   return patches.join("\n")
 }

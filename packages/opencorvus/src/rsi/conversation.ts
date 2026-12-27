@@ -423,7 +423,20 @@ export namespace RsiConversation {
       ? sql`WHERE m.correlation_id=${filter.correlationID}`
       : sql`WHERE EXISTS (
           SELECT 1 FROM rsi_operation o WHERE o.id=m.operation_id AND o.scope_key=m.scope_key
-            AND o.correlation_id=m.correlation_id AND ${liveRsiOperation(sql`o.result`)}
+            AND (
+              o.correlation_id=m.correlation_id
+              OR (
+                o.kind='cancel'
+                AND EXISTS (
+                  SELECT 1 FROM rsi_operation t
+                  WHERE t.id=json_extract(o.request,'$.operationID')
+                    AND t.scope_key=m.scope_key
+                    AND t.correlation_id=m.correlation_id
+                    AND ${liveRsiOperation(sql`t.result`)}
+                )
+              )
+            )
+            AND ${liveRsiOperation(sql`o.result`)}
         ) ${filter.key ? sql`AND m.scope_key=${filter.key}` : sql.empty()}`
     // Include active buffers even if a checkpoint hasn't reached disk yet.
     const live = [...buffers.values()].map(({ message }) => [message.id, message.timeUpdated])
@@ -448,10 +461,11 @@ export namespace RsiConversation {
     const first = chain[0]
     if (!first && !activity) throw new RsiDomainError("operation_not_found")
     const scopeKey = first?.scope_key ?? activity!.scopeKey
-    const active = chain.findLast((op) => ["queued", "running", "cancelling", "reconciling"].includes(op.state))
-    const staged = chain.find((op) => op.state === "staged")
-    const activated = chain.findLast((op) => op.state === "activated")
-    const latest = chain.at(-1)
+    const lifecycleChain = chain.filter((op) => op.kind !== "cancel")
+    const active = lifecycleChain.findLast((op) => ["queued", "running", "cancelling", "reconciling"].includes(op.state))
+    const staged = lifecycleChain.find((op) => op.state === "staged")
+    const activated = lifecycleChain.findLast((op) => op.state === "activated")
+    const latest = lifecycleChain.at(-1) ?? chain.at(-1)
     const current = active ?? staged ?? latest
     const ref = deployment(db, scopeKey)
     const activationID = activated?.id ?? null
