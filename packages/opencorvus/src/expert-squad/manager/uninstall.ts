@@ -96,7 +96,7 @@ async function resumeUninstall<T>(
   if (location.kind === "global" || resolvedProjectID) {
     await ExpertSquadConfigurationStore.remove({
       installationScope: location.kind,
-      ...(location.kind === "project" ? { projectID: resolvedProjectID } : {}),
+      projectID: location.kind === "project" ? (resolvedProjectID ?? null) : null,
       namespace,
       id,
     })
