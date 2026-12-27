@@ -60,7 +60,7 @@ export function WorkLedgerProjectGroupView(props: {
   )
   const disclosureScope = () => {
     if (props.dataUi === "work-ledger-recents") return t("work_ledger.recents")
-    if (props.showProjectHeader === false) return t("work_ledger.title")
+    if (props.showProjectHeader === false) return t("work_ledger.title_one_list")
     return projectNameWithDirectoryHint(projectDisplayName(props.group), props.directoryHint)
   }
   const renderRows = () => (
@@ -82,6 +82,7 @@ export function WorkLedgerProjectGroupView(props: {
           isSelected={props.selected}
           onSelect={props.onSelect}
           rows={props.rows}
+          showProjectBadge={props.showProjectHeader === false}
         />
       )}
     </ProgressiveList>

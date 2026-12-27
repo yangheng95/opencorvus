@@ -3,9 +3,35 @@ import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { t } from "../../utils/i18n"
 import { Menubar } from "../ui/Menubar"
+import {
+  FILE_SHORTCUTS,
+  MACOS_FILE_SHORTCUTS,
+  WEB_FILE_SHORTCUTS,
+  SEARCH_SHORTCUT,
+  MACOS_SEARCH_SHORTCUT,
+  ZOOM_STEP_PERCENT,
+  resolveFileShortcut,
+  fileShortcutIDForEvent,
+  type FileShortcutDefinition,
+  type FileShortcutHostOptions,
+  type FileShortcutID,
+} from "./file-shortcuts"
+
+export {
+  FILE_SHORTCUTS,
+  MACOS_FILE_SHORTCUTS,
+  WEB_FILE_SHORTCUTS,
+  SEARCH_SHORTCUT,
+  MACOS_SEARCH_SHORTCUT,
+  ZOOM_STEP_PERCENT,
+  resolveFileShortcut,
+  fileShortcutIDForEvent,
+  type FileShortcutDefinition,
+  type FileShortcutHostOptions,
+  type FileShortcutID,
+}
 
 export type MenuID = "file" | "edit" | "view" | "help"
-export type FileShortcutID = "new-window" | "new-chat" | "quick-chat" | "open-folder" | "close" | "settings" | "quit"
 
 export type MenuDef = {
   id: MenuID
@@ -20,56 +46,6 @@ export const MENU_ACCESS_KEYS: Record<MenuID, string> = {
   edit: "e",
   view: "v",
   help: "h",
-}
-
-interface FileShortcutDefinition {
-  key: string
-  ctrl: boolean
-  alt: boolean
-  shift: boolean
-  display: string
-  aria: string
-}
-
-export const FILE_SHORTCUTS: Record<FileShortcutID, FileShortcutDefinition> = {
-  "new-window": { key: "n", ctrl: true, alt: false, shift: true, display: "Ctrl+Shift+N", aria: "Control+Shift+N" },
-  "new-chat": { key: "n", ctrl: true, alt: false, shift: false, display: "Ctrl+N", aria: "Control+N" },
-  "quick-chat": { key: "n", ctrl: true, alt: true, shift: false, display: "Alt+Ctrl+N", aria: "Alt+Control+N" },
-  "open-folder": { key: "o", ctrl: true, alt: false, shift: false, display: "Ctrl+O", aria: "Control+O" },
-  close: { key: "w", ctrl: true, alt: false, shift: false, display: "Ctrl+W", aria: "Control+W" },
-  settings: { key: ",", ctrl: true, alt: false, shift: false, display: "Ctrl+,", aria: "Control+," },
-  quit: { key: "q", ctrl: true, alt: false, shift: false, display: "Ctrl+Q", aria: "Control+Q" },
-}
-
-/* The macOS build keeps AppKit's application menu, and that menu owns the real
- * accelerators. The in-window menubar mirrors this build's own Ctrl bindings
- * everywhere else, so on macOS it has to quote the Command bindings AppKit
- * actually installs instead. */
-export const MACOS_FILE_SHORTCUTS: Record<FileShortcutID, { display: string; aria: string }> = {
-  "new-window": { display: "⇧⌘N", aria: "Meta+Shift+N" },
-  "new-chat": { display: "⌘N", aria: "Meta+N" },
-  "quick-chat": { display: "⌥⌘N", aria: "Alt+Meta+N" },
-  "open-folder": { display: "⌘O", aria: "Meta+O" },
-  close: { display: "⌘W", aria: "Meta+W" },
-  settings: { display: "⌘,", aria: "Meta+," },
-  quit: { display: "⌘Q", aria: "Meta+Q" },
-}
-
-export const SEARCH_SHORTCUT = { key: "g", display: "Ctrl+G", aria: "Control+G" }
-export const MACOS_SEARCH_SHORTCUT = { display: "⌘G", aria: "Meta+G" }
-export const ZOOM_STEP_PERCENT = 5
-
-export function fileShortcutIDForEvent(event: KeyboardEvent): FileShortcutID | null {
-  const key = event.key.toLowerCase()
-  const entry = (Object.entries(FILE_SHORTCUTS) as Array<[FileShortcutID, FileShortcutDefinition]>).find(
-    ([, shortcut]) =>
-      shortcut.key === key &&
-      shortcut.ctrl === event.ctrlKey &&
-      shortcut.alt === event.altKey &&
-      shortcut.shift === event.shiftKey &&
-      !event.metaKey,
-  )
-  return entry?.[0] ?? null
 }
 
 export function menuIDForAccessKey(key: string): MenuID | null {

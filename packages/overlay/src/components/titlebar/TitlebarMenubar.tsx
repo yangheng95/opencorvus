@@ -141,16 +141,16 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                 <Show when={menu.id === "file"}>
                   <MenuItem
                     onClick={openNewWindow}
-                    meta={shortcut("new-window").display}
-                    ariaKeyShortcuts={shortcut("new-window").aria}
+                    meta={shortcut("new-window")?.display}
+                    ariaKeyShortcuts={shortcut("new-window")?.aria}
                     testid="titlebar-file-new-window"
                   >
                     {t("titlebar.file.new_window")}
                   </MenuItem>
                   <MenuItem
                     onClick={startNewChat}
-                    meta={shortcut("new-chat").display}
-                    ariaKeyShortcuts={shortcut("new-chat").aria}
+                    meta={shortcut("new-chat")?.display}
+                    ariaKeyShortcuts={shortcut("new-chat")?.aria}
                     testid="titlebar-file-new-chat"
                   >
                     {t("titlebar.file.new_chat")}
@@ -158,8 +158,8 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   <Show when={nativeCommands["workspace.pickDir"]}>
                     <MenuItem
                       onClick={openFolder}
-                      meta={shortcut("open-folder").display}
-                      ariaKeyShortcuts={shortcut("open-folder").aria}
+                      meta={shortcut("open-folder")?.display}
+                      ariaKeyShortcuts={shortcut("open-folder")?.aria}
                       testid="titlebar-file-open-folder"
                     >
                       {t("titlebar.file.open_folder")}
@@ -168,8 +168,8 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   <MenuItem
                     onClick={closeCurrentProject}
                     disabled={!settingsStore.directory}
-                    meta={shortcut("close").display}
-                    ariaKeyShortcuts={shortcut("close").aria}
+                    meta={shortcut("close")?.display}
+                    ariaKeyShortcuts={shortcut("close")?.aria}
                     testid="titlebar-file-close"
                   >
                     {t("titlebar.file.close")}
@@ -177,8 +177,8 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   <MenuSeparator />
                   <MenuItem
                     onClick={() => openConfig("general")}
-                    meta={shortcut("settings").display}
-                    ariaKeyShortcuts={shortcut("settings").aria}
+                    meta={shortcut("settings")?.display}
+                    ariaKeyShortcuts={shortcut("settings")?.aria}
                     testid="titlebar-file-settings"
                   >
                     {t("titlebar.file.settings")}
@@ -187,8 +187,8 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                     <MenuSeparator />
                     <MenuItem
                       onClick={requestQuit}
-                      meta={shortcut("quit").display}
-                      ariaKeyShortcuts={shortcut("quit").aria}
+                      meta={shortcut("quit")?.display}
+                      ariaKeyShortcuts={shortcut("quit")?.aria}
                       testid="titlebar-file-exit"
                     >
                       {t("titlebar.file.exit")}

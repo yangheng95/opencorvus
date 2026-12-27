@@ -16,6 +16,8 @@ import type { TaskMarker } from "../utils/markdown-source-map"
 import {
   imageExtension, imageReferences, markdownImageTarget, validateImageDimensions,
 } from "../utils/markdown-image-target"
+import { canApplyMarkdownWritingCommand } from "../utils/markdown-writing-guard"
+export { canApplyMarkdownWritingCommand }
 import { activeDirectory } from "../services/workspace"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
@@ -302,16 +304,23 @@ export function createFileDraftActions(
   })
   const [uploading, setUploading] = createSignal(false)
   const [writingError, setWritingError] = createSignal<{ key: string; cause?: unknown }>()
-  const canWriteMarkdown = () => {
+  const canToggleMarkdownTask = () => {
     const loaded = acceptedContent()
     return !!loaded && props.active() && activeFileTabID() === props.tabID && writable() && previewableFile() === "markdown" &&
       !isBusy() && !comparison() && fileEditorAdmissionPhase() === "idle" && !leaveDialogOpen() &&
       loaded.target.directory === activeDirectory().trim() && ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
       loaded.value.resourceID === savedBaseline()?.resourceID && !!editorNavigation()
   }
+  const canWriteMarkdown = () => canToggleMarkdownTask() && textView() !== "preview"
   function applyWriting(command: MarkdownCommand | { kind: "check"; task: TaskMarker }, expected = draft()) {
-    if (canWriteMarkdown() && draft() === expected) {
-      if (command.kind !== "check" && textView() === "preview") switchTextView("split")
+    if (
+      canApplyMarkdownWritingCommand({
+        canMutate: canToggleMarkdownTask(),
+        textView: textView(),
+        commandKind: command.kind,
+      }) &&
+      draft() === expected
+    ) {
       try {
         if (editorNavigation()!.applyMarkdownEdit(command, expected)) {
           setWritingError(undefined)
@@ -342,7 +351,6 @@ export function createFileDraftActions(
       setWritingError({ key: "markdown.stale" })
       return
     }
-    if (textView() === "preview") switchTextView("split")
     const loaded = acceptedContent()!
     const { readerAuthority: authority, target: file } = loaded
     const { directory } = file

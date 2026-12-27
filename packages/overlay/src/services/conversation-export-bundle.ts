@@ -74,11 +74,24 @@ export async function createConversationBundle(
   const markdown = conversationExport(exported, { ...options, attachmentDestination: destination, format: "markdown" })
   const original = conversationExport(exported, { ...options, attachmentDestination: destination, format: "json" })
   const manifest = { schemaVersion: 1, sessionID: options.sessionID, files }
+  const textEntries: Array<readonly [string, string]> = [
+    ["conversation.md", markdown.text],
+    ["conversation.json", original.text],
+    ["attachments.json", JSON.stringify(manifest, null, 2) + "\n"],
+  ]
+  if (Array.isArray(exported.artifacts) && exported.artifacts.length > 0) {
+    const artifactsManifest = {
+      schemaVersion: 1,
+      sessionID: options.sessionID,
+      artifacts: exported.artifacts,
+    }
+    textEntries.push(["artifacts.json", JSON.stringify(artifactsManifest, null, 2) + "\n"])
+  }
   const zip = new ZipWriter(new BlobWriter("application/zip"), { level: 0 })
   let failed = false
   let writeFailure: unknown
   try {
-    for (const [name, text] of [["conversation.md", markdown.text], ["conversation.json", original.text], ["attachments.json", JSON.stringify(manifest, null, 2) + "\n"]] as const) {
+    for (const [name, text] of textEntries) {
       signal.throwIfAborted()
       await zip.add(name, new TextReader(text), { signal, useWebWorkers: false })
     }

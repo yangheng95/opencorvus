@@ -131,6 +131,31 @@ export function isAutomationEditDirty(
   return isAutomationRecurrenceDirty(definition.recurrence, draft.recurrence)
 }
 
+export type AutomationDraftValidationBlocker =
+  | "name"
+  | "prompt"
+  | "session"
+  | "projects"
+  | "advancedRule"
+
+export function automationDraftValidationBlockers(input: Readonly<{
+  name: string
+  prompt: string
+  scope: AutomationScope
+  sessionTargetID: string
+  selectedProjectCount: number
+  preset: AutomationRecurrencePreset
+  advancedRule: string
+}>): AutomationDraftValidationBlocker[] {
+  const blockers: AutomationDraftValidationBlocker[] = []
+  if (!input.name.trim()) blockers.push("name")
+  if (!input.prompt.trim()) blockers.push("prompt")
+  if (input.scope === "session" && !input.sessionTargetID.trim()) blockers.push("session")
+  if (input.scope === "project" && input.selectedProjectCount === 0) blockers.push("projects")
+  if (input.preset === "custom" && !input.advancedRule.trim()) blockers.push("advancedRule")
+  return blockers
+}
+
 export function canSubmitAutomationDraft(input: Readonly<{
   busy: boolean
   name: string
@@ -142,12 +167,8 @@ export function canSubmitAutomationDraft(input: Readonly<{
   advancedRule: string
   dirty?: boolean
 }>): boolean {
-  if (input.dirty === false) return false
-  if (input.busy || !input.name.trim() || !input.prompt.trim()) return false
-  if (input.scope === "session" && !input.sessionTargetID.trim()) return false
-  if (input.scope === "project" && input.selectedProjectCount === 0) return false
-  if (input.preset === "custom" && !input.advancedRule.trim()) return false
-  return true
+  if (input.dirty === false || input.busy) return false
+  return automationDraftValidationBlockers(input).length === 0
 }
 
 export function createAutomationDraft(options: {

@@ -6,6 +6,7 @@ import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { randomUUID } from "../../utils/random-id"
 import { artifactVisualTheme } from "./theme-color"
+import { mermaidPieThemeVariables } from "./diagram-theme"
 import { artifactExports, artifactLabelFilename, type ArtifactExport } from "../../services/artifact-export"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -146,6 +147,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       maxTextSize: INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH,
       htmlLabels: false,
       theme: dark ? "dark" : "neutral",
+      themeVariables: { ...mermaidPieThemeVariables(dark) },
       fontFamily: artifactVisualTheme(viewport).font,
       flowchart: { useMaxWidth: true },
     })

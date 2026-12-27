@@ -12,7 +12,7 @@ import { settingsStore } from "../store/settings"
 import { activeProjectDirectory } from "../services/project-directory"
 import { type ConfigDialogTab } from "../store/dialog"
 import { usesNativeMacosMenu } from "../services/native-menu"
-import { FILE_SHORTCUTS, MACOS_FILE_SHORTCUTS } from "./titlebar/TitlebarMenubar.items"
+import { resolveFileShortcut } from "./titlebar/TitlebarMenubar.items"
 import { COMMAND_PALETTE_SHORTCUT } from "./CommandPalette"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { formatErrorDetails } from "../services/diagnostics"
@@ -213,7 +213,9 @@ export function createConfigPanels(props: {
       case "about": {
         const { capabilities, kind } = getHostTransport()
         const isMacosNativeMenu = usesNativeMacosMenu(__OPENCORVUS_BUILD_PLATFORM__, kind)
-        const fileShortcuts = isMacosNativeMenu ? MACOS_FILE_SHORTCUTS : FILE_SHORTCUTS
+        const shortcutHost = { nativeMacosMenu: isMacosNativeMenu, webHost: kind === "browser" }
+        const newChatShortcut = resolveFileShortcut("new-chat", shortcutHost)
+        const settingsShortcut = resolveFileShortcut("settings", shortcutHost)
         return (
           <SettingsPanel class="about-panel">
             <section class="about-hero">
@@ -313,13 +315,21 @@ export function createConfigPanels(props: {
                     <SettingsRow align="center" title={t("about.shortcut_zoom_out")} actions={<kbd>Ctrl -</kbd>} />
                     <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>Ctrl 0</kbd>} />
                   </Show>
-                  <SettingsRow align="center" title={t("titlebar.file.new_chat")} actions={<kbd>{fileShortcuts["new-chat"].display}</kbd>} />
+                  <Show when={newChatShortcut}>
+                    {(shortcut) => (
+                      <SettingsRow align="center" title={t("titlebar.file.new_chat")} actions={<kbd>{shortcut().display}</kbd>} />
+                    )}
+                  </Show>
                   <SettingsRow align="center" title={t("command_palette.label")} actions={<kbd>{isMacosNativeMenu ? "⌘K" : COMMAND_PALETTE_SHORTCUT.display}</kbd>} />
                   <SettingsRow align="center" title={t("quick_open.title")} actions={<kbd>Ctrl+P</kbd>} />
                   <SettingsRow align="center" title={t("explorer.browse_project_files")} actions={<kbd>Ctrl+Shift+E</kbd>} />
                   <SettingsRow align="center" title={t("cmdk.right_dock.search")} actions={<kbd>Ctrl+Shift+F</kbd>} />
                   <SettingsRow align="center" title={t("cmdk.right_dock.terminal")} actions={<kbd>Ctrl+`</kbd>} />
-                  <SettingsRow align="center" title={t("cmdk.suggested.settings")} actions={<kbd>{fileShortcuts.settings.display}</kbd>} />
+                  <Show when={settingsShortcut}>
+                    {(shortcut) => (
+                      <SettingsRow align="center" title={t("cmdk.suggested.settings")} actions={<kbd>{shortcut().display}</kbd>} />
+                    )}
+                  </Show>
                   <SettingsRow align="center" title={t("about.shortcut_send")} actions={<kbd>Enter</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_newline")} actions={<kbd>Shift+Enter</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_toggle_dock")} actions={<kbd>Ctrl+Alt+B</kbd>} />

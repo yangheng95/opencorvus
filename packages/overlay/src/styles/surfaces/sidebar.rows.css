@@ -65,6 +65,21 @@
   overflow: hidden;
 }
 
+.work-row-project-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(88px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
+  background: var(--subtle-2);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .oc-button[data-ui="ledger-row-main"] strong {
   display: block;
   font-size: var(--ui-font-body);

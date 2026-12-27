@@ -231,7 +231,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
         </Show>
         <div class="work-ledger-projects-toolbar" data-ui="work-ledger-projects-toolbar">
           <div ref={(element) => { refs.projectsHeading = element }} class="work-ledger-section-title oc-section-heading" role="heading" aria-level={2} tabIndex={-1}>
-            {t("work_ledger.title")}
+            {t(settingsStore.workLedgerOrganization === "one-list" ? "work_ledger.title_one_list" : "work_ledger.title")}
           </div>
           <div class="work-ledger-projects-toolbar-actions">
             <Button

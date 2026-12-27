@@ -101,6 +101,7 @@ export function WorkLedgerRowView(props: {
   isSelected?: (row: WorkLedgerItemRow) => boolean
   onSelect: (row: WorkLedgerItemRow) => void
   rows: RowBindings
+  showProjectBadge?: boolean
 }) {
   const row = () => props.row
   const hasLocalDraft = createMemo(() => {
@@ -278,6 +279,15 @@ export function WorkLedgerRowView(props: {
                   </span>
                 </Show>
                 <span class="work-row-title">{presentationTitle()}</span>
+                <Show when={props.showProjectBadge && tooltipFolderName()}>
+                  <span
+                    class="work-row-project-badge"
+                    data-ui="work-row-project-badge"
+                    title={tooltipFolderName()}
+                  >
+                    {tooltipFolderName()}
+                  </span>
+                </Show>
                 <Show when={row().pinned}>
                   <span
                     class="work-row-pin-mark"

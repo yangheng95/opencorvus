@@ -8,6 +8,7 @@ import { isUncertainMutationReceipt, settleMutationReceipt } from "../mutation-r
 import { projectScopedPath } from "../project-directory"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import { isWindowsPath, normalizeProjectFilePath } from "../../utils/server-path"
+import { remapClosedRightDockFileHistory, retireClosedRightDockFileHistory } from "../../store/right-dock"
 import {
   FileEditorAdmissionError, nextActiveFileTabAfterRemoval, type FileOperationScope, type FileEditorTarget,
   type FileEditorCloseHandle, type FileSaveReceipt, type OpenFileTab, type FileTabRegistry, type TabAdmission,
@@ -385,6 +386,7 @@ export function createFileMutations(
         },
       })
       admission?.handle.commit()
+      remapClosedRightDockFileHistory(scope.directory, result.previousPath, result.path)
       bumpFileWorkbenchRevision()
       return result
     } finally {
@@ -463,6 +465,7 @@ export function createFileMutations(
         },
       })
       admission?.handle.commit()
+      retireClosedRightDockFileHistory(scope.directory, result.path)
       bumpFileWorkbenchRevision()
       return result
     } finally {

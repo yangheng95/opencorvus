@@ -2,6 +2,7 @@ import { batch, createSignal } from "solid-js"
 import type { FileEditorTarget } from "../services/file-workbench"
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../services/api-state"
 import { projectDirectoryKey } from "../utils/project-directory"
+import { isWindowsPath, normalizeProjectFilePath } from "../utils/server-path"
 import { clearRightDockArtifacts, rightDockArtifactOwnedBy, type RightDockArtifactEntry } from "../services/right-dock-artifact"
 import { setRsiDockOpenState } from "./rsi-dock"
 
@@ -332,6 +333,68 @@ export function popClosedRightDockTab(directory: string): RightDockClosedTabReco
   const [latest, ...rest] = rightDockClosedHistory().filter((record) => ownsClosedRightDockTab(record, directory))
   setRightDockClosedHistory(rest)
   return latest
+}
+
+function closedFileDescendantSuffix(path: string, base: string, directory: string): string | null {
+  const root = directory.trim()
+  const normalizedBase = normalizeProjectFilePath(base, root)
+  if (!normalizedBase) return null
+  const normalizedPath = normalizeProjectFilePath(path, root)
+  const compareBase = isWindowsPath(root) ? normalizedBase.toLowerCase() : normalizedBase
+  const comparePath = isWindowsPath(root) ? normalizedPath.toLowerCase() : normalizedPath
+  if (comparePath === compareBase) return ""
+  if (!comparePath.startsWith(compareBase + "/")) return null
+  return normalizedPath.split("/").slice(normalizedBase.split("/").length).join("/")
+}
+
+function closedFileTargetBelongsToDirectory(record: RightDockClosedTabRecord, directory: string): boolean {
+  if (record.payload.kind !== "file") return false
+  const { target } = record.payload
+  if (target.attachment || target.sourceAbsolutePath) return false
+  const scope = closedTabScope(directory)
+  return (
+    record.authorityRevision === scope.authorityRevision &&
+    record.directory === scope.directory &&
+    projectDirectoryKey(target.directory) === scope.directory
+  )
+}
+
+export function remapClosedRightDockFileHistory(directory: string, previousPath: string, nextPath: string): void {
+  const root = directory.trim()
+  if (!root) return
+  const normalizedNext = normalizeProjectFilePath(nextPath, root)
+  if (!normalizedNext) return
+  setRightDockClosedHistory((current) =>
+    current.map((record) => {
+      if (!closedFileTargetBelongsToDirectory(record, root) || record.payload.kind !== "file") return record
+      const suffix = closedFileDescendantSuffix(record.payload.target.path, previousPath, root)
+      if (suffix === null) return record
+      const updatedPath = suffix ? `${normalizedNext}/${suffix}` : normalizedNext
+      const updatedTitle = suffix === "" ? (updatedPath.split("/").at(-1) || record.title) : record.title
+      return {
+        ...record,
+        title: updatedTitle,
+        payload: {
+          kind: "file",
+          target: {
+            ...record.payload.target,
+            path: updatedPath,
+          },
+        },
+      }
+    }),
+  )
+}
+
+export function retireClosedRightDockFileHistory(directory: string, deletedPath: string): void {
+  const root = directory.trim()
+  if (!root) return
+  setRightDockClosedHistory((current) =>
+    current.filter((record) => {
+      if (!closedFileTargetBelongsToDirectory(record, root) || record.payload.kind !== "file") return true
+      return closedFileDescendantSuffix(record.payload.target.path, deletedPath, root) === null
+    }),
+  )
 }
 
 export function retireRightDockArtifacts(): void {

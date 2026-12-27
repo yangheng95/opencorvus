@@ -1361,6 +1361,11 @@
   "automations.name": "名称",
   "automations.prompt": "提示词",
   "automations.prompt_placeholder": "描述这个定时任务需要完成的工作…",
+  "automations.validation.name_required": "请输入定时任务名称。",
+  "automations.validation.prompt_required": "请输入定时任务的提示词。",
+  "automations.validation.session_required": "请先打开一个会话，再创建绑定该会话的定时任务。",
+  "automations.validation.projects_required": "请至少选择一个项目。",
+  "automations.validation.advanced_rule_required": "请输入 RFC 5545 重复规则。",
   "automations.scope": "运行范围",
   "automations.scope.session": "会话",
   "automations.scope.project": "所选项目",
@@ -4059,6 +4064,7 @@
   "todo.progress_value_cancelled_current": "{{completed}}/{{total}} 已完成 · {{cancelled}} 项已取消 · {{current}}",
   "todo.progress_value_terminal": "{{completed}}/{{total}} 已完成 · Agent 结束时遗留 {{remaining}} 项",
   "work_ledger.title": "项目",
+  "work_ledger.title_one_list": "全部工作",
   "work_ledger.projects_expand": {
     "one": "再显示 {{count}} 个项目",
     "other": "再显示 {{count}} 个项目"

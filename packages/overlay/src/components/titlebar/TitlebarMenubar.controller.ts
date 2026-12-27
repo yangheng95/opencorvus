@@ -18,8 +18,8 @@ import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
 import {
-  type MenuID, type FileShortcutID, type MenuDef, MENU_IDS, MENU_ACCESS_KEYS, FILE_SHORTCUTS,
-  MACOS_FILE_SHORTCUTS, SEARCH_SHORTCUT, MACOS_SEARCH_SHORTCUT, ZOOM_STEP_PERCENT, fileShortcutIDForEvent,
+  type MenuID, type FileShortcutID, type MenuDef, MENU_IDS, MENU_ACCESS_KEYS, resolveFileShortcut,
+  SEARCH_SHORTCUT, MACOS_SEARCH_SHORTCUT, ZOOM_STEP_PERCENT, fileShortcutIDForEvent,
   menuIDForAccessKey, menuActionErrorMessage, hasForegroundDialog, runTitlebarMenuAction,
 } from "./TitlebarMenubar.items"
 
@@ -50,6 +50,7 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
   const hostCapabilities = hostTransport.capabilities
   const nativeCommands = hostCapabilities.nativeCommands
   const nativeMacosMenu = usesNativeMacosMenu(__OPENCORVUS_BUILD_PLATFORM__, hostTransport.kind)
+  const webHost = hostTransport.kind === "browser"
   const nextLocale = createMemo(() => localeOptions().find((option) => option.value !== settingsStore.locale))
 
   async function switchLanguage(): Promise<void> {
@@ -62,8 +63,8 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
     }
   }
 
-  function shortcut(id: FileShortcutID): { display: string; aria: string } {
-    return nativeMacosMenu ? MACOS_FILE_SHORTCUTS[id] : FILE_SHORTCUTS[id]
+  function shortcut(id: FileShortcutID): { display: string; aria: string } | null {
+    return resolveFileShortcut(id, { nativeMacosMenu, webHost })
   }
 
   function searchShortcut(): { display: string; aria: string } {
@@ -325,7 +326,7 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
       // is no longer a bare Alt press when the modifier is released.
       if (event.key !== "Alt") altPressedOnly = false
       if (event.defaultPrevented || isImeKeyboardEvent(event)) return
-      const shortcutID = fileShortcutIDForEvent(event)
+      const shortcutID = fileShortcutIDForEvent(event, { webHost })
       const searchRequested =
         event.key.toLowerCase() === SEARCH_SHORTCUT.key && event.ctrlKey &&
         !event.metaKey && !event.altKey && !event.shiftKey
@@ -350,7 +351,9 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
         event.preventDefault()
         altPressedOnly = false
         if (shortcutID === "close" && !settingsStore.directory) return
-        runTitlebarMenuAction(FILE_SHORTCUTS[shortcutID].display, fileShortcutActions[shortcutID])
+        const resolved = shortcut(shortcutID)
+        if (!resolved) return
+        runTitlebarMenuAction(resolved.display, fileShortcutActions[shortcutID])
         return
       }
       if (event.key === "Alt" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {

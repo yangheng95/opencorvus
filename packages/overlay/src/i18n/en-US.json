@@ -1361,6 +1361,11 @@
   "automations.name": "Name",
   "automations.prompt": "Prompt",
   "automations.prompt_placeholder": "Describe the work this scheduled task should perform…",
+  "automations.validation.name_required": "Enter a name for this scheduled task.",
+  "automations.validation.prompt_required": "Enter a prompt for this scheduled task.",
+  "automations.validation.session_required": "Open a conversation before scheduling a session-scoped task.",
+  "automations.validation.projects_required": "Select at least one project for this scheduled task.",
+  "automations.validation.advanced_rule_required": "Enter an RFC 5545 recurrence rule.",
   "automations.scope": "Runs in",
   "automations.scope.session": "Conversation",
   "automations.scope.project": "Selected projects",
@@ -4059,6 +4064,7 @@
   "todo.progress_value_cancelled_current": "{{completed}}/{{total}} done · {{cancelled}} cancelled · {{current}}",
   "todo.progress_value_terminal": "{{completed}}/{{total}} done · {{remaining}} left when agent stopped",
   "work_ledger.title": "Projects",
+  "work_ledger.title_one_list": "Work",
   "work_ledger.projects_expand": {
     "one": "Show {{count}} more project",
     "other": "Show {{count}} more projects"

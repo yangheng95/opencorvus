@@ -31,6 +31,7 @@
 .usage-activity__grid {
   row-gap: var(--ui-gap-xs);
   min-height: calc(18px * var(--ui-scale));
+  padding: var(--ui-gap-xs);
 }
 
 .usage-activity:not(.usage-activity--year) .usage-activity__grid {
@@ -67,6 +68,13 @@
 
 .usage-activity__cell.oc-listbox-item:is(:hover, [data-selected], [data-highlighted], :focus-visible) {
   background: var(--usage-cell-fill);
+}
+
+.usage-activity__cell.oc-listbox-item:focus-visible {
+  z-index: var(--ui-z-decoration);
+  outline: calc(2px * var(--ui-scale)) solid var(--text-strong);
+  outline-offset: calc(2px * var(--ui-scale));
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--surface);
 }
 
 .usage-activity:not(.usage-activity--year) .usage-activity__cell,

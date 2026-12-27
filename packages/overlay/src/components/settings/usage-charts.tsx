@@ -288,6 +288,7 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
             }}
             renderItem={(item) => {
               const interval = createMemo(() => intervalLabel(item.rawValue))
+              const gridRow = () => ((item.index + yearOffset()) % DAYS_PER_WEEK) + 1
               const barRatio = () => {
                 const max = peak()
                 const total = item.rawValue.tokens.total
@@ -300,7 +301,7 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
                   triggerOnFocusOnly={focusOnly()}
                   openDelay={180}
                   closeDelay={80}
-                  placement="top"
+                  placement={isYear() && gridRow() <= 2 ? "bottom" : "top"}
                   gutter={8}
                   fitViewport
                 >
@@ -313,7 +314,7 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
                     style={
                       isYear()
                         ? {
-                            "grid-row": String(((item.index + yearOffset()) % DAYS_PER_WEEK) + 1),
+                            "grid-row": String(gridRow()),
                             "grid-column": String(column(item.index)),
                           }
                         : {

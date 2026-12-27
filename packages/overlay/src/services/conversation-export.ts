@@ -12,6 +12,16 @@ import { ConversationExportError, readConversationSnapshot } from "./conversatio
 import { markdownBacktickFence } from "../utils/markdown-fence"
 export { ConversationExportError } from "./conversation-snapshot"
 
+export type ConversationExportArtifactRecord = {
+  readonly id: string
+  readonly sessionID: string
+  readonly messageID: string
+  readonly payload: Readonly<Record<string, unknown>>
+  readonly timeCreated?: number
+  readonly timeUpdated?: number
+  readonly mcpToolCallID?: string
+}
+
 export type ConversationExportInput = Pick<ExportSessionResponse, "session"> & {
   messages: ReadonlyArray<{
     info: Pick<ExportSessionResponse["messages"][number]["info"], "id" | "sessionID" | "time" | "author"> & {
@@ -19,6 +29,7 @@ export type ConversationExportInput = Pick<ExportSessionResponse, "session"> & {
     }
     parts: readonly unknown[]
   }>
+  artifacts?: readonly ConversationExportArtifactRecord[]
 }
 
 export type ConversationExportFormat = "markdown" | "json"
@@ -122,6 +133,20 @@ function toolFailureMarkdown(part: Record<string, unknown>, labels: Conversation
   return `### ${heading(label)}: ${code(part.tool)}\n\n${fence}text\n${diagnostic}\n${fence}`
 }
 
+function interactiveArtifactMarkdown(
+  part: Record<string, unknown>,
+  artifactsByID: ReadonlyMap<string, ConversationExportArtifactRecord>,
+): string | undefined {
+  if (part.type !== "interactive-artifact" || typeof part.artifactID !== "string") return undefined
+  const record = artifactsByID.get(part.artifactID)
+  if (!record) return undefined
+  const rawTitle = record.payload.title
+  const title = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : record.id
+  const rawRenderer = record.payload.renderer
+  const renderer = typeof rawRenderer === "string" && rawRenderer.trim() ? rawRenderer.trim() : "artifact"
+  return `### ${heading(title)} (${code(renderer)})\n\n${originalData(title, record.payload)}`
+}
+
 export function conversationAttachmentUrls(exported: ConversationExportInput, sessionID: string): string[] {
   const { messages } = readConversationSnapshot(exported, sessionID)
   return [...new Set(messages.flatMap((message) => message.parts.flatMap((part) => {
@@ -163,6 +188,9 @@ export function conversationExport(exported: ConversationExportInput, options: C
     text: JSON.stringify(exported, null, 2) + "\n",
   }
   const labels = options.labels
+  const artifactsByID = new Map(
+    (exported.artifacts ?? []).map((record) => [record.id, record] as const),
+  )
   const date = new Intl.DateTimeFormat(options.locale, { dateStyle: "medium", timeStyle: "short", timeZone: options.timeZone })
   const sections = [
     `# ${heading(title || sessionID)}`,
@@ -175,6 +203,8 @@ export function conversationExport(exported: ConversationExportInput, options: C
     for (const part of message.parts) {
       const text = messageMarkdown(part)
       if (text !== undefined) sections.push(exportedMessageText(text, options.attachmentDestination))
+      const artifact = interactiveArtifactMarkdown(part, artifactsByID)
+      if (artifact !== undefined) sections.push(artifact)
       const toolFailure = toolFailureMarkdown(part, labels)
       if (toolFailure !== undefined) sections.push(toolFailure)
     }

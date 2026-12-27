@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js"
 import { matchesAutomationTimeZone, type AutomationWeekday } from "../../../services/automation-recurrence"
 import { localeTag, t } from "../../../utils/i18n"
 import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
@@ -19,7 +19,19 @@ import {
   modelOptionLabel,
 } from "./model"
 import { type createAutomationViewModel } from "./automation-view-model"
-import { canSubmitAutomationDraft } from "./draft"
+import {
+  automationDraftValidationBlockers,
+  canSubmitAutomationDraft,
+  type AutomationDraftValidationBlocker,
+} from "./draft"
+
+const BLOCKER_MESSAGE_KEYS: Record<AutomationDraftValidationBlocker, string> = {
+  name: "automations.validation.name_required",
+  prompt: "automations.validation.prompt_required",
+  session: "automations.validation.session_required",
+  projects: "automations.validation.projects_required",
+  advancedRule: "automations.validation.advanced_rule_required",
+}
 
 export function AutomationEditor(props: { controller: ScheduledAutomationsController; view: ReturnType<typeof createAutomationViewModel> }) {
   const controller = props.controller
@@ -28,7 +40,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
     selectedTimeZoneOption, validSessionTarget, projectReadFeedback,
   } = props.view
   const {
-    refs, saving, busyAction, creating, editDirty, returnToList, cancelForm, submitForm,
+    refs, saving, busyAction, creating, selectedID, editDirty, returnToList, cancelForm, submitForm,
     scope, selectScope, sessionTargetID, sessionTargetTitle, missingOpenedSession, projectRead,
     projectSearch, setProjectSearch, projectChoices, selectedProjectTargets, visibleProjects,
     applyProjectSelection, name, prompt, executionMode, preset, selectRecurrencePreset, time, startDate,
@@ -36,7 +48,43 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
     selectedModelOption, selectModel, reasoningEffort, edit,
   } = controller
   let projectListElement: HTMLUListElement | undefined
+  const [touchedName, setTouchedName] = createSignal(false)
+  const [touchedPrompt, setTouchedPrompt] = createSignal(false)
+  const [touchedAdvancedRule, setTouchedAdvancedRule] = createSignal(false)
+  createEffect(
+    on(
+      () => [creating(), selectedID()] as const,
+      () => {
+        setTouchedName(false)
+        setTouchedPrompt(false)
+        setTouchedAdvancedRule(false)
+      },
+    ),
+  )
   const busy = () => Boolean(busyAction())
+  const validationBlockers = createMemo(() =>
+    automationDraftValidationBlockers({
+      name: name(),
+      prompt: prompt(),
+      scope: scope(),
+      sessionTargetID: sessionTargetID(),
+      selectedProjectCount: selectedProjectTargets().length,
+      preset: preset(),
+      advancedRule: advancedRule().text,
+    }),
+  )
+  const nameInvalid = () => !name().trim() && (touchedName() || name().length > 0)
+  const promptInvalid = () => !prompt().trim() && (touchedPrompt() || prompt().length > 0)
+  const advancedRuleInvalid = () =>
+    preset() === "custom" && !advancedRule().text.trim() && (touchedAdvancedRule() || advancedRule().authored)
+  const hasInteracted = () =>
+    touchedName() || touchedPrompt() || touchedAdvancedRule() || name().length > 0 || prompt().length > 0 || editDirty()
+  const activeBlockerMessage = createMemo(() => {
+    const first = validationBlockers()[0]
+    if (!first) return undefined
+    if (!creating() || hasInteracted()) return t(BLOCKER_MESSAGE_KEYS[first])
+    return undefined
+  })
   const staticCanSubmit = () =>
     canSubmitAutomationDraft({
       busy: false,
@@ -49,6 +97,13 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       advancedRule: advancedRule().text,
       dirty: creating() || editDirty(),
     })
+
+  const handleMultilineSubmitKeyDown = (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+    if (!isFormSubmitShortcut(event, true)) return
+    if (busy() || !staticCanSubmit()) return
+    event.preventDefault()
+    event.currentTarget.form?.requestSubmit()
+  }
 
   return (
     <form
@@ -109,9 +164,17 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         </Button>
       </div>
     </div>
+    <Show when={!staticCanSubmit() && activeBlockerMessage()}>
+      {(message) => (
+        <p class="automation-form-blocker" role="status" aria-live="polite" data-ui="automation-form-blocker">
+          <Icon name="info-circle" size="compact" />
+          <span>{message()}</span>
+        </p>
+      )}
+    </Show>
 
     <fieldset class="automation-form-grid" aria-busy={busy() || undefined}>
-      <TextField.Root as="label" class="automation-field-wide">
+      <TextField.Root as="label" class="automation-field-wide" invalid={nameInvalid()}>
         <TextField.Label>{t("automations.name")}</TextField.Label>
         <TextField.Input
           ref={(element) => { refs.formNameInput = element }}
@@ -122,9 +185,18 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           value={name()}
           required
           onInput={(event) => {
-            if (!busy()) edit.name(event.currentTarget.value)
+            if (!busy()) {
+              setTouchedName(true)
+              edit.name(event.currentTarget.value)
+            }
           }}
+          onBlur={() => setTouchedName(true)}
         />
+        <Show when={nameInvalid()}>
+          <TextField.ErrorMessage role="alert" data-ui="automation-name-error">
+            {t("automations.validation.name_required")}
+          </TextField.ErrorMessage>
+        </Show>
       </TextField.Root>
 
       <TextField.Root>
@@ -389,7 +461,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       </Show>
 
       <Show when={preset() === "custom"}>
-        <TextField.Root as="label" class="automation-field-wide">
+        <TextField.Root as="label" class="automation-field-wide" invalid={advancedRuleInvalid()}>
           <TextField.Label>{t("automations.advanced_rule")}</TextField.Label>
           <AutoGrowTextarea
             class="automation-advanced-rule-input"
@@ -405,10 +477,20 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             required
             placeholder={"DTSTART;TZID=Asia/Singapore:20260727T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"}
             onInput={(event) => {
-              if (!busy()) edit.advancedRule({ text: event.currentTarget.value, authored: true })
+              if (!busy()) {
+                setTouchedAdvancedRule(true)
+                edit.advancedRule({ text: event.currentTarget.value, authored: true })
+              }
             }}
+            onBlur={() => setTouchedAdvancedRule(true)}
+            onKeyDown={handleMultilineSubmitKeyDown}
           />
           <TextField.Description>{t("automations.advanced_help")}</TextField.Description>
+          <Show when={advancedRuleInvalid()}>
+            <TextField.ErrorMessage role="alert" data-ui="automation-advanced-rule-error">
+              {t("automations.validation.advanced_rule_required")}
+            </TextField.ErrorMessage>
+          </Show>
         </TextField.Root>
       </Show>
 
@@ -487,7 +569,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         </TextField.Description>
       </TextField.Root>
 
-      <TextField.Root as="label" class="automation-field-wide">
+      <TextField.Root as="label" class="automation-field-wide" invalid={promptInvalid()}>
         <TextField.Label>{t("automations.prompt")}</TextField.Label>
         <AutoGrowTextarea
           rows={6}
@@ -499,29 +581,19 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           required
           placeholder={t("automations.prompt_placeholder")}
           onInput={(event) => {
-            if (!busy()) edit.prompt(event.currentTarget.value)
-          }}
-          onKeyDown={(event) => {
-            if (!isFormSubmitShortcut(event, true)) return
-            if (
-              !canSubmitAutomationDraft({
-                busy: Boolean(busyAction()),
-                name: name(),
-                prompt: prompt(),
-                scope: scope(),
-                sessionTargetID: sessionTargetID(),
-                selectedProjectCount: selectedProjectTargets().length,
-                preset: preset(),
-                advancedRule: advancedRule().text,
-                dirty: creating() || editDirty(),
-              })
-            ) {
-              return
+            if (!busy()) {
+              setTouchedPrompt(true)
+              edit.prompt(event.currentTarget.value)
             }
-            event.preventDefault()
-            event.currentTarget.form?.requestSubmit()
           }}
+          onBlur={() => setTouchedPrompt(true)}
+          onKeyDown={handleMultilineSubmitKeyDown}
         />
+        <Show when={promptInvalid()}>
+          <TextField.ErrorMessage role="alert" data-ui="automation-prompt-error">
+            {t("automations.validation.prompt_required")}
+          </TextField.ErrorMessage>
+        </Show>
       </TextField.Root>
     </fieldset>
     </form>

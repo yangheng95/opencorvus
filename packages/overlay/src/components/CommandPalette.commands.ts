@@ -4,6 +4,8 @@ import { applyThemePreference } from "../services/theme-preference"
 import { themeOptionsForCurrentHost } from "../services/theme-registry"
 import { activeDirectory, browseDirectory, closeProject } from "../services/workspace"
 import { getHostTransport } from "../services/host-transport-runtime"
+import { usesNativeMacosMenu } from "../services/native-menu"
+import { resolveFileShortcut } from "./titlebar/TitlebarMenubar.items"
 import { matchesSearchTerms } from "../services/text-search"
 import { conversationExperienceIcon, conversationExperienceLabel } from "../services/conversation-experience"
 import {
@@ -372,11 +374,17 @@ export function createPaletteCommands(
       })
     }
 
+    const hostTransport = getHostTransport()
+    const shortcutHost = {
+      nativeMacosMenu: usesNativeMacosMenu(__OPENCORVUS_BUILD_PLATFORM__, hostTransport.kind),
+      webHost: hostTransport.kind === "browser",
+    }
+    const newChatShortcut = resolveFileShortcut("new-chat", shortcutHost)
     cmds.push({
       id: "chat:new",
       label: t("work_ledger.new_chat"),
       hint: "",
-      shortcut: "Ctrl+N",
+      ...(newChatShortcut ? { shortcut: newChatShortcut.display } : {}),
       group: t("cmdk.group.suggested"),
       keywords: "new chat quick chat create 新建对话 新对话 聊天",
       icon: "edit",
@@ -385,11 +393,12 @@ export function createPaletteCommands(
       run: props.onNewChat,
     })
 
-    const nativePickDir = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
+    const nativePickDir = hostTransport.capabilities.nativeCommands["workspace.pickDir"]
+    const openFolderShortcut = nativePickDir ? resolveFileShortcut("open-folder", shortcutHost) : null
     cmds.push({
       id: "workspace:open-folder",
       label: t(nativePickDir ? "cmdk.suggested.open_folder" : "cwd.path_label"),
-      ...(nativePickDir ? { shortcut: "Ctrl+O" } : {}),
+      ...(openFolderShortcut ? { shortcut: openFolderShortcut.display } : {}),
       group: t("cmdk.group.suggested"),
       keywords: "open folder project workspace directory path 打开文件夹 打开项目 目录 工作区",
       icon: "folder-open",
