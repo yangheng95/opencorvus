@@ -56,7 +56,21 @@ export const createClient = (config: Config = {}): Client => {
     }
 
     if (opts.body !== undefined && opts.bodySerializer) {
-      opts.serializedBody = opts.bodySerializer(opts.body) as string | undefined
+      const rawContentType = opts.headers.get("Content-Type") ?? ""
+      const isBinaryOrFormBody =
+        (typeof Blob !== "undefined" && opts.body instanceof Blob) ||
+        opts.body instanceof ArrayBuffer ||
+        ArrayBuffer.isView(opts.body) ||
+        (typeof FormData !== "undefined" && opts.body instanceof FormData) ||
+        (typeof URLSearchParams !== "undefined" && opts.body instanceof URLSearchParams) ||
+        (typeof ReadableStream !== "undefined" && opts.body instanceof ReadableStream)
+      const isNonJsonTextBody =
+        typeof opts.body === "string" && rawContentType.length > 0 && !/\bjson\b|\+json\b/i.test(rawContentType)
+      if (!options.bodySerializer && (isBinaryOrFormBody || isNonJsonTextBody)) {
+        opts.bodySerializer = null
+      } else {
+        opts.serializedBody = opts.bodySerializer(opts.body) as string | undefined
+      }
     }
 
     // remove Content-Type header if body is empty to avoid sending invalid requests

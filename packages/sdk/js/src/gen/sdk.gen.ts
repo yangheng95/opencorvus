@@ -8120,50 +8120,28 @@ export class Rsi extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
-      allowBuiltinToolEvolution?: boolean
-      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-      autoEvolveEnabled?: boolean
-      cooldownHours?: number
-      dailyBudgetUsd?: number
-      expected: RsiDeploymentRef
-      gatewayDailyLimitUsd?: number | null
-      idempotencyKey: string
-      minEvidence?: number
-      minTriggerOccurrences?: number
-      minTriggerSignals?: number
-      operationLimitUsd?: number | null
-      planLimitUsd?: number | null
-      projectAutoActivation?: boolean
-      projectID: string | null
-      scope: "global" | "project"
+      body: unknown & {
+        allowBuiltinToolEvolution?: boolean
+        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+        autoEvolveEnabled?: boolean
+        cooldownHours?: number
+        dailyBudgetUsd?: number
+        expected: RsiDeploymentRef
+        gatewayDailyLimitUsd?: number | null
+        idempotencyKey: string
+        minEvidence?: number
+        minTriggerOccurrences?: number
+        minTriggerSignals?: number
+        operationLimitUsd?: number | null
+        planLimitUsd?: number | null
+        projectAutoActivation?: boolean
+        projectID: string | null
+        scope: "global" | "project"
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "allowBuiltinToolEvolution" },
-            { in: "body", key: "allowedModules" },
-            { in: "body", key: "autoEvolveEnabled" },
-            { in: "body", key: "cooldownHours" },
-            { in: "body", key: "dailyBudgetUsd" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "gatewayDailyLimitUsd" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "minEvidence" },
-            { in: "body", key: "minTriggerOccurrences" },
-            { in: "body", key: "minTriggerSignals" },
-            { in: "body", key: "operationLimitUsd" },
-            { in: "body", key: "planLimitUsd" },
-            { in: "body", key: "projectAutoActivation" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).patch<
       GatewayRsiUpdatePolicyResponses,
       GatewayRsiUpdatePolicyErrors,
@@ -10471,50 +10449,28 @@ export class Rsi2 extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
-      allowBuiltinToolEvolution?: boolean
-      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-      autoEvolveEnabled?: boolean
-      cooldownHours?: number
-      dailyBudgetUsd?: number
-      expected: RsiDeploymentRef
-      gatewayDailyLimitUsd?: number | null
-      idempotencyKey: string
-      minEvidence?: number
-      minTriggerOccurrences?: number
-      minTriggerSignals?: number
-      operationLimitUsd?: number | null
-      planLimitUsd?: number | null
-      projectAutoActivation?: boolean
-      projectID: string | null
-      scope: "global" | "project"
+      body: unknown & {
+        allowBuiltinToolEvolution?: boolean
+        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+        autoEvolveEnabled?: boolean
+        cooldownHours?: number
+        dailyBudgetUsd?: number
+        expected: RsiDeploymentRef
+        gatewayDailyLimitUsd?: number | null
+        idempotencyKey: string
+        minEvidence?: number
+        minTriggerOccurrences?: number
+        minTriggerSignals?: number
+        operationLimitUsd?: number | null
+        planLimitUsd?: number | null
+        projectAutoActivation?: boolean
+        projectID: string | null
+        scope: "global" | "project"
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "allowBuiltinToolEvolution" },
-            { in: "body", key: "allowedModules" },
-            { in: "body", key: "autoEvolveEnabled" },
-            { in: "body", key: "cooldownHours" },
-            { in: "body", key: "dailyBudgetUsd" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "gatewayDailyLimitUsd" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "minEvidence" },
-            { in: "body", key: "minTriggerOccurrences" },
-            { in: "body", key: "minTriggerSignals" },
-            { in: "body", key: "operationLimitUsd" },
-            { in: "body", key: "planLimitUsd" },
-            { in: "body", key: "projectAutoActivation" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).patch<
       GlobalRsiUpdatePolicyResponses,
       GlobalRsiUpdatePolicyErrors,
@@ -18661,13 +18617,14 @@ export class Session4 extends HeyApiClient {
   /**
    * Open side conversation
    *
-   * Create an independent assistant Session with completed source history as visible reference context. The source may continue running. Copying retained history does not require an available execution model; sending in the side conversation uses its normal runtime admission.
+   * Create an independent assistant Session with completed source history as visible reference context. The source may continue running. Supply optional requestID for retry idempotency matching POST /session/{sessionID}/fork. Copying retained history does not require an available execution model; sending in the side conversation uses its normal runtime admission.
    */
   public createSideChat<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
+      requestID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -18679,6 +18636,7 @@ export class Session4 extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "requestID" },
           ],
         },
       ],
@@ -18691,6 +18649,11 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/side-chat",
       ...options,
       ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -19234,36 +19197,19 @@ export class Skill2 extends HeyApiClient {
       directory?: string
       body:
         | {
-            archiveBase64?: string
             content: string
             filename?: string
-            files?: Array<
-              | {
-                  content: string
-                  contentBase64?: string
-                  path: string
-                }
-              | {
-                  content?: string
-                  contentBase64: string
-                  path: string
-                }
-            >
             policy?: "allow" | "deny"
             sourceName?: string
           }
         | {
-            archiveBase64?: string
-            content?: string
             filename?: string
             files: Array<
               | {
                   content: string
-                  contentBase64?: string
                   path: string
                 }
               | {
-                  content?: string
                   contentBase64: string
                   path: string
                 }
@@ -19273,20 +19219,7 @@ export class Skill2 extends HeyApiClient {
           }
         | {
             archiveBase64: string
-            content?: string
             filename?: string
-            files?: Array<
-              | {
-                  content: string
-                  contentBase64?: string
-                  path: string
-                }
-              | {
-                  content?: string
-                  contentBase64: string
-                  path: string
-                }
-            >
             policy?: "allow" | "deny"
             sourceName?: string
           }
@@ -20159,7 +20092,13 @@ export class BrowserPreview extends HeyApiClient {
             targetID: string
           }
         | {
+            /**
+             * HTTP(S) destination URL (non-zero port, no credentials) or local loopback shorthand (localhost / 127.0.0.1 / 0.0.0.0 / [::1] / [::]).
+             */
             url: string
+            /**
+             * Non-empty list of unique browser preview viewports (at most one entry per id: desktop, tablet, mobile).
+             */
             viewports: Array<{
               height: number
               id: "desktop" | "tablet" | "mobile"

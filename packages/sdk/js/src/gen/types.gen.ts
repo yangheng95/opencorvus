@@ -6250,6 +6250,16 @@ export type QqBotChannelConfig = {
   enabled?: boolean
 }
 
+export type QuestionAlreadyResolvedError = {
+  data: {
+    message: string
+    requestID: string
+    resolution: "replied" | "rejected"
+    timeResolved: number
+  }
+  name: "QuestionAlreadyResolvedError"
+}
+
 export type QuestionAnswer = Array<string>
 
 export type QuestionAnswerValidationError = {
@@ -7927,6 +7937,14 @@ export type SkillMarketUpstreamError = {
     [key: string]: unknown
   }
   name: "SkillMarketUpstreamError"
+}
+
+export type SkillOwnershipError = {
+  data: {
+    message: string
+    target: string
+  }
+  name: "SkillOwnershipError"
 }
 
 export type SkillSelectionError = {
@@ -20639,6 +20657,9 @@ export type GatewayRsiEventsData = {
   body?: never
   path?: never
   query?: {
+    /**
+     * Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.
+     */
     after?: number
     scope?: "global" | "project"
     projectID?: string
@@ -21612,7 +21633,7 @@ export type GatewayRsiOverviewResponses = {
 export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof GatewayRsiOverviewResponses]
 
 export type GatewayRsiUpdatePolicyData = {
-  body: {
+  body: unknown & {
     allowBuiltinToolEvolution?: boolean
     allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
     autoEvolveEnabled?: boolean
@@ -25017,6 +25038,9 @@ export type GlobalRsiEventsData = {
   body?: never
   path?: never
   query?: {
+    /**
+     * Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.
+     */
     after?: number
     scope?: "global" | "project"
     projectID?: string
@@ -25989,7 +26013,7 @@ export type GlobalRsiOverviewResponses = {
 export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalRsiOverviewResponses]
 
 export type GlobalRsiUpdatePolicyData = {
-  body: {
+  body: unknown & {
     allowBuiltinToolEvolution?: boolean
     allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
     autoEvolveEnabled?: boolean
@@ -27139,9 +27163,15 @@ export type GlobalPrepareStreamData = {
 
 export type GlobalPrepareStreamErrors = {
   /**
-   * Invalid stream target or method
+   * Invalid stream target, method, or GET request body
    */
-  400: unknown
+  400: {
+    data: {
+      code: "invalid-target" | "invalid-body"
+      message: string
+    }
+    name: "StreamTransportError"
+  }
   /**
    * Server authentication required
    */
@@ -27169,7 +27199,13 @@ export type GlobalPrepareStreamErrors = {
   /**
    * This host has no WebSocket listener
    */
-  503: unknown
+  503: {
+    data: {
+      code: "listener-required"
+      message: string
+    }
+    name: "StreamTransportError"
+  }
 }
 
 export type GlobalPrepareStreamError = GlobalPrepareStreamErrors[keyof GlobalPrepareStreamErrors]
@@ -29047,7 +29083,7 @@ export type McpAddResponse = McpAddResponses[keyof McpAddResponses]
 export type McpAuthRemoveData = {
   body: {
     /**
-     * Exact MCP server name as stored in the configuration.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
   }
@@ -29107,7 +29143,7 @@ export type McpAuthRemoveResponse = McpAuthRemoveResponses[keyof McpAuthRemoveRe
 export type McpAuthStartData = {
   body: {
     /**
-     * Exact MCP server name as stored in the configuration.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
   }
@@ -29179,7 +29215,7 @@ export type McpAuthStartResponse = McpAuthStartResponses[keyof McpAuthStartRespo
 export type McpAuthAuthenticateData = {
   body: {
     /**
-     * Exact MCP server name as stored in the configuration.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
   }
@@ -29250,7 +29286,7 @@ export type McpAuthCallbackData = {
      */
     code: string
     /**
-     * Exact MCP server name as stored in the configuration.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
     /**
@@ -29327,7 +29363,7 @@ export type McpAuthCallbackResponse = McpAuthCallbackResponses[keyof McpAuthCall
 export type McpConnectData = {
   body: {
     /**
-     * Exact MCP server name as stored in the configuration.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
   }
@@ -29394,7 +29430,7 @@ export type McpConnectResponse = McpConnectResponses[keyof McpConnectResponses]
 export type McpDisconnectData = {
   body: {
     /**
-     * Exact MCP server name as stored in the configuration.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
   }
@@ -34569,6 +34605,10 @@ export type QuestionRejectErrors = {
     name: "NotFoundError"
   }
   /**
+   * Question request was already resolved with a conflicting decision
+   */
+  409: QuestionAlreadyResolvedError
+  /**
    * Question request was abandoned by infrastructure and can no longer be rejected
    */
   410: QuestionRequestAbandonedError
@@ -34633,6 +34673,10 @@ export type QuestionReplyErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Question request was already resolved with a conflicting decision
+   */
+  409: QuestionAlreadyResolvedError
   /**
    * Question request was abandoned by infrastructure and can no longer be answered
    */
@@ -39493,7 +39537,9 @@ export type SessionSideChatsResponses = {
 export type SessionSideChatsResponse = SessionSideChatsResponses[keyof SessionSideChatsResponses]
 
 export type SessionCreateSideChatData = {
-  body?: never
+  body?: {
+    requestID?: string
+  }
   headers?: {
     /**
      * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
@@ -39535,6 +39581,14 @@ export type SessionCreateSideChatErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The target reply is unfinished or the source is owned by a Task or Mission
+   */
+  409:
+    | MissionSessionAuthorityError
+    | TaskBoundSessionForkError
+    | IncompleteSessionForkError
+    | SessionForkReplayConflictError
 }
 
 export type SessionCreateSideChatError = SessionCreateSideChatErrors[keyof SessionCreateSideChatErrors]
@@ -40069,36 +40123,19 @@ export type SkillDirectoriesResponse = SkillDirectoriesResponses[keyof SkillDire
 export type SkillImportFileData = {
   body:
     | {
-        archiveBase64?: string
         content: string
         filename?: string
-        files?: Array<
-          | {
-              content: string
-              contentBase64?: string
-              path: string
-            }
-          | {
-              content?: string
-              contentBase64: string
-              path: string
-            }
-        >
         policy?: "allow" | "deny"
         sourceName?: string
       }
     | {
-        archiveBase64?: string
-        content?: string
         filename?: string
         files: Array<
           | {
               content: string
-              contentBase64?: string
               path: string
             }
           | {
-              content?: string
               contentBase64: string
               path: string
             }
@@ -40108,20 +40145,7 @@ export type SkillImportFileData = {
       }
     | {
         archiveBase64: string
-        content?: string
         filename?: string
-        files?: Array<
-          | {
-              content: string
-              contentBase64?: string
-              path: string
-            }
-          | {
-              content?: string
-              contentBase64: string
-              path: string
-            }
-        >
         policy?: "allow" | "deny"
         sourceName?: string
       }
@@ -40156,6 +40180,10 @@ export type SkillImportFileErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Skill installation target ownership conflict
+   */
+  409: SkillOwnershipError
 }
 
 export type SkillImportFileError = SkillImportFileErrors[keyof SkillImportFileErrors]
@@ -40698,13 +40726,32 @@ export type SkillSetMountOverrideData = {
 
 export type SkillSetMountOverrideErrors = {
   /**
-   * Bad request
+   * Invalid skill mount query or unknown expert squad prompt profile
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PromptProfileNotFoundError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SkillSetMountOverrideError = SkillSetMountOverrideErrors[keyof SkillSetMountOverrideErrors]
@@ -41059,13 +41106,32 @@ export type SkillMountsData = {
 
 export type SkillMountsErrors = {
   /**
-   * Bad request
+   * Invalid skill mount query or unknown expert squad prompt profile
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PromptProfileNotFoundError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SkillMountsError = SkillMountsErrors[keyof SkillMountsErrors]
@@ -44364,7 +44430,13 @@ export type BrowserPreviewSelectTaskTargetData = {
         targetID: string
       }
     | {
+        /**
+         * HTTP(S) destination URL (non-zero port, no credentials) or local loopback shorthand (localhost / 127.0.0.1 / 0.0.0.0 / [::1] / [::]).
+         */
         url: string
+        /**
+         * Non-empty list of unique browser preview viewports (at most one entry per id: desktop, tablet, mobile).
+         */
         viewports: Array<{
           height: number
           id: "desktop" | "tablet" | "mobile"
@@ -48331,7 +48403,7 @@ export type TaskMessageData = {
 
 export type TaskMessageErrors = {
   /**
-   * Invalid or empty task message
+   * Invalid or empty task message, model configuration, or unavailable provider model
    */
   400:
     | BadRequestError
@@ -48340,6 +48412,12 @@ export type TaskMessageErrors = {
           [key: string]: unknown
         }
         name: "TaskEmptyMessageError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
       }
     | {
         data: {
@@ -48435,9 +48513,28 @@ export type TaskOperatorModelContextData = {
 
 export type TaskOperatorModelContextErrors = {
   /**
-   * Bad request
+   * Invalid task request, model configuration, or unavailable provider model
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
