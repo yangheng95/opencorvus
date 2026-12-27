@@ -10,9 +10,11 @@ export declare function pendingUninstall(location: ExpertSquadPackageLocations.L
     namespace: string;
     packageDigest: string;
     phase: "references" | "deletion";
+    projectID?: string | undefined;
 } | undefined>;
 export declare function uninstallPackage<T>(input: {
     projectDirectory: string;
+    projectID?: string;
     id: string;
     installationScope: ExpertSquadPackageLocations.InstallationScope;
     beforeRemove: () => Promise<T>;
