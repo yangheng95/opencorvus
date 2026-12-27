@@ -56,7 +56,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/providers/discovery` | Scan global Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | Activate a discovered local Provider credential or runtime globally Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | Dismiss global discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `global.providers.discovery.dismiss` |
-| POST | `/global/providers/models/refresh` | Refresh global configured provider model lists Errors: `AuthReadError`. | `global.providers.models.refresh` |
+| POST | `/global/providers/models/refresh` | Refresh global built-in opencorvus provider model list Errors: `AuthReadError`. | `global.providers.models.refresh` |
 | POST | `/global/providers/refresh` | Refresh the global provider registry | `global.providers.refresh` |
 | DELETE | `/global/providers/{providerID}` | Delete a global provider Errors: `AuthReadError`, `BadRequestError`. | `global.providers.remove` |
 | GET | `/global/providers/{providerID}/account-usage` | Get global Provider account usage Errors: `AuthReadError`, `BadRequestError`. | `global.providers.account.usage` |
@@ -552,7 +552,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/provider/discovery` | Scan local Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | Dismiss discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.dismiss` |
-| POST | `/provider/models/refresh` | Refresh configured provider model lists Errors: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.models.refresh` |
+| POST | `/provider/models/refresh` | Refresh built-in opencorvus provider model list Errors: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.models.refresh` |
 | POST | `/provider/refresh` | Refresh the provider registry Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.refresh` |
 | DELETE | `/provider/{providerID}` | Delete a project provider Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.remove` |
 | GET | `/provider/{providerID}/account-usage` | Get Provider account usage Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.account.usage` |
@@ -568,8 +568,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/question` | List pending questions Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `question.list` |
-| POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `question.reject` |
-| POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`. | `question.reply` |
+| POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionRequestAbandonedError`. | `question.reject` |
+| POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`. | `question.reply` |
 
 ### Artifact Space
 

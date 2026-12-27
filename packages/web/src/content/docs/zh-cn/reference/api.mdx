@@ -56,7 +56,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/providers/discovery` | 扫描全局服务商凭据、命令行工具和本地模型运行时 错误: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | 在全局启用发现的本地凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | 按指纹忽略全局服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `global.providers.discovery.dismiss` |
-| POST | `/global/providers/models/refresh` | 刷新全局已配置服务商的模型列表 错误: `AuthReadError`. | `global.providers.models.refresh` |
+| POST | `/global/providers/models/refresh` | 刷新全局内置 opencorvus 服务商的模型列表 错误: `AuthReadError`. | `global.providers.models.refresh` |
 | POST | `/global/providers/refresh` | 刷新全局服务商目录 | `global.providers.refresh` |
 | DELETE | `/global/providers/{providerID}` | 删除全局服务商 错误: `AuthReadError`, `BadRequestError`. | `global.providers.remove` |
 | GET | `/global/providers/{providerID}/account-usage` | 查询全局服务商账户用量 错误: `AuthReadError`, `BadRequestError`. | `global.providers.account.usage` |
@@ -552,7 +552,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/provider/discovery` | 扫描本地服务商凭据、命令行工具和模型运行时 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | 启用发现的本地服务商凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | 按指纹忽略服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.discovery.dismiss` |
-| POST | `/provider/models/refresh` | 刷新已配置服务商的模型列表 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.models.refresh` |
+| POST | `/provider/models/refresh` | 刷新内置 opencorvus 服务商的模型列表 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.models.refresh` |
 | POST | `/provider/refresh` | 刷新服务商目录 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.refresh` |
 | DELETE | `/provider/{providerID}` | 删除项目服务商 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.remove` |
 | GET | `/provider/{providerID}/account-usage` | 获取服务商账户用量 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `provider.account.usage` |
@@ -568,8 +568,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/question` | 列出待处理的问题 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `question.list` |
-| POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `question.reject` |
-| POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`. | `question.reply` |
+| POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionRequestAbandonedError`. | `question.reject` |
+| POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`. | `question.reply` |
 
 ### 产物空间（Artifact Space）
 
