@@ -106,6 +106,7 @@ export function createDeepResearchStageDispatcher(dependencies: DeepResearchStag
           persistTaskResearchBrief({
             taskID: dependencies.taskID,
             goalID: undefined,
+            dispatchID,
             brief: result.brief,
             observedArtifactLocators: provenance.observedArtifactLocators,
             sourceArtifactLocators: provenance.sourceArtifactLocators,

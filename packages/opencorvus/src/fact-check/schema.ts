@@ -59,27 +59,28 @@ export const FactCheckItemListSchema = z.array(FactCheckItemSchema)
 const FactCheckEvidenceSchema = z
   .object({
     kind: z.enum(["web", "code", "memory"]),
-    pointer: z.string().min(1),
-    excerpt: z.string().max(800),
+    pointer: z.string().trim().min(1),
+    excerpt: z.string().trim().min(1).max(800),
   })
   .meta({ ref: "FactCheckEvidence" })
 type FactCheckEvidence = z.infer<typeof FactCheckEvidenceSchema>
 
 /** Verified item — claim was accurate; evidence supports it. */
 const FactCheckVerifiedItemSchema = z.object({
-  claim: z.string(),
+  claim: z.string().trim().min(1),
   evidence: z.array(FactCheckEvidenceSchema).min(1),
 })
 
 /** Corrected item — claim was wrong; correction + evidence + affected surface. */
 const FactCheckCorrectedItemSchema = z
   .object({
-    claim: z.string(),
-    correction: z.string(),
+    claim: z.string().trim().min(1),
+    correction: z.string().trim().min(1),
     severity: z.enum(["minor", "material", "blocking"]),
     evidence: z.array(FactCheckEvidenceSchema).min(1),
     impact: z
       .string()
+      .trim()
       .min(1)
       .max(800)
       .describe(
@@ -91,7 +92,7 @@ type FactCheckCorrectedItem = z.infer<typeof FactCheckCorrectedItemSchema>
 
 /** Unresolved item — couldn't reach a confident verdict. */
 const FactCheckUnresolvedItemSchema = z.object({
-  claim: z.string(),
+  claim: z.string().trim().min(1),
   why_unresolved: z
     .enum(["no_network", "rate_limited", "ambiguous", "out_of_scope", "tool_failed"])
     .describe(
@@ -180,10 +181,47 @@ function deriveFactCheckVerdict(input: {
   return "clean"
 }
 
+function normalizeFactCheckClaimIdentity(claim: string): string {
+  return claim.trim().replace(/\s+/g, " ").toLowerCase()
+}
+
 export function validateFactCheckReviewSemantics(review: FactCheckReview): string | undefined {
   if (review.scope.items_inspected > review.scope.items_total) {
     return `items_inspected (${review.scope.items_inspected}) cannot exceed items_total (${review.scope.items_total}).`
   }
+  const seenClaims = new Set<string>()
+  const validateBucket = (
+    bucket: "verified" | "corrected" | "unresolved",
+    items: ReadonlyArray<{ claim: string; evidence?: ReadonlyArray<{ pointer: string; excerpt: string }> }>,
+  ): string | undefined => {
+    for (const [index, item] of items.entries()) {
+      const normalizedClaim = normalizeFactCheckClaimIdentity(item.claim)
+      if (!normalizedClaim) {
+        return `${bucket}[${index}].claim must be a nonblank claim.`
+      }
+      if (seenClaims.has(normalizedClaim)) {
+        return `duplicate claim ${JSON.stringify(normalizedClaim)} cannot be classified more than once across verified/corrected/unresolved.`
+      }
+      seenClaims.add(normalizedClaim)
+      if (item.evidence) {
+        for (const [evidenceIndex, evidence] of item.evidence.entries()) {
+          if (!evidence.pointer.trim()) {
+            return `${bucket}[${index}].evidence[${evidenceIndex}].pointer must be a nonblank evidence pointer.`
+          }
+          if (!evidence.excerpt.trim()) {
+            return `${bucket}[${index}].evidence[${evidenceIndex}].excerpt must be a nonblank evidence excerpt.`
+          }
+        }
+      }
+    }
+    return undefined
+  }
+  const bucketError =
+    validateBucket("verified", review.verified) ??
+    validateBucket("corrected", review.corrected) ??
+    validateBucket("unresolved", review.unresolved)
+  if (bucketError) return bucketError
+
   const classifiedCount = review.verified.length + review.corrected.length + review.unresolved.length
   if (classifiedCount !== review.scope.items_inspected) {
     return (

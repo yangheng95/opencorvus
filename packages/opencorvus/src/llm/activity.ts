@@ -29,7 +29,7 @@ import { DefaultLLMActivityPolicy, NonReplayableLLMActivityPolicy, isRetryable, 
 
 import { transportTimeouts, type ProviderTransportOptions, type LanguageProtocol } from "@/provider/protocol"
 import { Identifier } from "@/id/id"
-import { sleepAbortable } from "@/util/abort"
+import { awaitWithAbort, sleepAbortable } from "@/util/abort"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 import { APICallError } from "ai"
 import { ProviderError } from "@/provider/error"
@@ -244,6 +244,12 @@ export interface LLMActivityPolicy {
   backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number, retryAfterMs?: number): number
 }
 
+const RETRY_AFTER_MS_RE = /^\d+(?:\.\d+)?$/
+const RETRY_AFTER_SECONDS_RE = /^\d+$/
+// RFC 9110 §5.6.7 HTTP-date formats: IMF-fixdate, obsolete RFC 850, and ANSI C asctime.
+const HTTP_DATE_RE =
+  /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/
+
 /**
  * Parse RFC 9110 `Retry-After` (delta-seconds or HTTP-date) and provider
  * `retry-after-ms` headers into milliseconds. Returns `undefined` when absent,
@@ -259,20 +265,27 @@ export function parseRetryAfterMs(headers?: Record<string, string>, now = Date.n
     else if (lower === "retry-after") retryAfterRaw = value
   }
   if (retryAfterMsRaw !== undefined) {
-    const parsed = Number(retryAfterMsRaw.trim())
-    if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed)
+    const trimmed = retryAfterMsRaw.trim()
+    if (RETRY_AFTER_MS_RE.test(trimmed)) {
+      const parsed = Number(trimmed)
+      if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed)
+    }
   }
   if (retryAfterRaw !== undefined) {
     const trimmed = retryAfterRaw.trim()
     if (trimmed.length > 0) {
-      const numericSeconds = Number(trimmed)
-      if (Number.isFinite(numericSeconds)) {
-        return numericSeconds > 0 ? Math.ceil(numericSeconds * 1_000) : undefined
+      if (RETRY_AFTER_SECONDS_RE.test(trimmed)) {
+        const numericSeconds = Number(trimmed)
+        if (!Number.isFinite(numericSeconds) || numericSeconds <= 0) return undefined
+        const ms = numericSeconds * 1_000
+        return Number.isFinite(ms) ? Math.ceil(ms) : undefined
       }
-      const dateMs = Date.parse(trimmed)
-      if (Number.isFinite(dateMs)) {
-        const delta = dateMs - now
-        return delta > 0 ? Math.ceil(delta) : undefined
+      if (HTTP_DATE_RE.test(trimmed)) {
+        const dateMs = Date.parse(trimmed)
+        if (Number.isFinite(dateMs)) {
+          const delta = dateMs - now
+          return delta > 0 ? Math.ceil(delta) : undefined
+        }
       }
     }
   }
@@ -373,27 +386,8 @@ export async function withLLMActivity<T>(
   sink: (event: LLMActivityEvent) => void,
   options: LLMActivityOptions = {},
 ): Promise<T> {
-  // SDK stream-start events can precede the physical response headers.
-  // Align default activity clocks with the configured transport phase while
-  // honoring an explicit caller idle window (such as EngineConfig.activity.session_llm_idle_ms)
-  // unless the provider transport explicitly overrides chunk/request timeout.
-  if (ctx.protocol || ctx.transport || policy === DefaultLLMActivityPolicy || policy === NonReplayableLLMActivityPolicy) {
-    const { headerMs, chunkMs } = transportTimeouts(ctx.provider, ctx.transport, ctx.protocol)
-    const hasCustomFirstByte = policy.firstByteMs !== DefaultLLMActivityPolicy.firstByteMs
-    const hasCustomIdle = policy !== DefaultLLMActivityPolicy && policy !== NonReplayableLLMActivityPolicy
-    const hasExplicitTransportChunk =
-      chunkMs > 0 && (ctx.transport?.chunkTimeout !== undefined || ctx.transport?.timeout !== undefined)
-    const firstByteMs = hasCustomFirstByte ? policy.firstByteMs : headerMs || policy.totalMs
-    const idleMs = !hasCustomIdle
-      ? Math.max(policy.idleMs, firstByteMs, chunkMs || policy.totalMs)
-      : hasExplicitTransportChunk
-        ? Math.max(policy.idleMs, chunkMs)
-        : policy.idleMs
-    policy = { ...policy, firstByteMs, idleMs, totalMs: Math.max(policy.totalMs, firstByteMs + idleMs) }
-  }
-  // Surface bad numeric config loudly. firstByteMs and idleMs intentionally
-  // have no ordering constraint: first-byte runs before the first upstream
-  // event, while idle starts only after that event.
+  // Surface bad numeric config loudly before resolving transport defaults so an
+  // invalid caller deadline is never masked by transport phase math.
   if (!Number.isFinite(policy.totalMs) || policy.totalMs <= 0) {
     throw new Error(`LLMActivityPolicy.totalMs must be positive (got ${policy.totalMs})`)
   }
@@ -402,6 +396,38 @@ export async function withLLMActivity<T>(
   }
   if (!Number.isFinite(policy.firstByteMs) || policy.firstByteMs <= 0) {
     throw new Error(`LLMActivityPolicy.firstByteMs must be positive (got ${policy.firstByteMs})`)
+  }
+
+  // SDK stream-start events can precede the physical response headers.
+  // Resolve transport phase defaults separately while preserving the caller's
+  // validated totalMs as the single upper bound.
+  if (ctx.protocol || ctx.transport || policy === DefaultLLMActivityPolicy || policy === NonReplayableLLMActivityPolicy) {
+    const { headerMs, chunkMs } = transportTimeouts(ctx.provider, ctx.transport, ctx.protocol)
+    const hasCustomTotal =
+      policy !== DefaultLLMActivityPolicy &&
+      policy !== NonReplayableLLMActivityPolicy &&
+      policy.totalMs !== DefaultLLMActivityPolicy.totalMs
+    const hasCustomFirstByte = policy.firstByteMs !== DefaultLLMActivityPolicy.firstByteMs
+    const hasCustomIdle = policy !== DefaultLLMActivityPolicy && policy !== NonReplayableLLMActivityPolicy
+    const hasExplicitTransportChunk =
+      chunkMs > 0 && (ctx.transport?.chunkTimeout !== undefined || ctx.transport?.timeout !== undefined)
+    const hasExplicitTransportTimeout =
+      ctx.transport?.timeout !== undefined ||
+      ctx.transport?.headerTimeout !== undefined ||
+      ctx.transport?.chunkTimeout !== undefined
+    const resolvedFirstByte = hasCustomFirstByte ? policy.firstByteMs : headerMs || policy.totalMs
+    const resolvedIdle = !hasCustomIdle
+      ? Math.max(policy.idleMs, resolvedFirstByte, chunkMs || policy.totalMs)
+      : hasExplicitTransportChunk
+        ? Math.max(policy.idleMs, chunkMs)
+        : policy.idleMs
+    const totalMs =
+      hasCustomTotal || !hasExplicitTransportTimeout
+        ? policy.totalMs
+        : Math.max(policy.totalMs, resolvedFirstByte + resolvedIdle)
+    const firstByteMs = Math.min(resolvedFirstByte, totalMs)
+    const idleMs = Math.min(resolvedIdle, totalMs)
+    policy = { ...policy, firstByteMs, idleMs, totalMs }
   }
 
   const id = Identifier.ascending("activity")
@@ -514,13 +540,14 @@ export async function withLLMActivity<T>(
 
   try {
     while (true) {
-      requireBudget(attempt, readAbortCause(external.reason))
+      const remainingBeforeAttempt = requireBudget(attempt, readAbortCause(external.reason))
 
-      // Per-attempt: first-byte timer + lazy idle monitor.
+      // Per-attempt: first-byte timer + lazy idle monitor, bounded by remaining total budget.
+      const firstByteBudgetMs = Math.min(policy.firstByteMs, remainingBeforeAttempt)
       const firstByteCtrl = new AbortController()
       const firstByteTimer = setTimeout(() => {
         firstByteCtrl.abort(makeAbortReason("first_byte", `LLMActivity first byte > ${policy.firstByteMs}ms`))
-      }, policy.firstByteMs)
+      }, firstByteBudgetMs)
       let firstByteSeen = false
       let replayUnsafe = false
 
@@ -602,7 +629,10 @@ export async function withLLMActivity<T>(
       }
       let value: T
       try {
-        value = await attemptFn(run)
+        const attemptPromise = Promise.resolve(attemptFn(run))
+        // Observe any late rejection from an uncooperative attempt after abort settlement.
+        void attemptPromise.catch(() => undefined)
+        value = await awaitWithAbort(attemptPromise, composed)
         // A transport may end the iterator instead of throwing on abort.
         composed.throwIfAborted()
       } catch (error) {

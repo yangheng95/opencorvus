@@ -22,7 +22,7 @@ import {
   normalizeGoalContractFields,
 } from "@/architect/goal-contract"
 import {
-  AcceptanceSeverity,
+  AcceptanceSpecSchema,
   ContractAuditScorerSchema,
   HeuristicScorerSchema,
   HeuristicShellSpecSchema,
@@ -105,34 +105,20 @@ const ArchitectScorerSchema = z.discriminatedUnion("type", [
   ContractAuditScorerSchema,
 ])
 
-const ArchitectAcceptanceSpecSchema = z
-  .object({
-    id: z.string().min(1).describe("Stable spec ID, e.g. 'acc-final-visual-fidelity'."),
-    source: z
-      .object({
-        kind: z.literal("requirement"),
-        id: RequirementDeclaredIDSchema.describe("Known persisted REQ-N that originated this atomic acceptance claim."),
-      })
-      .strict(),
-    title: z.string().min(1),
-    scenario: z
-      .object({
-        given: z.array(z.string().min(1)).min(1),
-        when: z.array(z.string().min(1)).min(1),
-        then: z.array(z.string().min(1)).min(1),
-      })
-      .strict()
-      .optional()
-      .describe("Gherkin Given/When/Then scenario. Optional — omit for pure code checks."),
-    scorers: z
-      .array(ArchitectScorerSchema)
-      .min(1)
-      .describe(
-        "At least one scorer. Architect-visible scorers are shell, llm_judge, prebuilt visual-feedback-verification, or contract_audit.",
-      ),
-    severity: AcceptanceSeverity,
-  })
-  .strict()
+const ArchitectAcceptanceSpecSchema = AcceptanceSpecSchema.extend({
+  source: z
+    .object({
+      kind: z.literal("requirement"),
+      id: RequirementDeclaredIDSchema.describe("Known persisted REQ-N that originated this atomic acceptance claim."),
+    })
+    .strict(),
+  scorers: z
+    .array(ArchitectScorerSchema)
+    .min(1)
+    .describe(
+      "At least one scorer. Architect-visible scorers are shell, llm_judge, prebuilt visual-feedback-verification, or contract_audit.",
+    ),
+}).strict()
 
 const ArchitectGoalContractFieldsSchema = GoalContractFieldsSchema.extend({
   acceptance_specs: z.array(ArchitectAcceptanceSpecSchema).min(1).describe("Architect-visible typed acceptance specs."),

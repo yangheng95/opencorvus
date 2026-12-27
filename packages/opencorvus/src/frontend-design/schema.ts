@@ -88,13 +88,23 @@ export const FrontendComparisonManifest = z.strictObject({
   viewport: EvidenceViewport,
   source: ComparedImage,
   rendered: ComparedImage,
-  comparison: z.strictObject({
-    dimensionsMatch: z.boolean(),
-    mismatchedPixels: z.number().int().nonnegative(),
-    totalPixels: z.number().int().positive(),
-    pixelDiffPercent: z.number().finite(),
-    ssimScore: z.number().finite(),
-  }),
+  comparison: z
+    .strictObject({
+      dimensionsMatch: z.boolean(),
+      mismatchedPixels: z.number().int().nonnegative(),
+      totalPixels: z.number().int().positive(),
+      pixelDiffPercent: z.number().finite().min(0).max(100),
+      ssimScore: z.number().finite().min(-1).max(1),
+    })
+    .superRefine((value, ctx) => {
+      if (value.mismatchedPixels > value.totalPixels) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["mismatchedPixels"],
+          message: `mismatchedPixels (${value.mismatchedPixels}) cannot exceed totalPixels (${value.totalPixels})`,
+        })
+      }
+    }),
 })
 
 const VisualSpecCategory = z.enum([

@@ -57,10 +57,14 @@ import {
   selectedPriorProjection,
   exactPriorContractGraphFromProjection,
 } from "./goal-graph-integrity"
+import {
+  insertOrReuseExactEngineArtifact,
+} from "./persist-research"
 import { goalSlug } from "./goal-mutation"
 
 export {
   ResearchArtifactContractError,
+  insertOrReuseExactEngineArtifact,
   persistTaskResearchBrief,
   persistTaskFrontendResearchBrief,
   persistTaskResearchPartial,
@@ -171,8 +175,11 @@ export function persistRequirementSet(
     issues,
     declaration,
   })
-  const id = Identifier.ascending("artifact")
-  insertEngineArtifact(db, {
+  const id = Identifier.deterministic(
+    "artifact",
+    `opencorvus.requirement-set.publication.v2\0${input.taskID}\0${input.dispatchID}\0${input.sessionID}\0${input.finalMessageID}`,
+  )
+  insertOrReuseExactEngineArtifact(db, {
     id,
     taskID: input.taskID,
     kind: "requirement_set",

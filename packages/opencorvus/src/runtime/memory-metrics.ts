@@ -3,6 +3,7 @@ import { Log } from "@/util/log"
 const log = Log.create({ service: "runtime.memory" })
 
 const DEFAULT_INTERVAL_MS = 60_000
+const MAX_TIMER_INTERVAL_MS = 2_147_483_647
 const DISABLED_VALUES = new Set(["0", "false", "no", "off"])
 
 type RuntimeMemorySnapshot = {
@@ -24,21 +25,26 @@ export namespace ServeRuntimeMemoryMetrics {
     snapshot: () => unknown | Promise<unknown>
   }
 
-  const providers = new Map<string, Provider["snapshot"]>()
+  type ProviderRegistration = {
+    snapshot: Provider["snapshot"]
+  }
+
+  const providers = new Map<string, ProviderRegistration>()
 
   export function register(provider: Provider): () => void {
     if (!provider.id.trim()) throw new Error("Runtime memory metrics provider id is required")
-    providers.set(provider.id, provider.snapshot)
+    const registration: ProviderRegistration = { snapshot: provider.snapshot }
+    providers.set(provider.id, registration)
     return () => {
-      if (providers.get(provider.id) === provider.snapshot) providers.delete(provider.id)
+      if (providers.get(provider.id) === registration) providers.delete(provider.id)
     }
   }
 
   export async function providerSnapshots(): Promise<Record<string, unknown>> {
-    const result: Record<string, unknown> = {}
-    for (const [id, snapshot] of providers) {
+    const result: Record<string, unknown> = Object.create(null)
+    for (const [id, registration] of providers) {
       try {
-        result[id] = await snapshot()
+        result[id] = await registration.snapshot()
       } catch (error) {
         result[id] = {
           error: error instanceof Error ? error.message : String(error),
@@ -48,13 +54,26 @@ export namespace ServeRuntimeMemoryMetrics {
     return result
   }
 
+  function validateIntervalMs(value: number, source: string): number | undefined {
+    if (value === 0) return undefined
+    if (!Number.isInteger(value) || value < 1 || value > MAX_TIMER_INTERVAL_MS) {
+      throw new RangeError(
+        `${source} must be 0 (disabled) or a positive integer <= ${MAX_TIMER_INTERVAL_MS}ms (got ${value})`,
+      )
+    }
+    return value
+  }
+
   export function intervalMsFromEnv(env: NodeJS.ProcessEnv = process.env): number | undefined {
-    const raw = env.OPENCORVUS_RUNTIME_MEMORY_METRICS_INTERVAL_MS
-    if (raw && DISABLED_VALUES.has(raw.toLowerCase())) return undefined
+    const raw = env.OPENCORVUS_RUNTIME_MEMORY_METRICS_INTERVAL_MS?.trim()
     if (!raw) return DEFAULT_INTERVAL_MS
-    const parsed = Number(raw)
-    if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_INTERVAL_MS
-    return Math.floor(parsed)
+    if (DISABLED_VALUES.has(raw.toLowerCase())) return undefined
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
+      throw new RangeError(
+        `OPENCORVUS_RUNTIME_MEMORY_METRICS_INTERVAL_MS must be an explicit disable value (0/false/no/off) or a positive integer <= ${MAX_TIMER_INTERVAL_MS}ms (got ${JSON.stringify(raw)})`,
+      )
+    }
+    return validateIntervalMs(Number(raw), "OPENCORVUS_RUNTIME_MEMORY_METRICS_INTERVAL_MS")
   }
 
   export async function collect(
@@ -76,7 +95,10 @@ export namespace ServeRuntimeMemoryMetrics {
   }
 
   export function start(input: { intervalMs?: number; logger?: Pick<Log.Logger, "info" | "warn"> } = {}) {
-    const intervalMs = input.intervalMs ?? intervalMsFromEnv()
+    const intervalMs =
+      input.intervalMs !== undefined
+        ? validateIntervalMs(input.intervalMs, "ServeRuntimeMemoryMetrics.start intervalMs")
+        : intervalMsFromEnv()
     const logger = input.logger ?? log
     if (!intervalMs) {
       return {

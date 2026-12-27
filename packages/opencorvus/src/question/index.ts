@@ -15,6 +15,7 @@ import {
   Answer as _Answer,
   AskInfo as _AskInfo,
   Expiry as _Expiry,
+  findDuplicateQuestionOptionValue as _findDuplicateQuestionOptionValue,
   hasSelectableAnswer as _hasSelectableAnswer,
   Info as _Info,
   Option as _Option,
@@ -245,17 +246,14 @@ export namespace Question {
   function validateQuestions(questions: Info[]) {
     questions.forEach((question, index) => {
       const questionNumber = index + 1
-      const seenValues = new Set<string>()
-      for (const option of question.options) {
-        if (seenValues.has(option.value)) {
-          const reason = `contains duplicate option value "${option.value}"`
-          throw new AnswerValidationError({
-            questionNumber,
-            reason,
-            message: `Question ${questionNumber} ${reason}`,
-          })
-        }
-        seenValues.add(option.value)
+      const duplicate = _findDuplicateQuestionOptionValue(question.options)
+      if (duplicate) {
+        const reason = `contains duplicate option value "${duplicate.value}"`
+        throw new AnswerValidationError({
+          questionNumber,
+          reason,
+          message: `Question ${questionNumber} ${reason}`,
+        })
       }
       if (_hasSelectableAnswer(question)) return
       const reason = "must provide at least one enabled option when custom answers are disabled"

@@ -36,8 +36,8 @@ export interface DecisionEntry {
 }
 
 export interface DecisionLog {
-  /** Append a decision entry. Safe to call concurrently. */
-  append(entry: { goalID?: string; phase: string; key: string; value: string; reason: string }): DecisionEntry
+  /** Append a decision entry. Safe to call concurrently. When occurrenceKey is supplied, exact replay returns the stored entry idempotently. */
+  append(entry: { goalID?: string; phase: string; key: string; value: string; reason: string; occurrenceKey?: string }): DecisionEntry
   /** Read all decisions for this task, ordered by creation time. */
   read(): DecisionEntry[]
 }
@@ -108,10 +108,14 @@ function renderContractIRValue(value: string): string | undefined {
 export function createDecisionLog(taskID: string): DecisionLog {
   return {
     append(entry) {
-      const id = Identifier.ascending("decision_log")
+      const occurrenceKey = entry.occurrenceKey?.trim()
+      const id = occurrenceKey
+        ? Identifier.deterministic("decision_log", `opencorvus.decision-log.v1\0${taskID}\0${occurrenceKey}`)
+        : Identifier.ascending("decision_log")
       const now = Date.now()
       const value = redactInlinePayloads(entry.value)
       const reason = redactInlinePayloads(entry.reason)
+      const goalID = entry.goalID ?? null
       const row = Database.immediateTransaction((db) => {
         const task = db.all<{ id: string }>(sql`SELECT id FROM engine_task WHERE id = ${taskID} LIMIT 1`)[0]
         if (!task) {
@@ -128,12 +132,28 @@ export function createDecisionLog(taskID: string): DecisionLog {
             throw new Error(`DecisionLog.append Goal ${entry.goalID} belongs to Task ${goal.task_id}, not Task ${taskID}`)
           }
         }
+        if (occurrenceKey) {
+          const existing = db.select().from(DecisionLogTable).where(eq(DecisionLogTable.id, id)).get()
+          if (existing) {
+            if (
+              existing.task_id !== taskID ||
+              existing.goal_id !== goalID ||
+              existing.phase !== entry.phase ||
+              existing.key !== entry.key ||
+              existing.value !== value ||
+              existing.reason !== reason
+            ) {
+              throw new Error(`DecisionLog.append occurrence ${occurrenceKey} has conflicting payload`)
+            }
+            return existing
+          }
+        }
         return db
           .insert(DecisionLogTable)
           .values({
             id,
             task_id: taskID,
-            goal_id: entry.goalID ?? null,
+            goal_id: goalID,
             phase: entry.phase,
             key: entry.key,
             value,

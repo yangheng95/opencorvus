@@ -36,6 +36,7 @@ function persistResearchBrief(
   input: {
     taskID: string
     goalID?: string
+    dispatchID?: string
     brief: ResearchBrief
     observedArtifactLocators?: ArtifactReadLocator[]
     sourceArtifactLocators?: ArtifactReadLocator[]
@@ -53,6 +54,7 @@ function persistFrontendResearchBrief(
   input: {
     taskID: string
     goalID?: string
+    dispatchID?: string
     brief: ResearchBrief
     observedArtifactLocators?: ArtifactReadLocator[]
     sourceArtifactLocators?: ArtifactReadLocator[]
@@ -102,6 +104,7 @@ export class ResearchArtifactContractError extends Error {
 type ResearchBriefArtifactPersistenceInput = {
   taskID: string
   goalID?: string
+  dispatchID?: string
   brief: ResearchBrief
   observedArtifactLocators?: ArtifactReadLocator[]
   sourceArtifactLocators?: ArtifactReadLocator[]
@@ -156,7 +159,10 @@ function persistResearchBriefArtifact(db: Database.TxOrDb, input: ResearchBriefA
       message: boundaryError,
     })
   }
-  const id = Identifier.ascending("artifact")
+  const id = Identifier.deterministic(
+    "artifact",
+    `opencorvus.research-brief.publication.v1\0${input.taskID}\0${input.kind}\0${input.dispatchID ?? ""}\0${brief.metadata.research_session_id}\0${brief.metadata.created_for_message_id}`,
+  )
   const provenance = artifactConsumptionProvenance(input)
   const payload =
     input.kind === "frontend_research_brief"
@@ -180,20 +186,20 @@ function persistResearchBriefArtifact(db: Database.TxOrDb, input: ResearchBriefA
           ...brief,
           ...provenance,
         }
-  insertEngineArtifact(db, {
+  return insertOrReuseExactEngineArtifact(db, {
     id,
     taskID: input.taskID,
     kind: input.kind,
     label: input.kind === "research_brief" ? "ResearchBrief" : "FrontendResearchBrief",
     payload,
     timeCreated: input.now,
-  })
-  return id
+  }).id
 }
 
 export function persistTaskResearchBrief(input: {
   taskID: string
   goalID?: string
+  dispatchID?: string
   brief: ResearchBrief
   observedArtifactLocators?: ArtifactReadLocator[]
   sourceArtifactLocators?: ArtifactReadLocator[]
@@ -203,6 +209,7 @@ export function persistTaskResearchBrief(input: {
     persistResearchBrief(db, {
       taskID: input.taskID,
       goalID: input.goalID,
+      dispatchID: input.dispatchID,
       brief: input.brief,
       observedArtifactLocators: input.observedArtifactLocators,
       sourceArtifactLocators: input.sourceArtifactLocators,
@@ -214,6 +221,7 @@ export function persistTaskResearchBrief(input: {
 export function persistTaskFrontendResearchBrief(input: {
   taskID: string
   goalID?: string
+  dispatchID?: string
   brief: ResearchBrief
   observedArtifactLocators?: ArtifactReadLocator[]
   sourceArtifactLocators?: ArtifactReadLocator[]
@@ -232,6 +240,7 @@ export function persistTaskFrontendResearchBrief(input: {
     persistFrontendResearchBrief(db, {
       taskID: input.taskID,
       goalID: input.goalID,
+      dispatchID: input.dispatchID,
       brief: input.brief,
       observedArtifactLocators: input.observedArtifactLocators,
       sourceArtifactLocators: input.sourceArtifactLocators,
@@ -300,7 +309,7 @@ export function insertOrReuseExactEngineArtifact(
     existing.task_id !== input.taskID ||
     existing.kind !== input.kind ||
     existing.label !== input.label ||
-    !isDeepStrictEqual(existing.payload, input.payload)
+    !isDeepStrictEqual(existing.payload, JSON.parse(JSON.stringify(input.payload)))
   ) {
     throw new Error(`Engine Artifact ${input.id} exact publication identity drift`)
   }

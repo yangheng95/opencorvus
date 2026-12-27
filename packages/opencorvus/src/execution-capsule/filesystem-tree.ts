@@ -2,7 +2,11 @@ import { createHash } from "node:crypto"
 import { constants, type Dirent } from "node:fs"
 import { lstat, open, readdir, readlink, realpath } from "node:fs/promises"
 import path from "node:path"
-import { TaskArtifactRelativePathSchema, type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
+import {
+  compareWorkspaceTreePaths,
+  TaskArtifactRelativePathSchema,
+  type WorkspaceTreeSnapshot,
+} from "@opencorvus-ai/plugin"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
@@ -56,9 +60,7 @@ type ExecutionCapsuleDirectoryEntryIdentity = {
   type: "directory" | "file" | "symlink" | "other"
 }
 
-export function canonicalPathOrder(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
+export const canonicalPathOrder = compareWorkspaceTreePaths
 
 export function inspectionConflict(
   pathname: string,

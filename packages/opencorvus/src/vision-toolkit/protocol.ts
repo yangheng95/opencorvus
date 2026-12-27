@@ -35,35 +35,56 @@ export class VisionToolkitError extends NamedError.create(
   }
 }
 
-const VisionInspectActionSchema = z.enum(["inspect", "grid", "diff"])
+const VisionInspectCommonFields = {
+  filePath: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("Raster image path or project attachment locator (reference/baseline image for `diff`)."),
+  comparePath: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Candidate raster image path or attachment locator (required when `action` is `diff`)."),
+  maxColors: numericInput(z.number().int().min(3).max(MAX_VISION_COLORS))
+    .optional()
+    .describe(`Max distinct visible RGBA colors by frequency for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
+  gridDivisions: numericInput(z.number().int().min(4).max(20))
+    .optional()
+    .describe("Grid divisions per axis for `grid` (4..20, default 10 -> step 100 in 0..1000 coords)."),
+  threshold: numericInput(z.number().min(0).max(1))
+    .optional()
+    .describe("Perceptual heatmap tolerance 0..1 for `diff` (default 0.1). Both exactChanges and nativeSamples are independent of this threshold."),
+}
 
-export const VisionInspectParamsSchema = z
-  .object({
-    action: VisionInspectActionSchema.describe(
-      "`inspect`: dimensions, non-background bounds (px + 0..1000), dominant hex palette & WCAG contrast. `grid`: overlay 0..1000 + px coordinate ruler grid. `diff`: SSIM + pixelmatch score, diff regions (px + 0..1000) & heatmap.",
-    ),
-    filePath: z
-      .string()
-      .trim()
-      .min(1)
-      .describe("Raster image path or project attachment locator (reference/baseline image for `diff`)."),
-    comparePath: z
-      .string()
-      .trim()
-      .min(1)
-      .optional()
-      .describe("Candidate raster image path or attachment locator (required when `action` is `diff`)."),
-    maxColors: numericInput(z.number().int().min(3).max(MAX_VISION_COLORS))
-      .optional()
-      .describe(`Max distinct visible RGBA colors by frequency for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
-    gridDivisions: numericInput(z.number().int().min(4).max(20))
-      .optional()
-      .describe("Grid divisions per axis for `grid` (4..20, default 10 -> step 100 in 0..1000 coords)."),
-    threshold: numericInput(z.number().min(0).max(1))
-      .optional()
-      .describe("Perceptual heatmap tolerance 0..1 for `diff` (default 0.1). Both exactChanges and nativeSamples are independent of this threshold."),
-  })
-  .strict()
+export const VisionInspectParamsSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z
+        .literal("inspect")
+        .describe("`inspect`: dimensions, non-background bounds (px + 0..1000), dominant hex palette & WCAG contrast."),
+      ...VisionInspectCommonFields,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("grid").describe("`grid`: overlay 0..1000 + px coordinate ruler grid."),
+      ...VisionInspectCommonFields,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("diff").describe("`diff`: SSIM + pixelmatch score, diff regions (px + 0..1000) & heatmap."),
+      ...VisionInspectCommonFields,
+      comparePath: z
+        .string()
+        .trim()
+        .min(1)
+        .describe("Candidate raster image path or attachment locator (required when `action` is `diff`)."),
+    })
+    .strict(),
+])
 
 export type VisionInspectParams = z.infer<typeof VisionInspectParamsSchema>
 

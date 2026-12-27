@@ -412,7 +412,7 @@ export namespace AttachmentStore {
             projectID, name, abs: published.verifiedBytes ? abs : stagingBlob,
             metadataAbs: published.reference ? metadataAbs : stagingMetadata, sha, size: data.byteLength,
           })
-          if (!staged.intact || staged.reference?.mime !== mime) {
+          if (!staged.intact || !staged.reference || !sameMimeIdentity(staged.reference.mime, mime)) {
             throw new Error(`AttachmentStore.write: staged pair failed integrity validation for ${projectID}/${name}`)
           }
           await stage(index + 1)

@@ -43,20 +43,39 @@ export interface RequirementsOutputToolOptions {
 
 export function materializeRequirementsRegisterDecisionTool(
   raw: Record<string, unknown>,
-  onDecision?: (decision: RegisteredDecision) => void,
+  hooks?:
+    | ((decision: RegisteredDecision & { id: string }) => void)
+    | {
+        onDecision?: (decision: RegisteredDecision & { id: string }) => void
+        assertMutable?: () => string | undefined
+      },
 ) {
   const input = z
     .object({ taskID: z.string().min(1), decisionPhase: z.string().min(1) })
     .strict()
     .parse(raw)
+  const onDecision = typeof hooks === "function" ? hooks : hooks?.onDecision
+  const assertMutable = typeof hooks === "function" ? undefined : hooks?.assertMutable
   const decisionLog = createDecisionLog(input.taskID)
   return bindStageToolMaterializer(
     tool({
       description: "Register a foundational technical or scope-calibration decision in the Task Decision Log.",
       inputSchema: DecisionRegistrationSchema,
-      execute: async ({ key, value, reason }) => {
-        const stored = decisionLog.append({ phase: input.decisionPhase, key, value, reason })
-        onDecision?.({ key: stored.key, value: stored.value, reason: stored.reason })
+      execute: async ({ key, value, reason }, execOptions) => {
+        const immutableError = assertMutable?.()
+        if (immutableError) return immutableError
+        const toolCallID =
+          typeof execOptions?.toolCallId === "string" && execOptions.toolCallId.trim().length > 0
+            ? execOptions.toolCallId.trim()
+            : undefined
+        const stored = decisionLog.append({
+          phase: input.decisionPhase,
+          key,
+          value,
+          reason,
+          ...(toolCallID ? { occurrenceKey: `requirements:${input.decisionPhase}:${toolCallID}` } : {}),
+        })
+        onDecision?.({ id: stored.id, key: stored.key, value: stored.value, reason: stored.reason })
         return `OK: decision "${stored.key}=${stored.value}" registered`
       },
     }),
@@ -105,6 +124,11 @@ function emptyCollector(): RequirementsCollector {
 export function createRequirementsOutputToolFactory(options: RequirementsOutputToolOptions) {
   const taskID = z.string().trim().min(1).parse(options.taskID)
   let collector = emptyCollector()
+  let recordedDecisionIDs = new Set<string>()
+  const finalizedMutationError = () =>
+    collector.finalization
+      ? "Error: Requirements coverage was already finalized for this Turn; collector and Decision Log are immutable after finalization."
+      : undefined
   const materializeExact = (toolID: string) => {
     if (toolID === "register_requirement")
       return tool({
@@ -118,6 +142,8 @@ export function createRequirementsOutputToolFactory(options: RequirementsOutputT
           non_goals,
           evidence_refs = [],
         }: z.infer<typeof RequirementRegistrationSchema>) => {
+          const immutableError = finalizedMutationError()
+          if (immutableError) return immutableError
           if (collector.requirements.some((r) => r.id === id)) return `Error: ${id} already registered`
           collector.requirements.push({ id, type, description, acceptance, non_goals, evidence_refs })
           return `OK: ${id} registered (${collector.requirements.length} total)`
@@ -126,7 +152,14 @@ export function createRequirementsOutputToolFactory(options: RequirementsOutputT
     if (toolID === "register_decision") {
       return materializeRequirementsRegisterDecisionTool(
         { taskID, decisionPhase: options.decisionPhase ?? "requirements" },
-        (decision) => collector.decisions.push(decision),
+        {
+          assertMutable: finalizedMutationError,
+          onDecision(decision) {
+            if (recordedDecisionIDs.has(decision.id)) return
+            recordedDecisionIDs.add(decision.id)
+            collector.decisions.push({ key: decision.key, value: decision.value, reason: decision.reason })
+          },
+        },
       )
     }
     if (toolID === "finalize_requirements")
@@ -150,6 +183,7 @@ export function createRequirementsOutputToolFactory(options: RequirementsOutputT
     /** Reset collector between retry attempts. */
     reset() {
       collector = emptyCollector()
+      recordedDecisionIDs = new Set<string>()
       return collector
     },
     /** Get current collector reference. */

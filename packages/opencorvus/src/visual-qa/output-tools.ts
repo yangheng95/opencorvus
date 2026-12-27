@@ -245,13 +245,17 @@ export function materializeVisualQaProblemDomRegionTool(
         }
         const row = { ...parsed, annotated_evidence_refs: annotation.annotatedEvidenceRefs }
         const status = onRegion?.(row) ?? "registered"
-        const annotationText =
-          row.annotated_evidence_refs.length > 0
-            ? `; annotated_evidence_refs=${row.annotated_evidence_refs.join(", ")}`
-            : annotation.diagnostics.length > 0
-              ? `; annotation_diagnostics=${annotation.diagnostics.join("; ")}`
-              : ""
-        return `OK: visual QA problem_dom_region "${row.id}" ${status}${annotationText}`
+        const parts: string[] = []
+        if (row.annotated_evidence_refs.length > 0) {
+          parts.push(
+            `annotated_evidence_refs=${row.annotated_evidence_refs.map(formatVisualQaArtifactLocator).join(", ")}`,
+          )
+        }
+        if (annotation.diagnostics.length > 0) {
+          parts.push(`annotation_diagnostics=${annotation.diagnostics.join("; ")}`)
+        }
+        const suffix = parts.length > 0 ? `; ${parts.join("; ")}` : ""
+        return `OK: visual QA problem_dom_region "${row.id}" ${status}${suffix}`
       },
     }),
     { id: "visual-qa.problem-dom-region", input: context },

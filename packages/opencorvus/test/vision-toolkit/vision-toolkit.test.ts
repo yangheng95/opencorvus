@@ -31,7 +31,8 @@ import { acquireProcessLock } from "../../src/util/process-lock"
 import { withTimeout } from "../../src/util/await-with-timeout"
 import { FifoPermitPool } from "../../src/util/queue"
 import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
-import { type DiffRegionEntry, VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
+import { type DiffRegionEntry, VISION_TOOLKIT_TOOL_IDS, VisionInspectParamsSchema, VisionToolkitError } from "../../src/vision-toolkit/protocol"
+import { VisionToolkitService } from "../../src/vision-toolkit/service"
 import { VisionInspectTool } from "../../src/vision-toolkit/tools"
 import { summarizeDiffRegions } from "../../src/vision-toolkit/diff-regions"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -1671,9 +1672,10 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         })
 
         // 4. Positive typed error contract mappings
+        expect(VisionInspectParamsSchema.safeParse({ action: "diff", filePath: "ui/baseline.png" }).success).toBe(false)
         let missingCompareError: unknown
         try {
-          await tool.execute({ action: "diff", filePath: "ui/baseline.png" }, ctx)
+          await new VisionToolkitService().execute({ action: "diff", filePath: "ui/baseline.png" } as never, ctx)
         } catch (error) {
           missingCompareError = error
         }

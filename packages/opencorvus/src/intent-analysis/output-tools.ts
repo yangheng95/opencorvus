@@ -25,6 +25,7 @@ import type {
 } from "./types"
 import { FactCheckItemListSchema } from "@/fact-check/schema"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
+import { refineQuestionAnswerability } from "@/question/types"
 
 const INTENT_CLASSES = [
   "question",
@@ -75,13 +76,7 @@ export const IntentClarificationInputSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.options.length === 0 && value.custom !== true) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Free-form-only clarification questions must set custom=true.",
-        path: ["custom"],
-      })
-    }
+    refineQuestionAnswerability(value, ctx)
   })
 
 // ---------------------------------------------------------------------------

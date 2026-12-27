@@ -122,6 +122,7 @@ export function createFrontendResearchStageDispatcher(dependencies: FrontendRese
               persistTaskFrontendResearchBrief({
                 taskID: dependencies.taskID,
                 goalID: undefined,
+                dispatchID,
                 brief: result.brief,
                 observedArtifactLocators: provenance.observedArtifactLocators,
                 sourceArtifactLocators: provenance.sourceArtifactLocators,

@@ -250,6 +250,12 @@ function researchSnapshot(collector: ResearchCollector, options: { expectedWebpa
   if (collector.bundle.full_markdown_sections.length > RESEARCH_BUNDLE_LIMITS.sections) {
     return incomplete(`full_markdown_sections exceeds ${RESEARCH_BUNDLE_LIMITS.sections} sections.`)
   }
+  if (collector.bundle.evidence_notes.length > RESEARCH_BUNDLE_LIMITS.evidenceNotes) {
+    return incomplete(`evidence_notes exceeds ${RESEARCH_BUNDLE_LIMITS.evidenceNotes} notes.`)
+  }
+  if (collector.bundle.citation_map.length > RESEARCH_BUNDLE_LIMITS.citations) {
+    return incomplete(`citation_map exceeds ${RESEARCH_BUNDLE_LIMITS.citations} citations.`)
+  }
   const rendered = {
     full_markdown: renderResearchBundleMarkdown(collector.bundle),
     evidence_json: JSON.stringify({ evidence_notes: collector.bundle.evidence_notes }, null, 2),
@@ -655,6 +661,9 @@ export function createResearchOutputTools(
           collector.bundle.evidence_notes[idx] = parsed
           return `OK: evidence note "${parsed.evidence_id}" overwritten`
         }
+        if (collector.bundle.evidence_notes.length >= RESEARCH_BUNDLE_LIMITS.evidenceNotes) {
+          return `Error: evidence_notes allows ${RESEARCH_BUNDLE_LIMITS.evidenceNotes} notes. Reuse an existing evidence_id to revise its observations.`
+        }
         collector.bundle.evidence_notes.push(parsed)
         return `OK: evidence note "${parsed.evidence_id}" registered (${collector.bundle.evidence_notes.length} total)`
       },
@@ -675,6 +684,9 @@ export function createResearchOutputTools(
         if (idx >= 0) {
           collector.bundle.citation_map[idx] = parsed
           return `OK: citation "${parsed.claim_id}" overwritten`
+        }
+        if (collector.bundle.citation_map.length >= RESEARCH_BUNDLE_LIMITS.citations) {
+          return `Error: citation_map allows ${RESEARCH_BUNDLE_LIMITS.citations} citations. Reuse an existing claim_id to revise its entry.`
         }
         collector.bundle.citation_map.push(parsed)
         return `OK: citation "${parsed.claim_id}" registered (${collector.bundle.citation_map.length} total)`

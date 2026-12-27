@@ -48,9 +48,39 @@ export function hasSelectableAnswer(question: Pick<Info, "options" | "custom">):
   return question.custom !== false || question.options.some((option) => !option.disabled)
 }
 
-export const AskInfo = Info.refine(hasSelectableAnswer, {
-  message: "Closed questions (custom: false) must include at least one enabled option.",
-})
+export function findDuplicateQuestionOptionValue(
+  options: ReadonlyArray<Pick<Option, "value">>,
+): { index: number; value: string } | undefined {
+  const seen = new Set<string>()
+  for (const [index, option] of options.entries()) {
+    if (seen.has(option.value)) return { index, value: option.value }
+    seen.add(option.value)
+  }
+  return undefined
+}
+
+export function refineQuestionAnswerability(
+  question: Pick<Info, "options" | "custom">,
+  ctx: z.RefinementCtx,
+): void {
+  const duplicate = findDuplicateQuestionOptionValue(question.options)
+  if (duplicate) {
+    ctx.addIssue({
+      code: "custom",
+      message: `Duplicate option value ${JSON.stringify(duplicate.value)} is not allowed.`,
+      path: ["options", duplicate.index, "value"],
+    })
+  }
+  if (!hasSelectableAnswer(question)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Closed questions (custom: false) must include at least one enabled option.",
+      path: ["custom"],
+    })
+  }
+}
+
+export const AskInfo = Info.superRefine(refineQuestionAnswerability)
 export type AskInfo = z.infer<typeof AskInfo>
 
 export const Answer = z.array(z.string()).meta({

@@ -555,6 +555,12 @@ export namespace TestHooks {
   }
 }
 
+export function waitForPendingDurableDrain(id: string): Promise<void> {
+  const entry = ownedPublicationOwners.get(id)
+  if (!entry?.pending) return Promise.resolve()
+  return entry.pending.catch(() => undefined)
+}
+
 export function drainAfterCommit(id: string, directory: string) {
   if (automaticDrainSuppressedForTest) return
   Database.runOutsideContext(() => {

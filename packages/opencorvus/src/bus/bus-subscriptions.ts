@@ -99,8 +99,32 @@ export const InstanceDisposed = BusEvent.define(
   }),
 )
 
+export function evaluateSubscriptionMatches(
+  sub: Subscription,
+  type: string,
+): { matched: true } | { matched: false } | { matched: "error"; error: unknown } {
+  if (!sub.matches) return { matched: true }
+  try {
+    return { matched: Boolean(sub.matches(type)) }
+  } catch (error) {
+    return { matched: "error", error }
+  }
+}
+
 export function matchingSubscriptions(subscriptions: Map<string, Subscription[]>, key: string, type: string) {
-  return (subscriptions.get(key) ?? []).filter(sub => !sub.matches || sub.matches(type))
+  return (subscriptions.get(key) ?? []).filter((sub) => {
+    const outcome = evaluateSubscriptionMatches(sub, type)
+    if (outcome.matched === "error") {
+      log.warn("transient Bus filter failed", {
+        type,
+        subscriberID: sub.id,
+        source: sub.source,
+        error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
+      })
+      return false
+    }
+    return outcome.matched
+  })
 }
 
 async function dispatchPhase(
@@ -111,8 +135,20 @@ async function dispatchPhase(
 ) {
   const pending: Array<Promise<unknown>> = []
   let index = 0
-  const match = matchingSubscriptions(subscriptions, key, payload.type)
-  for (const sub of match) {
+  const candidates = [...(subscriptions.get(key) ?? [])]
+  for (const sub of candidates) {
+    const label = `${payload.type}/${sub.source ?? "unknown"}`
+    const matchOutcome = evaluateSubscriptionMatches(sub, payload.type)
+    if (matchOutcome.matched === false) continue
+    if (matchOutcome.matched === "error") {
+      pending.push(
+        Promise.reject(matchOutcome.error).catch((err) => {
+          log.warn("subscriber filter failed", { type: payload.type, label, error: String(err) })
+          throw err
+        }),
+      )
+      continue
+    }
     if (isBusTraceEnabled()) {
       index += 1
       traceBus({
@@ -123,7 +159,6 @@ async function dispatchPhase(
         source: sub.source,
       })
     }
-    const label = `${payload.type}/${sub.source ?? "unknown"}`
     const phase = key === "*" ? "wildcard" : "exact"
     const activityKey = `${phase}:${sub.id}`
     activity?.pending.set(activityKey, {

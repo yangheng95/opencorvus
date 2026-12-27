@@ -101,31 +101,32 @@ export const RequirementCoverageReceiptSchema = z
   })
   .strict()
 
+const RequirementListSchema = z.array(RequirementSchema).superRefine((requirements, context) => {
+  const seen = new Set<string>()
+  for (const [index, requirement] of requirements.entries()) {
+    if (seen.has(requirement.id)) {
+      context.addIssue({
+        code: "custom",
+        path: [index, "id"],
+        message: `RequirementSet contains duplicate identity ${requirement.id}`,
+      })
+    }
+    seen.add(requirement.id)
+  }
+})
+
 export const RequirementSetSchema = z
   .object({
-    requirements: z.array(RequirementSchema),
+    requirements: RequirementListSchema,
     decisions: z.array(RequirementsDecisionSchema),
   })
   .strict()
-  .superRefine((value, context) => {
-    const seen = new Set<string>()
-    for (const [index, requirement] of value.requirements.entries()) {
-      if (seen.has(requirement.id)) {
-        context.addIssue({
-          code: "custom",
-          path: ["requirements", index, "id"],
-          message: `RequirementSet contains duplicate identity ${requirement.id}`,
-        })
-      }
-      seen.add(requirement.id)
-    }
-  })
 
 export type RequirementSet = z.infer<typeof RequirementSetSchema>
 
 export const RequirementSetArtifactPayloadSchema = ArtifactConsumptionProvenanceSchema.safeExtend({
   schema_version: z.literal(2),
-  requirements: RequirementSetSchema.shape.requirements,
+  requirements: RequirementListSchema,
   decisions: RequirementSetSchema.shape.decisions,
   producer: z
     .object({

@@ -111,6 +111,13 @@ export async function annotateVisualQaProblemDomRegion(input: {
       bboxOverride: evidence.bboxOverride,
     })
     diagnostics.push(...render.diagnostics)
+    if (render.error) {
+      return {
+        annotatedEvidenceRefs,
+        diagnostics,
+        error: render.error,
+      }
+    }
     annotatedEvidenceRefs.push(
       await persistVisualQaDomAnnotation({
         projectID,
@@ -417,7 +424,7 @@ async function renderAnnotatedPng(input: {
   sourceRef: string
   region: VisualQaProblemDomRegion
   bboxOverride?: ImageBox
-}): Promise<{ diagnostics: string[] }> {
+}): Promise<{ diagnostics: string[]; error?: string }> {
   const image = sharp(input.inputBytes, { failOn: "error" })
   const metadata = await image.metadata()
   const width = metadata.width
@@ -426,10 +433,14 @@ async function renderAnnotatedPng(input: {
 
   const mapped = mapDomBoxToImage({
     bbox: input.bboxOverride ?? input.region.bbox!,
-    viewport: input.region.viewport,
+    viewport: input.bboxOverride ? undefined : input.region.viewport,
+    captureSpace: Boolean(input.bboxOverride),
     imageWidth: width,
     imageHeight: height,
   })
+  if ("error" in mapped) {
+    return { diagnostics: mapped.diagnostics, error: mapped.error }
+  }
   const labelLines = annotationLabelLines(input.region, input.sourceRef, mapped.mode)
   const overlay = annotationSvg({
     width,
@@ -451,64 +462,63 @@ interface ImageBox {
   height: number
 }
 
-function mapDomBoxToImage(input: {
+export function mapDomBoxToImage(input: {
   bbox: NonNullable<VisualQaProblemDomRegion["bbox"]>
   viewport?: VisualQaProblemDomRegion["viewport"]
+  captureSpace?: boolean
   imageWidth: number
   imageHeight: number
-}): { box: ImageBox; mode: string; diagnostics: string[] } {
-  const direct = normalizeBox(input.bbox)
-  if (boxFitsImage(direct, input.imageWidth, input.imageHeight)) {
-    return { box: direct, mode: "css-pixel", diagnostics: [] }
+}): { box: ImageBox; mode: string; diagnostics: string[] } | { error: string; diagnostics: string[] } {
+  const { bbox, viewport, captureSpace, imageWidth, imageHeight } = input
+  if (
+    !Number.isFinite(bbox.x) ||
+    !Number.isFinite(bbox.y) ||
+    !Number.isFinite(bbox.width) ||
+    !Number.isFinite(bbox.height) ||
+    bbox.width <= 0 ||
+    bbox.height <= 0
+  ) {
+    const detail = `DOM bbox (${bbox.x},${bbox.y},${bbox.width}x${bbox.height}) is collapsed or non-finite and cannot identify a visible region.`
+    return { error: detail, diagnostics: [detail] }
   }
-  if (input.viewport) {
-    const scaled = normalizeBox({
-      x: input.bbox.x * (input.imageWidth / input.viewport.width),
-      y: input.bbox.y * (input.imageHeight / input.viewport.height),
-      width: input.bbox.width * (input.imageWidth / input.viewport.width),
-      height: input.bbox.height * (input.imageHeight / input.viewport.height),
-    })
-    if (boxFitsImage(scaled, input.imageWidth, input.imageHeight)) {
-      return { box: scaled, mode: "viewport-scaled", diagnostics: [] }
+
+  let scale = 1
+  let baseMode = "css-pixel"
+  if (captureSpace) {
+    scale = 1
+    baseMode = "capture-pixel"
+  } else if (viewport) {
+    scale = viewport.device_scale_factor ?? imageWidth / viewport.width
+    baseMode = scale === 1 ? "css-pixel" : "viewport-scaled"
+  }
+
+  const rawLeft = bbox.x * scale
+  const rawTop = bbox.y * scale
+  const rawRight = (bbox.x + bbox.width) * scale
+  const rawBottom = (bbox.y + bbox.height) * scale
+
+  const left = Math.max(0, Math.min(imageWidth, Math.round(rawLeft)))
+  const top = Math.max(0, Math.min(imageHeight, Math.round(rawTop)))
+  const right = Math.max(0, Math.min(imageWidth, Math.round(rawRight)))
+  const bottom = Math.max(0, Math.min(imageHeight, Math.round(rawBottom)))
+
+  if (right <= left || bottom <= top) {
+    const detail = `DOM bbox (${bbox.x},${bbox.y},${bbox.width}x${bbox.height}) has no visible intersection with image ${imageWidth}x${imageHeight}.`
+    return { error: detail, diagnostics: [detail] }
+  }
+
+  const clipped = rawLeft < 0 || rawTop < 0 || rawRight > imageWidth || rawBottom > imageHeight
+  const box: ImageBox = { x: left, y: top, width: right - left, height: bottom - top }
+  if (clipped) {
+    return {
+      box,
+      mode: `clamped-${baseMode}`,
+      diagnostics: [
+        `DOM bbox exceeded screenshot bounds; annotation was clamped to image ${imageWidth}x${imageHeight}.`,
+      ],
     }
   }
-  return {
-    box: clampBoxToImage(direct, input.imageWidth, input.imageHeight),
-    mode: "clamped-css-pixel",
-    diagnostics: [
-      `DOM bbox exceeded screenshot bounds; annotation was clamped to image ${input.imageWidth}x${input.imageHeight}.`,
-    ],
-  }
-}
-
-function normalizeBox(box: ImageBox): ImageBox {
-  return {
-    x: finiteNonnegative(box.x),
-    y: finiteNonnegative(box.y),
-    width: Math.max(1, finiteNonnegative(box.width)),
-    height: Math.max(1, finiteNonnegative(box.height)),
-  }
-}
-
-function finiteNonnegative(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, value) : 0
-}
-
-function boxFitsImage(box: ImageBox, width: number, height: number): boolean {
-  return box.x < width && box.y < height && box.x + box.width <= width && box.y + box.height <= height
-}
-
-function clampBoxToImage(box: ImageBox, width: number, height: number): ImageBox {
-  const x = Math.min(Math.max(0, box.x), Math.max(0, width - 1))
-  const y = Math.min(Math.max(0, box.y), Math.max(0, height - 1))
-  const maxWidth = Math.max(1, width - x)
-  const maxHeight = Math.max(1, height - y)
-  return {
-    x,
-    y,
-    width: Math.min(Math.max(1, box.width), maxWidth),
-    height: Math.min(Math.max(1, box.height), maxHeight),
-  }
+  return { box, mode: baseMode, diagnostics: [] }
 }
 
 function annotationLabelLines(region: VisualQaProblemDomRegion, sourceRef: string, coordinateMode: string): string[] {

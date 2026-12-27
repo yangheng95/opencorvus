@@ -113,25 +113,55 @@ class GlobalEventBus {
   }
 
   async emit(eventName: "event", ...args: GlobalBusEvents["event"]): Promise<boolean> {
-    try {
-      return await this.emitAndWait(eventName, ...args)
-    } catch (error) {
-      log.warn("global bus listener failed", { error: errorMessage(error) })
-      return [...this.registrations].some((registration) => registration.eventName === eventName)
+    const outcome = await this.dispatchEvent(eventName, args)
+    if (outcome.failures.length > 0) {
+      log.warn("global bus listener failed", {
+        error: errorMessage(new AggregateError(outcome.failures, `${outcome.failures.length} global bus listener(s) failed`)),
+      })
     }
+    return outcome.matchedCount > 0
   }
 
   // Only transient projections can narrow their scope. A durable effect has to
   // remain discoverable under its original identity during recovery.
-  private matching(eventName: "event", event: GlobalEvent) {
-    return [...this.registrations].filter(
-      (entry) => entry.eventName === eventName && (!entry.matches || entry.matches(event)),
-    )
+  private evaluateRegistrationMatch(
+    entry: {
+      eventName: "event"
+      id: string
+      durable: boolean
+      matches?: GlobalEventFilter
+      source?: string
+    },
+    eventName: "event",
+    event: GlobalEvent,
+  ): { matched: true } | { matched: false } | { matched: "error"; error: unknown } {
+    if (entry.eventName !== eventName) return { matched: false }
+    if (!entry.matches) return { matched: true }
+    try {
+      return { matched: Boolean(entry.matches(event)) }
+    } catch (error) {
+      return { matched: "error", error }
+    }
   }
 
-  async emitAndWait(eventName: "event", ...args: GlobalBusEvents["event"]): Promise<boolean> {
-    const listeners = this.matching(eventName, args[0])
-    const occurrenceID = args[0]?.payload?.occurrenceID
+  private async dispatchEvent(eventName: "event", args: GlobalBusEvents["event"]) {
+    const event = args[0]
+    const listeners: Array<{
+      eventName: "event"
+      callback: (...args: GlobalBusEvents["event"]) => unknown
+      id: string
+      durable: boolean
+      effectContract?: "idempotent_by_occurrence"
+      matches?: GlobalEventFilter
+      source?: string
+    }> = []
+    const filterFailures: unknown[] = []
+    for (const entry of [...this.registrations]) {
+      const match = this.evaluateRegistrationMatch(entry, eventName, event)
+      if (match.matched === true) listeners.push(entry)
+      else if (match.matched === "error") filterFailures.push(match.error)
+    }
+    const occurrenceID = event?.payload?.occurrenceID
     const deliveryID = randomUUID()
     const pending = typeof occurrenceID === "string"
       ? new Map<string, { id: string; durable: boolean; source?: string }>()
@@ -152,13 +182,21 @@ class GlobalEventBus {
       }),
     )
     if (pending) this.activeDeliveries.delete(deliveryID)
-    const failures = settled
+    const callbackFailures = settled
       .filter((result): result is PromiseRejectedResult => result.status === "rejected")
       .map((result) => result.reason)
-    if (failures.length > 0) {
-      throw new AggregateError(failures, `${failures.length} global bus listener(s) failed`)
+    return {
+      matchedCount: listeners.length,
+      failures: [...filterFailures, ...callbackFailures],
     }
-    return listeners.length > 0
+  }
+
+  async emitAndWait(eventName: "event", ...args: GlobalBusEvents["event"]): Promise<boolean> {
+    const outcome = await this.dispatchEvent(eventName, args)
+    if (outcome.failures.length > 0) {
+      throw new AggregateError(outcome.failures, `${outcome.failures.length} global bus listener(s) failed`)
+    }
+    return outcome.matchedCount > 0
   }
 
   deliveryActivitySnapshot(occurrenceID?: string) {
@@ -181,14 +219,31 @@ class GlobalEventBus {
   }
 
   deliveryTargets(eventName: "event", event: GlobalEvent) {
-    return this.matching(eventName, event).map((registration) => {
-      return {
+    const matched: Array<{
+      id: string
+      durable: boolean
+      effectContract?: "idempotent_by_occurrence"
+      deliver: () => unknown
+    }> = []
+    for (const registration of [...this.registrations]) {
+      const outcome = this.evaluateRegistrationMatch(registration, eventName, event)
+      if (outcome.matched === "error") {
+        log.warn("transient global bus filter failed", {
+          subscriberID: registration.id,
+          source: registration.source,
+          error: errorMessage(outcome.error),
+        })
+        continue
+      }
+      if (!outcome.matched) continue
+      matched.push({
         id: registration.id,
         durable: registration.durable,
         effectContract: registration.effectContract,
         deliver: () => Reflect.apply(registration.callback, this, [event]),
-      }
-    })
+      })
+    }
+    return matched
   }
 }
 

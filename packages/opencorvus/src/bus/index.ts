@@ -19,11 +19,11 @@ import * as durable from "./bus-durable-runtime"
 const {
   log,
   state,
-  matchingSubscriptions,
   occurrenceID,
   causationContext,
 } = subscriptions
 const { requiresControl } = deliveryPhases
+const transactionDurablePublications = new WeakMap<object, string[]>()
 
 export namespace Bus {
   export type Causation = subscriptions.Causation
@@ -51,15 +51,16 @@ export namespace Bus {
   export import TestHooks = durable.TestHooks
 
   // Only transaction-owned, explicitly rebuildable projections can be live.
-  // Freeze the transient recipients in the writer snapshot so that a later
-  // scheduler definition cannot consume this change during post-commit drain.
+  // Freeze the transient recipients in the writer snapshot without invoking
+  // transient matchers inside the SQLite transaction; post-commit dispatch
+  // applies the per-registration error boundary.
   function localProjection(db: Database.TxOrDb, projectID: string, payload: Envelope) {
     if (GlobalBus.hasDurableTargets() || (!state().features.taskControlPlane && requiresControl(payload.type))) return
     const recipients = new Map<string, subscriptions.Subscription[]>()
     let definitionsChecked = false
     for (const key of [payload.type, "*"]) {
       const local: subscriptions.Subscription[] = []
-      for (const sub of matchingSubscriptions(state().subscriptions, key, payload.type)) {
+      for (const sub of state().subscriptions.get(key) ?? []) {
         if (!sub.durable) {
           local.push(sub)
           continue
@@ -146,10 +147,16 @@ export namespace Bus {
         const payload = { occurrenceID: id, type: def.type, properties: parsed }
         const recipients = localProjection(db, owner.projectID, payload)
         if (recipients) {
+          const precedingDurableIDs = [...(transactionDurablePublications.get(db) ?? [])]
           retry = () => publishPrepared(payload, owner.directory, recipients)
           Database.effect(() => {
             Database.runOutsideContext(() => {
-              void runAsInstanceActivity(() => publishPrepared(payload, owner.directory, recipients)).catch((error) => {
+              void runAsInstanceActivity(async () => {
+                if (precedingDurableIDs.length > 0) {
+                  await Promise.all(precedingDurableIDs.map((priorID) => durable.waitForPendingDurableDrain(priorID)))
+                }
+                return publishPrepared(payload, owner.directory, recipients)
+              }).catch((error) => {
                 log.warn("live projection failed", { type: def.type, error: String(error) })
               })
             })
@@ -172,12 +179,17 @@ export namespace Bus {
         .values({ occurrence_id: id, project_generation: project.generation, time_created: now,
           retain_history: disposable ? 0 : 1 })
         .run()
-      // Freeze durable identities in the source transaction. A crash before
-      // dispatch must not erase a subscriber's obligation.
+      const txPublications = transactionDurablePublications.get(db) ?? []
+      txPublications.push(id)
+      transactionDurablePublications.set(db, txPublications)
+      // Freeze durable identities in the source transaction directly without
+      // invoking transient matchers. A crash before dispatch must not erase a
+      // durable subscriber's obligation.
       if (current?.project.id === owner.projectID) {
         for (const key of [def.type, "*"]) {
-          for (const sub of matchingSubscriptions(state().subscriptions, key, def.type)) {
-            if (!sub.durable || (sub.requiresProjection && !sub.requiresProjection({ occurrenceID: id, type: def.type, properties: parsed }))) continue
+          for (const sub of state().subscriptions.get(key) ?? []) {
+            if (!sub.durable) continue
+            if (sub.requiresProjection && !sub.requiresProjection({ occurrenceID: id, type: def.type, properties: parsed })) continue
             db.insert(BusPublicationDeliveryTable).values({
               occurrence_id: id, phase: key === "*" ? "wildcard" : "exact",
               subscriber_id: sub.id, effect_contract: sub.effectContract, time_created: now,

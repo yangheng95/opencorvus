@@ -15,7 +15,7 @@ import {
 import { currentRuntimeProcessOccurrence, type RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import { Config } from "./config"
 import { assertWorkspaceOwnership, WorkspaceLifecycleIdentityConflictError } from "./physical-ownership"
-import { WorkspaceLifecycleAdmissionTable } from "./workspace.sql"
+import { WorkspaceLifecycleAdmissionTable, WorkspaceTable } from "./workspace.sql"
 
 const KIND_PREFIX = "workspace-lifecycle"
 
@@ -211,6 +211,7 @@ export namespace WorkspaceLifecycle {
     projectGeneration: string
     workspaceID: string
     occurrenceID: string
+    plan?: Worktree.NamedPlan
     observeProcessOccurrence?: RuntimeProcessOccurrenceObserver
   }): CreateAdmission {
     const owner = currentRuntimeProcessOccurrence()
@@ -235,6 +236,29 @@ export namespace WorkspaceLifecycle {
           occurrenceID: input.occurrenceID,
           message: `Project maintenance admission is closed for Workspace creation`,
         })
+      }
+      const existingWorkspace = db
+        .select({ projectID: WorkspaceTable.project_id })
+        .from(WorkspaceTable)
+        .where(eq(WorkspaceTable.id, input.workspaceID))
+        .get()
+      if (existingWorkspace && existingWorkspace.projectID !== input.projectID) {
+        throw new WorkspaceLifecycleIdentityConflictError({
+          projectID: input.projectID,
+          workspaceID: input.workspaceID,
+          message: `Workspace ID already belongs to another Project (${existingWorkspace.projectID}): ${input.workspaceID}`,
+        })
+      }
+      if (input.plan) {
+        assertWorkspaceOwnership(
+          {
+            projectID: input.projectID,
+            workspaceID: input.workspaceID,
+            directory: input.plan.info.directory,
+            branch: input.plan.info.branch,
+          },
+          db,
+        )
       }
       const existing = db
         .select()
@@ -286,16 +310,21 @@ export namespace WorkspaceLifecycle {
         }
       } else {
         const conflicting = db
-          .select({ occurrenceID: WorkspaceLifecycleAdmissionTable.occurrence_id })
+          .select({
+            occurrenceID: WorkspaceLifecycleAdmissionTable.occurrence_id,
+            projectID: WorkspaceLifecycleAdmissionTable.project_id,
+          })
           .from(WorkspaceLifecycleAdmissionTable)
-          .where(
-            and(
-              eq(WorkspaceLifecycleAdmissionTable.project_id, input.projectID),
-              eq(WorkspaceLifecycleAdmissionTable.workspace_id, input.workspaceID),
-            ),
-          )
+          .where(eq(WorkspaceLifecycleAdmissionTable.workspace_id, input.workspaceID))
           .get()
         if (conflicting) {
+          if (conflicting.projectID !== input.projectID) {
+            throw new WorkspaceLifecycleIdentityConflictError({
+              projectID: input.projectID,
+              workspaceID: input.workspaceID,
+              message: `Workspace identity is already admitted by another Project (${conflicting.projectID}): ${input.workspaceID}`,
+            })
+          }
           throw new WorkspaceLifecycleAdmissionConflictError({
             projectID: input.projectID,
             workspaceID: input.workspaceID,
@@ -358,6 +387,18 @@ export namespace WorkspaceLifecycle {
         .from(WorkspaceLifecycleAdmissionTable)
         .where(eq(WorkspaceLifecycleAdmissionTable.occurrence_id, occurrenceID))
         .get(),
+    )
+  }
+
+  export async function withWorkspaceIDOwner<T>(
+    workspaceID: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const databaseInstanceID = currentDatabaseIdentity()
+    return store().withSubjectLock(
+      `${KIND_PREFIX}-id`,
+      `workspace-id:${databaseInstanceID}:${workspaceID}`,
+      run,
     )
   }
 
@@ -653,6 +694,53 @@ export namespace WorkspaceLifecycle {
       outcome: "committed",
       payload: {},
       timeCreated: Date.now(),
+    })
+  }
+
+  export async function rollback(entry: Entry, reason: string): Promise<void> {
+    const occurrence = await store().read(kind(entry), entry.occurrenceID)
+    if (occurrence.terminal?.outcome === "rolled_back") return
+    if (occurrence.terminal) throw new Error(`Workspace lifecycle ${entry.occurrenceID} is already committed`)
+    await store().settle(kind(entry), {
+      occurrenceID: entry.occurrenceID,
+      outcome: "rolled_back",
+      payload: { reason },
+      timeCreated: Date.now(),
+    })
+  }
+
+  export function settleConflictingCreateAdmission(input: {
+    occurrenceID: string
+    projectID: string
+    workspaceID: string
+    observeProcessOccurrence?: RuntimeProcessOccurrenceObserver
+  }): void {
+    const owner = currentRuntimeProcessOccurrence()
+    Database.immediateTransaction((db) => {
+      const row = db
+        .select()
+        .from(WorkspaceLifecycleAdmissionTable)
+        .where(eq(WorkspaceLifecycleAdmissionTable.occurrence_id, input.occurrenceID))
+        .get()
+      if (!row) return
+      if (row.project_id !== input.projectID || row.workspace_id !== input.workspaceID || row.lifecycle !== "creating") {
+        return
+      }
+      const sameOwner =
+        row.owner_occurrence_id === owner.occurrenceID &&
+        row.owner_pid === owner.pid &&
+        row.owner_process_instance_id === owner.processInstanceID
+      if (!sameOwner) {
+        const observed = input.observeProcessOccurrence?.({
+          pid: row.owner_pid,
+          processInstanceID: row.owner_process_instance_id,
+          occurrenceID: row.owner_occurrence_id,
+        })
+        if (observed !== "dead_or_reused") return
+      }
+      db.delete(WorkspaceLifecycleAdmissionTable)
+        .where(eq(WorkspaceLifecycleAdmissionTable.occurrence_id, input.occurrenceID))
+        .run()
     })
   }
 

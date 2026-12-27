@@ -271,6 +271,7 @@ export class ExtensionHostError extends Error {
     readonly code:
       | "EXTENSION_ALREADY_REGISTERED"
       | "EXTENSION_HOST_DISPOSED"
+      | "EXTENSION_RETIRED"
       | "DUPLICATE_SERVICE_ID"
       | "DUPLICATE_TOOL_PROVIDER_ID",
     message: string,
@@ -283,6 +284,7 @@ interface ActiveExtensionRecord {
   readonly id: string
   readonly kind: ExtensionKind
   readonly disposers: ExtensionDisposer[]
+  revoked: boolean
 }
 
 interface RegisteredHookEntry {
@@ -351,15 +353,27 @@ export namespace ExtensionHost {
     const skipped = new Map<string, ExtensionRegistrationSummary>()
     const hooksByEvent = new Map<string, RegisteredHookEntry[]>()
     let hookSequence = 0
-    const services = new Map<string, { extensionID: string; value: unknown }>()
-    const toolProviders = new Map<string, { extensionID: string; value: unknown }>()
+    const services = new Map<string, { record: ActiveExtensionRecord; extensionID: string; value: unknown }>()
+    const toolProviders = new Map<string, { record: ActiveExtensionRecord; extensionID: string; value: unknown }>()
     let isDisposed = false
     let disposal: Promise<void> | undefined
     const registering = new Map<string, Promise<ExtensionRegistrationSummary>>()
+    const retiringByID = new Map<string, Promise<void>>()
+    const retiringAll = new Set<Promise<void>>()
 
     const assertLive = () => {
       if (isDisposed) {
         throw new ExtensionHostError("EXTENSION_HOST_DISPOSED", "Cannot mutate a disposed ExtensionHost")
+      }
+    }
+
+    const assertRegistrationActive = (record: ActiveExtensionRecord) => {
+      assertLive()
+      if (record.revoked) {
+        throw new ExtensionHostError(
+          "EXTENSION_RETIRED",
+          `Cannot mutate retired extension registration ${JSON.stringify(record.id)}`,
+        )
       }
     }
 
@@ -382,73 +396,100 @@ export namespace ExtensionHost {
       }
     }
 
-    const createContext = (extensionID: string, disposers: ExtensionDisposer[]): ExtensionContext => ({
-      extensionID,
-      profile,
-      onDispose(disposer) {
-        disposers.push(disposer)
-      },
-      registerHook(eventName, handler) {
-        assertLive()
-        const entry: RegisteredHookEntry = { order: hookSequence++, extensionID, eventName, handler }
-        addHookEntry(entry)
-        let active = true
-        const dispose = () => {
-          if (!active) return
-          active = false
-          removeHookEntry(entry)
-        }
-        disposers.push(dispose)
-        return dispose
-      },
-      registerService(serviceID, value) {
-        assertLive()
-        if (options?.plugins?.().host.listServices().has(serviceID)) {
-          throw new ExtensionHostError("DUPLICATE_SERVICE_ID", "Service already provided by plugin: " + serviceID)
-        }
-        if (services.has(serviceID)) {
-          throw new ExtensionHostError(
-            "DUPLICATE_SERVICE_ID",
-            `Service ${JSON.stringify(serviceID)} is already registered by ${services.get(serviceID)!.extensionID}`,
-          )
-        }
-        services.set(serviceID, { extensionID, value })
-        let active = true
-        const dispose = () => {
-          if (!active) return
-          active = false
-          if (services.get(serviceID)?.extensionID === extensionID) {
-            services.delete(serviceID)
+    const createContext = (record: ActiveExtensionRecord): ExtensionContext => {
+      const { id: extensionID, disposers } = record
+      return {
+        extensionID,
+        profile,
+        onDispose(disposer) {
+          assertRegistrationActive(record)
+          disposers.push(disposer)
+        },
+        registerHook(eventName, handler) {
+          assertRegistrationActive(record)
+          const entry: RegisteredHookEntry = { order: hookSequence++, extensionID, eventName, handler }
+          addHookEntry(entry)
+          let active = true
+          const dispose = () => {
+            if (!active) return
+            active = false
+            removeHookEntry(entry)
           }
-        }
-        disposers.push(dispose)
-        return dispose
-      },
-      registerToolProvider(providerID, value) {
-        assertLive()
-        if (toolProviders.has(providerID)) {
-          throw new ExtensionHostError(
-            "DUPLICATE_TOOL_PROVIDER_ID",
-            `Tool provider ${JSON.stringify(providerID)} is already registered by ${toolProviders.get(providerID)!.extensionID}`,
-          )
-        }
-        toolProviders.set(providerID, { extensionID, value })
-        let active = true
-        const dispose = () => {
-          if (!active) return
-          active = false
-          if (toolProviders.get(providerID)?.extensionID === extensionID) {
-            toolProviders.delete(providerID)
+          disposers.push(dispose)
+          return dispose
+        },
+        registerService(serviceID, value) {
+          assertRegistrationActive(record)
+          if (options?.plugins?.().host.listServices().has(serviceID)) {
+            throw new ExtensionHostError("DUPLICATE_SERVICE_ID", "Service already provided by plugin: " + serviceID)
           }
+          if (services.has(serviceID)) {
+            throw new ExtensionHostError(
+              "DUPLICATE_SERVICE_ID",
+              `Service ${JSON.stringify(serviceID)} is already registered by ${services.get(serviceID)!.extensionID}`,
+            )
+          }
+          services.set(serviceID, { record, extensionID, value })
+          let active = true
+          const dispose = () => {
+            if (!active) return
+            active = false
+            if (services.get(serviceID)?.record === record) {
+              services.delete(serviceID)
+            }
+          }
+          disposers.push(dispose)
+          return dispose
+        },
+        registerToolProvider(providerID, value) {
+          assertRegistrationActive(record)
+          if (toolProviders.has(providerID)) {
+            throw new ExtensionHostError(
+              "DUPLICATE_TOOL_PROVIDER_ID",
+              `Tool provider ${JSON.stringify(providerID)} is already registered by ${toolProviders.get(providerID)!.extensionID}`,
+            )
+          }
+          toolProviders.set(providerID, { record, extensionID, value })
+          let active = true
+          const dispose = () => {
+            if (!active) return
+            active = false
+            if (toolProviders.get(providerID)?.record === record) {
+              toolProviders.delete(providerID)
+            }
+          }
+          disposers.push(dispose)
+          return dispose
+        },
+      }
+    }
+
+    const retireRecord = (record: ActiveExtensionRecord): Promise<void> => {
+      record.revoked = true
+      const retirement = (async () => {
+        const errors = await runDisposersLIFO(record.disposers)
+        if (errors.length === 1) throw errors[0]
+        if (errors.length > 1) {
+          throw new AggregateError(errors, `Multiple disposers failed while unregistering extension ${record.id}`)
         }
-        disposers.push(dispose)
-        return dispose
-      },
-    })
+      })()
+      retiringByID.set(record.id, retirement)
+      retiringAll.add(retirement)
+      const cleanup = () => {
+        if (retiringByID.get(record.id) === retirement) retiringByID.delete(record.id)
+        retiringAll.delete(retirement)
+      }
+      void retirement.then(cleanup, cleanup)
+      return retirement
+    }
 
     const register = async (descriptor: ExtensionDescriptor): Promise<ExtensionRegistrationSummary> => {
       assertLive()
-      if (registering.has(descriptor.id) || extensions.some((entry) => entry.id === descriptor.id)) {
+      if (
+        registering.has(descriptor.id) ||
+        retiringByID.has(descriptor.id) ||
+        extensions.some((entry) => entry.id === descriptor.id)
+      ) {
         throw new ExtensionHostError(
           "EXTENSION_ALREADY_REGISTERED",
           `Extension ${JSON.stringify(descriptor.id)} is already registered`,
@@ -466,20 +507,26 @@ export namespace ExtensionHost {
         return summary
       }
       skipped.delete(descriptor.id)
-      const disposers: ExtensionDisposer[] = []
-      const ctx = createContext(descriptor.id, disposers)
+      const record: ActiveExtensionRecord = {
+        id: descriptor.id,
+        kind: descriptor.kind,
+        disposers: [],
+        revoked: false,
+      }
+      const ctx = createContext(record)
       // Reserve the identity before invoking user code, including reentrant register().
       const registration = Promise.withResolvers<ExtensionRegistrationSummary>()
       registering.set(descriptor.id, registration.promise)
       const mount = async (): Promise<ExtensionRegistrationSummary> => {
         try {
           const returned = await descriptor.register(ctx)
-          if (typeof returned === "function") disposers.push(returned)
-          assertLive()
-          extensions.push({ id: descriptor.id, kind: descriptor.kind, disposers })
+          if (typeof returned === "function") record.disposers.push(returned)
+          assertRegistrationActive(record)
+          extensions.push(record)
           return { id: descriptor.id, kind: descriptor.kind, status: "registered" }
         } catch (error) {
-          const rollback = await runDisposersLIFO(disposers)
+          record.revoked = true
+          const rollback = await runDisposersLIFO(record.disposers)
           if (rollback.length) throw new AggregateError([error, ...rollback], `Extension ${descriptor.id} registration failed`, { cause: error })
           throw error
         } finally {
@@ -492,18 +539,24 @@ export namespace ExtensionHost {
 
     const unregister = async (id: string): Promise<boolean> => {
       assertLive()
+      const inFlightRetirement = retiringByID.get(id)
+      if (inFlightRetirement) {
+        await inFlightRetirement
+        return true
+      }
       if (registering.has(id)) await registering.get(id)
       assertLive()
+      const postRegisterRetirement = retiringByID.get(id)
+      if (postRegisterRetirement) {
+        await postRegisterRetirement
+        return true
+      }
       const idx = extensions.findIndex((entry) => entry.id === id)
       if (idx < 0) {
         return skipped.delete(id)
       }
       const [record] = extensions.splice(idx, 1)
-      const errors = await runDisposersLIFO(record!.disposers)
-      if (errors.length === 1) throw errors[0]
-      if (errors.length > 1) {
-        throw new AggregateError(errors, `Multiple disposers failed while unregistering extension ${id}`)
-      }
+      await retireRecord(record!)
       return true
     }
 
@@ -520,17 +573,32 @@ export namespace ExtensionHost {
 
     async function drain() {
       const errors: unknown[] = []
-      for (const result of await Promise.allSettled(registering.values())) {
-        if (result.status !== "rejected") continue
-        const failures = result.reason instanceof AggregateError ? result.reason.errors : [result.reason]
+      const collectRejection = (reason: unknown, ignoreDisposed = false) => {
+        const failures = reason instanceof AggregateError ? reason.errors : [reason]
         for (const error of failures) {
-          if (error instanceof ExtensionHostError && error.code === "EXTENSION_HOST_DISPOSED") continue
+          if (ignoreDisposed && error instanceof ExtensionHostError && error.code === "EXTENSION_HOST_DISPOSED") continue
           errors.push(error)
         }
       }
-      while (extensions.length > 0) {
-        const record = extensions.pop()!
-        errors.push(...(await runDisposersLIFO(record.disposers)))
+      while (registering.size > 0 || extensions.length > 0 || retiringAll.size > 0) {
+        if (registering.size > 0) {
+          for (const result of await Promise.allSettled([...registering.values()])) {
+            if (result.status === "rejected") collectRejection(result.reason, true)
+          }
+        }
+        while (extensions.length > 0) {
+          const record = extensions.pop()!
+          try {
+            await retireRecord(record)
+          } catch (error) {
+            collectRejection(error)
+          }
+        }
+        if (retiringAll.size > 0) {
+          for (const result of await Promise.allSettled([...retiringAll])) {
+            if (result.status === "rejected") collectRejection(result.reason)
+          }
+        }
       }
       skipped.clear()
       hooksByEvent.clear()

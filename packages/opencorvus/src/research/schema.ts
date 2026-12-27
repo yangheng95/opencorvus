@@ -5,6 +5,8 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 export const RESEARCH_VOLATILE_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 export const RESEARCH_BUNDLE_LIMITS = {
   sections: 80,
+  evidenceNotes: 160,
+  citations: 240,
   fullMarkdownChars: 200_000,
   evidenceJsonChars: 100_000,
   citationMapJsonChars: 100_000,
@@ -251,8 +253,8 @@ export const ResearchPartialBundleSchema = z.object({
 
 export const ResearchBundleInputSchema = z.object({
   full_markdown_sections: z.array(ResearchBundleMarkdownSectionSchema).min(1).max(RESEARCH_BUNDLE_LIMITS.sections),
-  evidence_notes: z.array(ResearchBundleEvidenceNoteSchema).min(1).max(160),
-  citation_map: z.array(ResearchBundleCitationEntrySchema).min(1).max(240),
+  evidence_notes: z.array(ResearchBundleEvidenceNoteSchema).min(1).max(RESEARCH_BUNDLE_LIMITS.evidenceNotes),
+  citation_map: z.array(ResearchBundleCitationEntrySchema).min(1).max(RESEARCH_BUNDLE_LIMITS.citations),
 })
 export type ResearchBundleInput = z.infer<typeof ResearchBundleInputSchema>
 
