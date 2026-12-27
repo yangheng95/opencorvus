@@ -46,6 +46,8 @@ pub(crate) struct Sidecar {
     descendants_forced: bool,
 }
 
+const SETTLEMENT_TIMEOUT: Duration = Duration::from_secs(5);
+
 impl Sidecar {
     pub(crate) fn spawn(
         command: &mut Command,
@@ -92,6 +94,17 @@ impl Sidecar {
         Ok(())
     }
 
+    fn poll_root(&mut self, deadline: Instant) -> Result<Option<ExitStatus>, String> {
+        #[cfg(unix)]
+        let result = self.child.try_wait_until(deadline);
+        #[cfg(windows)]
+        let result = {
+            let _ = deadline;
+            self.child.try_wait()
+        };
+        result.map_err(|error| error.to_string())
+    }
+
     // The first live observation is only admission to terminate. A natural
     // exit may still win before the kernel accepts our request.
     fn terminate_root(&mut self, deadline: Instant) -> Result<TerminationObservation, String> {
@@ -99,7 +112,7 @@ impl Sidecar {
             match self.child.kill() {
                 Ok(()) => self.termination_requested = true,
                 Err(error) => {
-                    if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
+                    if let Some(status) = self.poll_root(deadline)? {
                         return Ok(TerminationObservation::AlreadyExited(status));
                     }
                     return Err(format!("Sidecar root termination failed: {error}"));
@@ -107,7 +120,7 @@ impl Sidecar {
             }
         }
         loop {
-            if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
+            if let Some(status) = self.poll_root(deadline)? {
                 #[cfg(windows)]
                 let killed = status.code() == Some(windows::TERMINATION_CODE as i32);
                 #[cfg(unix)]
@@ -127,13 +140,15 @@ impl Sidecar {
                     self.child.id()
                 ));
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(
+                Duration::from_millis(20).min(deadline.saturating_duration_since(Instant::now())),
+            );
         }
     }
 
     pub(crate) fn settle(&mut self) -> Result<TreeSettlement, String> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let root = match self.child.try_wait().map_err(|e| e.to_string())? {
+        let deadline = Instant::now() + SETTLEMENT_TIMEOUT;
+        let root = match self.poll_root(deadline)? {
             Some(status) if !self.termination_requested => {
                 TerminationObservation::AlreadyExited(status)
             }
@@ -171,7 +186,9 @@ impl Sidecar {
                     self.child.id()
                 ));
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(
+                Duration::from_millis(20).min(deadline.saturating_duration_since(Instant::now())),
+            );
         }
     }
 }
@@ -184,7 +201,12 @@ extern "C" {
 #[cfg(unix)]
 mod unix {
     use super::kill;
-    use std::{io, process, process::ExitStatus};
+    use std::{
+        io::{self, Read},
+        process,
+        process::ExitStatus,
+        time::{Duration, Instant},
+    };
 
     // The health observer and graceful-stop loop also poll Child. Keep the
     // reaping handle private so all three paths clean up before releasing PID.
@@ -220,12 +242,19 @@ mod unix {
         }
 
         pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+            self.try_wait_until(Instant::now() + super::SETTLEMENT_TIMEOUT)
+        }
+
+        pub(super) fn try_wait_until(
+            &mut self,
+            deadline: Instant,
+        ) -> io::Result<Option<ExitStatus>> {
             if self.reaped.is_some() || !exited(self.id())? {
                 return Ok(self.reaped);
             }
             // The waitable leader pins its group number even after a natural
             // exit. Signal once, while no subsequent launch can own that ID.
-            if !self.descendants_forced && has_live_members(self.id())? {
+            if !self.descendants_forced && has_live_members(self.id(), deadline)? {
                 self.descendants_forced = signal_group(self.id(), 9)?;
             }
             let status = self.root.wait()?;
@@ -279,16 +308,52 @@ mod unix {
 
     // A signal to the zombie leader alone can succeed. Classify forced
     // descendant cleanup from live membership, not from kill's return alone.
-    fn has_live_members(leader: u32) -> io::Result<bool> {
-        let output = process::Command::new("/bin/ps")
+    fn has_live_members(leader: u32, deadline: Instant) -> io::Result<bool> {
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let mut ps = process::Command::new("/bin/ps")
             .args(["-axo", "pid=,pgid=,stat="])
             .env("LC_ALL", "C")
-            .output()?;
-        if !output.status.success() || output.stdout.is_empty() {
+            .stdout(process::Stdio::piped())
+            .spawn()?;
+        // Drain concurrently: even a healthy ps can fill a pipe before exit.
+        let mut stdout = ps.stdout.take().expect("piped ps output");
+        let (send, receive) = std::sync::mpsc::channel();
+        let cancel = |ps: &mut process::Child| {
+            let _ = ps.kill();
+            let _ = ps.wait();
+        };
+        std::thread::Builder::new()
+            .spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = send.send(stdout.read_to_end(&mut bytes).map(|_| bytes));
+            })
+            .inspect_err(|_| cancel(&mut ps))?;
+        let status = loop {
+            if let Some(status) = ps.try_wait().inspect_err(|_| cancel(&mut ps))? {
+                break status;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                cancel(&mut ps);
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Process group inspection timed out",
+                ));
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(5)));
+        };
+        let output = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| {
+                io::Error::new(io::ErrorKind::TimedOut, "Process group output unavailable")
+            })??;
+        if !status.success() || output.is_empty() {
             return Err(io::Error::other("Cannot inspect sidecar process group"));
         }
         let id = leader.to_string();
-        for row in String::from_utf8_lossy(&output.stdout).lines() {
+        for row in String::from_utf8_lossy(&output).lines() {
             let mut fields = row.split_whitespace();
             let (Some(pid), Some(group), Some(state)) =
                 (fields.next(), fields.next(), fields.next())

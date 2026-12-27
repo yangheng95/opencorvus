@@ -400,7 +400,7 @@ export class DurablePublicationStore {
           // already published, which is the replay this branch settles.
           const code = (error as NodeJS.ErrnoException).code
           if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EPERM") throw error
-          const existing = await this.read(intent.kind, intent.occurrenceID)
+          const existing = await this.readOwned(intent.kind, intent.occurrenceID, intent.subject)
           if (stablePublicationValue(existing.intent) !== stablePublicationValue(intent)) {
             throw new Error(`Durable publication occurrence already exists with different intent: ${directory}`)
           }
@@ -411,7 +411,7 @@ export class DurablePublicationStore {
       } finally {
         await rm(staging, { recursive: true, force: true }).catch(() => undefined)
       }
-      return this.read(intent.kind, intent.occurrenceID)
+      return this.readOwned(intent.kind, intent.occurrenceID, intent.subject)
     })
   }
 
@@ -419,9 +419,9 @@ export class DurablePublicationStore {
     kind: string,
     input: Omit<DurablePublicationPhase, "schemaVersion">,
   ): Promise<DurablePublicationOccurrence> {
-    const initial = await this.read(kind, input.occurrenceID)
+    const initial = await this.readIntent(kind, input.occurrenceID)
     return this.withSubjectLock(kind, initial.intent.subject, async (owner) => {
-      const occurrence = await this.read(kind, input.occurrenceID)
+      const occurrence = await this.readOwned(kind, input.occurrenceID, initial.intent.subject)
       if (occurrence.terminal) {
         throw new Error(`Durable publication ${input.occurrenceID} is already ${occurrence.terminal.outcome}`)
       }
@@ -443,7 +443,7 @@ export class DurablePublicationStore {
       await syncDirectory(occurrence.directory)
       const filename = phaseFilename(phase)
       await writeExclusive(path.join(phases, filename), phase, "phase", kind, owner)
-      return this.read(kind, phase.occurrenceID)
+      return this.readOwned(kind, phase.occurrenceID, initial.intent.subject)
     })
   }
 
@@ -451,12 +451,12 @@ export class DurablePublicationStore {
     kind: string,
     input: Omit<DurablePublicationTerminal, "schemaVersion">,
   ): Promise<DurablePublicationOccurrence> {
-    const initial = await this.read(kind, input.occurrenceID)
+    const initial = await this.readIntent(kind, input.occurrenceID)
     return this.withSubjectLock(kind, initial.intent.subject, async (owner) => {
-      const occurrence = await this.read(kind, input.occurrenceID)
+      const occurrence = await this.readOwned(kind, input.occurrenceID, initial.intent.subject)
       const terminal = DurablePublicationTerminal.parse({ schemaVersion: 1, ...input })
       await writeExclusive(path.join(occurrence.directory, "terminal.json"), terminal, "terminal", kind, owner)
-      return this.read(kind, terminal.occurrenceID)
+      return this.readOwned(kind, terminal.occurrenceID, initial.intent.subject)
     })
   }
 
@@ -472,7 +472,31 @@ export class DurablePublicationStore {
   }
 
   async read(kind: string, occurrenceID: string): Promise<DurablePublicationOccurrence> {
+    // The first intent only selects the lease. A replacement may already
+    // have won it, so reload the entire occurrence under that same owner.
+    const { intent } = await this.readIntent(kind, occurrenceID)
+    return this.withSubjectLock(kind, intent.subject, async () => {
+      // Parallel callbacks can share an inherited lease. Pin the immutable
+      // intent inode so even identical replacement contents cannot hide a swap.
+      const file = path.join(this.occurrenceDirectory(kind, occurrenceID), "intent.json")
+      const pinned = await open(file, "r")
+      try {
+        const snapshot = await this.readOwned(kind, occurrenceID, intent.subject)
+        const generation = await pinned.stat({ bigint: true })
+        const current = await lstat(file, { bigint: true })
+        if (generation.dev !== current.dev || generation.ino !== current.ino) {
+          throw new Error("Durable publication generation changed during read")
+        }
+        return snapshot
+      } finally {
+        await pinned.close()
+      }
+    })
+  }
+
+  private async readOwned(kind: string, occurrenceID: string, subject: string): Promise<DurablePublicationOccurrence> {
     const { directory, intent } = await this.readIntent(kind, occurrenceID)
+    if (intent.subject !== subject) throw new Error("Durable publication subject changed during read")
     const phaseDirectory = path.join(directory, "phases")
     const names = await readdir(phaseDirectory).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return []
@@ -526,12 +550,12 @@ export class DurablePublicationStore {
   }
 
   async removeSettled(kind: string, occurrenceID: string): Promise<void> {
-    const initial = await this.read(kind, occurrenceID)
+    const initial = await this.readIntent(kind, occurrenceID)
     // Removal mutates the occurrence directory like create/appendPhase/settle,
     // so it takes the same subject lock: without it a peer could delete an
     // occurrence between another writer's read and its write.
     await this.withSubjectLock(kind, initial.intent.subject, async () => {
-      const occurrence = await this.read(kind, occurrenceID)
+      const occurrence = await this.readOwned(kind, occurrenceID, initial.intent.subject)
       if (!occurrence.terminal) throw new Error(`Cannot remove unsettled durable publication ${occurrenceID}`)
       await rm(occurrence.directory, { recursive: true, force: false })
     })

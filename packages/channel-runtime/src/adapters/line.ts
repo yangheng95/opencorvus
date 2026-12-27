@@ -99,18 +99,21 @@ export class LineAdapter implements ChannelAdapter {
     if (!res.ok) throw await providerFailure(res, "LINE send")
     const raw = await res.text()
     if (!raw.trim()) {
-      throw new DeliveryRejectedError("LINE push acknowledgement body was empty")
+      throw new Error("LINE push acknowledgement body was empty")
     }
     let parsed: unknown
     try {
       parsed = JSON.parse(raw)
     } catch {
-      throw new DeliveryRejectedError("LINE push returned a non-JSON acknowledgement body")
+      throw new Error("LINE push returned a non-JSON acknowledgement body")
     }
     if (!isRecord(parsed)) {
-      throw new DeliveryRejectedError("LINE push returned a non-object acknowledgement body")
+      throw new Error("LINE push returned a non-object acknowledgement body")
     }
-    if (typeof parsed.message === "string" || Array.isArray(parsed.details)) {
+    if (
+      nonBlankExternalID(parsed.message) ||
+      (Array.isArray(parsed.details) && parsed.details.some((entry) => isRecord(entry) && nonBlankExternalID(entry.message)))
+    ) {
       throw new DeliveryRejectedError("LINE push rejected delivery")
     }
     const sentMessages = Array.isArray(parsed.sentMessages) ? parsed.sentMessages : undefined

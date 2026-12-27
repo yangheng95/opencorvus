@@ -112,3 +112,11 @@ test("release bump accepts only known selectors and increments arbitrary decimal
   expect(computeNextVersion("1." + large + ".2", "minor")).toBe("1.9007199254740993.0")
   expect(computeNextVersion("1.2." + large, "patch")).toBe("1.2.9007199254740993")
 })
+
+test("preview identifiers distinguish zero and alphanumeric identifiers from padded numbers", () => {
+  const versions = ["0.0.0-dev.0", "0.0.0-dev.1", "0.0.0-dev.0a", "0.0.0-dev.01a"]
+  expect(versions.filter(isPreviewVersion).map(normalizeScriptVersion)).toEqual(versions)
+  for (const version of ["0.0.0-dev.01", "0.0.0-dev.1.00", "1.0.0-01"]) {
+    expect(() => normalizeScriptVersion(version)).toThrow("Invalid version")
+  }
+})

@@ -14,7 +14,7 @@ import {
 import { createWriteStream, existsSync, statSync } from "fs"
 import { lookup } from "mime-types"
 import { realpathSync } from "fs"
-import { basename, dirname, isAbsolute, join, parse, relative, resolve as pathResolve, normalize, sep } from "path"
+import path, { basename, dirname, isAbsolute, join, parse, relative, resolve as pathResolve, normalize, sep } from "node:path"
 import { homedir } from "os"
 import { Readable } from "stream"
 import { pipeline } from "stream/promises"
@@ -544,10 +544,10 @@ export namespace Filesystem {
     return contains(a, b) || contains(b, a)
   }
 
-  function trimTrailingSeparators(p: string) {
-    const root = parse(p).root
+  export function trimTrailingSeparators(p: string, flavor = path) {
+    const root = flavor.parse(p).root
     let value = p
-    while (value.length > root.length && (value.endsWith("\\") || value.endsWith("/"))) {
+    while (value.length > root.length && (value.endsWith(flavor.sep) || value.endsWith("/"))) {
       value = value.slice(0, -1)
     }
     return value

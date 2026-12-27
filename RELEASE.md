@@ -172,6 +172,14 @@ The matrix builds the release resources and backend, invokes `packages/overlay/s
 
 For frontend assets and the renderer surface check, run `bun run --cwd packages/overlay build`. For a local development host with the embedded server and no installer bundle, run `bun run build:overlay`.
 
+## Local pre-push checks
+
+`.husky/pre-push` checks the installed Bun version, then checks each distinct pushed commit tip. The route inventory and generated application programming interface (API) references use `--treeish`. The release mutation topology check runs the policy from that commit.
+
+The hook uses `git archive` to assemble a temporary snapshot of the tip, including package sources and release inputs. It runs type checking, control lease ownership, the architecture index, package and module topology, website boundary generation checks and version consistency against that snapshot. The snapshot links the checkout’s installed `node_modules` dependencies. Results therefore depend on the local installation as well as the archived source.
+
+Finally, the hook passes the proposed ref updates and remote name to `script/secret-scan.ts` for the pre-push secret scan.
+
 ## Required CI Guards
 
 - In `.github/workflows/test.yml`, only `scope == 'code'` runs `bun ./script/sync-version.ts --check` and verifies the generated repository fixed point. Version drift between overlay and opencorvus fails this check.

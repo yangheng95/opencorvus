@@ -1,7 +1,4 @@
-use super::{
-    constants::SIDECAR_STARTUP_FAILURE_TAIL_BYTES,
-    state::{server_info_with_pid_and_log, Server},
-};
+use super::{constants::SIDECAR_STARTUP_FAILURE_TAIL_BYTES, state::Server};
 use crate::{
     contracts::{
         ManagedServerOutcome, ManagedStartupFailure, OverlayServerInfo, StartupRecovery,
@@ -21,6 +18,7 @@ pub(crate) struct ProcessDiagnostic {
 }
 
 pub(crate) enum ManagedBackendProcessObservation {
+    Launching(OverlayServerInfo),
     Running(OverlayServerInfo),
     Inactive,
     Terminal(ProcessDiagnostic),
@@ -103,12 +101,6 @@ pub(super) fn observe_server_process_with(
         return ManagedBackendProcessObservation::Inactive;
     };
     let child = &mut sidecar.child;
-    let Some(port) = port else {
-        return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
-            message: format!("managed backend {} has no recorded port", child.id()),
-            sidecar_log_path,
-        });
-    };
     match try_wait(child) {
         Ok(None) => {
             let pid = child.id();
@@ -122,12 +114,12 @@ pub(super) fn observe_server_process_with(
                     sidecar_log_path,
                 });
             };
-            ManagedBackendProcessObservation::Running(server_info_with_pid_and_log(
-                port,
-                pid,
-                &launch.id,
-                sidecar_log_path,
-            ))
+            let info = launch.info(pid, sidecar_log_path);
+            if port.is_some() {
+                ManagedBackendProcessObservation::Running(info)
+            } else {
+                ManagedBackendProcessObservation::Launching(info)
+            }
         }
         Err(err) => ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
             message: format!(
@@ -173,6 +165,7 @@ impl ManagedBackendProcessObservation {
     pub(crate) fn current_server_info(self) -> Result<Option<OverlayServerInfo>, String> {
         match self {
             Self::Running(info) => Ok(Some(info)),
+            Self::Launching(_) => Err("Managed backend is still launching".into()),
             Self::Inactive | Self::Terminal(_) => Ok(None),
             Self::Unknown(failure) => Err(failure.diagnostic()),
         }
@@ -193,7 +186,8 @@ impl Server {
         };
         match observe_server_process(self) {
             ManagedBackendProcessObservation::Running(info) if &info == expected => Ok(outcome),
-            ManagedBackendProcessObservation::Running(_) => {
+            ManagedBackendProcessObservation::Launching(_)
+            | ManagedBackendProcessObservation::Running(_) => {
                 Err("Managed backend launch was replaced".into())
             }
             ManagedBackendProcessObservation::Inactive => Err("Managed backend is inactive".into()),

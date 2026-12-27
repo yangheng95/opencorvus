@@ -261,16 +261,6 @@ export function shouldEncode(mimeType: string): boolean {
   return false
 }
 
-function trimTrailingSeparators(input: string) {
-  const normalized = path.normalize(input)
-  const root = path.parse(normalized).root
-  let value = normalized
-  while (value.length > root.length && (value.endsWith("\\") || value.endsWith("/"))) {
-    value = value.slice(0, -1)
-  }
-  return value
-}
-
 export function isMissingPathError(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -290,7 +280,7 @@ export async function realpathIfExists(input: string): Promise<string | undefine
 }
 
 export function normalizeCanonicalPath(input: string): string {
-  let normalized = trimTrailingSeparators(input)
+  let normalized = Filesystem.trimTrailingSeparators(path.normalize(input))
   normalized = Filesystem.normalizePath(normalized)
   if (process.platform === "win32") normalized = normalized.toLowerCase()
   return normalized
@@ -315,7 +305,8 @@ export async function canonicalPath(input: string) {
 }
 
 export function isWithin(base: string, target: string) {
-  return target === base || target.startsWith(base + path.sep)
+  const separator = base.startsWith("/") ? "/" : path.sep
+  return target === base || target.startsWith(base.endsWith(separator) ? base : base + separator)
 }
 
 export async function isPathAllowed(input: string) {

@@ -24,11 +24,14 @@ export class PollRetry {
       await body?.cancel().catch(() => {})
       if (status >= 400 && status < 500 && ![408, 425, 429].includes(status)) throw error
       const hint = headers.get("retry-after")
-      if (hint) minimum = /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now() || 0
+      if (hint) {
+        minimum = /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now() || 0
+        if (status === 429) minimum = Math.min(minimum, 24 * 60 * 60 * 1000)
+      }
     }
     const ceiling = Math.min(60000, 1000 * 2 ** Math.min(6, this.failures++))
     const jitter = Math.round(ceiling * (0.5 + this.random() / 2))
-    // Only local backoff is capped. Split long instructions at the host timer limit.
+    // Split long instructions at the host timer limit.
     let remaining = Math.max(Number.isFinite(minimum) ? minimum : 0, jitter)
     while (remaining > 0 && !this.signal.aborted) {
       const delay = Math.min(remaining, 2_147_483_647)

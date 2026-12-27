@@ -29,7 +29,8 @@ fn managed_backend_process_observation_returns_terminal_exit_evidence() {
     let failure = match observe_server_process(&server) {
         ManagedBackendProcessObservation::Terminal(failure) => failure,
         ManagedBackendProcessObservation::Unknown(failure) => panic!("{}", failure.message),
-        ManagedBackendProcessObservation::Running(info) => {
+        ManagedBackendProcessObservation::Launching(info)
+        | ManagedBackendProcessObservation::Running(info) => {
             panic!("expected terminal observation, received running process {info:?}")
         }
         ManagedBackendProcessObservation::Inactive => {
@@ -292,4 +293,31 @@ fn malformed_shutdown_retains_only_evidence_and_retries_original_exit() {
             serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
         assert_eq!(receipt["state"], "early_exit");
     })
+}
+
+#[test]
+fn failed_prebind_launch_retires_only_its_owned_tree() {
+    with_live_child(0, |server, _, launch| {
+        server.owner().unwrap().port = None;
+        assert!(matches!(
+            observe_server_process(server),
+            ManagedBackendProcessObservation::Launching(_)
+        ));
+        assert_eq!(
+            server.rollback_startup("other").unwrap_err(),
+            "Managed backend changed before startup rollback"
+        );
+        assert!(matches!(
+            server.rollback_startup(&launch.id).unwrap(),
+            StopReceipt::Settled {
+                root: RootExit::Forced,
+                ..
+            }
+        ));
+        let evidence: serde_json::Value =
+            serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+        assert_eq!(evidence["state"], "forced_exit");
+        assert_eq!(evidence["port"], serde_json::Value::Null);
+        assert_eq!(evidence["process_occurrence_id"], launch.id);
+    });
 }

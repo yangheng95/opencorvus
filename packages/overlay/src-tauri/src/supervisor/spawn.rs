@@ -1,7 +1,4 @@
-use super::{
-    constants::MANAGED_SHUTDOWN_TIMEOUT,
-    state::{server_info_with_pid_and_log, Server},
-};
+use super::{constants::MANAGED_SHUTDOWN_TIMEOUT, state::Server};
 use crate::{
     contracts::{
         NativeLocale, OverlayServerInfo, StartupProgress, DEFAULT_SERVER_PORT, LOCAL_SERVER_HOST,
@@ -15,31 +12,18 @@ use crate::{
     payload::{embedded_payload_total_bytes, ensure_embedded_server_path, ResolvedEmbeddedServer},
     platform::Sidecar,
 };
-use std::{fs, net::TcpListener, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 use tauri::{AppHandle, Manager, Runtime};
-fn next_server_port() -> Result<u16, String> {
-    if let Ok(listener) = TcpListener::bind((LOCAL_SERVER_HOST, DEFAULT_SERVER_PORT)) {
-        return listener
-            .local_addr()
-            .map(|addr| addr.port())
-            .map_err(|err| err.to_string());
-    }
+// The configured fixed default is distinct from the kernel-allocation request.
+const INITIAL_PORT: u16 = 0;
+const _: () = assert!(DEFAULT_SERVER_PORT != INITIAL_PORT);
 
-    for port in (DEFAULT_SERVER_PORT + 1)..=(DEFAULT_SERVER_PORT + 32) {
-        if let Ok(listener) = TcpListener::bind((LOCAL_SERVER_HOST, port)) {
-            return listener
-                .local_addr()
-                .map(|addr| addr.port())
-                .map_err(|err| err.to_string());
-        }
-    }
-
-    TcpListener::bind((LOCAL_SERVER_HOST, 0))
-        .map_err(|err| err.to_string())?
-        .local_addr()
-        .map(|addr| addr.port())
-        .map_err(|err| err.to_string())
+pub(super) fn configure_listener(command: &mut Command) {
+    command
+        .args(["serve", "--hostname", LOCAL_SERVER_HOST, "--port"])
+        .arg(INITIAL_PORT.to_string());
 }
+
 pub(super) fn ensure_sidecar_cwd_dir(sidecar_cwd: &Path) -> Result<(), String> {
     crate::paths::ensure_private_dir(sidecar_cwd).map_err(|err| {
         format!(
@@ -99,7 +83,7 @@ pub(crate) fn start_prepared_server<R: Runtime>(
     let path = resolved_server.executable;
     let total_bytes = embedded_payload_total_bytes();
     report_progress(StartupProgress::starting(total_bytes, locale));
-    let port = next_server_port()?;
+    let port = INITIAL_PORT;
 
     // W2-V35: ensure the spawned sidecar inherits a writable, predictable
     // cwd. Without this, macOS .app launched from Finder/Dock spawns the
@@ -136,12 +120,8 @@ pub(crate) fn start_prepared_server<R: Runtime>(
         None,
     )?;
     let mut cmd = Command::new(&path);
+    configure_listener(&mut cmd);
     cmd.current_dir(&sidecar_cwd)
-        .arg("serve")
-        .arg("--hostname")
-        .arg(LOCAL_SERVER_HOST)
-        .arg("--port")
-        .arg(port.to_string())
         .arg("--startup-receipt")
         .arg(receipt)
         .arg("--startup-occurrence")
@@ -207,34 +187,30 @@ pub(crate) fn start_prepared_server<R: Runtime>(
 
     let pid = sidecar.child.id();
     process_occurrence.pid = Some(pid);
-    let info = server_info_with_pid_and_log(
-        port,
-        pid,
-        &process_occurrence.id,
-        Some(sidecar_log_path.clone()),
-    );
+    let info = process_occurrence.info(pid, Some(sidecar_log_path.clone()));
     lock.current = None;
-    lock.port = Some(port);
+    lock.port = process_occurrence.port;
     lock.sidecar_log_path = Some(sidecar_log_path);
     lock.process_occurrence = Some(process_occurrence.clone());
     lock.payload_lease = Some(resolved_server.lease);
     let owner = lock.sidecar.insert(sidecar);
-    let launch = owner
-        .start()
-        .map_err(|error| ("ownership_failed", error))
-        .and_then(|()| {
-            write_managed_process_occurrence(
-                &process_occurrence,
-                "running",
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
-            .and_then(|_| publish_managed_process_occurrence_locator(&process_occurrence))
+    // Publish the exact child identity before releasing a suspended Windows
+    // process. Runtime recovery can validate ownership before the listener binds.
+    let launch = write_managed_process_occurrence(
+        &process_occurrence,
+        "launching",
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .map_err(|error| ("occurrence_publish_failed", error))
+    .and_then(|()| owner.start().map_err(|error| ("ownership_failed", error)))
+    .and_then(|()| {
+        publish_managed_process_occurrence_locator(&process_occurrence)
             .map_err(|error| ("occurrence_publish_failed", error))
-        });
+    });
     if let Err((stage, error)) = launch {
         let settlement = owner
             .settle()

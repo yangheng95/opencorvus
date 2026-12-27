@@ -38,19 +38,11 @@ describe("Round 11 channel adapter acknowledgement and diagnostic contracts", ()
     const reqAck = await adapter.sendMessage("U1234", "100", "hello")
     expect(reqAck).toEqual({ receipt: "req-line-99" })
 
-    for (const badResponse of [
-      () => new Response(JSON.stringify({ message: "rejected", details: [{ message: "invalid recipient" }] }), { status: 200 }),
-      () => new Response("", { status: 200 }),
-      () => new Response("<html>provider offline</html>", { status: 200 }),
-    ]) {
-      mockFetch(badResponse)
-      let caught: unknown
-      try {
-        await adapter.sendMessage("U1234", "100", "hello")
-      } catch (err) {
-        caught = err
-      }
-      expect(caught).toBeInstanceOf(DeliveryRejectedError)
+    mockFetch(() => Response.json({ message: "rejected", details: [{ message: "invalid recipient" }] }))
+    await expect(adapter.sendMessage("U1234", "100", "hello")).rejects.toBeInstanceOf(DeliveryRejectedError)
+    for (const body of ["", "<html>provider offline</html>", "[]"]) {
+      mockFetch(() => new Response(body))
+      await expect(adapter.sendMessage("U1234", "100", "hello")).rejects.toMatchObject({ name: "Error" })
     }
   })
 

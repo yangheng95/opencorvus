@@ -70,6 +70,10 @@ mock.module("discord.js", () => ({
   Partials: { Channel: 1 },
   ChannelType: { DM: 1 },
   MessageFlags: { SuppressNotifications: 1 << 12 },
+  DiscordAPIError: class DiscordAPIError extends Error {
+    status = 0
+    code?: number
+  },
 }))
 
 const { DiscordAdapter } = await import("../src/adapters/discord")
@@ -113,13 +117,14 @@ describe("discord adapter", () => {
   test("sends reply message with messageReference", async () => {
     const adapter = new DiscordAdapter({ token: "x" })
 
-    await adapter.sendMessage("ch-1", "root-9", "done")
+    await adapter.sendMessage("ch-1", "900000000000000009", "done")
 
     expect(sends).toHaveLength(1)
     expect(sends[0]).toMatchObject({
       content: "done",
       reply: {
-        messageReference: "root-9",
+        messageReference: "900000000000000009",
+        failIfNotExists: true,
       },
     })
   })
@@ -128,13 +133,14 @@ describe("discord adapter", () => {
     const adapter = new DiscordAdapter({ token: "x" })
     sendFailure = new Error("reply reference failed")
 
-    await expect(adapter.sendMessage("ch-1", "root-9", "done")).rejects.toThrow("reply reference failed")
+    await expect(adapter.sendMessage("ch-1", "900000000000000009", "done")).rejects.toThrow("reply reference failed")
 
     expect(sends).toHaveLength(1)
     expect(sends[0]).toMatchObject({
       content: "done",
       reply: {
-        messageReference: "root-9",
+        messageReference: "900000000000000009",
+        failIfNotExists: true,
       },
     })
   })
@@ -143,15 +149,16 @@ describe("discord adapter", () => {
     const adapter = new DiscordAdapter({ token: "x" })
     sendFailure = new Error("image reply failed")
 
-    await expect(adapter.uploadImage("ch-1", "root-9", Buffer.from("png"), "overlay.png", "capture")).rejects.toThrow(
-      "image reply failed",
-    )
+    await expect(
+      adapter.uploadImage("ch-1", "900000000000000009", Buffer.from("png"), "overlay.png", "capture"),
+    ).rejects.toThrow("image reply failed")
 
     expect(sends).toHaveLength(1)
     expect(sends[0]).toMatchObject({
       content: "capture",
       reply: {
-        messageReference: "root-9",
+        messageReference: "900000000000000009",
+        failIfNotExists: true,
       },
     })
   })

@@ -66,7 +66,14 @@ class FakeInputFile {
   ) {}
 }
 
-mock.module("grammy", () => ({ Bot: FakeTelegramBot, InputFile: FakeInputFile }))
+mock.module("grammy", () => ({
+  Bot: FakeTelegramBot,
+  InputFile: FakeInputFile,
+  GrammyError: class GrammyError extends Error {
+    error_code = 0
+    description = ""
+  },
+}))
 
 const { TelegramAdapter } = await import("../src/adapters/telegram")
 

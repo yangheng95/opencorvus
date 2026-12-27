@@ -9,9 +9,8 @@ use super::{
 use crate::{
     contracts::{
         MigrationStep, NativeLocale, OverlayServerInfo, StartupFailureKind, StartupProgress,
-        LOCAL_SERVER_HOST,
     },
-    occurrence::ManagedProcessOccurrence,
+    occurrence::{write_managed_process_occurrence, ManagedProcessOccurrence},
     process_http::{
         probe_server_health, server_shutdown_authorization, ServerHealth,
         SERVER_HEALTH_ATTEMPT_TIMEOUT,
@@ -20,7 +19,7 @@ use crate::{
 use serde::Deserialize;
 use std::{
     fs,
-    net::ToSocketAddrs,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     path::PathBuf,
     thread,
     time::{Duration, Instant},
@@ -47,6 +46,7 @@ fn classify_failure_kind(error_code: Option<&str>, timed_out: bool) -> StartupFa
         | "SCHEMA_BASELINE_REQUIRED"
         | "SCHEMA_MIGRATION_FAILED"
         | "DATA_INTEGRITY_ERROR"
+        | "DATABASE_ARCHIVE_PENDING"
         | "DATA_MIGRATION_REQUIRED" => DatabaseMigrationBlocked,
         code if code.starts_with("SQLITE_CORRUPT")
             || code.starts_with("SQLITE_IOERR")
@@ -156,7 +156,10 @@ enum StartupReceiptObservation {
         from_version: Option<u32>,
         to_version: Option<u32>,
     },
-    Listening,
+    Listening {
+        host: &'static str,
+        port: u16,
+    },
     Failed(StartupHealthFailure),
 }
 
@@ -228,18 +231,39 @@ fn read_startup_receipt(
             from_version,
             to_version,
         })),
-        StartupFact::Listening { pid, url }
-            if Some(pid) == launch.pid
-                && pid == expected.pid
-                && url == expected.url
-                && expected.port == launch.port =>
-        {
-            Ok(Some(StartupReceiptObservation::Listening))
+        StartupFact::Listening { pid, url } => {
+            let mismatch = || {
+                format!(
+                    "Startup receipt endpoint mismatch for {}: {pid} {url}",
+                    launch.id
+                )
+            };
+            let (host, digits) = url
+                .strip_prefix("http://")
+                .and_then(|origin| origin.rsplit_once(':'))
+                .ok_or_else(mismatch)?;
+            let host = match host {
+                "127.0.0.1" => "127.0.0.1",
+                "localhost" => "localhost",
+                "[::1]" => "[::1]",
+                _ => return Err(mismatch()),
+            };
+            let port = digits.parse::<u16>().map_err(|_| mismatch())?;
+            if port == 0
+                || digits != port.to_string()
+                || pid == 0
+                || Some(pid) != launch.pid
+                || pid != expected.pid
+                || launch
+                    .port
+                    .is_some_and(|bound| bound != port || launch.host != host)
+                || expected.port != launch.port.unwrap_or_default()
+                || expected.url != launch.url()
+            {
+                return Err(mismatch());
+            }
+            Ok(Some(StartupReceiptObservation::Listening { host, port }))
         }
-        StartupFact::Listening { pid, url } => Err(format!(
-            "Startup receipt endpoint mismatch for {}: {pid} {url}",
-            launch.id
-        )),
         StartupFact::Failed {
             error,
             error_code,
@@ -262,7 +286,7 @@ pub(super) fn acknowledged(
     expected: &OverlayServerInfo,
 ) -> Result<bool, String> {
     match read_startup_receipt(launch, expected)? {
-        Some(StartupReceiptObservation::Listening) => Ok(true),
+        Some(StartupReceiptObservation::Listening { .. }) => Ok(launch.port.is_some()),
         Some(StartupReceiptObservation::Failed(failure)) => Err(failure.detail),
         _ => Ok(false),
     }
@@ -338,6 +362,37 @@ pub(crate) fn wait_for_server_health(
 }
 
 impl Server {
+    fn bind_listener(
+        &self,
+        expected: &OverlayServerInfo,
+        host: &'static str,
+        port: u16,
+    ) -> Result<OverlayServerInfo, String> {
+        let mut state = self.owner()?;
+        let launch = state
+            .process_occurrence
+            .as_ref()
+            .ok_or("Managed launch missing")?;
+        if state.sidecar.as_ref().map(|child| child.child.id()) != Some(expected.pid)
+            || launch.pid != Some(expected.pid)
+            || state.port != launch.port
+            || launch.info(expected.pid, state.sidecar_log_path.clone()) != *expected
+        {
+            return Err("Managed backend changed before listener publication".into());
+        }
+        if launch.port.is_some() {
+            return Ok(expected.clone());
+        }
+        let mut bound = launch.clone();
+        bound.port = Some(port);
+        bound.host = host;
+        write_managed_process_occurrence(&bound, "running", None, None, None, None, None)?;
+        let info = bound.info(expected.pid, state.sidecar_log_path.clone());
+        state.port = bound.port;
+        state.process_occurrence = Some(bound);
+        Ok(info)
+    }
+
     pub(crate) fn wait_for_startup(
         &self,
         expected: OverlayServerInfo,
@@ -443,10 +498,16 @@ fn wait_for_health(
         error
     };
     // A concurrent restart may reuse the port. Only the same launch can satisfy this wait.
-    let verify_owner = || -> Result<(), StartupHealthFailure> {
+    let verify_owner = |expected: &OverlayServerInfo| -> Result<(), StartupHealthFailure> {
         match observe_server_process(server) {
-            ManagedBackendProcessObservation::Running(info) if info == expected => Ok(()),
-            ManagedBackendProcessObservation::Running(_) => Err(failure(
+            ManagedBackendProcessObservation::Launching(info)
+            | ManagedBackendProcessObservation::Running(info)
+                if &info == expected =>
+            {
+                Ok(())
+            }
+            ManagedBackendProcessObservation::Launching(_)
+            | ManagedBackendProcessObservation::Running(_) => Err(failure(
                 "managed backend was replaced during health readiness".to_string(),
             )
             .into()),
@@ -454,7 +515,7 @@ fn wait_for_health(
                 // The child can publish the failure and exit between two polls.
                 if let Some(launch) = &launch {
                     if let Ok(Some(StartupReceiptObservation::Failed(fact))) =
-                        read_startup_receipt(launch, &expected)
+                        read_startup_receipt(launch, expected)
                     {
                         return Err(receipt_failure(fact));
                     }
@@ -467,18 +528,28 @@ fn wait_for_health(
             }
         }
     };
-    verify_owner()?;
+    verify_owner(&expected)?;
     let launch = launch
         .as_ref()
         .ok_or_else(|| failure("managed backend launch occurrence missing".into()))?;
     let mut last_activity = started;
     let mut last_observed = None;
     let mut stage_timeout = timeout;
-    loop {
+    let (expected, address) = loop {
         let observation = read_startup_receipt(launch, &expected).map_err(&failure)?;
-        verify_owner()?;
+        verify_owner(&expected)?;
         match observation {
-            Some(StartupReceiptObservation::Listening) => break,
+            Some(StartupReceiptObservation::Listening { host, port }) => {
+                let info = server
+                    .bind_listener(&expected, host, port)
+                    .map_err(&failure)?;
+                let address = if host == "[::1]" {
+                    SocketAddr::from((Ipv6Addr::LOCALHOST, port))
+                } else {
+                    SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+                };
+                break (info, address);
+            }
             Some(StartupReceiptObservation::Failed(error)) => return Err(receipt_failure(error)),
             Some(StartupReceiptObservation::Starting {
                 activity,
@@ -514,22 +585,13 @@ fn wait_for_health(
             ))));
         }
         thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(remaining));
-    }
+    };
     // A long migration must leave a readiness window for the actual listener.
     let health_started = if last_observed.is_some() {
         Instant::now()
     } else {
         started
     };
-    let address = (LOCAL_SERVER_HOST, expected.port)
-        .to_socket_addrs()
-        .map_err(|err| {
-            failure(format!(
-                "failed to resolve managed backend health address: {err}"
-            ))
-        })?
-        .next()
-        .ok_or_else(|| failure("managed backend health address did not resolve".into()))?;
     let deadline_detail = |observation: &str| {
         format!(
             "managed backend did not become healthy within {} seconds: {observation}",
@@ -537,18 +599,18 @@ fn wait_for_health(
         )
     };
     loop {
-        verify_owner()?;
+        verify_owner(&expected)?;
         let last_observation = match probe_server_health(
             address,
             SERVER_HEALTH_ATTEMPT_TIMEOUT,
             authorization.as_deref(),
         ) {
             Ok(ServerHealth::Healthy) => {
-                verify_owner()?;
+                verify_owner(&expected)?;
                 return Ok(expected);
             }
             Ok(ServerHealth::DatabaseUnavailable(database)) => {
-                verify_owner()?;
+                verify_owner(&expected)?;
                 let mut detail = format!(
                     "database unavailable: {}: {}",
                     database.code, database.message
@@ -584,6 +646,7 @@ fn wait_for_health(
 mod tests {
     use super::*;
     use crate::{
+        contracts::LOCAL_SERVER_HOST,
         process_http::tests::{http_response, respond_once},
         supervisor::tests::with_live_child,
     };

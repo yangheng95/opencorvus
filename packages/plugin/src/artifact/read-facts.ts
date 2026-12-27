@@ -63,6 +63,7 @@ export function auditArtifactReadLocatorsFromFacts(facts: readonly ArtifactReadW
     const totalBytes = locator.source === "task_artifact_resource" ? locator.ref.bytes : windows[0]!.chunk.total_bytes
     const invalid = windows.some(({ request, chunk }) => {
       if (chunk.total_bytes !== totalBytes) return true
+      if ((request.delivery === "materialized_file") !== (chunk.materialized_path !== undefined)) return true
       const textBytes =
         chunk.attachment || chunk.text === undefined ? undefined : new TextEncoder().encode(chunk.text).byteLength
       const transportDisagrees =

@@ -540,7 +540,8 @@ Turn。Runtime 闭包不是可持久化的续跑协议；历史 terminal executi
 **代码**：`src/server/`
 
 - 承载 overlay / CLI / 外部 bot 的 HTTP API
-- 关键路由（文件清单以 `src/server/routes/` 为唯一真源）：
+- 关键路由（挂载关系以 `src/server/routes/app.ts` 为准）：
+  - `server/routes/app.ts` 在 `/api/v1` 下挂载 `quicknote/routes.ts` 的 `QuickNoteRoutes`。集合 `/notes` 支持列表和创建，单条 `/notes/:noteID` 支持读取、更新和删除。`quicknote/service.ts` 按当前项目隔离笔记，`project/delete.ts` 在项目删除事务内调用 `deleteProjectNotes`。
   - `routes/channel.ts` — `ChannelIngress.message` HTTP 端点
   - `routes/panel.ts` — `ControlMessage.handle` / `handleStream`（含 panel SSE 流）
   - `routes/orchestrator.ts` 组合任务路由。`routes/orchestrator-reads.ts` 注册创建任务入口，`routes/task-event-stream.ts` 负责单个任务的事件回放和持续投递。

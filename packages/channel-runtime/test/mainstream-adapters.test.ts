@@ -870,7 +870,7 @@ describe("mainstream adapters", () => {
     const calls: string[] = []
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       calls.push(String(input))
-      return new Response(null, { status: 200 })
+      return Response.json({ sentMessages: [{ id: "line-msg-1" }] })
     }) as typeof globalThis.fetch
     await adapter.sendMessage("u-1", "", "done")
     expect(calls[0]).toContain("/v2/bot/message/push")
@@ -954,7 +954,7 @@ describe("mainstream adapters", () => {
         url: String(input),
         body: typeof init?.body === "string" ? init.body : undefined,
       })
-      return new Response(null, { status: 200 })
+      return Response.json({ sentMessages: [{ id: "line-img-1" }] })
     }) as typeof globalThis.fetch
 
     await adapter.uploadImageUrl?.(

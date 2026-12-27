@@ -168,10 +168,16 @@ export const WorkLedgerArchiveList = z
 export const WorkLedgerItemPinKind = z.enum(["mission", "task", "chat"])
 export type WorkLedgerItemPinKind = z.infer<typeof WorkLedgerItemPinKind>
 
+// Mirrors Identifier.canonicalPattern for the two route parameter kinds.
+function pinID(prefix: "tsk" | "ses") {
+  return z.string().regex(new RegExp("^" + prefix + "_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$"))
+}
+
+const sessionPinID = pinID("ses")
 export const WorkLedgerItemPinTarget = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("task"), itemID: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("mission"), itemID: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("chat"), itemID: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("task"), itemID: pinID("tsk") }).strict(),
+  z.object({ kind: z.literal("mission"), itemID: sessionPinID }).strict(),
+  z.object({ kind: z.literal("chat"), itemID: sessionPinID }).strict(),
 ])
 export type WorkLedgerItemPinTarget = z.infer<typeof WorkLedgerItemPinTarget>
 

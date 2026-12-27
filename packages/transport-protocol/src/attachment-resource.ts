@@ -91,9 +91,11 @@ export function recordedAttachmentEndpoint(value: unknown) {
   if (typeof source.url !== "string" || typeof source.sha !== "string" ||
       !Number.isSafeInteger(source.size) || Number(source.size) < 0 ||
       ATTACHMENT_WRITE_URL_PATTERN.exec(source.url)?.[1] !== source.sha) return
+  const filename = AttachmentDownloadFilenameSchema.optional().safeParse(source.filename)
+  if (!filename.success) return
   const location = attachmentNameFromUrl(source.url)
   if (location) return {
     projectID: location.projectID, bytes: Number(source.size), url: source.url,
-    filename: typeof source.filename === "string" ? source.filename : undefined,
+    filename: filename.data,
   }
 }

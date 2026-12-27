@@ -7,7 +7,7 @@ import { openSync, closeSync, readSync, fstatSync } from "node:fs"
 import { Filesystem } from "@/util/filesystem"
 import { Global } from "@/global"
 import { currentRuntimeProcessOccurrence, type RuntimeProcessOccurrenceInfo } from "@/runtime/process-occurrence"
-import { NodeProcess } from "@opencorvus-ai/util/process-node"
+import { assertWindowsRequestUnicode, NodeProcess } from "@opencorvus-ai/util/process-node"
 import {
   type DetachedCommandContext,
   OwnerSchema,
@@ -33,6 +33,7 @@ export function parseTransferReceipt(
   helper: WindowsHelperMarker,
   applicationReady: unknown,
 ) {
+  assertWindowsRequestUnicode([value, applicationReady])
   const receipt = TransferReceiptSchema.parse(value)
   const application = z
     .object({ protocol: z.literal(1), request_id: z.string(), successor: OwnerSchema, url: z.string().min(1) })
@@ -71,6 +72,7 @@ export async function recoverPendingTransfer(
   helper: WindowsHelperMarker,
   observe: import("@/runtime/process-occurrence").RuntimeProcessOccurrenceObserver,
 ) {
+  assertWindowsRequestUnicode(root)
   const raw = await readJsonFile(path.join(root, "transfer-pending.json"))
   if (raw === undefined) return
   const pending = TransferReceiptSchema.extend({ outcome: z.literal("pending") }).parse(raw)
@@ -118,6 +120,7 @@ export function diagnosticTail(file: string) {
   }
 }
 export async function createDetachedCommandContext(): Promise<DetachedCommandContext> {
+  if (process.platform === "win32") assertWindowsRequestUnicode([Global.Path.temporary, Global.Path.log])
   const requestID = randomUUID()
   await fs.mkdir(Global.Path.log, { recursive: true })
   const context = Object.freeze({
@@ -179,6 +182,7 @@ export async function assertDetachedCommandAvailable(): Promise<void> {
     )
 }
 export async function validateDetachedContext(context: DetachedCommandContext) {
+  assertWindowsRequestUnicode(context)
   if (
     !detachedContexts.has(context) ||
     context.owner.pid !== process.pid ||
@@ -192,6 +196,7 @@ export async function validateDetachedContext(context: DetachedCommandContext) {
   detachedContexts.delete(context)
 }
 export function parseDurableWindowsRequest(value: unknown, requestDir: string): DurableWindowsRequest {
+  assertWindowsRequestUnicode([requestDir, value])
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`Windows supervisor request is not an object: ${requestDir}`)
   }

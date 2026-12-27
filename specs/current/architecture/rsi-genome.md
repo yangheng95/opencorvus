@@ -36,9 +36,11 @@ resolveGenomeAsset(assetKey, { projectID, modelFamily, pin })
 - **Project- and Generation-Isolated Caches**: `NativeAgentRegistryCache` and `Skill.catalogSources` mix `GenomeTreeCache.cacheIdentity(projectID)` into their cache digests, guaranteeing projects with identical config and distinct Project Genomes — or concurrent sessions pinned to different generations — never share cached agent or skill state.
 - **Persistent Factory Escape Hatch**: Setting `OPENCORVUS_GENOME_MODE=factory` or rolling back the deployment to `"factory"` preserves `"factory"` as an explicit persistent state across `ensureInitialized()` without reseeding.
 
-## Publication under OpenCorvus database epoch OCV2 (current schema v30)
+## Publication under OpenCorvus database epoch OCV2 (schema baseline v31)
 
-OCV2 v30 stores Skill visibility as canonical `baseline_entries` in the Session event log. Each entry carries the delivered name and description.
+OCV2 v31 (`event-policy-blocked-v31.ts`) adds the terminal `policy_blocked` disposition to Event fire receipts. The migration preserves previous receipts and their settlement order. The migration registry in `storage/migrations/index.ts` determines the latest schema.
+
+OCV2 v30 introduced Skill visibility as canonical `baseline_entries` in the Session event log. Each entry carries the delivered name and description.
 
 `RsiPublicationAuthority` processes proposals from slow evolution, skill crystallization, pruning, manual edits and skill governance. `GenerationBasis` distinguishes the search parent from the deployed parent. The latter determines the physical Git parent, comparison baseline, change list and version notes. A factory baseline has no Git parent. Both the deployed and proposed behavior contribute to risk. The prior policy bounds changed logical assets and byte growth. A micro-tool implementation and descriptor count together.
 

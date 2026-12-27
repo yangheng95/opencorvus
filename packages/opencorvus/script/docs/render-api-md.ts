@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 import path from "node:path"
 import { execFileSync } from "node:child_process"
-import { chineseReference } from "./api-zh"
 import fs from "node:fs"
 import {
   bootstrapIsolatedTestRuntime,
   isolatedTestChildEnvironment,
   removeIsolatedTestRuntime,
 } from "@opencorvus-ai/util/test-runtime-environment"
+
+type ChineseReference = typeof import("./api-zh").chineseReference
 
 type GroupCfg = {
   title_en: string
@@ -225,7 +226,7 @@ function groupOps(ops: Op[], i18n: I18n): Group[] {
   })
 }
 
-function chineseSummary(group: Group, op: Op) {
+function chineseSummary(group: Group, op: Op, chineseReference: ChineseReference) {
   const summary = chineseReference[group.key]?.summaries[op.operationId]
   if (!summary) throw new Error(`Missing Chinese API summary for ${group.key}/${op.operationId}`)
   return summary
@@ -233,7 +234,7 @@ function chineseSummary(group: Group, op: Op) {
 
 type Lang = "en" | "zh"
 
-function render(groups: Group[], i18n: I18n, lang: Lang): string {
+function render(groups: Group[], i18n: I18n, lang: Lang, chineseReference: ChineseReference): string {
   const isZh = lang === "zh"
   const title = isZh ? i18n.title_zh : i18n.title_en
   const description = isZh
@@ -275,7 +276,7 @@ function render(groups: Group[], i18n: I18n, lang: Lang): string {
     lines.push(`| ${m} | ${p} | ${sum} | ${oid} |`)
     lines.push(`|---|---|---|---|`)
     for (const op of g.ops) {
-      const summary = isZh ? chineseSummary(g, op) : (op.summary ?? "").trim() || noSummary
+      const summary = isZh ? chineseSummary(g, op, chineseReference) : (op.summary ?? "").trim() || noSummary
       lines.push(
         `| ${op.method} | \`${op.path}\` | ${escapeCell(withContract(summary, op, isZh))} | \`${op.operationId}\` |`,
       )
@@ -348,12 +349,27 @@ function minimalDiff(label: string, a: string, b: string): string {
   return out.join("\n")
 }
 
+function loadChineseReference(treeish?: string): ChineseReference {
+  if (!treeish) return (require("./api-zh") as typeof import("./api-zh")).chineseReference
+  const source = readInput(path.join(import.meta.dir, "api-zh.ts"), treeish)
+  // The translation module computes its summaries. Evaluate the selected
+  // revision in a child, without importing the working-tree translation module.
+  const output = execFileSync(process.execPath, ["run", "-"], {
+    input: source + "\nconsole.log(JSON.stringify(chineseReference))",
+    encoding: "utf8",
+    windowsHide: true,
+    cwd: REPO_ROOT,
+  })
+  return JSON.parse(output)
+}
+
 export function renderApiReferences(spec: DocumentSpec, treeish?: string) {
+  const reference = loadChineseReference(treeish)
   const i18n = loadJson<I18n>(I18N_PATH, treeish)
   const ops = collectOps(spec)
   const groups = groupOps(ops, i18n)
-  const en = render(groups, i18n, "en")
-  const zh = render(groups, i18n, "zh")
+  const en = render(groups, i18n, "en", reference)
+  const zh = render(groups, i18n, "zh", reference)
   return { en, zh, ops, groups }
 }
 

@@ -15,7 +15,7 @@ const ProcessOccurrenceEnvelope = z
     predecessor_process_occurrence_id: z.string().min(1).nullable(),
     predecessor_envelope_path: z.string().min(1).nullable(),
     parent_pid: z.number().int().positive(),
-    port: z.number().int().positive(),
+    port: z.number().int().positive().max(65535).nullable(),
     pid: z.number().int().positive().nullable(),
     started_at_ms: z.number().int().positive(),
     executable_path: z.string().min(1),
@@ -39,6 +39,10 @@ const ProcessOccurrenceEnvelope = z
     terminal_at_ms: z.number().int().positive().nullable(),
   })
   .strict()
+  .refine((value) => value.port !== null || (value.state !== "running" && value.state !== "graceful_exit"), {
+    path: ["port"],
+    message: "A bound process occurrence requires a listener port",
+  })
 
 type ProcessOccurrenceEnvelope = z.infer<typeof ProcessOccurrenceEnvelope>
 export type ProcessRecoveryPhysicalEvidence = z.infer<typeof ProcessRecoveryPhysicalEvidence>
@@ -480,7 +484,7 @@ export function currentProcessPhysicalEvidence(): ProcessRecoveryPhysicalEvidenc
   if (envelope.pid !== process.pid) {
     throw new Error(`Managed backend occurrence ${id} belongs to process ${envelope.pid ?? "null"}, not ${process.pid}`)
   }
-  if (envelope.state !== "running") {
+  if (envelope.state !== "running" && envelope.state !== "launching") {
     throw new Error(`Managed backend occurrence ${id} is not running: ${envelope.state}`)
   }
   return managedEvidence(file, envelope)

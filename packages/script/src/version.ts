@@ -24,7 +24,9 @@ export function previewVersion(channel: string, now = new Date()): string {
 
 // Only the reserved 0.0.0-<channel> namespace permits development builds.
 export function isPreviewVersion(version: string) {
-  return version !== "0.0.0-beta" && /^0\.0\.0-[a-zA-Z][0-9a-zA-Z-]*(?:\.[0-9A-Za-z-]+)*$/.test(version)
+  return version !== "0.0.0-beta" &&
+    /^0\.0\.0-[a-zA-Z][0-9a-zA-Z-]*(?:\.[0-9A-Za-z-]+)*$/.test(version) &&
+    version.split(".").every((part) => !/^0\d+$/.test(part))
 }
 
 export function normalizeScriptVersion(input?: string) {

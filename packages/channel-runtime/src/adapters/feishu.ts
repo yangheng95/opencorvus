@@ -43,9 +43,8 @@ function parse(raw: string) {
   if (!text) return ""
   if (!text.startsWith("{")) return text
   try {
-    const data = JSON.parse(text) as { text?: string }
-    if (typeof data.text === "string") return data.text
-    return text
+    const data: unknown = JSON.parse(text)
+    return isRecord(data) && typeof data.text === "string" ? data.text : undefined
   } catch {
     return text
   }
@@ -243,7 +242,9 @@ export class FeishuAdapter implements ChannelAdapter {
     if (msg.message_type && msg.message_type !== "text") return Response.json({ ok: true })
     if (body.event?.sender?.sender_type === "app") return Response.json({ ok: true })
 
-    const text = clean(parse(msg.content ?? ""))
+    const content = parse(msg.content ?? "")
+    if (content === undefined) return Response.json({ error: "invalid body" }, { status: 400 })
+    const text = clean(content)
     if (!text) return Response.json({ ok: true })
 
     const nonEmpty = (value: unknown): string | undefined =>

@@ -1,5 +1,5 @@
 import { processSettlementDeadline } from "@opencorvus-ai/util/process"
-import { windowsTargetTerminalFact } from "@opencorvus-ai/util/process-node"
+import { assertWindowsRequestUnicode, windowsTargetTerminalFact } from "@opencorvus-ai/util/process-node"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -80,6 +80,7 @@ export async function spawnWindowsShell(
   startGateRuntime?: { executable: string; script: string },
 ): Promise<WindowsHandle> {
   const env = opts.env ?? process.env
+  assertWindowsRequestUnicode([opts.shell, opts.command, opts.cwd, env, startGateRuntime])
   const shell = await resolveWindowsCommandExecutable(opts.shell, env)
   return await spawnWindowsRequest({
     label: opts.command,
@@ -105,6 +106,7 @@ export async function spawnWindowsShell(
 
 export async function spawnWindowsCommand(opts: CommandSpawnOptions): Promise<WindowsHandle> {
   const env = opts.env ?? process.env
+  assertWindowsRequestUnicode([opts.executable, opts.args, opts.cwd, env, opts.detached])
   const executable = await resolveWindowsCommandExecutable(opts.executable, env)
   return await spawnWindowsRequest({
     label: executable,
@@ -168,6 +170,7 @@ async function spawnWindowsRequest(opts: {
       owner_process_instance_id: runtimeOwner.processInstanceID,
       runtime_occurrence_id: runtimeOwner.occurrenceID,
     }
+    assertWindowsRequestUnicode(request)
     const encoded = JSON.stringify(request)
     const validated = parseDurableWindowsRequest(JSON.parse(encoded), requestDir)
     terminateChildrenOnRootExit = validated.terminate_children_on_root_exit === true
@@ -481,6 +484,7 @@ async function spawnWindowsRequest(opts: {
                     successor: OwnerSchema.parse(successor),
                   }
                   const intentPath = path.join(requestDir, "transfer-request.json")
+                  assertWindowsRequestUnicode([intentPath, intent])
                   await Filesystem.writeDurableAtomicIfAbsent(intentPath, JSON.stringify(intent))
                   if (JSON.stringify(await readJsonFile(intentPath)) !== JSON.stringify(intent))
                     throw new ProcessOwnershipConflictError("Detached transfer request conflicts with existing intent")

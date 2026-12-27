@@ -13,10 +13,12 @@ function parseTelegramChatId(channel: string): number {
 }
 
 function parseOptionalMessageId(thread: string): number | undefined {
-  const trimmed = thread.trim()
-  if (!/^\d+$/.test(trimmed)) return undefined
-  const parsed = Number(trimmed)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+  if (thread === "") return undefined
+  const id = Number(thread)
+  if (typeof thread !== "string" || !Number.isSafeInteger(id) || id <= 0 || String(id) !== thread) {
+    throw new TypeError("Invalid Telegram reply message id")
+  }
+  return id
 }
 
 function classifyTelegramSendError(action: string, error: unknown): never {

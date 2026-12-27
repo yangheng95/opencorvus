@@ -199,3 +199,13 @@ fn logs_and_predecessors_are_bound_to_each_managed_launch() {
     }
     drop((first_log, second_log));
 }
+
+#[test]
+fn initial_spawn_delegates_port_assignment_to_the_listener() {
+    let mut command = Command::new("server");
+    super::super::spawn::configure_listener(&mut command);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["serve", "--hostname", LOCAL_SERVER_HOST, "--port", "0"]
+    );
+}

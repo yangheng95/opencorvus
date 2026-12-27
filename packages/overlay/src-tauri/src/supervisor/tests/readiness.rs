@@ -329,6 +329,11 @@ fn startup_receipts_carry_database_failures_through_outcome_and_terminal_progres
         ),
         ("DATABASE_BUSY_LOCKED", DatabaseLocked, "databaseLocked"),
         (
+            "DATABASE_ARCHIVE_PENDING",
+            DatabaseMigrationBlocked,
+            "databaseMigrationBlocked",
+        ),
+        (
             "SCHEMA_MIGRATION_REQUIRED",
             DatabaseMigrationBlocked,
             "databaseMigrationBlocked",
@@ -470,4 +475,61 @@ fn receipt_binds_launch_pid_and_origin_before_probing() {
             assert!(detail.contains(&launch.id));
         }
     })
+}
+
+#[test]
+fn kernel_assigned_listener_is_persisted_before_health_and_admission() {
+    for (bind, host) in [
+        (LOCAL_SERVER_HOST, "127.0.0.1"),
+        (LOCAL_SERVER_HOST, "localhost"),
+        ("::1", "[::1]"),
+    ] {
+        with_live_child(0, |server, info, launch| {
+            server.owner().unwrap().port = None;
+            write_managed_process_occurrence(launch, "launching", None, None, None, None, None)
+                .unwrap();
+            let listener = TcpListener::bind((bind, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let url = format!("http://{host}:{port}");
+            let receipt = serde_json::json!({
+                "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "listening",
+                "pid": info.pid, "url": url
+            });
+            fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
+            let worker = respond_once(listener, http_response("200 OK", r#"{"healthy":true}"#));
+            let ready = wait_for_server_health(server, info, Duration::from_secs(3)).unwrap();
+            worker.join().unwrap();
+            assert_eq!((&ready.url, ready.port), (&url, port));
+            let evidence: serde_json::Value =
+                serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+            assert_eq!(evidence["state"], "running");
+            assert_eq!(evidence["port"], port);
+            let outcome = ManagedServerOutcome::Ready(ready);
+            server.record_attempt(&outcome).unwrap();
+            assert_eq!(server.current_outcome().unwrap(), outcome);
+        });
+    }
+}
+
+#[test]
+fn unbound_launch_requires_exact_loopback_origin_and_positive_port() {
+    with_live_child(0, |server, info, launch| {
+        server.owner().unwrap().port = None;
+        for url in [
+            "http://127.0.0.1:0",
+            "http://localhost:65536",
+            "http://external:9000",
+            "http://127.0.0.1:1234/path",
+            "http://user@localhost:1234",
+            "http://[::1]:-1",
+        ] {
+            let receipt = serde_json::json!({
+                "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "listening",
+                "pid": info.pid, "url": url
+            });
+            fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
+            let error = wait_for_server_health(server, info.clone(), Duration::ZERO).unwrap_err();
+            assert!(error.starts_with("Startup receipt endpoint mismatch"));
+        }
+    });
 }

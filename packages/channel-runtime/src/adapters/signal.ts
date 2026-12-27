@@ -20,9 +20,12 @@ function parseSignalSource(envelope: Record<string, unknown>): string | undefine
   return undefined
 }
 
-function parseSignalEnvelope(item: Record<string, unknown>, platform: string): IncomingMessage | undefined {
-  const envelope = "envelope" in item ? item.envelope : item
-  if (!isRecord(envelope)) return undefined
+function parseSignalEnvelope(item: unknown, platform: string): IncomingMessage | undefined {
+  const envelope = isRecord(item) && "envelope" in item ? item.envelope : item
+  if (!isRecord(envelope) || !Object.keys(envelope).length) {
+    console.warn("[Signal] skipping malformed envelope: expected a nonempty object")
+    return undefined
+  }
   const rawDataMessage = envelope.dataMessage
   if (rawDataMessage === undefined || rawDataMessage === null) return undefined
   if (!isRecord(rawDataMessage)) {
@@ -250,19 +253,12 @@ export class SignalAdapter implements ChannelAdapter {
       throw new PollFailure(res)
     }
     const parsed: unknown = await res.json()
-    if (
-      !Array.isArray(parsed) ||
-      parsed.some((item) => {
-        if (!isRecord(item)) return true
-        const envelope = "envelope" in item ? item.envelope : item
-        return !isRecord(envelope) || !Object.keys(envelope).length
-      })
-    ) {
+    if (!Array.isArray(parsed)) {
       throw new Error("Signal receive failed: expected an array of envelopes")
     }
     const messages: IncomingMessage[] = []
     for (const item of parsed) {
-      const message = parseSignalEnvelope(item as Record<string, unknown>, this.platform)
+      const message = parseSignalEnvelope(item, this.platform)
       if (message) messages.push(message)
     }
     return messages

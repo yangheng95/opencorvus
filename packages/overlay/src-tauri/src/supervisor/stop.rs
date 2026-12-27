@@ -1,8 +1,4 @@
-use super::{
-    constants::MANAGED_SHUTDOWN_TIMEOUT,
-    health::acknowledged,
-    state::{server_info_with_pid_and_log, Server},
-};
+use super::{constants::MANAGED_SHUTDOWN_TIMEOUT, health::acknowledged, state::Server};
 use crate::{
     contracts::{RootExit, ShutdownAdmission, StopReceipt},
     platform::Child,
@@ -123,17 +119,22 @@ fn stop_owned(
     {
         return Err("Failed startup cannot retire an admitted backend".into());
     }
-    if running && policy != StopPolicy::FailedStartup {
+    if running
+        && !state
+            .process_occurrence
+            .as_ref()
+            .is_some_and(|launch| launch.pid == Some(pid) && launch.port == state.port)
+    {
+        return Err("Managed child does not match its launch occurrence".into());
+    }
+    // Before bind there is no authenticated listener to contact. Only the
+    // tree held by this occurrence can be retired.
+    if running && state.port.is_some() && policy != StopPolicy::FailedStartup {
         let launch = state
             .process_occurrence
             .as_ref()
             .ok_or("managed launch missing")?;
-        let expected = server_info_with_pid_and_log(
-            launch.port,
-            pid,
-            &launch.id,
-            state.sidecar_log_path.clone(),
-        );
+        let expected = launch.info(pid, state.sidecar_log_path.clone());
         let request = acknowledged(launch, &expected).and_then(|listening| {
             if !listening {
                 return Err(format!(
@@ -141,7 +142,10 @@ fn stop_owned(
                     launch.id
                 ));
             }
-            request_server_shutdown(launch.port, Some(&launch.id))
+            if launch.host == "[::1]" {
+                return Err("The shutdown transport requires an IPv4 listener".into());
+            }
+            request_server_shutdown(expected.port, Some(&launch.id))
         });
         match request {
             Ok(ShutdownAdmission::Admitted) => {

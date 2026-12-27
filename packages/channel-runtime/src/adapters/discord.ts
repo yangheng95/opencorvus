@@ -21,6 +21,14 @@ function classifyDiscordSendError(action: string, error: unknown): never {
   throw error
 }
 
+function discordReply(thread: string): Pick<MessageCreateOptions, "reply"> {
+  if (thread === "") return {}
+  if (typeof thread !== "string" || !/^[1-9]\d{0,19}$/.test(thread) || BigInt(thread) > 0xffff_ffff_ffff_ffffn) {
+    throw new TypeError("Invalid Discord reply message id")
+  }
+  return { reply: { messageReference: thread, failIfNotExists: true } }
+}
+
 type SendChannel = TextBasedChannel & {
   send: (options: MessageCreateOptions) => Promise<unknown>
 }
@@ -135,19 +143,11 @@ export class DiscordAdapter implements ChannelAdapter {
     return ch as SendChannel
   }
 
-  private async sendReply(channel: SendChannel, thread: string, text: string) {
-    const reference = thread.trim()
+  private async sendReply(channel: SendChannel, reply: Pick<MessageCreateOptions, "reply">, text: string) {
     const opts: MessageCreateOptions = {
       content: text,
       allowedMentions: { parse: [] },
-      ...(reference
-        ? {
-            reply: {
-              messageReference: reference,
-              failIfNotExists: false,
-            },
-          }
-        : {}),
+      ...reply,
     }
 
     try {
@@ -162,8 +162,9 @@ export class DiscordAdapter implements ChannelAdapter {
   }
 
   async prepareSend(channel: string, thread: string, text: string) {
+    const reply = discordReply(thread)
     const ch = await this.textChannel(channel)
-    return () => this.sendReply(ch, thread, text)
+    return () => this.sendReply(ch, reply, text)
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
@@ -171,21 +172,14 @@ export class DiscordAdapter implements ChannelAdapter {
   }
 
   private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    const reply = discordReply(thread)
     const ch = await this.textChannel(channel)
     const file = new AttachmentBuilder(imageBuffer, { name: filename })
-    const reference = thread.trim()
 
     const options: MessageCreateOptions = {
       content: title,
       files: [file],
-      ...(reference
-        ? {
-            reply: {
-              messageReference: reference,
-              failIfNotExists: false,
-            },
-          }
-        : {}),
+      ...reply,
       flags: MessageFlags.SuppressNotifications,
       allowedMentions: { parse: [] },
     }

@@ -178,7 +178,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     const serviceUrl = body.serviceUrl
     const user = body.from?.id
     const thread = body.replyToId ?? body.id
-    const text = (body.text ?? "").trim()
+    const text = typeof body.text === "string" ? body.text.trim() : ""
     if (!body.id || !channel || !serviceUrl || !user || !thread || !text) return Response.json({ ok: true })
     if (user === this.appId) return Response.json({ ok: true })
 

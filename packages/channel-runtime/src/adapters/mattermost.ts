@@ -145,23 +145,23 @@ export class MattermostAdapter implements ChannelAdapter {
     try {
       parsed = await res.json()
     } catch {
-      throw new DeliveryRejectedError("Mattermost returned a non-JSON post acknowledgement")
+      throw new Error("Mattermost returned a non-JSON post acknowledgement")
     }
     if (!isRecord(parsed)) {
-      throw new DeliveryRejectedError("Mattermost returned a non-object post acknowledgement")
+      throw new Error("Mattermost returned a non-object post acknowledgement")
     }
     if (
       (typeof parsed.status_code === "number" && parsed.status_code >= 400) ||
       (typeof parsed.id === "string" && parsed.id.endsWith(".app_error")) ||
-      typeof parsed.detailed_error === "string" ||
+      (typeof parsed.detailed_error === "string" && parsed.detailed_error.trim().length > 0) ||
       (typeof parsed.error === "string" && parsed.error.trim().length > 0)
     ) {
       throw new DeliveryRejectedError("Mattermost rejected post creation")
     }
-    const postID = typeof parsed.id === "string" && /\S/.test(parsed.id) ? parsed.id : undefined
-    const channelID = typeof parsed.channel_id === "string" && /\S/.test(parsed.channel_id) ? parsed.channel_id : undefined
-    if (!postID || !channelID) {
-      throw new Error("Mattermost response omitted post identity")
+    const postID = nonBlankExternalID(parsed.id)
+    if (!postID) throw new Error("Mattermost response omitted post identity")
+    if ("channel_id" in parsed && parsed.channel_id !== payload.channel_id) {
+      throw new Error("Mattermost post channel mismatch")
     }
     return { id: postID }
   }

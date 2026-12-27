@@ -179,7 +179,30 @@ async function resolveWindowsExecutable(
   return resolved
 }
 
+/** Validate only the string-bearing data sent to the native helper. Never echo environment values. */
+export function assertWindowsRequestUnicode(value: unknown): void {
+  if (typeof value === "string") {
+    // Unicode mode consumes valid surrogate pairs as single code points.
+    if (/[\uD800-\uDFFF]/u.test(value)) {
+      throw new TypeError("Windows supervisor request contains an unpaired UTF-16 surrogate")
+    }
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      assertWindowsRequestUnicode(key)
+      assertWindowsRequestUnicode(child)
+    }
+  }
+}
+
 async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<ProcessSpawnedHandle> {
+  assertWindowsRequestUnicode([
+    request.command.executable,
+    request.command.args,
+    request.cwd,
+    request.env ?? process.env,
+    request.occurrenceID,
+    tmpdir(),
+  ])
   const helper = resolveWindowsProcessSupervisor()
   const directory = await mkdtemp(path.join(tmpdir(), "opencorvus-node-process-"))
   const requestPath = path.join(directory, "request.json")
@@ -192,27 +215,25 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
   try {
     const ownerProcessInstanceID = await readWindowsProcessInstanceID(helper, process.pid, request.controlSignal)
     const executable = await resolveWindowsExecutable(request.command.executable, request.env, request.controlSignal)
-    await writeFile(
-      requestPath,
-      JSON.stringify({
-        kind: "command",
-        ...(request.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
-        executable,
-        args: [...request.command.args],
-        windows_verbatim_arguments: request.windowsVerbatimArguments ?? false,
-        detached: false,
-        cwd: request.cwd,
-        cancel_file: cancelPath,
-        ready_file: readyPath,
-        launch_failed_file: launchFailedPath,
-        settled_file: settledPath,
-        request_id: requestID,
-        owner_pid: process.pid,
-        owner_process_instance_id: ownerProcessInstanceID,
-        runtime_occurrence_id: requestID,
-      }),
-      "utf8",
-    )
+    const payload = {
+      kind: "command",
+      ...(request.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
+      executable,
+      args: [...request.command.args],
+      windows_verbatim_arguments: request.windowsVerbatimArguments ?? false,
+      detached: false,
+      cwd: request.cwd,
+      cancel_file: cancelPath,
+      ready_file: readyPath,
+      launch_failed_file: launchFailedPath,
+      settled_file: settledPath,
+      request_id: requestID,
+      owner_pid: process.pid,
+      owner_process_instance_id: ownerProcessInstanceID,
+      runtime_occurrence_id: requestID,
+    }
+    assertWindowsRequestUnicode(payload)
+    await writeFile(requestPath, JSON.stringify(payload), "utf8")
     child = spawn(helper, ["--request", requestPath, String(request.settlementTimeoutMs)], {
       env: request.env as NodeJS.ProcessEnv | undefined,
       shell: false,

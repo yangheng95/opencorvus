@@ -1,5 +1,5 @@
 use crate::{
-    contracts::{ManagedServerOutcome, OverlayServerInfo, LOCAL_SERVER_HOST},
+    contracts::{ManagedServerOutcome, OverlayServerInfo},
     occurrence::{ManagedProcessOccurrence, TerminalEvidence},
     payload::EmbeddedPayloadLease,
     platform::Sidecar,
@@ -163,7 +163,10 @@ impl Server {
                 let owned = owner.process_occurrence.as_ref().is_some_and(|launch| {
                     launch.id == info.occurrence_id
                         && launch.pid == Some(info.pid)
-                        && launch.port == info.port
+                        && info.port != 0
+                        && owner.port == Some(info.port)
+                        && launch.port == owner.port
+                        && launch.url() == info.url
                 });
                 if !owned
                     || owner.sidecar.as_ref().map(|sidecar| sidecar.child.id()) != Some(info.pid)
@@ -180,6 +183,27 @@ impl Server {
         Ok(())
     }
 }
+impl ManagedProcessOccurrence {
+    pub(super) fn url(&self) -> String {
+        self.port
+            .map(|port| format!("http://{}:{port}", self.host))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn info(&self, pid: u32, log: Option<PathBuf>) -> OverlayServerInfo {
+        OverlayServerInfo {
+            // The lifecycle passes the launch identity into wait_for_startup.
+            // Only a bound occurrence can pass record_attempt's Ready check.
+            port: self.port.unwrap_or_default(),
+            url: self.url(),
+            pid,
+            occurrence_id: self.id.clone(),
+            sidecar_log_path: log.map(|path| path.to_string_lossy().into_owned()),
+        }
+    }
+}
+
+#[cfg(test)]
 pub(super) fn server_info_with_pid_and_log(
     port: u16,
     pid: u32,
@@ -188,7 +212,11 @@ pub(super) fn server_info_with_pid_and_log(
 ) -> OverlayServerInfo {
     OverlayServerInfo {
         port,
-        url: format!("http://{LOCAL_SERVER_HOST}:{port}"),
+        url: if port == 0 {
+            String::new()
+        } else {
+            format!("http://{}:{port}", crate::contracts::LOCAL_SERVER_HOST)
+        },
         pid,
         occurrence_id: occurrence_id.to_owned(),
         sidecar_log_path: sidecar_log_path.map(|path| path.to_string_lossy().to_string()),

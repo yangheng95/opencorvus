@@ -35,8 +35,7 @@ export class SlackAdapter implements ChannelAdapter {
   private botUserId?: string
   private handlersRegistered = false
   private startPromise?: Promise<void>
-  /** Ignore messages older than this timestamp (seconds) to prevent replay on restart */
-  private startTimeSec = Date.now() / 1000
+  private startTimeSec?: number
 
   private retired?: RetiredClient
 
@@ -77,7 +76,7 @@ export class SlackAdapter implements ChannelAdapter {
     }
     const app = this.app
     await startClient(signal, async () => {
-      this.startTimeSec = Date.now() / 1000
+      this.startTimeSec = undefined
       const auth = await app.client.auth.test()
       signal?.throwIfAborted()
       const botUserId = typeof auth?.user_id === "string" ? auth.user_id.trim() : ""
@@ -127,9 +126,13 @@ export class SlackAdapter implements ChannelAdapter {
           // Skip if no text and no audio
           if (!text && !audio) return
 
-          // Skip messages from before this bot instance started (prevents replay on restart)
+          // Socket Mode supplies the clock. Equal timestamps remain eligible for retries.
+          // Slack message timestamps use contemporary Unix seconds and an optional fraction.
+          if (!/^[1-9]\d{9,}(?:\.\d+)?$/.test(message.ts)) return
           const msgTimeSec = Number(message.ts)
-          if (Number.isFinite(msgTimeSec) && msgTimeSec < this.startTimeSec) return
+          if (!Number.isFinite(msgTimeSec)) return
+          this.startTimeSec ??= msgTimeSec
+          if (msgTimeSec < this.startTimeSec) return
 
           const msgTs = message.ts
 

@@ -1,4 +1,4 @@
-import { DeliveryRejectedError, providerReceipt, providerFailure, requiredProviderID } from "../adapter"
+import { DeliveryRejectedError, nonBlankExternalID, providerReceipt, providerFailure, requiredProviderID } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -49,12 +49,6 @@ function normalizeBatch(body: unknown): IncomingMessage[] | undefined {
     }
   }
   return batch
-}
-
-type SendResult = {
-  messages?: Array<{
-    id?: string
-  }>
 }
 
 export class WhatsappAdapter implements ChannelAdapter {
@@ -175,7 +169,8 @@ export class WhatsappAdapter implements ChannelAdapter {
     if (parsed.error !== undefined && parsed.error !== null) {
       throw new DeliveryRejectedError("WhatsApp response included provider error")
     }
-    return (parsed as SendResult).messages?.[0]?.id
+    const first: unknown = Array.isArray(parsed.messages) ? parsed.messages[0] : undefined
+    return isRecord(first) ? nonBlankExternalID(first.id) : undefined
   }
 
   private async send(channel: string, text: string, thread?: string) {

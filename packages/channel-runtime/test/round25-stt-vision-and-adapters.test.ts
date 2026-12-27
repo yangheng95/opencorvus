@@ -192,14 +192,14 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
       }
 
       await adapter.sendMessage("ch-1", "", "plain text")
-      await adapter.sendMessage("ch-1", "msg-9", "reply text")
+      await adapter.sendMessage("ch-1", "900000000000000009", "reply text")
       await adapter.uploadImage("ch-1", "", Buffer.from("png"), "a.png", "title")
 
       expect(payloads[0]).toEqual({ content: "plain text", allowedMentions: { parse: [] } })
       expect(payloads[1]).toEqual({
         content: "reply text",
         allowedMentions: { parse: [] },
-        reply: { messageReference: "msg-9", failIfNotExists: false },
+        reply: { messageReference: "900000000000000009", failIfNotExists: true },
       })
       expect("reply" in payloads[2]!).toBe(false)
       expect(payloads[2]?.content).toBe("title")

@@ -9,71 +9,91 @@ import { nonBlankExternalID, optionalProviderReceipt, providerFailure, providerE
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
-import { decryptCallbackEnvelope, encryptedXml, verifyCallbackSignature } from "./callback-crypto"
+import { decryptCallbackEnvelope, verifyCallbackSignature } from "./callback-crypto"
 
-function decodeXmlEntities(raw: string): string {
-  return raw.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (match, entity: string) => {
-    switch (entity) {
-      case "amp":
-        return "&"
-      case "lt":
-        return "<"
-      case "gt":
-        return ">"
-      case "quot":
-        return '"'
-      case "apos":
-        return "'"
-      default: {
-        const code = entity.startsWith("#x")
-          ? Number.parseInt(entity.slice(2), 16)
-          : Number.parseInt(entity.slice(1), 10)
-        if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-          return match
-        }
-        return String.fromCodePoint(code)
-      }
+const entities = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"]])
+
+function decodeXmlEntities(raw: string): string | undefined {
+  if (raw.includes("]]>") || /&(?!(?:#x[\da-fA-F]+|#\d+|amp|lt|gt|quot|apos);)/.test(raw)) return
+  let valid = true
+  const text = raw.replace(/&([^;]+);/g, (_, entity: string) => {
+    const named = entities.get(entity)
+    if (named !== undefined) return named
+    const code = entity.startsWith("#x") ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1))
+    if ((code < 32 && ![9, 10, 13].includes(code)) || code > 0x10ffff ||
+        (code >= 0xd800 && code <= 0xdfff) || code === 0xfffe || code === 0xffff) {
+      valid = false
+      return ""
     }
+    return String.fromCodePoint(code)
   })
+  if (valid) return text
 }
 
-/** Restricted XML element text reader: joins adjacent text and CDATA nodes and decodes standard/numeric entities. */
-function pick(xml: string, tag: string): string | undefined {
-  const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>`)
-  const openMatch = openRe.exec(xml)
-  if (!openMatch) return undefined
-  const bodyStart = openMatch.index + openMatch[0].length
-  const closeTag = `</${tag}>`
-  let cursor = bodyStart
-  let out = ""
+/** WeCom envelopes contain one xml root and flat, uniquely named text fields. */
+function readEnvelope(xml: string): Map<string, string> | undefined {
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff\ud800-\udfff]/u.test(xml)) return
+  const fields = new Map<string, string>()
+  const element = /<(\/?)([A-Za-z_][\w.-]*)\s*(\/?)>/y
+  const declaration = /^\uFEFF?<\?xml\s+[^<>?]*\?>/
+  let cursor = declaration.exec(xml)?.[0].length ?? 0
+  let root: "before" | "inside" | "after" = "before"
+  let field: string | undefined
+  let value = ""
   while (cursor < xml.length) {
-    if (xml.startsWith("<![CDATA[", cursor)) {
-      const cdataEnd = xml.indexOf("]]>", cursor + 9)
-      if (cdataEnd === -1) return undefined
-      out += xml.slice(cursor + 9, cdataEnd)
-      cursor = cdataEnd + 3
-      continue
-    }
-    if (xml.startsWith(closeTag, cursor)) {
-      return out
-    }
-    const nextLt = xml.indexOf("<", cursor)
-    if (nextLt === -1) return undefined
-    if (nextLt > cursor) {
-      out += decodeXmlEntities(xml.slice(cursor, nextLt))
-      cursor = nextLt
-      continue
-    }
-    // Skip XML comments inside the element; reject unexpected nested elements.
     if (xml.startsWith("<!--", cursor)) {
-      const commentEnd = xml.indexOf("-->", cursor + 4)
-      if (commentEnd === -1) return undefined
-      cursor = commentEnd + 3
-      continue
+      const end = xml.indexOf("--", cursor + 4)
+      if (end < 0 || xml[end + 2] !== ">") return
+      cursor = end + 3
+    } else if (xml.startsWith("<![CDATA[", cursor)) {
+      const end = xml.indexOf("]]>", cursor + 9)
+      if (end < 0 || root !== "inside") return
+      if (field) value += xml.slice(cursor + 9, end)
+      cursor = end + 3
+    } else if (xml[cursor] !== "<") {
+      const next = xml.indexOf("<", cursor)
+      const end = next < 0 ? xml.length : next
+      const text = decodeXmlEntities(xml.slice(cursor, end))
+      if (text === undefined || (!field && text.trim())) return
+      if (field) value += text
+      cursor = end
+    } else {
+      element.lastIndex = cursor
+      const tag = element.exec(xml)
+      if (!tag) return
+      cursor = element.lastIndex
+      const [, closing, name, empty] = tag
+      if (!name || (closing && empty)) return
+      if (root === "before") {
+        if (name !== "xml" || closing || empty) return
+        root = "inside"
+      } else if (root === "after") {
+        return
+      } else if (field) {
+        if (!closing || name !== field) return
+        fields.set(field, value)
+        field = undefined
+        value = ""
+      } else if (closing) {
+        if (name !== "xml") return
+        root = "after"
+      } else {
+        if (fields.has(name) || name === "xml") return
+        if (empty) fields.set(name, "")
+        else field = name
+      }
     }
-    return undefined
   }
-  return undefined
+  if (root === "after") return fields
+}
+
+function checkWeComCode(code: unknown, action: string, status: number, required = false) {
+  if (code === 0 || code === "0" || (code === undefined && !required)) return
+  if ((typeof code === "number" && Number.isFinite(code)) ||
+      (typeof code === "string" && /^-?[1-9]\d*$/.test(code))) {
+    throw providerError(action, status, Number(code))
+  }
+  throw new Error("Missing " + action + " acknowledgement")
 }
 
 export class WeComAdapter implements ChannelAdapter {
@@ -165,9 +185,8 @@ export class WeComAdapter implements ChannelAdapter {
         },
       )
       if (!res.ok) throw await providerFailure(res, "WeCom send")
-      const data = (await res.json()) as { errcode?: number; errmsg?: string; msgid?: string }
-      if (data.errcode && data.errcode !== 0) throw providerError("WeCom send", res.status, data.errcode)
-      if (data.errcode !== 0) throw new Error("Missing WeCom send acknowledgement")
+      const data = (await res.json()) as { errcode?: unknown; errmsg?: string; msgid?: string }
+      checkWeComCode(data.errcode, "WeCom send", res.status, true)
       return optionalProviderReceipt(data.msgid, "errcode=0")
     }
   }
@@ -190,11 +209,11 @@ export class WeComAdapter implements ChannelAdapter {
     )
     if (!uploaded.ok) throw await providerFailure(uploaded, "WeCom upload", true)
     const media = (await uploaded.json()) as {
-      errcode?: number
+      errcode?: unknown
       errmsg?: string
       media_id?: string
     }
-    if (media.errcode && media.errcode !== 0) throw providerError("WeCom upload", uploaded.status, media.errcode)
+    checkWeComCode(media.errcode, "WeCom upload", uploaded.status)
     if (!media.media_id) throw new Error("WeCom upload failed: missing media_id")
 
     return async () => {
@@ -215,11 +234,8 @@ export class WeComAdapter implements ChannelAdapter {
         },
       )
       if (!sent.ok) throw await providerFailure(sent, "WeCom send image")
-      const sentData = (await sent.json().catch(() => ({}))) as { errcode?: number; errmsg?: string; msgid?: string }
-      if (sentData.errcode && sentData.errcode !== 0) {
-        throw providerError("WeCom send image", sent.status, sentData.errcode)
-      }
-      if (sentData.errcode !== 0) throw new Error("Missing WeCom image acknowledgement")
+      const sentData = (await sent.json().catch(() => ({}))) as { errcode?: unknown; errmsg?: string; msgid?: string }
+      checkWeComCode(sentData.errcode, "WeCom send image", sent.status, true)
       const receipt = optionalProviderReceipt(sentData.msgid, "errcode=0")
       if (title && title !== filename) {
         try {
@@ -246,16 +262,18 @@ export class WeComAdapter implements ChannelAdapter {
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
     const raw = await req.text()
-    const encrypted = encryptedXml(raw)
+    const encrypted = readEnvelope(raw)?.get("Encrypt")?.trim()
     if (!encrypted) return new Response("invalid body", { status: 400 })
     if (!this.valid(url, encrypted)) return new Response("forbidden", { status: 401 })
     const xml = this.decrypt(encrypted)
     if (!xml) return new Response("forbidden", { status: 401 })
-    const type = pick(xml, "MsgType")
+    const fields = readEnvelope(xml)
+    if (!fields) return new Response("invalid body", { status: 400 })
+    const type = fields.get("MsgType")
     if (type !== "text") return new Response("success")
-    const rawChannel = pick(xml, "FromUserName")
-    const rawThread = pick(xml, "MsgId")
-    const text = (pick(xml, "Content") ?? "").trim()
+    const rawChannel = fields.get("FromUserName")
+    const rawThread = fields.get("MsgId")
+    const text = (fields.get("Content") ?? "").trim()
     if (!text) return new Response("success")
     if (rawChannel === undefined || rawThread === undefined) return new Response("success")
     const channel = nonBlankExternalID(rawChannel)
@@ -306,12 +324,12 @@ export class WeComAdapter implements ChannelAdapter {
     )
     if (!res.ok) throw await providerFailure(res, "WeCom token", true)
     const data = (await res.json()) as {
-      errcode?: number
+      errcode?: unknown
       errmsg?: string
       access_token?: string
       expires_in?: number
     }
-    if (data.errcode && data.errcode !== 0) throw providerError("WeCom token", res.status, data.errcode)
+    checkWeComCode(data.errcode, "WeCom token", res.status)
     if (!data.access_token) throw new Error("WeCom token failed: missing access_token")
     return { token: data.access_token, ttlSeconds: data.expires_in }
   }
