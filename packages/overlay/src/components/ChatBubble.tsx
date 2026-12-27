@@ -36,6 +36,7 @@ import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { HabitGuardNotice } from "./HabitGuardNotice"
 import { requestTurnFork, resolveTurnForkBoundary } from "../services/session-fork"
 import {
+  refreshRewoundWorkspaceFiles,
   requestSessionRewindForkOpen,
   requestSessionTurnRewind,
   resolveSessionTurnRewindTarget,
@@ -528,11 +529,15 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                     const target = turnRewindTarget()!
                     const applied = await requestSessionTurnRewind(target)
                     if (applied?.forkedSession) {
-                      await requestSessionRewindForkOpen({
-                        parentSessionID: target.sessionID,
-                        origin: applied.origin,
-                        forkedSession: applied.forkedSession,
-                      })
+                      try {
+                        await requestSessionRewindForkOpen({
+                          parentSessionID: target.sessionID,
+                          origin: applied.origin,
+                          forkedSession: applied.forkedSession,
+                        })
+                      } finally {
+                        if (applied.filesReverted) refreshRewoundWorkspaceFiles()
+                      }
                     }
                   }
                 : canTaskRewind()

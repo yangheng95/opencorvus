@@ -257,6 +257,13 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
       void closeSettings().catch(() => {})
     },
   })
+  const isFocusableReturnTarget = (element: HTMLElement | null | undefined): element is HTMLElement =>
+    Boolean(
+      element?.isConnected &&
+        !element.matches(":disabled") &&
+        element.getClientRects().length > 0 &&
+        !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+    )
   createEffect(
     on(
       () => dialogStore.config.open,
@@ -272,10 +279,16 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
         }
         if (
           previous &&
-          returnFocus?.isConnected &&
           (document.activeElement === document.body || page?.contains(document.activeElement))
         ) {
-          returnFocus.focus()
+          if (isFocusableReturnTarget(returnFocus)) {
+            returnFocus.focus({ preventScroll: true })
+          } else {
+            const fallback = document.querySelector<HTMLButtonElement>('[data-ui="titlebar-sidebar-toggle"]')
+            if (isFocusableReturnTarget(fallback)) {
+              fallback.focus({ preventScroll: true })
+            }
+          }
         }
         returnFocus = undefined
       },

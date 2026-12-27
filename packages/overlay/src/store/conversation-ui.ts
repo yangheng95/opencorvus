@@ -46,7 +46,14 @@ export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: 
 export type NotebookReadingPosition = { left: number; top: number }
 export type OfficeFit = "auto" | "width" | "page"
 export type OfficeReadingPosition = { index: number; offset?: { x: number; y: number }; zoom: OfficeFit | number }
-export type TerminalReadingPosition = { columns: number; rows: number; line: number; following: boolean }
+export type TerminalReadingPosition = {
+  columns: number
+  rows: number
+  line: number
+  following: boolean
+  searchQuery?: string
+  searchMatchIndex?: number
+}
 export type DiffReadingPosition = {
   original: Pick<CodeEditorReadingPosition, "selection" | "scroll">
   modified: Pick<CodeEditorReadingPosition, "selection" | "scroll">

@@ -4,8 +4,8 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { jsonArtifactTree } from "../services/json-artifact"
 import { parseJupyterNotebook } from "../services/jupyter-notebook"
 import {
-  bumpFileWorkbenchRevision, fileEditorRevealRevision, fileEditorAdmissionPhase, fileEditorReserved,
-  observeFileEditorDiskChange,
+  bumpFileWorkbenchRevision, clearBlockedFileNavigation, fileEditorRevealRevision, fileEditorAdmissionPhase,
+  fileEditorReserved, observeFileEditorDiskChange,
 } from "../services/file-workbench"
 import { activeDirectory } from "../services/workspace"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -344,6 +344,7 @@ export function createFilePersistence(
       }
     } catch (cause) {
       if (generation === reloadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)) {
+        clearBlockedFileNavigation(props.tabID)
         const missing = fileReadFailureKind(cause) === "missing"
         if (checkingDisk && missing) observeComparedDiskRevision(file, null)
         if (loadFailure()) setLoadFailure({ error: cause })

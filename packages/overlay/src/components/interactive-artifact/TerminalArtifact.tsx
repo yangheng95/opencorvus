@@ -40,6 +40,15 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   let stopWheelGuard: (() => void) | undefined
   const query = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
   const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
+  let activeMatchIndex =
+    initialPosition?.searchQuery !== undefined &&
+    initialPosition.searchQuery === query() &&
+    typeof initialPosition.searchMatchIndex === "number" &&
+    initialPosition.searchMatchIndex >= 0
+      ? initialPosition.searchMatchIndex
+      : -1
+  let latestSearchResult: ISearchResultChangeEvent = { resultIndex: -1, resultCount: 0 }
+  let restoringSearch = false
   const plain = stripAnsi(props.payload.output)
 
   const applyLocale = () => localizeTerminal(terminal, props.payload.title)
@@ -71,9 +80,34 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   }
 
   const refreshSearch = () => {
-    if (!query()) return
-    search?.clearDecorations()
-    search?.findNext(query(), searchOptions(true))
+    const currentQuery = query()
+    if (!transcriptWritten || !currentQuery || !search || !terminal) return
+    const targetIndex = activeMatchIndex
+    restoringSearch = true
+    try {
+      search.clearDecorations()
+      terminal.clearSelection()
+      const options = searchOptions(false)
+      const found = search.findNext(currentQuery, options)
+      if (found && targetIndex > 0 && latestSearchResult.resultCount > 0) {
+        const clampedTarget = Math.min(targetIndex, latestSearchResult.resultCount - 1)
+        const startIndex = latestSearchResult.resultIndex >= 0 ? latestSearchResult.resultIndex : 0
+        const steps =
+          clampedTarget >= startIndex
+            ? clampedTarget - startIndex
+            : latestSearchResult.resultCount - startIndex + clampedTarget
+        for (let step = 0; step < steps; step += 1) {
+          search.findNext(currentQuery, options)
+        }
+      }
+      activeMatchIndex = latestSearchResult.resultIndex
+      const selection = terminal.getSelectionPosition()
+      if (selection) {
+        terminal.scrollToLine(Math.max(0, selection.start.y - Math.floor(terminal.rows / 2)))
+      }
+    } finally {
+      restoringSearch = false
+    }
   }
 
   const hasUsableViewport = () => {
@@ -130,7 +164,11 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     search = new SearchAddon()
     terminal.loadAddon(fit)
     terminal.loadAddon(search)
-    searchResultsSubscription = search.onDidChangeResults((result) => setResults(result))
+    searchResultsSubscription = search.onDidChangeResults((result) => {
+      latestSearchResult = result
+      setResults(result)
+      if (!restoringSearch) activeMatchIndex = result.resultIndex
+    })
     stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
     terminal.open(host)
     applyLocale()
@@ -155,7 +193,19 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     stopThemeObserver?.()
     resizeObserver?.disconnect()
     searchResultsSubscription?.dispose()
-    if (terminal && transcriptWritten && hasUsableViewport()) setArtifactTerminalPosition(owner.id, readingPosition(terminal), owner.authority)
+    if (terminal && transcriptWritten && hasUsableViewport()) {
+      const currentQuery = query()
+      setArtifactTerminalPosition(
+        owner.id,
+        {
+          ...readingPosition(terminal),
+          ...(currentQuery && activeMatchIndex >= 0
+            ? { searchQuery: currentQuery, searchMatchIndex: activeMatchIndex }
+            : {}),
+        },
+        owner.authority,
+      )
+    }
     terminal?.dispose()
     terminal = undefined
     search = undefined
@@ -194,7 +244,15 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
             findPrevious()
           }}
           onValueChange={(value) => {
+            activeMatchIndex = -1
             setConversationArtifactDisplayState(props.stateKey, { query: value })
+            if (!value) {
+              search?.clearDecorations()
+              terminal?.clearSelection()
+              latestSearchResult = { resultIndex: -1, resultCount: 0 }
+              setResults(latestSearchResult)
+              return
+            }
             search?.findNext(value, searchOptions(true))
           }}
         />

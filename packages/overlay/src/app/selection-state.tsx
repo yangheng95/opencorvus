@@ -532,8 +532,12 @@ export function createSelectionState() {
       if (!writableComposer()) return false
       const key = panelComposerDraftKey()
       setComposerDraft(key, appendToDraftText(composerDraftText(key), formatted))
-      if (rightDockExpanded()) setRightDockExpanded(false)
-      queueMicrotask(() => {
+      const wasExpanded = rightDockExpanded()
+      if (wasExpanded) setRightDockExpanded(false)
+      const compactSingle =
+        document.getElementById("workspaceMain")?.dataset.rightDockCompactSingle === "true"
+      if (compactSingle) setRightDockVisible(false)
+      const focusComposer = () => {
         if (chatTarget() !== target) return
         const textarea = writableComposer()
         if (textarea) {
@@ -541,7 +545,9 @@ export function createSelectionState() {
           textarea.selectionStart = textarea.value.length
           textarea.selectionEnd = textarea.value.length
         }
-      })
+      }
+      if (wasExpanded || compactSingle) requestAnimationFrame(focusComposer)
+      else queueMicrotask(focusComposer)
       return true
     }, chatTarget),
   )

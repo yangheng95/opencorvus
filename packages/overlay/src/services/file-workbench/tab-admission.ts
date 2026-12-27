@@ -174,6 +174,14 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     return fileEditorNavigationBlockedTabID() !== null
   }
 
+  function clearBlockedFileNavigation(tabID?: string): void {
+    const blocked = blockedFileNavigation()
+    if (!blocked) return
+    if (tabID === undefined || blocked.tabID === tabID) {
+      setBlockedFileNavigation(undefined)
+    }
+  }
+
   async function prepareFileTabsAdmission(input: {
     affectedTabIDs: readonly string[]
     needsDecision: boolean
@@ -319,7 +327,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
   return {
     prepareFileTabsAdmission, runTabAdmission, assertFileEditorAvailable, fileEditorReserved,
     fileEditorAdmissionPhase, fileEditorRevealRevision, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
-    approveDestructiveDeleteTabs,
+    clearBlockedFileNavigation, approveDestructiveDeleteTabs,
   }
 }
 

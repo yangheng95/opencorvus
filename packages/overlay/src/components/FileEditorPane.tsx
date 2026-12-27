@@ -1,6 +1,6 @@
 import { createEffect, For, onCleanup, Show } from "solid-js"
 import {
-  fileEditorNavigationBlocked,
+  fileEditorNavigationBlockedTabID,
   fileEditorReserved,
   requestFileExplorerFolder,
   resolveScrollSyncedMarkdownFragment,
@@ -273,7 +273,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
         }
       >
         {renderFileEditorHeader(controller)}
-        <Show when={fileEditorNavigationBlocked()}>
+        <Show when={fileEditorNavigationBlockedTabID() === props.tabID && !error()}>
           <Feedback tone="info">
             {isBusy() || fileEditorReserved() ? t("file_editor.navigation_busy") : t("file_editor.navigation_ready_retry")}
           </Feedback>

@@ -262,6 +262,11 @@ export function isRewindPreviewStaleError(error: unknown): boolean {
 
 let previewEpoch = 0
 
+export function refreshRewoundWorkspaceFiles(): void {
+  requestOpenFileDiskCheck()
+  bumpFileWorkbenchRevision()
+}
+
 export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
   Promise<(SessionRewindResult & { origin: RewindOrigin }) | undefined> {
   const target = { ...input }
@@ -336,9 +341,8 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
         forkConversation,
         authority,
       })
-      if (current() && applied.filesReverted) {
-        requestOpenFileDiskCheck()
-        bumpFileWorkbenchRevision()
+      if (current() && applied.filesReverted && !applied.forkedSession) {
+        refreshRewoundWorkspaceFiles()
       }
     },
   })

@@ -151,7 +151,7 @@ const admission = createTabAdmission(registry)
 const { prepareFileTabsAdmission, runTabAdmission } = admission
 export const {
   fileEditorAdmissionPhase, fileEditorReserved, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
-  approveDestructiveDeleteTabs,
+  clearBlockedFileNavigation, approveDestructiveDeleteTabs,
 } = admission
 const { fileEditorRevealRevision } = admission
 export const {
