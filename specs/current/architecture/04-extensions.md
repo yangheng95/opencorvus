@@ -63,10 +63,12 @@ Orchestrator 从当前投影的委派工具 schema 选择
 `base_role` 由 `RuntimeTemplateRegistry.get(baseRole)` 取得 runtime template →
 template 的 `dispatchAdapterID` 由 `DispatchAdapterContractRegistry.get(...)`
 取得 core-owned adapter contract → build adapter 进入 `build/agent.ts`
-(初次派发条目的 `dispatch.turn.use_worktree` 是所有 Agent 一致的唯一公开选择：仅当并发
+(初次派发条目的 `dispatch.turn.use_worktree` 是所有 Agent 一致的唯一公开偏好：仅当并发
 Agent 会双写重叠修改面或争夺同一所有权边界时传 `true`；只读 Agent、修改面
 和所有权面已证明互不相交的并行 Agent 均传 `false`，保守避免无必要 worktree；
-Build 将它映射到私有 `worktreeUsage`，
+在 Git 仓库中若同一前沿并发派发多个写型 adapter 或 Task 已存在未终结的写型派发，
+宿主会自动将写型 adapter 的 `false` 升级为受管隔离 worktree 以防止重叠写冲突；
+Build 将最终落位映射到私有 `worktreeUsage`，
 其他 adapter 由统一 dispatcher 在独立 managed worktree 的 Instance 中执行) →
    internal SessionLoop + runAgentSession → runAgentSessionInner → projected tools / Skill mounts /
    package MCP → Task/dispatch runtime evidence

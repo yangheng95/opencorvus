@@ -22,15 +22,14 @@ export const RewindTaskInput = z.object({
   anchor: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("cursorTime"),
-      cursorTime: z.number().int().nonnegative(),
+      cursorTime: z.number().int().positive(),
       anchorEventID: z.string().optional(),
-    }),
+    }).strict(),
     z.object({
       kind: z.literal("message"),
       sessionID: Identifier.schema("session"),
       messageID: Identifier.schema("message"),
-      partID: Identifier.schema("part").optional(),
-    }),
+    }).strict(),
   ]),
   reason: z.string().optional(),
 })

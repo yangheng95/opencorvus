@@ -11,6 +11,8 @@ import {
   EngineArtifactVersionTable,
   EngineTaskTable,
 } from "@/engine/engine.sql"
+import { taskDeletionCondition, taskNotDeleted } from "@/engine/task-scope"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { and, Database, eq, gt, sql } from "@/storage/db"
@@ -111,7 +113,7 @@ async function sweepTaskArtifacts(input: RecoveryInput, removed: string[], onFai
     for (const table of [EngineArtifactTable, EngineArtifactVersionTable]) {
       const rows = db.selectDistinct({ id: table.task_id }).from(table)
         .innerJoin(EngineTaskTable, eq(EngineTaskTable.id, table.task_id))
-        .where(and(eq(EngineTaskTable.project_id, input.projectID), gt(table.catalog_resource_count, 0))).all()
+        .where(and(eq(EngineTaskTable.project_id, input.projectID), gt(table.catalog_resource_count, 0), taskNotDeleted)).all()
       for (const row of rows) {
         if (unresolved.has(row.id)) continue
         try {
@@ -151,7 +153,10 @@ async function sweepTaskArtifacts(input: RecoveryInput, removed: string[], onFai
         }
         const owner = info ? await taskArtifactOwnership(target) : "unmarked"
         if (owner === "foreign") return
-        const row = Database.use(db => db.select({ project: EngineTaskTable.project_id }).from(EngineTaskTable)
+        const row = Database.use(db => db.select({
+          project: EngineTaskTable.project_id,
+          deleted: sql<number>`EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(taskID)})`,
+        }).from(EngineTaskTable)
           .where(eq(EngineTaskTable.id, taskID)).get())
         if (row === undefined && owner === "current" && await ownsTaskArtifactSnapshots(target)) {
           if (await taskArtifactOwnership(target) !== "current") return
@@ -168,7 +173,7 @@ async function sweepTaskArtifacts(input: RecoveryInput, removed: string[], onFai
           removed.push(target)
           return
         }
-        if (row?.project !== input.projectID) return
+        if (row?.project !== input.projectID || Boolean(row.deleted)) return
         const projectDirectory = taskPrimaryProjectRoot(taskID, { activeProjectID: input.projectID })
         if (Filesystem.normalizeForCompare(projectDirectory) !== Filesystem.normalizeForCompare(input.projectDirectory)) return
 

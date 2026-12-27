@@ -37,7 +37,7 @@ export function buildDispatchSchema(input: {
   const useWorktreeSchema = z
     .boolean()
     .describe(
-      "Whether this Task-scoped dispatched agent runs in an isolated managed Git worktree. Use true for concurrent write-capable dispatches whose repository ownership requires isolation; read-only or proven-disjoint dispatches may use false. This choice belongs to the initial Turn alone: it fixes the worker Session's directory, which every continuation of that Session then inherits.",
+      "Preferred Git worktree placement for this Task-scoped dispatched agent's initial Turn. Pass true when a write-capable dispatch needs an isolated managed Git worktree; pass false for read-only or proven-disjoint dispatches. In Git repositories, if multiple write-capable dispatches run concurrently (or another unsettled write-capable dispatch is active on the Task), the Host automatically upgrades write-capable adapters from false to an isolated managed Git worktree to prevent overlapping repository writes. This placement belongs to the initial Turn alone and fixes the worker Session's directory for all continuations.",
     )
   const continuationAuthoritySchema = z.discriminatedUnion("kind", [
     z

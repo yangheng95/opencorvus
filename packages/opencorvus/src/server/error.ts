@@ -242,6 +242,7 @@ export const TaskCreationBadRequest = badRequestOrNamedErrorResponse(
   "TaskCreatorAuthorityError",
   "TaskCreatorSessionError",
   "PromptProfileNotFoundError",
+  "PromptProfilePackageCorruptError",
   "ProviderModelNotFoundError",
   "ConfigCandidateValidationError",
 )

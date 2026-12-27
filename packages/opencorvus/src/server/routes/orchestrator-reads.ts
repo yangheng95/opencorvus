@@ -155,6 +155,7 @@ export function orchestratorReads() {
             "TaskCreatorSessionError",
             "GlobalTaskRequestIdentityRequiredError",
             "PromptProfileNotFoundError",
+            "PromptProfilePackageCorruptError",
             "ProviderModelNotFoundError",
             "ConfigCandidateValidationError",
           ),

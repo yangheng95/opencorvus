@@ -101,11 +101,43 @@ type OpenAPIOperation = {
 type OpenAPISpecWithPaths = {
   components?: {
     schemas?: Record<string, unknown>
+    securitySchemes?: Record<string, unknown>
     [key: string]: unknown
   }
+  security?: Array<Record<string, string[]>>
   paths?: Record<string, unknown>
   [key: string]: unknown
 }
+
+const BASIC_AUTH_SECURITY_SCHEME_NAME = "basicAuth" as const
+const BASIC_AUTH_SECURITY_SCHEME = {
+  type: "http",
+  scheme: "basic",
+  description:
+    'Optional HTTP Basic authentication enforced on all endpoints when OPENCORVUS_SERVER_PASSWORD is configured (username defaults to OPENCORVUS_SERVER_USERNAME or "opencorvus").',
+} as const
+
+const UNAUTHORIZED_ERROR_NAME = "UnauthorizedError" as const
+const UNAUTHORIZED_ERROR_REF = `#/components/schemas/${UNAUTHORIZED_ERROR_NAME}` as const
+const UNAUTHORIZED_ERROR_SCHEMA = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      const: UNAUTHORIZED_ERROR_NAME,
+    },
+    data: {
+      type: "object",
+      properties: {
+        message: { type: "string" },
+      },
+      required: ["message"],
+      additionalProperties: false,
+    },
+  },
+  required: ["name", "data"],
+  additionalProperties: false,
+} as const
 
 const DIRECTORY_REQUIRED_ERROR_NAME = "DirectoryRequiredError" as const
 const DIRECTORY_REQUIRED_ERROR_REF = `#/components/schemas/${DIRECTORY_REQUIRED_ERROR_NAME}` as const
@@ -493,12 +525,85 @@ function markRequiredJsonRequestBodies<T extends OpenAPISpecWithPaths>(spec: T) 
   return spec
 }
 
+function addOptionalBasicAuthContract<T extends OpenAPISpecWithPaths>(spec: T) {
+  spec.components ??= {}
+  spec.components.securitySchemes ??= {}
+  spec.components.securitySchemes[BASIC_AUTH_SECURITY_SCHEME_NAME] = BASIC_AUTH_SECURITY_SCHEME
+  spec.components.schemas ??= {}
+  if (!(UNAUTHORIZED_ERROR_NAME in spec.components.schemas)) {
+    spec.components.schemas[UNAUTHORIZED_ERROR_NAME] = UNAUTHORIZED_ERROR_SCHEMA
+  }
+  spec.security = [{}, { [BASIC_AUTH_SECURITY_SCHEME_NAME]: [] }]
+  const unauthorizedRef = { $ref: UNAUTHORIZED_ERROR_REF }
+  for (const pathItem of Object.values(spec.paths ?? {})) {
+    if (!pathItem || typeof pathItem !== "object") continue
+    const operations = pathItem as Record<string, unknown>
+    for (const method of OPENAPI_OPERATION_METHODS) {
+      const rawOperation = operations[method]
+      if (!rawOperation || typeof rawOperation !== "object") continue
+      const operation = rawOperation as OpenAPIOperation
+      operation.responses ??= {}
+      const existing = operation.responses["401"]
+      if (!existing) {
+        operation.responses["401"] = {
+          description: "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured",
+          content: {
+            "application/json": {
+              schema: unauthorizedRef,
+            },
+          },
+        }
+        continue
+      }
+      const existingJson = existing.content?.["application/json"]
+      const existingSchema = existingJson?.schema
+      if (!existingSchema) {
+        operation.responses["401"] = {
+          ...existing,
+          content: {
+            ...(existing.content ?? {}),
+            "application/json": {
+              ...(existingJson ?? {}),
+              schema: unauthorizedRef,
+            },
+          },
+        }
+        continue
+      }
+      if (schemaIncludesNamedError(existingSchema, UNAUTHORIZED_ERROR_NAME, spec)) continue
+      const mergedSchema =
+        typeof existingSchema === "object" &&
+        existingSchema !== null &&
+        "anyOf" in existingSchema &&
+        Array.isArray((existingSchema as { anyOf?: unknown }).anyOf)
+          ? {
+              ...(existingSchema as Record<string, unknown>),
+              anyOf: [...(existingSchema as { anyOf: unknown[] }).anyOf, unauthorizedRef],
+            }
+          : { anyOf: [existingSchema, unauthorizedRef] }
+      operation.responses["401"] = {
+        ...existing,
+        content: {
+          ...(existing.content ?? {}),
+          "application/json": {
+            ...existingJson,
+            schema: mergedSchema,
+          },
+        },
+      }
+    }
+  }
+  return spec
+}
+
 export async function generateOpenApi(routes: ProjectRouteFactories) {
   try {
     const result = await generateSpecs(await routeInventoryApp(routes), {
       documentation: AppDocumentation,
     })
-    return markRequiredJsonRequestBodies(addTaskCreateInitGitQueryParameter(addDirectoryQueryParameter(result)))
+    return addOptionalBasicAuthContract(
+      markRequiredJsonRequestBodies(addTaskCreateInitGitQueryParameter(addDirectoryQueryParameter(result))),
+    )
   } finally {
     resetRouteFactories(routes)
   }
