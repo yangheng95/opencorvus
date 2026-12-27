@@ -69,7 +69,34 @@ export function composerDraftText(key: string | null | undefined): string {
   return normalized ? (composerDraftStore.drafts[normalized]?.text ?? "") : ""
 }
 
-const stagedDraftModels = new Map<string, { model?: string; variant?: string }>()
+type DraftModel = Pick<ComposerDraftEntry, "model" | "variant">
+let stagedModel: { key: string; selection: DraftModel; current: () => boolean } | undefined
+
+export function retireStagedDraftModel(keepKey?: string) {
+  if (stagedModel?.key !== keepKey || !stagedModel?.current()) stagedModel = undefined
+}
+
+/** Capture model metadata once, outside replayable optimistic edits and storage retries. */
+function mutateDraftContent(
+  key: string,
+  change: (records: ComposerDraftRecords) => ComposerDraftRecords,
+  optimistic = true,
+): Promise<boolean> {
+  const stage = stagedModel?.key === key && stagedModel.current() ? stagedModel : undefined
+  const transaction = mutateComposerDrafts(key, records => {
+    const next = change(records)
+    if (next === records) return { records, value: false }
+    const entry = next[key]
+    if (stage && entry && !records[key]) next[key] = { ...entry, ...stage.selection }
+    return { records: next, value: !!entry }
+  }, optimistic ? true : undefined)
+  const consume = (authored: boolean) => {
+    if (authored && stage === stagedModel) stagedModel = undefined
+    return authored
+  }
+  if (optimistic) consume(!!composerDraftStore.drafts[key])
+  return transaction.then(consume)
+}
 
 export function composerDraftModel(
   key: string | null | undefined,
@@ -93,17 +120,18 @@ export function composerDraftModel(
 export function setComposerDraftModel(
   key: string | null | undefined,
   selection: { model?: string; variant?: string },
+  current: () => boolean = () => true,
 ): void {
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
-  const prev = stagedDraftModels.get(normalized)
+  const prev = stagedModel?.key === normalized && stagedModel.current() ? stagedModel.selection : undefined
   const merged = {
     ...(prev?.model !== undefined ? { model: prev.model } : {}),
     ...(prev?.variant !== undefined ? { variant: prev.variant } : {}),
     ...(selection.model !== undefined ? { model: selection.model } : {}),
     ...(selection.variant !== undefined ? { variant: selection.variant } : {}),
   }
-  stagedDraftModels.set(normalized, merged)
+  stagedModel = composerDraftStore.drafts[normalized] ? undefined : { key: normalized, selection: merged, current }
   const updated = Date.now()
   void mutateComposerDrafts(
     normalized,
@@ -151,7 +179,7 @@ export function setComposerDraftAttachments(
     }
   })
   const priorIDs = new Set(previous.map(item => item.attachmentRevision))
-  void mutateComposerDrafts(normalized, records => {
+  void mutateDraftContent(normalized, records => {
     const entry = records[normalized]
     // An earlier acceptance may have consumed some of the chips since the editor's last read.
     const live = new Set(entry?.attachments?.map(item => item.attachmentRevision))
@@ -159,8 +187,8 @@ export function setComposerDraftAttachments(
     const next: ComposerDraftEntry = { ...entry, text: entry?.text ?? "", updated }
     if (remaining.length) next.attachments = remaining
     else delete next.attachments
-    return { records: pruneComposerDraftRecords({ ...records, [normalized]: next }), value: undefined }
-  }, true).catch(reportDraftFailure)
+    return pruneComposerDraftRecords({ ...records, [normalized]: next })
+  }).catch(reportDraftFailure)
 }
 
 /** Accept into a still-empty draft under the same transaction that observes other tabs' writes. */
@@ -168,10 +196,10 @@ export function acceptComposerPrediction(key: string, text: string, current: () 
   const normalized = normalizeComposerDraftKey(key)
   const updated = Date.now()
   const draftEpoch = randomUUID()
-  return mutateComposerDrafts(normalized, (records) => {
-    if (!normalized || records[normalized] || !current()) return { records, value: false }
-    return { records: nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch }), value: true }
-  })
+  return mutateDraftContent(normalized, records => {
+    if (!normalized || records[normalized] || !current()) return records
+    return nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch })
+  }, false)
 }
 
 export function setComposerDraft(key: string | null | undefined, text: string): void {
@@ -179,20 +207,9 @@ export function setComposerDraft(key: string | null | undefined, text: string): 
   if (!normalized) return
   const updated = Date.now()
   const draftEpoch = randomUUID()
-  const staged = text.length > 0 ? stagedDraftModels.get(normalized) : undefined
-  if (text.length === 0) stagedDraftModels.delete(normalized)
-  void mutateComposerDrafts(normalized, (records) => {
-    const nextRecords = nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch })
-    const entry = nextRecords[normalized]
-    if (entry && staged && entry.model === undefined && entry.variant === undefined) {
-      nextRecords[normalized] = {
-        ...entry,
-        ...(staged.model !== undefined ? { model: staged.model } : {}),
-        ...(staged.variant !== undefined ? { variant: staged.variant } : {}),
-      }
-    }
-    return { records: nextRecords, value: undefined }
-  }, true).catch(reportDraftFailure)
+  void mutateDraftContent(normalized, records =>
+    nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch }),
+  ).catch(reportDraftFailure)
 }
 
 /** Transfer input to its admitted workspace scope while preserving independently authored drafts. */
@@ -302,7 +319,6 @@ export function settleAcceptedComposerDraft(revision: ComposerDraftRevision): Pr
     if (!stillHasContent) {
       delete next.model
       delete next.variant
-      stagedDraftModels.delete(key)
     }
     return { records: pruneComposerDraftRecords({ ...records, [key]: next }), value: consumeText }
   })
@@ -315,7 +331,6 @@ export function clearComposerDraftRevision(revision: ComposerDraftRevision): Pro
     if (!current || !sameComposerDraftRevision(revision, { key: revision.key, entry: current })) {
       return { records, value: false }
     }
-    stagedDraftModels.delete(revision.key)
     const next = { ...records }
     delete next[revision.key]
     return { records: next, value: true }
@@ -360,22 +375,16 @@ export function setComposerQuotation(key: string | null | undefined, quotation: 
   const updated = Date.now()
   const source = quotation ? { ...quotation } : undefined
   const quotationEpoch = randomUUID()
-  void mutateComposerDrafts(normalized, (records) => {
+  void mutateDraftContent(normalized, records => {
     const existing = records[normalized]
-    const nextEntry: ComposerDraftEntry = {
-      text: existing?.text ?? "",
-      updated,
-      draftEpoch: existing?.draftEpoch,
-      ...(source ? { quotation: source, quotationEpoch } : {}),
-      ...(existing?.attachments?.length ? { attachments: existing.attachments } : {}),
-      ...(existing?.submission ? { submission: existing.submission } : {}),
+    const next: ComposerDraftEntry = { ...existing, text: existing?.text ?? "", updated }
+    if (source) {
+      next.quotation = source
+      next.quotationEpoch = quotationEpoch
+    } else {
+      delete next.quotation
+      delete next.quotationEpoch
     }
-    return {
-      records: pruneComposerDraftRecords({
-        ...records,
-        [normalized]: nextEntry,
-      }),
-      value: undefined,
-    }
-  }, true).catch(reportDraftFailure)
+    return pruneComposerDraftRecords({ ...records, [normalized]: next })
+  }).catch(reportDraftFailure)
 }

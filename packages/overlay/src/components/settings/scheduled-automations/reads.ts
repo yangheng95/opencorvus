@@ -99,7 +99,7 @@ export function createAutomationReads(
     return state.status === "failed" || state.status === "retrying" ? state : undefined
   })
 
-  let listRequest: AbortController | undefined
+  let listRequest: { controller: AbortController; pending?: Promise<boolean>; authority: ApiAuthority } | undefined
   let runRequest: AbortController | undefined
   let projectRequest: AbortController | undefined
   let listReturnFocusElement: HTMLElement | undefined
@@ -219,9 +219,9 @@ export function createAutomationReads(
   })
   const missingOpenedSession = () => openedSessionTarget()?.targetSession === null
 
-  async function load(
+  function load(
     preferredID?: string,
-    { background, confirmation, authority, returnFocusID, current }: {
+    options: {
       current?: () => boolean
       background?: boolean
       confirmation?: AutomationError
@@ -229,77 +229,89 @@ export function createAutomationReads(
       returnFocusID?: string
     } = {},
   ): Promise<boolean> {
-    listRequest?.abort()
+    const authority = options.authority ?? captureApiAuthority()
+    if (options.background && listRequest?.pending && listRequest.authority.revision === authority.revision)
+      return listRequest.pending
+    listRequest?.controller.abort()
     const request = new AbortController()
-    listRequest = request
-    const owns = () => !disposed && !request.signal.aborted && (!authority || isApiAuthorityCurrent(authority)) &&
-      (!current || current())
-    const focusInput = returnFocusID ? refs.listSearchInput : undefined
-    const focus = focusInput ? new AbortController() : undefined
-    if (focusInput && focus) {
-      const release = () => focus.abort()
-      request.signal.addEventListener("abort", release, { signal: focus.signal })
-      for (const event of ["keydown", "pointerdown", "input", "blur"]) {
-        focusInput.addEventListener(event, release, { signal: focus.signal })
-      }
-    }
-    if (!background) {
-      setLoading(true)
-      if (!confirmation && error()?.source !== "list-load") setError(null)
-    }
-    try {
-      const items = await listAutomations(request.signal, authority)
-      if (!owns()) return false
-      if (background) {
-        batch(() => {
-          setAutomations(items)
-          if (selectedID() && !selected()) setSelectedID("")
-          if (error()?.source === "list-load") setError(null)
-        })
-      } else {
-        const hadRetryFocus = Boolean(confirmation || initialLoadError()) && document.activeElement === refs.errorRetryButton
-        const nextID = preferredID && items.some((item) => item.id === preferredID) ? preferredID : ""
-        batch(() => {
-          setAutomations(items)
-          setSelectedID(nextID)
-          if (confirmation || error()?.source === "list-load") setError(null)
-          setLoading(false)
-        })
-        if (hadRetryFocus) {
-          focusAfterRender(() => document.activeElement === document.body
-            ? (nextID ? refs.detailBackButton : refs.listSearchInput) : undefined)
+    const owner: NonNullable<typeof listRequest> = { controller: request, authority }
+    listRequest = owner
+    owner.pending = readList()
+    return owner.pending
+
+    async function readList(): Promise<boolean> {
+      const { background, confirmation, returnFocusID, current } = options
+      const owns = () => !disposed && !request.signal.aborted && isApiAuthorityCurrent(authority) &&
+        (!current || current())
+      const focusInput = returnFocusID ? refs.listSearchInput : undefined
+      const focus = focusInput ? new AbortController() : undefined
+      if (focusInput && focus) {
+        const release = () => focus.abort()
+        request.signal.addEventListener("abort", release, { signal: focus.signal })
+        for (const event of ["keydown", "pointerdown", "input", "blur"]) {
+          focusInput.addEventListener(event, release, { signal: focus.signal })
         }
       }
-      return true
-    } catch (cause) {
-      if (owns()) {
-        if (confirmation) {
-          setError({ ...confirmation, details: [confirmation.details, formatErrorDetails(cause)].filter(Boolean).join("\n\n") })
-        } else if (!background || !error()?.source || error()?.source === "list-load") {
-          setError({
-            ...automationFailure(cause, "automations.error.list_load_failed"),
-            retry: () => void load(preferredID, { authority }),
-            source: "list-load",
+      if (!background) {
+        setLoading(true)
+        if (!confirmation && error()?.source !== "list-load") setError(null)
+      }
+      try {
+        const items = await listAutomations(request.signal, authority)
+        if (!owns()) return false
+        if (background) {
+          batch(() => {
+            setAutomations(items)
+            if (selectedID() && !selected()) setSelectedID("")
+            if (error()?.source === "list-load") setError(null)
+          })
+        } else {
+          const hadRetryFocus = Boolean(confirmation || initialLoadError()) && document.activeElement === refs.errorRetryButton
+          const nextID = preferredID && items.some((item) => item.id === preferredID) ? preferredID : ""
+          batch(() => {
+            setAutomations(items)
+            setSelectedID(nextID)
+            if (confirmation || error()?.source === "list-load") setError(null)
+          })
+          if (hadRetryFocus) {
+            focusAfterRender(() => document.activeElement === document.body
+              ? (nextID ? refs.detailBackButton : refs.listSearchInput) : undefined)
+          }
+        }
+        return true
+      } catch (cause) {
+        if (owns()) {
+          if (confirmation) {
+            setError({ ...confirmation, details: [confirmation.details, formatErrorDetails(cause)].filter(Boolean).join("\n\n") })
+          } else if (!background || !error()?.source || error()?.source === "list-load") {
+            setError({
+              ...automationFailure(cause, "automations.error.list_load_failed"),
+              retry: () => void load(preferredID, { authority }),
+              source: "list-load",
+            })
+          }
+        }
+        return false
+      } finally {
+        if (listRequest === owner) {
+          owner.pending = undefined
+          setLoading(false)
+        }
+        if (returnFocusID && focus && !focus.signal.aborted) {
+          focusAfterRender(() => {
+            if (!owns() || document.activeElement !== focusInput) return
+            return refs.listElement?.querySelector<HTMLButtonElement>(
+              `button.automation-list-item[data-automation-id="${CSS.escape(returnFocusID)}"]:enabled`,
+            ) ?? undefined
           })
         }
+        focus?.abort()
       }
-      return false
-    } finally {
-      if (!request.signal.aborted && !background) setLoading(false)
-      if (returnFocusID && focus && !focus.signal.aborted) {
-        focusAfterRender(() => {
-          if (!owns() || document.activeElement !== focusInput) return
-          return refs.listElement?.querySelector<HTMLButtonElement>(
-            `button.automation-list-item[data-automation-id="${CSS.escape(returnFocusID)}"]:enabled`,
-          ) ?? undefined
-        })
-      }
-      focus?.abort()
     }
   }
 
   function invalidateListNavigation(): void {
-    listRequest?.abort()
+    listRequest?.controller.abort()
     listRequest = undefined
     setLoading(false)
   }
@@ -351,7 +363,6 @@ export function createAutomationReads(
     rememberListFocus, focusAfterRender, showFormError, focusListReturn, timeZoneOptions, showForm, editDirty, formDirty,
     setProviderError, providerRefreshRequested, setProviderRefreshRequested, displayedError, sessionTargetID, sessionTargetTitle, missingOpenedSession, load,
     invalidateListNavigation, retireRunHistory, loadRuns,
-    get listRequest() { return listRequest },
     get runRequest() { return runRequest },
     get projectRequest() { return projectRequest },
     set projectRequest(value: typeof projectRequest) { projectRequest = value },

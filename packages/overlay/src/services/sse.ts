@@ -201,7 +201,7 @@ function observeSseReconnect(owner: string, promise: Promise<void>): void {
  * stream dark for three seconds with nothing wrong.
  */
 const LIVE_REPLAY_REOPEN_DELAY_MS = 0
-const SELECTED_TASK_STREAM_STALL_MS = 35_000
+const STREAM_STALL_MS = 35_000
 
 function performSessionSseReconnect(input: {
   source: Extract<BoardSource, { kind: "session" }>
@@ -280,7 +280,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
       setSseStatus(failureStatus())
       handle.close("watchdog")
       if (handle === sseHandle) handleClosed("watchdog-stalled")
-    }, SELECTED_TASK_STREAM_STALL_MS)
+    }, STREAM_STALL_MS)
     if (typeof (sseWatchdogTimer as { unref?: () => void }).unref === "function") {
       ;(sseWatchdogTimer as { unref?: () => void }).unref!()
     }
@@ -473,6 +473,13 @@ export function stopSSE() {
 let workLedgerAuthority: ApiAuthority | undefined
 let workLedgerStream: StreamHandle | null = null
 let workLedgerRetryTimer: ReturnType<typeof setTimeout> | null = null
+let workLedgerWatchdog: ReturnType<typeof setTimeout> | undefined
+
+function clearWorkLedgerWatchdog() {
+  if (workLedgerWatchdog !== undefined) clearTimeout(workLedgerWatchdog)
+  workLedgerWatchdog = undefined
+}
+
 export type WorkLedgerStreamEvent = Exclude<WorkLedgerEvent, { type: "mailbox.changed" | "work-ledger.heartbeat" }>
 
 const workLedgerChangeHandlers = new Set<(event: WorkLedgerStreamEvent) => void>()
@@ -539,9 +546,33 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
   closeWorkLedgerStream()
   if (workLedgerChangeHandlers.size + mailboxChangeHandlers.size === 0) return
   const transport = getHostTransport()
+  const closed = (current = true) => {
+    if (handle !== workLedgerStream) return
+    clearWorkLedgerWatchdog()
+    workLedgerStream = null
+    if (!current || !isApiAuthorityCurrent(authority)) return
+    const retry = setTimeout(() => {
+      if (workLedgerRetryTimer !== retry) return
+      workLedgerRetryTimer = null
+      if (isApiAuthorityCurrent(authority)) startWorkLedgerSSE(authority)
+    }, STREAM_RECONNECT_DELAY_MS)
+    workLedgerRetryTimer = retry
+  }
+  const armWatchdog = () => {
+    if (handle !== workLedgerStream || !isApiAuthorityCurrent(authority)) return
+    clearWorkLedgerWatchdog()
+    const timer = setTimeout(() => {
+      if (timer !== workLedgerWatchdog || handle !== workLedgerStream || !isApiAuthorityCurrent(authority)) return
+      handle.close("watchdog")
+      closed()
+    }, STREAM_STALL_MS)
+    workLedgerWatchdog = timer
+    ;(timer as { unref?: () => void }).unref?.()
+  }
   const handle = transport.openStream(
     { path: "work-ledger/events", authority },
     {
+      onOpen: armWatchdog,
       onEvent: (data) => {
         if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream) return
         let event: unknown
@@ -559,6 +590,7 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
           logMalformedSsePayload({ stream: "work-ledger", data, error })
           return
         }
+        armWatchdog()
         if (parsed.data.type === "mailbox.changed") {
           dispatchMailboxRefresh()
           return
@@ -600,16 +632,7 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
           reportWorkLedgerDispatchError(err, workLedgerEvent)
         }
       },
-      onClose: (_reason, info) => {
-        if (handle !== workLedgerStream) return
-        workLedgerStream = null
-        if (workLedgerRetryTimer) clearTimeout(workLedgerRetryTimer)
-        if (info?.current === false || !isApiAuthorityCurrent(authority)) return
-        workLedgerRetryTimer = setTimeout(() => {
-          workLedgerRetryTimer = null
-          if (isApiAuthorityCurrent(authority)) startWorkLedgerSSE(authority)
-        }, 3000)
-      },
+      onClose: (_reason, info) => closed(info?.current),
       onError: () => {
         if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream) return
         handle.close("transport-error")
@@ -625,6 +648,7 @@ export function stopWorkLedgerSSE() {
 }
 
 function closeWorkLedgerStream() {
+  clearWorkLedgerWatchdog()
   if (workLedgerRetryTimer) {
     clearTimeout(workLedgerRetryTimer)
     workLedgerRetryTimer = null

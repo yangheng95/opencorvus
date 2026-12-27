@@ -1,4 +1,4 @@
-import type { ProviderListResponse } from "@opencorvus-ai/sdk"
+import type { MissionCreateDraftResponse, ProviderListResponse } from "@opencorvus-ai/sdk"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { directoryScopedPath } from "./task-path"
 import { sortReasoningVariants } from "./reasoning-effort"
@@ -12,7 +12,7 @@ import { taskOwningDirectory } from "./task-directory"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { formatErrorDetails, reportError } from "./diagnostics"
-import { composerDraftModel, setComposerDraftModel, workspaceComposerDraftKey } from "./composer-draft"
+import { composerDraftModel, retireStagedDraftModel, setComposerDraftModel, workspaceComposerDraftKey } from "./composer-draft"
 import { t } from "../utils/i18n"
 
 export interface ComposerModelSessionTarget {
@@ -230,12 +230,36 @@ export async function persistMissionDraftModelSelection(input: {
 }): Promise<void> {
   const diff = resolveMissionDraftModelPatch(input)
   if (!diff.model) return
-  await patchSessionConfig({
-    sessionID: input.sessionID,
-    directory: input.directory,
-    authority: input.authority,
-    diff,
-  })
+  const target = { sessionID: input.sessionID, directory: input.directory, authority: input.authority }
+  try {
+    await patchSessionConfig({ ...target, diff })
+  } catch (error) {
+    // A lost write receipt is ambiguous. Read the exact committed Session before reporting failure.
+    assertApiAuthorityCurrent(input.authority)
+    const saved = await getSessionConfig(target)
+    assertApiAuthorityCurrent(input.authority)
+    const selection = selectMissionDraftSavedModel(saved)
+    if (saved.origin?.model === "project" || selection?.model !== diff.model ||
+        selection.variant !== (diff.variant ?? "")) throw error
+  }
+}
+
+export async function settleMissionDraftModel(
+  created: MissionCreateDraftResponse,
+  directory: string,
+  authority: ApiAuthority,
+  resolved?: { model: string; variant?: string },
+) {
+  if (resolved && isApiAuthorityCurrent(authority)) {
+    try {
+      await persistMissionDraftModelSelection({
+        sessionID: created.sessionID, directory, authority, model: resolved.model, variant: resolved.variant,
+      })
+    } catch (modelError) {
+      return { created, modelError }
+    }
+  }
+  return { created, modelError: undefined }
 }
 
 export function selectMissionDraftSavedModel(
@@ -260,21 +284,19 @@ export async function resolveMissionDraftDispatchModel(input: {
   directory: string
   authority: ApiAuthority
 }): Promise<{ model: string; variant?: string }> {
-  const [saved, catalog, config] = await Promise.all([
-    getSessionConfig({
-      sessionID: input.sessionID,
-      directory: input.directory,
-      authority: input.authority,
-    }).catch(() => undefined),
-    apiJson<ProviderListResponse>(directoryScopedPath("provider", input.directory), { authority: input.authority }),
-    apiJson<ProjectModelConfig>(directoryScopedPath("config", input.directory), { authority: input.authority }),
-  ])
+  const saved = await getSessionConfig(input)
   assertApiAuthorityCurrent(input.authority)
+  if (!saved?.config || typeof saved.config !== "object") throw new Error(t("chat.model_config_failed_title"))
   const draftModel = selectMissionDraftSavedModel(saved)
   if (!draftModel) {
     const resolved = await resolveMissionModel(input.directory, input.authority)
     return { model: resolved.model, variant: resolved.variant }
   }
+  const [catalog, config] = await Promise.all([
+    apiJson<ProviderListResponse>(directoryScopedPath("provider", input.directory), { authority: input.authority }),
+    apiJson<ProjectModelConfig>(directoryScopedPath("config", input.directory), { authority: input.authority }),
+  ])
+  assertApiAuthorityCurrent(input.authority)
   const selection = resolveTargetModel({
     directory: input.directory,
     model: draftModel.model,
@@ -448,6 +470,7 @@ export function retireComposerModel(clearPreference: boolean): void {
 
 /** Clear the current-view projection before changing Task or Session identity. */
 export function clearComposerModelProjection(): void {
+  retireStagedDraftModel()
   beginComposerModelProjection()
   batch(() => {
     setAppStore("composerModel", "")
@@ -458,12 +481,25 @@ export function clearComposerModelProjection(): void {
   })
 }
 
+/** A delayed storage read may initialize only the launcher that started this recovery. */
+export function captureStartupComposerModel() {
+  const generation = composerModelSelectionGeneration
+  return (authority: ApiAuthority, directory: string) => {
+    if (generation !== composerModelSelectionGeneration || !isApiAuthorityCurrent(authority) ||
+        boardStore.selectedSource ||
+        projectDirectoryKey(settingsStore.directory) !== projectDirectoryKey(directory)) return
+    restoreDraftComposerModel(directory)
+  }
+}
+
 /** Initialize a new draft from its own explicit draft model choice when populated,
  * falling back to the connection-wide preference for fresh drafts. */
 export function restoreDraftComposerModel(directory?: string): void {
   beginComposerModelProjection()
   const targetDirectory = directory ?? settingsStore.directory
-  const saved = composerDraftModel(workspaceComposerDraftKey("", "", targetDirectory))
+  const key = workspaceComposerDraftKey("", "", targetDirectory)
+  retireStagedDraftModel(key)
+  const saved = composerDraftModel(key)
   batch(() => {
     setAppStore("composerModel", saved?.model ?? settingsStore.lastSelectedModel)
     setAppStore("composerVariant", saved?.variant ?? settingsStore.lastSelectedVariant)
@@ -604,7 +640,8 @@ async function selectComposerSelection(diff: { model?: string; variant?: string 
     setComposerDraftModel(workspaceComposerDraftKey("", "", settingsStore.directory), {
       model: diff.model ?? appStore.composerModel,
       variant: diff.variant !== undefined ? (diff.variant ?? "") : appStore.composerVariant,
-    })
+    }, () => selectionGeneration === composerModelSelectionGeneration && isApiAuthorityCurrent(authority) &&
+      boardStore.selectEpoch === epoch && !boardStore.selectedSource)
     return rememberComposerSelection(preferences, selectionGeneration, authority)
   }
   const owns = () => epoch === boardStore.selectEpoch && selectionGeneration === composerModelSelectionGeneration &&

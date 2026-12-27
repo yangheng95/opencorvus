@@ -16,8 +16,8 @@ import { composerIntent, refreshWorkLedgerViews, setPrimaryWorkspaceSurface } fr
 import { initialSelectionWorkspaceLocation, pushWorkspaceLocation } from "../services/workspace-location"
 import {
   wakeMission,
-  type MissionRecord,
   createMissionDraft,
+  type MissionRecord,
   dispatchMission,
   deleteMission,
   abortMission,
@@ -34,7 +34,7 @@ import { setRightDockVisible } from "../store/right-dock"
 import type { MissionManualCreateRequest, MissionCreateRequest } from "../components/MissionCreateDialog"
 import { selectTask } from "../services/task"
 import {
-  persistMissionDraftModelSelection,
+  settleMissionDraftModel,
   resolveMissionDraftDispatchModel,
   resolveMissionModel,
 } from "../services/composer-model"
@@ -90,32 +90,37 @@ export async function createMissionBoardDraft(input: MissionManualCreateRequest)
   const authority = captureApiAuthority()
   const resolved = await resolveMissionModel(input.directory, authority).catch(() => undefined)
   assertApiAuthorityCurrent(authority)
-  const created = await createMissionDraft({ ...input, authority })
-  assertApiAuthorityCurrent(authority)
-  if (resolved) {
-    await persistMissionDraftModelSelection({
-      sessionID: created.sessionID,
-      directory: input.directory,
-      model: resolved.model,
-      variant: resolved.variant,
-      authority,
+  const receipt = await createMissionDraft({ ...input, authority })
+  const { created, modelError } = await settleMissionDraftModel(receipt, input.directory, authority, resolved)
+  if (!isApiAuthorityCurrent(authority)) return created
+  runPostCommitUiEffect({ id: `mission:draft:${created.sessionID}`, title: t("committed.mission") }, () => {
+    refreshWorkLedgerViews({ sessionID: created.sessionID })
+    if (modelError !== undefined) reportWarning({
+      id: `mission:draft-model:${created.sessionID}`,
+      title: t("chat.model_config_failed_title"),
+      message: formatErrorSummary(modelError),
+      details: formatErrorDetails(modelError),
     })
-    assertApiAuthorityCurrent(authority)
-  }
-  refreshWorkLedgerViews({ sessionID: created.sessionID })
+  })
   return created
+}
+
+async function admitMissionModel(resolve: () => Promise<{ model: string; variant?: string }>) {
+  let selection: Awaited<ReturnType<typeof resolve>>
+  const admission = await requestWorkspaceSelection(undefined, async () => {
+    selection = await resolve()
+  })
+  if (admission.kind === "unchanged") return
+  return { ...selection, selectionEpoch: admission.epoch }
 }
 
 export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
-  const opening = boardStore.selectEpoch
-  const { model, variant } = await resolveMissionModel(input.directory, authority)
-  assertUserNavigationCurrent(opening)
-  const admission = await requestWorkspaceSelection()
+  const admitted = await admitMissionModel(() => resolveMissionModel(input.directory, authority))
   assertApiAuthorityCurrent(authority)
-  if (admission.kind === "unchanged") return
-  const selectionEpoch = admission.epoch
+  if (!admitted) return
+  const { model, variant, selectionEpoch } = admitted
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
   const result = await wakeMission({
     model,
@@ -139,17 +144,12 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
 export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
-  const opening = boardStore.selectEpoch
-  const { model, variant } = await resolveMissionDraftDispatchModel({
-    sessionID: mission.sessionID,
-    directory: mission.directory,
-    authority,
-  })
-  assertUserNavigationCurrent(opening)
-  const admission = await requestWorkspaceSelection()
+  const admitted = await admitMissionModel(() => resolveMissionDraftDispatchModel({
+    sessionID: mission.sessionID, directory: mission.directory, authority,
+  }))
   assertApiAuthorityCurrent(authority)
-  if (admission.kind === "unchanged") return
-  const selectionEpoch = admission.epoch
+  if (!admitted) return
+  const { model, variant, selectionEpoch } = admitted
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
   const result = await dispatchMission(
     { missionID: mission.missionID, directory: mission.directory, authority }, model, undefined, variant,
@@ -183,6 +183,9 @@ export async function confirmDeleteMissionBoardMission(
 export async function deleteMissionBoardMission(mission: MissionDeletion): Promise<boolean> {
   const { authority } = mission
   assertApiAuthorityCurrent(authority)
+  const selection = captureArchiveSelection({
+    kind: "mission", sessionID: mission.sessionID, directory: mission.directory, authority,
+  })
   const deleted = await deleteMission(
     { missionID: mission.missionID, directory: mission.directory, authority },
     {
@@ -193,11 +196,11 @@ export async function deleteMissionBoardMission(mission: MissionDeletion): Promi
   if (!isApiAuthorityCurrent(authority)) return deleted
   if (!deleted) throw new Error(t("mission_board.delete.failed"))
 
-  if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === mission.sessionID) {
+  if (selection.cleanupEpoch() !== undefined) {
     runPostCommitUiEffect(
       { id: `mission:delete-selection:${mission.missionID}`, title: t("committed.mission") },
       () => {
-        void selectTask("", { selectionEpoch: beginWorkspaceSelection() }).catch((error) =>
+        void selectTask("", { selectionEpoch: beginWorkspaceSelection(), authority }).catch((error) =>
           reportOverlayRuntimeError("mission-board.delete-selection", error),
         )
       },

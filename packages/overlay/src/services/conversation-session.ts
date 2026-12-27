@@ -20,7 +20,8 @@ import { AppLog } from "../utils/log"
 import { randomUUID } from "../utils/random-id"
 import { formatErrorDetails } from "./diagnostics"
 import type { WorkLedgerStreamEvent } from "./sse"
-import { clearComposerModelProjection, projectComposerModelFromSession } from "./composer-model"
+import { clearComposerModelProjection, restoreDraftComposerModel, projectComposerModelFromSession } from "./composer-model"
+import { settingsStore } from "../store/settings"
 import {
   initialSelectionWorkspaceLocation,
   pushWorkspaceLocation,
@@ -389,11 +390,11 @@ export async function selectConversationSession(options: SelectConversationSessi
       boardStore.selectedSource?.kind === "session" &&
       boardStore.selectedSource.id === requestedSessionID
     ) {
-      clearComposerModelProjection()
       batch(() => {
         clearBoard()
         resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-switch-failed" })
         setSelectedSource(null)
+        restoreDraftComposerModel()
       })
     }
     throw error
@@ -471,8 +472,7 @@ export async function deleteConversationSession(target: ConversationSessionActio
     throw new Error("deleteConversationSession: sessionID and directory are required")
   }
   const { owns, finish } = beginSessionAction(target, authority)
-  const selectionEpoch = boardStore.selectEpoch
-  const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
+  const selection = captureArchiveSelection({ ...target, kind: "conversation", authority })
   try {
     try {
       await requestDeletion(conversationSessionPath(target), authority, target)
@@ -481,19 +481,8 @@ export async function deleteConversationSession(target: ConversationSessionActio
     }
     if (!owns()) return true
     reconcileSessionAfterCommit(id, "delete", () => {
-      if (wasSelected && selectionEpoch === boardStore.selectEpoch) {
-        abortChatRequest()
-        retireConversationSource()
-        stopSSE()
-        resetSelectedLiveCursor()
-        batch(() => {
-          clearBoard()
-          resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-delete" })
-          setSelectedSource(null)
-          setBoardStore("selectEpoch", (value: number) => value + 1)
-          setBoardStore("taskSwitching", false)
-        })
-      }
+      const epoch = selection.cleanupEpoch()
+      if (epoch !== undefined) retireSelectedConversation(epoch, "delete")
       removeSessionRow(id)
     })
     return true
@@ -505,29 +494,52 @@ export async function deleteConversationSession(target: ConversationSessionActio
   }
 }
 
+function retireSelectedConversation(epoch: number, action: "archive" | "delete") {
+  abortChatRequest()
+  retireConversationSource()
+  stopSSE()
+  resetSelectedLiveCursor()
+  batch(() => {
+    clearBoard()
+    resetConversationProjection({ scrollIntent: "bottom", cause: `conversation-session-${action}` })
+    setSelectedSource(null)
+    setBoardStore("selectEpoch", epoch)
+    setBoardStore("taskSwitching", false)
+    restoreDraftComposerModel()
+  })
+}
+
+type ArchiveTarget = { directory: string; authority: ApiAuthority } & (
+  | { kind: "task"; taskID: string }
+  | { kind: "mission"; sessionID: string }
+  | { kind: "conversation"; sessionID: string; experience: ConversationExperience }
+)
+
 /** Snapshot the selection before dispatch, including navigation still in preflight. */
-export function captureArchiveSelection(target: {
-  kind: "conversation" | "mission"
-  sessionID: string
-  directory: string
-  authority: ApiAuthority
-  experience?: ConversationExperience
-}) {
+export function captureArchiveSelection(target: ArchiveTarget) {
   const selectionEpoch = boardStore.selectEpoch
   const admissionSequence = workspaceAdmissionSequence
   const directory = projectDirectoryKey(target.directory)
+  const id = (target.kind === "task" ? target.taskID : target.sessionID).trim()
+  const savedTask = settingsStore.workspaceTaskID.trim()
+  const savedDirectory = projectDirectoryKey(settingsStore.workspaceDirectory)
   const selected = () => {
     const source = boardStore.selectedSource
-    return source?.kind === "session" && source.sessionKind === target.kind && source.id === target.sessionID.trim() &&
-      (target.kind === "mission" || source.experience === target.experience) && !!source.directory &&
-      projectDirectoryKey(source.directory) === directory
+    if (source?.id !== id || !source.directory || projectDirectoryKey(source.directory) !== directory) return false
+    if (target.kind === "task") return source.kind === "task"
+    return source.kind === "session" && source.sessionKind === target.kind &&
+      (target.kind === "mission" || source.experience === target.experience)
   }
   const wasSelected = selected()
+  const occurrenceCurrent = () => isApiAuthorityCurrent(target.authority) &&
+    selectionEpoch === boardStore.selectEpoch && admissionSequence === workspaceAdmissionSequence
   return {
     admissionSequence,
-    cleanupEpoch: () => wasSelected && isApiAuthorityCurrent(target.authority) && selected() &&
-      selectionEpoch === boardStore.selectEpoch && admissionSequence === workspaceAdmissionSequence
-      ? selectionEpoch + 1 : undefined,
+    occurrenceCurrent,
+    cleanupEpoch: () => wasSelected && occurrenceCurrent() && selected() ? selectionEpoch + 1 : undefined,
+    ownsSavedTask: () => target.kind === "task" && occurrenceCurrent() && savedTask === id &&
+      savedDirectory === directory && savedTask === settingsStore.workspaceTaskID.trim() &&
+      savedDirectory === projectDirectoryKey(settingsStore.workspaceDirectory),
   }
 }
 
@@ -572,21 +584,8 @@ export async function setConversationSessionArchived(
         setSessionRow(response.session)
         return
       }
-      const epoch = selection.cleanupEpoch()
-      if (epoch !== undefined) {
-        abortChatRequest()
-        retireConversationSource()
-        stopSSE()
-        resetSelectedLiveCursor()
-        batch(() => {
-          clearBoard()
-          resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-archive" })
-          setSelectedSource(null)
-          setBoardStore("selectEpoch", epoch)
-          setBoardStore("taskSwitching", false)
-          cleanupEpoch = epoch
-        })
-      }
+      cleanupEpoch = selection.cleanupEpoch()
+      if (cleanupEpoch !== undefined) retireSelectedConversation(cleanupEpoch, "archive")
       removeSessionRow(id)
     })
     return { settled: true, admissionSequence, cleanupEpoch }

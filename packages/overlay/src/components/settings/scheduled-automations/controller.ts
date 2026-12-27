@@ -475,7 +475,7 @@ export function createScheduledAutomationsController(
     refresh.dispose()
     reads.listReturnFocusElement = undefined
     reads.detailReturnFocusElement = undefined
-    reads.listRequest?.abort()
+    reads.invalidateListNavigation()
     reads.runRequest?.abort()
   })
 

@@ -47,7 +47,9 @@ import { collectProjectLoadIssues } from "./project-load-issues"
 import { setAppStore } from "../store/app"
 import { AppLog } from "../utils/log"
 import { refreshProjectMemory } from "./project-memory"
-import { restoreDraftComposerModel } from "./composer-model"
+import { createComputed, createRoot, on } from "solid-js"
+import { composerDraftsReady } from "./composer-draft"
+import { captureStartupComposerModel, restoreDraftComposerModel } from "./composer-model"
 
 // ── Types ──
 
@@ -75,6 +77,7 @@ export interface InitOptions {
 }
 
 let initLifecycleGeneration = 0
+let stopStartupDraftRead: (() => void) | undefined
 let stopMissingProjectDirectoryRecovery: (() => void) | undefined
 
 function isCurrentInitLifecycle(generation: number): boolean {
@@ -132,6 +135,7 @@ async function recoverMissingActiveDirectory(error: unknown, directory: string):
 async function loadInitialData(
   lifecycleGeneration: number,
   resolveInitialDirectory: () => Promise<boolean>,
+  directoryReady?: (directory: string) => void,
 ): Promise<InitialDataResult> {
   const authority = captureApiAuthority()
   const workspaceEpoch = settingsStore.workspaceEpoch
@@ -144,6 +148,7 @@ async function loadInitialData(
   const directory = await ensureWorkspaceDirectory()
   if (!owns()) return { loaded: false }
   syncApiConfig()
+  directoryReady?.(directory)
   if (!directory) {
     clearTasksForMissingDirectory()
     setBoardStore({
@@ -273,6 +278,8 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
   const resolveInitialDirectory = createInitialDirectoryResolver()
 
   // 1. Consume the settings prepared before application mounting.
+  stopStartupDraftRead?.()
+  const reconcileLauncher = captureStartupComposerModel()
   restoreDraftComposerModel()
   startMissingProjectDirectoryRecovery()
   await onSettingsLoaded?.()
@@ -345,7 +352,19 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
       )
     }
     if (!current()) return
-    const initialData = await loadInitialData(lifecycleGeneration, resolveInitialDirectory)
+    const prepareLauncher = (directory: string) => {
+      const directoryEpoch = settingsStore.directoryEpoch
+      stopStartupDraftRead?.()
+      stopStartupDraftRead = createRoot(dispose => {
+        createComputed(on(composerDraftsReady, ready => {
+          if (!ready) return
+          dispose()
+          if (current() && directoryEpoch === settingsStore.directoryEpoch) reconcileLauncher(authority, directory)
+        }))
+        return dispose
+      })
+    }
+    const initialData = await loadInitialData(lifecycleGeneration, resolveInitialDirectory, startup ? prepareLauncher : undefined)
     if (!current()) return
     if (startup) {
       if (startup.kind === "valid" && !startup.location && initialData.loaded) {
@@ -426,6 +445,8 @@ function createInitialDirectoryResolver(
  */
 export function teardownApp(): void {
   initLifecycleGeneration += 1
+  stopStartupDraftRead?.()
+  stopStartupDraftRead = undefined
   stopMissingProjectDirectoryRecovery?.()
   stopMissingProjectDirectoryRecovery = undefined
   stopConnectionMonitor()

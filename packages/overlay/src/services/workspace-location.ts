@@ -135,18 +135,21 @@ export function initialSelectionWorkspaceLocation(source: {
   return null
 }
 
-let historyNavigationDepth = 0
+let replay: { destination: string } | undefined
 
 export function isApplyingWorkspaceHistoryNavigation(): boolean {
-  return historyNavigationDepth > 0
+  return !!replay
 }
 
 export async function withWorkspaceHistoryNavigation<T>(fn: () => Promise<T> | T): Promise<T> {
-  historyNavigationDepth += 1
+  const owner = typeof window === "undefined" ? undefined : {
+    destination: workspaceLocationHref(workspaceLocationFromSearch(window.location.search), window.location.href),
+  }
+  replay = owner
   try {
     return await fn()
   } finally {
-    historyNavigationDepth = Math.max(0, historyNavigationDepth - 1)
+    if (replay === owner) replay = undefined
   }
 }
 
@@ -185,8 +188,10 @@ export function replaceWorkspaceLocation(location: WorkspaceLocation | null): vo
 export function pushWorkspaceLocation(location: WorkspaceLocation | null): void {
   if (typeof window === "undefined") return
   const href = workspaceLocationHref(location, window.location.href)
+  const destination = replay?.destination
+  replay = undefined
   if (href === window.location.href) return
-  if (historyNavigationDepth > 0) {
+  if (href === destination) {
     window.history.replaceState(window.history.state, "", href)
     return
   }

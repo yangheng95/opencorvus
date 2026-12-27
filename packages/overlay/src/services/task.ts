@@ -17,6 +17,7 @@ import {
 import { apiJson, ApiError, serverSettledRequest } from "./api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
+import { captureArchiveSelection } from "./conversation-session"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
 import { retireChatRequestProjection, setChatAttachments, messageStore } from "../store/messages"
 import { clearConversationUiState, loadConversationUiStateForSource } from "../store/conversation-ui"
@@ -77,6 +78,7 @@ export interface SelectTaskOptions {
   directory?: string
   /** Keep staged new-request files when only the composer intent changes. */
   preserveComposerAttachments?: boolean
+  preserveSavedWorkspace?: boolean
 }
 
 // ── Helpers ──
@@ -215,6 +217,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
     // from a superseded switch is cleared.
     // Clear persisted workspace identity so next launch does not resume a
     // task the user just deselected.
+    if (options.preserveSavedWorkspace) return
     setSettingsStore("workspaceTaskID", "")
     setSettingsStore("workspaceDirectory", "")
     await saveSettings({ fields: ["workspaceTaskID", "workspaceDirectory"] })
@@ -354,6 +357,7 @@ export async function setTaskArchived(
     body: JSON.stringify(body),
   } satisfies Parameters<typeof apiJson>[1]
   const path = taskScopedPath(taskID, directory, "/archive")
+  const selection = captureArchiveSelection({ kind: "task", taskID, directory, authority })
   await settleArchiveState({
     authority,
     write: async () => {
@@ -364,7 +368,7 @@ export async function setTaskArchived(
   })
   if (!isApiAuthorityCurrent(authority)) return
   if (archived) {
-    await reconcileRemovedTaskAfterCommit(taskID, "archive")
+    await reconcileRemovedTaskAfterCommit(taskID, directory, "archive", selection)
   } else {
     void loadTasks({ requireFresh: true, authority }).catch((error) => {
       if (!isApiAuthorityCurrent(authority)) return
@@ -380,18 +384,23 @@ export async function setTaskArchived(
   }
 }
 
-function removeTaskProjection(taskID: string): void {
+function removeTaskProjection(taskID: string, directory: string): void {
   const keep = (item: typeof boardStore.tasks[number] | typeof boardStore.pendingTasks[number]) =>
-    item.task.id !== taskID && (!("requestID" in item) || item.requestID !== taskID)
+    (!!item.task.directory && projectDirectoryKey(item.task.directory) !== projectDirectoryKey(directory)) ||
+    (item.task.id !== taskID && (!("requestID" in item) || item.requestID !== taskID))
   applyTasks(boardStore.tasks.filter(keep), boardStore.pendingTasks.filter(keep))
 }
 
-async function reconcileRemovedTaskAfterCommit(taskID: string, operation: "archive" | "delete"): Promise<void> {
+async function reconcileRemovedTaskAfterCommit(
+  taskID: string, directory: string, operation: "archive" | "delete",
+  selection: ReturnType<typeof captureArchiveSelection>,
+): Promise<void> {
   try {
-    removeTaskProjection(taskID)
-    if (activeTaskID() === taskID) {
-      await selectTask("", { selectionEpoch: beginWorkspaceSelection() })
-    } else if (settingsStore.workspaceTaskID.trim() === taskID) {
+    removeTaskProjection(taskID, directory)
+    const ownsSavedTask = selection.ownsSavedTask()
+    if (selection.cleanupEpoch() !== undefined) {
+      await selectTask("", { selectionEpoch: beginWorkspaceSelection(), preserveSavedWorkspace: !ownsSavedTask })
+    } else if (ownsSavedTask) {
       setSettingsStore({ workspaceTaskID: "", workspaceDirectory: "" })
       await saveSettings({ fields: ["workspaceTaskID", "workspaceDirectory"] })
     }
@@ -428,6 +437,7 @@ export async function deleteTask(target: TaskRecordTarget & ArchiveDeletionOptio
   const directory = target.directory.trim()
   if (!taskID || !directory) throw new Error("deleteTask: taskID and directory are required")
   const body = TaskCancellationRequestBody.parse(provenance)
+  const selection = captureArchiveSelection({ kind: "task", taskID, directory, authority })
   try {
     const receipt = await requestDeletion(taskScopedPath(taskID, directory), authority, target, body)
     if (receipt !== true) throw new Error("The Task deletion receipt is invalid.")
@@ -442,7 +452,7 @@ export async function deleteTask(target: TaskRecordTarget & ArchiveDeletionOptio
       diagnosticDetails: formatErrorDetails(error),
     })
   }
-  if (isApiAuthorityCurrent(authority)) await reconcileRemovedTaskAfterCommit(taskID, "delete")
+  if (isApiAuthorityCurrent(authority)) await reconcileRemovedTaskAfterCommit(taskID, directory, "delete", selection)
   return true
 }
 
