@@ -96,10 +96,8 @@ function normalizeApiBaseURL(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined
   try {
     const url = new URL(raw.trim())
-    if (url.username || url.password) return undefined
+    if (url.username || url.password || url.search || url.hash) return undefined
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
-    url.hash = ""
-    url.search = ""
     url.pathname = url.pathname.replace(/\/+$/, "") || "/"
     return url.toString()
   } catch {
@@ -185,7 +183,12 @@ export async function discoverProviderModels(
   if (!requestedApi) {
     return {
       status: 400,
-      body: { ok: false, models: [], count: 0, error: "API URL must be an absolute http:// or https:// URL." },
+      body: {
+        ok: false,
+        models: [],
+        count: 0,
+        error: "API URL must be an absolute http:// or https:// base URL without credentials, query string, or fragment.",
+      },
     }
   }
   const config = await scope.config()

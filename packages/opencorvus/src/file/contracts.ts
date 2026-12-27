@@ -136,11 +136,21 @@ export class CopyPublicationError extends AggregateError {
   }
 }
 
-export const CreateRequest = z.object({
-  path: z.string(),
-  type: z.enum(["file", "directory"]),
-  content: z.string().optional(),
-})
+export const CreateRequest = z.discriminatedUnion("type", [
+  z
+    .object({
+      path: z.string(),
+      type: z.literal("file"),
+      content: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      path: z.string(),
+      type: z.literal("directory"),
+    })
+    .strict(),
+])
 export type CreateRequest = z.infer<typeof CreateRequest>
 
 export const DeleteRequest = z.object({

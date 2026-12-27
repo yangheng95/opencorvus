@@ -339,7 +339,7 @@ export namespace Session {
   export const setArchived = fn(
     z.object({
       sessionID: Identifier.schema("session"),
-      time: z.number().nullable(),
+      time: z.number().int().nonnegative().nullable(),
       title: z.string().optional(),
     }),
     async (input) => {

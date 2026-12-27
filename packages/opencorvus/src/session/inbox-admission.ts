@@ -179,6 +179,7 @@ export async function claimAndAdmitSessionInbox(input: {
         sessionID: session.id,
         claimID: claim.claimID,
         reason: abort.aborted ? "aborted_before_admission" : "failed_before_admission",
+        failedWakeSeq: abort.aborted ? undefined : claimed.wakeSeq,
         activeExecution: error instanceof SessionPromptOwner.GenerationLostError ? undefined : !abort.aborted,
       })
     }

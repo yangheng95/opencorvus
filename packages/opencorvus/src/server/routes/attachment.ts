@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { selectProjectDirectory } from "../directory"
-import { BAD_REQUEST_SCHEMA } from "../error"
+import { BAD_REQUEST_SCHEMA, badRequestBody, errors } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -124,6 +124,21 @@ async function assertExplicitAttachmentProjectBoundary(
  * download. Other sources, including active SVG, are download-only octet-streams.
  * 404 when the project or file is unknown — no fallback lookups.
  */
+function hasWildcardIfNoneMatch(header: string | undefined): boolean {
+  if (!header) return false
+  return header.split(",").some((token) => token.trim() === "*")
+}
+
+function notModifiedAttachmentResponse(): Response {
+  return new Response(null, {
+    status: 304,
+    headers: {
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+    },
+  })
+}
+
 export const AttachmentRoutes = lazy(() =>
   new Hono()
     .post(
@@ -138,7 +153,7 @@ export const AttachmentRoutes = lazy(() =>
             description: "Stored directory reference",
             content: { "application/json": { schema: resolver(DirectoryReference) } },
           },
-          400: { description: "Invalid or non-directory path" },
+          ...errors(400),
           409: {
             description: "The canonical original is already published with another media type",
             content: { "application/json": { schema: resolver(AttachmentStore.MediaTypeConflictError.Schema) } },
@@ -157,14 +172,14 @@ export const AttachmentRoutes = lazy(() =>
           canonicalPath = await fs.realpath(resolvedInput)
           info = await fs.stat(canonicalPath)
         } catch {
-          return c.json({ message: "Directory reference path is not readable" }, 400)
+          return c.json(badRequestBody("Directory reference path is not readable"), 400)
         }
-        if (!info.isDirectory()) return c.json({ message: "Directory reference path is not a directory" }, 400)
+        if (!info.isDirectory()) return c.json(badRequestBody("Directory reference path is not a directory"), 400)
         if (!(await isPathAllowed(canonicalPath))) {
-          return c.json({ message: "Directory reference path escapes the active project workspace" }, 400)
+          return c.json(badRequestBody("Directory reference path escapes the active project workspace"), 400)
         }
         const filename = path.basename(canonicalPath)
-        if (!filename) return c.json({ message: "Directory reference path has no display name" }, 400)
+        if (!filename) return c.json(badRequestBody("Directory reference path has no display name"), 400)
         const manifest = Buffer.from(JSON.stringify(
           DirectoryReferenceManifestSchema.parse({ version: 1, kind: "directory", path: canonicalPath }),
         ), "utf8")
@@ -183,6 +198,7 @@ export const AttachmentRoutes = lazy(() =>
           required: true,
           content: {
             "application/octet-stream": { schema: { type: "string", format: "binary" } },
+            "*/*": { schema: { type: "string", format: "binary" } },
           },
         },
         responses: {
@@ -190,7 +206,7 @@ export const AttachmentRoutes = lazy(() =>
             description: "Stored attachment reference",
             content: { "application/json": { schema: resolver(AttachmentReference) } },
           },
-          400: { description: "Invalid filename, MIME type, or body" },
+          ...errors(400),
           409: {
             description: "The canonical original is already published with another media type",
             content: { "application/json": { schema: resolver(AttachmentStore.MediaTypeConflictError.Schema) } },
@@ -208,9 +224,9 @@ export const AttachmentRoutes = lazy(() =>
       async (c) => {
         const filename = c.req.valid("query").filename
         const rawMime = c.req.header("content-type")?.trim() ?? ""
-        if (!rawMime) return c.json({ message: "Attachment upload requires Content-Type" }, 400)
+        if (!rawMime) return c.json(badRequestBody("Attachment upload requires Content-Type"), 400)
         if (!AttachmentStore.parseValidMimeType(rawMime)) {
-          return c.json({ message: `Invalid Content-Type media type: ${rawMime}` }, 400)
+          return c.json(badRequestBody(`Invalid Content-Type media type: ${rawMime}`), 400)
         }
         const declaredLength = Number(c.req.header("content-length"))
         if (Number.isFinite(declaredLength) && declaredLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
@@ -246,6 +262,7 @@ export const AttachmentRoutes = lazy(() =>
             description: "Verified original attachment reference",
             content: { "application/json": { schema: resolver(AttachmentReference) } },
           },
+          304: { description: "Not Modified — current attachment reference matches wildcard precondition" },
           403: {
             description: "Attachment belongs to another project",
             content: {
@@ -267,6 +284,7 @@ export const AttachmentRoutes = lazy(() =>
         const snapshot = await AttachmentStore.readVerifiedReference({
           projectID, url: `/attachment/${projectID}/${name}`, signal: c.req.raw.signal,
         })
+        if (hasWildcardIfNoneMatch(c.req.header("if-none-match"))) return notModifiedAttachmentResponse()
         return c.json(AttachmentReference.parse({ ...snapshot.reference, filename: snapshot.reference.filename ?? name }))
       },
     )
@@ -278,7 +296,10 @@ export const AttachmentRoutes = lazy(() =>
         responses: {
           200: {
             description: "Verified attachment bytes. Inline, Office and image representations retain their published media type.",
-            content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+            content: {
+              "application/octet-stream": { schema: { type: "string", format: "binary" } },
+              "*/*": { schema: { type: "string", format: "binary" } },
+            },
             headers: {
               "Content-Length": { schema: { type: "integer", minimum: 0 } },
               "Content-Disposition": { description: "Inline or download filename for original bytes", schema: { type: "string" } },
@@ -286,6 +307,7 @@ export const AttachmentRoutes = lazy(() =>
               "X-Content-Type-Options": { schema: { type: "string", enum: ["nosniff"] } },
             },
           },
+          304: { description: "Not Modified — current attachment representation matches wildcard precondition" },
           400: {
             description: "Invalid filename or named download combined with an image variant",
             content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, z.object({ message: z.string() })])) } },
@@ -338,7 +360,7 @@ export const AttachmentRoutes = lazy(() =>
         }
         await assertExplicitAttachmentProjectBoundary(c, projectID, name)
         const { variant = "", download } = c.req.valid("query")
-        if (download !== undefined && variant) return c.json({ message: "Named downloads require the original attachment, without an image variant" }, 400)
+        if (download !== undefined && variant) return c.json(badRequestBody("Named downloads require the original attachment, without an image variant"), 400)
         if (
           variant !== "" && variant !== ATTACHMENT_IMAGE_DISPLAY_VARIANT &&
           variant !== AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT &&
@@ -347,6 +369,7 @@ export const AttachmentRoutes = lazy(() =>
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
         if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
         const snapshot = await AttachmentStore.readRepresentation(projectID, name, variant, c.req.raw.signal)
+        if (hasWildcardIfNoneMatch(c.req.header("if-none-match"))) return notModifiedAttachmentResponse()
         if (snapshot instanceof Blob) {
           return new Response(snapshot, {
             headers: {

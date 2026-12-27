@@ -116,14 +116,14 @@ export namespace MemorySearch {
           .filter((term) => /[\p{L}\p{N}]/u.test(term)),
       ),
     ]
-    const exactMatchExpr = technicalTerms.length
-      ? sql`CASE WHEN ${sql.join(
-          technicalTerms.map((term) => {
-            const pattern = unicodeCaseInsensitiveGlob(term)
-            return sql`(mc.content GLOB ${pattern} OR mf.title GLOB ${pattern})`
-          }),
-          sql` AND `,
-        )} THEN 1 ELSE 0 END`
+    const technicalPatternsJson = technicalTerms.length
+      ? JSON.stringify(technicalTerms.map(unicodeCaseInsensitiveGlob))
+      : undefined
+    const exactMatchExpr = technicalPatternsJson
+      ? sql`CASE WHEN NOT EXISTS (
+          SELECT 1 FROM json_each(${technicalPatternsJson}) tp
+          WHERE NOT (mc.content GLOB tp.value OR mf.title GLOB tp.value)
+        ) THEN 1 ELSE 0 END`
       : sql`0`
     const matches = sql`
       SELECT mc.id AS chunk_id, mc.file_id, mc.time_created, memory_fts.rank AS rank, memory_fts.rowid AS fts_rowid,

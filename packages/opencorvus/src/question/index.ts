@@ -244,8 +244,20 @@ export namespace Question {
 
   function validateQuestions(questions: Info[]) {
     questions.forEach((question, index) => {
-      if (_hasSelectableAnswer(question)) return
       const questionNumber = index + 1
+      const seenValues = new Set<string>()
+      for (const option of question.options) {
+        if (seenValues.has(option.value)) {
+          const reason = `contains duplicate option value "${option.value}"`
+          throw new AnswerValidationError({
+            questionNumber,
+            reason,
+            message: `Question ${questionNumber} ${reason}`,
+          })
+        }
+        seenValues.add(option.value)
+      }
+      if (_hasSelectableAnswer(question)) return
       const reason = "must provide at least one enabled option when custom answers are disabled"
       throw new AnswerValidationError({
         questionNumber,

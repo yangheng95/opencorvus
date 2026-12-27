@@ -8,7 +8,6 @@ import { Plugin } from "@/plugin"
 import { preflightInboxSelection } from "@/session/inbox-admission"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
-import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { badRequestBody, errors, ExecutionUnavailableResponse, namedErrorResponse } from "@/server/error"
 import { ProjectMemory } from "@/memory/project-memory"
 import { conversationExecutionPrompt } from "@/chat/identity"
@@ -106,10 +105,7 @@ export function SessionInboxRoutes() {
             sessionID,
             directory: session.directory,
             admitNew: (db, inbox) => {
-              const closure = currentMissionExecutionClosureInTransaction(db, sessionID)
-              if (closure?.state === "opened") return
-              if (closure?.state === "closed" && closure.source === "mission.abort" &&
-                (inbox.activeClaim || inbox.nextTurn.length || inbox.nextStep.length)) return
+              if (SessionInbox.canEnqueueMissionSessionInTransaction(db, inbox)) return
               assertPublicSessionOperationAuthority(session, "session.prompt_async")
             },
             requestID: body.requestID,

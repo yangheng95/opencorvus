@@ -7,6 +7,9 @@ import {
   ConversationHistoryQuery,
   conversationHistoryCursor,
 } from "@/conversation/history-window"
+import { SessionArchiveTimestamp } from "@/session/archive-target"
+
+export { SessionArchiveTimestamp }
 
 export const HttpQueryBoolean = z
   .enum(["true", "false"])
@@ -31,6 +34,7 @@ export const HttpQueryLimit = httpQueryLimit(200)
 
 const ArchiveTimestamp = z.number().int().positive()
 export const ArchiveDeleteQuery = z.object({ expectedArchivedAt: decimalCursor(ArchiveTimestamp).optional() })
+export const SessionArchiveDeleteQuery = z.object({ expectedArchivedAt: decimalCursor(SessionArchiveTimestamp).optional() })
 export const ArchiveDeleteBody = TaskCancellationRequestBody.extend({ expectedArchivedAt: ArchiveTimestamp.optional() })
 
 export const HttpEventCursor = decimalCursor(z.number().int().nonnegative())

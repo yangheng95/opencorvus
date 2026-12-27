@@ -199,7 +199,19 @@ index 2dbadcf..327f742 100644
      if (count === 0 || interval === 0) {
          return emitResult(iterResult);
      }
-@@ -21,14 +28,17 @@ export function iter(iterResult, options) {
+@@ -21,14 +28,29 @@ export function iter(iterResult, options) {
++        if (untilWallEnd) {
++            var periodFloor = freq === 0
++                ? Date.UTC(counterDate.year - 1, 11, 28)
++                : freq === 1
++                    ? Date.UTC(counterDate.year, counterDate.month - 1, 1)
++                    : freq === 2
++                        ? Date.UTC(counterDate.year, counterDate.month - 1, counterDate.day - 6)
++                        : Date.UTC(counterDate.year, counterDate.month - 1, counterDate.day);
++            if (periodFloor >= untilWallEnd.getTime()) {
++                return emitResult(iterResult);
++            }
++        }
          var _a = ii.getdayset(freq)(counterDate.year, counterDate.month, counterDate.day), dayset = _a[0], start = _a[1], end = _a[2];
          var filtered = removeFilteredDays(dayset, start, end, ii, options);
          if (notEmpty(bysetpos)) {
@@ -219,7 +231,7 @@ index 2dbadcf..327f742 100644
                      if (!iterResult.accept(rezonedDate)) {
                          return emitResult(iterResult);
                      }
-@@ -51,11 +61,14 @@ export function iter(iterResult, options) {
+@@ -51,11 +73,14 @@ export function iter(iterResult, options) {
                  for (var k = 0; k < timeset.length; k++) {
                      var time = timeset[k];
                      var res = combine(date, time);
@@ -235,7 +247,7 @@ index 2dbadcf..327f742 100644
                          if (!iterResult.accept(rezonedDate)) {
                              return emitResult(iterResult);
                          }
-@@ -102,7 +115,7 @@ function isFiltered(ii, currentDay, options) {
+@@ -102,7 +127,7 @@ function isFiltered(ii, currentDay, options) {
                      !includes(byyearday, -ii.nextyearlen + currentDay - ii.yearlen)))));
  }
  function rezoneIfNeeded(date, options) {
@@ -489,7 +501,19 @@ index 85b2446..2b04c99 100644
      if (count === 0 || interval === 0) {
          return emitResult(iterResult);
      }
-@@ -2990,14 +2985,17 @@ function iter(iterResult, options) {
+@@ -2990,14 +2985,29 @@ function iter(iterResult, options) {
++        if (untilWallEnd) {
++            var periodFloor = freq === 0
++                ? Date.UTC(counterDate.year - 1, 11, 28)
++                : freq === 1
++                    ? Date.UTC(counterDate.year, counterDate.month - 1, 1)
++                    : freq === 2
++                        ? Date.UTC(counterDate.year, counterDate.month - 1, counterDate.day - 6)
++                        : Date.UTC(counterDate.year, counterDate.month - 1, counterDate.day);
++            if (periodFloor >= untilWallEnd.getTime()) {
++                return emitResult(iterResult);
++            }
++        }
          var _a = ii.getdayset(freq)(counterDate.year, counterDate.month, counterDate.day), dayset = _a[0], start = _a[1], end = _a[2];
          var filtered = removeFilteredDays(dayset, start, end, ii, options);
          if (notEmpty(bysetpos)) {
@@ -509,7 +533,7 @@ index 85b2446..2b04c99 100644
                      if (!iterResult.accept(rezonedDate)) {
                          return emitResult(iterResult);
                      }
-@@ -3020,11 +3018,14 @@ function iter(iterResult, options) {
+@@ -3020,11 +3030,14 @@ function iter(iterResult, options) {
                  for (var k = 0; k < timeset.length; k++) {
                      var time = timeset[k];
                      var res = combine(date, time);
@@ -525,7 +549,7 @@ index 85b2446..2b04c99 100644
                          if (!iterResult.accept(rezonedDate)) {
                              return emitResult(iterResult);
                          }
-@@ -3071,7 +3072,7 @@ function isFiltered(ii, currentDay, options) {
+@@ -3071,7 +3084,7 @@ function isFiltered(ii, currentDay, options) {
                      !includes(byyearday, -ii.nextyearlen + currentDay - ii.yearlen)))));
  }
  function rezoneIfNeeded(date, options) {
@@ -534,7 +558,7 @@ index 85b2446..2b04c99 100644
  }
  function emitResult(iterResult) {
      return iterResult.getValue();
-@@ -3353,7 +3354,7 @@ function iterSet(iterResult, _rrule, _exrule, _rdate, _exdate, tzid) {
+@@ -3353,7 +3366,7 @@ function iterSet(iterResult, _rrule, _exrule, _rdate, _exdate, tzid) {
          });
      }
      _exdate.forEach(function (date) {
@@ -543,7 +567,7 @@ index 85b2446..2b04c99 100644
          _exdateHash[Number(zonedDate)] = true;
      });
      iterResult.accept = function (date) {
-@@ -3381,7 +3382,7 @@ function iterSet(iterResult, _rrule, _exrule, _rdate, _exdate, tzid) {
+@@ -3381,7 +3394,7 @@ function iterSet(iterResult, _rrule, _exrule, _rdate, _exdate, tzid) {
          };
      }
      for (var i = 0; i < _rdate.length; i++) {
@@ -552,7 +576,7 @@ index 85b2446..2b04c99 100644
          if (!iterResult.accept(new Date(zonedDate.getTime())))
              break;
      }
-@@ -3443,11 +3444,7 @@ function parseInput(s, options) {
+@@ -3443,11 +3456,7 @@ function parseInput(s, options) {
                  rrulevals.push(parseString(line));
                  break;
              case 'RDATE':
@@ -574,7 +598,7 @@ index 85b2446..2b04c99 100644
                  break;
              case 'DTSTART':
                  break;
-@@ -3586,9 +3583,13 @@ function validateDateParm(parms) {
+@@ -3586,9 +3595,13 @@ function validateDateParm(parms) {
          }
      });
  }
@@ -590,7 +614,7 @@ index 85b2446..2b04c99 100644
  }
  
  ;// CONCATENATED MODULE: ./src/rruleset.ts
-@@ -3766,7 +3767,7 @@ function _addDate(date, collection) {
+@@ -3766,7 +3779,7 @@ function _addDate(date, collection) {
      }
  }
  function rdatesToString(param, rdates, tzid) {

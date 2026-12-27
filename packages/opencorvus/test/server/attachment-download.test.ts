@@ -7,6 +7,7 @@ import { Instance } from "../../src/project/instance"
 import { AttachmentRoutes } from "../../src/server/routes/attachment"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { badRequestBody } from "../../src/server/error"
 import { serverErrorResponse } from "../../src/server/error-handler"
 
 afterAll(resetMemoryDatabase)
@@ -51,8 +52,10 @@ test("a named passive original downloads with its media and variant combinations
         disposition: response.headers.get("content-disposition"), bytes: Buffer.from(await response.arrayBuffer()) })
         .toEqual({ status: 200, mime: "text/plain; charset=utf-8", disposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, bytes })
       const invalid = await fetch(new URL(`${action}&variant=image-display`, server.url))
-      expect({ status: invalid.status, body: await invalid.json() }).toEqual({ status: 400,
-        body: { message: "Named downloads require the original attachment, without an image variant" } })
+      expect({ status: invalid.status, body: await invalid.json() }).toEqual({
+        status: 400,
+        body: badRequestBody("Named downloads require the original attachment, without an image variant"),
+      })
     } finally { await server.stop(true) }
   } })
 })

@@ -27,7 +27,7 @@ import {
   PublicSessionKindAuthorityError,
 } from "@/mission/public-session-authority"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
-import { HttpQueryBoolean } from "@/server/query-schema"
+import { HttpQueryBoolean, SessionArchiveTimestamp } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
@@ -309,7 +309,7 @@ export function SessionLifecycleRoutes() {
           title: z.string().optional(),
           time: z
             .object({
-              archived: z.number().nullable().optional(),
+              archived: SessionArchiveTimestamp.nullable().optional(),
             })
             .optional(),
         }),

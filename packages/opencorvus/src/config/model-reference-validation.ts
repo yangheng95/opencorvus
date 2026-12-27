@@ -37,6 +37,11 @@ function assertHttpEndpointUrl(raw: unknown, fieldPath: string): void {
       message: `${fieldPath}: API URL must use http:// or https:// (got ${parsed.protocol}).`,
     })
   }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new ConfigCandidateValidationError({
+      message: `${fieldPath}: API URL must be an http:// or https:// base URL without credentials, query string, or fragment.`,
+    })
+  }
 }
 
 function isLinkLocalMetadataHost(hostname: string): boolean {
@@ -109,6 +114,10 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
         })
       }
       if (!modelConfig || typeof modelConfig !== "object") continue
+      const modelProvider = (modelConfig as { provider?: { api?: unknown } }).provider
+      if (modelProvider && typeof modelProvider === "object" && modelProvider.api !== undefined) {
+        assertHttpEndpointUrl(modelProvider.api, `${root}.provider.${providerID}.models.${modelID}.provider.api`)
+      }
       const modelOptions = (modelConfig as { options?: Record<string, unknown> }).options
       if (modelOptions && typeof modelOptions === "object" && modelOptions.baseURL !== undefined) {
         assertHttpEndpointUrl(modelOptions.baseURL, `${root}.provider.${providerID}.models.${modelID}.options.baseURL`)

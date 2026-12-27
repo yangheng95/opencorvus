@@ -28,7 +28,7 @@ import {
   type ConversationExperience,
 } from "@/chat/session"
 import { AuthReadUnavailableResponse, CancellationIncompleteResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
-import { ArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
+import { SessionArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
 
 const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
   limit: httpQueryLimit(100).default(20),
@@ -276,7 +276,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
-      validator("query", ArchiveDeleteQuery),
+      validator("query", SessionArchiveDeleteQuery),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const owner = PersistedProjectContext.use()

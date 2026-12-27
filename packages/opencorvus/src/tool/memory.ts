@@ -44,24 +44,24 @@ export const MemoryTool = Tool.define("memory", {
     z.object({
       action: z.literal("global_note"),
       content: GlobalUserMemory.globalNoteContent,
-    }),
+    }).strict(),
     z.object({
       action: z.literal("search"),
       query: z.string(),
       maxResults: numericInput(z.number().int().min(1).max(50)).optional(),
       minScore: numericInput(z.number().min(0).max(1)).optional(),
-    }),
+    }).strict(),
     z.object({
       action: z.enum(["get", "delete"]),
       fileId: z.string(),
-    }),
+    }).strict(),
     z.object({
       action: z.literal("write"),
       title: z.string().refine((value) => value.trim().length > 0, "Title must contain non-whitespace text"),
       content: z.string().refine((value) => value.trim().length > 0, "Content must contain non-whitespace text"),
       kind: z.enum(MemoryKinds).optional(),
       key: z.string().optional(),
-    }),
+    }).strict(),
     z.object({
       action: z.literal("history_search"),
       query: z.string().min(1),
@@ -70,7 +70,7 @@ export const MemoryTool = Tool.define("memory", {
       sessionID: historySessionFilter,
       excludeCurrentSession: z.boolean().optional(),
       includeArchived: z.boolean().optional(),
-    }),
+    }).strict(),
     z.object({
       action: z.literal("history_context"),
       messageID: z.string().min(1).describe("Project message ID identifies the session and attachmentRefs."),
@@ -82,7 +82,7 @@ export const MemoryTool = Tool.define("memory", {
       before: numericInput(z.number().int().min(0).max(10)).optional(),
       after: numericInput(z.number().int().min(0).max(10)).optional(),
       maxCharsPerMessage: numericInput(z.number().int().min(200).max(4000)).optional(),
-    }),
+    }).strict(),
   ]),
   async execute(params, ctx) {
     const { config } = await Tool.sessionOptions(ctx)

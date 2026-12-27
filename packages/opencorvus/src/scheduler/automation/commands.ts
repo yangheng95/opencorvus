@@ -358,18 +358,33 @@ export function executionModeIssue(input: { scope?: string; executionMode?: stri
 
 const nonBlank = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
 const automationModel = z.object({ providerID: nonBlank, modelID: nonBlank })
-export const AutomationTargetSchema = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("session"), sessionId: nonBlank }).strict(),
-  z.object({
+const projectTargetSchema = z
+  .object({
     scope: z.literal("project"),
-    projectIds: z.array(nonBlank).min(1).refine(ids => new Set(ids).size === ids.length, "Project IDs must be unique"),
-  }).strict(),
+    projectIds: z
+      .array(nonBlank)
+      .min(1)
+      .meta({ uniqueItems: true })
+      .refine(ids => new Set(ids).size === ids.length, "Project IDs must be unique"),
+  })
+  .strict()
+const nonProjectTargetSchema = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("session"), sessionId: nonBlank }).strict(),
   z.object({ scope: z.literal("global") }).strict(),
 ])
+export const AutomationTargetSchema = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("session"), sessionId: nonBlank }).strict(),
+  projectTargetSchema,
+  z.object({ scope: z.literal("global") }).strict(),
+])
+const recurrenceField = z
+  .string()
+  .min(1)
+  .meta({ description: "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE." })
 const definition = z.object({
   name: nonBlank,
   target: AutomationTargetSchema,
-  recurrence: z.string().min(1),
+  recurrence: recurrenceField,
   executionMode: z.enum(["local", "worktree"]).optional(),
   model: automationModel.optional(),
   reasoningEffort: nonBlank.optional(),
@@ -383,8 +398,57 @@ function validateDefinition(input: Partial<UpdateAutomationInput>, ctx: z.Refine
     ctx.addIssue({ code: "custom", path: ["reasoningEffort"], message: "Automation reasoning effort requires an explicit model" })
   }
 }
-export const CreateAutomationBody = definition.extend({ requestID })
+const createBaseFields = {
+  name: nonBlank,
+  recurrence: recurrenceField,
+  prompt: nonBlank,
+  requestID,
+}
+const createProjectDefinitionNoModel = z
+  .object({
+    ...createBaseFields,
+    target: projectTargetSchema,
+    executionMode: z.enum(["local", "worktree"]).optional(),
+  })
+  .strict()
+const createProjectDefinitionWithModel = z
+  .object({
+    ...createBaseFields,
+    target: projectTargetSchema,
+    executionMode: z.enum(["local", "worktree"]).optional(),
+    model: automationModel,
+    reasoningEffort: nonBlank.optional(),
+  })
+  .strict()
+const createLocalDefinitionNoModel = z
+  .object({
+    ...createBaseFields,
+    target: nonProjectTargetSchema,
+    executionMode: z.literal("local").optional(),
+  })
+  .strict()
+const createLocalDefinitionWithModel = z
+  .object({
+    ...createBaseFields,
+    target: nonProjectTargetSchema,
+    executionMode: z.literal("local").optional(),
+    model: automationModel,
+    reasoningEffort: nonBlank.optional(),
+  })
+  .strict()
+export const CreateAutomationBody = definition
+  .extend({ requestID })
   .superRefine((input, ctx) => validateDefinition(input, ctx, true))
+  .meta({
+    override: {
+      oneOf: [
+        z.toJSONSchema(createProjectDefinitionNoModel),
+        z.toJSONSchema(createProjectDefinitionWithModel),
+        z.toJSONSchema(createLocalDefinitionNoModel),
+        z.toJSONSchema(createLocalDefinitionWithModel),
+      ],
+    },
+  })
 export const UpdateAutomationBody = definition.partial().extend({
   expectedRevisionId: nonBlank,
   requestID,

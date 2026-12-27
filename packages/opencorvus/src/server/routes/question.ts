@@ -97,7 +97,11 @@ export const QuestionRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: {
+            description: "Invalid request or expired question decision",
+            content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, Question.AnswerValidationError.Schema])) } },
+          },
           410: {
             description: "Question request was abandoned by infrastructure and can no longer be rejected",
             content: { "application/json": { schema: resolver(Question.RequestAbandonedError.Schema) } },

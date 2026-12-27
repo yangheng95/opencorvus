@@ -207,11 +207,13 @@ export function PanelRoutes() {
         }),
         validator(
           "json",
-          z.object({
-            query: z.string(),
-            limit: z.number().int().min(1).max(50).optional(),
-            resultUnit: z.enum(["chunk", "file"]).optional().describe("Result unit. Defaults to chunk."),
-          }),
+          z
+            .object({
+              query: z.string(),
+              limit: z.number().int().min(1).max(50).optional(),
+              resultUnit: z.enum(["chunk", "file"]).optional().describe("Result unit. Defaults to chunk."),
+            })
+            .strict(),
         ),
         async (c) => {
           const { query, limit, resultUnit } = c.req.valid("json")

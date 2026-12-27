@@ -566,7 +566,10 @@ const globalRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid global configuration patch or unknown model reference",
+            "ProviderModelNotFoundError",
+          ),
           409: namedErrorResponse("Non-canonical configuration file or committed configuration with pending reconciliation", "NonCanonicalConfigFileError", "GlobalConfigCommittedReconcileError"),
           503: AuthReadUnavailableResponse,
         },

@@ -3,6 +3,8 @@ import z from "zod"
 import { type Database, eq } from "@/storage/db"
 import { SessionTable } from "./session.sql"
 
+export const SessionArchiveTimestamp = z.number().int().nonnegative()
+
 export const ArchiveTargetChangedError = NamedError.create(
   "ArchiveTargetChangedError",
   z.object({ message: z.string(), expectedArchivedAt: z.number(), actualArchivedAt: z.number().nullable() }),

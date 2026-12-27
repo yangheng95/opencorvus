@@ -478,7 +478,14 @@ export const GlobalProviderRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: {
+            description: "Invalid discovery request or API base URL",
+            content: {
+              "application/json": {
+                schema: resolver(z.union([BAD_REQUEST_SCHEMA, DiscoverProviderModelsResult])),
+              },
+            },
+          },
           503: AuthReadUnavailableResponse,
         },
       }),

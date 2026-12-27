@@ -90,11 +90,27 @@ export namespace SessionInbox {
     return state.nextStep.find(isMissionOperator) ?? state.nextTurn.find(isMissionOperator)
   }
 
+  export function canEnqueueMissionSessionInTransaction(
+    db: Database.TxOrDb,
+    state: Pick<ProjectionState<unknown>, "sessionID" | "nextTurn" | "nextStep" | "activeClaim">,
+  ): boolean {
+    const closure = currentMissionExecutionClosureInTransaction(db, state.sessionID)
+    if (closure?.state === "opened") return true
+    return Boolean(
+      closure?.state === "closed" &&
+        closure.source === "mission.abort" &&
+        (state.activeClaim || state.nextTurn.length || state.nextStep.length),
+    )
+  }
+
   function capabilitiesForSessionInTransaction(db: Database.TxOrDb, state: ProjectionState, activeExecution: boolean): Capabilities {
     const session = db.select({ kind: SessionTable.kind }).from(SessionTable).where(eq(SessionTable.id, state.sessionID)).get()
     const writable = session?.kind === "assistant" || session?.kind === "mission"
+    const canEnqueue =
+      session?.kind === "assistant" ||
+      (session?.kind === "mission" && canEnqueueMissionSessionInTransaction(db, state))
     return {
-      enqueue: writable,
+      enqueue: canEnqueue,
       edit: writable,
       remove: writable,
       reorder: writable,
@@ -145,6 +161,7 @@ export namespace SessionInbox {
     return JSON.stringify([
       currentView.revision,
       currentView.parked,
+      currentView.capabilities.enqueue,
       currentView.capabilities.steer,
       currentView.capabilities.resume,
       currentView.nextStep.map((entry) => entry.id),
@@ -704,9 +721,11 @@ export namespace SessionInbox {
     target: Lane
     ownerGeneration: string
     resumeMissionFrom?: string
-  }): { claim: ActiveClaim; view: View } | undefined {
+  }): { claim: ActiveClaim; view: View; wakeSeq: number } | undefined {
     const result = Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.ownerGeneration)
+      const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
+      const wakeSeq = owner?.generation === input.ownerGeneration ? owner.inbox_wake_seq : 0
       const queue = positionsForUpdate(db, input.sessionID)
       if (queue.activeClaim) {
         if (queue.activeClaim.ownerGeneration !== input.ownerGeneration) return undefined
@@ -714,6 +733,7 @@ export namespace SessionInbox {
         return {
           claim: current.activeClaim!,
           view: buildViewInTransaction(db, current, true),
+          wakeSeq,
           changed: false,
         }
       }
@@ -738,12 +758,13 @@ export namespace SessionInbox {
       return {
         claim: updated.activeClaim!,
         view: buildViewInTransaction(db, updated, true),
+        wakeSeq,
         changed: true,
       }
     })
     if (!result) return undefined
     if (result.changed) publishView(result.view)
-    return { claim: result.claim, view: result.view }
+    return { claim: result.claim, view: result.view, wakeSeq: result.wakeSeq }
   }
 
   /** Record admission inside the same immediate transaction that persists canonical User Message(s). */
@@ -778,13 +799,26 @@ export namespace SessionInbox {
     sessionID: string
     claimID: string
     reason: string
+    failedWakeSeq?: number
     activeExecution?: boolean
   }): View | undefined {
     const active = input.activeExecution ?? isSessionActive(input.sessionID)
     const viewAfter = Database.immediateTransaction((db) => {
       const current = positionsForUpdate(db, input.sessionID)
-      if (current.activeClaim?.claimID !== input.claimID) return undefined
+      const activeClaim = current.activeClaim
+      if (activeClaim?.claimID !== input.claimID) return undefined
       replay.reclaimInTransaction(db, current, undefined, input.reason)
+      if (input.reason === "failed_before_admission" && input.failedWakeSeq) {
+        const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
+        if (
+          owner &&
+          owner.generation === activeClaim.ownerGeneration &&
+          owner.inbox_wake_seq > 0 &&
+          owner.inbox_wake_seq === input.failedWakeSeq
+        ) {
+          acknowledgeWake(db, owner)
+        }
+      }
       return buildViewInTransaction(db, materialize(db, current), active)
     })
     if (viewAfter) publishView(viewAfter)
