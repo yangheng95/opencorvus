@@ -29,6 +29,7 @@
 - [OpenCorvus Harness 第十一轮 Astra 实机深度审计（Slices AK–AN，端口 18151–18155，30/30 项确认缺陷全量零冲突根治与 15 项可见 Chromium 实机视觉复核）源码优化方案](2026-12-27-round11-harness-slices-ak-an-ports-18151-18155-audit-and-optimization.md)
 - [OpenCorvus Harness 第十二轮 Astra 实机深度审计（Slices AO–AR，端口 18161–18165，32 项确认缺陷 / 30 项零冲突根治 + 1 项并发收敛实机复核与 15/15 可见 Chromium 视觉验收）源码优化方案](2026-12-27-round12-harness-slices-ao-ar-ports-18161-18165-audit-and-optimization.md)
 - [OpenCorvus Harness 第十三轮 Astra 实机深度审计（Slices BA–BD，端口 18171–18180，29 项确认缺陷 / 28 项零冲突根治与 13/13 可见 Chromium 视觉验收）源码优化方案](2026-12-27-round13-harness-slices-ba-bd-ports-18171-18180-audit-and-optimization.md)
+- [OpenCorvus Harness 第十四轮 Astra 实机深度审计（Slices BE–BH，端口 18181–18190，22/22 项确认缺陷全量零冲突根治含 1 P1 与 15/15 可见 Chromium 视觉验收）源码优化方案](2026-12-27-round14-harness-slices-be-bh-ports-18181-18190-audit-and-optimization.md)
 - [OpenCorvus Harness 第九轮 Astra 实机深度审计（Slices AC–AF，端口 17931–17944，29 项独立确证缺陷 / 24 项零冲突根治）与源码优化方案](2026-12-27-round9-harness-slices-ac-af-ports-17931-17944-audit-and-optimization.md)
 - [Round 12 Astra 实机深度审计与源码优化方案（Slices AQ–AT + `AO-09` 补验，端口 18431–18435，39 项确认缺陷零碰撞根治 + 16/16 Overlay 与 17 图可见 Chromium 视觉复核）](2026-12-27-round12-astra-real-machine-audit-and-optimization.md)
 - [Round 11 Astra 实机深度审计与源码优化方案（Slices AM–AP，端口 18421–18425，43 项确认缺陷全链路收敛与 20+ 张可见 Chromium 视觉复核）](2026-12-27-round11-astra-real-machine-audit-and-optimization.md)
