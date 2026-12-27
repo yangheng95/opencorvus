@@ -38822,6 +38822,7 @@
                   },
                   "channel": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "model": {
@@ -38861,10 +38862,12 @@
                   },
                   "reply_to": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "request_id": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "source": {
@@ -38878,6 +38881,7 @@
                   },
                   "thread": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "user_id": {
@@ -58204,6 +58208,7 @@
                   },
                   "channel": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "model": {
@@ -58211,10 +58216,12 @@
                   },
                   "reply_to": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "request_id": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "source": {
@@ -58228,6 +58235,7 @@
                   },
                   "thread": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "user_id": {
@@ -86312,6 +86320,7 @@
                     "diagnosticStatus": {
                       "enum": [
                         "received",
+                        "unversioned",
                         "timeout",
                         "superseded",
                         "closed"
@@ -113749,7 +113758,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -113889,7 +113898,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -114056,7 +114065,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -129952,7 +129961,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -130240,7 +130249,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -130691,7 +130700,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -131781,7 +131790,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -132004,7 +132013,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -132159,7 +132168,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -132300,7 +132309,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
