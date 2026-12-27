@@ -4,7 +4,7 @@ import { WorkspaceTreeSnapshotSchema, workspaceTreeDigest } from "../src/workspa
 const B64 = Buffer.from("ok", "utf8").toString("base64")
 
 describe("Round 9 WorkspaceTreeSnapshot cross-platform path collision contract (AE-13)", () => {
-  test("accepts sorted, distinct, collision-free workspace snapshots", () => {
+  test("accepts sorted, distinct paths and binds the digest to each path and its bytes", () => {
     const snapshot = WorkspaceTreeSnapshotSchema.parse({
       protocol: "opencorvus/workspace-tree@1",
       files: [
@@ -13,7 +13,14 @@ describe("Round 9 WorkspaceTreeSnapshot cross-platform path collision contract (
       ],
     })
     expect(snapshot.files).toHaveLength(2)
-    expect(workspaceTreeDigest(snapshot)).toMatch(/^[a-f0-9]{64}$/)
+    const digest = workspaceTreeDigest(snapshot)
+    expect(workspaceTreeDigest(structuredClone(snapshot))).toBe(digest)
+
+    const renamed = structuredClone(snapshot)
+    renamed.files[1]!.path = "src/lib.ts"
+    const edited = structuredClone(snapshot)
+    edited.files[1]!.bytes_base64 = Buffer.from("hi").toString("base64")
+    expect(new Set([digest, workspaceTreeDigest(renamed), workspaceTreeDigest(edited)]).size).toBe(3)
   })
 
   test("rejects case-only path collisions across sorted entries", () => {

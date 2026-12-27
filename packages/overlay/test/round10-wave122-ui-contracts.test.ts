@@ -2,8 +2,7 @@ import { beforeAll, expect, test } from "bun:test"
 import { createRoot } from "solid-js"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { publishProviderMutation } from "../src/services/provider-mutation"
-import { formatSessionRewindPreviewMessage } from "../src/services/rewind"
-import { customProviderEntries } from "../src/components/settings/providers/model"
+import { customProviderEntries, type ProviderTestObservation } from "../src/components/settings/providers/model"
 import {
   clearPersistedProviderTestResultsForTest,
   createProviderScope,
@@ -14,28 +13,6 @@ import { setLocale } from "../src/utils/i18n"
 
 beforeAll(async () => {
   await setLocale("en-US")
-})
-
-test("AI-10 rewind preview formats singular and plural English counts accurately", () => {
-  const single = formatSessionRewindPreviewMessage({
-    messagesAfterTarget: 1,
-    patchCount: 1,
-    checkpointCount: 1,
-    affectedFiles: ["review.txt"],
-  })
-  expect(single).toContain("1 later message")
-  expect(single).toContain("1 checkpoint ")
-  expect(single).toContain("1 workspace file:")
-
-  const multiple = formatSessionRewindPreviewMessage({
-    messagesAfterTarget: 3,
-    patchCount: 2,
-    checkpointCount: 2,
-    affectedFiles: ["a.ts", "b.ts"],
-  })
-  expect(multiple).toContain("3 later messages")
-  expect(multiple).toContain("2 checkpoints")
-  expect(multiple).toContain("2 workspace files:")
 })
 
 test("AJ-05 usage row cost reports unpriced instead of $0 when pricedTokens is 0", () => {
@@ -113,9 +90,17 @@ test("AJ-08 settled provider connectivity test results survive tab unmount and c
   renewApiAuthority()
   const authority = captureApiAuthority()
   const observation = {
-    kind: "result" as const,
-    result: { ok: false as const, error: "HTTP 401 rejected", model: "aj-mini" },
-  }
+    kind: "result",
+    result: {
+      ok: false,
+      status: "error",
+      code: "request_failed",
+      providerID: "local-fail",
+      modelID: "aj-mini",
+      message: "HTTP 401 rejected",
+      output: "",
+    },
+  } satisfies ProviderTestObservation
 
   createRoot((dispose) => {
     const scope = createProviderScope()

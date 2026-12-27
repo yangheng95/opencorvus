@@ -12,6 +12,7 @@ import { formatSettledAssistantExcerpt, listMailbox } from "../src/engine/mailbo
 import { EngineProtocol } from "../src/engine/protocol"
 import { Event } from "../src/engine/model"
 import { Database } from "../src/storage/db"
+import type { Message } from "../src/session/message"
 import { MessageTable, PartTable } from "../src/session/session.sql"
 import { Session } from "../src/session"
 import { Identifier } from "../src/id/id"
@@ -154,24 +155,25 @@ describe("Slices W-X backend contracts (W-01, W-02, W-03, X-04)", () => {
           [msg1, "W-alpha-63"],
           [msg2, "Acknowledged: the value is W-alpha-63."],
         ] as const) {
+          const data: Omit<Message.Assistant, "id" | "sessionID"> = {
+            role: "assistant",
+            author: "agent",
+            parentID: Identifier.ascending("message"),
+            modelID: "deepseek-flash",
+            providerID: "deepseek",
+            agent: "chat",
+            path: { cwd: dir, root: dir },
+            cost: 0,
+            tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: now },
+          }
           db.insert(MessageTable)
             .values({
               id: messageID,
               session_id: created.scope.sessionID,
               time_created: now,
               time_updated: now,
-              data: {
-                role: "assistant",
-                parentID: Identifier.ascending("message"),
-                modelID: "deepseek-flash",
-                providerID: "deepseek",
-                mode: "chat",
-                agent: "chat",
-                path: { cwd: dir, root: dir },
-                cost: 0,
-                tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
-                time: { created: now },
-              },
+              data,
             })
             .run()
           db.insert(PartTable)

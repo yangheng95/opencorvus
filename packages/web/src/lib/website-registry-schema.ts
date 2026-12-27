@@ -285,7 +285,7 @@ ALTER TABLE squad_revision DROP COLUMN archive_sha256;
 ALTER TABLE squad_revision DROP COLUMN archive_path;
 ALTER TABLE squad_revision DROP COLUMN disposition;
 `
-export const DDL = V2_DDL + MIGRATE_V3
+const DDL = V2_DDL + MIGRATE_V3
 export const SCHEMA_CHECKSUM = sha256(DDL)
 
 function fingerprint(source: Database) {

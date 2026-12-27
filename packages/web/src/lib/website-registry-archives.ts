@@ -14,7 +14,7 @@ function archiveRelativePath(sha256: string) {
   return path.posix.join("blobs", "sha256", sha256.slice(0, 2), `${sha256}.zip`)
 }
 
-export function persistentArchivePath(ctx: RegistryConnection, relativePath: string) {
+function persistentArchivePath(ctx: RegistryConnection, relativePath: string) {
   const resolved = path.resolve(ctx.dataRoot, ...relativePath.split("/"))
   const root = `${path.resolve(ctx.dataRoot)}${path.sep}`
   if (!resolved.startsWith(root))

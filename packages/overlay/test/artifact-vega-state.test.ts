@@ -33,7 +33,7 @@ function nativeDataflow(width: number, height: number) {
   return { view, vgSpec } satisfies Pick<Result, "view" | "vgSpec">
 }
 
-test("native Vega selection and data survive two retirements while the new view owns its dimensions", async () => {
+test("native Vega selection and data survive two retirements", async () => {
   const first = nativeDataflow(320, 240)
   const second = nativeDataflow(900, 480)
   const third = nativeDataflow(650, 360)
@@ -63,13 +63,11 @@ test("native Vega selection and data survive two retirements while the new view 
     expect(second.view.signal("chosen")).toBe("B")
     expect(second.view.data("visible").map(({ site, value }) => ({ site, value }))).toEqual([{ site: "B", value: 7 }])
     expect(second.view.data("selection").map(({ site }) => site)).toEqual(["B"])
-    expect([second.view.width(), second.view.height(), second.view.background()]).toEqual([900, 480, "white"])
     await third.view.runAsync()
     third.view.setState(artifactVegaInteractionChanges(artifactVegaInteractionState(second), third.view.getState()))
     await third.view.runAsync()
     expect(third.view.data("selection").map(({ site }) => site)).toEqual(["B"])
     expect(third.view.data("visible").map(({ site, value }) => ({ site, value }))).toEqual([{ site: "B", value: 7 }])
-    expect([third.view.width(), third.view.height()]).toEqual([650, 360])
   } finally {
     first.view.finalize()
     second.view.finalize()

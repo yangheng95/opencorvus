@@ -117,17 +117,18 @@ test("single and bulk cleanup receipts follow their dispatch project across navi
   const retained = (message: string) => ({ ok: true, status: "removed_with_preservation", preservations: [{
     operation: "release-project-sandbox", code: "SANDBOX_RELEASE_FAILED", scope: "worktree-cleanup", message,
   }] })
-  install(() => ok(retained("B warning")))
-  await history.remove("/b", [target("/b/feature")], authority)
+  const bulk = install(() => ok(retained("B warning")))
+  expect(await history.remove("/b", [target("/b/feature")], authority)).toBe(true)
   const response = Promise.withResolvers<TransportResponse<unknown>>()
   const request = target("/a/feature")
-  install(() => response.promise)
+  const single = install(() => response.promise)
   let selected = "/a"
   const pending = history.remove(selected, request, authority)
   selected = "/b"
   response.resolve(ok(retained("A warning")))
   expect(await pending).toBe(true)
-  expect(history.warning(selected)).toBe("Removed /b/feature. Cleanup needs attention (release-project-sandbox, SANDBOX_RELEASE_FAILED) — B warning")
-  selected = "/a"
-  expect(history.warning(selected)).toBe("Removed /a/feature. Cleanup needs attention (release-project-sandbox, SANDBOX_RELEASE_FAILED) — A warning")
+  expect(bulk[0]).toMatchObject({ query: { directory: selected }, body: { kind: "json", value: target("/b/feature") } })
+  expect(single[0]).toMatchObject({ query: { directory: "/a" }, body: { kind: "json", value: request } })
+  expect(history.warningFeedback(selected)).toBeDefined()
+  expect(history.warningFeedback("/a")).toBeDefined()
 })

@@ -13,7 +13,7 @@ export const MessageAttachmentInput = z.object({
   data: z.string().optional(),
 })
 
-export const NonBlankExternalIdentifier = z
+const NonBlankExternalIdentifier = z
   .string()
   .min(1)
   .regex(/\S/, "must contain non-whitespace characters")

@@ -20,7 +20,7 @@ export const LspRangeSchema = z.object({
 })
 
 export const DiagnosticStatusSchema = z.enum(["received", "unversioned", "timeout", "superseded", "closed"])
-export type DiagnosticStatus = z.infer<typeof DiagnosticStatusSchema>
+type DiagnosticStatus = z.infer<typeof DiagnosticStatusSchema>
 
 const PublishDiagnosticSchema = z.object({
   range: LspRangeSchema,

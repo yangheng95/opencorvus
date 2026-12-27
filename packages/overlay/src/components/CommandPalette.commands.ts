@@ -24,7 +24,7 @@ import { type IconName } from "./ui/Icon"
 import { projectLedgerDisplayName } from "../utils/project-directory"
 import { presentCommandPaletteEntries } from "./command-palette-grouping"
 
-export interface CommandRunContext {
+interface CommandRunContext {
   returnFocusTarget?: HTMLElement | null
 }
 

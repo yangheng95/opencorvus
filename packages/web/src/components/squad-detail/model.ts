@@ -42,7 +42,7 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
   return { locale, record, archiveHref, archiveFilename, installHandoffHref, copy } as const
 }
 
-export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
+function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
   const { count, englishCount } = publicNumbers(locale)
   const { workflowCount } = referenceWorkflowCounts(record.workflows)
   const workflowBody = locale === "zh-cn"

@@ -92,17 +92,14 @@ describe("Round 10 Astra backend remediation (AG-01..AG-06, AH-01..AH-12)", () =
           session_id: sessionA.id,
           title: "AG-01 Task A",
           request: "Check scoping",
-          status: "completed",
-          activity_status: "inactive",
           product_pillar: "code",
           time_created: now,
-          time_updated: now,
         })
         .run()
     })
 
     const app = createHttpApp(
-      { root: undefined, missingReason: "test" },
+      { kind: "missing", identity: "missing" },
       Log.create({ service: "test.r10.ag01" }),
       async () => undefined,
     )
@@ -659,7 +656,7 @@ describe("Round 10 Astra backend remediation (AG-01..AG-06, AH-01..AH-12)", () =
     await using proj = await memoryProject("r10-ah02")
     await configureOfflineModel(proj.path)
     const capturedCalls: Array<{
-      sessionID: string
+      sessionID?: string
       usagePurpose?: string
       omitSessionAttribution?: boolean
     }> = []
@@ -742,7 +739,6 @@ describe("Round 10 Astra backend remediation (AG-01..AG-06, AH-01..AH-12)", () =
               .values({
                 id: partID,
                 message_id: msgID,
-                session_id: idleSession.id,
                 time_created: now,
                 time_updated: now,
                 data: {
@@ -785,7 +781,7 @@ describe("Round 10 Astra backend remediation (AG-01..AG-06, AH-01..AH-12)", () =
       true,
     )
     expect(op).toMatchObject({ state: "noop", reasonCode: "no_changes" })
-    const ptrAfter = GenomeRepository.getPointerSync(ptrBefore.scopeKey)!
+    const ptrAfter = GenomeRepository.getPointerSync("global", null)!
     expect(ptrAfter.deployment.revision).toBe(ptrBefore.deployment.revision)
     expect(ptrAfter.deployment.activationID).toBe(ptrBefore.deployment.activationID)
     const activationsAfter = Database.readSnapshot((db) =>

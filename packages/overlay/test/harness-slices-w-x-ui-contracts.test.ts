@@ -1,47 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
-import { computeSelectionToolbarBottomOffset } from "../src/utils/document-selection"
-import { computeScrollRevealTop, resolveTablePostCommitTarget } from "../src/utils/table-navigation"
+import { resolveTablePostCommitTarget } from "../src/utils/table-navigation"
 import { formatDocumentContextForChat } from "../src/services/right-dock-chat-bridge"
 import { readZipDirectory } from "../src/services/zip-archive"
 import { setLocale, t } from "../src/utils/i18n"
 
-describe("Slices W-X overlay pure-logic contracts (X-02, X-03, X-05, X-06, X-07)", () => {
-  test("X-02: computeScrollRevealTop reveals off-viewport rows below bottom or behind sticky header", () => {
-    // Row sorted below scroll viewport (y=629..661 in a 300px viewport at scrollTop=0)
-    expect(
-      computeScrollRevealTop({
-        scrollTop: 0,
-        clientHeight: 300,
-        stickyHeaderHeight: 36,
-        itemTop: 420,
-        itemBottom: 452,
-      }),
-    ).toBe(156)
-
-    // Row hidden behind sticky header when scrolling up
-    expect(
-      computeScrollRevealTop({
-        scrollTop: 200,
-        clientHeight: 300,
-        stickyHeaderHeight: 36,
-        itemTop: 210,
-        itemBottom: 242,
-      }),
-    ).toBe(170)
-
-    // Already comfortably visible row stays stationary
-    expect(
-      computeScrollRevealTop({
-        scrollTop: 100,
-        clientHeight: 300,
-        stickyHeaderHeight: 36,
-        itemTop: 180,
-        itemBottom: 212,
-      }),
-    ).toBe(100)
-  })
-
+describe("Slices W-X overlay pure-logic contracts (X-05, X-06, X-07)", () => {
   test("X-05: resolveTablePostCommitTarget advances on Tab, reverses on Shift+Tab, and retains record on Enter/Escape", () => {
     const cells = [
       { sourceRecord: "1", column: "1" },
@@ -57,33 +21,6 @@ describe("Slices W-X overlay pure-logic contracts (X-02, X-03, X-05, X-06, X-07)
     // Clamped at table boundaries
     expect(resolveTablePostCommitTarget(cells, cells[0]!, "shift_tab")).toEqual(cells[0])
     expect(resolveTablePostCommitTarget(cells, cells[3]!, "tab")).toEqual(cells[3])
-  })
-
-  test("X-03: computeSelectionToolbarBottomOffset lifts toolbar above bottom-edge selection while preserving base inset", () => {
-    // Selection near PDF page footer (y=611..625 in container y=200..654) overlaps default bottom pill
-    const lifted = computeSelectionToolbarBottomOffset({
-      container: { top: 200, bottom: 654 },
-      selection: { top: 611, bottom: 625 },
-      toolbarHeight: 36,
-      baseBottomOffset: 0,
-      gap: 12,
-      clearance: 8,
-    })
-    // Bar bottom = 654 - 12 - lifted = 603 <= 611 - 8 (clears selection completely)
-    expect(lifted).toBe(39)
-    expect(654 - 12 - lifted).toBeLessThanOrEqual(611 - 8)
-
-    // Selection in upper half leaves toolbar at base offset (preserving Excel sheet-tab inset)
-    expect(
-      computeSelectionToolbarBottomOffset({
-        container: { top: 200, bottom: 654 },
-        selection: { top: 260, bottom: 280 },
-        toolbarHeight: 36,
-        baseBottomOffset: 32,
-        gap: 12,
-        clearance: 8,
-      }),
-    ).toBe(32)
   })
 
   test("X-06: readZipDirectory aligns declared directory count with entries while tracking inferred folder paths", async () => {

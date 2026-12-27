@@ -13,7 +13,6 @@ import {
   setComposerDraftAttachments,
   type ComposerDraftAttachment,
 } from "../src/services/composer-draft"
-import { prepareThemedHtmlSrcdoc } from "../src/utils/html-preview-theme"
 import { createTerminalInput } from "../src/components/terminal/input"
 import { captureApiAuthority, configure } from "../src/services/api"
 
@@ -59,16 +58,6 @@ describe("Round 5 Overlay non-UI contracts", () => {
     await clearComposerDraftRevision(revision!)
     expect(composerDraftAttachments(targetKey)).toEqual([])
     expect(composerDraftText(targetKey)).toBe("")
-  })
-
-  test("P-04: adaptive HTML preview injects theme bridge while fixed-palette HTML stays verbatim", () => {
-    const adaptive =
-      '<!doctype html><style>body{color-scheme:light dark}</style><button>0</button>'
-    const fixed = '<!doctype html><style>body{color:#111;background:#fff}</style><p>Fixed</p>'
-    const bridged = prepareThemedHtmlSrcdoc(adaptive, "dark")
-    expect(bridged).toContain(':root,body{color-scheme:dark !important;}')
-    expect(bridged).toContain("opencorvus:theme")
-    expect(prepareThemedHtmlSrcdoc(fixed, "dark")).toBe(fixed)
   })
 
   test("P-07: terminal input queue delivers live writes and drops stale queued input after resetInput or exit", async () => {

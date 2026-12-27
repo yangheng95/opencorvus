@@ -126,12 +126,14 @@ test("AJ-01 removing a local skill succeeds while Code explicitly enables it", a
         ref: "aj-orchid-r10",
         state: "enabled",
       })
+      const before = await Config.getProject()
+      expect(before.primary_assistant_capabilities?.chat?.skills?.enabled).toEqual(["aj-orchid-r10"])
 
       const removed = await SkillManager.remove({ kind: "path", source: skillDir })
       expect(removed).toBe(true)
 
-      const updatedProjectConfig = await Config.getProject()
-      expect(updatedProjectConfig.primary_assistant_capabilities?.chat?.skills?.overrides?.["aj-orchid-r10"]).toBeUndefined()
+      const after = await Config.getProject()
+      expect(after.primary_assistant_capabilities?.chat?.skills?.enabled).toEqual([])
     },
   })
 }, 60_000)
@@ -261,7 +263,13 @@ test("AG-08 explicit Continuous Goal resume after a settled non-retryable APIErr
     directory: project.path,
     fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "AG08 Goal" })
-      const owner = { kind: "chat" as const, id: session.id, sessionID: session.id, projectID: Instance.project.id }
+      const owner = {
+        kind: "chat" as const,
+        id: session.id,
+        sessionID: session.id,
+        projectID: Instance.project.id,
+        directory: project.path,
+      }
       const created = createContinuousGoal(
         owner,
         {
@@ -794,6 +802,7 @@ test("AH-01 busy direct slash command waits behind older pending inbox entries a
         const users = allMsgs.filter((m) => m.info.role === "user")
         const texts = users.map((u) => u.parts.find((p) => p.type === "text")?.text ?? "")
         expect(texts).toEqual(["HOLD-A", "FIFO-before-slash", "EXPANDED red blue #2"])
+        if (cmdReply.info.role !== "assistant") throw new Error("Expected an assistant reply to the audit command")
         expect(cmdReply.info.parentID).toBe(cmdMessageID)
         expect(Message.acceptedInputMessageIDs(cmdReply.info)).toEqual([cmdMessageID])
       },

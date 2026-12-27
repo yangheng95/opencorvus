@@ -2,7 +2,7 @@ import { apiError } from "./website-api"
 import type { APIContext } from "astro"
 import { getWebsiteRegistry, type WebsiteViewSummary } from "./website-registry"
 
-export function viewResponse(summary: WebsiteViewSummary, status = 200) {
+function viewResponse(summary: WebsiteViewSummary, status = 200) {
   return Response.json(
     { protocol: "opencorvus/site-views@1", ...summary },
     { status, headers: { "cache-control": "no-store" } },
@@ -35,11 +35,11 @@ export function requireViewRecord(context: Pick<APIContext, "request" | "url">) 
   return undefined
 }
 
-export async function readViewSummary() {
+async function readViewSummary() {
   return (await getWebsiteRegistry()).viewSummary()
 }
 
-export async function recordView() {
+async function recordView() {
   return (await getWebsiteRegistry()).recordView()
 }
 

@@ -78,7 +78,7 @@ function requireChineseText(context: string, value: string | undefined) {
   return text
 }
 
-export type PublicSquadFactInput = ExpertSquadFacts
+type PublicSquadFactInput = ExpertSquadFacts
 
 export function projectPublicSquadRecord(facts: PublicSquadFactInput): PublicSquadRecord {
   const identity = `${facts.identity.namespace}/${facts.identity.id}`

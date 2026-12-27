@@ -1,14 +1,14 @@
 import type { PublicLocale } from "./public-market"
 
-export type GalleryCaseID = "dev" | "copywriting" | "office" | "research" | "kline"
+type GalleryCaseID = "dev" | "copywriting" | "office" | "research" | "kline"
 
-export type GalleryVideoChapter = {
+type GalleryVideoChapter = {
   readonly time: string
   readonly seconds: number
   readonly label: string
 }
 
-export type GalleryContrastItem = {
+type GalleryContrastItem = {
   readonly tone: "before" | "evolved" | "after"
   readonly label: string
   readonly text: string

@@ -7,6 +7,7 @@ import { File } from "@/file"
 import { Memory } from "@/memory"
 import { MemoryTool } from "@/tool/memory"
 import { Question } from "@/question"
+import { Config } from "@/config/config"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
 import { discoverProviderModels } from "@/provider/operations"
 import { Session } from "@/session"
@@ -48,6 +49,7 @@ describe("Round 10 Astra Slices AI & AJ positive contract suite", () => {
   test("AJ-04 & AJ-05: provider URL validator rejects query/fragment suffixes and model.provider.api schemes", async () => {
     await expect(
       validateConfigModelReferences({
+        ...Config.Info.parse({}),
         provider: {
           "r10-q": {
             api: "http://127.0.0.1:18412/v1?mode=plain",
@@ -58,6 +60,7 @@ describe("Round 10 Astra Slices AI & AJ positive contract suite", () => {
 
     await expect(
       validateConfigModelReferences({
+        ...Config.Info.parse({}),
         provider: {
           "r10-h": {
             options: { baseURL: "http://127.0.0.1:18412/v1#frag" },
@@ -68,6 +71,7 @@ describe("Round 10 Astra Slices AI & AJ positive contract suite", () => {
 
     await expect(
       validateConfigModelReferences({
+        ...Config.Info.parse({}),
         provider: {
           "r10-model-api": {
             api: "http://127.0.0.1:18412/v1",
@@ -83,7 +87,7 @@ describe("Round 10 Astra Slices AI & AJ positive contract suite", () => {
 
     const discovered = await discoverProviderModels(
       { api: "http://127.0.0.1:18412/v1?mode=plain", protocol: "openai-chat" },
-      { config: async () => ({}), global: true },
+      { config: async () => Config.Info.parse({}), global: true },
     )
     expect(discovered.status).toBe(400)
     expect(discovered.body.ok).toBe(false)

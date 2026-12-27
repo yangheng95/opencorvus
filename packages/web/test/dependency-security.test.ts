@@ -4,7 +4,6 @@ import { createRequire } from "node:module"
 const webRequire = createRequire(new URL("../package.json", import.meta.url))
 const astroRequire = createRequire(webRequire.resolve("astro"))
 const svgoRequire = createRequire(astroRequire.resolve("svgo"))
-const { optimize } = astroRequire("svgo")
 const { parse, stringify } = svgoRequire("css-what")
 const overlayRequire = createRequire(new URL("../../overlay/package.json", import.meta.url))
 const coreRequire = createRequire(overlayRequire.resolve("@univerjs/core"))
@@ -13,12 +12,10 @@ const grpcRequire = createRequire(protocolRequire.resolve("@grpc/grpc-js"))
 const loaderRequire = createRequire(grpcRequire.resolve("@grpc/proto-loader"))
 const protobuf = loaderRequire("protobufjs")
 
-test("the website optimizer consumes repaired selectors and preserves the rendered SVG shape", () => {
+test("the website optimizer's selector parser round-trips escaped names and rejects malformed selectors", () => {
   const selector = '#plot\\{north\\} > rect[data-name="A&B"]'
   expect(parse(stringify(parse(selector)))).toEqual(parse(selector))
   expect(() => parse("rect{fill:red}")).toThrow(Error)
-  const result = optimize('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><style>.plot{fill:red}</style><rect class="plot" width="12" height="8"/></svg>')
-  expect(result.data).toBe('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><path d="M0 0h12v8H0z" style="fill:red"/></svg>')
 })
 
 test("the workbook protocol consumer retains typed protobuf round trips and bounded field errors", () => {

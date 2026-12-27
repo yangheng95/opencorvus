@@ -103,7 +103,7 @@ describe("Round 11 (18271) Slice AK positive contracts", () => {
 
   test("AK-03: malformed declarative hook config projects diagnostics into observation outputs on zero-valid-entry path", async () => {
     await using project = await memoryProject("r11-ak03")
-    const hooksFile = path.join(Global.Path.config, "hooks.json")
+    const hooksFile = path.join(project.path, ".opencorvus", "hooks.json")
     await fs.mkdir(path.dirname(hooksFile), { recursive: true })
     await fs.writeFile(
       hooksFile,
@@ -120,6 +120,7 @@ describe("Round 11 (18271) Slice AK positive contracts", () => {
     const notifyResult = await DeclarativeHooks.dispatchPluginLifecycle({
       name: "notification",
       projectDir: project.path,
+      trustedProjects: [project.path],
       input: { message: "AK" },
       output: notifyOutput,
     })
@@ -131,6 +132,7 @@ describe("Round 11 (18271) Slice AK positive contracts", () => {
     const postToolResult = await DeclarativeHooks.dispatchPluginLifecycle({
       name: "tool.execute.after",
       projectDir: project.path,
+      trustedProjects: [project.path],
       input: { tool: "read" },
       output: postToolOutput,
     })
@@ -323,7 +325,6 @@ describe("Round 11 (18271) Slice AL positive contracts", () => {
               extra: {},
               messages: [],
               metadata: () => {},
-              ask: async () => {},
               executionAuthority: await resolveSessionExecutionAuthority({
                 sessionID: session.id,
                 projectID: Instance.project.id,

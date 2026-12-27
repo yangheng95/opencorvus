@@ -171,7 +171,7 @@ async function seedDispatchedWorker(projectPath: string, options?: { emitStopBef
     },
   })
   if (options?.emitStopBeforeAbort) {
-    const requestEvent = EngineProtocol.emit(
+    const requestEvent = await EngineProtocol.emit(
       Event.TaskStopRequested,
       {
         taskID,
@@ -184,7 +184,7 @@ async function seedDispatchedWorker(projectPath: string, options?: { emitStopBef
       },
       { sessionID: root.id, source: "task.cancel" },
     )
-    EngineProtocol.emit(
+    await EngineProtocol.emit(
       Event.TaskStopSettled,
       {
         taskID,

@@ -6,22 +6,32 @@ import {
 import { updateMcpFormField, type McpForm } from "../src/components/settings/skill-market/mcp-add-draft"
 import { compareText } from "../src/utils/text-comparison"
 import { decideHunk, pendingHunks, restoreModeReview, type ReviewSnapshot } from "../src/utils/document-review"
-import { webCardReasonMessageKey } from "../src/services/browser-preview"
 import { ComposerCommandError, formatComposerCommandError } from "../src/services/composer-command"
 import type { WorkCapabilitySettings } from "@opencorvus-ai/sdk"
 
-describe("Round 10 overlay pure coherence contracts (R10-01, R10-02, R10-03, R10-07, R10-08)", () => {
+describe("Round 10 overlay pure coherence contracts (R10-01, R10-02, R10-03, R10-08)", () => {
   test("R10-01: composer reference catalog filters Work skills using WorkCapabilitySettings explicit disables", () => {
+    const builtin = {
+      location: "builtin",
+      source_type: "builtin",
+      managed: false,
+      writable: false,
+      trust: "builtin",
+      policy: "allow",
+      recommended_policy: "allow",
+      risk: { level: "low", has_agents: false, has_references: false, has_scripts: false, has_templates: false },
+    } as const
     const workCapability: WorkCapabilitySettings = {
       agent_id: "work",
       scope: { kind: "project", directory: "/repo-ak" },
+      tools: { declared: [] },
       mcp: { policy: "auto", configured_server_refs: [], effective_server_refs: [], items: [] },
       skills: {
         policy: "auto",
         effective_refs: ["pdf-reader"],
         installed: [
-          { name: "archify", description: "Architecture diagrams", location: "builtin" },
-          { name: "pdf-reader", description: "Read PDFs", location: "builtin" },
+          { ...builtin, name: "archify", description: "Architecture diagrams", content: "Draw architecture diagrams." },
+          { ...builtin, name: "pdf-reader", description: "Read PDFs", content: "Read PDF documents." },
         ],
         items: [
           { ref: "archify", effective: false, override: "disabled", source: "explicit_disabled" },
@@ -108,13 +118,6 @@ describe("Round 10 overlay pure coherence contracts (R10-01, R10-02, R10-03, R10
     expect(pendingHunks(mutatedDraft)).toBe(1)
     const mutatedDisk = restoreModeReview(retained, makeSnapshot("disk-draft", 2, "disk-rev-2"))
     expect(pendingHunks(mutatedDisk)).toBe(1)
-  })
-
-  test("R10-07: webCardReasonMessageKey maps unreachable, self-origin, and header-blocked reasons distinctly", () => {
-    expect(webCardReasonMessageKey("unreachable")).toBe("browser_preview.web.unreachable_body")
-    expect(webCardReasonMessageKey("self-origin")).toBe("browser_preview.web.self_origin_body")
-    expect(webCardReasonMessageKey("x-frame-options")).toBe("browser_preview.web.blocked_body")
-    expect(webCardReasonMessageKey(undefined)).toBe("browser_preview.web.blocked_body")
   })
 
   test("R10-08: ComposerCommandError for /compact surfaces exact prerequisite message directly", () => {

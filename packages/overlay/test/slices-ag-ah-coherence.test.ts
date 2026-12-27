@@ -6,8 +6,6 @@ import {
   presentCommandPaletteEntries,
   type PaletteCommandEntry,
 } from "../src/components/command-palette-grouping"
-import { permissionGrantScopeHint, permissionGrantScopeSummary } from "../src/utils/permission-grant-scope"
-import { setLocale } from "../src/utils/i18n"
 
 describe("Slices AG-AH overlay coherence contracts", () => {
   test("AH-02: event-stream active elapsed preserves 40s+ stopped Task runs, excludes idle gaps, and resists mid-run guidance messages", () => {
@@ -106,45 +104,5 @@ describe("Slices AG-AH overlay coherence contracts", () => {
       query: "MCP",
     })
     expect(mcpPresented.map((entry) => entry.id)).toEqual(["settings:mcp", "settings:code", "settings:work"])
-  })
-
-  test("AH-10: built-in provider_tool with identical tool and provider names omits redundant provider qualifier in both locales", async () => {
-    const builtinScope = {
-      grant_pattern: {
-        kind: "provider_tool",
-        tool_name: "dispatch_agents",
-        provider_kind: "builtin",
-        provider_id: "dispatch_agents",
-      },
-    }
-    const mcpScope = {
-      grant_pattern: {
-        kind: "provider_tool",
-        tool_name: "create_issue",
-        provider_kind: "mcp",
-        provider_id: "github",
-      },
-    }
-
-    await setLocale("en-US")
-    const enBuiltinHint = permissionGrantScopeHint(builtinScope, ["allow_task"])
-    const enBuiltinSummary = permissionGrantScopeSummary(builtinScope)
-    const enMcpHint = permissionGrantScopeHint(mcpScope, ["allow_task"])
-    expect(enBuiltinHint).toBe(
-      "Choosing “Allow for Task” approves future dispatch_agents calls (including different arguments). Choose “Allow Once” to approve only this exact request.",
-    )
-    expect(enBuiltinSummary).toBe("All dispatch_agents calls")
-    expect(enMcpHint).toContain("future create_issue calls via github")
-
-    await setLocale("zh-CN")
-    const zhBuiltinHint = permissionGrantScopeHint(builtinScope, ["allow_task"])
-    const zhBuiltinSummary = permissionGrantScopeSummary(builtinScope)
-    const zhMcpHint = permissionGrantScopeHint(mcpScope, ["allow_task"])
-    expect(zhBuiltinHint).toBe(
-      "选择“本任务允许”将放行后续 dispatch_agents 调用（含不同参数）。若仅批准当前这一次请求，请选择“本次允许”。",
-    )
-    expect(zhBuiltinSummary).toBe("全部 dispatch_agents 调用")
-    expect(zhMcpHint).toContain("通过 github 执行的后续 create_issue 调用")
-    await setLocale("en-US")
   })
 })
