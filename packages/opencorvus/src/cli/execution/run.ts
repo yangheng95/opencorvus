@@ -1,8 +1,12 @@
 import { awaitWithAbort } from "../../util/abort"
 import type { Readable } from "node:stream"
 import { text as readText } from "node:stream/consumers"
+import fuzzysort from "fuzzysort"
 import { Identifier } from "../../id/id"
 import { parseModelReference } from "../../provider/model-ref"
+import { ModelNotFoundError } from "../../provider/provider-declarations"
+import { ProviderProtocolError } from "../../provider/protocol-resolver"
+import { runRequest } from "../cmd/run-client"
 import { resolveRunAgent } from "./agent"
 import { ExitCode } from "../exit"
 import { FormatError } from "../error"
@@ -11,7 +15,7 @@ import { progress, type OutputOptions } from "../output/progress"
 import { outputSchema, saveResult, finalResult } from "../output/result"
 import { sanitize, renderMarkdown } from "../terminal/markdown"
 import { capabilities } from "../terminal/capabilities"
-import { joinTarget, withTarget } from "./target"
+import { joinTarget, withTarget, type Target } from "./target"
 import { local } from "../interactive/i18n"
 import { resolveReview, reviewSummary, type Review } from "./review"
 import { validateSubmission, type Policy } from "./actions"
@@ -70,6 +74,38 @@ function validateAutomation(args: Options) {
     (typeof args.appendSystemPrompt !== "string" || !args.appendSystemPrompt.trim())
   )
     throw new TypeError(local("--append-system-prompt needs text", "--append-system-prompt 需要文本"))
+}
+
+export async function validateModelSelection(target: Target, model: string, signal?: AbortSignal) {
+  const { providerID, modelID } = parseModelReference(model)
+  const catalog = await runRequest("provider.list", target.sdk.provider.list({}, { signal }))
+  const conflict = catalog.issues?.find(
+    (issue) => issue.code && issue.providerID === providerID && issue.modelID === modelID,
+  )
+  if (conflict?.code) throw new ProviderProtocolError(conflict.code, conflict.message)
+  const connected = new Set(catalog.connected)
+  if (
+    !connected.has(providerID) &&
+    catalog.issues?.some((issue) => issue.phase === "auth.read" || issue.phase === "config.read")
+  ) {
+    return
+  }
+  const connectedProviders = new Map(
+    catalog.all.filter((provider) => connected.has(provider.id)).map((provider) => [provider.id, provider]),
+  )
+  const provider = connectedProviders.get(providerID)
+  if (!provider) {
+    const suggestions = fuzzysort
+      .go(providerID, [...connectedProviders.keys()], { limit: 3, threshold: -10000 })
+      .map((match) => match.target)
+    throw new ModelNotFoundError({ providerID, modelID, suggestions })
+  }
+  if (!(modelID in provider.models)) {
+    const suggestions = fuzzysort
+      .go(modelID, Object.keys(provider.models), { limit: 3, threshold: -10000 })
+      .map((match) => match.target)
+    throw new ModelNotFoundError({ providerID, modelID, suggestions })
+  }
 }
 
 export async function run(args: Options) {
@@ -134,6 +170,7 @@ export async function run(args: Options) {
         const { target, session } = await selectSession(initial, { ...args, title, requestId: messageID }, signal,
           async candidate => {
             if (continuationOnly) return
+            if (args.model !== undefined) await validateModelSelection(candidate, args.model, signal)
             await references(candidate, prompt)
             await inspectAttachments(candidate, args.file ?? [], args.image ?? [], signal)
           })

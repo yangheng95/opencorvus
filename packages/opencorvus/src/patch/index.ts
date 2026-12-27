@@ -67,8 +67,13 @@ export namespace Patch {
       while (i < end && !lines[i]!.startsWith("***")) {
         if (!/^@@(?:\s|$)/.test(lines[i]!)) invalid(i, "expected @@")
         const start = i
+        const rawContext = lines[i++]!.slice(2)
+        const strippedContext =
+          rawContext.startsWith(" ") || rawContext.startsWith("\t") ? rawContext.slice(1) : rawContext
         const chunk: UpdateFileChunk = {
-          change_context: lines[i++]!.slice(2).trim() || undefined, old_lines: [], new_lines: [],
+          change_context: strippedContext.trim() ? strippedContext : undefined,
+          old_lines: [],
+          new_lines: [],
         }
         let removedStart = -1
         let removedCount = 0
@@ -179,32 +184,44 @@ export namespace Patch {
     const endings = rows.map((row, i) => row.slice(lines[i]!.length))
     const hadTrailingNewline = rows.length === 0 ? true : Boolean(endings.at(-1))
     const replacements = computeReplacements(lines, filePath, chunks)
-    const output: string[] = []
+    const output: Array<{ text: string; ending: string }> = []
     let cursor = 0
     for (const [start, count, added, context, paired] of replacements) {
-      while (cursor < start) output.push(rows[cursor++]!)
+      while (cursor < start) {
+        output.push({ text: lines[cursor]!, ending: endings[cursor]! })
+        cursor++
+      }
       const local = nearestLineEnding(endings, start)
       const tail = output.at(-1)
-      if (added.length && tail && !tail.endsWith("\n") && !tail.endsWith("\r")) output.push(local)
+      if (added.length && tail && !tail.ending) tail.ending = local
       for (const [index, line] of added.entries()) {
         const original = context?.get(index)
         if (original !== undefined && original < count) {
-          output.push(rows[start + original]!)
-          if (!endings[start + original] && index + 1 < added.length) output.push(local)
+          const sourceIndex = start + original
+          const originalEnding = endings[sourceIndex]!
+          output.push({
+            text: lines[sourceIndex]!,
+            ending: originalEnding || (index + 1 < added.length ? local : ""),
+          })
           continue
         }
         const pairedOriginal = paired?.get(index)
         const source = pairedOriginal !== undefined ? start + pairedOriginal : undefined
-        const last = index === added.length - 1 && start + count === rows.length
-        const ending =
-          last && !hadTrailingNewline
-            ? ""
-            : (source !== undefined && source < start + count && endings[source]) || local
-        output.push(line + ending)
+        const ending = (source !== undefined && source < start + count && endings[source]) || local
+        output.push({ text: line, ending })
       }
       cursor = start + count
     }
-    const reconstructed = output.join("") + rows.slice(cursor).join("")
+    while (cursor < rows.length) {
+      const tail = output.at(-1)
+      if (tail && !tail.ending) tail.ending = nearestLineEnding(endings, cursor)
+      output.push({ text: lines[cursor]!, ending: endings[cursor]! })
+      cursor++
+    }
+    if (!hadTrailingNewline && output.length > 0) {
+      output[output.length - 1]!.ending = ""
+    }
+    const reconstructed = output.map((row) => row.text + row.ending).join("")
     return hasBom && !reconstructed.startsWith("\uFEFF") ? `\uFEFF${reconstructed}` : reconstructed
   }
 
@@ -217,8 +234,8 @@ export namespace Patch {
     let lineIndex = 0
 
     for (const chunk of chunks) {
-      if (chunk.change_context) {
-        const anchorAtEOF = chunk.old_lines.length === 0 && Boolean(chunk.is_end_of_file)
+      if (chunk.change_context && chunk.old_lines.length === 0) {
+        const anchorAtEOF = Boolean(chunk.is_end_of_file)
         const contextIdx = seekSequence(originalLines, [chunk.change_context], lineIndex, anchorAtEOF)
         if (contextIdx === -1) {
           throw new Error(
@@ -241,7 +258,42 @@ export namespace Patch {
 
       const pattern = chunk.old_lines
       const newSlice = chunk.new_lines
-      const found = seekSequence(originalLines, pattern, lineIndex, chunk.is_end_of_file)
+      let found = -1
+
+      if (chunk.change_context) {
+        const anchorPattern = [chunk.change_context]
+        const anchorTiers = new Map<number, number>()
+        let bestAnchorTier = Infinity
+        for (let tier = 0; tier < COMPARATORS.length; tier++) {
+          const matches = findAllMatches(originalLines, anchorPattern, lineIndex, COMPARATORS[tier]!, false)
+          if (matches.length > 0 && tier < bestAnchorTier) bestAnchorTier = tier
+          for (const idx of matches) {
+            if (!anchorTiers.has(idx)) anchorTiers.set(idx, tier)
+          }
+        }
+        if (anchorTiers.size === 0) {
+          throw new Error(`Failed to find context '${chunk.change_context}' in ${filePath}`)
+        }
+        const hasLeadingIndent = /^[ \t]/.test(chunk.change_context)
+        let best:
+          | { anchorTier: number; bodyTier: number; anchorIdx: number; bodyIdx: number }
+          | undefined
+        for (const [anchorIdx, anchorTier] of anchorTiers) {
+          const bodyMatch = seekSequenceWithTier(originalLines, pattern, anchorIdx + 1, chunk.is_end_of_file)
+          if (!bodyMatch) continue
+          if (hasLeadingIndent && bestAnchorTier <= 1 && anchorTier >= 2 && bodyMatch.tier >= 2) continue
+          const candidate = {
+            anchorTier,
+            bodyTier: bodyMatch.tier,
+            anchorIdx,
+            bodyIdx: bodyMatch.index,
+          }
+          if (!best || compareAnchorCandidate(candidate, best) < 0) best = candidate
+        }
+        if (best) found = best.bodyIdx
+      } else {
+        found = seekSequence(originalLines, pattern, lineIndex, chunk.is_end_of_file)
+      }
 
       if (found !== -1) {
         replacements.push([found, pattern.length, newSlice, chunk.contextRows, chunk.pairedRows])
@@ -265,6 +317,57 @@ export namespace Patch {
   }
 
   type Comparator = (a: string, b: string) => boolean
+
+  const COMPARATORS: readonly Comparator[] = [
+    (a, b) => a === b,
+    (a, b) => a.trimEnd() === b.trimEnd(),
+    (a, b) => a.trim() === b.trim(),
+    (a, b) => normalizeUnicode(a.trim()) === normalizeUnicode(b.trim()),
+  ]
+
+  function compareAnchorCandidate(
+    a: { anchorTier: number; bodyTier: number; anchorIdx: number; bodyIdx: number },
+    b: { anchorTier: number; bodyTier: number; anchorIdx: number; bodyIdx: number },
+  ): number {
+    return (
+      Math.max(a.anchorTier, a.bodyTier) - Math.max(b.anchorTier, b.bodyTier) ||
+      a.anchorTier + a.bodyTier - (b.anchorTier + b.bodyTier) ||
+      a.bodyTier - b.bodyTier ||
+      a.anchorTier - b.anchorTier ||
+      a.bodyIdx - b.bodyIdx ||
+      a.anchorIdx - b.anchorIdx
+    )
+  }
+
+  function findAllMatches(
+    lines: string[],
+    pattern: string[],
+    startIndex: number,
+    compare: Comparator,
+    eof: boolean,
+  ): number[] {
+    if (pattern.length === 0) return []
+    if (eof) {
+      const fromEnd = lines.length - pattern.length
+      if (fromEnd < startIndex) return []
+      for (let j = 0; j < pattern.length; j++) {
+        if (!compare(lines[fromEnd + j]!, pattern[j]!)) return []
+      }
+      return [fromEnd]
+    }
+    const matches: number[] = []
+    for (let i = startIndex; i <= lines.length - pattern.length; i++) {
+      let matched = true
+      for (let j = 0; j < pattern.length; j++) {
+        if (!compare(lines[i + j]!, pattern[j]!)) {
+          matched = false
+          break
+        }
+      }
+      if (matched) matches.push(i)
+    }
+    return matches
+  }
 
   function tryMatch(lines: string[], pattern: string[], startIndex: number, compare: Comparator, eof: boolean): number {
     if (eof) {
@@ -290,24 +393,21 @@ export namespace Patch {
     return -1
   }
 
+  function seekSequenceWithTier(
+    lines: string[],
+    pattern: string[],
+    startIndex: number,
+    eof = false,
+  ): { index: number; tier: number } | undefined {
+    if (pattern.length === 0) return undefined
+    for (let tier = 0; tier < COMPARATORS.length; tier++) {
+      const index = tryMatch(lines, pattern, startIndex, COMPARATORS[tier]!, eof)
+      if (index !== -1) return { index, tier }
+    }
+    return undefined
+  }
+
   function seekSequence(lines: string[], pattern: string[], startIndex: number, eof = false): number {
-    if (pattern.length === 0) return -1
-
-    const exact = tryMatch(lines, pattern, startIndex, (a, b) => a === b, eof)
-    if (exact !== -1) return exact
-
-    const rstrip = tryMatch(lines, pattern, startIndex, (a, b) => a.trimEnd() === b.trimEnd(), eof)
-    if (rstrip !== -1) return rstrip
-
-    const trim = tryMatch(lines, pattern, startIndex, (a, b) => a.trim() === b.trim(), eof)
-    if (trim !== -1) return trim
-
-    return tryMatch(
-      lines,
-      pattern,
-      startIndex,
-      (a, b) => normalizeUnicode(a.trim()) === normalizeUnicode(b.trim()),
-      eof,
-    )
+    return seekSequenceWithTier(lines, pattern, startIndex, eof)?.index ?? -1
   }
 }

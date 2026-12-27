@@ -172,6 +172,13 @@ export const Overlay = z
           message: `configOverlay.agent.${agentID}.prompt is invalid for append-mode agents; use prompt_append.`,
         })
       }
+      if (role.promptConfigMode === "override" && agentConfig.prompt_append != null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["agent", agentID, "prompt_append"],
+          message: `configOverlay.agent.${agentID}.prompt_append is invalid for override-mode agents; use prompt.`,
+        })
+      }
       if (
         role.promptConfigMode === "none" &&
         (agentConfig.prompt !== undefined || agentConfig.prompt_append !== undefined)
@@ -696,6 +703,13 @@ export const Info = z
           code: "custom",
           path: ["agent", agentID, "prompt"],
           message: `config.agent.${agentID}.prompt is invalid for append-mode agents; use prompt_append.`,
+        })
+      }
+      if (role.promptConfigMode === "override" && agentConfig.prompt_append !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["agent", agentID, "prompt_append"],
+          message: `config.agent.${agentID}.prompt_append is invalid for override-mode agents; use prompt.`,
         })
       }
       if (
