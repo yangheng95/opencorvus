@@ -141,6 +141,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
     summaries: {
       "project.list": "列出所有项目",
       "project.current.delete": "删除当前项目",
+      "project.delete": "按项目标识删除已登记项目",
       "project.current": "读取当前项目",
       "project.current.update": "更新当前项目",
       "project.current.cleanupCandidates": "检查当前项目可清理的内容",
