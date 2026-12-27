@@ -1509,7 +1509,7 @@ export type DingTalkChannelConfig = {
   /**
    * Optional DingTalk webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type DirectoryRequiredError = {
@@ -3286,7 +3286,7 @@ export type FeishuChannelConfig = {
   /**
    * Optional Feishu or Lark webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type File = {
@@ -3625,7 +3625,7 @@ export type GoogleChatChannelConfig = {
   /**
    * Optional Google Chat webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type HabitGuardConfig = {
@@ -4471,7 +4471,7 @@ export type LineChannelConfig = {
   /**
    * Optional LINE webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type ListQuickNotesResponse = {
@@ -4598,7 +4598,7 @@ export type MsTeamsChannelConfig = {
   /**
    * Optional Microsoft Teams webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type MatrixChannelConfig = {
@@ -4644,7 +4644,7 @@ export type MattermostChannelConfig = {
   /**
    * Optional Mattermost webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
   /**
    * Mattermost outgoing webhook token used to verify inbound requests
    */
@@ -5356,7 +5356,7 @@ export type NextcloudTalkChannelConfig = {
   /**
    * Optional webhook bind port
    */
-  webhookPort?: string
+  webhookPort?: string | number
   /**
    * Optional externally reachable webhook URL
    */
@@ -5584,6 +5584,16 @@ export type PermissionConfig =
   | PermissionActionConfig
 
 export type PermissionDecision = "allow_once" | "allow_task" | "allow_project" | "deny"
+
+export type PermissionDecisionIneligibleError = {
+  data: {
+    decision: string
+    eligibleChoices: Array<string>
+    message: string
+    requestID: string
+  }
+  name: "PermissionDecisionIneligibleError"
+}
 
 export type PermissionIdentity = string
 
@@ -9176,7 +9186,7 @@ export type WeComChannelConfig = {
   /**
    * Optional WeCom webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type WellKnownAuth = {
@@ -9217,7 +9227,7 @@ export type WhatsappChannelConfig = {
   /**
    * Optional WhatsApp webhook port
    */
-  webhookPort?: string
+  webhookPort?: string | number
 }
 
 export type WorkCapabilitySettings = {
@@ -20079,9 +20089,96 @@ export type GatewayControlActionData = {
 
 export type GatewayControlActionErrors = {
   /**
-   * Bad request
+   * Invalid gateway action request or domain validation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PromptProfileNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PromptProfilePackageCorruptError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DirectoryRequiredError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "InvalidInitGitParameterError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExternalChildTaskLineageError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCreatorAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCreatorSessionError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskEmptyMessageError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskArtifactImportAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OperatorSteerTargetError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20096,13 +20193,156 @@ export type GatewayControlActionErrors = {
     name: "GatewayActionForbiddenError"
   }
   /**
-   * The target reply is unfinished or the source is owned by a Task or Mission
+   * Task, Session, Artifact, or Goal not found in the current project
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * Gateway action state, authority, or request identity conflict
    */
   409:
-    | MissionSessionAuthorityError
-    | TaskBoundSessionForkError
-    | IncompleteSessionForkError
-    | SessionForkReplayConflictError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskBoundSessionForkError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "IncompleteSessionForkError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionForkReplayConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCreationIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCreationContractConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskPackageRevisionBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExpectedPackageDigestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskChannelBindingProjectConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskChannelBindingGlobalCreationConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskOperatorMessageRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OperatorSteerRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ContinuousGoalError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GoalRevisionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskBoundSessionDeletionError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OwnedPromptControllersError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionClosingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionWakeClosedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionWakeInputConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PublicSessionExecutionBusyError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PublicSessionPromptIdentityConflictError"
+      }
 }
 
 export type GatewayControlActionError = GatewayControlActionErrors[keyof GatewayControlActionErrors]
@@ -20159,9 +20399,31 @@ export type GatewayControlMessageData = {
 
 export type GatewayControlMessageErrors = {
   /**
-   * Bad request
+   * Invalid gateway control message request, model configuration, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -28008,16 +28270,12 @@ export type InteractionRejectData = {
 
 export type InteractionRejectErrors = {
   /**
-   * Invalid permission reply or ineligible decision
+   * Invalid rejection, expired question or ineligible permission decision
    */
   400:
     | BadRequestError
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "PermissionDecisionIneligibleError"
-      }
+    | QuestionAnswerValidationError
+    | PermissionDecisionIneligibleError
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -28035,9 +28293,13 @@ export type InteractionRejectErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or prior question decision conflicts with this request
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | QuestionAlreadyResolvedError
+  /**
+   * Question abandoned by infrastructure
+   */
+  410: QuestionRequestAbandonedError
 }
 
 export type InteractionRejectError = InteractionRejectErrors[keyof InteractionRejectErrors]
@@ -28103,24 +28365,9 @@ export type InteractionReplyErrors = {
    */
   400:
     | BadRequestError
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "ConfigCandidateValidationError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "QuestionAnswerValidationError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "PermissionDecisionIneligibleError"
-      }
+    | QuestionAnswerValidationError
+    | PermissionDecisionIneligibleError
+    | ConfigCandidateValidationError
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -28138,9 +28385,13 @@ export type InteractionReplyErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or prior question decision conflicts with this request
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | QuestionAlreadyResolvedError
+  /**
+   * Question abandoned by infrastructure
+   */
+  410: QuestionRequestAbandonedError
 }
 
 export type InteractionReplyError = InteractionReplyErrors[keyof InteractionReplyErrors]
@@ -31784,9 +32035,31 @@ export type PanelMessageData = {
 
 export type PanelMessageErrors = {
   /**
-   * Bad request
+   * Invalid panel message request, model configuration, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31927,9 +32200,31 @@ export type PanelMessageStreamData = {
 
 export type PanelMessageStreamErrors = {
   /**
-   * Bad request
+   * Invalid panel message request, model configuration, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -39594,6 +39889,10 @@ export type SessionCreateSideChatErrors = {
     | TaskBoundSessionForkError
     | IncompleteSessionForkError
     | SessionForkReplayConflictError
+  /**
+   * Previously forked session for this request ID was deleted
+   */
+  410: ProjectConversationCreationUnavailableError
 }
 
 export type SessionCreateSideChatError = SessionCreateSideChatErrors[keyof SessionCreateSideChatErrors]

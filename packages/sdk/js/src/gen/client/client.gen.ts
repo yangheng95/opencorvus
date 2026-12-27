@@ -16,11 +16,13 @@ import {
 
 type ReqInit = Omit<RequestInit, "body" | "headers"> & {
   body?: RequestInit["body"]
+  duplex?: "half"
   headers: ReturnType<typeof mergeHeaders>
 }
 
 export const createClient = (config: Config = {}): Client => {
-  let _config = mergeConfigs(createConfig(), config)
+  const { headers: jsonHeaders, bodySerializer: jsonSerializer, ...defaults } = createConfig()
+  let _config = mergeConfigs(defaults, config)
 
   const getConfig = (): Config => ({ ..._config })
 
@@ -55,20 +57,23 @@ export const createClient = (config: Config = {}): Client => {
       await opts.requestValidator(opts)
     }
 
-    if (opts.body !== undefined && opts.bodySerializer) {
-      const rawContentType = opts.headers.get("Content-Type") ?? ""
-      const isBinaryOrFormBody =
+    if (opts.body !== undefined) {
+      const mediaType = opts.headers.get("Content-Type")?.split(";", 1)[0]?.trim().toLowerCase()
+      const subtype = mediaType?.split("/")[1]
+      const raw =
         (typeof Blob !== "undefined" && opts.body instanceof Blob) ||
         opts.body instanceof ArrayBuffer ||
         ArrayBuffer.isView(opts.body) ||
         (typeof FormData !== "undefined" && opts.body instanceof FormData) ||
         (typeof URLSearchParams !== "undefined" && opts.body instanceof URLSearchParams) ||
-        (typeof ReadableStream !== "undefined" && opts.body instanceof ReadableStream)
-      const isNonJsonTextBody =
-        typeof opts.body === "string" && rawContentType.length > 0 && !/\bjson\b|\+json\b/i.test(rawContentType)
-      if (!options.bodySerializer && (isBinaryOrFormBody || isNonJsonTextBody)) {
-        opts.bodySerializer = null
-      } else {
+        (typeof ReadableStream !== "undefined" && opts.body instanceof ReadableStream) ||
+        (typeof opts.body === "string" && mediaType && subtype !== "json" && !subtype?.endsWith("+json"))
+      if (opts.bodySerializer === undefined) {
+        opts.bodySerializer =
+          _config.bodySerializer === undefined ? (raw ? null : jsonSerializer) : _config.bodySerializer
+      }
+      if (opts.bodySerializer) {
+        if (!raw) opts.headers = mergeHeaders(jsonHeaders, opts.headers)
         opts.serializedBody = opts.bodySerializer(opts.body) as string | undefined
       }
     }
@@ -93,10 +98,12 @@ export const createClient = (config: Config = {}): Client => {
 
     try {
       const { opts, url } = await beforeRequest(options)
+      const body = getValidRequestBody(opts) as RequestInit["body"]
       const requestInit: ReqInit = {
         redirect: "follow",
         ...opts,
-        body: getValidRequestBody(opts) as RequestInit["body"],
+        body,
+        ...(typeof ReadableStream !== "undefined" && body instanceof ReadableStream ? { duplex: "half" as const } : {}),
       }
 
       request = new Request(url, requestInit)
