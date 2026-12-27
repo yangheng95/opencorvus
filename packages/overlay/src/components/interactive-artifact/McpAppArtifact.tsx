@@ -66,7 +66,9 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   let lifecycleQueue = Promise.resolve()
   let lifecycleFingerprint = ""
   let fullInputSent = false
-  const refreshLifecycle = createLifecycleRefresh(() => owns() && !teardownPromise)
+  let streamConnected = false
+  const refreshLifecycle = createLifecycleRefresh(() => owns() && !teardownPromise && streamConnected)
+  const [streamError, setStreamError] = createSignal<{ cause: unknown }>()
   const [refreshError, setRefreshError] = createSignal<{ cause: unknown }>()
   const [delivery, setDelivery] = createSignal<
     { status: "pending" | "delivered" } | { status: "failed"; cause: unknown }
@@ -394,18 +396,23 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         if (!owns() || teardownPromise) return
         if (event.type === "mcp-app.connected" || event.type === "mcp-app.lifecycle_changed") {
           if (event.type === "mcp-app.lifecycle_changed" && event.artifactID !== owner.artifactID) return
+          if (event.type === "mcp-app.connected") streamConnected = true
+          if (!streamConnected) return
           lifecycleRead?.abort()
           const read = new AbortController()
           lifecycleRead = read
           void refreshLifecycle(
             () => loadSessionInteractiveArtifact({ ...owner, signal: read.signal }),
             (artifact) => {
+              if (read.signal.aborted) return
               if (artifact.payload.renderer === "mcp-app@1") {
+                setStreamError(undefined)
                 setRefreshError(undefined)
                 deliverToolLifecycle(artifact.payload)
               }
             },
             (error) => {
+              if (read.signal.aborted) return
               setRefreshError({ cause: error })
               AppLog.warn("mcp-app", "Tool lifecycle refresh failed", {
                 artifactID: props.artifactID,
@@ -435,7 +442,9 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
       },
       onError(error) {
         if (!owns() || teardownPromise) return
-        setHostError({ cause: error })
+        streamConnected = false
+        lifecycleRead?.abort()
+        setStreamError({ cause: error })
         AppLog.warn("mcp-app", "Capability event stream failed", {
           artifactID: props.artifactID,
           error: String(error),
@@ -618,7 +627,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         })()}>
           {(message) => <div class="msg-artifact-app__error" role="alert">{message()}</div>}
         </Show>
-        <Show when={refreshError()}>
+        <Show when={streamError() ?? refreshError()}>
           {(issue) => (
             <div class="msg-artifact-app__error" role="alert">
               <strong>{t("artifact.mcp_app.refresh_failed")}</strong>

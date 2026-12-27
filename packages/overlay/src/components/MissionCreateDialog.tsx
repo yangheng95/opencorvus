@@ -41,6 +41,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
   } = createMissionDialogModel(props)
 
+  const retryBusy = () => expertSquadLoading() || loadingMoreExpertSquads()
   const [formElement, setFormElement] = createSignal<HTMLFormElement>()
   createEffect(() => {
     const form = formElement()
@@ -351,11 +352,11 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      aria-disabled={expertSquadLoading() || undefined}
-                      aria-busy={expertSquadLoading() || undefined}
+                      aria-disabled={retryBusy() || undefined}
+                      aria-busy={retryBusy() || undefined}
                       onClick={(event) => retryExpertSquads(event.currentTarget)}
                     >
-                      {t(expertSquadLoading() ? "common.loading" : "common.retry")}
+                      {t(retryBusy() ? "common.loading" : "common.retry")}
                     </Button>
                   }
                 >
@@ -425,7 +426,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               <Show when={hasMoreExpertSquads()}>
                 <Button type="button" variant="outline" size="sm" tone="neutral"
                   disabled={loadingMoreExpertSquads() || submitting()} aria-busy={loadingMoreExpertSquads()}
-                  onClick={loadMoreExpertSquads}>
+                  onClick={() => loadMoreExpertSquads()}>
                   {t("expert_squad.load_more")}
                 </Button>
               </Show>

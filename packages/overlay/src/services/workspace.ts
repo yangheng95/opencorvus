@@ -1,5 +1,6 @@
 import { batch } from "solid-js"
 import { appStore } from "../store/app"
+import { boardStore } from "../store/board"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { openFileReference, type FileDocumentOrigin } from "./file-workbench"
 import { fileReferenceReveal, type FileReference, type FileReferenceLocation } from "../utils/file-reference"
@@ -545,22 +546,26 @@ export async function ensureDefaultDirectory(authority = captureApiAuthority()):
   const workspaceEpoch = settingsStore.workspaceEpoch
   const directoryEpoch = settingsStore.directoryEpoch
   if (settingsStore.directory) return true
-  const admitDefaultDirectory = async (target: string): Promise<boolean> => {
-    if (target && appStore.connected) {
-      await apiJson(`project/current?${new URLSearchParams({ directory: target })}`, { authority }).catch(() => undefined)
-      assertApiAuthorityCurrent(authority)
-      if (workspaceEpoch !== settingsStore.workspaceEpoch || directoryEpoch !== settingsStore.directoryEpoch) return false
-    }
-    setProjectDirectoryContext(target, false)
-    return Boolean(target)
-  }
-  if (settingsStore.savedDirectory) {
-    return admitDefaultDirectory(settingsStore.savedDirectory)
-  }
-  const discovery = await loadDiscoveredProjects(authority)
+  const selectionEpoch = boardStore.selectEpoch
+  const saved = settingsStore.savedDirectory.trim()
+  const current = () => ownsWorkspaceSelection(selectionEpoch) && workspaceEpoch === settingsStore.workspaceEpoch &&
+    directoryEpoch === settingsStore.directoryEpoch && !settingsStore.directory && saved === settingsStore.savedDirectory.trim()
+  const target = saved || (await loadDiscoveredProjects(authority)).defaultDirectory
   assertApiAuthorityCurrent(authority)
-  if (workspaceEpoch !== settingsStore.workspaceEpoch || directoryEpoch !== settingsStore.directoryEpoch) return false
-  return admitDefaultDirectory(discovery.defaultDirectory)
+  if (!current() || !target) return false
+  try {
+    await apiJson(`project/current?${new URLSearchParams({ directory: target })}`, { authority })
+  } catch (error) {
+    assertApiAuthorityCurrent(authority)
+    if (!current()) return false
+    if (!isMissingProjectDirectoryError(error, target)) throw error
+    await leaveUnavailableProject(target)
+    return false
+  }
+  assertApiAuthorityCurrent(authority)
+  if (!current()) return false
+  setProjectDirectoryContext(target, false)
+  return true
 }
 
 /**

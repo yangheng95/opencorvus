@@ -130,36 +130,53 @@ export function connectSideChat(
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   let disposed = false
-  let handle: StreamHandle | undefined
+  let releaseReader: (() => void) | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
-  let base: SubagentConversationTranscript | undefined
-  let live = createSubagentConversationLiveProjection(target.sessionID)
-  let lifecycleVersion = 0
   let connectionGeneration = 0
   const interactionFacts = new Map<string, InteractionData>()
-  const lifetime = new AbortController()
   const publishPending = () => {
     retireResolvedQuestionDrafts(interactionFacts.values(), target.directory)
     handlers.interactions([...interactionFacts.values()].filter((interaction) => interaction.status === "pending"))
   }
   const owns = () => !disposed && isApiAuthorityCurrent(authority)
-  async function refreshActivity() {
-    const version = lifecycleVersion
+  async function refreshActivity(signal: AbortSignal) {
     try {
       const statuses = (await apiJson(`session/status?${new URLSearchParams({ directory: target.directory })}`, {
         authority,
-        signal: lifetime.signal,
+        signal,
       })) as Record<string, { type: string }>
-      if (owns() && version === lifecycleVersion)
+      if (owns() && !signal.aborted)
         handlers.activity(["streaming", "retry"].includes(statuses[target.sessionID]?.type))
     } catch (error) {
-      if (owns() && version === lifecycleVersion) handlers.error(error)
+      if (owns() && !signal.aborted) handlers.error(error)
     }
   }
   function connect() {
     if (!owns()) return
+    retry = undefined
     const generation = ++connectionGeneration
-    lifecycleVersion++
+    const current = () => generation === connectionGeneration && owns()
+    let base: SubagentConversationTranscript | undefined
+    let live = createSubagentConversationLiveProjection(target.sessionID)
+    let activity: AbortController | undefined
+    let handle: StreamHandle | undefined
+    let closing: Parameters<StreamHandle["close"]>[0] | undefined
+
+    // Retire before closing. A transport can report its close synchronously,
+    // even during openStream, and a failed reader must never schedule twice.
+    function retire(reason?: Parameters<StreamHandle["close"]>[0], terminal = false) {
+      if (generation !== connectionGeneration) return
+      connectionGeneration++
+      releaseReader = undefined
+      activity?.abort()
+      closing = reason
+      if (reason) handle?.close(reason)
+      if (!owns()) return
+      if (terminal) disposed = true
+      else retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
+      handlers.connection(false)
+    }
+    releaseReader = () => retire("consumer-dispose")
     handle = getHostTransport().openStream(
       {
         path: `session/${encodeURIComponent(target.sessionID)}/events`,
@@ -168,9 +185,21 @@ export function connectSideChat(
       },
       {
         onEvent(data) {
-          if (!owns() || generation !== connectionGeneration) return
+          if (!current()) return
           try {
             const event = JSON.parse(data)
+            if (!event || typeof event.type !== "string" || !event.type.trim())
+              throw new TypeError("Missing stream event type")
+            if (event.type === "session.snapshot.overflow") {
+              const { bytes, maxBytes } = event
+              retire("consumer-error", true)
+              handlers.error(Object.assign(
+                new Error(`session.snapshot.overflow: bytes=${bytes}, maxBytes=${maxBytes}`),
+                { type: event.type, bytes, maxBytes },
+              ))
+              return
+            }
+            if (!base && event.type !== "session.connected") return
             observeContinuousGoalRefresh(
               { kind: "chat", id: target.sessionID, directory: target.directory },
               authority,
@@ -203,24 +232,30 @@ export function connectSideChat(
                   throw new Error(`permission ${permission.id} conflicts with a Question interaction`)
                 next.set(permission.id, reusePermissionInteraction(interactionFacts.get(permission.id), permission))
               }
-              base = preparedConversation
-              live = createSubagentConversationLiveProjection(target.sessionID)
               retireMissingPermissions(interactionFacts.values(), next)
               interactionFacts.clear()
               for (const [id, interaction] of next) interactionFacts.set(id, interaction)
               publishPending()
+              if (!current()) return
+              live = createSubagentConversationLiveProjection(target.sessionID)
+              handlers.transcript(projectSubagentConversationLive(preparedConversation, live))
+              base = preparedConversation
+              if (!current()) return
               handlers.connection(true)
-              void refreshActivity()
-            } else if (base) {
+              if (!current()) return
+              activity?.abort()
+              activity = new AbortController()
+              void refreshActivity(activity.signal)
+              return
+            } else {
               live = observeSubagentConversationLiveEvent(live, event)
             }
             const transcript =
               base && event.type !== "session.heartbeat" ? projectSubagentConversationLive(base, live) : undefined
-            if (transcript) handlers.transcript(transcript)
             if (event.type === "agent.execution.lifecycle" && event.session_id === target.sessionID) {
               const latestInput = transcript?.messages.findLast((message) => message.info.role === "user")
               if (event.payload.inputMessageID === latestInput?.messageID) {
-                lifecycleVersion++
+                activity?.abort()
                 handlers.activity(["streaming", "retry"].includes(event.payload.status?.type))
               }
             }
@@ -294,40 +329,36 @@ export function connectSideChat(
                 }
               }
             }
+            if (transcript && current()) handlers.transcript(transcript)
           } catch (error) {
+            if (!current()) return
+            retire("consumer-error")
             handlers.error(error)
           }
         },
         onError(error) {
-          if (!owns() || generation !== connectionGeneration) return
+          if (!current()) return
+          retire("transport-error")
           AppLog.warn("side-chat", "Conversation stream interrupted", {
             sessionID: target.sessionID,
             directory: target.directory,
             connectionGeneration: generation,
             error: formatErrorDetails(error),
           })
-          handle?.close("transport-error")
         },
         onClose(_reason, info) {
           if (generation !== connectionGeneration) return
-          if (info?.current === false || !owns()) {
-            if (retry) clearTimeout(retry)
-            lifetime.abort()
-            disposed = true
-            return
-          }
-          handlers.connection(false)
-          if (retry) clearTimeout(retry)
-          retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
+          if (info?.current === false) disposed = true
+          retire()
         },
       },
     )
+    if (closing) handle.close(closing)
   }
   connect()
   return () => {
     disposed = true
-    lifetime.abort()
     if (retry) clearTimeout(retry)
-    handle?.close("consumer-dispose")
+    releaseReader?.()
   }
 }

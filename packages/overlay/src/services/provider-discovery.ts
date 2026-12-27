@@ -12,7 +12,7 @@ import {
   type ApiAuthority,
 } from "./api"
 import { nativeMessage } from "./app-dialog"
-import { selectComposerModel } from "./composer-model"
+import { loadedConnectedModelIDs, selectComposerModel } from "./composer-model"
 import { updateConfig, updateGlobalConfig } from "./config"
 import { loadProviderInfo } from "./config-load"
 import { getHostTransport } from "./host-transport-runtime"
@@ -20,7 +20,6 @@ import {
   authenticateSelectedProvider,
   GOOGLE_AI_PLAN,
   providerAuthMethods,
-  providerEntry,
   runProviderAuthMethod,
   type AuthDialogCallbacks,
 } from "./llm"
@@ -30,183 +29,25 @@ import { formatErrorDetails } from "../utils/error-details"
 import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
 import { AppLog } from "../utils/log"
 import { nativeConfirm, nativeOpen, nativePrompt, nativeSelect } from "../utils/native"
+import {
+  activationReceipt,
+  reconcileActivationReceipts,
+  type ProviderDiscoveryItem,
+  type ProviderDiscoveryReport,
+  type ProviderDiscoveryActivationResult,
+  type ProviderActivationReceipt,
+} from "./provider-discovery.banner"
 
-type ProviderDiscoveryStatus = "ready" | "activatable" | "auth_required" | "installed_inactive"
-
-type ProviderDiscoverySourceKind =
-  | "process_env"
-  | "saved_auth"
-  | "shell_env"
-  | "windows_registry_env"
-  | "external_cli"
-  | "local_runtime"
-
-type ProviderDiscoveryAction =
-  | {
-      kind: "use_model"
-      defaultModelID: string
-      defaultModelName: string
-      modelCount: number
-      sampleModels: string[]
-    }
-  | {
-      kind: "activate"
-      targetID: string
-      credentialKind: "api_key" | "oauth" | "external" | "local"
-      modelCount?: number
-      sampleModels?: string[]
-      hasCustomBaseURL?: boolean
-    }
-  | {
-      kind: "provider_auth"
-      methodIndex?: number
-      methodType: "oauth" | "api" | "external"
-      methodLabel: string
-    }
-  | {
-      kind: "none"
-    }
-
-export interface ProviderDiscoveryItem {
-  id: string
-  fingerprint: string
-  providerID: string
-  providerName: string
-  status: ProviderDiscoveryStatus
-  sourceKind: ProviderDiscoverySourceKind
-  sourceName: string
-  envVarName?: string
-  detail?: string
-  dismissed: boolean
-  action: ProviderDiscoveryAction
-}
-
-export interface ProviderDiscoveryReport {
-  scannedAt: number
-  scope: "project" | "global"
-  items: ProviderDiscoveryItem[]
-  issues: Array<{ phase: string; providerID?: string; modelID?: string; message: string }>
-}
-
-export interface ProviderDiscoveryActivationResult {
-  ok: boolean
-  providerID: string
-  providerName: string
-  connected: boolean
-  modelCount: number
-  defaultModelID?: string
-  defaultModelName?: string
-  sampleModels: string[]
-  issues: Array<{ phase: string; providerID?: string; modelID?: string; message: string }>
-}
-
-export interface ProviderActivationReceipt {
-  providerID: string
-  providerName: string
-  modelCount: number
-  defaultModelID: string
-  defaultModelName: string
-  readyFingerprint?: string
-}
-
-export type BannerDiscoveryEntry =
-  | {
-      entryKind: "just_activated"
-      key: string
-      providerID: string
-      providerName: string
-      modelCount: number
-      defaultModelID: string
-      defaultModelName: string
-      fingerprint?: string
-    }
-  | {
-      entryKind: "discovered"
-      key: string
-      item: ProviderDiscoveryItem
-    }
-
-export interface SelectedBannerDiscoveryView {
-  visible: BannerDiscoveryEntry[]
-  allFingerprints: string[]
-  totalCount: number
-  overflowCount: number
-}
-
-export function discoveryAuthMethodLabel(item: Pick<ProviderDiscoveryItem, "providerID" | "action">): string {
-  if (item.action.kind !== "provider_auth") return ""
-  if (item.providerID === GOOGLE_AI_PLAN) return t("provider.google_ai_plan.hint")
-  switch (item.action.methodType) {
-    case "api":
-      return t("discovery.auth_method.api")
-    case "oauth":
-      return t("discovery.auth_method.oauth")
-    case "external":
-      return t("discovery.auth_method.external")
-  }
-}
-
-const DEFAULT_BANNER_VISIBLE_LIMIT = 3
-
-/**
- * Pure deterministic projection of which discovery entries belong in the
- * non-blocking conversation banner (excluding inactive tools, already-dismissed
- * fingerprints, and providers already selected in the active Composer).
- */
-export function selectBannerDiscoveryItems(input: {
-  items: readonly ProviderDiscoveryItem[]
-  receipts: ReadonlyMap<string, ProviderActivationReceipt>
-  currentComposerModel: string
-  maxVisible?: number
-}): SelectedBannerDiscoveryView {
-  const maxVisible = input.maxVisible ?? DEFAULT_BANNER_VISIBLE_LIMIT
-  const currentModel = input.currentComposerModel.trim()
-  const entries: BannerDiscoveryEntry[] = []
-  const allFingerprints = new Set<string>()
-
-  for (const receipt of input.receipts.values()) {
-    const modelRef = `${receipt.providerID}/${receipt.defaultModelID}`
-    if (!receipt.defaultModelID || currentModel === modelRef) continue
-    if (receipt.readyFingerprint) allFingerprints.add(receipt.readyFingerprint)
-    entries.push({
-      entryKind: "just_activated",
-      key: `receipt:${receipt.providerID}:${receipt.defaultModelID}`,
-      providerID: receipt.providerID,
-      providerName: receipt.providerName,
-      modelCount: receipt.modelCount,
-      defaultModelID: receipt.defaultModelID,
-      defaultModelName: receipt.defaultModelName,
-      ...(receipt.readyFingerprint ? { fingerprint: receipt.readyFingerprint } : {}),
-    })
-  }
-
-  for (const item of input.items) {
-    if (item.dismissed) continue
-    if (input.receipts.has(item.providerID)) continue
-    if (item.status === "installed_inactive") continue
-
-    if (item.status === "ready") {
-      if (currentModel.startsWith(`${item.providerID}/`)) continue
-      // Saved credentials only prompt in the inline banner when no Composer model is selected yet;
-      // process environment credentials prompt until dismissed or selected.
-      if (item.sourceKind === "saved_auth" && currentModel.length > 0) continue
-    }
-
-    allFingerprints.add(item.fingerprint)
-    entries.push({
-      entryKind: "discovered",
-      key: item.fingerprint,
-      item,
-    })
-  }
-
-  return {
-    visible: entries.slice(0, maxVisible),
-    allFingerprints: Array.from(allFingerprints),
-    totalCount: entries.length,
-    overflowCount: Math.max(0, entries.length - maxVisible),
-  }
-}
+export {
+  type ProviderDiscoveryItem,
+  type ProviderDiscoveryReport,
+  type ProviderDiscoveryActivationResult,
+  type ProviderActivationReceipt,
+  type BannerDiscoveryEntry,
+  type SelectedBannerDiscoveryView,
+  discoveryAuthMethodLabel,
+  selectBannerDiscoveryItems,
+} from "./provider-discovery.banner"
 
 interface DiscoveryStoreSnapshot {
   authorityRevision: number
@@ -277,16 +118,25 @@ export function clearDiscoveryError(): void {
 }
 
 export function currentActivationReceipts(): ReadonlyMap<string, ProviderActivationReceipt> {
-  return activationReceipts()
+  const report = currentDiscoveryReport()
+  if (!report) return new Map()
+  const receipts = activationReceipts()
+  return receipts.size ? reconcileActivationReceipts(receipts, report, loadedConnectedModelIDs()) : receipts
 }
 
 const mutationScans = new WeakMap<ProviderMutation, Promise<ProviderDiscoveryReport | null>>()
 
-function refreshAfterActivation(providerID: string, authority: ApiAuthority, directory: string) {
+async function refreshAfterActivation(
+  providerID: string, authority: ApiAuthority, directory: string, accepted: () => boolean,
+) {
   ensureMutationSubscription()
   const mutation: ProviderMutation = { authority, scope: { kind: "global" }, providerIDs: [providerID] }
   publishProviderMutation(mutation)
-  return Promise.all([loadProviderInfo(undefined, { authority, directory }), mutationScans.get(mutation)])
+  const sequence = scanSequence
+  const [, report] = await Promise.all([loadProviderInfo(undefined, { authority, directory }), mutationScans.get(mutation)])
+  if (!accepted() || !report || sequence !== scanSequence || report !== currentDiscoveryReport()) return
+  const receipt = activationReceipt(report, providerID, loadedConnectedModelIDs())
+  if (receipt) setActivationReceipts(previous => new Map(previous).set(providerID, receipt))
 }
 
 function ensureMutationSubscription(): void {
@@ -295,6 +145,12 @@ function ensureMutationSubscription(): void {
   onProviderMutation((event) => {
     if (!appStore.connected || !isApiAuthorityCurrent(event.authority)) return
     if (event.scope.kind === "project" && activeDirectory().trim() !== event.scope.directory) return
+    setActivationReceipts(previous => {
+      if (event.providerIDs === "all") return new Map()
+      const next = new Map(previous)
+      for (const id of event.providerIDs) next.delete(id)
+      return next
+    })
     mutationScans.set(event, scanLocalProviders({ refresh: true, authority: event.authority }))
   })
 }
@@ -323,6 +179,9 @@ export async function scanLocalProviders(options?: {
     if (!owns() || controller.signal.aborted) return null
 
     batch(() => {
+      if (activationReceipts().size) {
+        setActivationReceipts(previous => reconcileActivationReceipts(previous, report, loadedConnectedModelIDs()))
+      }
       setDiscoverySnapshot({
         authorityRevision: authority.revision,
         directory,
@@ -420,25 +279,8 @@ export async function activateDiscoveredProvider(
     })) as ProviderDiscoveryActivationResult
 
     if (!owns()) return null
-    const [, refreshedReport] = await refreshAfterActivation(item.providerID, authority, directory)
-
-    if (owns() && result.connected && result.defaultModelID) {
-      const readyItem = refreshedReport?.items.find(
-        (candidate) => candidate.providerID === result.providerID && candidate.status === "ready",
-      )
-      setActivationReceipts((prev) => {
-        const next = new Map(prev)
-        next.set(result.providerID, {
-          providerID: result.providerID,
-          providerName: result.providerName,
-          modelCount: result.modelCount,
-          defaultModelID: result.defaultModelID!,
-          defaultModelName: result.defaultModelName || result.defaultModelID!,
-          ...(readyItem ? { readyFingerprint: readyItem.fingerprint } : {}),
-        })
-        return next
-      })
-    } else if (owns() && !result.connected) {
+    await refreshAfterActivation(result.providerID, authority, directory, () => owns() && result.ok && result.connected)
+    if (owns() && !result.connected) {
       setDiscoveryError({ key: "discovery.error.no_models_projected", vars: { provider: result.providerName } })
     }
 
@@ -542,46 +384,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
     }
 
     if (!authenticated || !owns()) return false
-    const [, refreshedReport] = await refreshAfterActivation(item.providerID, authority, directory)
-
-    if (owns()) {
-      const readyItem = refreshedReport?.items.find(
-        (candidate) => candidate.providerID === item.providerID && candidate.status === "ready",
-      )
-      if (readyItem && readyItem.action.kind === "use_model") {
-        setActivationReceipts((prev) => {
-          const next = new Map(prev)
-          next.set(item.providerID, {
-            providerID: readyItem.providerID,
-            providerName: readyItem.providerName,
-            modelCount: readyItem.action.kind === "use_model" ? readyItem.action.modelCount : 1,
-            defaultModelID: readyItem.action.kind === "use_model" ? readyItem.action.defaultModelID : "",
-            defaultModelName: readyItem.action.kind === "use_model" ? readyItem.action.defaultModelName : "",
-            readyFingerprint: readyItem.fingerprint,
-          })
-          return next
-        })
-      } else {
-        const defaultModelID = appStore.providerCatalog?.default?.[item.providerID]
-        const entry = providerEntry(item.providerID)
-        const modelCount = entry?.models ? Object.keys(entry.models).length : 0
-        if (typeof defaultModelID === "string" && defaultModelID.trim()) {
-          const defaultModelObj = entry?.models?.[defaultModelID]
-          setActivationReceipts((prev) => {
-            const next = new Map(prev)
-            next.set(item.providerID, {
-              providerID: item.providerID,
-              providerName: entry?.name || item.providerName,
-              modelCount: modelCount || 1,
-              defaultModelID: defaultModelID.trim(),
-              defaultModelName: defaultModelObj?.name || defaultModelID.trim(),
-            })
-            return next
-          })
-        }
-      }
-    }
-
+    await refreshAfterActivation(item.providerID, authority, directory, owns)
     return true
   } catch (error) {
     if (owns()) {
@@ -616,20 +419,22 @@ export async function useDiscoveredModel(input: {
     }
     if (!owns()) return false
     const modelRef = `${providerID}/${modelID}`
+    const available = () => owns() && loadedConnectedModelIDs().has(modelRef)
+    if (!available()) {
+      setDiscoveryError({ key: "provider.test.model_not_projected" })
+      return false
+    }
     // When the active project/global scope has no configured default model yet,
     // persist this selection to config.model first so General reasoning defaults
     // and Self-Evolution evaluation model checks resolve immediately even when
     // no Composer session is active.
     if (!appStore.config?.model) {
-      if (directory) {
-        await updateConfig((cfg) => {
-          if (!cfg.model) cfg.model = modelRef
-        }, { authority, directory })
-      } else {
-        await updateGlobalConfig((cfg) => {
-          if (!cfg.model) cfg.model = modelRef
-        }, authority)
+      const selectDefault = (cfg: { model?: string }) => {
+        if (!available()) throw new Error(t("provider.test.model_not_projected"))
+        if (!cfg.model) cfg.model = modelRef
       }
+      if (directory) await updateConfig(selectDefault, { authority, directory })
+      else await updateGlobalConfig(selectDefault, authority)
       if (!owns()) return false
     }
     await selectComposerModel(modelRef)

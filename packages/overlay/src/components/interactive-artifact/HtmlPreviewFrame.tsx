@@ -1,4 +1,4 @@
-import { createMemo, onCleanup, untrack } from "solid-js"
+import { createMemo, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority } from "../../services/api"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { artifactHtmlPreviewState, setArtifactHtmlPreviewState } from "../../store/conversation-ui"
@@ -13,13 +13,23 @@ import {
 import { hasBlockingModalLayer } from "../../utils/top-layer"
 
 export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?: string; hidden?: boolean }) {
-  let iframeRef: HTMLIFrameElement | undefined
-  const authority = captureApiAuthority()
-  const digest = createMemo(() => htmlPreviewSourceDigest(props.html))
+  const revision = createMemo(() => ({ html: props.html, key: props.stateKey, authority: captureApiAuthority() }))
+  return (
+    <Show when={revision()} keyed>
+      {(owner) => <PreviewDocument owner={owner} title={props.title} hidden={props.hidden} />}
+    </Show>
+  )
+}
 
-  // Read initial scheme untracked so live theme switches synchronize through
-  // postMessage without updating srcdoc or resetting interactive iframe state.
-  const srcdoc = createMemo(() => prepareHtmlPreviewDocument(props.html, untrack(appliedColorScheme)))
+function PreviewDocument(props: {
+  owner: { html: string; key?: string; authority: ReturnType<typeof captureApiAuthority> }
+  title: string
+  hidden?: boolean
+}) {
+  let iframeRef: HTMLIFrameElement | undefined
+  const { html, key, authority } = props.owner
+  const digest = htmlPreviewSourceDigest(html)
+  const srcdoc = prepareHtmlPreviewDocument(html, untrack(appliedColorScheme))
 
   const postCurrentScheme = () => {
     const scheme = appliedColorScheme()
@@ -27,9 +37,8 @@ export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?
   }
 
   const postSavedState = () => {
-    const key = props.stateKey
     if (!key) return
-    const saved = artifactHtmlPreviewState(key, digest(), authority)
+    const saved = artifactHtmlPreviewState(key, digest, authority)
     if (!saved) return
     iframeRef?.contentWindow?.postMessage({ type: HTML_PREVIEW_RESTORE_MESSAGE, state: saved }, "*")
   }
@@ -44,11 +53,10 @@ export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?
       }
       return
     }
-    const key = props.stateKey
     if (!key) return
     const snapshot = previewStateSnapshot(event, frameWindow)
     if (snapshot) {
-      setArtifactHtmlPreviewState(key, digest(), snapshot, authority)
+      setArtifactHtmlPreviewState(key, digest, snapshot, authority)
     }
   }
 
@@ -69,7 +77,7 @@ export function HtmlPreviewFrame(props: { title: string; html: string; stateKey?
       inert={props.hidden ? true : undefined}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      srcdoc={srcdoc()}
+      srcdoc={srcdoc}
       onLoad={() => {
         postCurrentScheme()
         postSavedState()

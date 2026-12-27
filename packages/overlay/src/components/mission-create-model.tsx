@@ -109,9 +109,9 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const [expertSquadError, setExpertSquadError] = createSignal<SquadReadFailure>()
   const squadResultsReady = () => !expertSquadLoading() && (!expertSquadError() || expertSquadError()?.operation === "more")
   const hasMoreExpertSquads = () => targetAvailable() && squadResultsReady() && !!expertSquadResult().nextCursor
-  function loadMoreExpertSquads() {
+  function loadMoreExpertSquads(retryTrigger?: HTMLButtonElement) {
     if (hasMoreExpertSquads() && !loadingMoreExpertSquads() && !submitting()) {
-      void searchSquads(expertSquadQuery(), undefined, expertSquadResult().nextCursor)
+      void searchSquads(expertSquadQuery(), retryTrigger, expertSquadResult().nextCursor)
     }
   }
   const [marketActionError, setMarketActionError] = createSignal("")
@@ -452,8 +452,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     const directory = projectDirectory()
     const pillar = productPillar()
     const failure = expertSquadError()
-    if (!targetAvailable() || !directory || !pillar || !failure || submitting() || expertSquadLoading()) return
-    if (failure.operation === "more") return loadMoreExpertSquads()
+    if (!targetAvailable() || !directory || !pillar || !failure || submitting() || squadRead()) return
+    if (failure.operation === "more") return loadMoreExpertSquads(trigger)
     if (failure.operation === "search") {
       void searchSquads(expertSquadQuery(), trigger)
       return

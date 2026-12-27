@@ -29,8 +29,16 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   let categoriesNav: HTMLElement | undefined
   let opener: HTMLElement | undefined
   let queryOwner = new AbortController()
-  let consumedIntent: { id: string } | undefined
-  const [incoming, setIncoming] = createSignal<{ id: string }>()
+  type EntryIntent = { id: string; origin: Element | null }
+  let consumedIntent: EntryIntent | undefined
+  const [incoming, setIncoming] = createSignal<EntryIntent>()
+  let focusOrigin: Element | null = null
+  function ownsFocus(origin: Element | null, retiring?: Element | null) {
+    const active = document.activeElement
+    return !active || active === document.body || active === document.documentElement ||
+      active === origin || retiring?.contains(active)
+  }
+  const inspector = () => canvas?.parentElement?.querySelector('[data-ui="artifact-space-inspector"]')
   const owns = (owner: AbortController) => !disposed && props.active() && owner === queryOwner &&
     !owner.signal.aborted && isApiAuthorityCurrent(authority)
   const [searchInput, setSearchInput] = createSignal("")
@@ -117,7 +125,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       setSearchInput(intent.search)
       setDebouncedSearch(intent.search.trim())
     }
-    if (intent.entryID) setIncoming({ id: intent.entryID })
+    setIncoming(intent.entryID ? { id: intent.entryID, origin: document.activeElement } : undefined)
   })
 
   // Keep URL synchronized while Space is the active primary surface.
@@ -301,6 +309,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const entry = intent && intent !== consumedIntent ? intent.id : null
     consumedIntent = intent
     incomingEntryID = entry
+    focusOrigin = entry ? intent.origin : null
+    if (focusOrigin instanceof HTMLElement && focusOrigin !== document.body &&
+      focusOrigin !== document.documentElement && !inspector()?.contains(focusOrigin)) opener = focusOrigin
     setSelectedID(entry)
     if (active && isApiAuthorityCurrent(authority)) void reload()
   }))
@@ -329,8 +340,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
         if (incomingEntryID === id) {
           incomingEntryID = null
           setMissingLinkEntryID(id)
-        }
-        handleCloseInspector()
+          dismissInspector(focusOrigin)
+        } else dismissInspector(opener)
       }
       else setError(cause)
     })
@@ -341,7 +352,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const { removal } = refresh
     if (removal) {
       const current = selectedItem()
-      if (current && matchesArtifactSpaceRemoval(current, removal)) handleCloseInspector()
+      if (current && matchesArtifactSpaceRemoval(current, removal)) dismissInspector(opener)
       else if (removal.directory && directory() && !sameSpaceDirectory(directory(), removal.directory) &&
         !sameSpaceDirectory(current?.directory, removal.directory)) return
     }
@@ -469,7 +480,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
 
   const handleSelectItem = (item: ArtifactSpaceItem) => {
     setMissingLinkEntryID(null)
+    incomingEntryID = null
     opener = triggerFor(item.id)
+    focusOrigin = document.activeElement
     setSelectedID(item.id)
     setDirectSelectedItem(item)
   }
@@ -479,12 +492,19 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   }
 
   function handleCloseInspector() {
+    dismissInspector(opener)
+  }
+
+  function dismissInspector(originatingControl: Element | null) {
+    const retiring = inspector()
     const id = selectedID()
     const owner = queryOwner
     const origin = opener
     opener = undefined
+    focusOrigin = null
+    incomingEntryID = null
     queueMicrotask(() => {
-      if (!owns(owner) || selectedID()) return
+      if (!owns(owner) || selectedID() || !ownsFocus(originatingControl, retiring)) return
       const target = origin?.isConnected ? origin : (id && triggerFor(id)) || document.getElementById("artifactSpaceTitle")
       target?.focus({ preventScroll: true })
     })
@@ -498,8 +518,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   createEffect(on(selectedItemID, (id, previousID) => {
     if (!id || id === previousID) return
     const owner = queryOwner
+    const origin = focusOrigin
     queueMicrotask(() => {
-      if (owns(owner) && selectedID() === id)
+      if (owns(owner) && selectedID() === id && ownsFocus(origin))
         canvas?.parentElement?.querySelector<HTMLElement>('[data-ui="space-inspector-close"]')?.focus({ preventScroll: true })
     })
     requestAnimationFrame(() => {

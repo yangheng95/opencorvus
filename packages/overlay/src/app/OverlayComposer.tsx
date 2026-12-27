@@ -292,32 +292,28 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
             assertApiAuthorityCurrent(authority)
             requireServerSlashCommand(catalog, slashCommand.name)
           }
-          if (directory) {
-            await createConversationSession({
-              authority,
-              selectionEpoch,
-              directory,
-              experience,
-              model,
-              variant,
-              composerDraftKey: sourceDraftKey,
-              onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
-            })
-          } else
-            await createGlobalConversationSession({
-              authority,
-              selectionEpoch,
-              experience,
-              model,
-              variant,
-              composerDraftKey: sourceDraftKey,
-              onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
-            })
+          const creation = {
+            authority,
+            selectionEpoch,
+            experience,
+            model,
+            variant,
+            composerDraftKey: sourceDraftKey,
+            onSessionCreated: (id: string) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
+          }
+          const createdSessionID = directory
+            ? await createConversationSession({ ...creation, directory })
+            : await createGlobalConversationSession(creation)
           assertApiAuthorityCurrent(authority)
-          if (!ownsWorkspaceSelection(selectionEpoch))
-            throw new DOMException("Conversation submission superseded", "AbortError")
+          const createdDirectory = activeDirectory().trim()
+          const ownsCreatedSession = () => {
+            const source = boardStore.selectedSource
+            return isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch) &&
+              source?.kind === "session" && source.id === createdSessionID &&
+              !!createdDirectory && source.directory?.trim() === createdDirectory
+          }
+          if (!ownsCreatedSession()) throw new DOMException("Conversation submission superseded", "AbortError")
           if (submittedWithoutProject) {
-            const createdDirectory = activeDirectory().trim()
             runMainAsync("composer.remember-created-project", () =>
               rememberProjectComposerIntent(createdDirectory, submittedIntent),
             )
@@ -330,11 +326,10 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
                 onAccepted: submission.onAccepted,
               })
           if (!isApiAuthorityCurrent(authority)) return result
-          const source = boardStore.selectedSource
           if (
-            source?.kind === "session" &&
+            ownsCreatedSession() &&
             boardStore.board?.kind === "session" &&
-            boardStore.board.sessionID === source.id
+            boardStore.board.sessionID === createdSessionID
           ) {
             setBoardStore("board", "composerReferences", visibleComposerReferences(text))
           }
