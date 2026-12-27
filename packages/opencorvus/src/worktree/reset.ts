@@ -1,5 +1,4 @@
 import { type ResetOperationIdentity, parseResetOperationID, resetOperationID } from "./reset-recovery"
-export { recoverAbandonedResets } from "./reset-recovery"
 import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import { runGit, errorText, outputText, withGitLock, canonical, mutateGit } from "./git-operations"
 import {

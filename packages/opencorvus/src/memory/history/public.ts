@@ -1,9 +1,6 @@
 export {
-  HISTORICAL_EVIDENCE_AUTHORITY,
   MAX_RESPONSE_BYTES,
   type AttachmentRef,
-  type ContextMessage,
-  type SearchResultItem,
   type SearchResponse,
   type ContextResponse,
 } from "./contracts"

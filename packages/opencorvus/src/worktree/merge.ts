@@ -12,7 +12,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { gitSourceStatus } from "../util/git-source-links"
 import { ProjectGitLock } from "@/worktree/git-lock"
 
-export const mergeWithMerge = fn(
+const mergeWithMerge = fn(
   z.object({
     branch: z
       .string()

@@ -40,7 +40,7 @@ export {
   ModelId, type SecurityPreset, McpLocal, McpStaticCredential, Mcp, PermissionAction, PermissionObject,
   PermissionRule, Permission, PrimaryAssistantID, Command, Skills, PackageUpdates, NativeAgentOverride,
   MemoryAgentOverride, ConversationCapabilityDomainPolicy, ConversationMcpRef, ConversationCapabilityDomainConfig,
-  PrimaryAssistantAgentCapabilities, PrimaryAssistantCapabilities, GlobalMemoryTokenLimit, HabitGuardModeSchema,
+  PrimaryAssistantAgentCapabilities, PrimaryAssistantCapabilities, GlobalMemoryTokenLimit,
   type HabitGuardMode, HabitGuardConfigSchema,
 } from "./assistant-schemas"
 export { TerminalProfile, Terminal, NetworkProxy, Network, ExecutionCapacity, LocalEnvironment } from "./environment-schema"

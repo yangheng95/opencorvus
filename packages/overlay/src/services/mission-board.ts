@@ -28,13 +28,15 @@ interface MissionBoardState {
   error: { cause: unknown } | undefined
 }
 
-export const [missionBoardStore, setMissionBoardStore] = createStore<MissionBoardState>({
+const [missionBoardStore, setMissionBoardStore] = createStore<MissionBoardState>({
   records: [],
   accepted: false,
   acceptedListRevision: 0,
   loading: false,
   error: undefined,
 })
+
+export { missionBoardStore }
 
 export function missionDraftPending(sessionID: string, savedAtRevision: number): boolean {
   if (!missionBoardStore.accepted) return true

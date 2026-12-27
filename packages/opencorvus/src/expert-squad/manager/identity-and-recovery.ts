@@ -1,4 +1,3 @@
-import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import { Filesystem } from "@/util/filesystem"
 import { ExpertSquadPackageLocations } from "../locations"
 import { ExpertSquadRegistry } from "../registry"
@@ -9,7 +8,6 @@ import {
   scratchBaseForLocation,
   reconcileCommittedPackageMutation as reconcileCommittedPackageMutationImpl,
   reconcilePendingPackageMutations as reconcilePendingPackageMutationsImpl,
-  reconcilePendingGlobalPackageMutations as reconcilePendingGlobalPackageMutationsImpl,
   reconcilePendingPackageMutationUnderLease as reconcilePendingPackageMutationUnderLeaseImpl,
 } from "../package-journal"
 import {
@@ -18,8 +16,6 @@ import {
   ExpertSquadPackageMutationConflictError,
 } from "./contracts"
 import { inspectExpertSquadMutationPreservation } from "../mutation-preservation"
-
-export const archiveImportLimits = EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS
 
 export function assertNoCrossNamespaceDuplicate(input: {
   id: string
@@ -159,5 +155,4 @@ export function inspectMutationRecovery(input: {
   return inspectExpertSquadMutationPreservation({ ...input, id, configRoot: location.configRoot })
 }
 export const reconcilePendingPackageMutations = reconcilePendingPackageMutationsImpl
-export const reconcilePendingGlobalPackageMutations = reconcilePendingGlobalPackageMutationsImpl
 export const reconcilePendingPackageMutationUnderLease = reconcilePendingPackageMutationUnderLeaseImpl

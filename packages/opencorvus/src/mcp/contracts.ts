@@ -321,8 +321,6 @@ export type PromptInfo = Awaited<ReturnType<MCPClient["listPrompts"]>>["prompts"
 
 export type ResourceInfo = Awaited<ReturnType<MCPClient["listResources"]>>["resources"][number]
 
-export type ReadResourceResult = Awaited<ReturnType<MCPClient["readResource"]>>
-
 export type McpEntry = NonNullable<Config.Info["mcp"]>[string]
 
 export type RemoteMcpConfig = Extract<Config.Mcp, { type: "remote" }>

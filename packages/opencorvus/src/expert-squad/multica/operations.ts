@@ -37,11 +37,11 @@ export function generationMetadata(input: {
   }
 }
 
-export function defaultConfigPath(): string {
+function defaultConfigPath(): string {
   return path.join(os.homedir(), ".multica", "config.json")
 }
 
-export async function loadConfig(configPath = defaultConfigPath()): Promise<MulticaConfig> {
+async function loadConfig(configPath = defaultConfigPath()): Promise<MulticaConfig> {
   let text: string
   try {
     text = await readFile(configPath, "utf8")

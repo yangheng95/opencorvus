@@ -1,8 +1,6 @@
 export { TestHooks, Anonymous, convergeCreations, create } from "./implicit-creation"
 export {
   isAnonymousDirectory,
-  type PromotionRollbackResidue,
-  PromotionRollbackError,
   PromotionInput,
   PromotionResult,
   PromotionError,

@@ -6,7 +6,7 @@ import { NotFoundError } from "../storage/db"
 import { McpAuth } from "./auth"
 import { Instance } from "../project/instance"
 
-export function sanitizeMcpRuntimeIdentifier(value: string): string {
+function sanitizeMcpRuntimeIdentifier(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, "_")
 }
 

@@ -12,7 +12,7 @@ export class UTF8ChunkBudgetError extends Error {
   }
 }
 
-export class UTF8TextDecodingError extends Error {
+class UTF8TextDecodingError extends Error {
   readonly code = "invalid_utf8_text"
 
   constructor(input: { context: string; offset: number }, options: ErrorOptions) {

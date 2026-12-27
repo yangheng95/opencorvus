@@ -68,7 +68,7 @@ function isAutomationRecurrenceDirty(existing: string, draft: AutomationRecurren
   }
 }
 
-export function isAutomationDraftDirty(
+function isAutomationDraftDirty(
   baseline: AutomationEditDraftSnapshot,
   draft: AutomationEditDraftSnapshot,
 ): boolean {

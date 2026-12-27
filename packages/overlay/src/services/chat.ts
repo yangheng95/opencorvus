@@ -370,7 +370,7 @@ export function sessionCommandBody(input: SessionCommandContent, model: string, 
   }
 }
 
-export async function commandSessionMessage(input: SessionCommandContent & {
+async function commandSessionMessage(input: SessionCommandContent & {
   authority?: ApiAuthority
   sessionID: string
   directory: string

@@ -1,4 +1,4 @@
-export { Event, filename, scope, documentTokenLimit, createNoticeReader, TestHooks } from "./events"
+export { Event, filename, documentTokenLimit, createNoticeReader, TestHooks } from "./events"
 export { userInputExtra, captureMessageInTransaction, captureOccurrenceInTransaction } from "./capture"
 export {
   readForPrompt,

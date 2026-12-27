@@ -5,10 +5,6 @@ import type { McpOAuthProvider } from "./oauth-provider"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 
-export function mcpFetchRequestInit(timeout: number): RequestInit {
-  return { signal: AbortSignal.timeout(timeout) }
-}
-
 // SDK request timeouts start after transport.start(). Cover both opening
 // the event stream and the initialize exchange, then disarm the deadline.
 export function remoteEstablishment(timeout: number, owner?: AbortSignal) {

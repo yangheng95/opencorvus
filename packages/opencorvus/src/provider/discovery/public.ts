@@ -1,16 +1,6 @@
 export {
   ActivationInput,
-  ActivationReceipt,
   StaleSelectionError,
-  Scope,
-  Status,
-  SourceKind,
-  UseModelAction,
-  ActivateAction,
-  ProviderAuthAction,
-  NoneAction,
-  Action,
-  Item,
   Report,
   ActivationResult,
   DismissResult,
@@ -18,10 +8,8 @@ export {
   type ProbeContext,
 } from "./contract"
 export {
-  isPlausibleSecretValue,
   parseStaticEnvAssignments,
   parseWindowsRegQueryEnv,
-  readWindowsUserEnvironment,
   normalizeClaudeCodeAnthropicBaseURL,
   resolveLoopbackRuntimeOrigin,
 } from "./static"

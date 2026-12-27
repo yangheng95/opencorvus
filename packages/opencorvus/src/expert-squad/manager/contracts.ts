@@ -163,7 +163,7 @@ export interface ReleasePayloadResult {
   skipped: PackageMutationReceipt[]
 }
 
-export interface PayloadMarketAgent {
+interface PayloadMarketAgent {
   id: string
   label: string
   description?: string
@@ -192,7 +192,7 @@ export interface PayloadMarketItem {
   }>
 }
 
-export interface PayloadMarketIndexItem {
+interface PayloadMarketIndexItem {
   namespace: string
   id: string
   name: string

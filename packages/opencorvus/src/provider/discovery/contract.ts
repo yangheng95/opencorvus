@@ -73,7 +73,7 @@ export const Status = z
 
 export type Status = z.infer<typeof Status>
 
-export const SourceKind = z
+const SourceKind = z
   .enum([
     "process_env",
     "saved_auth",
@@ -87,9 +87,9 @@ export const SourceKind = z
   ])
   .meta({ ref: "ProviderDiscoverySourceKind" })
 
-export type SourceKind = z.infer<typeof SourceKind>
+type SourceKind = z.infer<typeof SourceKind>
 
-export const UseModelAction = z
+const UseModelAction = z
   .object({
     kind: z.literal("use_model"),
     defaultModelID: z.string(),
@@ -99,7 +99,7 @@ export const UseModelAction = z
   })
   .strict()
 
-export const ActivateAction = z
+const ActivateAction = z
   .object({
     kind: z.literal("activate"),
     targetID: z.string(),
@@ -110,7 +110,7 @@ export const ActivateAction = z
   })
   .strict()
 
-export const ProviderAuthAction = z
+const ProviderAuthAction = z
   .object({
     kind: z.literal("provider_auth"),
     methodIndex: z.number().int().nonnegative().optional(),
@@ -119,17 +119,17 @@ export const ProviderAuthAction = z
   })
   .strict()
 
-export const NoneAction = z
+const NoneAction = z
   .object({
     kind: z.literal("none"),
   })
   .strict()
 
-export const Action = z
+const Action = z
   .discriminatedUnion("kind", [UseModelAction, ActivateAction, ProviderAuthAction, NoneAction])
   .meta({ ref: "ProviderDiscoveryAction" })
 
-export type Action = z.infer<typeof Action>
+type Action = z.infer<typeof Action>
 
 export const Item = z
   .object({

@@ -96,8 +96,6 @@ export function shouldClearComposerSubmissionErrorOnTextEdit(
   )
 }
 
-export type { ExpertSquadOption } from "../services/expert-squad"
-
 export type ComposerLaunchMode = "work" | "code" | "mission"
 
 export interface ComposerLaunchModeOption {
@@ -107,12 +105,12 @@ export interface ComposerLaunchModeOption {
   icon: "work" | "terminal" | "mission"
 }
 
-export interface ComposerSkillOption {
+interface ComposerSkillOption {
   name: string
   description?: string
 }
 
-export interface ComposerSubmitDirectives {
+interface ComposerSubmitDirectives {
   expertSquadIDs: string[]
   missionSkillNames: string[]
   queueLane?: SessionInboxLane

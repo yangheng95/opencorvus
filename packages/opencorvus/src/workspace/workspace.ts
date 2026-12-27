@@ -34,7 +34,7 @@ import {
 
 export { WorkspaceLifecycleIdentityConflictError }
 
-export const WorkspaceLifecyclePendingError = NamedError.create(
+const WorkspaceLifecyclePendingError = NamedError.create(
   "WorkspaceLifecyclePendingError",
   z.object({ workspaceID: z.string(), projectID: z.string(), stage: z.string(), message: z.string() }),
 )

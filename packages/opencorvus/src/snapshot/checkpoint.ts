@@ -54,8 +54,6 @@ const checkpointEvictionSchema = z.object({
   lastEvictedMessageID: z.string().min(1).optional(),
   lastEvictedCheckpointID: z.string().min(1).optional(),
 }).strict()
-export type FileCheckpointEviction = z.infer<typeof checkpointEvictionSchema>
-
 const checkpointManifest = z.array(z.object({
   id: z.string().min(1),
   sessionID: z.string().min(1),

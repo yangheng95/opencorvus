@@ -138,26 +138,6 @@ const TaskListTask = Task.pick({
   time: true,
 })
 
-export const Goal = z.object({
-  id: Identifier.schema("goal"),
-  taskID: Identifier.schema("task"),
-  requirementSetArtifactLocator: EngineArtifactLocatorSchema.optional(),
-  contractGraphArtifactLocator: EngineArtifactLocatorSchema.optional(),
-  supersedeOf: Identifier.schema("goal").nullable().optional(),
-  title: z.string(),
-  objective: z.string(),
-  acceptance_specs: AcceptanceSpecSchema.array(),
-  owned_paths: z.array(z.string()),
-  kind: z.string(),
-  priority: z.enum(["blocking", "advisory"]),
-  source: z.string(),
-  orderIndex: z.number().int(),
-  time: z.object({
-    created: z.number(),
-    updated: z.number(),
-  }),
-})
-
 export const Interaction = z.object({
   id: Identifier.schema("interaction"),
   taskID: Identifier.schema("task"),
@@ -499,7 +479,7 @@ const AgentInvocationStatus = z.object({
   emittedAt: z.number(),
 })
 
-export const AgentInvocationNode = z.object({
+const AgentInvocationNode = z.object({
   sessionID: z.string(),
   orderKey: z.string().min(1),
   agent: z.string(),
@@ -513,14 +493,14 @@ export const AgentInvocationNode = z.object({
   }),
 })
 
-export const AgentInvocationEdge = z.object({
+const AgentInvocationEdge = z.object({
   fromSessionID: z.string(),
   toSessionID: z.string(),
   relation: z.literal("agent_call"),
   viaSessionIDs: z.array(z.string()).optional(),
 })
 
-export const SessionInvocationTopology = z.object({
+const SessionInvocationTopology = z.object({
   taskID: Identifier.schema("task"),
   rootSessionID: z.string().optional(),
   nodes: AgentInvocationNode.array(),
@@ -528,7 +508,7 @@ export const SessionInvocationTopology = z.object({
   topLevelSessionIDs: z.array(z.string()),
 })
 
-export const AgentExecutionLifecycleEvent = z.object({
+const AgentExecutionLifecycleEvent = z.object({
   eventID: Identifier.schema("protocol_event"),
   sequence: z.number().int().positive(),
   status: AgentInvocationStatus.omit({ emittedAt: true }),
@@ -545,7 +525,7 @@ export const AgentExecutionOccurrence = z.object({
   latest: AgentExecutionLifecycleEvent.optional(),
 })
 
-export const TaskStopBoundary = z.object({
+const TaskStopBoundary = z.object({
   eventID: Identifier.schema("protocol_event"),
   settledAt: z.number().int().positive(),
 })

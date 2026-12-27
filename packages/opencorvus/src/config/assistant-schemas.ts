@@ -190,7 +190,7 @@ export type PrimaryAssistantCapabilities = z.output<typeof PrimaryAssistantCapab
 
 export const GlobalMemoryTokenLimit = z.number().int().min(100).max(4_000).default(1_500)
 
-export const HabitGuardModeSchema = z.enum(["intercept", "advisory", "off"]).meta({ ref: "HabitGuardMode" })
+const HabitGuardModeSchema = z.enum(["intercept", "advisory", "off"]).meta({ ref: "HabitGuardMode" })
 export type HabitGuardMode = z.infer<typeof HabitGuardModeSchema>
 
 export const HabitGuardConfigSchema = z

@@ -185,10 +185,6 @@ export const resetProjectWorktree = fn(ResetInput, async (input) => {
 
 export { TestHooks } from "./lifecycle-hooks"
 export {
-  Event,
-  MergeFailedError,
-  type MergeOutcome,
-  MergeConflictError,
   Info,
   StartupOutcomeUnknownError,
   assertReady,
@@ -198,10 +194,7 @@ export {
   WorktreeDirtyError,
   CreateInput,
   RemoveInput,
-  ResetInput,
   NotGitError,
-  NameGenerationFailedError,
-  CreateFailedError,
   StartCommandFailedError,
   RemoveFailedError,
   ResetFailedError,
@@ -231,7 +224,7 @@ export {
   releaseManagedWorktreeTaskOwners,
   reconcileOrphanWorktreeOwners,
 } from "./owners"
-export { mergeWithMerge, mergeSafely } from "./merge"
+export { mergeSafely } from "./merge"
 export { assertNoDurableDirectoryOwner } from "./reclaim"
-export { recoverAbandonedResets, reset } from "./reset"
+export { reset } from "./reset"
 export { create } from "./create"
