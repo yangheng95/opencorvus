@@ -83,6 +83,7 @@
 - [OpenCorvus Harness 双切片实机深度审计（Slices M–N + 6 项 K–L 遗留 + M-12，29 项确认缺陷 / 24 项零冲突根治）源码优化与复验方案](2026-12-26-harness-slices-m-n-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices K–L，23 项确认缺陷 / 17 项零冲突根治）源码优化与复验方案](2026-12-26-harness-slices-k-l-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 第四轮 Astra 实机深度测试（Slices I–L，54 项新缺陷）与源码根因优化方案](2026-12-26-round4-astra-real-machine-audit-and-optimization.md)
+- [OpenCorvus Harness Round 18 实机深度审计（Slices BQ–BT，6/6 项零碰撞根治含筛选表格追加行显露与直编/Markdown 标题下拉焦点保持/非活跃标签与弹窗延迟 LSP 悬浮抑制/产物空间全量 URL 持久化/演示文稿展开首焦与跨断点焦点保护/全屏拒绝优雅反馈及 14 图双语可见 GUI 复验）记录](2026-12-28-real-machine-audit-round18-remediation.md)
 - [OpenCorvus Harness Round 17 实机深度审计（Slices BM–BP，5/5 项零碰撞根治含 1 项 P1 终端启动期输入缓冲与 ConPTY 预提示符捕获/项目代理草稿隔离/CSV 整表复制/Jupyter `.ipynb` 预览及 16 图双语可见 GUI 复验）记录](2026-12-28-real-machine-audit-round17-remediation.md)
 - [OpenCorvus Harness Round 16 实机深度审计（Slices BI–BL，5/5 项零碰撞根治含 4 项 P2 与复验拦截 P0 启动崩溃及 14 图双语可见 GUI 复验）记录](2026-12-27-real-machine-audit-round16-remediation.md)
 - [OpenCorvus Harness Round 15 实机深度审计（Slices BE–BH，7/7 项新增确认缺陷全量零碰撞根治含 3 项 P2 与双语可见 GUI 7 图复验）记录](2026-12-27-real-machine-audit-round15-remediation.md)
