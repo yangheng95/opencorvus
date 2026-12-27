@@ -14,11 +14,10 @@ import { BAD_REQUEST_SCHEMA, errors } from "../error"
 import { assertActiveProjectSession } from "../active-project-session"
 import { validator } from "../validator"
 
-const BrowserScope = z.object({
+const OperatorScope = z.strictObject({
   sessionID: z.string().trim().min(1).optional().describe("Conversation owning the browser, including on another local service. Omit for this instance only."),
+  directory: z.string().optional(),
 })
-
-const OperatorScope = z.strictObject({ ...BrowserScope.shape, directory: z.string().optional() })
 const OpenRequest = BrowserOperatorOpen.extend({ sessionID: z.string().trim().min(1) })
 const DevToolsQuery = OperatorScope.extend(BrowserDevToolsInput.shape)
 const History = { canGoBack: z.boolean(), canGoForward: z.boolean() }
@@ -394,7 +393,7 @@ export function BrowserRoutes() {
           ...errors(400, 500),
         },
       }),
-      validator("query", BrowserScope),
+      validator("query", OperatorScope),
       async (c) => {
         const { sessionID } = c.req.valid("query")
         if (sessionID) {
@@ -421,7 +420,7 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
-      validator("query", BrowserScope),
+      validator("query", OperatorScope),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
         const result = await control(c, browserSessionID, "takeover", c.req.valid("query").sessionID)
@@ -448,7 +447,7 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
-      validator("query", BrowserScope),
+      validator("query", OperatorScope),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
         const result = await control(c, browserSessionID, "return", c.req.valid("query").sessionID)
@@ -475,7 +474,7 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
-      validator("query", BrowserScope),
+      validator("query", OperatorScope),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
         const result = await control(c, browserSessionID, "stream", c.req.valid("query").sessionID)

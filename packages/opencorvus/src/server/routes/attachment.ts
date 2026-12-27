@@ -131,6 +131,26 @@ async function assertExplicitAttachmentProjectBoundary(
  * download. Other sources, including active SVG, are download-only octet-streams.
  * 404 when the project or file is unknown — no fallback lookups.
  */
+const AttachmentProjectDirectoryQuery = z.object({
+  directory: z
+    .string()
+    .optional()
+    .meta({
+      description:
+        "Optional project directory boundary selector. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.",
+    }),
+})
+
+const AttachmentProjectDirectoryHeader = z.object({
+  "x-opencorvus-directory": z
+    .string()
+    .optional()
+    .meta({
+      description:
+        "Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.",
+    }),
+})
+
 function hasWildcardIfNoneMatch(header: string | undefined): boolean {
   if (!header) return false
   return header.split(",").some((token) => token.trim() === "*")
@@ -284,6 +304,8 @@ export const AttachmentRoutes = lazy(() =>
           404: { description: "Not found" },
         },
       }),
+      validator("query", AttachmentProjectDirectoryQuery),
+      validator("header", AttachmentProjectDirectoryHeader),
       async (c) => {
         const projectID = c.req.param("projectID")
         const name = c.req.param("name")
@@ -354,7 +376,7 @@ export const AttachmentRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
+        AttachmentProjectDirectoryQuery.extend({
           download: AttachmentDownloadFilenameSchema.optional().meta({ description: "Download the verified original bytes using this caller-owned filename. Cannot be combined with variant." }),
           variant: z
             .enum(ATTACHMENT_IMAGE_VARIANTS)
@@ -362,6 +384,7 @@ export const AttachmentRoutes = lazy(() =>
             .meta({ description: "Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition." }),
         }),
       ),
+      validator("header", AttachmentProjectDirectoryHeader),
       async (c) => {
         const projectID = c.req.param("projectID")
         const name = c.req.param("name")

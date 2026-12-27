@@ -55,9 +55,25 @@ export const HttpTaskListQuery = z.object({
   limit: httpQueryLimit(100).optional(),
 })
 
+export const HttpOptionalDirectoryQuery = z
+  .string()
+  .superRefine((value, ctx) => {
+    if (value.length > 0 && value.trim().length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Directory filter must not be whitespace-only",
+      })
+    }
+  })
+  .transform((value) => {
+    const trimmed = value.trim()
+    return trimmed.length > 0 ? trimmed : undefined
+  })
+  .optional()
+
 export const HttpGlobalTaskListQuery = HttpTaskListQuery.extend({
   taskID: Identifier.schema("task").optional(),
-  directory: z.string().optional(),
+  directory: HttpOptionalDirectoryQuery,
   limit: HttpQueryLimit.optional(),
   cursor: HttpCursorTime.optional(),
   cursorTaskID: Identifier.schema("task").optional(),
@@ -94,7 +110,7 @@ export const HttpSessionPageQuery = z
   .superRefine(compoundCursor("cursorUpdated", "cursorSessionID"))
 
 export const HttpSessionListQuery = HttpSessionPageQuery.safeExtend({
-  directory: z.string().optional().meta({ description: "Filter sessions by project directory" }),
+  directory: HttpOptionalDirectoryQuery.meta({ description: "Filter sessions by project directory" }),
   archived: HttpQueryBoolean.optional().meta({ description: "Include archived sessions (default false)" }),
 })
 

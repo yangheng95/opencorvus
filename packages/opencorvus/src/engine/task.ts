@@ -72,11 +72,24 @@ export function requireExecutableTask(db: Database.TxOrDb, taskID: string) {
 export function setEngineTaskArchived(
   db: Database.TxOrDb,
   input: { taskID: string; timeArchived: number | null; timeUpdated: number },
-): void {
-  const changed = db.update(EngineTaskTable).set({ time_archived: input.timeArchived })
+): boolean {
+  const existing = db
+    .select({ id: EngineTaskTable.id, timeArchived: EngineTaskTable.time_archived })
+    .from(EngineTaskTable)
+    .where(and(eq(EngineTaskTable.id, input.taskID), taskNotDeleted))
+    .get()
+  if (!existing) throw new TaskExecutionIneligibleError(input.taskID)
+  if ((existing.timeArchived !== null) === (input.timeArchived !== null)) {
+    return false
+  }
+  const changed = db
+    .update(EngineTaskTable)
+    .set({ time_archived: input.timeArchived })
     .where(and(eq(EngineTaskTable.id, input.taskID), input.timeArchived === null ? taskNotDeleted : taskExecutionEligible))
-    .returning({ id: EngineTaskTable.id }).get()
+    .returning({ id: EngineTaskTable.id })
+    .get()
   if (!changed) throw new TaskExecutionIneligibleError(input.taskID)
+  return true
 }
 
 export function setEngineTaskPinned(db: Database.TxOrDb, input: { taskID: string; timePinned: number | null }): void {

@@ -4,10 +4,12 @@ import { NamedError } from "@opencorvus-ai/util/error"
 const nonBlankToken = (name: string, max = 200) =>
   z.string().regex(/\S/, `${name} must contain non-whitespace characters`).trim().min(1).max(max)
 
+export const ContinuousGoalOwnerID = nonBlankToken("ownerID")
+
 export const ContinuousGoalOwner = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("chat"), id: nonBlankToken("ownerID") }).strict(),
-  z.object({ kind: z.literal("task"), id: nonBlankToken("ownerID") }).strict(),
-  z.object({ kind: z.literal("mission"), id: nonBlankToken("ownerID") }).strict(),
+  z.object({ kind: z.literal("chat"), id: ContinuousGoalOwnerID }).strict(),
+  z.object({ kind: z.literal("task"), id: ContinuousGoalOwnerID }).strict(),
+  z.object({ kind: z.literal("mission"), id: ContinuousGoalOwnerID }).strict(),
 ])
 export type ContinuousGoalOwner = z.infer<typeof ContinuousGoalOwner>
 const ContinuousGoalLimits = z

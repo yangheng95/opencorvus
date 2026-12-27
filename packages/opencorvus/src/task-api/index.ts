@@ -37,7 +37,9 @@ import {
 } from "./messages"
 import { replyInteraction, rejectInteraction, replyUserInteraction, rejectUserInteraction } from "./interactions"
 import { extendMissionTaskAcceptance, resumeMissionTask } from "./mission"
+import { Instance } from "@/project/instance"
 import { createTaskRetentionService } from "./retention"
+import { enqueueTaskRetention } from "./retention-lane"
 import { updateTaskChecks, updateTaskBudget, updateTaskTitle, setTaskPinned } from "./metadata"
 
 export {
@@ -64,9 +66,27 @@ const cancellation = createTaskCancellationService((db, input) => {
   return claim.acquired ? claim.lease.id : undefined
 })
 
+const rawRetention = createTaskRetentionService(cancellation.cancelTask)
+const retention: typeof rawRetention = {
+  ...rawRetention,
+  deleteTask(taskID, options) {
+    const projectID = options?.projectID ?? Instance.project.id
+    return enqueueTaskRetention(projectID, taskID, () => rawRetention.deleteTask(taskID, options))
+  },
+  setTaskArchived(taskID, archived, options) {
+    const projectID = options?.projectID ?? Instance.project.id
+    return enqueueTaskRetention(
+      projectID,
+      taskID,
+      () => rawRetention.setTaskArchived(taskID, archived, options),
+      archived,
+    )
+  },
+}
+
 export const EngineService = {
   ...cancellation,
-  ...createTaskRetentionService(cancellation.cancelTask),
+  ...retention,
   bindTaskExecutionDirectoryInitializer,
   init,
   materializeClaimedSchedulerMessageToTask,

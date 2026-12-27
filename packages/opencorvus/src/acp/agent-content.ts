@@ -92,6 +92,7 @@ export function toToolKind(toolName: string): ToolKind {
 
     case "search_code":
     case "external_code_search":
+    case "websearch":
     case "glob":
     case "context7_resolve_library_id":
     case "context7_get_library_docs":

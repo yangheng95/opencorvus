@@ -35,8 +35,9 @@ test("JavaScript default checking and config reload follow project boundaries", 
   await fs.writeFile(path.join(workspaceRoot, ".gitignore"), "ignored.ts\n")
   await fs.writeFile(path.join(workspaceRoot, "include.ts"), "const first: number = 'a'\nconst second: string = 4\n")
   expect(await LspManager.workspaceProblems({ workspaceRoot, limit: 1 })).toMatchObject({
-    totalErrors: 1,
-    files: [{ path: "include.ts", errors: 1 }],
+    totalErrors: 2,
+    truncated: true,
+    files: [{ path: "include.ts", errors: 2, truncated: true }],
   })
 }, 30_000)
 
@@ -70,7 +71,7 @@ test("editor endpoints check saved and draft TypeScript and resolve real imports
   const at = { path: file, line: 2, character: 22 }
   expect(await post("hover", at)).toMatchObject({ found: true, contents: expect.stringContaining("total: number") })
   expect(await post("definition", at)).toMatchObject({ locations: [{ path: "numbers.ts", line: 2, character: 14 }] })
-  expect(await post("problems", { paths: ["numbers.ts"] })).toMatchObject({
+  expect(await post("problems", { paths: ["numbers.ts", "main.ts"] })).toMatchObject({
     totalErrors: 1,
     totalWarnings: 0,
     files: [{ path: file, errors: 1, diagnostics: [{ ...issue, line: 2 }] }],

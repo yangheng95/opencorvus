@@ -52,7 +52,7 @@ export function* rootSessionsByID() {
 }
 
 export function literalSessionSearchCondition(search: string, field: SQL = sql`${SessionTable.title}`): SQL {
-  return sql`${field} GLOB ${unicodeCaseInsensitiveGlob(search)}`
+  return sql`${field} GLOB ${unicodeCaseInsensitiveGlob(search.trim())}`
 }
 
 export function* list(input?: {
@@ -72,8 +72,9 @@ export function* list(input?: {
   if (input?.start) {
     conditions.push(gte(SessionTable.time_updated, input.start))
   }
-  if (input?.search) {
-    conditions.push(literalSessionSearchCondition(input.search))
+  const searchTerm = input?.search?.trim()
+  if (searchTerm) {
+    conditions.push(literalSessionSearchCondition(searchTerm))
   }
   if (input?.archived === false) {
     conditions.push(isNull(SessionTable.time_archived))
@@ -129,8 +130,9 @@ export function* listGlobal(input?: {
       )!,
     )
   }
-  if (input?.search) {
-    conditions.push(literalSessionSearchCondition(input.search))
+  const searchTerm = input?.search?.trim()
+  if (searchTerm) {
+    conditions.push(literalSessionSearchCondition(searchTerm))
   }
   if (!input?.archived) {
     conditions.push(isNull(SessionTable.time_archived))

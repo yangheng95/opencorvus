@@ -56,13 +56,16 @@ async function listProjectWorktreeRecords(): Promise<ProjectWorktreeRecord[]> {
     const hasOwnedPrompt = managed && SessionPromptState.hasOwnedPromptInDirectory(entry.path)
     let removable = false
     if (managed && !locked && !hasOwnedPrompt) {
-      if (missing) {
-        try {
-          assertWorkspaceOwnership({ projectID: Instance.project.id, directory: entry.path, branch: normalizedBranch ?? null })
-          removable = !hasExternalDurableDirectoryOwner(entry.path, Instance.project.id)
-        } catch {
-          removable = false
-        }
+      let workspaceUnowned = true
+      try {
+        assertWorkspaceOwnership({ projectID: Instance.project.id, directory: entry.path, branch: normalizedBranch ?? null })
+      } catch {
+        workspaceUnowned = false
+      }
+      if (!workspaceUnowned) {
+        removable = false
+      } else if (missing) {
+        removable = !hasExternalDurableDirectoryOwner(entry.path, Instance.project.id)
       } else {
         ownerDirectories ??= listProjectWorktreeOwnerDirectories({
           projectID: Instance.project.id,

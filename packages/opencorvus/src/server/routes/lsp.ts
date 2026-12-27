@@ -12,7 +12,10 @@ import { errors } from "../error"
 
 const Coordinate = z.number().int().positive()
 const Range = z.strictObject({ line: Coordinate, character: Coordinate, endLine: Coordinate, endCharacter: Coordinate })
-const FilePath = z.string().min(1)
+const FilePath = z
+  .string()
+  .min(1)
+  .describe("Workspace-relative file path (canonical forward-slash form; ordinary Windows backslash and leading ./ spellings are normalized).")
 const Document = z.strictObject({ path: FilePath, content: z.string().optional() })
 const Position = Document.extend({ line: Coordinate, character: Coordinate })
 const Scan = z.strictObject({
@@ -27,20 +30,40 @@ const Diagnostic = Range.extend({
   source: z.string().optional(),
 }).meta({ ref: "EditorDiagnostic" })
 const DiagnosticStatus = DiagnosticStatusSchema
+const LspAvailabilityStatus = z.enum(["ok", "unavailable", "disabled"])
 const Diagnostics = z.strictObject({
   file: FilePath,
   server: z.string().optional(),
+  status: LspAvailabilityStatus.optional(),
   diagnostics: Diagnostic.array(),
+  totalErrors: Count.optional(),
+  totalWarnings: Count.optional(),
+  truncated: z.boolean().optional(),
   diagnosticStatus: DiagnosticStatus.optional(),
   version: Count.optional(),
 })
 const Hover = z.strictObject({ found: z.boolean(), contents: z.string().optional(), range: Range.optional() })
 const Definitions = z.strictObject({ locations: Range.extend({ path: FilePath }).array() })
+const SkippedFile = z.strictObject({
+  path: FilePath,
+  reason: z.enum(["unavailable", "disabled"]),
+})
 const Problems = z
   .strictObject({
     totalErrors: Count,
     totalWarnings: Count,
-    files: z.strictObject({ path: FilePath, errors: Count, warnings: Count, diagnostics: Diagnostic.array() }).array(),
+    truncated: z.boolean().optional(),
+    incomplete: z.boolean().optional(),
+    skippedFiles: SkippedFile.array().optional(),
+    files: z
+      .strictObject({
+        path: FilePath,
+        errors: Count,
+        warnings: Count,
+        diagnostics: Diagnostic.array(),
+        truncated: z.boolean().optional(),
+      })
+      .array(),
   })
   .meta({ ref: "WorkspaceProblems" })
 

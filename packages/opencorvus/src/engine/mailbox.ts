@@ -6,6 +6,7 @@ import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore, protocolTimelineOrderKey } from "@/protocol/store"
 import { ProjectTable } from "@/project/project.sql"
 import { PartTable } from "@/session/session.sql"
+import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
 import {
@@ -399,7 +400,8 @@ function allMailboxSourceRows(): MailboxSourceRow[] {
 export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor; limit?: number; search?: string }): MailboxPage {
   const view = input.view ?? "active"
   const limit = Math.min(MAILBOX_MAX_PAGE_SIZE, Math.max(1, input.limit ?? MAILBOX_DEFAULT_PAGE_SIZE))
-  const search = input.search?.trim().toLowerCase() ?? ""
+  const trimmedSearch = input.search?.trim() ?? ""
+  const search = trimmedSearch ? unicodeSimpleCaseFold(trimmedSearch) : ""
   const state = mailboxState()
   const allRows = allMailboxSourceRows()
   let activeCount = 0
@@ -437,7 +439,7 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
       if (search) {
         const fields = [item.subject, item.body, item.sourceAgentID, item.expertSquadID, item.taskTitle,
           item.taskDirectory, item.taskDirectory.replaceAll("\\", "/"), row.projectName]
-        if (!fields.some(value => value?.toLowerCase().includes(search))) continue
+        if (!fields.some((value) => typeof value === "string" && unicodeSimpleCaseFold(value).includes(search))) continue
       }
       if (items.length === limit) {
         hasMore = true

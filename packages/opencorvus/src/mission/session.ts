@@ -413,12 +413,13 @@ function missionSessionConditions(input?: MissionSessionListInput, projectID?: s
   if (projectID) {
     conditions.push(eq(SessionTable.project_id, projectID))
   } else conditions.push(belongsToRegisteredProject(SessionTable.project_id))
-  if (input?.search) {
+  const searchTerm = input?.search?.trim()
+  if (searchTerm) {
     conditions.push(
       or(
-        literalSessionSearchCondition(input.search),
-        literalSessionSearchCondition(input.search, sql`json_extract(${SessionTable.metadata}, '$.mission.id')`),
-        literalSessionSearchCondition(input.search, sql`${SessionTable.directory}`),
+        literalSessionSearchCondition(searchTerm),
+        literalSessionSearchCondition(searchTerm, sql`json_extract(${SessionTable.metadata}, '$.mission.id')`),
+        literalSessionSearchCondition(searchTerm, sql`${SessionTable.directory}`),
       )!,
     )
   }

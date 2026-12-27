@@ -82,7 +82,7 @@ export const ImportExactFileInput = ImportFileInput.extend({
 
 export const ExportInput = z
   .object({
-    id: z.string().min(1),
+    id: ExpertSquadIDSchema,
     installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
   })
   .strict()
@@ -98,14 +98,14 @@ export const CatalogQuery = z.object({
 
 export const InstallPayloadInput = z
   .object({
-    id: z.string().min(1),
+    id: ExpertSquadIDSchema,
     installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
   })
   .strict()
 
 export const UpdateInput = z
   .object({
-    id: z.string().min(1),
+    id: ExpertSquadIDSchema,
     installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
     source: PackageUpdateClient.Source,
     expectedCurrentPackageDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -114,7 +114,7 @@ export const UpdateInput = z
 
 export const UninstallInput = z
   .object({
-    id: z.string().min(1),
+    id: ExpertSquadIDSchema,
     installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
     replacementID: z.literal(BASE_EXPERT_SQUAD_ID),
   })

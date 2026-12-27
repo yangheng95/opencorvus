@@ -2,7 +2,12 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { validator } from "@/server/validator"
-import { ContinuousGoalCreate, ContinuousGoalUpdate, ContinuousGoalView } from "@/continuous-goal/schema"
+import {
+  ContinuousGoalCreate,
+  ContinuousGoalOwnerID,
+  ContinuousGoalUpdate,
+  ContinuousGoalView,
+} from "@/continuous-goal/schema"
 import {
   createContinuousGoal,
   goalOwnerBoundary,
@@ -12,7 +17,7 @@ import {
 } from "@/continuous-goal/store"
 import { errors, namedErrorResponse } from "@/server/error"
 
-const OwnerParams = z.object({ kind: z.enum(["chat", "task", "mission"]), ownerID: z.string().min(1) })
+const OwnerParams = z.object({ kind: z.enum(["chat", "task", "mission"]), ownerID: ContinuousGoalOwnerID })
 const response = {
   description: "Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle.",
   content: { "application/json": { schema: resolver(ContinuousGoalView.nullable()) } },

@@ -509,6 +509,21 @@ async function createTaskInExecutionDirectory(
   return requestAcceptedTaskReconciliation(taskID)
 }
 
+const pendingTaskCreationClaims = new Map<string, Promise<void>>()
+
+function taskCreationClaimKeys(claims: TaskCreationClaims): string[] {
+  const prefix = `${Filesystem.normalizeForCompare(Database.Path())}\0${claims.projectID}\0`
+  const keys: string[] = []
+  if (claims.requestID) keys.push(`${prefix}req\0${claims.requestID}`)
+  if (claims.channelBinding) {
+    keys.push(
+      `${prefix}ch\0${claims.channelBinding.platform}\0${claims.channelBinding.channel}\0${claims.channelBinding.thread}`,
+    )
+  }
+  if (claims.creatorToolPartID) keys.push(`${prefix}tool\0${claims.creatorToolPartID}`)
+  return keys
+}
+
 async function createTaskInner(
   input: z.infer<typeof CreateTaskInput>,
   caller: TaskCreationCallerInput,
@@ -537,10 +552,25 @@ async function createTaskInner(
     ...(input.channelBinding ? { channelBinding: input.channelBinding } : {}),
     ...(requestFact.creatorToolPartID ? { creatorToolPartID: requestFact.creatorToolPartID } : {}),
   }
-  const replay = resolveTaskCreationClaims({ claims, fact: requestFact })
-  if (replay) return requestAcceptedTaskReconciliation(replay)
+  const claimKeys = taskCreationClaimKeys(claims)
+  for (;;) {
+    const replay = resolveTaskCreationClaims({ claims, fact: requestFact })
+    if (replay) return replay
+    const inflight = claimKeys
+      .map((key) => pendingTaskCreationClaims.get(key))
+      .filter((promise): promise is Promise<void> => promise !== undefined)
+    if (inflight.length === 0) break
+    await Promise.allSettled(inflight)
+  }
+  const claimGate = claimKeys.length > 0 ? Promise.withResolvers<void>() : undefined
+  if (claimGate) {
+    for (const key of claimKeys) pendingTaskCreationClaims.set(key, claimGate.promise)
+  }
+  try {
+    const replayAfterAcquire = resolveTaskCreationClaims({ claims, fact: requestFact })
+    if (replayAfterAcquire) return replayAfterAcquire
 
-  await prepareProject(input.project)
+    await prepareProject(input.project)
   const resolvedArtifactSources =
     input.artifactSources && input.artifactSources.length > 0
       ? resolveCrossTaskArtifactSources({
@@ -706,4 +736,12 @@ async function createTaskInner(
   }
   if (!initialIngressID) throw new Error(`Task ${taskID} committed without its durable creation ingress`)
   return taskID
+  } finally {
+    if (claimGate) {
+      for (const key of claimKeys) {
+        if (pendingTaskCreationClaims.get(key) === claimGate.promise) pendingTaskCreationClaims.delete(key)
+      }
+      claimGate.resolve()
+    }
+  }
 }

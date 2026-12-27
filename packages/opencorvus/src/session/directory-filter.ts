@@ -22,9 +22,10 @@ export function sessionDirectoryFilterCondition(
   directory?: string,
   projectID?: string,
 ): SQL | undefined {
-  if (!directory) return undefined
-  const resolved = Filesystem.resolve(directory)
-  const resolvedPhysical = physicalDirectory(directory)
+  const trimmed = directory?.trim()
+  if (!trimmed) return undefined
+  const resolved = Filesystem.resolve(trimmed)
+  const resolvedPhysical = physicalDirectory(trimmed)
   const values = db.selectDistinct({ directory: SessionTable.directory })
     .from(SessionTable)
     .where(projectID ? eq(SessionTable.project_id, projectID) : undefined)

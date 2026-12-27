@@ -71,6 +71,17 @@ function applyPreserveCase(matched: string, replacement: string): string {
   return replacement
 }
 
+export async function resolveScopedSearchPath(rawPath: string | undefined): Promise<string | undefined> {
+  if (rawPath === undefined) return undefined
+  const trimmed = rawPath.trim()
+  if (!trimmed) {
+    throw new File.InvalidPathError({ path: rawPath, message: "Search folder path must not be blank" })
+  }
+  const entry = await File.stat(trimmed)
+  // Project root resolves to empty relative path (`""`); represent it as unscoped.
+  return entry.path || undefined
+}
+
 export async function planReplace(
   request: z.infer<typeof ReplaceRequest>,
   cwd: string,
@@ -82,17 +93,8 @@ export async function planReplace(
     return process.platform === "win32" ? normalized.toLowerCase() : normalized
   }
   assertLosslessEditableText(request.path ?? "replacement", request.replacement)
-  let scopedPath: string | undefined
-  let scopedKey: string | undefined
-  if (request.path !== undefined) {
-    const trimmed = request.path.trim()
-    if (!trimmed) {
-      throw new File.InvalidPathError({ path: request.path, message: "Search folder path must not be blank" })
-    }
-    const entry = await File.stat(trimmed)
-    scopedPath = entry.path
-    scopedKey = canonicalTargetKey(entry.path)
-  }
+  const scopedPath = await resolveScopedSearchPath(request.path)
+  const scopedKey = scopedPath ? canonicalTargetKey(scopedPath) : undefined
   const query = { ...request, cwd, path: scopedPath, glob, signal, fixedStrings: !request.regex }
   const plan: z.infer<typeof ReplacePlan> = { scope: request.scope, files: [], totalReplacements: 0 }
   const targets = new Map<string, (typeof request.targets)[number]>()

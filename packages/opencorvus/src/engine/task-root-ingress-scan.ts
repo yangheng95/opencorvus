@@ -15,10 +15,13 @@ import { Database, and, eq, sql } from "@/storage/db"
 import { IntentBundle } from "@/intent/bundle"
 import { EngineInteractionRequestTable, EngineTaskRootIngressTable, EngineTaskTable } from "./engine.sql"
 import { taskExecutionEligible, taskNotDeleted } from "./task-scope"
+import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import {
   currentTaskIngressEpochInTransaction,
   findPendingTaskStopWaveInTransaction,
   isTaskStoppingInTransaction,
+  listTaskStopWavesInTransaction,
+  taskStopCoversIngress,
 } from "./task-stop-fence"
 import {
   acquireTaskRootIngressLease,
@@ -290,11 +293,13 @@ export function createIngressScanner(deps: {
     | { activated: true }
     /** The exact projection that refused activation, for wake-instant pacing. */
     | { activated: false; projection: TaskRootIngressProjection }
+    | { activated: false; cancelled: true }
 
   async function activate(input: { taskID: string; ingressID: string }): Promise<ActivationAttempt> {
     let reservation: RuntimeExecutionReservation | undefined
     let bound = false
     let activation: { id: string; ownerOccurrenceID: string } | undefined
+    let ingress: typeof EngineTaskRootIngressTable.$inferSelect | undefined
     reservation = RuntimeExecutionSettlement.reserve(
       "task_control_activation",
       `task-control:${input.taskID}:${input.ingressID}`,
@@ -309,11 +314,12 @@ export function createIngressScanner(deps: {
         projection: { state: "host_fault", reason: "evidence_violation" },
       }
       let event: OrchestratorEvent
-      const ingress = Database.use((db) =>
+      const currentIngress = Database.use((db) =>
         db.select().from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.id, input.ingressID)).get(),
       )!
+      ingress = currentIngress
       try {
-        event = eventForIngress(ingress)
+        event = eventForIngress(currentIngress)
       } catch (error) {
         if (!(error instanceof TaskRootIngressIntegrityError)) throw error
         reservation.settle()
@@ -339,12 +345,12 @@ export function createIngressScanner(deps: {
       activation = { id: acquired.activationID, ownerOccurrenceID: ownerID }
       reservation.bindTaskActivation({ ...input, activationID: acquired.activationID, ownerOccurrenceID: ownerID })
       // The lease transaction may have applied this exact Mission input. Rebuild from its immutable outcome.
-      event = eventForIngress(ingress)
+      event = eventForIngress(currentIngress)
       const operation = runTaskIngress({
         taskID: input.taskID,
         event,
         signal: reservation.signal,
-        wakeID: ingress.id,
+        wakeID: currentIngress.id,
         activationID: acquired.activationID,
         predecessorID: acquired.predecessorID,
       })
@@ -357,7 +363,7 @@ export function createIngressScanner(deps: {
       const renewal = setInterval(() => {
         try {
           currentExpiry = renewTaskRootIngressLease({
-            ingressID: ingress.id,
+            ingressID: currentIngress.id,
             activationID: acquired.activationID,
             ownerOccurrenceID: ownerID,
             leaseMilliseconds,
@@ -370,7 +376,7 @@ export function createIngressScanner(deps: {
           ) {
             log.warn("Task-root lease renewal failed; retrying before expiry", {
               taskID: input.taskID,
-              ingressID: ingress.id,
+              ingressID: currentIngress.id,
               activationID: acquired.activationID,
               expiresAt: currentExpiry,
               error,
@@ -418,6 +424,24 @@ export function createIngressScanner(deps: {
         })
       }
       if (!bound) reservation.settle()
+      if (isExecutionCancellationError(error)) {
+        const matchesPersistedStop = Database.use((db) => {
+          const waves = listTaskStopWavesInTransaction(db, input.taskID)
+          const causationEventID = error.origin.causationEventID
+          return waves.some(
+            (wave) =>
+              (causationEventID !== undefined && wave.requestEventID === causationEventID) ||
+              (ingress !== undefined &&
+                taskStopCoversIngress(wave, {
+                  executionEpoch: ingress.execution_epoch,
+                  sequence: ingress.sequence,
+                })),
+          )
+        })
+        if (matchesPersistedStop) {
+          return { activated: false as const, cancelled: true as const }
+        }
+      }
       throw error
     }
   }
@@ -615,6 +639,13 @@ export function createIngressScanner(deps: {
             if (attempt.activated) {
               activated += 1
               continue
+            }
+            if ("cancelled" in attempt) {
+              if (Database.use((db) => Boolean(findPendingTaskStopWaveInTransaction(db, taskID)))) {
+                wakeAt = Date.now() + CANCELLATION_RECONCILE_WAKE_MS
+              }
+              stopTask = true
+              break
             }
             if (attempt.projection.state === "operator_abandoned") break
             if (attempt.projection.state === "input_rejected") continue

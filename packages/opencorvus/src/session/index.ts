@@ -256,7 +256,9 @@ export namespace Session {
         sessionID: result.id, kind: "session_control", refID: "genome-pin:" + result.id, payload: inherited.payload,
       })
     }
-    log.info("created", result)
+    Database.effect(() => {
+      log.info("created", result)
+    })
     Bus.publishOwnedInTransaction(Event.Created, { info: result })
     Bus.publishOwnedInTransaction(Event.Updated, { info: result })
     return result

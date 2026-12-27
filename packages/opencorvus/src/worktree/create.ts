@@ -393,12 +393,10 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
           await assertPlan()
           await fs.mkdir(root, { recursive: true })
           if (base) info = await reclaimInfo(physicalInfo, ownership, signal)
-          // CONTRACT: project opening always commits the baseline Git metadata
-          // first (see engine/git-project-metadata.ts), so HEAD is non-empty by
-          // the time any worktree is requested. If we still see no HEAD here,
-          // bootstrap broke earlier — fail loud rather than paper over with a
-          // `git add -A` "initial scaffold" empty commit that historically
-          // swallowed `node_modules/` into HEAD before .gitignore landed.
+          // Project opening maintains local Git metadata only (see
+          // engine/git-project-metadata.ts) and never fabricates an automatic
+          // commit. Creating a Git worktree requires an existing HEAD commit on
+          // the primary repository.
           const hasCommits =
             (
               await runGit(["rev-parse", "--verify", "HEAD"], {
@@ -410,10 +408,8 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
           if (!hasCommits) {
             throw new CreateFailedError({
               message:
-                `Worktree create requires HEAD to exist on the primary repo (${primaryDir}). ` +
-                `The project bootstrap path (Instance.provide → Project.initGit → ensureGitProjectMetadata) ` +
-                `must seed the baseline metadata commit before any worktree dispatch — investigate ` +
-                `why project metadata did not land a first commit instead of patching here.`,
+                `Worktree create requires at least one commit on the primary repository (${primaryDir}); ` +
+                `HEAD is currently unborn. Create an initial commit before creating a managed worktree.`,
             })
           }
 

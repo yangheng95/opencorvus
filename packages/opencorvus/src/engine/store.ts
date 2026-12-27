@@ -2,6 +2,7 @@ import { type ArtifactRow, type ContractGraphArtifactRow, type GoalGraphProjecti
 export * from "./store-artifacts"
 import { findInteraction, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
 import { ProjectTable, belongsToRegisteredProject } from "@/project/project.sql"
+import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { isDeepStrictEqual } from "node:util"
 import { SessionTable } from "@/session/session.sql"
@@ -654,7 +655,8 @@ const taskBatchSize = 128
 
 function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: string): TaskRow[] {
   return Database.readSnapshot(db => {
-    const query = input.query?.toLocaleLowerCase()
+    const trimmedQuery = input.query?.trim()
+    const query = trimmedQuery ? unicodeSimpleCaseFold(trimmedQuery) : undefined
     const directory = sessionDirectoryFilterCondition(db, input.directory, projectID)
     const result: TaskRow[] = []
     let cursor = input.cursor
@@ -671,7 +673,13 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
           cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${cursor}, ${cursorID})`,
         )).orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id)).limit(size).all()
       for (const { task, updated } of rows) {
-        if (query && !task.title.toLocaleLowerCase().includes(query) && !task.request.toLocaleLowerCase().includes(query)) continue
+        if (
+          query &&
+          !unicodeSimpleCaseFold(task.title).includes(query) &&
+          !unicodeSimpleCaseFold(task.request).includes(query)
+        ) {
+          continue
+        }
         const row = taskWithActivity(db, task, updated)
         if (!input.status || row.activity_status === input.status) result.push(row)
         if (result.length === limit) return result

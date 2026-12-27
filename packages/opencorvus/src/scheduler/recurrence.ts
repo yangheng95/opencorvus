@@ -19,6 +19,22 @@ export const InvalidAutomationRecurrenceError = NamedError.create(
 export namespace Recurrence {
   const DTSTART_PATTERN = /^DTSTART(?:(?:;TZID=([^:]+)):(\d{8}T\d{6})|:(\d{8}T\d{6}Z))$/im
   const RRULE_PATTERN = /^RRULE:/im
+  const ALLOWED_RULE_PARTS = new Set([
+    "FREQ",
+    "UNTIL",
+    "COUNT",
+    "INTERVAL",
+    "BYSECOND",
+    "BYMINUTE",
+    "BYHOUR",
+    "BYDAY",
+    "BYMONTHDAY",
+    "BYYEARDAY",
+    "BYWEEKNO",
+    "BYMONTH",
+    "BYSETPOS",
+    "WKST",
+  ])
 
   // Inclusive bounds for numeric selectors. Negative ordinals count backwards.
   const selectors = new Map<string, [number, number]>([
@@ -28,6 +44,25 @@ export namespace Recurrence {
 
   export function parse(rule: string): Readonly<{ normalized: string }> {
     return Object.freeze({ normalized: normalize(rule) })
+  }
+
+  function canonicalDatePropertyPrefix(rule: string, property: string, prefix: string): string {
+    const params = prefix.split(";").slice(1)
+    if (params.length === 0) return property
+    const canonicalParams: string[] = []
+    for (const param of params) {
+      const eq = param.indexOf("=")
+      if (eq === -1) invalid(rule, `Invalid ${property} parameter: ${param}`)
+      const key = param.slice(0, eq).toUpperCase()
+      const paramValue = param.slice(eq + 1)
+      if (key === "TZID") {
+        assertTimeZone(rule, paramValue)
+        canonicalParams.push(`TZID=${paramValue}`)
+      } else {
+        canonicalParams.push(`${key}=${paramValue}`)
+      }
+    }
+    return `${property};${canonicalParams.join(";")}`
   }
 
   function parseRaw(rule: string) {
@@ -43,12 +78,19 @@ export namespace Recurrence {
     const canonicalLines: string[] = []
     for (const line of normalized.split("\n")) {
       const separator = line.indexOf(":")
+      if (separator === -1) invalid(rule, "Invalid RFC 5545 property line: " + line)
       const prefix = line.slice(0, separator)
       const property = prefix.split(";")[0]!.toUpperCase()
       const value = line.slice(separator + 1)
       if (["DTSTART", "RDATE", "EXDATE"].includes(property)) {
-        for (const date of value.split(",")) assertCalendarDate(rule, date)
-        canonicalLines.push(line)
+        const canonicalPrefix = canonicalDatePropertyPrefix(rule, property, prefix)
+        const canonicalDates: string[] = []
+        for (const date of value.split(",")) {
+          const upperDate = date.toUpperCase()
+          assertCalendarDate(rule, upperDate, property)
+          canonicalDates.push(upperDate)
+        }
+        canonicalLines.push(`${canonicalPrefix}:${canonicalDates.join(",")}`)
         continue
       }
       if (property === "RRULE" || property === "EXRULE") {
@@ -59,6 +101,9 @@ export namespace Recurrence {
         for (const field of value.toUpperCase().split(";")) {
           const [name, raw, extra] = field.split("=")
           if (!name || !raw || extra !== undefined || fields.has(name)) invalid(rule, "Invalid or duplicate rule part " + field)
+          if (!ALLOWED_RULE_PARTS.has(name)) {
+            invalid(rule, `Unsupported ${property} part ${name}; properties such as DTSTART and TZID belong on top-level lines`)
+          }
           fields.add(name)
           if (name === "FREQ" && !/^(YEARLY|MONTHLY|WEEKLY|DAILY|HOURLY|MINUTELY|SECONDLY)$/.test(raw))
             invalid(rule, "Invalid recurrence frequency " + raw)
@@ -68,7 +113,7 @@ export namespace Recurrence {
             if (!/^\d{8}T\d{6}Z$/i.test(raw)) {
               invalid(rule, "UNTIL must be an explicit UTC date-time (YYYYMMDDTHHMMSSZ): " + raw)
             }
-            assertCalendarDate(rule, raw)
+            assertCalendarDate(rule, raw, "UNTIL")
           }
           if (name === "FREQ") frequency = raw
           if (name === "BYDAY") {
@@ -117,7 +162,7 @@ export namespace Recurrence {
           invalid(rule, "BYSETPOS requires a selector")
         if (!fields.has("FREQ")) invalid(rule, "A recurrence rule requires one FREQ")
         if (fields.has("COUNT") && fields.has("UNTIL")) invalid(rule, "COUNT and UNTIL are mutually exclusive")
-        canonicalLines.push(`${prefix}:${canonicalFields.join(";")}`)
+        canonicalLines.push(`${property}:${canonicalFields.join(";")}`)
         continue
       }
       canonicalLines.push(line)
@@ -509,14 +554,14 @@ export namespace Recurrence {
     return lines.filter((line, index) => index === first || !DTSTART_PATTERN.test(line)).join("\n")
   }
 
-  function assertCalendarDate(rule: string, value: string) {
+  function assertCalendarDate(rule: string, value: string, property = "calendar date") {
     const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/i.exec(value)
-    if (!match) invalid(rule, "Invalid calendar date: " + value)
+    if (!match) invalid(rule, `Invalid ${property} value: ${value}`)
     const [, year, month, day, hour = 0, minute = 0, second = 0] = match.map(Number)
     const date = new Date(0)
     date.setUTCFullYear(year!, month! - 1, day)
     if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day ||
-        hour > 23 || minute > 59 || second > 59) invalid(rule, "Invalid calendar date: " + value)
+        hour > 23 || minute > 59 || second > 59) invalid(rule, `Invalid ${property} value: ${value}`)
   }
 
   function assertTimeZone(rule: string, timeZone: string): void {

@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { compoundCursor, HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+import { compoundCursor, HttpCursorTime, HttpOptionalDirectoryQuery, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
 import path from "node:path"
 import z from "zod"
 import {
@@ -57,7 +57,7 @@ import { isTaskListProjectionEventType, taskListProtocolEvent } from "@/task-api
 
 const WorkLedgerListQuery = z
   .object({
-    directory: z.string().optional(),
+    directory: HttpOptionalDirectoryQuery,
     search: z.string().optional(),
     limit: HttpQueryLimit.optional(),
     cursorUpdated: HttpCursorTime.optional(),

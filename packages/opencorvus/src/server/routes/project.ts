@@ -373,7 +373,12 @@ export const ProjectRoutes = lazy(() =>
             },
           },
           ...errors(400, 404, 503),
-          409: namedErrorResponse("Selected worktree changed or contains uncommitted changes", "WorktreeOccurrenceChangedError", "WorktreeDirtyError"),
+          409: namedErrorResponse(
+            "Selected worktree changed, is owned by a Workspace lifecycle, or contains uncommitted changes",
+            "WorktreeOccurrenceChangedError",
+            "WorktreeDirtyError",
+            "WorkspaceLifecycleIdentityConflictError",
+          ),
           412: WorktreeNotGitResponse,
         },
       }),

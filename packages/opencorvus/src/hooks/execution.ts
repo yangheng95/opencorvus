@@ -1,7 +1,12 @@
 import { lookup as dnsLookup } from "node:dns/promises"
 import net from "node:net"
 import path from "node:path"
-import { MAX_TIMEOUT_MS, type DeclarativeHookEntry, type DeclarativeHookEvent } from "./matcher"
+import {
+  MAX_TIMEOUT_MS,
+  resolveDeclarativeHookKind,
+  type DeclarativeHookEntry,
+  type DeclarativeHookEvent,
+} from "./matcher"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
 import { Sandbox } from "@/sandbox"
@@ -235,7 +240,7 @@ export async function executeHookCommand(input: {
   sessionID?: string
   signal?: AbortSignal
 }): Promise<HookExecutionResult> {
-  const kind = input.entry.type ?? (input.entry.url && !input.entry.command ? "http" : "command")
+  const kind = resolveDeclarativeHookKind(input.entry)
   if (kind === "http") {
     if (Sandbox.replayRoot()) throw new Error("sandbox_unavailable")
     return executeHttpHook({ entry: input.entry, event: input.event, payload: input.payload, signal: input.signal })

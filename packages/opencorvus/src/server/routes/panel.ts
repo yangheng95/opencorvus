@@ -7,6 +7,7 @@ import { ControlMessage } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
 import { PanelCapabilityQuery, PanelCapabilityResponse, panelCapabilities } from "@/panel/capability"
 import { Memory } from "@/memory"
+import { MemoryFileSchema, MemorySearchResultSchema } from "@/memory/types"
 import { Instance } from "@/project/instance"
 import { Log } from "@/util/log"
 import { NotFoundError } from "@/storage/db"
@@ -31,18 +32,7 @@ function projectId() {
   return Instance.project.id
 }
 
-const MemoryFile = z.object({
-  id: z.string(),
-  title: z.string(),
-  scope: z.string(),
-  source: z.string(),
-  kind: z.string(),
-  key: z.string().optional(),
-  importance: z.number(),
-  confidence: z.number(),
-  timeCreated: z.number(),
-  timeUpdated: z.number(),
-})
+const PANEL_MEMORY_SEARCH_PREVIEW_CHARS = 1_200
 
 export function PanelRoutes() {
   return (
@@ -139,7 +129,7 @@ export function PanelRoutes() {
           responses: {
             200: {
               description: "Memory file list",
-              content: { "application/json": { schema: resolver(z.array(MemoryFile)) } },
+              content: { "application/json": { schema: resolver(z.array(MemoryFileSchema)) } },
             },
           },
         }),
@@ -161,7 +151,7 @@ export function PanelRoutes() {
                 "application/json": {
                   schema: resolver(
                     z.object({
-                      file: MemoryFile,
+                      file: MemoryFileSchema,
                       content: z.string(),
                     }),
                   ),
@@ -189,24 +179,7 @@ export function PanelRoutes() {
               description: "Search results",
               content: {
                 "application/json": {
-                  schema: resolver(
-                    z.array(
-                      z.object({
-                        chunkId: z.string(),
-                        fileId: z.string(),
-                        fileTitle: z.string(),
-                        content: z.string(),
-                        excerpt: z.string().optional().describe("Original text around the match in file results."),
-                        scope: z.string(),
-                        source: z.string(),
-                        kind: z.string(),
-                        key: z.string().optional(),
-                        importance: z.number(),
-                        confidence: z.number(),
-                        score: z.number(),
-                      }),
-                    ),
-                  ),
+                  schema: resolver(z.array(MemorySearchResultSchema)),
                 },
               },
             },
@@ -225,8 +198,24 @@ export function PanelRoutes() {
         ),
         async (c) => {
           const { query, limit, resultUnit } = c.req.valid("json")
-          const results = Memory.search({ query, projectId: projectId(), limit, resultUnit })
-          return c.json(results)
+          const results = Memory.search({
+            query,
+            projectId: projectId(),
+            limit,
+            resultUnit,
+            passageExcerpts: true,
+          })
+          return c.json(
+            results.map((result) => {
+              const { snippet, textCoverage } = Memory.searchPreview(result, PANEL_MEMORY_SEARCH_PREVIEW_CHARS)
+              const { onlyChunk: _onlyChunk, ...publicResult } = result
+              return {
+                ...publicResult,
+                content: snippet,
+                textCoverage,
+              }
+            }),
+          )
         },
       )
       .delete(

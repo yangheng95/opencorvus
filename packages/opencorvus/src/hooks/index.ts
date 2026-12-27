@@ -1,6 +1,6 @@
 import { DEFAULT_TIMEOUT_MS, executeHttpHook, executeHookCommand, type HookExecutionResult } from "./execution"
 import path from "node:path"
-import { readHookEntries, ALL_DECLARATIVE_HOOK_EVENTS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
+import { readHookEntries, resolveDeclarativeHookKind, ALL_DECLARATIVE_HOOK_EVENTS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
 import { Flag } from "@/flag/flag"
 import { Global } from "@/global"
 import {
@@ -562,7 +562,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       }
       // Capture attribution synchronously at dispatch time so a deployment swap
       // while the detached command runs cannot blame the new activation.
-      const asyncHookKind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
+      const asyncHookKind = resolveDeclarativeHookKind(entry)
       const asyncGenomeScope =
         asyncHookKind === "http"
           ? undefined

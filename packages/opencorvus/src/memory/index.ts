@@ -1,9 +1,11 @@
+import { isWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import { Token } from "@/util/token"
 import { sliceUtf16 } from "@/util/utf8"
 import { Database, NotFoundError, and, asc, desc, eq, sql } from "@/storage/db"
 import { MemoryFileTable, MemoryChunkTable } from "./memory.sql"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
+import { sanitizeMemoryText } from "./sanitize-text"
 import { MemorySearch } from "./search"
 import { memoryIndexTextV1, memoryQueryTerms } from "./search-text"
 import { isHostOwnedMemoryKind } from "./types"
@@ -128,7 +130,24 @@ export namespace Memory {
     }
   }
 
-  function normalizeKey(raw: string) {
+  export const MAX_KEY_CODE_UNITS = 120
+
+  function assertWellFormedText(value: string, field: "title" | "content" | "key") {
+    if (isWellFormedUnicode(value)) return
+    if (field === "key") {
+      throw new InvalidKeyError({
+        message: "Memory key must be well-formed Unicode",
+        code: "invalid_memory_key",
+      })
+    }
+    throw new InvalidContentError({
+      message: `Memory ${field} must be well-formed Unicode`,
+      code: "invalid_memory_content",
+    })
+  }
+
+  function normalizeKeyWithMeta(raw: string): { key: string; clipped: boolean } {
+    assertWellFormedText(raw, "key")
     const normalized = raw
       .trim()
       .toLowerCase()
@@ -136,15 +155,20 @@ export namespace Memory {
       .replace(/[^\p{L}\p{N}+#.@/:$&*~=-]+/gu, "-")
       .replace(/-{2,}/g, "-")
       .replace(/^-/, "")
+    const full = normalized.replace(/[-.]+$/, "").toLowerCase()
     // Clipping can expose a trailing separator/period and compatibility letters can expand to capitals.
-    const key = sliceUtf16(normalized, 0, 120).replace(/[-.]+$/, "").toLowerCase()
+    const key = sliceUtf16(normalized, 0, MAX_KEY_CODE_UNITS).replace(/[-.]+$/, "").toLowerCase()
     if (!key || !/[\p{L}\p{N}]/u.test(key)) {
       throw new InvalidKeyError({
         message: "Memory key must contain at least one Unicode letter or number",
         code: "invalid_memory_key",
       })
     }
-    return key
+    return { key, clipped: full.length > MAX_KEY_CODE_UNITS && key !== full }
+  }
+
+  function normalizeKey(raw: string) {
+    return normalizeKeyWithMeta(raw).key
   }
 
   function compactText(raw: string, max = 240) {
@@ -283,23 +307,29 @@ export namespace Memory {
   function fileMetadata(input: FileInput) {
     const kind = input.kind ?? "note"
     if (isHostOwnedMemoryKind(kind)) throw new Error(`${kind} memory is host-owned`)
-    if (!input.title.trim()) {
+    assertWellFormedText(input.title, "title")
+    const sanitizedTitle = sanitizeMemoryText(input.title)
+    if (!sanitizedTitle.trim()) {
       throw new InvalidContentError({
         message: "Memory title must contain non-whitespace text",
         code: "invalid_memory_content",
       })
     }
+    const keyInfo = input.key === undefined ? undefined : normalizeKeyWithMeta(input.key)
     return {
-      title: input.title,
-      source: input.source,
-      kind,
-      key: input.key === undefined ? null : normalizeKey(input.key),
-      importance: MemorySearch.clampScore(input.importance, DEFAULT_IMPORTANCE[kind]),
-      confidence: MemorySearch.clampScore(input.confidence, DEFAULT_CONFIDENCE[kind]),
+      metadata: {
+        title: sanitizedTitle,
+        source: input.source,
+        kind,
+        key: keyInfo?.key ?? null,
+        importance: MemorySearch.clampScore(input.importance, DEFAULT_IMPORTANCE[kind]),
+        confidence: MemorySearch.clampScore(input.confidence, DEFAULT_CONFIDENCE[kind]),
+      },
+      keyClipped: keyInfo?.clipped ?? false,
     }
   }
 
-  function insertFile(db: Database.TxOrDb, projectId: string, metadata: ReturnType<typeof fileMetadata>) {
+  function insertFile(db: Database.TxOrDb, projectId: string, metadata: ReturnType<typeof fileMetadata>["metadata"]) {
     const id = Identifier.ascending("memory")
     const row = db.insert(MemoryFileTable).values({ id, project_id: projectId, ...metadata }).returning().get()
     log.info("created memory file", { id, titleLength: row.title.length, source: row.source, kind: row.kind, keyLength: row.key?.length })
@@ -307,7 +337,7 @@ export namespace Memory {
   }
 
   export function createFile(input: FileInput) {
-    const metadata = fileMetadata(input)
+    const { metadata } = fileMetadata(input)
     return Database.use(db => fromFile(insertFile(db, input.projectId, metadata)))
   }
 
@@ -333,7 +363,8 @@ export namespace Memory {
   }
 
   export function writeChunks(fileId: string, projectId: string, markdown: string) {
-    const texts = splitChunks(markdown)
+    assertWellFormedText(markdown, "content")
+    const texts = splitChunks(sanitizeMemoryText(markdown))
     return Database.immediateTransaction((db) => {
       const target = and(eq(MemoryFileTable.id, fileId), eq(MemoryFileTable.project_id, projectId))
       const file = db.select({ kind: MemoryFileTable.kind, title: MemoryFileTable.title })
@@ -354,10 +385,11 @@ export namespace Memory {
     })
   }
 
-  export function writeFile(input: FileInput & { content: string }) {
-    const metadata = fileMetadata(input)
+  export function writeFile(input: FileInput & { content: string; rejectClippedOverwrite?: boolean }) {
+    const { metadata, keyClipped } = fileMetadata(input)
     const { projectId } = input
-    const texts = splitChunks(input.content)
+    assertWellFormedText(input.content, "content")
+    const texts = splitChunks(sanitizeMemoryText(input.content))
     return Database.immediateTransaction((db) => {
       const existing = metadata.key === null ? undefined : db.select({ id: MemoryFileTable.id })
         .from(MemoryFileTable)
@@ -367,6 +399,14 @@ export namespace Memory {
           eq(MemoryFileTable.key, metadata.key),
         ))
         .get()
+      if (existing && keyClipped && input.rejectClippedOverwrite) {
+        throw new InvalidKeyError({
+          message:
+            `Memory key exceeds ${MAX_KEY_CODE_UNITS} UTF-16 code units and clips onto existing canonical key "${metadata.key}". ` +
+            `Pass the exact canonical key "${metadata.key}" to replace it, or choose a distinct key of at most ${MAX_KEY_CODE_UNITS} code units.`,
+          code: "invalid_memory_key",
+        })
+      }
       const row = existing
         ? db.update(MemoryFileTable).set(metadata)
           .where(and(eq(MemoryFileTable.id, existing.id), eq(MemoryFileTable.project_id, projectId)))

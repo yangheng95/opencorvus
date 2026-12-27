@@ -118,7 +118,11 @@ export const InteractiveArtifactTable = InteractiveArtifactBase.extend({
               message: "table column ID must not be blank or have leading/trailing whitespace",
             }),
           label: z.string().trim().min(1).max(120),
-          dataType: z.enum(["string", "number", "boolean", "date"]),
+          dataType: z
+            .enum(["string", "number", "boolean", "date"])
+            .describe(
+              "Presentation and sorting hint for this column. Row cells may hold any JsonScalar value, including mixed scalar types or null, and are preserved verbatim.",
+            ),
         })
         .strict(),
     )
@@ -127,7 +131,10 @@ export const InteractiveArtifactTable = InteractiveArtifactBase.extend({
     .refine((columns) => new Set(columns.map((column) => column.id)).size === columns.length, {
       message: "table column IDs must be unique",
     }),
-  rows: z.array(z.record(z.string(), JsonScalar)).max(INTERACTIVE_TABLE_LIMITS.rows),
+  rows: z
+    .array(z.record(z.string(), JsonScalar))
+    .max(INTERACTIVE_TABLE_LIMITS.rows)
+    .describe("Table rows keyed by declared column IDs. Cell values accept any JsonScalar, including mixed scalar types and null."),
 })
   .strict()
   .superRefine((table, ctx) => {

@@ -1,6 +1,38 @@
+import z from "zod"
 import type { MemoryKind, MemorySource } from "./memory.sql"
 
 type MemoryScope = "project"
+
+export const MemoryFileSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  scope: z.literal("project"),
+  title: z.string(),
+  source: z.string(),
+  kind: z.string(),
+  key: z.string().optional(),
+  importance: z.number(),
+  confidence: z.number(),
+  timeCreated: z.number(),
+  timeUpdated: z.number(),
+})
+
+export const MemorySearchResultSchema = z.object({
+  chunkId: z.string(),
+  fileId: z.string(),
+  fileTitle: z.string(),
+  content: z.string(),
+  excerpt: z.string().optional().describe("Original text around the match."),
+  textCoverage: z.enum(["full_file", "excerpt"]).optional().describe("Whether content represents the full file or a bounded excerpt."),
+  scope: z.literal("project"),
+  source: z.string(),
+  kind: z.string(),
+  key: z.string().optional(),
+  importance: z.number(),
+  confidence: z.number(),
+  score: z.number(),
+  timeCreated: z.number(),
+})
 
 /**
  * Kinds the Host owns: per-project singleton documents addressed by

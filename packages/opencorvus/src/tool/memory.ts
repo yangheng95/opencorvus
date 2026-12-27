@@ -9,7 +9,6 @@ import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Instance, runInstanceBackgroundWork } from "@/project/instance"
 import { Database } from "@/storage/db"
-import { redactInlinePayloads } from "@/util/inline-base64"
 import { Tool } from "./tool"
 import { RolloutReadInput, RolloutSearchInput, rolloutMemoryResult } from "./rollout-memory"
 
@@ -60,7 +59,12 @@ export const MemoryTool = Tool.define("memory", {
       title: z.string().refine((value) => value.trim().length > 0, "Title must contain non-whitespace text"),
       content: z.string().refine((value) => value.trim().length > 0, "Content must contain non-whitespace text"),
       kind: z.enum(MemoryKinds).optional(),
-      key: z.string().optional(),
+      key: z
+        .string()
+        .optional()
+        .describe(
+          `Optional stable key within (project, kind). Normalized to lowercase ASCII/Unicode tokens and capped at ${Memory.MAX_KEY_CODE_UNITS} UTF-16 code units; writing to an existing canonical key replaces that record.`,
+        ),
     }).strict(),
     z.object({
       action: z.literal("history_search"),
@@ -257,21 +261,20 @@ export const MemoryTool = Tool.define("memory", {
       }
 
       case "write": {
-        const safeTitle = redactInlinePayloads(params.title)
-        const safeContent = redactInlinePayloads(params.content)
         const file = Memory.writeFile({
-          title: safeTitle,
-          content: safeContent,
+          title: params.title,
+          content: params.content,
           source: "agent",
           projectId,
           kind: params.kind,
           key: params.key,
+          rejectClippedOverwrite: true,
         })
         return {
-          title: `Saved: ${safeTitle}`,
+          title: `Saved: ${file.title}`,
           output: JSON.stringify({
             fileId: file.id,
-            title: safeTitle,
+            title: file.title,
             kind: file.kind,
             key: file.key,
             importance: file.importance,

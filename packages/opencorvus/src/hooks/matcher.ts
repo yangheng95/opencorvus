@@ -63,7 +63,15 @@ export const DeclarativeHookEntrySchema = z
   .strict()
   .superRefine((entry, ctx) => {
     const hasCommand = typeof entry.command === "string" && entry.command.trim().length > 0
-    const kind = entry.type ?? (entry.url && !hasCommand ? "http" : "command")
+    const hasUrl = typeof entry.url === "string" && entry.url.trim().length > 0
+    if (hasCommand && hasUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [entry.type === "http" ? "command" : "url"],
+        message: "hook entry must specify either 'command' or 'url', not both",
+      })
+    }
+    const kind = resolveDeclarativeHookKind(entry)
     if (kind === "command" && !hasCommand) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -71,11 +79,25 @@ export const DeclarativeHookEntrySchema = z
         message: "command hook requires a non-empty 'command' field",
       })
     }
-    if (kind === "http" && !entry.url) {
+    if (kind === "http" && !hasUrl) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["url"],
         message: "http hook requires a valid 'url' field",
+      })
+    }
+    if (entry.type === "command" && hasUrl && !hasCommand) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["url"],
+        message: "command hook cannot specify 'url'",
+      })
+    }
+    if (entry.type === "http" && hasCommand && !hasUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["command"],
+        message: "http hook cannot specify 'command'",
       })
     }
     if (entry.async === true && entry.fail_closed === true) {
@@ -114,6 +136,15 @@ export const DeclarativeHookEntrySchema = z
   })
 
 export type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
+
+export function resolveDeclarativeHookKind(
+  entry: Pick<DeclarativeHookEntry, "type" | "command" | "url">,
+): "command" | "http" {
+  if (entry.type) return entry.type
+  const hasUrl = typeof entry.url === "string" && entry.url.trim().length > 0
+  const hasCommand = typeof entry.command === "string" && entry.command.trim().length > 0
+  return hasUrl && !hasCommand ? "http" : "command"
+}
 
 const hookList = z.array(DeclarativeHookEntrySchema.meta({ ref: "DeclarativeHookEntry" })).optional()
 export const DeclarativeHookMapSchema = z.strictObject(

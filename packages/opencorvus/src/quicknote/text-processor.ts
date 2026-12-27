@@ -43,7 +43,7 @@ export function extractTitle(content: string): string {
  * @returns 验证是否通过
  */
 export function validateContent(content: string): boolean {
-  return isWellFormedUnicode(content) && content.trim().length > 0 && codePointLength(content) <= MAX_CONTENT_LENGTH
+  return QuickNoteContent.safeParse(content).success
 }
 
 export const QuickNoteContent = z
@@ -52,6 +52,12 @@ export const QuickNoteContent = z
     message: "Content must contain non-whitespace text",
   })
   .superRefine((content, ctx) => {
+    if (content.includes("\0")) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Content must not contain NUL bytes",
+      })
+    }
     if (!isWellFormedUnicode(content)) {
       ctx.addIssue({
         code: "custom",

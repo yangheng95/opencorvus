@@ -5,7 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { File } from "../../file"
-import { ReplacePlan, ReplaceRequest, planReplace } from "../../file/replace-plan"
+import { ReplacePlan, ReplaceRequest, planReplace, resolveScopedSearchPath } from "../../file/replace-plan"
 import { Ripgrep } from "../../file/ripgrep"
 import { Instance } from "../../project/instance"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
@@ -100,14 +100,7 @@ export const FileRoutes = lazy(() =>
       async (c) => {
         const query = c.req.valid("query")
         const globs = splitGlobQuery(query.glob)
-        let scopedPath: string | undefined
-        if (query.path !== undefined) {
-          const trimmed = query.path.trim()
-          if (!trimmed) {
-            throw new File.InvalidPathError({ path: query.path, message: "Search folder path must not be blank" })
-          }
-          scopedPath = (await File.stat(trimmed)).path
-        }
+        const scopedPath = await resolveScopedSearchPath(query.path)
         const result = await Ripgrep.searchHost({
           cwd: Instance.directory,
           pattern: query.pattern,
