@@ -12,7 +12,7 @@ export class ArtifactReadNotFoundError extends Error {
 }
 
 export class ArtifactReadRangeError extends Error {
-  override readonly name = "ArtifactReadRangeError"
+  override readonly name: string = "ArtifactReadRangeError"
 }
 
 export type EngineCatalogRow = Readonly<{
