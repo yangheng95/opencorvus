@@ -114,8 +114,10 @@ for (const version of [1, 22] as const) {
         definitions: [
           expect.objectContaining({ name: "artifact_space_fts", definition_version: "artifact_space_fts@v1-han-space" }),
           ...original.history.definitions.map(entry => entry.name === "memory_fts"
-            ? expect.objectContaining({ name: entry.name, definition_version: "memory_fts@v3-exclude-host-owned" })
-            : entry),
+            ? expect.objectContaining({ name: entry.name, definition_version: "memory_fts@v4-nfc-nul-safe" })
+            : entry.name === "memory_rollout_fts"
+              ? expect.objectContaining({ name: entry.name, definition_version: "memory_rollout_fts@v2-nfc-nul-safe" })
+              : entry),
         ],
       })
       expect(upgraded.query("SELECT id,mcp_tool_call_id FROM interactive_artifact").all())

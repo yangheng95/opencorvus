@@ -1,11 +1,15 @@
 import {
   ChannelCatalog,
+  channelServiceBase,
   channelState,
   feishuVerificationError,
-  webhookDefaults,
+  findChannelWebhookListenerConflict,
+  resolveChannelWebhookListener,
   type ChannelField,
   type ChannelName,
+  type ChannelWebhookListener,
 } from "@opencorvus-ai/channel-config"
+import { findMcpServerRuntimeNameCollision } from "@/mcp/identity"
 import { Provider } from "@/provider/provider"
 import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
@@ -54,8 +58,6 @@ const CHANNEL_FIELD_INDEX = new Map<string, ReadonlyMap<string, ChannelField>>(
   ChannelCatalog.map((item) => [item.id, new Map(item.fields.map((field) => [field.key, field]))]),
 )
 
-const CHANNEL_WEBHOOK_HOST_WILDCARDS = new Set(["", "0.0.0.0", "::", "[::]"])
-
 function isChannelHttpEndpointField(fieldKey: string, field?: ChannelField): boolean {
   const lower = fieldKey.toLowerCase()
   if (
@@ -75,20 +77,13 @@ function isChannelHttpEndpointField(fieldKey: string, field?: ChannelField): boo
   return false
 }
 
-function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string {
-  const value = (raw?.trim() || fallback.trim() || "0.0.0.0").toLowerCase()
-  if (value === "localhost") return "127.0.0.1"
-  return value
-}
-
-function webhookBindHostsOverlap(left: string, right: string): boolean {
-  if (left === right) return true
-  return CHANNEL_WEBHOOK_HOST_WILDCARDS.has(left) || CHANNEL_WEBHOOK_HOST_WILDCARDS.has(right)
-}
-
 function validateProviderAndChannelDeclarations(input: Config.Info, root: string): void {
   if (typeof input.server?.publicUrl === "string" && input.server.publicUrl.trim().length > 0) {
-    assertHttpEndpointUrl(input.server.publicUrl, `${root}.server.publicUrl`)
+    if (!channelServiceBase(input.server.publicUrl.trim())) {
+      throw new ConfigCandidateValidationError({
+        message: `${root}.server.publicUrl: Public URL must be an absolute http:// or https:// base URL without credentials, query string, or fragment.`,
+      })
+    }
   }
 
   for (const [providerID, providerConfig] of Object.entries(input.provider ?? {})) {
@@ -146,7 +141,7 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
     }
   }
 
-  const claimedWebhookListeners: Array<{ channelID: string; host: string; port: number }> = []
+  const claimedWebhookListeners: ChannelWebhookListener[] = []
 
   for (const [channelID, channelConfig] of Object.entries(input.channel ?? {})) {
     if (!channelConfig || typeof channelConfig !== "object") continue
@@ -185,22 +180,17 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
     if (
       catalogEntry.implementation.kind !== "planned" &&
       resolved.enabled &&
-      resolved.status === "configured" &&
-      catalogEntry.id in webhookDefaults
+      resolved.status === "configured"
     ) {
-      const defaults = webhookDefaults[catalogEntry.id as keyof typeof webhookDefaults]
-      const port = resolved.port ?? Number(defaults.port)
-      const host = normalizeWebhookBindHost(resolved.values.webhookHost, defaults.host)
-      if (port > 0) {
-        const collision = claimedWebhookListeners.find(
-          (existing) => existing.port === port && webhookBindHostsOverlap(existing.host, host),
-        )
+      const listener = resolveChannelWebhookListener(catalogEntry.id as ChannelName, resolved.values, resolved.port)
+      if (listener) {
+        const collision = findChannelWebhookListenerConflict(claimedWebhookListeners, listener)
         if (collision) {
           throw new ConfigCandidateValidationError({
-            message: `${root}.channel.${channelID}: webhook listener ${host}:${port} conflicts with enabled channel "${collision.channelID}" (${collision.host}:${collision.port}). Configure distinct webhookPort values.`,
+            message: `${root}.channel.${channelID}: webhook listener ${listener.host}:${listener.port} conflicts with enabled channel "${collision.channelID}" (${collision.host}:${collision.port}). Configure distinct webhookPort values.`,
           })
         }
-        claimedWebhookListeners.push({ channelID, host, port })
+        claimedWebhookListeners.push(listener)
       }
     }
   }
@@ -215,6 +205,12 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
         message: `${root}.mcp.${mcpName}${suffix}: ${first.message}`,
       })
     }
+  }
+  const mcpCollision = findMcpServerRuntimeNameCollision(input.mcp)
+  if (mcpCollision) {
+    throw new ConfigCandidateValidationError({
+      message: `${root}.mcp.${mcpCollision.right}: MCP server "${mcpCollision.right}" collides with "${mcpCollision.left}" after runtime name sanitization ("${mcpCollision.projected}"). Use distinct alphanumeric server names.`,
+    })
   }
 }
 

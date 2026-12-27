@@ -1,9 +1,60 @@
 import z from "zod"
-import { feishuVerificationError, type ChannelName } from "./channel-contracts"
+import { feishuVerificationError, webhookDefaults, type ChannelName } from "./channel-contracts"
 import { ChannelCatalog } from "./catalog"
 
 export const weComAgentId = z.string().trim().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive())
 export const weComAgentIdError = "WeCom agentId must be a positive integer"
+export const callbackEncodingAesKeyError = "EncodingAESKey must be 43 base64 characters decoding to 32 bytes."
+
+export function isValidCallbackEncodingAesKey(raw: string): boolean {
+  const value = raw.trim()
+  if (!/^[A-Za-z0-9+/]{43}$/.test(value)) return false
+  return Buffer.from(`${value}=`, "base64").length === 32
+}
+
+const CHANNEL_WEBHOOK_HOST_WILDCARDS = new Set(["", "0.0.0.0", "::", "[::]"])
+
+export function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string {
+  const value = (raw?.trim() || fallback.trim() || "0.0.0.0").toLowerCase()
+  if (value === "localhost") return "127.0.0.1"
+  return value
+}
+
+export function webhookBindHostsOverlap(left: string, right: string): boolean {
+  if (left === right) return true
+  return CHANNEL_WEBHOOK_HOST_WILDCARDS.has(left) || CHANNEL_WEBHOOK_HOST_WILDCARDS.has(right)
+}
+
+export type ChannelWebhookListener = {
+  channelID: ChannelName
+  host: string
+  port: number
+}
+
+export function resolveChannelWebhookListener(
+  id: ChannelName,
+  values: Record<string, string | undefined>,
+  port?: number,
+): ChannelWebhookListener | undefined {
+  if (!(id in webhookDefaults)) return undefined
+  const defaults = webhookDefaults[id as keyof typeof webhookDefaults]
+  const resolvedPort = port ?? Number(defaults.port)
+  if (!Number.isInteger(resolvedPort) || resolvedPort <= 0) return undefined
+  return {
+    channelID: id,
+    host: normalizeWebhookBindHost(values.webhookHost, defaults.host),
+    port: resolvedPort,
+  }
+}
+
+export function findChannelWebhookListenerConflict(
+  claimed: readonly ChannelWebhookListener[],
+  candidate: ChannelWebhookListener,
+): ChannelWebhookListener | undefined {
+  return claimed.find(
+    (existing) => existing.port === candidate.port && webhookBindHostsOverlap(existing.host, candidate.host),
+  )
+}
 
 export function channelInfo(id: ChannelName) {
   const result = ChannelCatalog.find((item) => item.id === id)
@@ -145,6 +196,13 @@ export function resolveChannel(
   const complete = required.length > 0 && required.every((field) => values[field.key])
   const partial = Object.values(values).some((value) => value !== undefined)
   const endpointError = enabled ? httpEndpointDiagnostic(id, values) : undefined
+  const callbackKeyError =
+    enabled &&
+    (id === "wecom" || id === "dingtalk") &&
+    values.encodingAesKey !== undefined &&
+    !isValidCallbackEncodingAesKey(values.encodingAesKey)
+      ? `Channel ${id} ${callbackEncodingAesKeyError}`
+      : undefined
   const googleChatError =
     enabled && id === "googlechat" && complete ? googleChatServiceAccountDiagnostic(values.serviceAccount) : undefined
   const diagnostic =
@@ -162,13 +220,15 @@ export function resolveChannel(
           }
         : endpointError
           ? { code: "invalid_configuration" as const, channel: id, message: endpointError }
-          : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
-            ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
-            : enabled && id === "feishu" && partial && !values.verificationToken
-              ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
-              : googleChatError
-                ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
-                : undefined
+          : callbackKeyError
+            ? { code: "invalid_configuration" as const, channel: id, message: callbackKeyError }
+            : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
+              ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
+              : enabled && id === "feishu" && partial && !values.verificationToken
+                ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
+                : googleChatError
+                  ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
+                  : undefined
   const status = !enabled
     ? "disabled"
     : diagnostic

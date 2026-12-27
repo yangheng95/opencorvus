@@ -58,6 +58,7 @@ export function parseValidMimeType(raw: string): string | undefined {
   if (semicolon === -1) return essence
   if (semicolon + 1 >= trimmed.length) return undefined
   const normalizedParams: string[] = []
+  const seenParams = new Set<string>()
   let idx = semicolon + 1
   while (idx < trimmed.length) {
     while (idx < trimmed.length && (trimmed[idx] === " " || trimmed[idx] === "\t")) idx++
@@ -67,6 +68,9 @@ export function parseValidMimeType(raw: string): string | undefined {
     if (idx >= trimmed.length || trimmed[idx] !== "=") return undefined
     const name = trimmed.slice(nameStart, idx).trim()
     if (!MIME_TOKEN_RE.test(name)) return undefined
+    const lowerName = name.toLowerCase()
+    if (seenParams.has(lowerName)) return undefined
+    seenParams.add(lowerName)
     idx++ // skip '='
     while (idx < trimmed.length && (trimmed[idx] === " " || trimmed[idx] === "\t")) idx++
     if (idx >= trimmed.length) return undefined
@@ -105,7 +109,7 @@ export function parseValidMimeType(raw: string): string | undefined {
         if (idx >= trimmed.length) return undefined
       }
     }
-    normalizedParams.push(`${name.toLowerCase()}=${value}`)
+    normalizedParams.push(`${lowerName}=${value}`)
   }
   return normalizedParams.length > 0 ? `${essence}; ${normalizedParams.join("; ")}` : essence
 }

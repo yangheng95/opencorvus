@@ -622,7 +622,11 @@ export function MissionRoutes() {
             description: "Mission dispatch accepted",
             content: { "application/json": { schema: resolver(MissionWakeResult) } },
           },
-          ...errors(400, 404),
+          400: badRequestOrNamedErrorResponse(
+            "Mission dispatch request or model configuration rejected",
+            "MissingModelConfigError",
+          ),
+          ...errors(404),
           409: namedErrorResponse(
             "Mission execution is still completing its durable close operation",
             "MissionExecutionClosingError",
@@ -671,7 +675,8 @@ export function MissionRoutes() {
             content: { "application/json": { schema: resolver(MissionWakeResult) } },
           },
           400: badRequestOrNamedErrorResponse(
-            "Mission wake request or immutable Expert Squad snapshot rejected",
+            "Mission wake request, model configuration, or immutable Expert Squad snapshot rejected",
+            "MissingModelConfigError",
             "MissionExpertSquadSnapshotMismatchError",
           ),
           ...errors(404),

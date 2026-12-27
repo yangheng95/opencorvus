@@ -13,7 +13,8 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Plugin } from "@/plugin"
-import { HarnessLiveEventSchema, HarnessStreamQueryBoundSchema } from "@/runtime/harness-protocol"
+import { HarnessLiveEventSchema } from "@/runtime/harness-protocol"
+import { HttpEventCursor } from "@/server/query-schema"
 import { SessionInbox } from "@/session/inbox"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { SessionEventLog } from "@/session/event-log"
@@ -518,7 +519,7 @@ export function SessionEventRoutes() {
       validator(
         "query",
         z.object({
-          afterSeq: HarnessStreamQueryBoundSchema.optional(),
+          afterSeq: HttpEventCursor.optional(),
           follow: z.enum(["true", "false"]).optional(),
           stopWhenIdle: z.enum(["true", "false"]).optional(),
         }),

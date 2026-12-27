@@ -1,7 +1,7 @@
 import { adapt, deadline, type Serve, type Server } from "./http"
 import type { IncomingMessage, MessageHandler } from "../adapter"
 
-export type Admit = (message: IncomingMessage, prepare?: () => void) => Promise<Response | undefined>
+export type Admit = (message: IncomingMessage, onAccepted?: () => void) => Promise<Response | undefined>
 type ListenerOptions = Omit<Parameters<Serve>[0], "fetch"> & {
   fetch: (request: Request, admit: Admit) => Response | Promise<Response>
 }
@@ -44,11 +44,11 @@ export class ListenerOwner {
     }
     const owner = { signal }
     const current = () => this.owner === owner && !signal?.aborted
-    const admit: Admit = async (message, prepare) => {
+    const admit: Admit = async (message, onAccepted) => {
       if (!current() || !handler) return unavailable()
       try {
-        prepare?.()
         await handler(message)
+        onAccepted?.()
       } catch (error) {
         return permanentRejection(error) ?? unavailable()
       }

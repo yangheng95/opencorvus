@@ -347,14 +347,14 @@ function inspectArtifactSpaceFtsConsistency(sqlite: SQLite): string[] {
 export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Object.freeze([
   Object.freeze({
     name: "memory_fts",
-    definitionVersion: "memory_fts@v3-exclude-host-owned",
+    definitionVersion: "memory_fts@v4-nfc-nul-safe",
     ddl: MEMORY_FTS_DDL,
     populate: populateMemoryFts,
     inspectConsistency: inspectMemoryFtsConsistency,
   }),
   Object.freeze({
     name: "memory_rollout_fts",
-    definitionVersion: "memory_rollout_fts@v1-han-rollout",
+    definitionVersion: "memory_rollout_fts@v2-nfc-nul-safe",
     ddl: MEMORY_ROLLOUT_FTS_DDL,
     populate: populateMemoryRolloutFts,
     inspectConsistency: inspectMemoryRolloutFtsConsistency,

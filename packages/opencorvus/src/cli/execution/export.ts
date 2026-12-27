@@ -76,9 +76,11 @@ export async function exportSession(
       ? await (async () => {
           const snapshot = messages as Parameters<typeof collectSnapshotAttachmentReferences>[0]
           const artifacts: InteractiveArtifactRecord[] = []
+          const seenArtifacts = new Set<string>()
           for (const { parts } of snapshot) {
             for (const part of parts) {
-              if (part.type !== "interactive-artifact") continue
+              if (part.type !== "interactive-artifact" || seenArtifacts.has(part.artifactID)) continue
+              seenArtifacts.add(part.artifactID)
               artifacts.push(InteractiveArtifactRecord.parse(await runRequest("interactiveArtifact.readSessionArtifact",
                 target.sdk.interactiveArtifact.readSessionArtifact({ sessionID, artifactID: part.artifactID }, { signal }))))
             }

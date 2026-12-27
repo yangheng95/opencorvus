@@ -1,5 +1,9 @@
 import { providerFailure, DeliveryRejectedError } from "../adapter"
-import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import {
+  callbackEncodingAesKeyError,
+  isValidCallbackEncodingAesKey,
+  webhookDefaults,
+} from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { randomBytes } from "node:crypto"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
@@ -56,6 +60,7 @@ export class DingTalkAdapter implements ChannelAdapter {
     this.encodingAesKey = opts.encodingAesKey
     if (!this.callbackToken.trim()) throw new Error("DingTalk callback token is required")
     if (!this.encodingAesKey.trim()) throw new Error("DingTalk EncodingAESKey is required")
+    if (!isValidCallbackEncodingAesKey(this.encodingAesKey)) throw new Error(`DingTalk ${callbackEncodingAesKeyError}`)
     this.host = opts.host ?? webhookDefaults.dingtalk.host
     this.port = opts.port ?? webhookDefaults.dingtalk.port
     this.hook = path(opts.path, webhookDefaults.dingtalk.path)
@@ -182,14 +187,36 @@ export class DingTalkAdapter implements ChannelAdapter {
       parsed = undefined
     }
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    if (parsed.challenge !== undefined && typeof parsed.challenge !== "string") {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    if (typeof parsed.challenge === "string" && parsed.challenge) {
+      return this.encryptedResponse(parsed.challenge, url)
+    }
+    if (parsed.text !== undefined) {
+      if (!isRecord(parsed.text) || (parsed.text.content !== undefined && typeof parsed.text.content !== "string")) {
+        return Response.json({ error: "invalid body" }, { status: 400 })
+      }
+    }
+    if (
+      (parsed.conversationId !== undefined && typeof parsed.conversationId !== "string") ||
+      (parsed.senderStaffId !== undefined && typeof parsed.senderStaffId !== "string") ||
+      (parsed.msgId !== undefined && typeof parsed.msgId !== "string") ||
+      (parsed.sessionWebhook !== undefined && typeof parsed.sessionWebhook !== "string") ||
+      (parsed.sessionWebhookExpiredTime !== undefined &&
+        (typeof parsed.sessionWebhookExpiredTime !== "number" || !Number.isFinite(parsed.sessionWebhookExpiredTime)))
+    ) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
     const body = parsed as Body
-    if (body.challenge) return this.encryptedResponse(body.challenge, url)
 
-    const channel = body.conversationId
-    const user = body.senderStaffId
-    const thread = body.msgId
+    const channel = body.conversationId?.trim()
+    const user = body.senderStaffId?.trim()
+    const thread = body.msgId?.trim()
     const text = (body.text?.content ?? "").trim()
     if (!channel || !user || !thread || !text) return this.encryptedResponse("success", url)
+    const nextWebhook = body.sessionWebhook?.trim()
+    const nextExpiresAt = body.sessionWebhookExpiredTime
     const failure = await admit(
       {
         id: thread,
@@ -200,14 +227,26 @@ export class DingTalkAdapter implements ChannelAdapter {
         text,
       },
       () => {
-        if (body.sessionWebhook) {
-          setBoundedMapEntry(
-            this.webhooks,
-            channel,
-            { url: body.sessionWebhook, expiresAt: body.sessionWebhookExpiredTime },
-            DingTalkAdapter.MAX_WEBHOOKS,
-          )
+        if (!nextWebhook) return
+        const now = Date.now()
+        const existing = this.webhooks.get(channel)
+        const existingValid = existing !== undefined && (existing.expiresAt === undefined || existing.expiresAt > now)
+        const nextExpired = nextExpiresAt !== undefined && nextExpiresAt <= now
+        if (existingValid && nextExpired) return
+        if (
+          existingValid &&
+          existing.expiresAt !== undefined &&
+          nextExpiresAt !== undefined &&
+          nextExpiresAt < existing.expiresAt
+        ) {
+          return
         }
+        setBoundedMapEntry(
+          this.webhooks,
+          channel,
+          { url: nextWebhook, expiresAt: nextExpiresAt },
+          DingTalkAdapter.MAX_WEBHOOKS,
+        )
       },
     )
     if (failure) return failure

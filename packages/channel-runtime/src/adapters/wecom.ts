@@ -1,17 +1,79 @@
-import { weComAgentId, weComAgentIdError } from "@opencorvus-ai/channel-config"
+import {
+  callbackEncodingAesKeyError,
+  isValidCallbackEncodingAesKey,
+  weComAgentId,
+  weComAgentIdError,
+  webhookDefaults,
+} from "@opencorvus-ai/channel-config"
 import { providerFailure, providerError } from "../adapter"
-import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
 import { decryptCallbackEnvelope, encryptedXml, verifyCallbackSignature } from "./callback-crypto"
 
-function pick(xml: string, tag: string) {
-  const cdata = new RegExp(`<${tag}>\\s*<!\\[CDATA\\[(.*?)\\]\\]>\\s*<\\/${tag}>`, "s")
-  const plain = new RegExp(`<${tag}>(.*?)<\\/${tag}>`, "s")
-  const byCdata = xml.match(cdata)?.[1]
-  if (byCdata !== undefined) return byCdata
-  return xml.match(plain)?.[1]
+function decodeXmlEntities(raw: string): string {
+  return raw.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (match, entity: string) => {
+    switch (entity) {
+      case "amp":
+        return "&"
+      case "lt":
+        return "<"
+      case "gt":
+        return ">"
+      case "quot":
+        return '"'
+      case "apos":
+        return "'"
+      default: {
+        const code = entity.startsWith("#x")
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10)
+        if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+          return match
+        }
+        return String.fromCodePoint(code)
+      }
+    }
+  })
+}
+
+/** Restricted XML element text reader: joins adjacent text and CDATA nodes and decodes standard/numeric entities. */
+function pick(xml: string, tag: string): string | undefined {
+  const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>`)
+  const openMatch = openRe.exec(xml)
+  if (!openMatch) return undefined
+  const bodyStart = openMatch.index + openMatch[0].length
+  const closeTag = `</${tag}>`
+  let cursor = bodyStart
+  let out = ""
+  while (cursor < xml.length) {
+    if (xml.startsWith("<![CDATA[", cursor)) {
+      const cdataEnd = xml.indexOf("]]>", cursor + 9)
+      if (cdataEnd === -1) return undefined
+      out += xml.slice(cursor + 9, cdataEnd)
+      cursor = cdataEnd + 3
+      continue
+    }
+    if (xml.startsWith(closeTag, cursor)) {
+      return out
+    }
+    const nextLt = xml.indexOf("<", cursor)
+    if (nextLt === -1) return undefined
+    if (nextLt > cursor) {
+      out += decodeXmlEntities(xml.slice(cursor, nextLt))
+      cursor = nextLt
+      continue
+    }
+    // Skip XML comments inside the element; reject unexpected nested elements.
+    if (xml.startsWith("<!--", cursor)) {
+      const commentEnd = xml.indexOf("-->", cursor + 4)
+      if (commentEnd === -1) return undefined
+      cursor = commentEnd + 3
+      continue
+    }
+    return undefined
+  }
+  return undefined
 }
 
 export class WeComAdapter implements ChannelAdapter {
@@ -50,6 +112,7 @@ export class WeComAdapter implements ChannelAdapter {
     this.encodingAesKey = opts.encodingAesKey
     if (!this.callbackToken.trim()) throw new Error("WeCom callback token is required")
     if (!this.encodingAesKey.trim()) throw new Error("WeCom EncodingAESKey is required")
+    if (!isValidCallbackEncodingAesKey(this.encodingAesKey)) throw new Error(`WeCom ${callbackEncodingAesKeyError}`)
     this.host = opts.host ?? webhookDefaults.wecom.host
     this.port = opts.port ?? webhookDefaults.wecom.port
     this.hook = path(opts.path, webhookDefaults.wecom.path)

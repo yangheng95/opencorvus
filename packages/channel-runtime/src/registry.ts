@@ -1,4 +1,12 @@
-import { ChannelCatalog, type ChannelName, channelRequiredFields, resolveChannel } from "@opencorvus-ai/channel-config"
+import {
+  ChannelCatalog,
+  type ChannelName,
+  type ChannelWebhookListener,
+  channelRequiredFields,
+  findChannelWebhookListenerConflict,
+  resolveChannel,
+  resolveChannelWebhookListener,
+} from "@opencorvus-ai/channel-config"
 import type { ChannelAdapter } from "./adapter"
 import type { ChannelRuntimeStartReceipt } from "./contracts"
 
@@ -140,6 +148,7 @@ export function registerAdapters(
     code: "invalid_webhook_port" | "invalid_configuration"
     message: string
   }> = []
+  const claimedListeners: ChannelWebhookListener[] = []
   for (const item of ChannelCatalog) {
     if (item.implementation.kind === "planned") continue
     const state = resolveChannel(item.id, undefined, env)
@@ -152,6 +161,17 @@ export function registerAdapters(
       if (state.status === "partial")
         warns.push(`Skip ${item.id} channel: missing required env. Need: ${need(item.id)}.`)
       continue
+    }
+    const listener = resolveChannelWebhookListener(item.id, state.values, state.port)
+    if (listener) {
+      const collision = findChannelWebhookListenerConflict(claimedListeners, listener)
+      if (collision) {
+        const message = `Channel ${item.id} webhook listener ${listener.host}:${listener.port} conflicts with enabled channel "${collision.channelID}" (${collision.host}:${collision.port}). Configure distinct webhookPort values.`
+        diagnostics.push({ channel: item.id, code: "invalid_webhook_port", message })
+        warns.push(message)
+        continue
+      }
+      claimedListeners.push(listener)
     }
     let adapter: ChannelAdapter
     try {

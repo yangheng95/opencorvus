@@ -49,8 +49,20 @@ export function decodeStreamSocketControl(value: unknown): StreamSocketControl {
 /** Per-socket wire ordering. Dispatch can fail before a response or while reading its body. */
 export function createStreamSocketDecoder(onEvent: (data: string, parsed: ParsedStreamEvent) => void = () => {}) {
   const reader = createEventReader()
+  let lastEventId: string | undefined
+  let retry: number | undefined
   function deliver(bytes?: Uint8Array) {
-    for (const event of reader(bytes)) if (event.data !== undefined) onEvent(event.data, event)
+    for (const event of reader(bytes)) {
+      if (event.id !== undefined) lastEventId = event.id
+      if (event.retry !== undefined) retry = event.retry
+      if (event.data !== undefined) {
+        onEvent(event.data, {
+          ...event,
+          ...(lastEventId !== undefined ? { id: lastEventId } : {}),
+          ...(retry !== undefined ? { retry } : {}),
+        })
+      }
+    }
   }
   let phase: "waiting" | "streaming" | "rejected" | "ended" = "waiting"
   return (frame: unknown): StreamSocketControl | { type: "data"; bytes: ArrayBuffer } => {

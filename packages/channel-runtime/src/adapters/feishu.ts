@@ -212,21 +212,46 @@ export class FeishuAdapter implements ChannelAdapter {
     const eventType = body.header?.event_type
     if (eventType !== "im.message.receive_v1") return Response.json({ ok: true })
 
-    const msg = body.event?.message
-    if (!msg?.chat_id || !msg.message_id) return Response.json({ ok: true })
+    if (body.event !== undefined && !isRecord(body.event)) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    const rawMsg = body.event?.message
+    if (rawMsg !== undefined && !isRecord(rawMsg)) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    if (!rawMsg) return Response.json({ ok: true })
+    if (
+      (rawMsg.chat_id !== undefined && typeof rawMsg.chat_id !== "string") ||
+      (rawMsg.message_id !== undefined && typeof rawMsg.message_id !== "string") ||
+      (rawMsg.root_id !== undefined && typeof rawMsg.root_id !== "string") ||
+      (rawMsg.parent_id !== undefined && typeof rawMsg.parent_id !== "string") ||
+      (rawMsg.message_type !== undefined && typeof rawMsg.message_type !== "string") ||
+      (rawMsg.content !== undefined && typeof rawMsg.content !== "string")
+    ) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    const msg = rawMsg as NonNullable<NonNullable<Body["event"]>["message"]>
+    const chatID = msg.chat_id?.trim()
+    const messageID = msg.message_id?.trim()
+    if (!chatID || !messageID) return Response.json({ ok: true })
     if (msg.message_type && msg.message_type !== "text") return Response.json({ ok: true })
     if (body.event?.sender?.sender_type === "app") return Response.json({ ok: true })
 
     const text = clean(parse(msg.content ?? ""))
     if (!text) return Response.json({ ok: true })
 
-    const user = body.event?.sender?.sender_id?.open_id ?? body.event?.sender?.sender_id?.user_id ?? "unknown"
-    const thread = msg.root_id ?? msg.parent_id ?? msg.message_id
+    const nonEmpty = (value: unknown): string | undefined =>
+      typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+    const user =
+      nonEmpty(body.event?.sender?.sender_id?.open_id) ??
+      nonEmpty(body.event?.sender?.sender_id?.user_id) ??
+      "unknown"
+    const thread = nonEmpty(msg.root_id) ?? nonEmpty(msg.parent_id) ?? messageID
 
     const failure = await admit({
-      id: msg.message_id,
+      id: messageID,
       platform: this.platform,
-      channel: msg.chat_id,
+      channel: chatID,
       thread,
       user,
       text,

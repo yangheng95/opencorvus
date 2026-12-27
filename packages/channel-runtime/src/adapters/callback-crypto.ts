@@ -1,3 +1,4 @@
+import { callbackEncodingAesKeyError, isValidCallbackEncodingAesKey } from "@opencorvus-ai/channel-config"
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto"
 
 type SignatureInput = {
@@ -29,10 +30,8 @@ export function safeEqual(left: string, right: string) {
 
 function aesKey(encodingAesKey: string) {
   const value = encodingAesKey.trim()
-  if (!/^[A-Za-z0-9+/]{43}$/.test(value)) throw new Error("EncodingAESKey must be 43 base64 characters")
-  const key = Buffer.from(`${value}=`, "base64")
-  if (key.length !== 32) throw new Error("EncodingAESKey must decode to 32 bytes")
-  return key
+  if (!isValidCallbackEncodingAesKey(value)) throw new Error(callbackEncodingAesKeyError)
+  return Buffer.from(`${value}=`, "base64")
 }
 
 function pkcs7Unpad(value: Buffer) {

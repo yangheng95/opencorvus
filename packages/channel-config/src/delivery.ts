@@ -38,14 +38,7 @@ export function splitText(text: string, limit = standardTextLimit): string[] {
 }
 
 export function polishText(text: string): string {
-  const normalized = text
-    .replace(/\r\n/g, "\n")
-    .replace(/\u00a0/g, " ")
-    .trim()
-  if (!normalized) return ""
-  return normalized
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
+  const normalized = text.replace(/\r\n/g, "\n")
+  if (!normalized.replace(/\u00a0/g, " ").trim()) return ""
+  return normalized.replace(/^\n+|\n+$/g, "").replace(/\n{3,}/g, "\n\n")
 }

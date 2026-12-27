@@ -10,7 +10,7 @@ import { withKeyedLock } from "../util/lock"
 import { FileTime } from "./time"
 import { Format } from "../format"
 import { log } from "./contracts"
-import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, isMissingPathError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64 } from "./paths"
+import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64 } from "./paths"
 import { readResolvedContent, readOnlyFile, isUtf8Text } from "./read"
 import * as Contracts from "./contracts"
 import * as Read from "./read"
@@ -176,6 +176,9 @@ export namespace File {
         if (error && typeof error === "object" && (error as { code?: string }).code === "EEXIST") {
           throw fileConflict({ path: file })
         }
+        if (isPathTooLongError(error)) {
+          throw fileInvalidPath({ path: file, message: `File path exceeds host path length limit: ${file}` })
+        }
         throw error
       }
     } else {
@@ -184,6 +187,9 @@ export namespace File {
       } catch (error) {
         if (error && typeof error === "object" && (error as { code?: string }).code === "EEXIST") {
           throw fileConflict({ path: file })
+        }
+        if (isPathTooLongError(error)) {
+          throw fileInvalidPath({ path: file, message: `File path exceeds host path length limit: ${file}` })
         }
         throw error
       }

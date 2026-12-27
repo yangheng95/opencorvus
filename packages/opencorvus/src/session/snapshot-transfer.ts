@@ -66,7 +66,12 @@ export function collectSnapshotAttachmentReferences(
   messages: readonly Message.WithParts[], projectID: string, artifacts: readonly InteractiveArtifactRecord[] = [],
 ) {
   const byUrl = new Map<string, SnapshotAttachmentReference>()
-  const ownedArtifacts = new Map(artifacts.map(item => [item.id, item]))
+  const ownedArtifacts = new Map<string, InteractiveArtifactRecord>()
+  for (const item of artifacts) {
+    if (ownedArtifacts.has(item.id)) invalid("artifacts", "Duplicate or unreferenced artifact")
+    ownedArtifacts.set(item.id, item)
+  }
+  const referencedArtifacts = new Set<string>()
   const add = (candidate: { url: string; mime?: string; filename?: string; sha?: string; size?: number }) => {
     const located = AttachmentStore.nameFromUrl(candidate.url)
     if (!located) return
@@ -100,12 +105,14 @@ export function collectSnapshotAttachmentReferences(
         const artifact = ownedArtifacts.get(part.artifactID)
         if (!artifact || artifact.messageID !== message.info.id || artifact.sessionID !== message.info.sessionID)
           invalid(part.artifactID, "Missing or mismatched artifact owner")
-        interactiveArtifactAttachments(artifact.payload).forEach(add)
-        ownedArtifacts.delete(artifact.id)
+        if (!referencedArtifacts.has(artifact.id)) {
+          interactiveArtifactAttachments(artifact.payload).forEach(add)
+          referencedArtifacts.add(artifact.id)
+        }
       }
     }
   }
-  if (ownedArtifacts.size || new Set(artifacts.map(item => item.id)).size !== artifacts.length)
+  if (referencedArtifacts.size !== ownedArtifacts.size)
     invalid("artifacts", "Duplicate or unreferenced artifact")
   return Array.from(byUrl.values())
 }

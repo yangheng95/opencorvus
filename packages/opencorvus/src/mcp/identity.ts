@@ -6,15 +6,35 @@ import { NotFoundError } from "../storage/db"
 import { McpAuth } from "./auth"
 import { Instance } from "../project/instance"
 
+export function sanitizeMcpRuntimeIdentifier(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, "_")
+}
+
+export function findMcpServerRuntimeNameCollision(
+  mcp: Record<string, McpEntry> | undefined,
+): { left: string; right: string; projected: string } | undefined {
+  if (!mcp) return undefined
+  const seen = new Map<string, string>()
+  for (const [serverID, entry] of Object.entries(mcp).sort(([a], [b]) => compareCanonicalStrings(a, b))) {
+    if (!isMcpConfigured(entry) || entry.enabled === false) continue
+    const projected = sanitizeMcpRuntimeIdentifier(serverID)
+    const existing = seen.get(projected)
+    if (existing && existing !== serverID) {
+      return { left: existing, right: serverID, projected }
+    }
+    seen.set(projected, serverID)
+  }
+  return undefined
+}
+
 export function projectMcpRuntimeNames<T>(input: {
   ownerRef: string
   separator: "_" | ":"
   capabilities: readonly { serverID: string; capabilityName: string; value: T }[]
 }): readonly { runtimeName: string; value: T }[] {
-  const sanitize = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "_")
   const projected = new Map<string, { rawRef: string; value: T }>()
   for (const capability of input.capabilities) {
-    const runtimeName = `${sanitize(capability.serverID)}${input.separator}${sanitize(capability.capabilityName)}`
+    const runtimeName = `${sanitizeMcpRuntimeIdentifier(capability.serverID)}${input.separator}${sanitizeMcpRuntimeIdentifier(capability.capabilityName)}`
     const rawRef = JSON.stringify([capability.serverID, capability.capabilityName])
     const existing = projected.get(runtimeName)
     if (existing && existing.rawRef !== rawRef) {

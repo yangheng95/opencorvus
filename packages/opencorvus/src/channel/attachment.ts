@@ -5,6 +5,7 @@ import { Global } from "@/global"
 import { Config } from "@/config/config"
 import { assertRawBase64Payload } from "@/util/base64"
 import { isLoopbackHost } from "@/sandbox/network-proxy"
+import { channelServiceBase } from "@opencorvus-ai/channel-config"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import * as fs from "node:fs/promises"
 import path from "node:path"
@@ -137,9 +138,13 @@ export namespace ChannelAttachment {
       throw cause
     }
     const token = sign(id, expires)
-    const url = token
-      ? `${base}/channel/attachment/${id}?e=${expires}&s=${token}`
-      : `${base}/channel/attachment/${id}`
+    const targetUrl = new URL(`${base}/`)
+    targetUrl.pathname = `${targetUrl.pathname.replace(/\/+$/, "")}/channel/attachment/${id}`
+    if (token) {
+      targetUrl.searchParams.set("e", String(expires))
+      targetUrl.searchParams.set("s", token)
+    }
+    const url = targetUrl.toString()
     return {
       id,
       url,
@@ -325,21 +330,13 @@ export namespace ChannelAttachment {
 }
 
 function validatePublicBaseUrl(raw: string): string {
-  const value = trim(raw)
-  let parsed: URL
-  try {
-    parsed = new URL(value)
-  } catch {
+  const normalized = channelServiceBase(raw.trim())
+  if (!normalized) {
     throw new ChannelAttachment.ConfigError({
-      message: "Configured public URL must be an absolute http:// or https:// URL.",
+      message: "Configured public URL must be an absolute http:// or https:// base URL without credentials, query string, or fragment.",
     })
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new ChannelAttachment.ConfigError({
-      message: `Configured public URL must use http:// or https:// (got ${parsed.protocol}).`,
-    })
-  }
-  return value
+  return normalized
 }
 
 async function publicUrl() {

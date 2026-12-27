@@ -23,6 +23,18 @@ export namespace UsageLedger {
     ),
   }
 
+  function assertNonNegativeSafeInteger(value: number, field: string): void {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`UsageLedger.record requires a non-negative safe integer for ${field} (received ${String(value)})`)
+    }
+  }
+
+  function assertNonNegativeFinite(value: number, field: string): void {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`UsageLedger.record requires a finite non-negative number for ${field} (received ${String(value)})`)
+    }
+  }
+
   export function record(input: {
     occurredAt?: number
     providerID: string
@@ -36,6 +48,14 @@ export namespace UsageLedger {
     callID?: string
     onRecorded?: (usageID: string, db: Database.TxOrDb) => void
   }): string {
+    if (input.occurredAt !== undefined) assertNonNegativeSafeInteger(input.occurredAt, "occurredAt")
+    assertNonNegativeSafeInteger(input.tokens.input, "tokens.input")
+    assertNonNegativeSafeInteger(input.tokens.output, "tokens.output")
+    assertNonNegativeSafeInteger(input.tokens.reasoning, "tokens.reasoning")
+    assertNonNegativeSafeInteger(input.tokens.cache.read, "tokens.cache.read")
+    assertNonNegativeSafeInteger(input.tokens.cache.write, "tokens.cache.write")
+    assertNonNegativeSafeInteger(input.tokens.total, "tokens.total")
+    assertNonNegativeFinite(input.costUSD, "costUSD")
     return Database.immediateTransaction((db) => {
       const prior = input.callID && RsiBudgetLedger.receipt(db, input.callID)
       if (prior && (prior.micro !== null || input.billing?.status !== "priced")) return prior.usage_id
@@ -317,12 +337,14 @@ export namespace UsageStats {
     }
     const ordering = (left: { summary: Summary }, right: { summary: Summary }) =>
       right.summary.tokens.total - left.summary.tokens.total || right.summary.costUSD - left.summary.costUSD
+    const clampShare = (part: number) =>
+      totalTokens <= 0 ? 0 : Math.min(1, Math.max(0, part / totalTokens))
     return {
       providers: [...providers.entries()]
         .map(([providerID, value]) => ({
           providerID,
           modelCount: value.models.size,
-          share: totalTokens === 0 ? 0 : value.summary.tokens.total / totalTokens,
+          share: clampShare(value.summary.tokens.total),
           summary: finishSummary(value.summary),
         }))
         .sort((left, right) => ordering(left, right) || left.providerID.localeCompare(right.providerID)),
@@ -330,7 +352,7 @@ export namespace UsageStats {
         .map((value) => ({
           providerID: value.providerID,
           modelID: value.modelID,
-          share: totalTokens === 0 ? 0 : value.summary.tokens.total / totalTokens,
+          share: clampShare(value.summary.tokens.total),
           summary: finishSummary(value.summary),
         }))
         .sort(
@@ -427,19 +449,21 @@ export namespace UsageStats {
   }
 
   export function fromLedgerRow(row: typeof ProviderUsageEventTable.$inferSelect): Record {
+    const safeToken = (value: number) => (Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0)
+    const safeCost = (value: number) => (Number.isFinite(value) && value > 0 ? value : 0)
     return {
       id: row.id,
       occurredAt: row.occurred_at,
       providerID: row.provider_id,
       modelID: row.model_id,
       tokens: {
-        input: row.input_tokens,
-        output: row.output_tokens,
-        reasoning: row.reasoning_tokens,
-        cache: { read: row.cache_read_tokens, write: row.cache_write_tokens },
-        total: row.total_tokens,
+        input: safeToken(row.input_tokens),
+        output: safeToken(row.output_tokens),
+        reasoning: safeToken(row.reasoning_tokens),
+        cache: { read: safeToken(row.cache_read_tokens), write: safeToken(row.cache_write_tokens) },
+        total: safeToken(row.total_tokens),
       },
-      costUSD: row.cost_usd,
+      costUSD: safeCost(row.cost_usd),
       billing: row.billing_status === "unknown" ? undefined : { status: row.billing_status },
     }
   }

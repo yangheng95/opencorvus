@@ -2,12 +2,20 @@ import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 
 const HAN_BOUNDARY = /\p{Script=Han}/gu
 const HAN_CHARACTER = /\p{Script=Han}/u
+const COMBINING_MARK = /\p{M}/u
 const EXCERPT_CONTEXT_CODE_UNITS = 80
 
-/** Version 14's persisted full-text search (FTS) text contract. Changes to this
- * transform require another versioned migration; canonical chunks stay intact. */
+function isNfcContinuation(character: string): boolean {
+  if (COMBINING_MARK.test(character)) return true
+  const code = character.codePointAt(0)
+  return code !== undefined && ((code >= 0x1161 && code <= 0x1175) || (code >= 0x11a8 && code <= 0x11c2))
+}
+
+/** Versioned persisted full-text search (FTS) text contract: replaces NUL bytes so
+ * SQLite FTS5 C-string highlight cannot truncate, composes to NFC so decomposed Hangul
+ * and accents match canonical queries, and separates Han characters. */
 export function memoryIndexTextV1(source: string): string {
-  return source.replace(HAN_BOUNDARY, " $& ")
+  return source.replace(/\0/g, " ").normalize("NFC").replace(HAN_BOUNDARY, " $& ")
 }
 
 // Compose before extracting words so a combining accent cannot split a filename mid-word.
@@ -162,20 +170,29 @@ export function memorySourceExcerpt(
     throw new MemorySearchExcerptError()
   }
   const { start, end } = highlightedWindow(highlighted, markers)
+  const units = Array.from(source)
   let sourceOffset = 0
   let indexOffset = 0
   let left: number | undefined
   let right: number | undefined
-  for (const character of source) {
-    const han = HAN_CHARACTER.test(character)
-    const characterStart = indexOffset + (han ? 1 : 0)
-    const characterEnd = characterStart + character.length
-    if (characterEnd > start && characterStart < end) {
-      left ??= sourceOffset
-      right = sourceOffset + character.length
+  for (let i = 0; i < units.length; ) {
+    let cluster = units[i]!
+    i++
+    while (i < units.length && isNfcContinuation(units[i]!)) {
+      cluster += units[i]!
+      i++
     }
-    indexOffset += character.length + (han ? 2 : 0)
-    sourceOffset += character.length
+    const clusterIndexed = memoryIndexTextV1(cluster)
+    const leadingPad = clusterIndexed.startsWith(" ") && !cluster.startsWith(" ") && !cluster.startsWith("\0") ? 1 : 0
+    const trailingPad = clusterIndexed.endsWith(" ") && !cluster.endsWith(" ") && !cluster.endsWith("\0") ? 1 : 0
+    const clusterStart = indexOffset + leadingPad
+    const clusterEnd = indexOffset + clusterIndexed.length - trailingPad
+    if (clusterEnd > start && clusterStart < end) {
+      left ??= sourceOffset
+      right = sourceOffset + cluster.length
+    }
+    indexOffset += clusterIndexed.length
+    sourceOffset += cluster.length
     if (indexOffset >= end) break
   }
   if (left === undefined || right === undefined) throw new MemorySearchExcerptError()
