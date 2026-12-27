@@ -784,22 +784,33 @@ async function diagnosticsForEditor(input: EditorDocument) {
 async function hoverForEditor(input: EditorPosition) {
   const { workspaceRoot, line, character, content, signal } = input
   const { absolute: file, relative } = await editorFile(workspaceRoot, input.path)
+  if (!enabled(input.config)) return { status: "disabled" as const, found: false }
   const service = await editorService({ ...input, path: relative }, file)
-  if (!service) return { found: false }
-  if (service.kind === "typescript") return scripts.hover(workspaceRoot, file, line, character, content, service.idle)
+  if (!service) return { status: "unavailable" as const, found: false }
+  if (service.kind === "typescript") {
+    return { status: "ok" as const, ...scripts.hover(workspaceRoot, file, line, character, content, service.idle) }
+  }
   const raw = await service.client.hover(file, service.text, { line: line - 1, character: character - 1 }, signal, false)
   const hover = wireHover.safeParse(raw)
-  if (!hover.success) return { found: false }
+  if (!hover.success) return { status: "ok" as const, found: false }
   const { contents, range } = hover.data
-  return { found: true, contents: Array.isArray(contents) ? contents.join("\n\n") : contents, range: range && editorRange(range) }
+  return {
+    status: "ok" as const,
+    found: true,
+    contents: Array.isArray(contents) ? contents.join("\n\n") : contents,
+    range: range && editorRange(range),
+  }
 }
 
 async function definitionForEditor(input: EditorPosition) {
   const { workspaceRoot, line, character, content, signal } = input
   const { absolute: file, relative } = await editorFile(workspaceRoot, input.path)
+  if (!enabled(input.config)) return { status: "disabled" as const, locations: [] }
   const service = await editorService({ ...input, path: relative }, file)
-  if (!service) return { locations: [] }
-  if (service.kind === "typescript") return { locations: scripts.definition(workspaceRoot, file, line, character, content, service.idle) }
+  if (!service) return { status: "unavailable" as const, locations: [] }
+  if (service.kind === "typescript") {
+    return { status: "ok" as const, locations: scripts.definition(workspaceRoot, file, line, character, content, service.idle) }
+  }
   const raw = await service.client.definition(file, service.text, { line: line - 1, character: character - 1 }, signal, false)
   const locations = (Array.isArray(raw) ? raw : [raw]).flatMap(value => {
     const loc = wireLocation.safeParse(value)
@@ -807,7 +818,7 @@ async function definitionForEditor(input: EditorPosition) {
     const relative = scripts.workspaceRelative(workspaceRoot, uriToFilePath(loc.data.uri))
     return relative ? [{ path: relative, ...editorRange(loc.data.range) }] : []
   })
-  return { locations }
+  return { status: "ok" as const, locations }
 }
 
 async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; limit?: number }) {

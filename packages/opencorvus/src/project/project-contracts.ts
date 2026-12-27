@@ -51,6 +51,24 @@ export const DuplicateWorktreeIdentityError = NamedError.create(
   }),
 )
 
+export const ExecutionDirectoryProjectConflictError = NamedError.create(
+  "ProjectExecutionDirectoryConflictError",
+  z.object({
+    directory: z.string(),
+    projectID: z.string(),
+    expectedProjectID: z.string(),
+    message: z.string(),
+  }),
+)
+
+export const ExecutionDirectoryNotGitError = NamedError.create(
+  "ProjectExecutionDirectoryNotGitError",
+  z.object({
+    directory: z.string(),
+    message: z.string(),
+  }),
+)
+
 export const Icon = z
   .object({
     url: z.string().optional(),

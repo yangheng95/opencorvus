@@ -223,12 +223,16 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       await disposeSessionRuntimes(cancellation.promptSessions, signal, runtimeResidue)
     }
     const rootMetadata = root.metadata as Record<string, unknown> | undefined
+function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined): boolean {
+  return metadata?.globalChatStart !== undefined || metadata?.globalConversationCreation !== undefined
+}
+
     if (
       deletionSessions.length !== ids.length ||
       initialBindings.length > 0 ||
       root.kind === "mission" ||
       rootMetadata?.panelCreation !== undefined ||
-      rootMetadata?.globalChatStart !== undefined ||
+      isGlobalChatOwnedSession(rootMetadata) ||
       Database.use((db) => hasIndependentSideHistoryReference(db, root.projectID, ids))
     ) {
       const tasksForDelete: TaskRow[] = []

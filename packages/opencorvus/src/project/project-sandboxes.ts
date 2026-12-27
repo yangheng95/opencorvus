@@ -1,11 +1,17 @@
 import { acquireRegistrationAdmissions, capturePhysicalRegistrationAuthority } from "./registration-authority"
 import { Filesystem } from "../util/filesystem"
-import { Database, eq } from "../storage/db"
+import { Database, NotFoundError, eq } from "../storage/db"
 import { ProjectTable } from "./project.sql"
 import { GlobalBus } from "@/bus/global"
 import { ProjectDirectoryAdmission } from "./directory-admission"
 import { addSandboxRow, findByRegisteredDirectory, removeSandboxRows } from "./project-registry"
-import { DirectoryOccurrenceChangedError, Event, type Info } from "./project-contracts"
+import {
+  DirectoryOccurrenceChangedError,
+  Event,
+  ExecutionDirectoryNotGitError,
+  ExecutionDirectoryProjectConflictError,
+  type Info,
+} from "./project-contracts"
 import { isGitRepo } from "./project-identity"
 
 export async function addSandbox(id: string, directory: string) {
@@ -83,13 +89,16 @@ export async function registerExecutionDirectory(
   const ownerExists = Database.use((db) =>
     db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get(),
   )
-  if (!ownerExists) throw new Error(`Project not found: ${projectID}`)
+  if (!ownerExists) throw new NotFoundError({ message: `Project not found: ${projectID}` })
   const registered = findByRegisteredDirectory(target)
   if (registered) {
     if (registered.project.id !== projectID) {
-      throw new Error(
-        `Task execution directory ${target} belongs to project ${registered.project.id}, expected ${projectID}`,
-      )
+      throw new ExecutionDirectoryProjectConflictError({
+        directory: target,
+        projectID: registered.project.id,
+        expectedProjectID: projectID,
+        message: `Task execution directory ${target} belongs to project ${registered.project.id}, expected ${projectID}`,
+      })
     }
     if (admission) {
       ProjectDirectoryAdmission.assertOwnedNow(admission)
@@ -103,7 +112,12 @@ export async function registerExecutionDirectory(
     return target
   }
   if (admission) {
-    if (!isGitRepo(target)) throw new Error(`Task execution directory is not a git repository: ${target}`)
+    if (!isGitRepo(target)) {
+      throw new ExecutionDirectoryNotGitError({
+        directory: target,
+        message: `Task execution directory is not a Git repository (${target}).`,
+      })
+    }
     if (!(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, target))) {
       throw new DirectoryOccurrenceChangedError({
         directory: target,

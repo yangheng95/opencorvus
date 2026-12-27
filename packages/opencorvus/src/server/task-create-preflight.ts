@@ -8,7 +8,7 @@ import {
 import z from "zod"
 import { mkdir } from "node:fs/promises"
 import { Worktree } from "@/worktree"
-import { CreateTaskInput } from "@/engine/model"
+import { PublicCreateTaskInput } from "@/engine/model"
 import { validateJsonRequestBody } from "./validator"
 
 export const InvalidInitGitParameterError = NamedError.create(
@@ -49,5 +49,5 @@ export async function prepareTaskCreateDirectory(input: { directory: string; ini
 }
 
 export async function validateTaskCreateBodyBeforeDirectoryPrepare(request: Request) {
-  return await validateJsonRequestBody(request.clone(), CreateTaskInput)
+  return await validateJsonRequestBody(request.clone(), PublicCreateTaskInput)
 }

@@ -15,7 +15,12 @@ import { ensureGitProjectMetadata } from "@/engine/git-project-metadata"
 import { Instance } from "@/project/instance"
 import type { InstanceInit } from "@/project/instance-context"
 import { Project } from "@/project/project"
+import {
+  ExecutionDirectoryNotGitError,
+  ExecutionDirectoryProjectConflictError,
+} from "@/project/project-contracts"
 import { ProjectDirectoryAdmission } from "@/project/directory-admission"
+import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { Worktree } from "@/worktree"
 import { Session } from "@/session"
 import { Database, isSqliteUniqueConstraintError } from "@/storage/db"
@@ -158,7 +163,10 @@ async function prepareProject(project?: string) {
   await ensureGitProjectMetadata()
   if (!project) return
   if (project === Instance.project.id) return
-  throw new Error(`project mismatch: expected ${Instance.project.id}, got ${project}`)
+  throw new TaskGlobalProjectBindingError({
+    projectID: project,
+    message: `Task project binding mismatch: active project is ${Instance.project.id}, got ${project}`,
+  })
 }
 
 let taskExecutionDirectoryInitializer: InstanceInit | undefined
@@ -498,15 +506,31 @@ async function createTaskInExecutionDirectory(
   // unwinds its enclosing Git lock lease so background activation never inherits a
   // released lock.
   const taskID = await Worktree.withSandboxAdmission(directory, async (directoryAdmission) => {
-    await Project.registerExecutionDirectory(projectID, directory, directoryAdmission)
+    try {
+      await Project.registerExecutionDirectory(projectID, directory, directoryAdmission)
+    } catch (error) {
+      if (ExecutionDirectoryProjectConflictError.isInstance(error as Error)) {
+        const conflict = error as InstanceType<typeof ExecutionDirectoryProjectConflictError>
+        throw new TaskGlobalProjectBindingError({
+          projectID: conflict.data.projectID,
+          message: conflict.data.message,
+        })
+      }
+      if (ExecutionDirectoryNotGitError.isInstance(error as Error)) {
+        const notGit = error as InstanceType<typeof ExecutionDirectoryNotGitError>
+        throw new Worktree.NotGitError({ message: notGit.data.message })
+      }
+      throw error
+    }
     return Instance.provide({
       directory,
       init: initializeExecutionDirectory,
       fn: async () => {
         if (Instance.project.id !== projectID) {
-          throw new Error(
-            `Task execution directory ${directory} resolved project ${Instance.project.id}, expected ${projectID}`,
-          )
+          throw new TaskGlobalProjectBindingError({
+            projectID: Instance.project.id,
+            message: `Task execution directory ${directory} resolved project ${Instance.project.id}, expected ${projectID}`,
+          })
         }
         if (!(await ProjectDirectoryAdmission.ownsCurrentOccurrence(directoryAdmission, directory))) {
           throw new Project.DirectoryOccurrenceChangedError({

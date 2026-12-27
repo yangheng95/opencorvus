@@ -1,5 +1,7 @@
 import { Session } from "@/session"
 import { Message } from "@/session/message"
+import { findInteractiveArtifact } from "@/interactive-artifact/persist"
+import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -17,6 +19,7 @@ const ExportSessionResponseSchema = z
   .object({
     session: Session.Info.pick({ id: true, title: true, time: true }).strict(),
     messages: Message.WithParts.array(),
+    artifacts: InteractiveArtifactRecord.array().optional(),
   })
   .strict()
   .meta({ ref: "ExportSessionResponse" })
@@ -44,6 +47,20 @@ export const ExportRoutes = lazy(() =>
       const sessionID = c.req.valid("param").sessionID
       const session = await getActiveProjectSession(sessionID)
       const messages = await Session.messages({ sessionID })
+      const artifacts: InteractiveArtifactRecord[] = []
+      const seenArtifacts = new Set<string>()
+      for (const { parts } of messages) {
+        for (const part of parts) {
+          if (part.type !== "interactive-artifact" || seenArtifacts.has(part.artifactID)) continue
+          seenArtifacts.add(part.artifactID)
+          const record = findInteractiveArtifact({
+            sessionID,
+            artifactID: part.artifactID,
+            projectID: session.projectID,
+          })
+          if (record) artifacts.push(record)
+        }
+      }
 
       return c.json({
         session: {
@@ -52,6 +69,7 @@ export const ExportRoutes = lazy(() =>
           time: session.time,
         },
         messages,
+        ...(artifacts.length > 0 ? { artifacts } : {}),
       })
     },
   ),

@@ -1,6 +1,7 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Config } from "@/config/config"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { UserUploadBytesList } from "@/engine/model"
 import { materializeUserUploadParts } from "@/engine/user-upload-parts"
 import { Identifier } from "@/id/id"
@@ -33,6 +34,10 @@ export const GlobalChatStartInput = z
     variant: z.string().trim().min(1).optional(),
   })
   .strict()
+  .refine((input) => input.text.trim().length > 0 || (input.attachments?.length ?? 0) > 0, {
+    path: ["text"],
+    message: "Message text must not be blank unless attachments are provided",
+  })
 
 const GlobalChatStartIdentity = z
   .object({
@@ -173,6 +178,15 @@ async function ensureSession(
     const configSnapshot = await Config.getGlobal()
     try {
       await GlobalConversationService.preflight({ model: input.model, variant: input.variant, configSnapshot })
+      const resolvedModel = input.model ?? configSnapshot.agent?.chat?.model ?? configSnapshot.model
+      if (!resolvedModel) {
+        throw new MissingModelConfigError({
+          agent: "chat",
+          message:
+            'No model configured for agent "chat". ' +
+            "Set `agent.chat.model` or top-level `model` in opencorvus.jsonc.",
+        })
+      }
     } catch (error) {
       allocation = readAllocation()
       if (!allocation) throw error

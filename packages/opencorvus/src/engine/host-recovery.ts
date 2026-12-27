@@ -23,8 +23,14 @@ import { Scheduler } from "@/scheduler"
 import { EventService } from "@/scheduler/event-service"
 import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
 import { joinAll, mapBounded, settledWork } from "@/util/queue"
-import { Database, and, asc, desc, eq, gt, ne } from "@/storage/db"
-import { MessageTable, SessionInboxEventTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, gt, isNull, ne } from "@/storage/db"
+import {
+  MessageTable,
+  SessionInboxEventTable,
+  SessionPromptOwnerTable,
+  SessionTable,
+  unfinishedLocalAssistantSql,
+} from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { findStrandedAdmittedInputInTransaction } from "@/session/inbox-replay"
 import { SessionInboxRunner } from "@/session/inbox-runner"
@@ -438,6 +444,7 @@ export async function recoverStartedTaskExecutions(input?: {
         },
       }),
   })
+  reclaimDeadStandbyPromptOwners(input?.scopeProjectWorktree)
   return {
     attempted: result.attempted + discovery.failures.length,
     initialized: result.initialized,
@@ -573,6 +580,44 @@ function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
     }
     return [...sessions.values()]
   })
+}
+
+function reclaimDeadStandbyPromptOwners(scopeProjectWorktree?: string): void {
+  const BATCH_LIMIT = 128
+  let afterSessionID = ""
+  while (true) {
+    const candidates = Database.readSnapshot((db) =>
+      db
+        .select({
+          sessionID: SessionPromptOwnerTable.session_id,
+          projectID: SessionTable.project_id,
+        })
+        .from(SessionPromptOwnerTable)
+        .leftJoin(SessionTable, eq(SessionTable.id, SessionPromptOwnerTable.session_id))
+        .where(
+          and(
+            isNull(SessionPromptOwnerTable.active_input_message_id),
+            afterSessionID ? gt(SessionPromptOwnerTable.session_id, afterSessionID) : undefined,
+          ),
+        )
+        .orderBy(asc(SessionPromptOwnerTable.session_id))
+        .limit(BATCH_LIMIT)
+        .all(),
+    )
+    if (candidates.length === 0) break
+    afterSessionID = candidates.at(-1)!.sessionID
+    for (const candidate of candidates) {
+      if (candidate.projectID && !projectInRecoveryScope(candidate.projectID, scopeProjectWorktree)) continue
+      const observed = SessionPromptOwner.observeCurrent(candidate.sessionID)
+      if (!observed || observed.observation !== "dead_or_reused") continue
+      Database.immediateTransaction((db) => {
+        const current = SessionPromptOwner.currentInTransaction(db, candidate.sessionID)
+        if (!current) return
+        SessionPromptOwner.releaseDeadStandbyOrSettledInTransaction(db, current, observed)
+      })
+    }
+    if (candidates.length < BATCH_LIMIT) break
+  }
 }
 
 async function reconcileInterruptedStandaloneSessions(sessions: InterruptedSession[], failures: StartedTaskProjectRecoveryFailure[]) {

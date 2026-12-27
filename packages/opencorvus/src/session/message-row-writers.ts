@@ -203,6 +203,39 @@ export function upsertMessageRow(
     }
     persisted = persistedMessage
     const time_created = persistedMessage.time.created
+    if (persistedMessage.role === "assistant" && persistedMessage.time.completed !== undefined) {
+      const completedAt = persistedMessage.time.completed
+      const openParts = db
+        .select({ id: PartTable.id, data: PartTable.data, timeCreated: PartTable.time_created })
+        .from(PartTable)
+        .where(eq(PartTable.message_id, persistedMessage.id))
+        .all()
+      for (const openPart of openParts) {
+        if (openPart.data.type !== "text" && openPart.data.type !== "reasoning") continue
+        const existingTime = openPart.data.time
+        if (!existingTime || existingTime.start === undefined || existingTime.end !== undefined) continue
+        const closedData = {
+          ...openPart.data,
+          time: { ...existingTime, end: Math.max(existingTime.start, completedAt) },
+        } as Message.Part
+        const closed = Message.Part.parse({
+          ...closedData,
+          id: openPart.id,
+          sessionID: persistedMessage.sessionID,
+          messageID: persistedMessage.id,
+        })
+        const { id: _partID, sessionID: _partSessionID, messageID: _partMessageID, orderKey: _partOrderKey, ...storedPartData } = closed
+        db.update(PartTable)
+          .set({ data: storedPartData as typeof PartTable.$inferInsert.data })
+          .where(eq(PartTable.id, openPart.id))
+          .run()
+        const canonicalPartOrderKey = timelinePartOrderKey({ id: openPart.id, timeCreated: openPart.timeCreated })
+        const publishedPart = { ...closed, orderKey: canonicalPartOrderKey }
+        Database.effect(() => {
+          Bus.publish(Message.Event.PartUpdated, { part: publishedPart, orderKey: canonicalPartOrderKey })
+        })
+      }
+    }
     if (changed) {
       db.insert(MessageTable)
         .values({ id, session_id: sessionID, time_created, data })

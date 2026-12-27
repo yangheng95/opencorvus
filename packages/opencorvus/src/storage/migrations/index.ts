@@ -1,3 +1,7 @@
+import {
+  PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
+  migrateProviderUsageProjectAttributionV33,
+} from "./provider-usage-project-attribution-v33"
 import { EVENT_POLICY_BLOCKED_V31_DDL } from "./event-policy-blocked-v31"
 import { migrateEngineArtifactMediaTypeOrderV32 } from "./engine-artifact-media-type-order-v32"
 import { migrateSkillBaselineV30 } from "./skill-baseline-canonical-v30"
@@ -188,5 +192,11 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 32,
     name: "Canonicalize engine artifact catalog resource media types to UTF-16 code-unit order",
     migrate: migrateEngineArtifactMediaTypeOrderV32,
+  },
+  {
+    version: 33,
+    name: "Persist project attribution on provider usage events and close legacy open timed assistant parts",
+    sql: PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
+    migrate: migrateProviderUsageProjectAttributionV33,
   },
 ]

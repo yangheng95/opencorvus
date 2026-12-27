@@ -74,8 +74,8 @@ const AutomationRunViewSchema = z
   })
   .strict()
 
-const AUTOMATION_HAS_MORE_HEADER = "x-opencorvus-has-more"
-const AUTOMATION_NEXT_CURSOR_HEADER = "x-opencorvus-next-cursor"
+export const AUTOMATION_HAS_MORE_HEADER = "x-opencorvus-has-more"
+export const AUTOMATION_NEXT_CURSOR_HEADER = "x-opencorvus-next-cursor"
 
 const AutomationPaginationHeaders = {
   [AUTOMATION_HAS_MORE_HEADER]: {
@@ -88,10 +88,12 @@ const AutomationPaginationHeaders = {
   },
 }
 
-const AutomationHistoryQuery = z.object({
-  limit: httpQueryLimit(100).optional(),
-  cursor: z.string().regex(/\S/, "Cursor must not be blank").trim().min(1).optional(),
-})
+const AutomationHistoryQuery = z
+  .object({
+    limit: httpQueryLimit(100).optional(),
+    cursor: z.string().regex(/\S/, "Cursor must not be blank").trim().min(1).optional(),
+  })
+  .strict()
 
 const AutomationFireHistoryViewSchema = z
   .object({

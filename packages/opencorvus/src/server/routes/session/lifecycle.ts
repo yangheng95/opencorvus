@@ -27,7 +27,7 @@ import {
   PublicSessionKindAuthorityError,
 } from "@/mission/public-session-authority"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
-import { HttpQueryBoolean, SessionArchiveTimestamp } from "@/server/query-schema"
+import { HttpQueryBoolean, SessionArchiveDeleteQuery, SessionArchiveTimestamp } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
@@ -253,7 +253,8 @@ export function SessionLifecycleRoutes() {
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Session execution has not settled or still owns a Task",
+            "Session archive changed, execution has not settled, or session still owns a Task",
+            "ArchiveTargetChangedError",
             "MissionSessionAuthorityError",
             "SessionDeletionInProgressError",
             "TaskCancellationIncompleteError",
@@ -274,12 +275,13 @@ export function SessionLifecycleRoutes() {
       ),
       validator(
         "query",
-        z.object({
+        SessionArchiveDeleteQuery.extend({
           deleteTasks: HttpQueryBoolean.optional(),
-        }),
+        }).strict(),
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
+        const query = c.req.valid("query")
         const projectID = PersistedProjectContext.currentProject().id
         const replay = await EngineService.replaySessionDeletion(sessionID, {
           projectID,
@@ -289,7 +291,8 @@ export function SessionLifecycleRoutes() {
         const session = await Session.getInProject({ sessionID, projectID })
         assertPublicSessionOperationAuthority(session, "session.delete")
         const result = await EngineService.deleteSession(sessionID, {
-          deleteTasks: c.req.valid("query").deleteTasks === true,
+          deleteTasks: query.deleteTasks === true,
+          expectedArchivedAt: query.expectedArchivedAt,
           projectID,
           cancellationOrigin: {
             actor: "user",

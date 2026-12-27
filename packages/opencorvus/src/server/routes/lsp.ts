@@ -42,8 +42,16 @@ const Diagnostics = z.strictObject({
   diagnosticStatus: DiagnosticStatus.optional(),
   version: Count.optional(),
 })
-const Hover = z.strictObject({ found: z.boolean(), contents: z.string().optional(), range: Range.optional() })
-const Definitions = z.strictObject({ locations: Range.extend({ path: FilePath }).array() })
+const Hover = z.strictObject({
+  status: LspAvailabilityStatus,
+  found: z.boolean(),
+  contents: z.string().optional(),
+  range: Range.optional(),
+})
+const Definitions = z.strictObject({
+  status: LspAvailabilityStatus,
+  locations: Range.extend({ path: FilePath }).array(),
+})
 const SkippedFile = z.strictObject({
   path: FilePath,
   reason: z.enum(["unavailable", "disabled"]),

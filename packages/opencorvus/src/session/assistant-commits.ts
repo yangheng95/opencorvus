@@ -65,7 +65,32 @@ function settleRecoveredAssistant(
   )).get()
   if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
   const info = Message.Assistant.parse({ ...row.data, id: row.id, sessionID: row.session_id })
-  if (info.time.completed !== undefined) return { status: "settled", info, disposition: "continue" }
+  if (info.time.completed !== undefined) {
+    const completedAt = info.time.completed
+    const openTimedParts = db
+      .select({ id: PartTable.id, data: PartTable.data })
+      .from(PartTable)
+      .where(eq(PartTable.message_id, info.id))
+      .all()
+    for (const partRow of openTimedParts) {
+      if (partRow.data.type !== "text" && partRow.data.type !== "reasoning") continue
+      const existingTime = partRow.data.time
+      if (!existingTime || existingTime.start === undefined || existingTime.end !== undefined) continue
+      const closed = Message.Part.parse({
+        ...partRow.data,
+        id: partRow.id,
+        sessionID: info.sessionID,
+        messageID: info.id,
+        time: { ...existingTime, end: Math.max(existingTime.start, completedAt) },
+      })
+      const { id: _partID, sessionID: _partSessionID, messageID: _partMessageID, orderKey: _partOrderKey, ...storedData } = closed
+      db.update(PartTable)
+        .set({ data: storedData as typeof PartTable.$inferInsert.data })
+        .where(eq(PartTable.id, partRow.id))
+        .run()
+    }
+    return { status: "settled", info, disposition: "continue" }
+  }
   const tools = db.select({ request: ToolPartRequestTable.data, outcome: ToolPartOutcomeTable.data }).from(ToolPartRequestTable)
     .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
     .where(eq(ToolPartRequestTable.message_id, info.id)).all()

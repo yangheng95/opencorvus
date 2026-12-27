@@ -8,6 +8,12 @@ import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
 import { Database, and, asc, eq, gte, inArray, lt, sql } from "@/storage/db"
 import { Message } from "@/session/message"
+import {
+  MessageTable,
+  ProviderActivityOutcomeTable,
+  ProviderActivityRequestTable,
+  SessionTable,
+} from "@/session/session.sql"
 import { ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
 import { Identifier } from "@/id/id"
 import { OfficialUsage } from "./official"
@@ -44,6 +50,7 @@ export namespace UsageLedger {
     tokens: Message.TokenUsage
     costUSD: number
     billing: Message.BillingCoverage | undefined
+    projectID?: string
     sessionID?: string
     agentID?: string
     callID?: string
@@ -66,6 +73,16 @@ export namespace UsageLedger {
       const id = Identifier.ascending("provider_usage")
       const effectivePurpose = original?.purpose ?? input.purpose ?? "other"
       const effectiveSessionID = original ? original.session_id : input.sessionID ?? null
+      const effectiveProjectID =
+        original?.project_id ??
+        input.projectID ??
+        (effectiveSessionID
+          ? db
+              .select({ projectID: SessionTable.project_id })
+              .from(SessionTable)
+              .where(eq(SessionTable.id, effectiveSessionID))
+              .get()?.projectID ?? null
+          : null)
       db.insert(ProviderUsageEventTable)
         .values({
           id,
@@ -81,6 +98,7 @@ export namespace UsageLedger {
           total_tokens: input.tokens.total,
           cost_usd: input.costUSD,
           billing_status: input.billing?.status ?? "unknown",
+          project_id: effectiveProjectID,
           session_id: effectiveSessionID,
           agent_id: original ? original.agent_id : input.agentID ?? null,
         })
@@ -170,6 +188,7 @@ export namespace UsageStats {
       calls: z.number().int().nonnegative(),
       averageTokensPerCall: z.number().nonnegative(),
       billing: BillingCoverage,
+      unmeasuredInterruptedAttempts: z.number().int().nonnegative().optional(),
     })
     .strict()
     .meta({ ref: "UsageSummary" })
@@ -493,10 +512,47 @@ export namespace UsageStats {
       .all()
   }
 
+  function countInterruptedAttemptsForSession(db: Database.TxOrDb, sessionID: string): number {
+    const row = db
+      .select({ count: sql<number>`count(*)` })
+      .from(ProviderActivityOutcomeTable)
+      .innerJoin(ProviderActivityRequestTable, eq(ProviderActivityRequestTable.id, ProviderActivityOutcomeTable.request_id))
+      .innerJoin(MessageTable, eq(MessageTable.id, ProviderActivityRequestTable.assistant_message_id))
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${ProviderActivityOutcomeTable.data}, '$.outcome') IN ('aborted', 'failed')`,
+        ),
+      )
+      .get()
+    return Number(row?.count ?? 0)
+  }
+
+  function countInterruptedAttemptsInRange(start: number, end: number): number {
+    return Database.use((db) => {
+      const row = db
+        .select({ count: sql<number>`count(*)` })
+        .from(ProviderActivityOutcomeTable)
+        .where(
+          and(
+            gte(ProviderActivityOutcomeTable.time_created, start),
+            lt(ProviderActivityOutcomeTable.time_created, end),
+            sql`json_extract(${ProviderActivityOutcomeTable.data}, '$.outcome') IN ('aborted', 'failed')`,
+          ),
+        )
+        .get()
+      return Number(row?.count ?? 0)
+    })
+  }
+
   /** A fork owns only requests made under its own identity. */
   export function forSession(sessionID: string) {
-    const rows = Database.use((db) => effectiveReceipts(db, [sessionID]))
-    return totalsFor(rows.map(fromLedgerRow))
+    const { rows, interrupted } = Database.use((db) => ({
+      rows: effectiveReceipts(db, [sessionID]),
+      interrupted: countInterruptedAttemptsForSession(db, sessionID),
+    }))
+    const summary = totalsFor(rows.map(fromLedgerRow))
+    return interrupted > 0 ? { ...summary, unmeasuredInterruptedAttempts: interrupted } : summary
   }
 
   export function summarize(records: readonly Record[]) {
@@ -508,6 +564,7 @@ export namespace UsageStats {
     records: readonly Record[],
     window: Window,
     official: OfficialUsage.Result = OfficialUsage.empty(),
+    interrupted?: { current: number; previous: number },
   ): Response {
     const currentRecords = records.filter(
       (record) => record.occurredAt >= window.current.start && record.occurredAt < window.current.end,
@@ -515,8 +572,16 @@ export namespace UsageStats {
     const previousRecords = records.filter(
       (record) => record.occurredAt >= window.previous.start && record.occurredAt < window.previous.end,
     )
-    const { summary: currentSummary, ...rows } = summarize(currentRecords)
-    const previousSummary = totalsFor(previousRecords)
+    const { summary: baseCurrentSummary, ...rows } = summarize(currentRecords)
+    const basePreviousSummary = totalsFor(previousRecords)
+    const currentSummary =
+      interrupted && interrupted.current > 0
+        ? { ...baseCurrentSummary, unmeasuredInterruptedAttempts: interrupted.current }
+        : baseCurrentSummary
+    const previousSummary =
+      interrupted && interrupted.previous > 0
+        ? { ...basePreviousSummary, unmeasuredInterruptedAttempts: interrupted.previous }
+        : basePreviousSummary
     const orderedRecords = [...currentRecords].sort((left, right) => left.occurredAt - right.occurredAt)
     let recordIndex = 0
     const buckets: z.infer<typeof Bucket>[] = []
@@ -599,7 +664,11 @@ export namespace UsageStats {
     const query = Query.parse(input)
     const window = resolveWindow(query)
     const recorded = records(window)
-    const local = aggregate(recorded, window)
+    const interrupted = {
+      current: countInterruptedAttemptsInRange(window.current.start, window.current.end),
+      previous: countInterruptedAttemptsInRange(window.previous.start, window.previous.end),
+    }
+    const local = aggregate(recorded, window, OfficialUsage.empty(), interrupted)
     const official = await OfficialUsage.read({
       start: window.current.start,
       end: window.current.end,
@@ -609,6 +678,6 @@ export namespace UsageStats {
         estimatedCostUSD: provider.summary.costUSD,
       })),
     })
-    return aggregate(recorded, window, official)
+    return aggregate(recorded, window, official, interrupted)
   }
 }

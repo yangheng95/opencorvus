@@ -277,6 +277,20 @@ export class BrowserUseService {
     const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
       (method === "session" && params.action !== "tabs")
     requestSignal?.throwIfAborted()
+    if (write && typeof params.tab_id === "string" && params.tab_id.length > 0) {
+      const checkSignal = this.host.bindSession(id, state.ownerSessionID, false, requestSignal)
+      const tabState = await this.host.request(key, "session", { session_id: id, action: "tabs", ...policy }, checkSignal)
+      const tabs = Array.isArray(tabState.tabs) ? tabState.tabs : []
+      const exists = tabs.some(
+        (entry) => typeof entry === "object" && entry !== null && (entry as { tab_id?: unknown }).tab_id === params.tab_id,
+      )
+      if (!exists) {
+        throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", `Browser tab ${JSON.stringify(params.tab_id)} is not available.`, {
+          sessionId: id,
+          tabId: params.tab_id,
+        })
+      }
+    }
     if (write && state.ownership === "agent") await this.takeover(id)
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.

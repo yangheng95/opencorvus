@@ -33,6 +33,9 @@ export const ProviderUsageEventTable = sqliteTable(
     total_tokens: integer().notNull(),
     cost_usd: real().notNull(),
     billing_status: text().notNull().$type<UsageBillingStatus>(),
+    /** Durable project identity bound when the usage event was recorded so physical
+     *  session deletion preserves project-level historical accounting. */
+    project_id: text(),
     /** Session that issued the Provider call, when one owns it. Non-Session purposes
      *  (Provider connectivity probes, commit-message helpers) leave both identities null.
      *  Without these, a multi-Agent Task's token cost can only be re-derived by matching
@@ -43,6 +46,7 @@ export const ProviderUsageEventTable = sqliteTable(
   },
   (table) => [
     index("provider_usage_event_time_idx").on(table.occurred_at, table.id),
+    index("provider_usage_event_project_time_idx").on(table.project_id, table.occurred_at, table.id),
     index("provider_usage_event_session_time_idx").on(table.session_id, table.occurred_at, table.id),
     index("provider_usage_event_provider_time_idx").on(table.provider_id, table.occurred_at, table.id),
     index("provider_usage_event_model_time_idx").on(table.provider_id, table.model_id, table.occurred_at, table.id),
