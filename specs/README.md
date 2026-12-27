@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Round 12 — OpenCorvus Harness 实机审计与系统性架构优化（Slices AO–AR，端口 `18281`–`18285`，39/39 项 `[CLEAN]` 缺陷全量根治与可见 Chromium 视觉复核）](records/2026-12/2026-12-27-round12-18281-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 深度实机审计（Blank Prompt / Ledger CLI & Pin / Task Snapshot Space / Artifact-Read / Review Focus & Badge / Settings Focus & Suspense，Slices Y–Z 18 项确认缺陷 + 横向根治）源码优化与实机复验方案](records/2026-12/2026-12-27-harness-slices-y-z-mission-artifacts-review-settings-audit.md)
 - [OpenCorvus 第二十三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 123–127）](records/2026-12/2026-12-27-round23-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices AG–AH，14 项确证缺陷 / 13 项零冲突根治）源码优化与复验方案](records/2026-12/2026-12-27-harness-slices-ag-ah-astra-audit-and-optimization.md)
