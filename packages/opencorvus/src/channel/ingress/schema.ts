@@ -13,16 +13,21 @@ export const MessageAttachmentInput = z.object({
   data: z.string().optional(),
 })
 
+export const NonBlankExternalIdentifier = z
+  .string()
+  .min(1)
+  .regex(/\S/, "must contain non-whitespace characters")
+
 export const ChannelIngressInput = z
   .object({
     platform: ChannelId,
-    channel: z.string().min(1),
-    thread: z.string().min(1),
-    reply_to: z.string().min(1).optional(),
+    channel: NonBlankExternalIdentifier,
+    thread: NonBlankExternalIdentifier,
+    reply_to: NonBlankExternalIdentifier.optional(),
     text: z.string(),
     task_id: z.string().optional(),
     user_id: z.string().optional(),
-    request_id: z.string().min(1),
+    request_id: NonBlankExternalIdentifier,
     source: z.string().optional(),
     model: z
       .string()

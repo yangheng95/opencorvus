@@ -17,13 +17,42 @@ import {
   closeConnection,
   rejectReplacementAfterCloseFailure,
 } from "./connection-cleanup"
-import { errorMessage, mcpConfigIdentity, isMcpConfigured, requireMcpEntry, mcpNotFound } from "./identity"
+import {
+  errorMessage,
+  mcpConfigIdentity,
+  isMcpConfigured,
+  projectMcpRuntimeNames,
+  requireMcpEntry,
+  mcpNotFound,
+} from "./identity"
 import { Config } from "../config/config"
 import { Instance } from "../project/instance"
 import { createSafely } from "./connection-factory"
 import { runWithIndependentProjectIdentity } from "../project/independent-project-identity"
 import { entries } from "@/util/object"
 import { closeHostSessionServer, state } from "./instance-state"
+
+function assertNoCrossServerRuntimeNameCollision(
+  state: McpState,
+  candidateName: string,
+  candidateConnection: McpConnection,
+) {
+  const capabilities: Array<{ serverID: string; capabilityName: string; value: null }> = []
+  for (const [serverID, connection] of Object.entries(state.connections)) {
+    if (serverID === candidateName) continue
+    for (const tool of connection.capabilitySnapshot.tool_definitions) {
+      capabilities.push({ serverID, capabilityName: tool.name, value: null })
+    }
+  }
+  for (const tool of candidateConnection.capabilitySnapshot.tool_definitions) {
+    capabilities.push({ serverID: candidateName, capabilityName: tool.name, value: null })
+  }
+  projectMcpRuntimeNames({
+    ownerRef: "mcp-config",
+    separator: "_",
+    capabilities,
+  })
+}
 
 function publishRuntimeConnection(
   state: McpState,
@@ -115,12 +144,24 @@ function startConnection(
       await closeOrQueueUnpublished(state, key, result.mcpConnection)
       return
     }
-    state.status[key] = result.status
-    state.statusIdentity[key] = identity
     if (result.mcpConnection) {
+      try {
+        assertNoCrossServerRuntimeNameCollision(state, key, result.mcpConnection)
+      } catch (collisionError) {
+        await closeOrQueueUnpublished(state, key, result.mcpConnection)
+        state.status[key] = { status: "failed", error: errorMessage(collisionError) }
+        state.statusIdentity[key] = identity
+        delete state.connections[key]
+        delete state.clients[key]
+        return
+      }
+      state.status[key] = result.status
+      state.statusIdentity[key] = identity
       result.mcpConnection.ownerGeneration = ownerGeneration
       publishRuntimeConnection(state, key, result.mcpConnection, result.status, identity)
     } else {
+      state.status[key] = result.status
+      state.statusIdentity[key] = identity
       delete state.connections[key]
       delete state.clients[key]
     }

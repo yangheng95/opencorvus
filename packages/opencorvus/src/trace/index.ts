@@ -353,13 +353,32 @@ export namespace AgentTrace {
     }
   }
 
+  function compactPayloadEnvelope(ref: Record<string, unknown>, level: 0 | 1 | 2): Record<string, unknown> {
+    if (level === 0) return ref
+    if ("tracePayloadRef" in ref && ref.tracePayloadRef && typeof ref.tracePayloadRef === "object") {
+      const target = ref.tracePayloadRef as { sha256: string; bytes: number; path?: string }
+      if (level === 1) return { tracePayloadRef: target }
+      return { tracePayloadRef: { sha256: target.sha256, bytes: target.bytes } }
+    }
+    if (ref.tracePayloadTruncated === true) {
+      const { summary: _summary, ...withoutSummary } = ref
+      if (level === 1) return withoutSummary
+      return {
+        tracePayloadTruncated: true,
+        reason: ref.reason,
+        bytes: ref.bytes,
+      }
+    }
+    return ref
+  }
+
   function boundedEvent(
     event: Record<string, unknown> & {
       taskID?: string
       kind: string
       payload?: unknown
     },
-  ): Record<string, unknown> & { taskID?: string; kind: string } {
+  ): { bounded: Record<string, unknown> & { taskID?: string; kind: string }; serialized: string } {
     const redacted = redactValue(event) as Record<string, unknown> & {
       taskID?: string
       kind: string
@@ -367,16 +386,68 @@ export namespace AgentTrace {
     }
     const max = eventByteBudget()
     const line = safeStringify(redacted)
-    if (byteLength(line) <= max || typeof redacted.taskID !== "string" || redacted.payload === undefined)
-      return redacted
-    const ref = payloadReference(redacted.taskID, redacted)
-    return {
-      ...redacted,
-      payload: ref,
-      traceBounded: true,
-      originalEventBytes: byteLength(line),
-      eventMaxBytes: max,
+    const originalBytes = byteLength(line)
+    if (originalBytes <= max) {
+      return { bounded: redacted, serialized: line }
     }
+    if (typeof redacted.taskID !== "string" || redacted.payload === undefined) {
+      throw new RangeError(
+        `OPENCORVUS_AGENT_TRACE_EVENT_MAX_BYTES (${max}) cannot fit trace event ${redacted.kind} (${originalBytes} bytes)`,
+      )
+    }
+    // Check whether the configured budget can fit at least a minimal bounded envelope
+    // before writing a blob to disk.
+    const minimalProbe = safeStringify({
+      ...redacted,
+      payload: { tracePayloadTruncated: true, reason: "single_blob_limit", bytes: originalBytes },
+      traceBounded: true,
+    })
+    if (byteLength(minimalProbe) > max) {
+      throw new RangeError(
+        `OPENCORVUS_AGENT_TRACE_EVENT_MAX_BYTES (${max}) is smaller than the minimum bounded trace envelope (${byteLength(minimalProbe)} bytes)`,
+      )
+    }
+    const ref = payloadReference(redacted.taskID, redacted)
+    const candidates: Array<Record<string, unknown> & { taskID?: string; kind: string }> = [
+      {
+        ...redacted,
+        payload: ref ? compactPayloadEnvelope(ref, 0) : ref,
+        traceBounded: true,
+        originalEventBytes: originalBytes,
+        eventMaxBytes: max,
+      },
+      {
+        ...redacted,
+        payload: ref ? compactPayloadEnvelope(ref, 1) : ref,
+        traceBounded: true,
+        originalEventBytes: originalBytes,
+        eventMaxBytes: max,
+      },
+      {
+        ...redacted,
+        payload: ref ? compactPayloadEnvelope(ref, 2) : ref,
+        traceBounded: true,
+        originalEventBytes: originalBytes,
+        eventMaxBytes: max,
+      },
+      {
+        ...redacted,
+        payload: ref ? compactPayloadEnvelope(ref, 2) : ref,
+        traceBounded: true,
+      },
+    ]
+    let smallestBytes = Infinity
+    for (const candidate of candidates) {
+      const encoded = safeStringify(candidate)
+      const encodedBytes = byteLength(encoded)
+      if (encodedBytes < smallestBytes) smallestBytes = encodedBytes
+      if (encodedBytes <= max) {
+        return { bounded: candidate, serialized: encoded }
+      }
+    }
+    throw new RangeError(
+      `OPENCORVUS_AGENT_TRACE_EVENT_MAX_BYTES (${max}) is smaller than the minimum bounded trace envelope (${smallestBytes} bytes)`,
+    )
   }
 
   function append(
@@ -400,8 +471,8 @@ export namespace AgentTrace {
         agentName: event.agentName,
         kind: event.kind,
       })
-      const bounded = boundedEvent(event)
-      const line = safeStringify(bounded) + "\n"
+      const { bounded, serialized } = boundedEvent(event)
+      const line = serialized + "\n"
       if ("sessionID" in bucket) {
         writeSessionTraceIndex(bucket.sessionID, event.taskID)
       }

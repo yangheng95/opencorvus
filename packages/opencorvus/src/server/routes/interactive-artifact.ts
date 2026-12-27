@@ -2,6 +2,7 @@ import { findInteractiveArtifact, McpAppLifecycleChanged } from "@/interactive-a
 import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { handleMcpAppHostRequest, McpAppHostRequest } from "@/interactive-artifact/mcp-app-host"
 import { GlobalBus } from "@/bus/global"
+import { Identifier } from "@/id/id"
 import { MCP } from "@/mcp"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -14,6 +15,8 @@ import z from "zod"
 import { errors, namedErrorResponse } from "../error"
 import { sseEncodingResponses, createSerializedSSEWriter, streamProjectSSE } from "../sse"
 import { McpAppHostEvent } from "@opencorvus-ai/transport-protocol"
+
+const SessionIDParam = Identifier.schema("session")
 
 export const InteractiveArtifactRoutes = lazy(() =>
   new Hono()
@@ -40,7 +43,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          sessionID: z.string().min(1),
+          sessionID: SessionIDParam,
           artifactID: z.string().min(1),
         }),
       ),
@@ -88,7 +91,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          sessionID: z.string().min(1),
+          sessionID: SessionIDParam,
           artifactID: z.string().min(1),
         }),
       ),
@@ -138,7 +141,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          sessionID: z.string().min(1),
+          sessionID: SessionIDParam,
           artifactID: z.string().min(1),
         }),
       ),

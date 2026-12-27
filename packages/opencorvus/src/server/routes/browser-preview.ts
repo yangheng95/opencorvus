@@ -32,6 +32,7 @@ import {
   compareBrowserPreviewRegions,
 } from "../../browser-preview/region-comparison"
 import { browserPreviewTaskEvidenceRoot } from "../../browser-preview/task-evidence-root"
+import { Task } from "@/engine/model-task"
 import { NotFoundError } from "../../storage/db"
 import { errors, namedErrorResponse } from "../error"
 
@@ -51,6 +52,8 @@ const BrowserPreviewTargetSelectionRequest = z.union([
     })
     .strict(),
 ])
+
+const TaskIDParam = Task.shape.id
 
 export const BrowserPreviewRoutes = lazy(() =>
   new Hono()
@@ -81,7 +84,7 @@ export const BrowserPreviewRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          taskID: z.string().min(1),
+          taskID: TaskIDParam,
         }),
       ),
       async (c) => {
@@ -117,7 +120,7 @@ export const BrowserPreviewRoutes = lazy(() =>
           ),
         },
       }),
-      validator("param", z.object({ taskID: z.string().min(1), evidenceID: z.string().min(1) })),
+      validator("param", z.object({ taskID: TaskIDParam, evidenceID: z.string().min(1) })),
       async (c) => {
         const { taskID, evidenceID } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
@@ -146,14 +149,14 @@ export const BrowserPreviewRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           500: namedErrorResponse(
             "Browser preview evidence artifact is corrupt",
             "BrowserPreviewEvidenceCorruptionError",
           ),
         },
       }),
-      validator("param", z.object({ taskID: z.string().min(1), evidenceID: z.string().min(1) })),
+      validator("param", z.object({ taskID: TaskIDParam, evidenceID: z.string().min(1) })),
       async (c) => {
         const { taskID, evidenceID } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
@@ -195,7 +198,7 @@ export const BrowserPreviewRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          taskID: z.string().min(1),
+          taskID: TaskIDParam,
           evidenceID: z.string().min(1),
           artifactName: z.enum(["source", "implementation", "side-by-side", "diff"]),
         }),
@@ -241,7 +244,7 @@ export const BrowserPreviewRoutes = lazy(() =>
           500: namedErrorResponse("Browser preview target is corrupt", "BrowserPreviewTargetCorruptionError"),
         },
       }),
-      validator("param", z.object({ taskID: z.string().min(1) })),
+      validator("param", z.object({ taskID: TaskIDParam })),
       validator("json", BrowserPreviewTargetSelectionRequest),
       async (c) => {
         const { taskID } = c.req.valid("param")
@@ -278,7 +281,7 @@ export const BrowserPreviewRoutes = lazy(() =>
           500: namedErrorResponse("Browser preview target is corrupt", "BrowserPreviewTargetCorruptionError"),
         },
       }),
-      validator("param", z.object({ taskID: z.string().min(1) })),
+      validator("param", z.object({ taskID: TaskIDParam })),
       validator("json", BrowserPreviewCaptureRequest),
       async (c) => {
         const { taskID } = c.req.valid("param")
@@ -320,7 +323,7 @@ export const BrowserPreviewRoutes = lazy(() =>
           500: namedErrorResponse("Browser preview target is corrupt", "BrowserPreviewTargetCorruptionError"),
         },
       }),
-      validator("param", z.object({ taskID: z.string().min(1) })),
+      validator("param", z.object({ taskID: TaskIDParam })),
       validator("json", BrowserPreviewRegionComparisonRequest),
       async (c) => {
         const { taskID } = c.req.valid("param")

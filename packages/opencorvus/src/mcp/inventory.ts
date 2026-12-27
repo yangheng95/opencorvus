@@ -1,7 +1,7 @@
 import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
 import { type PromptInfo, type ResourceInfo, type ScopedCapabilitySnapshot, type McpConnection } from "./contracts"
 import { createHash } from "node:crypto"
-import { canonicalConfigValue } from "./identity"
+import { canonicalConfigValue, projectMcpRuntimeNames } from "./identity"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { toolDefinitionDigest } from "./tool-binding"
 import { collectMcpToolPages, collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
@@ -78,6 +78,31 @@ function immutableCapabilitySnapshot(input: {
   })
 }
 
+export function assertValidServerCapabilityInventory(
+  connection: Pick<McpConnection, "key" | "catalogOwnerRef">,
+  snapshot: Pick<ScopedCapabilitySnapshot, "tool_definitions" | "prompt_definitions">,
+): void {
+  const ownerRef = connection.catalogOwnerRef ?? `mcp-server:${connection.key}`
+  projectMcpRuntimeNames({
+    ownerRef,
+    separator: "_",
+    capabilities: snapshot.tool_definitions.map((tool) => ({
+      serverID: connection.key,
+      capabilityName: tool.name,
+      value: tool,
+    })),
+  })
+  projectMcpRuntimeNames({
+    ownerRef: `${ownerRef}:prompt`,
+    separator: "_",
+    capabilities: snapshot.prompt_definitions.map((prompt) => ({
+      serverID: connection.key,
+      capabilityName: prompt.name,
+      value: prompt,
+    })),
+  })
+}
+
 export function commitConnectionCapabilityInventory(
   connection: McpConnection,
   expected: { snapshot: ScopedCapabilitySnapshot; generation: number },
@@ -88,6 +113,7 @@ export function commitConnectionCapabilityInventory(
   },
 ): ScopedCapabilitySnapshot | undefined {
   const snapshot = immutableCapabilitySnapshot(input)
+  assertValidServerCapabilityInventory(connection, snapshot)
   if (connection.listChangeGeneration !== expected.generation) return undefined
   if (connection.capabilitySnapshot !== expected.snapshot) {
     return connection.capabilitySnapshot.inventory_revision === snapshot.inventory_revision

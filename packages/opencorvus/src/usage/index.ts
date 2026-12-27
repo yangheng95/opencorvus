@@ -293,7 +293,7 @@ export namespace UsageStats {
     if (!now.isValid) throw new Error(`Invalid time zone ${input.timeZone}`)
     const start = periodStart(now, input.period)
     const end = periodStart(plusPeriod(start, input.period, 1), input.period)
-    const previousStart = periodStart(plusPeriod(start, input.period, -1), input.period)
+    const previousStart = periodStart(start.minus({ milliseconds: 1 }), input.period)
     return {
       period: input.period,
       timeZone: input.timeZone,
