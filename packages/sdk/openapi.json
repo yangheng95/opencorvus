@@ -20384,6 +20384,7 @@
       "Project": {
         "properties": {
           "commands": {
+            "additionalProperties": false,
             "properties": {
               "start": {
                 "description": "Startup script to run when creating a new workspace (worktree)",
@@ -20393,11 +20394,9 @@
             "type": "object"
           },
           "icon": {
+            "additionalProperties": false,
             "properties": {
               "color": {
-                "type": "string"
-              },
-              "override": {
                 "type": "string"
               },
               "url": {
@@ -103279,8 +103278,10 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "commands": {
+                    "additionalProperties": false,
                     "properties": {
                       "start": {
                         "description": "Startup script to run when creating a new workspace (worktree)",
@@ -103290,11 +103291,9 @@
                     "type": "object"
                   },
                   "icon": {
+                    "additionalProperties": false,
                     "properties": {
                       "color": {
-                        "type": "string"
-                      },
-                      "override": {
                         "type": "string"
                       },
                       "url": {
@@ -108425,28 +108424,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "MissionSessionAuthorityError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Mission execution and lifecycle are owned by the canonical Mission API"
+            "description": "Session update conflicts with Mission lifecycle authority or incomplete archive cancellation"
           }
         },
         "summary": "Update session",

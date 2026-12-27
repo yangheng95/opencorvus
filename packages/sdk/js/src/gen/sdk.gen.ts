@@ -16369,7 +16369,6 @@ export class Project2 extends HeyApiClient {
       }
       icon?: {
         color?: string
-        override?: string
         url?: string
       }
       name?: string

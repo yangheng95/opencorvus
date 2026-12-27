@@ -5646,7 +5646,6 @@ export type Project = {
   }
   icon?: {
     color?: string
-    override?: string
     url?: string
   }
   id: string
@@ -33384,7 +33383,6 @@ export type ProjectUpdateData = {
     }
     icon?: {
       color?: string
-      override?: string
       url?: string
     }
     name?: string
@@ -35566,14 +35564,21 @@ export type SessionUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission execution and lifecycle are owned by the canonical Mission API
+   * Session update conflicts with Mission lifecycle authority or incomplete archive cancellation
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "MissionSessionAuthorityError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
 }
 
 export type SessionUpdateError = SessionUpdateErrors[keyof SessionUpdateErrors]
