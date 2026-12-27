@@ -2,7 +2,7 @@
 
 > **日期**：2026-12-27
 > **审计员**：Astra（`gpt-6.3-astra`，`xhigh`，三路只读实机审计：Slice BI 后端/协议/CLI 端口 `18531`/`18533` + Slice BI-2 实时 `deepseek/deepseek-v4-flash` 执行/调度/Mission/冷重启恢复端口 `18531`/`18533` + Slice BJ 可见有头 Chromium `headless: false` 端口 `18532`/`18534`）
-> **状态**：方案已落盘，进入源码根因优化与实机复验
+> **状态**：已全部根治、正向契约测试与可见 GUI Chromium 视觉复验全通过，已回填交付台账
 
 ---
 
@@ -88,4 +88,35 @@
 
 ## 五、交付台账（Delivery Ledger）
 
-- *待实现、验证与提交后回填精确 Commit SHA、测试计数与可见 Chromium 截图复核结论。*
+### 1. 代码与契约提交记录
+- **方案落盘**：`281a1512d` — `docs(specs): record Slices BI-BJ and BI-2 audit Recall and 6-item remediation plan`（含 `specs/README.md` 与 `specs/records/2026-12/README.md` 双索引更新，`bun run check:architecture-index` 通过：`21 current documents indexed, 100 local Markdown targets verified`）。
+- **后端根治（`BI-01`）**：`81c0a64fb` — `fix(opencorvus): remove unpersisted project icon.override and enforce strict non-empty PATCH /project updates`
+  - 移除未持久化的孤儿 `ProjectContracts.Icon.override` 字段及 `discoverIcon` 死保护条件；抽出共享 `ProjectContracts.Icon` / `ProjectContracts.Commands`（均 `.strict()`）与 `Project.UpdateBody` / `Project.update`（顶层 `.strict()` + `validateUpdatePatch` 校验至少提供一项可变字段）；`PATCH /project/:projectID` 直接校验 `Project.UpdateBody`。
+  - 新增正向契约测试：[harness-slices-bi-bj-backend-remediation.test.ts](file:///d:/myhexin-local/opencorvus/packages/opencorvus/test/harness-slices-bi-bj-backend-remediation.test.ts)。
+- **Overlay 根治（`BJ-01`–`BJ-05`）**：`abbaa0f6d` — `fix(overlay): reconcile file timeouts, sync embed Fit size, classify provider warnings, localize Chinese timeline axes, and isolate stopped user turns`
+  - `BJ-01`：新增 `FileMutationUnconfirmedError` 与基于 `settleMutationReceipt` + `POST /file/stat` 的物理身份核对函数 `reconcileMoveReceiptFromStat` / `reconcileDeleteReceiptFromStat`；超时后已落盘的移动/重命名/删除直接复用原成功提交与打开标签重映射（如 `测试BJ.txt` → `复核BJ.txt`），无法凭物理身份自证归属的创建/复制/上传超时则刷新受影响目录并展示诚实双语“结果未确认”提示。
+  - `BJ-02`：将 `BrowserPreviewPanel.controls.ts` 的 `stageElement` 升为响应式信号并抽出纯函数 `resolveBrowserPreviewViewport`，由单一 `ResizeObserver` 驱动 `stageSize()`，Embed `Fit` 宽高输入框与实时隔离浏览器防抖缩放共用同一尺寸源。
+  - `BJ-03`：在 `scheduled-automations/model.ts` 新增纯函数 `classifyAutomationProviderLoad`，将仅含 `resource === "provider"` 的单项服务商告警降级为 `warning` 提示并列明受影响服务商名称，附直达 `openConfigDialog("providers")` 的“打开服务商设置 / Open Providers”按钮与重试入口，仅整体目录失败才显示错误态。
+  - `BJ-04`：在 `artifact-timeline.ts` 新增 `createArtifactTimelineAxisFormat(locale)`，为 `zh-CN` 输出中文主次刻度模板（`M月D日 ddd`、`YYYY年M月`、`D日`、`M月`、`YYYY年`），`en-US` 保持英文模板，在 `TimelineArtifact.tsx` 挂载及切换语言时同步传入 `{ moment, format }`。
+  - `BJ-05`：在 `services/tree/timeline.ts` 的 `timelineSegmentKey` 中对所有用户消息纳入 `userMessageID: message.id`，确保回复前中止后继续发送的多轮独立用户输入各自拥有独立卡片、时间戳与分支编辑草稿；并在 `ChatBubble.tsx` 对无助手消息接管且携带 `terminalReason === "aborted"` 的用户卡片渲染 `ChatBubbleFailureState`。
+  - 新增纯逻辑正向契约测试：[harness-slices-bi-bj-ui-contracts.test.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/test/harness-slices-bi-bj-ui-contracts.test.ts)。
+- **OpenAPI / JS SDK / 文档同步状态**：`HEAD:packages/sdk/openapi.json` 与 `HEAD:packages/sdk/js/src/gen/types.gen.ts` 已核验完全反映 `BI-01` 契约变更（`Project.icon` 移除 `override` 且 `additionalProperties: false`，`PATCH /project/{projectID}` 请求体对顶层、`icon` 与 `commands` 均声明 `additionalProperties: false`）。
+
+### 2. 定向测试与静态检查证据
+- **后端定向正向测试**：`bun run --cwd packages/opencorvus test test/harness-slices-bi-bj-backend-remediation.test.ts` — **1 pass, 0 fail, 23 expect() calls (9.1s)**。
+- **后端类型检查**：`bun run --cwd packages/opencorvus typecheck` — **PASS（0 错误）**。
+- **Overlay 纯逻辑正向测试**：`bun test --cwd packages/overlay --timeout=30000 test/harness-slices-bi-bj-ui-contracts.test.ts test/tree-writer-aborted-turn.test.ts test/artifact-timeline.test.ts test/scheduled-automation-dirty.test.ts` — **19 pass, 0 fail, 70 expect() calls（含 `harness-slices-bi-bj-ui-contracts.test.ts` 5/5 pass, 33 expect() calls）**。
+- **Overlay 静态检查**：
+  - `bun run --cwd packages/overlay check:i18n` — **PASS**（`2 locales, 6011 top-level keys`）。
+  - `bun run --cwd packages/overlay check:css-tokens` — **PASS**（`15181 references across 2 documents; 288 global tokens; 138 stylesheets; 950 TS/TSX files`）。
+  - `bun run --cwd packages/overlay typecheck` — **PASS（0 错误）**。
+
+### 3. 隔离提交快照实机 HTTP + 可见 GUI Chromium 视觉复验（端口 `18535` / 夹具 `18536`，快照 `abbaa0f6d`）
+- **运行基线**：基于已提交快照 `abbaa0f6d` 干净构建 `packages/overlay/dist-vite`，在隔离目录（无 `auth.json`）启动真实 OpenCorvus 服务（`127.0.0.1:18535`）与本地视口探测页（`127.0.0.1:18536`），以 Node.js Playwright 启动可见有头 Chromium (`headless: false`, `1440×900`)，`pageErrors = 0`，10/10 复验截图均经主 Agent 高分辨率 `read_file` 人工视觉复核确认通过：
+  - **`BI-01`（线上 HTTP 实测）**：`PATCH /project/:id` 写入 `{ icon: { url, color: "teal" } }` 返回 `200` 并落库；`icon.override`、`time.archived`、`{}` 与 `{ icon: {} }` 均返回结构化 `400`（`unrecognized_keys` / custom），`GET /project/current` 证实 `time.updated` 严格未推进且 `icon` 保持原值。
+  - **`BJ-04`（`v01-bj04-timeline-zh-default.png`、`v02-bj04-timeline-zh-zoomed-out.png`）**：`zh-CN` 浅色展开 `timeline@1` 默认轴渲染 **`1月1日 周四`** / **`1月2日 周五`**，缩小后渲染 **`2025年12月`** / **`2026年1月`** 与 **`12月31日 周三`**–**`1月3日 周六`**，零英文倒序日期。
+  - **`BJ-02`（`v03-bj02-fit-before-drag.png`、`v04-bj02-fit-after-drag.png`）**：Embed `自适应（Fit）` 拖动右侧栏分割线前输入框 **`396 × 679`** 与内嵌页面实时 `innerWidth × innerHeight`（`396 x 679`）精确一致；拖宽后实时更新为 **`616 × 739`** 与内嵌页面（`616 x 739`）像素级一致。
+  - **`BJ-01`（`v05-bj01-rename-reconciled.png`、`v06-bj01-create-unconfirmed.png`）**：在真实 `PATCH /file/item` 落盘后注入网络超时丢回执，客户端自动经 `POST /file/stat` 按物理 `entryIdentity` 自愈确认，关闭弹窗、更新资源管理器为 `复核BJ.txt`，并同步将已打开编辑器标签从 `测试BJ.txt` 重映射为 **`复核BJ.txt`**；在真实 `POST /file/item` 落盘后注入超时，弹窗展示诚实未确认提示（“创建请求超时，未能确认操作回执，但目录中已出现 docs/中文目录/超时新建BJ.txt。请先核对再决定是否重试。”）且背后目录树自动刷新显示 `超时新建BJ.txt`。
+  - **`BJ-03`（`v07-bj03-provider-warning-zh.png`、`v08-bj03-provider-warning-en-dark.png`）**：在真实 `200` 目录注入 `gitlab`/`hexin` 两个 `resource: "provider"` 告警后，`zh-CN` 浅色与 `en-US` 深色定时任务页均显示琥珀色 `warning` 横幅、列出 `(gitlab, hexin)`、保留可用模型并提供直达服务商设置的 `打开服务商设置` / `Open Providers` 与 `重试` / `Retry` 按钮。
+  - **`BJ-05`（`v09-bj05-separate-user-bubbles.png`、`v10-bj05-fork-edit-second-only.png`）**：`en-US` 深色打开 `ses_hZsSZmFSRnQij7VKqWoi`（`(fork #1)`），300 条与 350 条两次独立用户输入拆分为 2 个独立用户卡片（各自携带独立 `Fork and edit from here`），点击第二轮分支编辑后新草稿输入框仅含 `Please write 350 numbered unique garden observations now in English, one per line, without tools or files.`（零拼接第一轮内容）。
+- **清理与安全核验**：全部隔离测试目录 `auth.json` 残余数为 `0`（`SCRATCH_BI_BJ_AUTH_LEFT=0`），`home-verify` 已自动移除，端口 `18531`–`18536` 无活跃监听进程；并行共享文件（`server/routes/project.ts`、`scheduled-automations/controller.ts`、`en-US.json`、`zh-CN.json`）他人未提交更改均通过块级精确暂存完整保留。
