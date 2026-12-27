@@ -36,6 +36,7 @@ import { openRightDockTab } from "../store/right-dock"
 import { installContentDelegation } from "./content-delegation"
 import { applyTheme, installSystemThemeListener } from "../services/theme"
 import { hasUnsavedFileChanges } from "../services/file-workbench"
+import { hasUnsavedPageChanges } from "../services/unsaved-exit-guard"
 import { appStore } from "../store/app"
 import { captureApiAuthority } from "../services/api"
 import { scanLocalProviders } from "../services/provider-discovery"
@@ -211,7 +212,7 @@ export function installWorkspaceBindings() {
   disposers.push(
     createRoot((dispose) => {
       createEffect(() => {
-        if (!hasUnsavedFileChanges()) return
+        if (!hasUnsavedPageChanges(hasUnsavedFileChanges())) return
         window.addEventListener("beforeunload", confirmUnsavedPageExit)
         onCleanup(() => window.removeEventListener("beforeunload", confirmUnsavedPageExit))
       })

@@ -15,7 +15,9 @@ import {
   artifactVegaResponsiveConfig,
   isCompactVegaLayout,
   resolveResponsiveCategoryAxisLayout,
+  resolveResponsiveLegendLayout,
   type ResponsiveCategoryAxisLayout,
+  type ResponsiveLegendLayout,
 } from "../../services/artifact-vega-layout"
 import { artifactVegaPosition, setArtifactVegaPosition } from "../../store/conversation-ui"
 
@@ -27,6 +29,7 @@ function artifactVegaConfig(
   containerSized: boolean,
   compact: boolean,
   axisLayout: ResponsiveCategoryAxisLayout,
+  legendLayout: ResponsiveLegendLayout,
   source: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const responsive = artifactVegaResponsiveConfig(compact, containerSized)
@@ -67,6 +70,7 @@ function artifactVegaConfig(
       titleFontSize: 11,
       titleFontWeight: 600,
       ...responsive.legend,
+      ...legendLayout.legend,
     },
     line: { strokeWidth: 2.5 },
     point: { filled: true, size: 64 },
@@ -115,6 +119,7 @@ export function createInlineVegaView(input: {
   let size: Size | undefined
   let compactLayout: boolean | undefined
   let axisLayoutKey: string | undefined
+  let legendLayoutKey: string | undefined
   let disposed = false
   let repaint = true
   let running = false
@@ -179,13 +184,21 @@ export function createInlineVegaView(input: {
         measuredWidth: measured.width,
         containerSized,
       })
+      const nextLegendLayout = resolveResponsiveLegendLayout({
+        spec: nextSource,
+        data: nextData,
+        measuredWidth: measured.width,
+        containerSized,
+        compact: nextCompact,
+      })
       if (
         !current ||
         repaint ||
         source !== nextSource ||
         data !== nextData ||
         compactLayout !== nextCompact ||
-        axisLayoutKey !== nextAxisLayout.key
+        axisLayoutKey !== nextAxisLayout.key ||
+        legendLayoutKey !== nextLegendLayout.key
       ) {
         const state = current && source === nextSource && data === nextData
           ? artifactVegaInteractionState(current)
@@ -210,6 +223,7 @@ export function createInlineVegaView(input: {
             containerSized,
             nextCompact,
             nextAxisLayout,
+            nextLegendLayout,
             config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {},
           ),
         } as unknown as Parameters<typeof vegaEmbed>[1], {
@@ -233,6 +247,7 @@ export function createInlineVegaView(input: {
         data = nextData
         compactLayout = nextCompact
         axisLayoutKey = nextAxisLayout.key
+        legendLayoutKey = nextLegendLayout.key
         if (state) {
           current.view.setState(artifactVegaInteractionChanges(state, current.view.getState()))
           await current.view.runAsync()
@@ -293,10 +308,11 @@ export function createInlineVegaView(input: {
       const onEscape = (event: KeyboardEvent) => {
         if (event.key !== "Escape" || event.defaultPrevented) return
         const openDetails = host.querySelector<HTMLDetailsElement>("details[open]")
+        const enclosingWorkspace = host.closest("[data-artifact-workspace]:popover-open")
         if (!openDetails || vegaEscapeOwner({
           menuTarget: event.composedPath().includes(openDetails),
           visible: isReadingViewportVisible(host),
-          blocked: hasBlockingModalLayer(doc),
+          blocked: hasBlockingModalLayer(doc, enclosingWorkspace),
         }) !== "menu") return
         event.preventDefault()
         event.stopPropagation()

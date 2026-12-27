@@ -1,6 +1,12 @@
+import { setUnsavedExitGuardState } from "../../services/unsaved-exit-guard"
+
 const MAX_EPHEMERAL_CHANNEL_PUBLIC_URL_DRAFTS = 64
 
 const ephemeralChannelPublicUrlDrafts = new Map<string, string>()
+
+function syncChannelPublicUrlExitGuard(): void {
+  setUnsavedExitGuardState("settings:channel-public-url", ephemeralChannelPublicUrlDrafts.size > 0)
+}
 
 function pruneDrafts(): void {
   while (ephemeralChannelPublicUrlDrafts.size > MAX_EPHEMERAL_CHANNEL_PUBLIC_URL_DRAFTS) {
@@ -21,6 +27,7 @@ export function readEphemeralChannelPublicUrlDraft(scopeKey: string, savedUrl: s
   if (cached === undefined) return undefined
   if (cached.trim() === savedUrl.trim()) {
     ephemeralChannelPublicUrlDrafts.delete(key)
+    syncChannelPublicUrlExitGuard()
     return undefined
   }
   return cached
@@ -38,19 +45,23 @@ export function writeEphemeralChannelPublicUrlDraft(
   if (!key) return
   if (draft === undefined || draft.trim() === savedUrl.trim()) {
     ephemeralChannelPublicUrlDrafts.delete(key)
+    syncChannelPublicUrlExitGuard()
     return
   }
   ephemeralChannelPublicUrlDrafts.delete(key)
   ephemeralChannelPublicUrlDrafts.set(key, draft)
   pruneDrafts()
+  syncChannelPublicUrlExitGuard()
 }
 
 export function clearEphemeralChannelPublicUrlDraft(scopeKey: string): void {
   const key = scopeKey.trim()
   if (!key) return
   ephemeralChannelPublicUrlDrafts.delete(key)
+  syncChannelPublicUrlExitGuard()
 }
 
 export function resetEphemeralChannelPublicUrlDraftsForTest(): void {
   ephemeralChannelPublicUrlDrafts.clear()
+  syncChannelPublicUrlExitGuard()
 }

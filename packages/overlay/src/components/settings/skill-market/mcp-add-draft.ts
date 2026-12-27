@@ -1,5 +1,6 @@
 import { createComputed, createSignal, on, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../../services/api"
+import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 import { configDraftMergePatch } from "../../../services/config"
 import {
   buildMcpAddRequest, formatMcpArguments, type McpAddRequest, type McpArgumentQuoteError, type McpDefinition,
@@ -190,10 +191,61 @@ export function buildMcpSubmission(form: Readonly<McpForm>, inventory: McpInvent
   return { kind: "patch", patch } as const
 }
 
+export function isMcpFormDirty(form: Readonly<McpForm>): boolean {
+  if (form.original) {
+    const baseline = hydrateMcpDraft(form.editingOriginalName ?? "", form.original)
+    if (
+      form.name !== baseline.name ||
+      form.type !== baseline.type ||
+      form.transport !== baseline.transport ||
+      form.url !== baseline.url ||
+      form.credentialType !== baseline.credentialType ||
+      form.credentialName !== baseline.credentialName ||
+      form.credentialSecret !== baseline.credentialSecret ||
+      form.command !== baseline.command ||
+      form.args !== baseline.args ||
+      form.properties.length !== baseline.properties.length
+    ) {
+      return true
+    }
+    return form.properties.some((row, index) => {
+      const base = baseline.properties[index]
+      return !base || row.key !== base.key || row.value !== base.value || row.storedKey !== base.storedKey
+    })
+  }
+  return Boolean(
+    form.name.trim() ||
+    form.url.trim() ||
+    form.command.trim() ||
+    form.args.trim() ||
+    form.credentialName.trim() ||
+    form.credentialSecret ||
+    form.credentialType !== "none" ||
+    form.properties.some((row) => row.key.trim() || row.value.trim()),
+  )
+}
+
 // The form is the in-memory draft. Tab departure retains it, while a
 // matching receipt can retire it even after the original panel unmounts.
 type Draft = { key: string; form: Readonly<McpForm>; open: boolean }
-const [drafts, setDrafts] = createSignal(new Map<string, Draft>())
+const [drafts, setDraftsRaw] = createSignal(new Map<string, Draft>())
+
+function syncMcpDraftExitGuard(current: ReadonlyMap<string, Draft>): void {
+  let dirty = false
+  for (const entry of current.values()) {
+    if (isMcpFormDirty(entry.form)) {
+      dirty = true
+      break
+    }
+  }
+  setUnsavedExitGuardState("settings:mcp-form", dirty)
+}
+
+function setDrafts(next: Map<string, Draft> | ((previous: Map<string, Draft>) => Map<string, Draft>)): void {
+  const updated = setDraftsRaw(next)
+  syncMcpDraftExitGuard(updated)
+}
+
 onAuthChange(() => setDrafts(new Map()))
 
 export function updateMcpFormField<K extends keyof McpForm>(

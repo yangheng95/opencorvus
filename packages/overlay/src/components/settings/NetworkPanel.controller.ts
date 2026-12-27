@@ -14,6 +14,7 @@ import { t } from "../../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 import { isFormSubmitShortcut } from "../../utils/keyboard"
 import { activeProjectDirectory } from "../../services/project-directory"
+import { setUnsavedExitGuardState } from "../../services/unsaved-exit-guard"
 import { handleInlineFormEscape } from "./inline-form-escape"
 import { createSettingsProjectFolderPicker } from "./SettingsProjectFolderButton"
 import { createProxyDraftCache, proxyDraftKey } from "./network-proxy-draft"
@@ -66,7 +67,9 @@ interface NetworkFeedback {
 
 type ProxyCommit = "saved" | "deleted" | "inherited" | "newer-draft"
 const draftKey = () => proxyDraftKey(captureApiAuthority(), activeProjectDirectory())
-const proxyDrafts = createProxyDraftCache(draftKey)
+const proxyDrafts = createProxyDraftCache(draftKey, (dirty) =>
+  setUnsavedExitGuardState("settings:network-proxy", dirty),
+)
 onAuthChange(proxyDrafts.clear)
 
 export function createNetworkPanel() {

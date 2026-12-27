@@ -12,6 +12,7 @@ import { officeReadingPosition, setOfficeReadingPosition, type OfficeFit } from 
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
+import { ensureXlsxStylesheetForPreview } from "../services/xlsx-ooxml-compat"
 import { readSelectedCell } from "./SpreadsheetCellBar"
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
@@ -340,7 +341,9 @@ export function createOfficePreview(props: {
           marginRows: 0,
         })
         viewer = active
-        await active.load(buffer)
+        const previewBuffer = await ensureXlsxStylesheetForPreview(buffer)
+        signal.throwIfAborted()
+        await active.load(previewBuffer)
         if (signal.aborted || viewer !== active) return
         setSheetMount(mount)
       }

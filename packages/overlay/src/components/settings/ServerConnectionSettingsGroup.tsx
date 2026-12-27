@@ -13,6 +13,7 @@ import {
 } from "../../services/connection-settings"
 import { isApiAuthorityCurrent, ApiAuthorityChangedError, type ApiAuthority } from "../../services/api"
 import { FileEditorAdmissionError } from "../../services/file-workbench"
+import { setUnsavedExitGuardState } from "../../services/unsaved-exit-guard"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import { guardNativeFormEnter } from "../../utils/keyboard"
@@ -41,6 +42,10 @@ function connectionFailureMessage(error: unknown): string {
 }
 
 const retainedConnectionDrafts = new Map<string, { serverUrl: string; username: string }>()
+
+function syncConnectionExitGuard(liveDirty = false): void {
+  setUnsavedExitGuardState("settings:server-connection", liveDirty || retainedConnectionDrafts.size > 0)
+}
 
 export function ServerConnectionSettingsGroup() {
   const savedSnapshot = (): ConnectionSettingsInput => ({
@@ -110,6 +115,7 @@ export function ServerConnectionSettingsGroup() {
     } else {
       retainedConnectionDrafts.delete(key)
     }
+    syncConnectionExitGuard(isServerConnectionDraftDirty(current, adoptedSnapshot))
   })
 
   const clearFeedback = () => {
@@ -139,6 +145,7 @@ export function ServerConnectionSettingsGroup() {
       const { authority, retiredReferences, serverUrl } = await saveConnectionSettings(snapshot)
       persistenceConfirmed = true
       retainedConnectionDrafts.delete(connectionDraftKey(adoptedSnapshot))
+      syncConnectionExitGuard(false)
       if (!ownsSave()) return
       setDraft({ ...snapshot, serverUrl })
       setReferencesRetired(retiredReferences)
@@ -182,6 +189,7 @@ export function ServerConnectionSettingsGroup() {
   onCleanup(() => {
     saveGeneration += 1
     clearSavedTimer()
+    syncConnectionExitGuard(false)
   })
 
   return (

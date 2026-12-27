@@ -2,7 +2,8 @@ import { createEffect, createMemo, createSignal, onCleanup, untrack } from "soli
 import { estimateTokenCount } from "@opencorvus-ai/util/token-throughput"
 import { GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH } from "@opencorvus-ai/transport-protocol"
 import { preferenceNoteDraft } from "../../../utils/global-preference"
-import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../../services/api"
+import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 import {
   addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, isGlobalMemoryClearIntent,
   isGlobalMemoryDraftDirty, latestGlobalMemory, normalizeGlobalMemoryContent, organizeGlobalUserMemory,
@@ -28,8 +29,32 @@ interface RetainedGlobalNoteDraft {
   draft: string
 }
 
-const [retainedGlobalEdit, setRetainedGlobalEdit] = createSignal<RetainedGlobalEditDraft>()
-const [retainedGlobalNote, setRetainedGlobalNote] = createSignal<RetainedGlobalNoteDraft>()
+const [retainedGlobalEdit, setRetainedGlobalEditRaw] = createSignal<RetainedGlobalEditDraft>()
+const [retainedGlobalNote, setRetainedGlobalNoteRaw] = createSignal<RetainedGlobalNoteDraft>()
+
+function syncGlobalPreferencesExitGuard(): void {
+  const edit = retainedGlobalEdit()
+  const note = retainedGlobalNote()
+  const editDirty = edit !== undefined && isGlobalMemoryDraftDirty(edit.draft, edit.initial)
+  const noteDirty = Boolean(note?.draft.trim())
+  setUnsavedExitGuardState("settings:global-preferences", editDirty || noteDirty)
+}
+
+function setRetainedGlobalEdit(next: RetainedGlobalEditDraft | undefined): void {
+  setRetainedGlobalEditRaw(next)
+  syncGlobalPreferencesExitGuard()
+}
+
+function setRetainedGlobalNote(next: RetainedGlobalNoteDraft | undefined): void {
+  setRetainedGlobalNoteRaw(next)
+  syncGlobalPreferencesExitGuard()
+}
+
+onAuthChange(() => {
+  setRetainedGlobalEditRaw(undefined)
+  setRetainedGlobalNoteRaw(undefined)
+  syncGlobalPreferencesExitGuard()
+})
 
 function parseCapacityExceeded(cause: unknown): { used: number; limit: number } | undefined {
   if (!(cause instanceof ApiError) || cause.status !== 400 || !cause.body || typeof cause.body !== "object") return

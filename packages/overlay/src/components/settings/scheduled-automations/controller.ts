@@ -11,6 +11,7 @@ import { loadDiscoveredProjects } from "../../../services/workspace"
 import { showAppDialog } from "../../../services/app-dialog"
 import { loadProviderInfo } from "../../../services/config-load"
 import { closeConfigDialog, openConfigDialog } from "../../../services/config-dialog-control"
+import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
 import { t } from "../../../utils/i18n"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
@@ -459,10 +460,15 @@ export function createScheduledAutomationsController(
     })
   })
 
+  createEffect(() => {
+    setUnsavedExitGuardState("settings:scheduled-automations", showForm() && reads.formDirty())
+  })
+
   onMount(() => {
     void load()
   })
   onCleanup(() => {
+    setUnsavedExitGuardState("settings:scheduled-automations", false)
     reads.disposed = true
     unsubscribeScheduledChanges()
     reads.projectLoadSequence += 1

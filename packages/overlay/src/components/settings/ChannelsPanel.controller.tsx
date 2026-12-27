@@ -18,6 +18,7 @@ import {
   writeEphemeralChannelPublicUrlDraft,
 } from "./channel-public-url-draft"
 import { showAppDialog } from "../../services/app-dialog"
+import { setUnsavedExitGuardState } from "../../services/unsaved-exit-guard"
 import { resolveChannelEditReturnTarget } from "./channel-focus"
 import {
   createChannelReads, extractChannelFieldErrors, type ChannelsPanelProps, type ChannelNotice, type ChannelNoticeTone,
@@ -106,6 +107,12 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   const channelDraftDirty = createMemo(() => {
     const entry = editingEntry()
     return entry ? isChannelFieldsDraftDirty(entry.fields, fieldValues(), initialFieldValues()) : false
+  })
+  createEffect(() => {
+    setUnsavedExitGuardState("settings:channel-form", channelDraftDirty())
+  })
+  onCleanup(() => {
+    setUnsavedExitGuardState("settings:channel-form", false)
   })
   const fieldValidationErrors = createMemo<Record<string, string>>(() => {
     const entry = editingEntry()

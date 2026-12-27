@@ -7,6 +7,7 @@ import {
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../services/api"
 import { getComputerHealth, summarizeComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
+import { setUnsavedExitGuardState } from "../../services/unsaved-exit-guard"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 import { isFormSubmitShortcut } from "../../utils/keyboard"
@@ -28,7 +29,13 @@ const ephemeralBrowserComputerDrafts = new Map<string, {
   baseline: EphemeralBrowserComputerDraft
   snapshot: EphemeralBrowserComputerDraft
 }>
-onAuthChange(() => ephemeralBrowserComputerDrafts.clear())
+function syncBrowserComputerExitGuard(): void {
+  setUnsavedExitGuardState("settings:browser-computer", ephemeralBrowserComputerDrafts.size > 0)
+}
+onAuthChange(() => {
+  ephemeralBrowserComputerDrafts.clear()
+  syncBrowserComputerExitGuard()
+})
 
 export function createBrowserComputerPanel() {
   const directory = createMemo(() => activeProjectDirectory().trim())
@@ -104,9 +111,11 @@ export function createBrowserComputerPanel() {
       applySavedDraft()
       ephemeralBrowserComputerDrafts.delete(key)
     }
+    syncBrowserComputerExitGuard()
   }
   function clearEphemeralDraft(key = draftScopeKey()) {
     if (key) ephemeralBrowserComputerDrafts.delete(key)
+    syncBrowserComputerExitGuard()
   }
   function edited() {
     hasLocalEdits = true

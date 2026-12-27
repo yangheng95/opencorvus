@@ -617,14 +617,63 @@ function normalizeEditorRelativePath(file: string): string {
   return segments.join("/")
 }
 
-async function editorFile(root: string, file: string): Promise<{ absolute: string; relative: string }> {
+function isMissingPathError(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : ""
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+function hasContainedCanonicalAncestor(root: string, absolute: string): boolean {
+  let canonicalRoot: string
+  try {
+    canonicalRoot = realpathSync.native(root)
+  } catch {
+    return false
+  }
+  let current = path.dirname(absolute)
+  while (Filesystem.contains(root, current)) {
+    try {
+      return Filesystem.contains(canonicalRoot, realpathSync.native(current))
+    } catch (error) {
+      if (!isMissingPathError(error)) return false
+      const parent = path.dirname(current)
+      if (parent === current) return false
+      current = parent
+    }
+  }
+  return false
+}
+
+async function resolveWorkspaceProblemFile(
+  root: string,
+  file: string,
+): Promise<{ kind: "file"; absolute: string; relative: string } | { kind: "missing"; relative: string }> {
   const normalized = normalizeEditorRelativePath(file)
   const absolute = path.resolve(root, normalized)
-  const relative = scripts.workspaceRelative(root, absolute)
-  if (!relative || !(await stat(absolute)).isFile()) {
+  if (!Filesystem.contains(root, absolute)) {
     throw new EditorPathError("Expected a file inside the workspace")
   }
-  return { absolute, relative }
+  let info: Awaited<ReturnType<typeof stat>>
+  try {
+    info = await stat(absolute)
+  } catch (error) {
+    if (isMissingPathError(error) && hasContainedCanonicalAncestor(root, absolute)) {
+      return { kind: "missing", relative: normalized }
+    }
+    throw new EditorPathError("Expected a file inside the workspace")
+  }
+  const relative = scripts.workspaceRelative(root, absolute)
+  if (!relative || !info.isFile()) {
+    throw new EditorPathError("Expected a file inside the workspace")
+  }
+  return { kind: "file", absolute, relative }
+}
+
+async function editorFile(root: string, file: string): Promise<{ absolute: string; relative: string }> {
+  const resolved = await resolveWorkspaceProblemFile(root, file)
+  if (resolved.kind !== "file") {
+    throw new EditorPathError("Expected a file inside the workspace")
+  }
+  return { absolute: resolved.absolute, relative: resolved.relative }
 }
 
 const wirePosition = LspPositionSchema
@@ -766,7 +815,14 @@ async function definitionForEditor(input: EditorPosition) {
 
 async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; limit?: number }) {
   const { workspaceRoot, config } = input
-  const resolved = await Promise.all((input.paths ?? []).map((file) => editorFile(workspaceRoot, file)))
+  const requested = input.paths ?? []
+  const resolved = await Promise.all(requested.map((file) => resolveWorkspaceProblemFile(workspaceRoot, file)))
+  const existing = resolved.filter(
+    (item): item is { kind: "file"; absolute: string; relative: string } => item.kind === "file",
+  )
+  const missingSkipped = resolved
+    .filter((item): item is { kind: "missing"; relative: string } => item.kind === "missing")
+    .map((item) => ({ path: item.relative, reason: "unavailable" as const }))
   if (!enabled(config)) {
     return {
       files: [],
@@ -774,13 +830,26 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
       totalWarnings: 0,
       truncated: false,
       incomplete: true,
-      skippedFiles: resolved.map((item) => ({ path: item.relative, reason: "disabled" as const })),
+      skippedFiles: [
+        ...existing.map((item) => ({ path: item.relative, reason: "disabled" as const })),
+        ...missingSkipped,
+      ],
+    }
+  }
+  if (requested.length > 0 && existing.length === 0) {
+    return {
+      files: [],
+      totalErrors: 0,
+      totalWarnings: 0,
+      truncated: false,
+      incomplete: true,
+      skippedFiles: missingSkipped,
     }
   }
   registerWorkspaceForInstanceCleanup(workspaceRoot)
   const servers = new Map<string, LspServerSpec | null>()
-  return scripts.workspaceProblems(workspaceRoot, {
-    paths: resolved.map((item) => item.absolute),
+  const result = await scripts.workspaceProblems(workspaceRoot, {
+    paths: existing.map((item) => item.absolute),
     limit: input.limit,
     signal: input.signal,
     idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,
@@ -788,18 +857,24 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
       const ext = path.extname(file)
       if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config, which, workspaceRoot) ?? null)
       const relative = scripts.workspaceRelative(workspaceRoot, file) ?? path.relative(workspaceRoot, file).replace(/\\/g, "/")
-      const result = await inspectDocument({ ...input, path: relative }, file, servers.get(ext))
+      const inspected = await inspectDocument({ ...input, path: relative }, file, servers.get(ext))
       return {
-        diagnostics: result.diagnostics,
-        totalErrors: result.totalErrors,
-        totalWarnings: result.totalWarnings,
+        diagnostics: inspected.diagnostics,
+        totalErrors: inspected.totalErrors,
+        totalWarnings: inspected.totalWarnings,
         incomplete:
-          result.status !== "ok" ||
-          (result.diagnosticStatus !== undefined && result.diagnosticStatus !== "received"),
-        status: result.status,
+          inspected.status !== "ok" ||
+          (inspected.diagnosticStatus !== undefined && inspected.diagnosticStatus !== "received"),
+        status: inspected.status,
       }
     },
   })
+  if (missingSkipped.length === 0) return result
+  return {
+    ...result,
+    incomplete: true,
+    skippedFiles: [...result.skippedFiles, ...missingSkipped],
+  }
 }
 
 async function disposeWorkspace(workspaceRoot: string): Promise<void> {

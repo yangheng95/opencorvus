@@ -11,15 +11,17 @@ export function proxyDraftKey(authority: ApiAuthority, directory: string, taskID
 
 // A single in-memory draft can survive settings tab switches. Observe the
 // scope even while the panel is unmounted, only for the lifetime of the draft.
-export function createProxyDraftCache(currentKey: () => string) {
+export function createProxyDraftCache(currentKey: () => string, onDirtyChange?: (dirty: boolean) => void) {
   let entry: { key: string; draft: ProxyDraft; token: symbol } | undefined
   let dispose: (() => void) | undefined
 
   function clear(token?: symbol) {
     if (token && token !== entry?.token) return
+    const hadEntry = entry !== undefined
     entry = undefined
     dispose?.()
     dispose = undefined
+    if (hadEntry) onDirtyChange?.(false)
   }
 
   function read() {
@@ -29,6 +31,7 @@ export function createProxyDraftCache(currentKey: () => string) {
 
   function write(draft: ProxyDraft) {
     entry = { key: currentKey(), draft, token: Symbol() }
+    onDirtyChange?.(true)
     if (!dispose) createRoot((stop) => {
       dispose = stop
       createComputed(() => { read() })

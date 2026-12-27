@@ -21,13 +21,14 @@ export function openBrowserRecord<RecordValue>(options: {
   const { name, store, key, initialValue, upgrade } = options
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(name, upgrade?.version ?? 1)
-    request.onupgradeneeded = ({ oldVersion }) => {
+    request.onupgradeneeded = () => {
       const abort = (error: unknown) => {
         request.transaction?.abort()
         reject(error)
       }
       try {
-        const objectStore = oldVersion === 0
+        const created = !request.result.objectStoreNames.contains(store)
+        const objectStore = created
           ? request.result.createObjectStore(store)
           : request.transaction!.objectStore(store)
         const writeInitial = (read: () => RecordValue) => {
@@ -38,11 +39,12 @@ export function openBrowserRecord<RecordValue>(options: {
             abort(error)
           }
         }
-        if (oldVersion === 0) {
+        if (created) {
           writeInitial(initialValue)
         } else {
           const read = objectStore.get(key)
-          read.onsuccess = () => writeInitial(() => read.result)
+          read.onsuccess = () =>
+            writeInitial(() => (read.result === undefined ? initialValue() : read.result))
         }
       } catch (error) {
         abort(error)
