@@ -17665,6 +17665,7 @@ export class Session4 extends HeyApiClient {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
+      expectedArchivedAt?: number
       deleteTasks?: "true" | "false"
     },
     options?: Options<never, ThrowOnError>,
@@ -17677,6 +17678,7 @@ export class Session4 extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "expectedArchivedAt" },
             { in: "query", key: "deleteTasks" },
           ],
         },

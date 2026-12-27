@@ -3235,6 +3235,7 @@ export type ExpertSquadSettingsDetail = {
 }
 
 export type ExportSessionResponse = {
+  artifacts?: Array<InteractiveArtifactRecord>
   messages: Array<{
     info: Message
     parts: Array<Part>
@@ -8691,6 +8692,7 @@ export type UsageSummary = {
   calls: number
   costUSD: number
   tokens: UsageTokenTotals
+  unmeasuredInterruptedAttempts?: number
 }
 
 export type UsageTokenTotals = {
@@ -28804,6 +28806,7 @@ export type LspDefinitionResponses = {
        */
       path: string
     }>
+    status: "ok" | "unavailable" | "disabled"
   }
 }
 
@@ -28928,6 +28931,7 @@ export type LspHoverResponses = {
       endLine: number
       line: number
     }
+    status: "ok" | "unavailable" | "disabled"
   }
 }
 
@@ -35469,6 +35473,7 @@ export type SessionDeleteData = {
      * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
      */
     directory?: string
+    expectedArchivedAt?: number
     /**
      * Strict HTTP query boolean. Accepts only "true" or "false".
      */
@@ -35496,9 +35501,10 @@ export type SessionDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session execution has not settled or still owns a Task
+   * Session archive changed, execution has not settled, or session still owns a Task
    */
   409:
+    | ArchiveTargetChangedError
     | {
         data: {
           [key: string]: unknown

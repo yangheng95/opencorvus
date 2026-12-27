@@ -11879,6 +11879,12 @@
       "ExportSessionResponse": {
         "additionalProperties": false,
         "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/InteractiveArtifactRecord"
+            },
+            "type": "array"
+          },
           "messages": {
             "items": {
               "properties": {
@@ -31333,6 +31339,11 @@
           },
           "tokens": {
             "$ref": "#/components/schemas/UsageTokenTotals"
+          },
+          "unmeasuredInterruptedAttempts": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -90243,9 +90254,18 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "status": {
+                      "enum": [
+                        "ok",
+                        "unavailable",
+                        "disabled"
+                      ],
+                      "type": "string"
                     }
                   },
                   "required": [
+                    "status",
                     "locations"
                   ],
                   "type": "object"
@@ -90580,9 +90600,18 @@
                         "endCharacter"
                       ],
                       "type": "object"
+                    },
+                    "status": {
+                      "enum": [
+                        "ok",
+                        "unavailable",
+                        "disabled"
+                      ],
+                      "type": "string"
                     }
                   },
                   "required": [
+                    "status",
                     "found"
                   ],
                   "type": "object"
@@ -108030,6 +108059,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "expectedArchivedAt",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
             "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
             "in": "query",
             "name": "deleteTasks",
@@ -108119,6 +108157,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchiveTargetChangedError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -108202,7 +108243,7 @@
                 }
               }
             },
-            "description": "Session execution has not settled or still owns a Task"
+            "description": "Session archive changed, execution has not settled, or session still owns a Task"
           },
           "500": {
             "content": {
