@@ -1,4 +1,3 @@
-import { isRecord } from "@opencorvus-ai/util/is-record"
 import { mapBounded } from "@/util/queue"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
@@ -11,11 +10,8 @@ import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfile, PromptProfileConfigSchema } from "@/agent/prompt-profile"
 import { Instance } from "@/project/instance"
-import { samePath } from "@/project/project-identity"
+import { dependentMissionIDsForExpertSquad } from "@/mission/squad-dependencies"
 import { Session } from "@/session"
-import { SessionTable } from "@/session/session.sql"
-import { sessionNotDeletedSql } from "@/session/retention-predicate"
-import { Database, and, eq } from "@/storage/db"
 import z from "zod"
 import { Auth } from "@/auth"
 import { assertActiveProjectSession } from "../active-project-session"
@@ -121,20 +117,10 @@ export async function replacePackageReferences(input: {
   // Mission visible expert squad catalogs are immutable launch history. Block
   // uninstall when any non-deleted Mission in the affected scope(s) holds this
   // package so active or resumable Missions cannot be stranded on next wake.
-  const dependentMissionIDs = Database.use((db) =>
-    db
-      .select({ id: SessionTable.id, directory: SessionTable.directory, metadata: SessionTable.metadata })
-      .from(SessionTable)
-      .where(and(eq(SessionTable.kind, "mission"), sessionNotDeletedSql(SessionTable.id)))
-      .all()
-      .filter((row) => affectedDirectories.some((directory) => samePath(directory, row.directory)))
-      .flatMap((row) => {
-        const mission = isRecord(row.metadata?.mission) ? row.metadata.mission : undefined
-        const visibleSquads = Array.isArray(mission?.visibleExpertSquadIDs) ? mission.visibleExpertSquadIDs : undefined
-        if (!visibleSquads || !visibleSquads.includes(input.id)) return []
-        return [typeof mission?.id === "string" && mission.id ? mission.id : row.id]
-      }),
-  )
+  const dependentMissionIDs = dependentMissionIDsForExpertSquad({
+    expertSquadID: input.id,
+    directories: affectedDirectories,
+  })
   if (dependentMissionIDs.length > 0) {
     throw new ExpertSquadPackageError({
       message: `Cannot uninstall expert squad ${JSON.stringify(input.id)} because Mission(s) ${dependentMissionIDs.join(", ")} require it in their held visible catalog. Delete those Mission(s) before uninstalling.`,
