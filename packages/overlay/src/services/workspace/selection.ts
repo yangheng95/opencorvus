@@ -31,6 +31,7 @@ import {
   activeDirectory, clearProjectScopeData, clearSelectedWorkItem, enterDirectoryFreeWorkspace,
   ownsWorkspaceSelection,
 } from "./scope"
+import { restoreDraftComposerModel } from "../composer-model"
 
 // ── applyDirectory ──
 
@@ -311,6 +312,7 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     setSettingsStore("directoryEpoch", (n: number) => n + 1)
     setSettingsStore("directory", next)
     if (save !== null) setSettingsStore("savedDirectory", save)
+    if (!preserveTask && !boardStore.selectedSource) restoreDraftComposerModel(next)
 
     // Reactive readers must observe the directory and its API context together.
     configureApi({ directory: next })

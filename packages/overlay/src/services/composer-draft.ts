@@ -69,6 +69,59 @@ export function composerDraftText(key: string | null | undefined): string {
   return normalized ? (composerDraftStore.drafts[normalized]?.text ?? "") : ""
 }
 
+const stagedDraftModels = new Map<string, { model?: string; variant?: string }>()
+
+export function composerDraftModel(
+  key: string | null | undefined,
+): { model?: string; variant?: string } | undefined {
+  const normalized = normalizeComposerDraftKey(key)
+  if (!normalized) return undefined
+  const entry = composerDraftStore.drafts[normalized]
+  if (entry) {
+    const hasContent =
+      entry.text.length > 0 || Boolean(entry.quotation) || Boolean(entry.submission) || (entry.attachments?.length ?? 0) > 0
+    if (hasContent && (entry.model !== undefined || entry.variant !== undefined)) {
+      return {
+        ...(entry.model !== undefined ? { model: entry.model } : {}),
+        ...(entry.variant !== undefined ? { variant: entry.variant } : {}),
+      }
+    }
+  }
+  return undefined
+}
+
+export function setComposerDraftModel(
+  key: string | null | undefined,
+  selection: { model?: string; variant?: string },
+): void {
+  const normalized = normalizeComposerDraftKey(key)
+  if (!normalized) return
+  const prev = stagedDraftModels.get(normalized)
+  const merged = {
+    ...(prev?.model !== undefined ? { model: prev.model } : {}),
+    ...(prev?.variant !== undefined ? { variant: prev.variant } : {}),
+    ...(selection.model !== undefined ? { model: selection.model } : {}),
+    ...(selection.variant !== undefined ? { variant: selection.variant } : {}),
+  }
+  stagedDraftModels.set(normalized, merged)
+  const updated = Date.now()
+  void mutateComposerDrafts(
+    normalized,
+    (records) => {
+      const existing = records[normalized]
+      if (!existing) return { records, value: undefined }
+      const next: ComposerDraftEntry = {
+        ...existing,
+        updated,
+        ...(merged.model !== undefined ? { model: merged.model } : {}),
+        ...(merged.variant !== undefined ? { variant: merged.variant } : {}),
+      }
+      return { records: pruneComposerDraftRecords({ ...records, [normalized]: next }), value: undefined }
+    },
+    true,
+  ).catch(reportDraftFailure)
+}
+
 export function composerDraftAttachments(key: string | null | undefined): ComposerDraftAttachment[] {
   const normalized = normalizeComposerDraftKey(key)
   const list = normalized ? composerDraftStore.drafts[normalized]?.attachments : undefined
@@ -126,10 +179,20 @@ export function setComposerDraft(key: string | null | undefined, text: string): 
   if (!normalized) return
   const updated = Date.now()
   const draftEpoch = randomUUID()
-  void mutateComposerDrafts(normalized, (records) => ({
-    records: nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch }),
-    value: undefined,
-  }), true).catch(reportDraftFailure)
+  const staged = text.length > 0 ? stagedDraftModels.get(normalized) : undefined
+  if (text.length === 0) stagedDraftModels.delete(normalized)
+  void mutateComposerDrafts(normalized, (records) => {
+    const nextRecords = nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch })
+    const entry = nextRecords[normalized]
+    if (entry && staged && entry.model === undefined && entry.variant === undefined) {
+      nextRecords[normalized] = {
+        ...entry,
+        ...(staged.model !== undefined ? { model: staged.model } : {}),
+        ...(staged.variant !== undefined ? { variant: staged.variant } : {}),
+      }
+    }
+    return { records: nextRecords, value: undefined }
+  }, true).catch(reportDraftFailure)
 }
 
 /** Transfer input to its admitted workspace scope while preserving independently authored drafts. */
@@ -153,6 +216,8 @@ export function moveComposerDraft(sourceKey: string, targetKey: string): void {
         quotationEpoch: entry.quotationEpoch,
         ...(entry.quotation ? { quotation: entry.quotation } : {}),
         ...(entry.attachments?.length ? { attachments: entry.attachments.map((item) => ({ ...item })) } : {}),
+        ...(entry.model !== undefined ? { model: entry.model } : {}),
+        ...(entry.variant !== undefined ? { variant: entry.variant } : {}),
         updated,
       },
     }
@@ -232,6 +297,13 @@ export function settleAcceptedComposerDraft(revision: ComposerDraftRevision): Pr
       if (!next.attachments.length) delete next.attachments
     }
     if (current.submission?.messageID === sent.submission?.messageID) delete next.submission
+    const stillHasContent =
+      next.text.length > 0 || Boolean(next.quotation) || Boolean(next.submission) || (next.attachments?.length ?? 0) > 0
+    if (!stillHasContent) {
+      delete next.model
+      delete next.variant
+      stagedDraftModels.delete(key)
+    }
     return { records: pruneComposerDraftRecords({ ...records, [key]: next }), value: consumeText }
   })
 }
@@ -243,6 +315,7 @@ export function clearComposerDraftRevision(revision: ComposerDraftRevision): Pro
     if (!current || !sameComposerDraftRevision(revision, { key: revision.key, entry: current })) {
       return { records, value: false }
     }
+    stagedDraftModels.delete(revision.key)
     const next = { ...records }
     delete next[revision.key]
     return { records: next, value: true }

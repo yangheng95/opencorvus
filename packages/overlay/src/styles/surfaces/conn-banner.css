@@ -81,6 +81,23 @@
   --oc-button-border: var(--oc-border-width) solid transparent;
 }
 
+/* Reserve the measured connection banner height in the workspace header strip
+   just like Settings does, so offline/reconnecting notices never obscure the
+   active conversation title or header controls on narrower viewports. */
+body:has(.conn-banner) .chat-header.oc-surface-header {
+  margin-block-start: calc(var(--ui-conn-banner-clearance) + var(--ui-gap-md));
+}
+
+body:has(.conn-banner) .chat-home-dock-toggle {
+  top: calc(var(--ui-conn-banner-clearance) + var(--ui-gap-md) + var(--ui-gap-sm));
+}
+
+body:has(.conn-banner) .chat[data-empty-chat-home="true"] .chat-message-pane > .oc-feedback {
+  margin-block-start: calc(
+    var(--ui-conn-banner-clearance) + var(--ui-gap-md) + var(--ui-gap-sm) + var(--oc-density-button-height) + var(--ui-gap-xs)
+  );
+}
+
 .memory-banner-host {
   display: flex;
   flex-direction: column;
@@ -241,18 +258,24 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
 }
 
 /* Reserve bottom space above the expanded left-rail notice tray so
-   scroll containers end cleanly above the card instead of letting list rows
-   bleed behind the floating surface. */
+   scroll containers end cleanly above the card instead of letting
+   navigation rows or projects bleed behind the floating surface. */
+:root {
+  --rail-notice-tray-clearance: calc(48px * var(--ui-scale));
+}
+
 body:has(#leftActivityShell:not([data-collapsed="true"])):has(.rail-notice-item)
-  :is(.work-ledger-projects-scroll, .mailbox-panel__body) {
-  margin-block-end: calc(48px * var(--ui-scale));
+  :is(.work-ledger, .mailbox-panel__body) {
+  margin-block-end: var(--rail-notice-tray-clearance);
   padding-block-end: var(--ui-gap-xs);
+  scroll-padding-bottom: var(--ui-gap-md);
 }
 
 body:has(#leftActivityShell:not([data-collapsed="true"])):has(.rail-notice-item + .rail-notice-item)
-  :is(.work-ledger-projects-scroll, .mailbox-panel__body) {
-  margin-block-end: calc(86px * var(--ui-scale));
+  :is(.work-ledger, .mailbox-panel__body) {
+  margin-block-end: var(--rail-notice-tray-clearance);
   padding-block-end: var(--ui-gap-xs);
+  scroll-padding-bottom: var(--ui-gap-md);
 }
 
 .rail-notice-item {

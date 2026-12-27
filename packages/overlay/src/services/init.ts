@@ -230,18 +230,28 @@ async function loadInitialData(
 
 // ── Public API ──
 
-function reportWorkspaceLocationFailure(error: unknown): void {
+function reportWorkspaceLocationFailure(
+  error: unknown,
+  kind: "link" | "restore" = "link",
+  retry?: () => Promise<void>,
+): void {
   bumpWorkspaceEpoch()
+  const err = error instanceof Error ? error : new Error(String(error), { cause: error })
   // Task hydration already owns a dedicated failure surface with retry.
   const taskFailure = boardStore.taskSelectionError
   if (boardStore.selectedSource?.kind !== "task" || taskFailure?.taskID !== boardStore.selectedSource.id) {
-    setAppStore("workspaceLocationError", error instanceof Error ? error : new Error(String(error), { cause: error }))
+    setAppStore(
+      "workspaceLocationError",
+      kind === "restore" && retry ? { kind: "restore", error: err, retry, retrying: false } : { kind: "link", error: err },
+    )
   }
+  const titleKey = kind === "restore" ? "workspace.restore_failed_title" : "workspace.location_open_failed_title"
+  const messageKey = kind === "restore" ? "workspace.restore_failed_message" : "workspace.location_open_failed_message"
   reportError({
-    id: "workspace-location:restore",
-    title: t("workspace.location_open_failed_title"),
-    message: t("workspace.location_open_failed_message"),
-    details: formatErrorDetails(error),
+    id: `workspace-location:${kind}`,
+    title: t(titleKey),
+    message: t(messageKey),
+    details: formatErrorDetails(err),
   })
 }
 
@@ -271,13 +281,37 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
   // 2. Push settings into the API client (server URL + auth)
   syncApiConfig()
 
-  const settleWorkspaceRestore = async (restore: () => Promise<unknown>, authority: ApiAuthority) => {
+  const settleWorkspaceRestore = async (
+    restore: (retryOptions?: { force?: boolean }) => Promise<unknown>,
+    authority: ApiAuthority,
+    kind: "link" | "restore",
+  ) => {
     try {
       await restore()
     } catch (error) {
       if (!isCurrentInitLifecycle(lifecycleGeneration) || !isApiAuthorityCurrent(authority)) return
       if (error instanceof Error && error.name === "AbortError") return
-      reportWorkspaceLocationFailure(error)
+      const retry =
+        kind === "restore"
+          ? async () => {
+              const currentAuthority = captureApiAuthority()
+              if (!isCurrentInitLifecycle(lifecycleGeneration)) return
+              setAppStore("workspaceLocationError", (prev) =>
+                prev?.kind === "restore" ? { ...prev, retrying: true } : prev,
+              )
+              try {
+                await restore({ force: true })
+                if (isCurrentInitLifecycle(lifecycleGeneration) && isApiAuthorityCurrent(currentAuthority)) {
+                  setAppStore("workspaceLocationError", null)
+                }
+              } catch (retryError) {
+                if (!isCurrentInitLifecycle(lifecycleGeneration) || !isApiAuthorityCurrent(currentAuthority)) return
+                if (retryError instanceof Error && retryError.name === "AbortError") return
+                reportWorkspaceLocationFailure(retryError, "restore", retry)
+              }
+            }
+          : undefined
+      reportWorkspaceLocationFailure(error, kind, retry)
     }
   }
 
@@ -287,7 +321,7 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
   } catch (error) {
     if (!(error instanceof WorkspaceLocationError)) throw error
     initialLocation = { kind: "invalid" }
-    reportWorkspaceLocationFailure(error)
+    reportWorkspaceLocationFailure(error, "link")
   }
 
   const initialSelectionEpoch = boardStore.selectEpoch
@@ -307,6 +341,7 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
       await settleWorkspaceRestore(
         () => restoreInitialWorkspaceLocation({ authority, location, restoreClientLocation: options.restoreClientLocation }),
         authority,
+        "link",
       )
     }
     if (!current()) return
@@ -315,8 +350,15 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
     if (startup) {
       if (startup.kind === "valid" && !startup.location && initialData.loaded) {
         await settleWorkspaceRestore(
-          () => restoreInitialWorkspaceLocation({ authority, location: null, restoreClientLocation: options.restoreClientLocation }),
+          (retryOptions) =>
+            restoreInitialWorkspaceLocation({
+              authority: captureApiAuthority(),
+              location: null,
+              restoreClientLocation: options.restoreClientLocation,
+              force: retryOptions?.force,
+            }),
           authority,
+          "restore",
         )
       }
       if (!current()) return
@@ -325,7 +367,12 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
       if (!current()) return
       initialLocation = undefined
     } else {
-      if (initialData.loaded) await settleWorkspaceRestore(() => restoreInitialWorkspace(authority), authority)
+      if (initialData.loaded)
+        await settleWorkspaceRestore(
+          (retryOptions) => restoreInitialWorkspace(captureApiAuthority(), retryOptions),
+          authority,
+          "restore",
+        )
       if (!current()) return
       await refreshConnectionWorkspace(authority)
       if (!current()) return
@@ -520,6 +567,7 @@ export async function restoreInitialWorkspaceLocation(
     location: WorkspaceLocation | null
     authority: ApiAuthority
     restoreClientLocation?: InitOptions["restoreClientLocation"]
+    force?: boolean
   },
 ): Promise<boolean> {
   const { authority, location } = options
@@ -539,7 +587,7 @@ export async function restoreInitialWorkspaceLocation(
     bumpWorkspaceEpoch()
     return true
   }
-  return restoreInitialWorkspace(authority)
+  return restoreInitialWorkspace(authority, { force: options.force })
 }
 
 /**
@@ -547,12 +595,16 @@ export async function restoreInitialWorkspaceLocation(
  * persisted to settings before the overlay was last closed.
  * Returns true when a task was successfully re-selected, false otherwise.
  */
-export async function restoreInitialWorkspace(authority = captureApiAuthority()): Promise<boolean> {
+export async function restoreInitialWorkspace(
+  authority = captureApiAuthority(),
+  options?: { force?: boolean },
+): Promise<boolean> {
   if (!isApiAuthorityCurrent(authority)) return false
   const { workspaceTaskID, workspaceDirectory } = settingsStore
 
-  // Skip if a workspace selection is already in progress (epoch > 0).
-  if (settingsStore.workspaceEpoch > 0) return false
+  // Skip if a workspace selection is already in progress (epoch > 0), unless
+  // explicitly retried after a startup restore failure.
+  if (!options?.force && settingsStore.workspaceEpoch > 0) return false
   if (boardStore.selectedSource?.kind === "session") return false
 
   // Restore the saved identity through its exact reader, independently of the

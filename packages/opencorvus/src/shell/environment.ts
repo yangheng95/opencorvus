@@ -51,12 +51,16 @@ export function windowsPowerShellCacheEnv(
   }
 }
 
+export function envVarIdentity(name: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? name.toUpperCase() : name
+}
+
 export function sanitizeShellEnvironment(base: NodeJS.ProcessEnv, ...overrides: Record<string, string>[]) {
   const environment: NodeJS.ProcessEnv = {}
   const names = new Map<string, string>()
   for (const [index, layer] of [base, ...overrides].entries()) {
     for (const [name, value] of Object.entries(layer)) {
-      const identity = process.platform === "win32" ? name.toUpperCase() : name
+      const identity = envVarIdentity(name)
       if (index === 0 && SERVER_AUTH_KEYS.has(identity)) continue
       const previous = names.get(identity)
       if (previous !== undefined) delete environment[previous]

@@ -1,5 +1,6 @@
 import { withTaskArtifactPublication } from "@/task-artifact/store"
 import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { PromptProfile } from "@/agent/prompt-profile"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
@@ -376,6 +377,13 @@ export async function createTask(
  * this function performs no persistence, Project allocation or mutable
  * package/config resolution.
  */
+export const TaskArtifactImportAuthorityError = NamedError.create(
+  "TaskArtifactImportAuthorityError",
+  z.object({
+    message: z.string(),
+  }),
+)
+
 export function preflightTaskCreation(
   raw: z.input<typeof CreateTaskInput>,
   creator: ResolvedTaskCreationAuthority,
@@ -415,7 +423,9 @@ export function preflightTaskCreation(
     input.artifactSources && input.artifactSources.length > 0
       ? (() => {
           if (creator.actor !== "mission" || !creator.messageID || !creator.toolCallID) {
-            throw new Error("Cross-Task Artifact imports require a real Mission panel_create_task Tool execution")
+            throw new TaskArtifactImportAuthorityError({
+              message: "Cross-Task Artifact imports require a real Mission panel_create_task Tool execution",
+            })
           }
           return {
             missionID: creator.missionID,

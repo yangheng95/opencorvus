@@ -152,8 +152,14 @@ const QueryCommand = cmd({
   },
   handler: async (args: { query?: string; format: string; json: boolean }) => {
     const { Database } = await import("../../storage/db")
-    if (!args.query) throw new Error("db query requires a nonempty SQL query")
-    assertSingleSqlStatement(args.query)
+    const raw = args.query?.trim() ?? ""
+    if (!raw) throw new Error("db query requires a nonempty SQL query")
+    if (/^[A-Za-z][A-Za-z0-9_-]*$/.test(raw)) {
+      throw new Error(
+        `Unknown db subcommand "${raw}". Use \`opencorvus db doctor\`, \`opencorvus db repair\`, \`opencorvus db path\`, or pass a read-only SQL statement (e.g. \`opencorvus db "SELECT 1"\`).`,
+      )
+    }
+    assertSingleSqlStatement(raw)
     const { Database: BunDatabase } = await import("bun:sqlite")
     const { acquireDatabaseGuard } = await import("../../storage/db-lifecycle")
     using guard = acquireDatabaseGuard(Database.Path(), false)
@@ -164,7 +170,7 @@ const QueryCommand = cmd({
     let failed = false
     let statement: ReturnType<BunDatabase["query"]> | undefined
     try {
-      statement = db.query(args.query)
+      statement = db.query(raw)
       columns = [...statement.columnNames]
       rows = statement.values() as unknown[][]
     } catch (error) {

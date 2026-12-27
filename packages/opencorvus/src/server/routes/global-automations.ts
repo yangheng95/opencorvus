@@ -66,11 +66,17 @@ const AutomationRunViewSchema = z
     outcome: z.enum(AutomationRunOutcomes),
     disposition: AutomationDisposition,
     closureEventID: z.string().nullable(),
+    fireStartedAt: z.number(),
     startedAt: z.number(),
     completedAt: z.number().nullable(),
     error: z.string().nullable(),
   })
   .strict()
+
+const AutomationHistoryQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z.string().trim().min(1).optional(),
+})
 
 const AutomationFireHistoryViewSchema = z
   .object({
@@ -242,7 +248,7 @@ export function GlobalAutomationRoutes() {
       describeRoute({
         summary: "List scheduled automation Fire history",
         description:
-          "Lists logical Fire occurrences with immutable target-run receipts, including terminal Fires that reserved no target runs.",
+          "Lists logical Fire occurrences with immutable target-run receipts, including terminal Fires that reserved no target runs. Pass limit and/or cursor for bounded keyset pagination (next cursor returned in x-opencorvus-next-cursor).",
         operationId: "global.automations.fires",
         responses: {
           200: {
@@ -252,12 +258,33 @@ export function GlobalAutomationRoutes() {
           ...errors(400, 404),
         },
       }),
-      (c) => c.json(AutomationService.completeHistory(c.req.param("id"), AutomationService.listFireHistory, fire => fire.fireId)),
+      validator("query", AutomationHistoryQuery),
+      (c) => {
+        const { limit, cursor } = c.req.valid("query")
+        const id = c.req.param("id")
+        if (limit === undefined && cursor === undefined) {
+          return c.json(AutomationService.completeHistory(id, AutomationService.listFireHistory, fire => fire.fireId))
+        }
+        const pageSize = limit ?? 50
+        try {
+          const rows = AutomationService.listFireHistory(id, { limit: pageSize + 1, cursor })
+          const hasMore = rows.length > pageSize
+          const items = hasMore ? rows.slice(0, pageSize) : rows
+          c.header("x-opencorvus-has-more", String(hasMore))
+          if (hasMore && items.length > 0) c.header("x-opencorvus-next-cursor", items.at(-1)!.fireId)
+          return c.json(items)
+        } catch (error) {
+          if (error instanceof RangeError) return c.json(badRequestBody(error.message), 400)
+          throw error
+        }
+      },
     )
     .get(
       "/automations/:id/runs",
       describeRoute({
         summary: "List scheduled automation target executions",
+        description:
+          "Lists scheduled automation target executions. Pass limit and/or cursor for bounded keyset pagination (next cursor returned in x-opencorvus-next-cursor).",
         operationId: "global.automations.runs",
         responses: {
           200: {
@@ -267,7 +294,26 @@ export function GlobalAutomationRoutes() {
           ...errors(400, 404),
         },
       }),
-      (c) => c.json(AutomationService.completeHistory(c.req.param("id"), AutomationService.listRuns, run => run.id)),
+      validator("query", AutomationHistoryQuery),
+      (c) => {
+        const { limit, cursor } = c.req.valid("query")
+        const id = c.req.param("id")
+        if (limit === undefined && cursor === undefined) {
+          return c.json(AutomationService.completeHistory(id, AutomationService.listRuns, run => run.id))
+        }
+        const pageSize = limit ?? 50
+        try {
+          const rows = AutomationService.listRuns(id, { limit: pageSize + 1, cursor })
+          const hasMore = rows.length > pageSize
+          const items = hasMore ? rows.slice(0, pageSize) : rows
+          c.header("x-opencorvus-has-more", String(hasMore))
+          if (hasMore && items.length > 0) c.header("x-opencorvus-next-cursor", items.at(-1)!.id)
+          return c.json(items)
+        } catch (error) {
+          if (error instanceof RangeError) return c.json(badRequestBody(error.message), 400)
+          throw error
+        }
+      },
     )
     .delete(
       "/automations/:id",

@@ -91,6 +91,11 @@ export function withNonEmptyTaskRequest<T extends z.ZodType<{ request: string; a
 
 export const CreateTaskInput = withNonEmptyTaskRequest(CreateTaskInputShape)
 
+/** Public HTTP Task creation schema excludes Mission-only cross-Task Artifact imports. */
+export const PublicCreateTaskInput = withNonEmptyTaskRequest(
+  CreateTaskInputShape.omit({ artifactSources: true }).strict(),
+)
+
 export const TaskActivityStatus = z.enum(["running", "inactive"])
 export type TaskActivityStatus = z.infer<typeof TaskActivityStatus>
 

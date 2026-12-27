@@ -402,7 +402,7 @@ export namespace SessionInboxRunner {
       handle: "session.abort",
     })
     if (!cancellation) await Promise.all(running.map((turn) => turn.done))
-    if (expected === undefined && input.stopBackground === true) {
+    if (input.stopBackground === true) {
       await Promise.all([
         BackgroundProcessRegistry.disposeSession(input.session.id, input.session.directory),
         PersistentShellRegistry.disposeSession(input.session.id, "session aborted", input.session.directory),

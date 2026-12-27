@@ -1,12 +1,16 @@
 import z from "zod"
+import { createHash } from "node:crypto"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Provider } from "@/provider/provider"
 import { Message, Session, SessionStatus } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPrompt } from "@/session/prompt/execution"
 import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
-import { MessageTable } from "@/session/session.sql"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { Database, NotFoundError, and, eq, or, sql } from "@/storage/db"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { canonicalJSONValue } from "@/util/canonical-digest"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "./message-schema"
 import { ControlPromptContext, withControlPromptContext } from "./prompt"
@@ -147,11 +151,120 @@ export namespace ControlMessage {
   }
 }
 
+export const ControlMessageRequestConflictError = NamedError.create(
+  "ControlMessageRequestConflictError",
+  z.object({
+    requestID: z.string(),
+    surface: z.string(),
+    sessionID: z.string(),
+    message: z.string(),
+  }),
+)
+
+type ControlRequestIdentity = {
+  key: string
+  requestID: string
+  surface: string
+  fingerprint: string
+}
+
+const inflightControlRequests = new Map<string, { fingerprint: string; promise: Promise<RunResult> }>()
+
+function buildControlRequestIdentity(
+  projectID: string,
+  input: z.infer<typeof ControlMessageInput>,
+): ControlRequestIdentity | undefined {
+  const requestID = input.request_id?.trim()
+  if (!requestID) return undefined
+  const key = JSON.stringify([projectID, input.surface, input.sessionID ?? "", input.taskID ?? "", requestID])
+  const fingerprint = createHash("sha256")
+    .update(
+      JSON.stringify(
+        canonicalJSONValue({
+          surface: input.surface,
+          sessionID: input.sessionID ?? null,
+          taskID: input.taskID ?? null,
+          model: input.model ?? null,
+          text: input.text,
+          attachments: input.attachments ?? [],
+          channel: input.channel ?? null,
+          thread: input.thread ?? null,
+          user_id: input.user_id ?? null,
+          source: input.source ?? null,
+          allow_create: input.allow_create ?? null,
+        }),
+      ),
+    )
+    .digest("hex")
+  return { key, requestID, surface: input.surface, fingerprint }
+}
+
+function lookupDurableControlRequest(
+  projectID: string,
+  identity: ControlRequestIdentity,
+): { sessionID: string; messageID: string; fingerprint: string } | undefined {
+  const row = Database.use((db) =>
+    db
+      .select({
+        sessionID: MessageTable.session_id,
+        messageID: MessageTable.id,
+        fingerprint: sql<string>`json_extract(${MessageTable.data}, '$.extra.controlRequest.fingerprint')`,
+      })
+      .from(MessageTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+      .where(
+        and(
+          eq(SessionTable.project_id, projectID),
+          sessionNotDeletedSql(SessionTable.id),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+          sql`json_extract(${MessageTable.data}, '$.extra.controlRequest.key') = ${identity.key}`,
+        ),
+      )
+      .get(),
+  )
+  return row && typeof row.fingerprint === "string" ? row : undefined
+}
+
 async function run(
   input: z.infer<typeof ControlMessageInput>,
   onEvent?: StreamCallback,
   streamOptions?: { signal: AbortSignal },
-) {
+): Promise<RunResult> {
+  const projectID = Instance.project.id
+  const requestIdentity = buildControlRequestIdentity(projectID, input)
+  if (requestIdentity) {
+    const inflight = inflightControlRequests.get(requestIdentity.key)
+    if (inflight) {
+      if (inflight.fingerprint !== requestIdentity.fingerprint) {
+        throw new ControlMessageRequestConflictError({
+          requestID: requestIdentity.requestID,
+          surface: requestIdentity.surface,
+          sessionID: input.sessionID ?? "",
+          message: `Control request_id "${requestIdentity.requestID}" is already in flight with a different payload`,
+        })
+      }
+      if (onEvent) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
+      return await inflight.promise
+    }
+    const promise = runOwned(input, requestIdentity, onEvent, streamOptions)
+    inflightControlRequests.set(requestIdentity.key, { fingerprint: requestIdentity.fingerprint, promise })
+    try {
+      return await promise
+    } finally {
+      if (inflightControlRequests.get(requestIdentity.key)?.promise === promise) {
+        inflightControlRequests.delete(requestIdentity.key)
+      }
+    }
+  }
+  return await runOwned(input, undefined, onEvent, streamOptions)
+}
+
+async function runOwned(
+  input: z.infer<typeof ControlMessageInput>,
+  requestIdentity: ControlRequestIdentity | undefined,
+  onEvent?: StreamCallback,
+  streamOptions?: { signal: AbortSignal },
+): Promise<RunResult> {
   const payload = loggedInput(input)
   log.info("panel request received", {
     input: payload,
@@ -167,13 +280,43 @@ async function run(
   try {
     signal?.throwIfAborted()
     assertTaskBindingAuthority(input)
-    const reusableControl = await resolveReusableSession(input)
-    signal?.throwIfAborted()
-    control = await resolveSession(input, reusableControl, signal)
+    let inputID: string | undefined
+    if (requestIdentity) {
+      const existing = lookupDurableControlRequest(Instance.project.id, requestIdentity)
+      if (existing) {
+        if (existing.fingerprint !== requestIdentity.fingerprint) {
+          throw new ControlMessageRequestConflictError({
+            requestID: requestIdentity.requestID,
+            surface: requestIdentity.surface,
+            sessionID: existing.sessionID,
+            message: `Control request_id "${requestIdentity.requestID}" was already used with a different payload`,
+          })
+        }
+        const turnMessages = controlReplies(existing.sessionID, existing.messageID)
+        const settled = turnMessages.findLast((message) => isCompletedReplyToUserMessage(message, existing.messageID))
+        if (settled) {
+          if (onEvent) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
+          const providerError = assistantErrorText(settled)
+          if (providerError) throw new Error(providerError)
+          return { type: "completed", result: buildResult(settled, turnMessages) } satisfies RunResult
+        }
+        const existingSession = await Session.getInProject({
+          sessionID: existing.sessionID,
+          projectID: Instance.project.id,
+        })
+        control = { info: existingSession, created: false }
+        inputID = existing.messageID
+      }
+    }
+    if (!control) {
+      const reusableControl = await resolveReusableSession(input)
+      signal?.throwIfAborted()
+      control = await resolveSession(input, reusableControl, signal)
+    }
     const controlSession = control
     if (signal?.aborted) return { type: "aborted" } satisfies RunResult
     if (signal) SessionPromptState.assertLocalPromptIdle(controlSession.info.id)
-    const inputID = Identifier.ascending("message")
+    inputID ??= Identifier.ascending("message")
     const settleOwnedPrompt = () => {
       const owner = promptOwner
       if (!owner) return
@@ -240,7 +383,10 @@ async function run(
           agent,
           ...(input.model ? { model: Provider.parseModel(input.model) } : {}),
           byteMaterializationProjectID: controlSession.info.projectID,
-          extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
+          extra: {
+            ...ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
+            ...(requestIdentity ? { controlRequest: requestIdentity } : {}),
+          },
           parts,
         }, { signal }),
       )

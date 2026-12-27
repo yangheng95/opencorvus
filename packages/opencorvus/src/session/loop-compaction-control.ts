@@ -1,3 +1,6 @@
+import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
+import { isExecutionCancellationError } from "./prompt/cancellation"
 import type { Session } from "."
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
@@ -9,7 +12,6 @@ import { SessionEventLog } from "./event-log"
 import { type ControlLeaseAcquisition, releaseControlLeaseOnErrorPath, renewControlLease } from "@/engine/control-lease"
 import { Database } from "@/storage/db"
 import { SessionPromptOwner } from "./prompt/owner"
-import { isExecutionCancellationError } from "./prompt/cancellation"
 import { Provider } from "@/provider/provider"
 import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -20,6 +22,73 @@ import {
 import { terminalizeRecoveredIncompleteAssistant as terminalizeRecoveredIncompleteAssistantImpl } from "./interrupted-assistant-recovery"
 
 export const actionableControlKinds: readonly SessionControl.Kind[] = compactionControlKinds
+
+export const CompactionCancelledError = NamedError.create(
+  "CompactionCancelledError",
+  z.object({
+    sessionID: z.string(),
+    controlID: z.string().optional(),
+    message: z.string(),
+    source: z.string().optional(),
+    requestID: z.string().optional(),
+  }),
+)
+
+export function findCompactionCancelledError(
+  error: unknown,
+  fallback?: { sessionID: string; controlID?: string },
+): InstanceType<typeof CompactionCancelledError> | undefined {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (CompactionCancelledError.isInstance(current)) {
+      if (!current.data.controlID && fallback?.controlID) {
+        return new CompactionCancelledError({ ...current.data, controlID: fallback.controlID }, { cause: current })
+      }
+      return current
+    }
+    if (isExecutionCancellationError(current)) {
+      return new CompactionCancelledError(
+        {
+          sessionID: current.sessionID || fallback?.sessionID || "",
+          ...(fallback?.controlID ? { controlID: fallback.controlID } : {}),
+          message: current.origin.reason || current.message || "Compaction cancelled",
+          source: current.origin.source,
+          ...(current.origin.requestID ? { requestID: current.origin.requestID } : {}),
+        },
+        { cause: current },
+      )
+    }
+    if (Message.AbortedError.isInstance(current)) {
+      return new CompactionCancelledError(
+        {
+          sessionID: fallback?.sessionID ?? "",
+          ...(fallback?.controlID ? { controlID: fallback.controlID } : {}),
+          message: current.data.message || "Compaction cancelled",
+        },
+        { cause: current },
+      )
+    }
+    if (typeof current === "object") {
+      const record = current as { name?: unknown; data?: { message?: unknown }; cause?: unknown }
+      if (record.name === "MessageAbortedError" && typeof record.data?.message === "string") {
+        return new CompactionCancelledError(
+          {
+            sessionID: fallback?.sessionID ?? "",
+            ...(fallback?.controlID ? { controlID: fallback.controlID } : {}),
+            message: record.data.message,
+          },
+          { cause: current },
+        )
+      }
+      current = record.cause
+      continue
+    }
+    break
+  }
+  return undefined
+}
 
 function compactionControlErrorText(error: unknown): string {
   if (error && typeof error === "object") {
@@ -37,6 +106,15 @@ type CompactionFailurePayload = NonNullable<Parameters<typeof SessionControl.fai
 function compactionControlFailurePayload(error: unknown): CompactionFailurePayload | undefined {
   if (SessionCompaction.EmptySessionCompactionError.isInstance(error)) {
     return { error_name: error.name, error_reason: "empty_session", error_message: error.data.message }
+  }
+  const cancelled = findCompactionCancelledError(error)
+  if (cancelled) {
+    return {
+      error_name: CompactionCancelledError.name,
+      error_reason: "cancelled",
+      error_message: cancelled.data.message,
+      error_data: cancelled.data as CompactionFailurePayload[string],
+    }
   }
   const canonical =
     error && typeof error === "object" && "name" in error && "data" in error
@@ -240,6 +318,21 @@ export function summaryControlFailure(control: SessionControl.Record) {
   if (error_name === SessionCompaction.EmptySessionCompactionError.name &&
       error_reason === "empty_session" && typeof error_message === "string") {
     return new SessionCompaction.EmptySessionCompactionError({ sessionID: control.sessionID, message: error_message })
+  }
+  if (error_name === CompactionCancelledError.name) {
+    const parsed = CompactionCancelledError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) {
+      return new CompactionCancelledError({
+        ...parsed.data,
+        sessionID: parsed.data.sessionID || control.sessionID,
+        controlID: parsed.data.controlID ?? control.id,
+      })
+    }
+    return new CompactionCancelledError({
+      sessionID: control.sessionID,
+      controlID: control.id,
+      message: typeof error_message === "string" ? error_message : "Compaction cancelled",
+    })
   }
   if (error_name === Message.CompactionSummaryInvalidError.name) {
     const parsed = Message.CompactionSummaryInvalidError.Schema.shape.data.safeParse(error_data)

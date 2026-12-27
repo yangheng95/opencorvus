@@ -2,15 +2,13 @@ import { RsiBudgetLedger } from "./budget-ledger"
 import { FactoryGenomeAssets } from "./factory-assets"
 import z from "zod"
 import { ProjectInstanceContext } from "@/project/instance-context"
-import { SessionEventLog } from "@/session/event-log"
+import { SessionEventLog, SESSION_GENOME_PIN_CONTROL_KIND, sessionGenomePinRefID } from "@/session/event-log"
 import { SessionTable } from "@/session/session.sql"
 import { Database, eq, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
 import { deployment } from "./operator-policy"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import { RsiDomainError, normalizeModelFamily, rsiScopeKey } from "./types"
-
-const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
 
 const SessionGenomePinPayloadSchema = z
   .object({
@@ -61,7 +59,7 @@ function readPinInTransaction(db: Database.TxOrDb, sessionID: string): SessionGe
   const row = db.get<{ payload: string }>(sql`
     SELECT payload FROM session_event
     WHERE session_id=${sessionID} AND kind='session_control'
-      AND (ref_id=${"genome-pin:" + sessionID} OR
+      AND (ref_id=${sessionGenomePinRefID(sessionID)} OR
            CASE WHEN json_valid(payload) THEN json_extract(payload,'$.control_kind') END=${SESSION_GENOME_PIN_CONTROL_KIND})
     ORDER BY seq DESC LIMIT 1`)
   if (!row) return
@@ -182,7 +180,7 @@ export function persistGenomePin(db: Database.TxOrDb, sessionID: string, pin: Se
   SessionEventLog.appendInTransaction(db, {
     sessionID,
     kind: "session_control",
-    refID: "genome-pin:" + sessionID,
+    refID: sessionGenomePinRefID(sessionID),
     payload: {
       control_kind: SESSION_GENOME_PIN_CONTROL_KIND,
       global_activation_id: pin.globalActivationID,

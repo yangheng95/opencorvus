@@ -89,6 +89,11 @@ export function registerCommands(
       return executionOptions(parser)
         .positional("prompt", { type: "string", array: true, default: [] })
         .option("print", sessionOptions.print)
+        .option("strict-command", {
+          type: "boolean",
+          default: false,
+          describe: "reject unregistered subcommands instead of dispatching positional words as a prompt",
+        })
         .middleware((options) => activate(options, "interactive"))
     },
     async handler(options) {

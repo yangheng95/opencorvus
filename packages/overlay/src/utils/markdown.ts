@@ -221,6 +221,29 @@ marked.use({
       },
     },
     {
+      name: "userWindowsPath",
+      level: "inline",
+      start(src: string) {
+        const match = /(?:[A-Za-z]:\\|\\\\[^\s\\`"'<>|]+\\)/.exec(src)
+        return match?.index
+      },
+      tokenizer(src: string) {
+        if (!("userInput" in this.lexer.options) || !this.lexer.options.userInput) return undefined
+        if (this.lexer.state.inLink) return undefined
+        const match = /^(?:[A-Za-z]:\\[^\s`"'<>|]+|\\\\[^\s\\`"'<>|]+\\[^\s`"'<>|]+)/.exec(src)
+        if (!match) return undefined
+        const raw = match[0]!
+        return {
+          type: "userWindowsPath",
+          raw,
+          text: raw,
+        }
+      },
+      renderer(token) {
+        return escapeHtml(token.text)
+      },
+    },
+    {
       name: "plainUrl",
       level: "inline",
       start(src: string) {

@@ -24,6 +24,8 @@ export interface ComposerDraftEntry {
   quotation?: Quotation
   attachments?: ComposerDraftAttachment[]
   submission?: { messageID: string; text: string }
+  model?: string
+  variant?: string
   updated: number
 }
 
@@ -160,7 +162,7 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
       typeof submitted.text === "string"
         ? { messageID: submitted.messageID, text: submitted.text }
         : undefined
-    const { draftEpoch, quotationEpoch } = value as ComposerDraftEntry
+    const { draftEpoch, quotationEpoch, model, variant } = value as ComposerDraftEntry
     records[key] = {
       ...(typeof draftEpoch === "string" ? { draftEpoch } : {}),
       ...(typeof quotationEpoch === "string" ? { quotationEpoch } : {}),
@@ -169,6 +171,8 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
       ...(quotation ? { quotation } : {}),
       ...(attachments ? { attachments } : {}),
       ...(submission ? { submission } : {}),
+      ...(typeof model === "string" && model.trim() ? { model: model.trim() } : {}),
+      ...(typeof variant === "string" ? { variant } : {}),
     }
   }
   return records
@@ -411,7 +415,9 @@ export function sameComposerDraftRevision(a: ComposerDraftRevision, b: ComposerD
     a.entry.quotation?.messageID === b.entry.quotation?.messageID &&
     sameDraftAttachments(a.entry.attachments, b.entry.attachments) &&
     a.entry.submission?.messageID === b.entry.submission?.messageID &&
-    a.entry.submission?.text === b.entry.submission?.text
+    a.entry.submission?.text === b.entry.submission?.text &&
+    a.entry.model === b.entry.model &&
+    a.entry.variant === b.entry.variant
 }
 
 export function launcherPrefix(key: string): string | undefined {

@@ -1,3 +1,5 @@
+import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Identifier } from "@/id/id"
 import { type Database, eq } from "@/storage/db"
 import { EngineGoalTable } from "./engine.sql"
@@ -17,6 +19,16 @@ import {
   stableJSONStringify,
   insertedEngineArtifactLocator,
 } from "./goal-graph-integrity"
+
+export const GoalRevisionConflictError = NamedError.create(
+  "GoalRevisionConflictError",
+  z.object({
+    taskID: z.string(),
+    goalID: z.string(),
+    currentGoalIDs: z.array(z.string()),
+    message: z.string(),
+  }),
+)
 
 /**
  * Derive a human-readable slug from a goal title. Display-only — goal_id
@@ -198,7 +210,12 @@ export function applyGoalGraphMutationInTransaction(
   } else {
     const target = currentGoalsByID.get(input.mutation.goalID)
     if (!target) {
-      throw new Error(`Goal ${input.mutation.goalID} is not an exact member of the current GoalGraph`)
+      throw new GoalRevisionConflictError({
+        taskID: input.taskID,
+        goalID: input.mutation.goalID,
+        currentGoalIDs: [...nextMembership],
+        message: `Goal ${input.mutation.goalID} is not an exact member of the current GoalGraph`,
+      })
     }
     if (input.producer.target_goal_id !== null && input.producer.target_goal_id !== target.id) {
       throw new Error(

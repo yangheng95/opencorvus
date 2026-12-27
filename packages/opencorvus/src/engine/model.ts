@@ -19,6 +19,7 @@ import { Interaction, TaskBoard, TaskEvent } from "./model-task"
 export {
   Budget,
   CreateTaskInput,
+  PublicCreateTaskInput,
   CreateTaskInputShape,
   withNonEmptyTaskRequest,
   TaskActivityStatus,

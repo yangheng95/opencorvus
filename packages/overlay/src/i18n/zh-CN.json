@@ -6353,5 +6353,12 @@
   "rewind.turn.partial_warning_evicted": "检查点覆盖不完整（已清理 {{count}} 个较早检查点，或部分文件未能备份），执行恢复时部分文件可能会被跳过。",
   "rsi.assets.action_added": "新增",
   "rsi.assets.action_modified": "修改",
-  "rsi.assets.action_deleted": "删除"
+  "rsi.assets.action_deleted": "删除",
+  "workspace.restore_failed_title": "无法恢复上次打开的工作区",
+  "workspace.restore_failed_message": "恢复上次会话超时或失败。请从侧边栏选择会话，或点击重试。",
+  "automations.history_first_run_pending": "首次运行正在进行中，等待运行记录生成。",
+  "automations.target_started": "目标开始于 {{time}}",
+  "permission.scope.working_directory": "工作目录：{{path}}",
+  "permission.scope.redirects": "重定向：{{value}}",
+  "permission.scope.sandbox_escalated": "沙箱提权：{{value}}"
 }

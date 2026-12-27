@@ -136,6 +136,7 @@ export type AutomationRunView = {
   outcome: (typeof AutomationRunOutcomes)[number]
   disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
   closureEventID: string | null
+  fireStartedAt: number
   startedAt: number
   completedAt: number | null
   error: string | null

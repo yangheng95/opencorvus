@@ -1,6 +1,6 @@
 import { transportTimeouts } from "@/provider/protocol"
 import { transportErrorFacts } from "@/util/stream-activity"
-import { APICallError } from "ai"
+import { APICallError, InvalidResponseDataError, JSONParseError } from "ai"
 import { ProviderError } from "@/provider/error"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
 import { isHostProcessingFault } from "./host-fault"
@@ -79,7 +79,15 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
     return "tls_cert"
   }
   if (/certificate|TLS|SSL|handshake/i.test(message)) return "tls"
-  if (/Unexpected end|Unterminated|invalid SSE|tool_use missing|malformed stream|invalid frame/i.test(message)) {
+  if (
+    InvalidResponseDataError.isInstance(err) ||
+    (err instanceof Error && err.name === "AI_InvalidResponseDataError") ||
+    JSONParseError.isInstance(err) ||
+    (err instanceof Error && err.name === "AI_JSONParseError") ||
+    /Unexpected end|Unterminated|invalid SSE|tool_use missing|malformed stream|invalid frame|ended without a finish reason/i.test(
+      message,
+    )
+  ) {
     return "stream_protocol"
   }
   if (

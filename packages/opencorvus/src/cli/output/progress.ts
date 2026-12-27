@@ -5,6 +5,7 @@ import { sanitize } from "../terminal/markdown"
 import { wrapCells } from "../terminal/width"
 import { renderTool } from "./tools"
 import { writeEvent, type RunEvent } from "./jsonl"
+import type { SettledTurnUsageSummary } from "@/session/turn-usage"
 
 export type OutputOptions = {
   format?: string
@@ -103,12 +104,25 @@ export function progress(sessionID: string, opts: OutputOptions) {
         local("Question · ", "提问 · ") + sanitize(event.question.questions.map((q) => q.question).join(" ")) + "\n",
       )
   }
-  function finish(info: AssistantMessage) {
+  function finish(info: AssistantMessage, settled?: SettledTurnUsageSummary) {
     clear()
-    if (!steps.size && info.tokens) count(info.tokens, info.cost, info.billing)
+    let calls = steps.size
+    let billingCoveragePct: number | null = measured ? (priced * 100) / measured : null
+    if (!steps.size && settled && settled.stepCount > 0) {
+      usage.input = settled.tokens.input
+      usage.output = settled.tokens.output
+      usage.reasoning = settled.tokens.reasoning
+      usage.cacheRead = settled.tokens.cacheRead
+      usage.cacheWrite = settled.tokens.cacheWrite
+      costUSD = settled.costUSD
+      calls = settled.stepCount
+      billingCoveragePct = settled.billingCoveragePct
+    } else {
+      if (!steps.size && info.tokens) count(info.tokens, info.cost, info.billing)
+      calls = steps.size || Number(!!info.tokens)
+      billingCoveragePct = measured ? (priced * 100) / measured : null
+    }
     const durationMs = Date.now() - start
-    const calls = steps.size || Number(!!info.tokens)
-    const billingCoveragePct = measured ? (priced * 100) / measured : null
     if (opts.showUsage && !opts.quiet) {
       const hit = percent((usage.cacheRead * 100) / Math.max(1, usage.input + usage.cacheRead + usage.cacheWrite))
       stream.write(
@@ -134,5 +148,5 @@ export function progress(sessionID: string, opts: OutputOptions) {
       finishReason: info.finish ?? null,
     }
   }
-  return { emit, finish, clear }
+  return { emit, finish, clear, stepCount: () => steps.size }
 }

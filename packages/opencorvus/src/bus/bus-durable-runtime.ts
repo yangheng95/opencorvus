@@ -394,7 +394,7 @@ async function executeDurableRow(row: DurableRow, signal: AbortSignal) {
       }
     }),
   )
-  if (!deferred.has("global") && !phaseSettled(row, "global")) {
+  if (!phaseSettled(row, "global")) {
     try {
       const globalPayload = projectCommittedMessagePayload(payload)
       const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload: recordEnvelope(globalPayload) }).map((target) => ({
@@ -404,7 +404,11 @@ async function executeDurableRow(row: DurableRow, signal: AbortSignal) {
         settleFailure: !target.durable,
         deliver: target.deliver,
       }))
-      await dispatchDurableTargets(acquireDeliveryLease, row, payload, "global", targets)
+      // Live global subscribers (SSE, CLI, ACP) still consume committed facts in
+      // minimal profiles while deferred business phases remain open for recovery.
+      if (targets.length || !deferred.has("global")) {
+        await dispatchDurableTargets(acquireDeliveryLease, row, payload, "global", targets, deferred.has("global"))
+      }
     } catch (error) {
       failures.push(error)
     }

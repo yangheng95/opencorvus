@@ -22,7 +22,7 @@ import { SessionRewindApplyError } from "@/session/fork-errors"
 import { SessionControl } from "@/session/control"
 import { SessionPrompt } from "@/session/prompt"
 import { CompactionHandoff } from "@/session/compaction-handoff"
-import { isCompactionNotSmallerError } from "@/session/loop-compaction-control"
+import { CompactionCancelledError, findCompactionCancelledError, isCompactionNotSmallerError } from "@/session/loop-compaction-control"
 import { Provider } from "@/provider/provider"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { compactionRequests, MissionSessionAuthorityConflict } from "./shared"
@@ -136,9 +136,10 @@ export function SessionMessageRoutes() {
           },
           ...errors(404),
           409: namedErrorResponse(
-            "Mission or root session execution authority conflict",
+            "Mission or root session execution authority conflict, or compaction cancelled",
             "MissionSessionAuthorityError",
             "RootSessionExecutionAuthorityError",
+            CompactionCancelledError.name,
           ),
           502: {
             description: "Upstream provider failure or incomplete compaction summary",
@@ -214,6 +215,10 @@ export function SessionMessageRoutes() {
           )
           return c.json(success)
         } catch (error) {
+          const cancelled = findCompactionCancelledError(error, { sessionID, controlID: pending.controlID })
+          if (cancelled) {
+            return c.json(cancelled.toObject(), 409)
+          }
           const invalidSummary = findCompactionSummaryInvalidError(error)
           if (invalidSummary) {
             return c.json(invalidSummary.toObject(), 502)

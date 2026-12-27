@@ -218,7 +218,14 @@ const HydrationMessages = z.array(
 const HydrationBundle = z.discriminatedUnion("version", [
   z.object({ version: z.literal(1), messages: HydrationMessages }).strict(),
   z.object({ version: z.literal(2), messages: HydrationMessages, resources: RolloutResources }).strict(),
-  z.object({ version: z.literal([3, 4]), messages: HydrationMessages, resources: RolloutResources, outputs: RolloutOutputs }).strict(),
+  z.object({ version: z.literal(3), messages: HydrationMessages, resources: RolloutResources, outputs: RolloutOutputs }).strict(),
+  z.object({
+    version: z.literal(4),
+    messages: HydrationMessages,
+    resources: RolloutResources,
+    outputs: RolloutOutputs,
+    event_count: z.number().int().positive().optional(),
+  }).strict(),
 ])
 
 function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]) {
@@ -234,6 +241,68 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
   const bundle = HydrationBundle.safeParse(first.payload[ROLLOUT_HYDRATION_KEY])
   if (!bundle.success) invalidRollout(`Invalid rollout bundle at ${bundle.error.issues[0]!.path.join(".")}`)
+  if (bundle.data.version === 4 && bundle.data.event_count !== undefined) {
+    if (lines.length !== bundle.data.event_count) {
+      invalidRollout(`Rollout expected ${bundle.data.event_count} events, found ${lines.length}`)
+    }
+    for (const [position, event] of lines.entries()) {
+      if (event.seq !== first.seq + position) {
+        invalidRollout(`Non-contiguous rollout sequence at event ${position + 1}: expected ${first.seq + position}, got ${event.seq}`)
+      }
+    }
+  }
+  const messageIDs = new Set(bundle.data.messages.map((msg) => msg.id))
+  const partIDs = new Set<string>()
+  const outcomeIDs = new Set<string>()
+  for (const msg of bundle.data.messages) {
+    for (const part of msg.parts) partIDs.add(part.id)
+    for (const req of msg.tool_requests) {
+      partIDs.add(req.id)
+      if (req.outcome) outcomeIDs.add(req.outcome.id)
+    }
+  }
+  for (const [position, event] of lines.entries()) {
+    const p = event.payload
+    const requireMessageRef = (label: string, value: unknown) => {
+      if (typeof value === "string" && !messageIDs.has(value)) {
+        invalidRollout(`Rollout event ${position + 1} (${event.kind}) references unknown ${label} ${value}`)
+      }
+    }
+    const requirePartRef = (label: string, value: unknown) => {
+      if (typeof value === "string" && !partIDs.has(value)) {
+        invalidRollout(`Rollout event ${position + 1} (${event.kind}) references unknown ${label} ${value}`)
+      }
+    }
+    if (event.kind === "user_input") {
+      if (!messageIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (user_input) references unknown Message ${event.ref_id}`)
+      requireMessageRef("message_id", p.message_id)
+      if (typeof p.message_id === "string" && p.message_id !== event.ref_id) {
+        invalidRollout(`Rollout event ${position + 1} (user_input) message_id ${p.message_id} disagrees with ref_id ${event.ref_id}`)
+      }
+    } else if (event.kind === "assistant_turn") {
+      if (!messageIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (assistant_turn) references unknown Message ${event.ref_id}`)
+      requireMessageRef("message_id", p.message_id)
+      requireMessageRef("parent_id", p.parent_id)
+    } else if (event.kind === "tool_call") {
+      if (!partIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (tool_call) references unknown Part ${event.ref_id}`)
+      requirePartRef("part_id", p.part_id)
+      requireMessageRef("message_id", p.message_id)
+    } else if (event.kind === "tool_result") {
+      if (!partIDs.has(event.ref_id)) invalidRollout(`Rollout event ${position + 1} (tool_result) references unknown Part ${event.ref_id}`)
+      requirePartRef("part_id", p.part_id)
+      requireMessageRef("message_id", p.message_id)
+      if (typeof p.outcome_id === "string" && !outcomeIDs.has(p.outcome_id)) {
+        invalidRollout(`Rollout event ${position + 1} (tool_result) references unknown outcome_id ${p.outcome_id}`)
+      }
+    } else if (event.kind === "compaction_checkpoint") {
+      requireMessageRef("message_id", p.message_id)
+      requireMessageRef("anchor_id", p.anchor_id)
+      requireMessageRef("tail_start_id", p.tail_start_id)
+    } else {
+      requireMessageRef("message_id", p.message_id)
+      requirePartRef("part_id", p.part_id)
+    }
+  }
   const results = new Map(lines.filter((line) => line.kind === "tool_result").map((line) => [line.ref_id, line.payload]))
   for (const msg of bundle.data.messages) {
     const info = Message.Info.safeParse({ ...msg.data, id: msg.id, sessionID: first.session_id })

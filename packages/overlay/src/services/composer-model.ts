@@ -12,6 +12,7 @@ import { taskOwningDirectory } from "./task-directory"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { formatErrorDetails, reportError } from "./diagnostics"
+import { composerDraftModel, setComposerDraftModel, workspaceComposerDraftKey } from "./composer-draft"
 import { t } from "../utils/i18n"
 
 export interface ComposerModelSessionTarget {
@@ -457,12 +458,15 @@ export function clearComposerModelProjection(): void {
   })
 }
 
-/** Initialize a new draft from the last explicit choice, without changing Session config. */
-export function restoreDraftComposerModel(): void {
+/** Initialize a new draft from its own explicit draft model choice when populated,
+ * falling back to the connection-wide preference for fresh drafts. */
+export function restoreDraftComposerModel(directory?: string): void {
   beginComposerModelProjection()
+  const targetDirectory = directory ?? settingsStore.directory
+  const saved = composerDraftModel(workspaceComposerDraftKey("", "", targetDirectory))
   batch(() => {
-    setAppStore("composerModel", settingsStore.lastSelectedModel)
-    setAppStore("composerVariant", settingsStore.lastSelectedVariant)
+    setAppStore("composerModel", saved?.model ?? settingsStore.lastSelectedModel)
+    setAppStore("composerVariant", saved?.variant ?? settingsStore.lastSelectedVariant)
     setAppStore("composerInheritedVariant", "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", null)
@@ -596,7 +600,13 @@ async function selectComposerSelection(diff: { model?: string; variant?: string 
     ...(diff.model ? { lastSelectedModel: diff.model } : {}),
     ...(diff.variant !== undefined ? { lastSelectedVariant: diff.variant ?? "" } : {}),
   }
-  if (!target) return rememberComposerSelection(preferences, selectionGeneration, authority)
+  if (!target) {
+    setComposerDraftModel(workspaceComposerDraftKey("", "", settingsStore.directory), {
+      model: diff.model ?? appStore.composerModel,
+      variant: diff.variant !== undefined ? (diff.variant ?? "") : appStore.composerVariant,
+    })
+    return rememberComposerSelection(preferences, selectionGeneration, authority)
+  }
   const owns = () => epoch === boardStore.selectEpoch && selectionGeneration === composerModelSelectionGeneration &&
     ownsComposerModelProjection(signal, target)
 

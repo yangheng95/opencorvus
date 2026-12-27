@@ -36,6 +36,14 @@ function withDirectoryQuery(request: Request, directory: string, route: string) 
   return new Request(url, request)
 }
 
+function withBlobContentType(request: Request, body: unknown) {
+  if (!(body instanceof Blob) || !body.type) return request
+  const current = request.headers.get("content-type")?.trim().toLowerCase()
+  if (current && current !== "*/*") return request
+  request.headers.set("Content-Type", body.type)
+  return request
+}
+
 export function createOpenCorvusClient(input?: OpenCorvusClientConfig) {
   const { directory, username, password, ...rest } = input ?? {}
   let config: Config = { ...rest, baseUrl: rest.baseUrl ?? DEFAULT_SERVER_URL }
@@ -63,6 +71,7 @@ export function createOpenCorvusClient(input?: OpenCorvusClientConfig) {
   }
 
   const client = createClient(config)
+  client.interceptors.request.use((request, options) => withBlobContentType(request, options.body))
   if (directory) {
     client.interceptors.request.use((request, options) => withDirectoryQuery(request, directory, options.url))
   }

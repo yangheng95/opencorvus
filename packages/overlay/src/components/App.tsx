@@ -393,13 +393,49 @@ export function App(props: AppProps) {
                                   )}
                                 </Show>
                                 <Show when={appStore.workspaceLocationError}>
-                                  {(error) => (
+                                  {(failure) => (
                                     <Feedback
                                       tone="error"
-                                      title={t("workspace.location_open_failed_title")}
-                                      details={formatErrorDetails(error())}
+                                      title={t(
+                                        failure().kind === "restore"
+                                          ? "workspace.restore_failed_title"
+                                          : "workspace.location_open_failed_title",
+                                      )}
+                                      details={formatErrorDetails(failure().error)}
+                                      actions={
+                                        failure().kind === "restore" ? (
+                                          <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            tone="neutral"
+                                            class="conversation-read-retry"
+                                            aria-disabled={
+                                              (failure().kind === "restore" && (failure() as { retrying?: boolean }).retrying) || undefined
+                                            }
+                                            aria-busy={
+                                              (failure().kind === "restore" && (failure() as { retrying?: boolean }).retrying) || undefined
+                                            }
+                                            onClick={() => {
+                                              const current = failure()
+                                              if (current.kind !== "restore" || current.retrying) return
+                                              void current.retry().catch(() => {})
+                                            }}
+                                          >
+                                            {t(
+                                              failure().kind === "restore" && (failure() as { retrying?: boolean }).retrying
+                                                ? "common.retrying"
+                                                : "common.retry",
+                                            )}
+                                          </Button>
+                                        ) : undefined
+                                      }
                                     >
-                                      {t("workspace.location_open_failed_message")}
+                                      {t(
+                                        failure().kind === "restore"
+                                          ? "workspace.restore_failed_message"
+                                          : "workspace.location_open_failed_message",
+                                      )}
                                     </Feedback>
                                   )}
                                 </Show>

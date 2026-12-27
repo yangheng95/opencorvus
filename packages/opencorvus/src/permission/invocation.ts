@@ -18,6 +18,7 @@ import { Shell } from "@/shell/shell"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import type { Config } from "@/config/config"
 import { canonicalShellScope } from "./shell-scope"
+import { assertTaskProcessBoundPathInWorkspace } from "@/engine/task-path-boundary"
 
 import { PermissionProviderKind } from "./types"
 export const ToolInvocationProviderKind = z.union([z.literal("internal"), PermissionProviderKind])
@@ -284,11 +285,20 @@ export async function readAttachmentRuleScope(args: unknown) {
 async function externalReadScope(
   toolName: string,
   args: unknown,
-  owner?: { sessionID?: string; taskID?: string | null },
+  owner?: { sessionID?: string; taskID?: string | null; projectID?: string },
 ): Promise<Record<string, unknown> | undefined> {
   if (!["read", "glob", "search_code", "list", "vision_inspect"].includes(toolName)) return undefined
   if (!args || typeof args !== "object" || Array.isArray(args)) return undefined
   const input = args as Record<string, unknown>
+  const assertTaskReadable = async (resolved: string) => {
+    if (!owner?.taskID) return
+    await assertTaskProcessBoundPathInWorkspace({
+      taskID: owner.taskID,
+      candidate: resolved,
+      activeProjectID: owner.projectID ?? Instance.project.id,
+      allowTaskReadMaterialization: toolName === "read" || toolName === "vision_inspect",
+    })
+  }
   if (toolName === "vision_inspect") {
     const externalPaths: string[] = []
     for (const raw of [input.filePath, input.comparePath]) {
@@ -300,6 +310,7 @@ async function externalReadScope(
         if (workspaceRootForPaths([resolved])) continue
         if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) continue
       }
+      if (!attachment) await assertTaskReadable(resolved)
       externalPaths.push(resolved)
     }
     if (externalPaths.length === 0) return undefined
@@ -320,6 +331,7 @@ async function externalReadScope(
     if (workspaceRootForPaths([resolved])) return undefined
     if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) return undefined
   }
+  if (!attachment) await assertTaskReadable(resolved)
   return filesystemScope(toolName, args, resolved)
 }
 

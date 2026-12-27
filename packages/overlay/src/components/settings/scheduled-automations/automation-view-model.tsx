@@ -45,6 +45,9 @@ export function createAutomationViewModel(controller: ScheduledAutomationsContro
   const acceptedRunItems = () => selectedRunState()?.items
   const runsByID = createMemo(() => new Map((acceptedRunItems() ?? []).map((run) => [run.id, run])))
   const runIDs = createMemo(() => [...runsByID().keys()])
+  const firstRunInProgress = () =>
+    (selectedPending() || (Boolean(selected()?.id) && runningAutomationID() === selected()?.id)) &&
+    runIDs().length === 0
   const checkingStatus = () => statusNeedsCheck() && loading()
   const canBrowseAutomations = createMemo(() => filteredAutomations().some(({ id }) => !listActionDisabled(id)))
   const searchKeyboardHintID = "automations-search-keyboard-hint"
@@ -162,7 +165,7 @@ export function createAutomationViewModel(controller: ScheduledAutomationsContro
 
   return {
     renderIntro, selectedProjectKeys, visibleSelectedProjects, selectedPending, selectedRecurrence, detailProjectIDs,
-    detailSessionID, acceptedRunItems, runsByID, runIDs, checkingStatus, canBrowseAutomations, searchKeyboardHintID,
+    detailSessionID, acceptedRunItems, runsByID, runIDs, firstRunInProgress, checkingStatus, canBrowseAutomations, searchKeyboardHintID,
     automationNavigation, feedbackRetryLabel, filterOptions, scopeFilterOptions, reasoningOptions,
     selectedReasoningOption, selectedTimeZoneOption, validSessionTarget, projectReadFeedback,
   }

@@ -1,5 +1,6 @@
 import { GenomeRepositoryCorruptError, domainError } from "@/rsi/types"
 import { LLMActivityAbortedError } from "@/llm/activity"
+import { SearchPatternTooComplexError } from "@opencorvus-ai/util/unicode-search"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ProcessAbortedError } from "@opencorvus-ai/util/process"
 import { HTTPException } from "hono/http-exception"
@@ -205,6 +206,12 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ExpertSquadPackageMutationConflictError", 409],
   ["AuthInvalidProviderKeyError", 400],
   ["MissionSkillRootError", 400],
+  ["CompactionCancelledError", 409],
+  ["GoalRevisionConflictError", 409],
+  ["TaskArtifactImportAuthorityError", 400],
+  ["ControlMessageRequestConflictError", 409],
+  ["ExecutionCapsuleTreeInspectionConflictError", 409],
+  ["GatewayActionForbiddenError", 403],
 ])
 
 export function namedErrorStatus(err: { name: string }): ContentfulStatusCode {
@@ -247,6 +254,9 @@ export function serverErrorResponse(err: Error | unknown, c: Context): Response 
       status: 499 as ContentfulStatusCode,
       headers: { "x-opencorvus-request-id": id },
     })
+  }
+  if (err instanceof SearchPatternTooComplexError) {
+    return c.json(badRequestBody(err.message), { status: 400 })
   }
   if (err instanceof GenomeRepositoryCorruptError) {
     const fault=domainError(err)

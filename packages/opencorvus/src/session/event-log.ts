@@ -23,6 +23,12 @@ export {
   type RolloutHydrationMessage,
 } from "./rollout-hydration"
 
+export const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
+
+export function sessionGenomePinRefID(sessionID: string): string {
+  return `genome-pin:${sessionID}`
+}
+
 const log = Log.create({ service: "session.event-log" })
 
 const SessionEventRecordSchema = z
@@ -200,7 +206,10 @@ export namespace SessionEventLog {
     if (messages.length) {
       const resources = await packRolloutResources(projectID, messages, artifacts)
       const outputs = await packRolloutOutputs(projectID, sessionID, messages)
-      events[0]!.payload = { ...events[0]!.payload, [ROLLOUT_HYDRATION_KEY]: { version: 4, messages, resources, outputs } }
+      events[0]!.payload = {
+        ...events[0]!.payload,
+        [ROLLOUT_HYDRATION_KEY]: { version: 4, event_count: events.length, messages, resources, outputs },
+      }
     }
     return events.map((event) => JSON.stringify({ version: 1, ...event })).join("\n")
   }
@@ -263,7 +272,14 @@ export namespace SessionEventLog {
           }
           cleanPayload = rest
         }
-        const remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
+        let remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
+        if (
+          line.kind === "session_control" &&
+          (cleanPayload.control_kind === SESSION_GENOME_PIN_CONTROL_KIND ||
+            line.ref_id === sessionGenomePinRefID(line.session_id))
+        ) {
+          remappedRefID = sessionGenomePinRefID(targetSessionID)
+        }
         if (line.kind === "session_control" && cleanPayload.control_kind === skillBaselineKind) {
           cleanPayload = convertHistoricalBaseline(cleanPayload, remappedRefID)
         }

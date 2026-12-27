@@ -4,7 +4,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpGlobalTaskListQuery, HttpTaskListQuery } from "../query-schema"
 import z from "zod"
-import { CreateTaskInput, GlobalTaskBoard, Progress, ProjectBoard, TaskAccepted, Task } from "@/engine/model"
+import { CreateTaskInput, PublicCreateTaskInput, GlobalTaskBoard, Progress, ProjectBoard, TaskAccepted, Task } from "@/engine/model"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { requireTask } from "@/engine/store"
@@ -72,7 +72,7 @@ export function orchestratorReads() {
           412: WorktreeNotGitResponse,
           ...errors(404),
           409: namedErrorResponse(
-            "Task project binding or package revision conflict",
+            "Task project binding, package revision, or workspace inspection conflict",
             "TaskGlobalProjectBindingError",
             "TaskExpectedPackageDigestConflictError",
             "TaskCreationContractConflictError",
@@ -80,6 +80,7 @@ export function orchestratorReads() {
             "TaskChannelBindingProjectConflictError",
             "TaskPackageRevisionBindingError",
             "AttachmentMediaTypeConflictError",
+            "ExecutionCapsuleTreeInspectionConflictError",
           ),
           410: namedErrorResponse(
             "Previously accepted Task target is no longer retained",
@@ -87,7 +88,7 @@ export function orchestratorReads() {
           ),
         },
       }),
-      validator("json", CreateTaskInput),
+      validator("json", PublicCreateTaskInput),
       async (c) => {
         const input = c.req.valid("json")
         const requestID = readTaskRequestIDHeader(c.req.header("x-opencorvus-request-id"))

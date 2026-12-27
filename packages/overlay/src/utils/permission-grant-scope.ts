@@ -221,8 +221,8 @@ export function reusableGrantChoices(choices?: readonly string[] | null) {
   return reusable.filter((choice) => choices == null || choices.includes(choice))
 }
 
-// Use the wire field names for the two flags in both consent and saved grant details.
-// The hint only names prefixes, while the saved grant template already includes the directory.
+// Format the human-readable shell scope once with localized labels and values.
+// Raw protocol keys remain available in the technical details disclosure.
 function scopeText(
   description: PermissionGrantScopeDescription,
   key: string,
@@ -233,9 +233,9 @@ function scopeText(
   const yesNo = (value: boolean) => t(value ? "artifact.table.yes" : "artifact.table.no")
   return [
     t(key, { workingDirectory, prefixes: prefixes.join(", "), ...choices }),
-    ...(choices && workingDirectory ? [`working_directory=${workingDirectory}`] : []),
-    `has_redirects=${yesNo(redirects)}`,
-    `sandbox_escalated=${yesNo(sandboxEscalated)}`,
+    ...(choices && workingDirectory ? [t("permission.scope.working_directory", { path: workingDirectory })] : []),
+    t("permission.scope.redirects", { value: yesNo(redirects) }),
+    t("permission.scope.sandbox_escalated", { value: yesNo(sandboxEscalated) }),
   ].join(" · ")
 }
 

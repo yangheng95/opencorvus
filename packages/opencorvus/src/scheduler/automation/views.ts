@@ -216,19 +216,13 @@ export function listRunsForAutomation(id: string, fireID?: string, page: History
       rows.map((row) => row.run),
     )
     const fireIds = [...new Set(runs.map((run) => run.fire_id))]
-    const fires = new Map(
-      fireIds.length
-        ? db
-            .select({
-              id: AutomationFireTable.id,
-              origin: AutomationFireTable.origin,
-            })
-            .from(AutomationFireTable)
-            .where(inArray(AutomationFireTable.id, fireIds))
-            .all()
-            .map((row) => [row.id, row.origin] as const)
-        : [],
+    const fireRows = fireIds.length
+      ? db.select().from(AutomationFireTable).where(inArray(AutomationFireTable.id, fireIds)).all()
+      : []
+    const fireProjections = new Map(
+      projectAutomationFiresInTransaction(db, fireRows).map((fire) => [fire.id, fire] as const),
     )
+    const fires = new Map(fireRows.map((row) => [row.id, row.origin] as const))
     const runSessionIds = runs.flatMap((run) => (run.session_id ? [run.session_id] : []))
     const sessions = new Map(
       runSessionIds.length
@@ -273,6 +267,7 @@ export function listRunsForAutomation(id: string, fireID?: string, page: History
         outcome: run.outcome,
         disposition: run.disposition,
         closureEventID: run.closure_event_id,
+        fireStartedAt: fireProjections.get(run.fire_id)?.startedAt ?? run.started_at,
         startedAt: run.started_at,
         completedAt: run.completed_at,
         error: run.error,

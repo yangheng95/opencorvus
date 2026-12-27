@@ -82,6 +82,10 @@ export interface ProjectLoadIssue {
   message: string
 }
 
+export type WorkspaceLocationFailure =
+  | { kind: "link"; error: Error }
+  | { kind: "restore"; error: Error; retry: () => Promise<void>; retrying?: boolean }
+
 export interface AppState {
   connectionStatus: ConnectionStatus
   connected: boolean
@@ -119,8 +123,8 @@ export interface AppState {
   configLoadIssues: ConfigLoadIssue[]
   /** Non-fatal project bootstrap/reload failures, owned by their resource. */
   projectLoadIssues: ProjectLoadIssue[]
-  /** Current rejected document locator; retired by the next admitted navigation. */
-  workspaceLocationError: Error | null
+  /** Current rejected document locator or saved-workspace restore failure; retired by the next admitted navigation. */
+  workspaceLocationError: WorkspaceLocationFailure | null
   /** Current draft or selected root Session model projected into the Composer. */
   composerModel: string
   composerVariant: string

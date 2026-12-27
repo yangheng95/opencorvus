@@ -261,7 +261,10 @@ export abstract class AcpPromptAgent extends AcpEvents {
       }
     }
     await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
-    return acpPromptResponse({ sessionID, inputMessageID, response })
+    const listed = await this.sdk.session
+      .messages({ sessionID, directory }, { signal: this.eventAbort.signal })
+      .catch(() => undefined)
+    return acpPromptResponse({ sessionID, inputMessageID, response, messages: listed?.data })
   }
 
   async cancel(params: CancelNotification) {

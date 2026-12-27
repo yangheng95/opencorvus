@@ -9,43 +9,17 @@ import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "@/sandbox"
 import { isSessionOwnedToolOutputCanonicalPath } from "@/permission/invocation"
 import { readTaskProcessBinding, TASK_NATIVE_PROCESS_BINDING_PROTOCOL } from "@/engine/task-execution-capsule-binding"
+import {
+  TaskProcessBoundaryError,
+  assertResolvedTaskPathInWorkspace,
+  resolveThroughExistingAncestor,
+} from "@/engine/task-path-boundary"
 
-export class TaskProcessBoundaryError extends Error {
-  override readonly name = "TaskProcessBoundaryError"
-  readonly code = "TASK_PROCESS_BOUNDARY_VIOLATION" as const
-}
-
-export function assertResolvedTaskPathInWorkspace(input: {
-  taskID: string
-  candidate: string
-  root: string
-}) {
-  if (Filesystem.contains(input.root, input.candidate)) return
-  throw new TaskProcessBoundaryError(
-    `Task ${input.taskID} file target ${input.candidate} is outside exact process root ${input.root}`,
-  )
-}
+export { TaskProcessBoundaryError, assertResolvedTaskPathInWorkspace, resolveThroughExistingAncestor }
 
 function isMissingPathError(error: unknown): error is NodeJS.ErrnoException {
   const code = error instanceof Error && "code" in error ? error.code : undefined
   return code === "ENOENT" || code === "ENOTDIR"
-}
-
-export async function resolveThroughExistingAncestor(target: string): Promise<string> {
-  const translated = Filesystem.windowsPath(target)
-  let current = Filesystem.normalizeWindowsPath(path.resolve(translated))
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      return Filesystem.normalizeWindowsPath(path.resolve(await realpath(current), ...missingSegments))
-    } catch (error) {
-      if (!isMissingPathError(error)) throw error
-      const parent = path.dirname(current)
-      if (parent === current) throw error
-      missingSegments.unshift(path.basename(current))
-      current = parent
-    }
-  }
 }
 
 /** One live session and policy per invocation, with a separate check for each resolved path. */

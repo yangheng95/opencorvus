@@ -6353,5 +6353,12 @@
   "rewind.turn.partial_warning_evicted": "Checkpoint coverage is partial ({{count}} older checkpoint(s) were evicted or some files could not be backed up). Some listed files may be skipped on restore.",
   "rsi.assets.action_added": "added",
   "rsi.assets.action_modified": "modified",
-  "rsi.assets.action_deleted": "deleted"
+  "rsi.assets.action_deleted": "deleted",
+  "workspace.restore_failed_title": "Could not restore previous workspace",
+  "workspace.restore_failed_message": "Restoring your previous conversation timed out or failed. Choose a conversation from the sidebar or retry.",
+  "automations.history_first_run_pending": "First run is in progress — waiting for the run record.",
+  "automations.target_started": "Target started {{time}}",
+  "permission.scope.working_directory": "Working directory: {{path}}",
+  "permission.scope.redirects": "Redirection: {{value}}",
+  "permission.scope.sandbox_escalated": "Sandbox escalation: {{value}}"
 }

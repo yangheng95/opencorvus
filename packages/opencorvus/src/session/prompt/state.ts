@@ -388,12 +388,21 @@ export namespace SessionPromptState {
     SessionStatus.beginExecutionOccurrence(sessionID, inputMessageID, owner)
   }
 
+  export function beginControlExecution(sessionID: string, controlID: string, owner: AbortSignal) {
+    owner.throwIfAborted()
+    const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
+    if (!match || match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
+    SessionPromptOwner.setExecutionInput(match.durableOwner, null)
+    SessionStatus.beginControlOccurrence(sessionID, controlID, owner)
+  }
+
   export function enterStandby(sessionID: string, owner: AbortSignal, options?: { idle?: boolean }) {
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (match && !match.terminating && !owner.aborted) {
       SessionPromptOwner.setExecutionInput(match.durableOwner, null)
       match.standby = options?.idle ? {} : undefined
     }
+    SessionStatus.clearControlOccurrence(sessionID, owner)
     SessionStatus.clearContinuingPromptGeneration(sessionID, owner)
     return SessionStatus.set(sessionID, { type: "idle" }, { promptGenerationOwner: owner })
   }

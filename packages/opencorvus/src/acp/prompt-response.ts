@@ -2,6 +2,7 @@ import { RequestError, type PromptResponse, type StopReason } from "@agentclient
 import type { SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { buildHardErrorFromFinalMessage } from "@/runtime/run-error"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
+import { summarizeSettledTurnUsage } from "@/session/turn-usage"
 import { Message } from "@/session/message"
 import { mapAcpInvalidParamsError } from "./session"
 
@@ -41,6 +42,7 @@ export function acpPromptResponse(input: {
   sessionID: string
   inputMessageID: string
   response: { data?: SessionMessageResponse; error?: unknown; response?: { status?: number } }
+  messages?: readonly SessionMessageResponse[]
 }): PromptResponse {
   const identity = { sessionID: input.sessionID, inputMessageID: input.inputMessageID }
   if (input.response.error !== undefined) {
@@ -72,15 +74,16 @@ export function acpPromptResponse(input: {
     if (hardError) throw RequestError.internalError(diagnostic, hardError.message)
     stopReason = "end_turn"
   }
+  const summary = summarizeSettledTurnUsage(input.messages ?? [reply], input.inputMessageID, msg)
   return {
     stopReason,
     usage: {
-      totalTokens: msg.tokens.total,
-      inputTokens: msg.tokens.input,
-      outputTokens: msg.tokens.output,
-      thoughtTokens: msg.tokens.reasoning || undefined,
-      cachedReadTokens: msg.tokens.cache.read || undefined,
-      cachedWriteTokens: msg.tokens.cache.write || undefined,
+      totalTokens: summary.tokens.total,
+      inputTokens: summary.tokens.input,
+      outputTokens: summary.tokens.output,
+      thoughtTokens: summary.tokens.reasoning || undefined,
+      cachedReadTokens: summary.tokens.cacheRead || undefined,
+      cachedWriteTokens: summary.tokens.cacheWrite || undefined,
     },
     _meta: {},
   }

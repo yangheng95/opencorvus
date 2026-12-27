@@ -231,6 +231,19 @@ export namespace SessionPromptOwner {
     return Database.use(db => pendingHandoffInTransaction(db, sessionID))
   }
 
+  /** Highest inbox revision still covered by an unretired automatic wake on a
+   * proven-dead prompt owner row awaiting crash-recovery takeover. */
+  export function pendingDeadOwnerWakeThroughInTransaction(
+    db: Database.TxOrDb,
+    sessionID: string,
+    observed: ObservedAuthority | undefined,
+  ): number {
+    if (observed?.observation !== "dead_or_reused") return 0
+    const current = currentInTransaction(db, sessionID)
+    if (!current || current.inbox_closing || !sameAuthority(current, observed.authority)) return 0
+    return current.inbox_wake_seq
+  }
+
   export function requestInboxWake(
     db: Database.TxOrDb,
     sessionID: string,

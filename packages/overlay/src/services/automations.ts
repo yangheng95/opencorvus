@@ -28,7 +28,9 @@ export type AutomationTarget = AutomationView["target"]
 export type AutomationScope = AutomationTarget["scope"]
 export type AutomationStatus = AutomationView["status"]
 export type AutomationExecutionMode = AutomationView["executionMode"]
-export type AutomationRunView = GlobalAutomationsRunResponses[200][number]
+export type AutomationRunView = GlobalAutomationsRunResponses[200][number] & {
+  fireStartedAt?: number
+}
 export type AutomationRunSession = NonNullable<AutomationRunView["session"]>
 type AutomationInput = GlobalAutomationsCreateData["body"]
 type AutomationUpdate = GlobalAutomationsUpdateData["body"]

@@ -20,7 +20,11 @@ const MissionSessionAuthorityConflict = namedErrorResponse(
 const PanelMessagePreAdmissionErrors = {
   ...errors(400),
   404: namedErrorResponse("Session or Task not found in the current project", "NotFoundError"),
-  409: MissionSessionAuthorityConflict,
+  409: namedErrorResponse(
+    "Mission execution authority or control request_id conflict",
+    "MissionSessionAuthorityError",
+    "ControlMessageRequestConflictError",
+  ),
 } as const
 
 function projectId() {

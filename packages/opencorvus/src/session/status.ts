@@ -140,7 +140,13 @@ export namespace SessionStatus {
     status?: Info
     taskID?: string
   }
+  type ControlOccurrence = {
+    controlID: string
+    owner: WeakRef<AbortSignal>
+    status?: Info
+  }
   const executionOccurrences: Record<string, ExecutionOccurrence> = {}
+  const controlOccurrences: Record<string, ControlOccurrence> = {}
   const activityMonitors: Record<string, StreamActivityMonitor> = {}
   const promptGenerationOwners: Record<string, { signal: AbortSignal; bindInput?: (id: string) => void }> = {}
   // The live owner above keeps its signal. A status receipt only needs to
@@ -183,6 +189,7 @@ export namespace SessionStatus {
 
   function isEvictableSettledSession(sessionID: string): boolean {
     if (!executionOccurrences[sessionID] && !finishedPromptGenerationOwners[sessionID]) return false
+    if (controlOccurrences[sessionID]) return false
     if (promptGenerationOwners[sessionID]) return false
     if (continuingPromptOwners[sessionID]) return false
     if (activityMonitors[sessionID]) return false
@@ -243,6 +250,14 @@ export namespace SessionStatus {
   }
 
   export function get(sessionID: string): Info {
+    const control = controlOccurrences[sessionID]
+    if (control) {
+      const owner = control.owner.deref()
+      if (owner && !owner.aborted && promptGenerationOwners[sessionID]?.signal === owner) {
+        return control.status ?? { type: "streaming" }
+      }
+      delete controlOccurrences[sessionID]
+    }
     const occurrence = executionOccurrences[sessionID]
     if (occurrence?.status) return occurrence.status
     if (isPreparingOccurrence(sessionID, occurrence)) return { type: "streaming" }
@@ -299,6 +314,7 @@ export namespace SessionStatus {
 
   export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner?: AbortSignal): void {
     settledSessionOrder.delete(sessionID)
+    delete controlOccurrences[sessionID]
     const current = executionOccurrences[sessionID]
     const ref = owner && generationRef(owner)
     const generation = promptGenerationOwners[sessionID]
@@ -311,6 +327,24 @@ export namespace SessionStatus {
     if (current?.inputMessageID === inputMessageID && current.owner === ref) return
     executionOccurrences[sessionID] = { inputMessageID, owner: ref, orderKey }
     delete activityMonitors[sessionID]
+    notifySettlementWaiters(sessionID)
+  }
+
+  /** Track a standalone Session control (e.g. manual_summarize) under its own
+   * identity so its streaming/retry/cancellation never mutates or aborts a
+   * previously settled user input occurrence. */
+  export function beginControlOccurrence(sessionID: string, controlID: string, owner: AbortSignal): void {
+    settledSessionOrder.delete(sessionID)
+    controlOccurrences[sessionID] = { controlID, owner: generationRef(owner) }
+    delete activityMonitors[sessionID]
+    notifySettlementWaiters(sessionID)
+  }
+
+  export function clearControlOccurrence(sessionID: string, owner?: AbortSignal): void {
+    const current = controlOccurrences[sessionID]
+    if (!current) return
+    if (owner && current.owner.deref() !== owner) return
+    delete controlOccurrences[sessionID]
     notifySettlementWaiters(sessionID)
   }
 
@@ -381,6 +415,7 @@ export namespace SessionStatus {
 
   export function finishPromptGeneration(sessionID: string, owner: AbortSignal): void {
     if (continuingPromptOwners[sessionID] === owner) delete continuingPromptOwners[sessionID]
+    clearControlOccurrence(sessionID, owner)
     if (promptGenerationOwners[sessionID]?.signal !== owner) return
     delete promptGenerationOwners[sessionID]
     finishedPromptGenerationOwners[sessionID] = generationRef(owner)
@@ -389,7 +424,8 @@ export namespace SessionStatus {
   }
 
   export function list() {
-    return Object.fromEntries(Object.keys(executionOccurrences).map((sessionID) => [sessionID, get(sessionID)]))
+    const keys = new Set([...Object.keys(executionOccurrences), ...Object.keys(controlOccurrences)])
+    return Object.fromEntries([...keys].map((sessionID) => [sessionID, get(sessionID)]))
   }
 
   export function registerActivityMonitor(sessionID: string, monitor: StreamActivityMonitor): () => void {
@@ -445,6 +481,7 @@ export namespace SessionStatus {
     delete finishedPromptGenerationOwners[sessionID]
     delete continuingPromptOwners[sessionID]
     delete executionOccurrences[sessionID]
+    delete controlOccurrences[sessionID]
     for (const key of Object.keys(publications)) {
       if (key.startsWith(`${sessionID}:`)) delete publications[key]
     }
@@ -502,6 +539,22 @@ export namespace SessionStatus {
     }
     const parsedStatus = Info.parse(status)
     if (!readTerminal && isExecuting(parsedStatus) && options?.promptGenerationOwner?.aborted) return
+    if (!readTerminal && !options?.inputMessageID) {
+      const control = controlOccurrences[sessionID]
+      if (control && (!options?.promptGenerationOwner || control.owner.deref() === options.promptGenerationOwner)) {
+        if (parsedStatus.type === "idle" || parsedStatus.type === "terminal") {
+          delete controlOccurrences[sessionID]
+          delete activityMonitors[sessionID]
+          touchSettledSession(sessionID)
+        } else {
+          control.status = parsedStatus
+          settledSessionOrder.delete(sessionID)
+          delete continuingPromptOwners[sessionID]
+        }
+        notifySettlementWaiters(sessionID)
+        return { status: parsedStatus }
+      }
+    }
     const inputMessageID = options?.inputMessageID ?? executionOccurrences[sessionID]?.inputMessageID
     if (!inputMessageID) {
       if (parsedStatus.type === "idle") delete activityMonitors[sessionID]

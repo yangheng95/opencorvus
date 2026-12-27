@@ -101,6 +101,12 @@
   background: transparent;
 }
 
+/* Reserve the floating home dock-toggle strip above home feedback banners so
+   top-right banner actions (such as workspace restore Retry) are never covered. */
+.chat[data-empty-chat-home="true"] .chat-message-pane > .oc-feedback {
+  margin-block-start: calc(var(--ui-gap-md) + var(--oc-density-button-height) + var(--ui-gap-xs));
+}
+
 .right-dock-resizer:focus-visible {
   outline: var(--oc-border-width) solid var(--accent);
   outline-offset: calc(1px * var(--ui-scale));

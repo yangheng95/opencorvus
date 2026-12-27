@@ -45,6 +45,7 @@ export function createInboxView<
     current(id: string): Authority | undefined
     observeCurrent(id: string): Observation | undefined
     requestInboxWake(db: Db, id: string, revision: number, observed?: Observation): void
+    pendingDeadOwnerWakeThroughInTransaction(db: Db, id: string, observed?: Observation): number
     activeExecutionForObservedOwnerInTransaction(db: Db, id: string, observed?: Observation):
       { stable: false } | { stable: true; active?: { authority: { inbox_closing: boolean } } }
   }
@@ -139,7 +140,12 @@ export function createInboxView<
     }
   }
 
-  function capabilitiesForSessionInTransaction(db: Db, state: ProjectionState, activeExecution: boolean): Capabilities {
+  function capabilitiesForSessionInTransaction(
+    db: Db,
+    state: ProjectionState,
+    activeExecution: boolean,
+    recoveringWake: boolean,
+  ): Capabilities {
     const session = readSession(db, state.sessionID)
     const archived = session?.archived !== null && session?.archived !== undefined
     const writable = session?.kind === "assistant" || session?.kind === "mission"
@@ -154,20 +160,30 @@ export function createInboxView<
       remove: writable,
       reorder: writable,
       steer: executable && activeExecution,
-      resume: executable && !activeExecution && (session.kind !== "mission" || !!resumeEntry(db, state)),
+      resume: executable && !activeExecution && !recoveringWake && (session.kind !== "mission" || !!resumeEntry(db, state)),
       clear: writable,
     }
   }
 
-  function buildViewInTransaction(db: Db, state: ProjectionState, activeExecution: boolean): View {
+  function buildViewInTransaction(
+    db: Db,
+    state: ProjectionState,
+    activeExecution: boolean,
+    recovery?: { queue: Queue; observed?: Observation },
+  ): View {
     const hasPendingItems = state.nextTurn.length > 0 || state.nextStep.length > 0
+    const deadWakeThrough =
+      !activeExecution && hasPendingItems && recovery?.observed
+        ? SessionPromptOwner.pendingDeadOwnerWakeThroughInTransaction(db, state.sessionID, recovery.observed)
+        : 0
+    const recoveringWake = deadWakeThrough > 0 && pendingThrough(recovery!.queue, deadWakeThrough)
     return {
       sessionID: state.sessionID,
       revision: state.revision,
       nextTurn: [...state.nextTurn],
       nextStep: [...state.nextStep],
-      parked: !activeExecution && hasPendingItems,
-      capabilities: capabilitiesForSessionInTransaction(db, state, activeExecution),
+      parked: !activeExecution && !recoveringWake && hasPendingItems,
+      capabilities: capabilitiesForSessionInTransaction(db, state, activeExecution, recoveringWake),
     }
   }
 
@@ -237,10 +253,34 @@ export function createInboxView<
   }
 
   function view(sessionID: string, options?: { activeExecution?: boolean }): View {
-    const active = options?.activeExecution ?? isSessionActive(sessionID)
-    // Items and events must belong to the same snapshot when a peer enqueues
-    // between the two reads. Otherwise the cursor can skip the new item.
-    return Database.transaction((db) => buildViewInTransaction(db, materialize(db, readPositions(db, sessionID)), active))
+    // Items, events, and owner observation must belong to the same snapshot when a
+    // peer enqueues or dies between reads. Otherwise the cursor or recovery state can drift.
+    if (options?.activeExecution !== undefined) {
+      const active = options.activeExecution
+      const observed = active ? undefined : SessionPromptOwner.observeCurrent(sessionID)
+      return Database.transaction((db) => {
+        const queue = readPositions(db, sessionID)
+        return buildViewInTransaction(db, materialize(db, queue), active, { queue, observed })
+      })
+    }
+    const local = localExecution(sessionID)
+    if (local !== undefined) {
+      return Database.transaction((db) => {
+        const queue = readPositions(db, sessionID)
+        return buildViewInTransaction(db, materialize(db, queue), local)
+      })
+    }
+    while (true) {
+      const observed = SessionPromptOwner.observeCurrent(sessionID)
+      const attempt = Database.transaction((db) => {
+        const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, sessionID, observed)
+        if (!owner.stable) return undefined
+        const active = !!owner.active && !owner.active.authority.inbox_closing
+        const queue = readPositions(db, sessionID)
+        return buildViewInTransaction(db, materialize(db, queue), active, { queue, observed })
+      })
+      if (attempt) return attempt
+    }
   }
 
   function updateAfter(sessionID: string, cursor: number | ViewCursor) {
@@ -338,7 +378,7 @@ export function createInboxView<
         const state = materialize(db, queue)
         const resumed = !!resumeEntry(db, state)
         if (resumed) requestWake(db, queue, observed)
-        return { resumed, view: buildViewInTransaction(db, state, resumed || active) }
+        return { resumed, view: buildViewInTransaction(db, state, resumed || active, { queue, observed }) }
       })
       if (attempt) return attempt
     }

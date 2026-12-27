@@ -14,6 +14,7 @@ import { writeConfigFile } from "./file"
 import { state, settleProjectRuntimeTransition, currentProjectState, runtimeConfigsEqual } from "./peers"
 import { resetProjectState } from "./project"
 import { global } from "./global"
+import { envVarIdentity } from "@/shell/environment"
 
 // Catalog/reference readers may read Config while retaining their owners.
 // A writer must acquire those owners before excluding Config readers, or a
@@ -99,14 +100,85 @@ export const ProjectEnvironmentConflict = NamedError.create("ProjectEnvironmentC
   message: z.string(),
 }))
 
+function readVariableByIdentity(
+  variables: unknown,
+  key: string,
+  platform: NodeJS.Platform = process.platform,
+): unknown {
+  if (!variables || typeof variables !== "object" || Array.isArray(variables)) return undefined
+  const record = variables as Record<string, unknown>
+  if (Object.hasOwn(record, key)) return record[key]
+  const target = envVarIdentity(key, platform)
+  let matched: unknown
+  for (const [existingKey, existingValue] of Object.entries(record)) {
+    if (envVarIdentity(existingKey, platform) === target) matched = existingValue
+  }
+  return matched
+}
+
+/** Normalize Windows case-alias keys in `local_environment.variables` by retiring
+ * shadowed aliases in the merge patch so updating `BK_DEMO` removes `bk_demo`. */
+export function normalizeLocalEnvironmentVariablePatch(
+  patch: ProjectMergePatch,
+  currentSource: Source,
+  platform: NodeJS.Platform = process.platform,
+): ProjectMergePatch {
+  if (platform !== "win32") return patch
+  const localEnv = patch.local_environment
+  if (!localEnv || typeof localEnv !== "object" || Array.isArray(localEnv)) return patch
+  const patchVars = (localEnv as Record<string, unknown>).variables
+  if (!patchVars || typeof patchVars !== "object" || Array.isArray(patchVars)) return patch
+  const currentLocal = currentSource.local_environment
+  const currentVars =
+    currentLocal && typeof currentLocal === "object" && !Array.isArray(currentLocal)
+      ? (currentLocal as Record<string, unknown>).variables
+      : undefined
+  const nextVars: Record<string, unknown> = {}
+  const incomingByIdentity = new Map<string, string>()
+  for (const [key, value] of Object.entries(patchVars as Record<string, unknown>)) {
+    const id = envVarIdentity(key, platform)
+    const prevKey = incomingByIdentity.get(id)
+    if (prevKey && prevKey !== key) delete nextVars[prevKey]
+    incomingByIdentity.set(id, key)
+    nextVars[key] = value
+  }
+  if (currentVars && typeof currentVars === "object" && !Array.isArray(currentVars)) {
+    for (const existingKey of Object.keys(currentVars as Record<string, unknown>)) {
+      const winner = incomingByIdentity.get(envVarIdentity(existingKey, platform))
+      if (winner && winner !== existingKey && !Object.hasOwn(nextVars, existingKey)) {
+        nextVars[existingKey] = null
+      }
+    }
+  }
+  return {
+    ...patch,
+    local_environment: {
+      ...(localEnv as Record<string, unknown>),
+      variables: nextVars,
+    },
+  } as ProjectMergePatch
+}
+
 // Only compare leaves owned by the merge patch. A null deletion owns the entire
 // subtree, including any variables added by a competing editor.
-function changedFields(patch: unknown, expected: unknown, current: unknown, field: string): string[] {
+function changedFields(
+  patch: unknown,
+  expected: unknown,
+  current: unknown,
+  field: string,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
   if (patch && typeof patch === "object" && !Array.isArray(patch)) {
-    const child = (value: unknown, key: string) => value && typeof value === "object" && Object.hasOwn(value, key)
-      ? (value as Record<string, unknown>)[key] : undefined
+    const isVariablesMap = field === "local_environment.variables"
+    const child = (value: unknown, key: string) =>
+      isVariablesMap
+        ? readVariableByIdentity(value, key, platform)
+        : value && typeof value === "object" && Object.hasOwn(value, key)
+          ? (value as Record<string, unknown>)[key]
+          : undefined
     return Object.entries(patch).flatMap(([key, value]) =>
-      changedFields(value, child(expected, key), child(current, key), field + "." + key))
+      changedFields(value, child(expected, key), child(current, key), field + "." + key, platform),
+    )
   }
   return isDeepStrictEqual(expected, current) ? [] : [field]
 }
@@ -116,15 +188,17 @@ export async function updateProjectPatch(
   validate?: (candidate: Info) => Promise<void>,
   expectedLocalEnvironment?: LocalEnvironment | null,
 ) {
-  const guarded = async (source: Source) => {
-    const current = (await resolveProjectCandidate(source)).local_environment
-    const fields = changedFields(patch.local_environment, expectedLocalEnvironment ?? undefined, current, "local_environment")
-    if (fields.length) throw new ProjectEnvironmentConflict({
-      fields, message: "Local environment fields changed since review",
-    })
-    return patch
+  const resolvePatch = async (source: Source) => {
+    if (expectedLocalEnvironment !== undefined) {
+      const current = (await resolveProjectCandidate(source)).local_environment
+      const fields = changedFields(patch.local_environment, expectedLocalEnvironment ?? undefined, current, "local_environment")
+      if (fields.length) throw new ProjectEnvironmentConflict({
+        fields, message: "Local environment fields changed since review",
+      })
+    }
+    return normalizeLocalEnvironmentVariablePatch(patch, source)
   }
-  return (await writeProjectPatch(expectedLocalEnvironment === undefined ? patch : guarded, { validate })).effective
+  return (await writeProjectPatch(resolvePatch, { validate })).effective
 }
 
 export async function updateProjectPatchAtomic(

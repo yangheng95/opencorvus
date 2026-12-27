@@ -1,5 +1,6 @@
 import { PanelArtifactQuerySchema } from "./artifact-query"
 import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { numericInput } from "@opencorvus-ai/util/fn"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
@@ -624,6 +625,18 @@ export const PanelActionSchema = z.discriminatedUnion(
   "action",
   actorSchemas(PanelCapabilityRegistry, "panel_ui"),
 ) as unknown as PanelActionParameterSchema
+const GatewayPanelCapabilityRegistry = PanelCapabilityRegistry.filter((item) => item.surfaces.includes("gateway"))
+export const GatewayActionSchema = z.discriminatedUnion(
+  "action",
+  actorSchemas(GatewayPanelCapabilityRegistry, "panel_ui"),
+) as unknown as PanelActionParameterSchema
+export const GatewayActionForbiddenError = NamedError.create(
+  "GatewayActionForbiddenError",
+  z.object({
+    action: z.string(),
+    message: z.string(),
+  }),
+)
 const MissionPanelCapabilityRegistry = selectCapabilities(
   MISSION_PANEL_ACTION_IDS,
   "mission panel capability registry",

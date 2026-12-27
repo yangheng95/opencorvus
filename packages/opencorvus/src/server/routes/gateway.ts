@@ -12,7 +12,12 @@ import { EngineService } from "@/task-api"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { NotFoundError } from "@/storage/db"
-import { PanelActionSchema, PanelCapabilityResponse, panelCapabilities } from "@/panel/capability"
+import {
+  GatewayActionForbiddenError,
+  GatewayActionSchema,
+  PanelCapabilityResponse,
+  panelCapabilities,
+} from "@/panel/capability"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID } from "@/server/error-handler"
 import { errors, namedErrorResponse, SessionForkConflict } from "../error"
@@ -171,6 +176,10 @@ export function GatewayRoutes() {
           },
           ...errors(400),
           404: namedErrorResponse("Task not found in the current project", "NotFoundError"),
+          409: namedErrorResponse(
+            "Control message request_id conflict with different payload",
+            "ControlMessageRequestConflictError",
+          ),
         },
       }),
       validator("json", GatewayControlMessageInput),
@@ -198,14 +207,18 @@ export function GatewayRoutes() {
             content: { "application/json": { schema: resolver(GatewayActionResult) } },
           },
           ...errors(400),
+          403: namedErrorResponse("Gateway action is not allowed on the gateway surface", "GatewayActionForbiddenError"),
         },
       }),
-      validator("json", PanelActionSchema),
+      validator("json", GatewayActionSchema),
       async (c) => {
         const action = c.req.valid("json")
         const allowed = new Set(panelCapabilities("gateway").actions.map((item) => item.action))
         if (!allowed.has(action.action)) {
-          throw new HTTPException(403, { message: `Gateway action is not allowed: ${action.action}` })
+          throw new GatewayActionForbiddenError({
+            action: action.action,
+            message: `Gateway action is not allowed: ${action.action}`,
+          })
         }
         const requestID = resolveRequestID(c)
         c.header("x-opencorvus-request-id", requestID)
