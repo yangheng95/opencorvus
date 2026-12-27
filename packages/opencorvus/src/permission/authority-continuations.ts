@@ -99,6 +99,64 @@ export function undecidedToolRequests(input: { projectID: string; sessionID: str
   })
 }
 
+/**
+ * Single source of truth for whether a standalone (non-Task, non-Mission)
+ * session currently has an undecided permission request attached to an
+ * uncompleted assistant tool invocation. Recovery wake and inbox drain must
+ * preserve queued inputs and refrain from starting duplicate replies until
+ * this permission wait is decided or cancelled.
+ */
+export function hasUndecidedStandalonePermissionWait(input: {
+  sessionID: string
+  projectID?: string
+  messageID?: string
+}): boolean {
+  return Boolean(
+    Database.use((db) =>
+      db
+        .select({ requestID: PermissionLedgerTable.request_id })
+        .from(PermissionLedgerTable)
+        .innerJoin(SessionTable, eq(SessionTable.id, PermissionLedgerTable.session_id))
+        .innerJoin(
+          MessageTable,
+          and(
+            eq(MessageTable.id, PermissionLedgerTable.message_id),
+            eq(MessageTable.session_id, PermissionLedgerTable.session_id),
+          ),
+        )
+        .innerJoin(
+          ToolPartRequestTable,
+          and(
+            eq(ToolPartRequestTable.message_id, PermissionLedgerTable.message_id),
+            eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, PermissionLedgerTable.tool_call_id),
+            eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, PermissionLedgerTable.tool_name),
+          ),
+        )
+        .where(
+          and(
+            eq(PermissionLedgerTable.event_type, "requested"),
+            eq(PermissionLedgerTable.session_id, input.sessionID),
+            input.projectID === undefined ? undefined : eq(PermissionLedgerTable.project_id, input.projectID),
+            input.messageID === undefined ? undefined : eq(PermissionLedgerTable.message_id, input.messageID),
+            sql`${PermissionLedgerTable.task_id} IS NULL`,
+            sql`${SessionTable.kind} != 'mission'`,
+            sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM permission_ledger d
+              WHERE d.decision_slot = ${PermissionLedgerTable.request_id}
+            )`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM tool_part_outcome o
+              WHERE o.request_part_id = ${ToolPartRequestTable.id}
+            )`,
+          ),
+        )
+        .limit(1)
+        .get(),
+    ),
+  )
+}
+
 export function pendingOrRequestedRequest(requestIDValue: string): Request | undefined {
   return Database.use(db => readPermissionRequestFacts(db, requestIDValue)?.request)
 }

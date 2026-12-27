@@ -58,6 +58,27 @@ async function* gitSourceInput(bytes: Uint8Array) {
   yield bytes
 }
 
+const activeFormatterTempPaths = new Map<string, number>()
+
+export function trackActiveFormatterTempPath(filePath: string): () => void {
+  const key = Filesystem.normalizeForCompare(path.resolve(filePath))
+  activeFormatterTempPaths.set(key, (activeFormatterTempPaths.get(key) ?? 0) + 1)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const remaining = (activeFormatterTempPaths.get(key) ?? 1) - 1
+    if (remaining <= 0) activeFormatterTempPaths.delete(key)
+    else activeFormatterTempPaths.set(key, remaining)
+  }
+}
+
+function isActiveFormatterTempPath(filePath: string): boolean {
+  return activeFormatterTempPaths.has(Filesystem.normalizeForCompare(path.resolve(filePath)))
+}
+
+const MAX_STAGE_ATTEMPTS = 3
+
 /** Preserve native file filters while staging terminal links as raw 120000 entries. */
 export async function stageGitSourceEntries(options: GitSourceOptions) {
   const index = options.env?.GIT_INDEX_FILE
@@ -73,7 +94,6 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
   let lock: OwnedGitIndexLock | undefined
   try {
     const run = gitSourceRunner(options, preparedIndex)
-    if (predecessor) await fs.writeFile(preparedIndex, predecessor)
     const workspaceTracked = options.trackedIndexCwd
       ? await readGitTrackedEntries(options.trackedIndexCwd, (args, input) =>
           (options.run ?? hostGit)(args, {
@@ -84,76 +104,123 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
           }),
         )
       : []
-    const { tracked, untracked, paths, gitlinks, trackedSet, preparedTrackedSet } = await gitSourceSnapshot(
-      options.cwd,
-      run,
-      workspaceTracked,
-    )
-    // The first add or update-index creates the preparation index for a new tree.
-    if (!predecessor && !paths.length) await checkedSourceGit(run, ["read-tree", "--empty"])
-    const ordinary: string[] = []
-    const forcedTracked: string[] = []
-    const directoryReplacements: string[] = []
-    const links: { pathname: string; bytes: Buffer; device: bigint; inode: bigint }[] = []
-    for (const pathname of paths) {
-      const entry = await fs
-        .lstat(path.join(options.cwd, pathname), { bigint: true })
-        .catch((error: NodeJS.ErrnoException) => {
-          if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
-          throw error
-        })
-      if (entry?.isSymbolicLink()) {
-        links.push({
-          pathname,
-          bytes: await fs.readlink(path.join(options.cwd, pathname), { encoding: "buffer" }),
-          device: entry.dev,
-          inode: entry.ino,
-        })
-      } else if (
-        entry?.isDirectory() &&
-        gitlinks.has(pathname) &&
-        !Filesystem.isGitRepo(path.join(options.cwd, pathname))
-      ) {
-        // An uninitialized gitlink retains its existing commit identity in the parent index.
-        continue
-      } else if (
-        entry?.isDirectory() &&
-        !gitlinks.has(pathname) &&
-        !Filesystem.isGitRepo(path.join(options.cwd, pathname))
-      ) {
-        if (trackedSet.has(pathname)) directoryReplacements.push(pathname)
-        else throw new Error(`Git source enumeration returned an ordinary directory: ${pathname}`)
-      } else if (trackedSet.has(pathname) && !preparedTrackedSet.has(pathname)) {
-        // Workspace-tracked paths (including force-tracked ignored files) do not
-        // yet exist in a fresh snapshot index; stage live bytes with --force only
-        // while the file is present on disk.
-        if (entry) forcedTracked.push(pathname)
-      } else ordinary.push(pathname)
-    }
-    const preparedDirectoryReplacements = directoryReplacements.filter((pathname) => preparedTrackedSet.has(pathname))
-    if (preparedDirectoryReplacements.length)
-      await checkedSourceGit(
-        run,
-        ["update-index", "--force-remove", "-z", "--stdin"],
-        gitSourceInput(Buffer.from(preparedDirectoryReplacements.map((pathname) => pathname + "\0").join(""))),
-      )
-    // Existing index entries retain their authority when a parent later becomes
-    // ignored. Git's update operation stages those entries without treating the
-    // literal pathspec as a request to add ignored new content.
-    for (const [args, batch] of [
-      [["--update"], ordinary.filter((pathname) => preparedTrackedSet.has(pathname))],
-      [["--force", "--all"], forcedTracked],
-      [["--all"], ordinary.filter((pathname) => !preparedTrackedSet.has(pathname))],
-    ] as const) {
-      if (batch.length)
+
+    let tracked: string[] = []
+    let untracked: string[] = []
+    let paths: string[] = []
+    let links: { pathname: string; bytes: Buffer; device: bigint; inode: bigint }[] = []
+
+    for (let attempt = 1; attempt <= MAX_STAGE_ATTEMPTS; attempt++) {
+      if (predecessor) await fs.writeFile(preparedIndex, predecessor)
+      else await fs.rm(preparedIndex, { force: true })
+
+      const snapshot = await gitSourceSnapshot(options.cwd, run, workspaceTracked)
+      tracked = snapshot.tracked
+      untracked = snapshot.untracked
+      paths = snapshot.paths
+      const { gitlinks, trackedSet, preparedTrackedSet } = snapshot
+      // The first add or update-index creates the preparation index for a new tree.
+      if (!predecessor && !paths.length) await checkedSourceGit(run, ["read-tree", "--empty"])
+      const ordinary: string[] = []
+      const forcedTracked: string[] = []
+      const directoryReplacements: string[] = []
+      links = []
+      for (const pathname of paths) {
+        const fullPath = path.join(options.cwd, pathname)
+        if (!preparedTrackedSet.has(pathname) && !trackedSet.has(pathname) && isActiveFormatterTempPath(fullPath)) {
+          continue
+        }
+        const entry = await fs
+          .lstat(fullPath, { bigint: true })
+          .catch((error: NodeJS.ErrnoException) => {
+            if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
+            throw error
+          })
+        if (entry?.isSymbolicLink()) {
+          links.push({
+            pathname,
+            bytes: await fs.readlink(fullPath, { encoding: "buffer" }),
+            device: entry.dev,
+            inode: entry.ino,
+          })
+        } else if (
+          entry?.isDirectory() &&
+          gitlinks.has(pathname) &&
+          !Filesystem.isGitRepo(fullPath)
+        ) {
+          // An uninitialized gitlink retains its existing commit identity in the parent index.
+          continue
+        } else if (
+          entry?.isDirectory() &&
+          !gitlinks.has(pathname) &&
+          !Filesystem.isGitRepo(fullPath)
+        ) {
+          if (trackedSet.has(pathname)) directoryReplacements.push(pathname)
+          else throw new Error(`Git source enumeration returned an ordinary directory: ${pathname}`)
+        } else if (trackedSet.has(pathname) && !preparedTrackedSet.has(pathname)) {
+          // Workspace-tracked paths (including force-tracked ignored files) do not
+          // yet exist in a fresh snapshot index; stage live bytes with --force only
+          // while the file is present on disk.
+          if (entry) forcedTracked.push(pathname)
+        } else if (!entry && !preparedTrackedSet.has(pathname)) {
+          // An untracked file that disappeared before staging has no index entry to remove.
+          continue
+        } else ordinary.push(pathname)
+      }
+      const preparedDirectoryReplacements = directoryReplacements.filter((pathname) => preparedTrackedSet.has(pathname))
+      if (preparedDirectoryReplacements.length)
         await checkedSourceGit(
           run,
-          gitSourceEntryArgs(["--literal-pathspecs", "add", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"]),
-          gitSourceInput(Buffer.from(batch.map((pathname) => pathname + "\0").join(""))),
+          ["update-index", "--force-remove", "-z", "--stdin"],
+          gitSourceInput(Buffer.from(preparedDirectoryReplacements.map((pathname) => pathname + "\0").join(""))),
         )
-    }
-    if (!predecessor && !forcedTracked.length && !ordinary.length && !links.length) {
-      await checkedSourceGit(run, ["read-tree", "--empty"])
+      // Existing index entries retain their authority when a parent later becomes
+      // ignored. Git's update operation stages those entries without treating the
+      // literal pathspec as a request to add ignored new content.
+      let vanishedDuringStage = false
+      for (const [args, batch, allowVanishedRetry] of [
+        [["--update"], ordinary.filter((pathname) => preparedTrackedSet.has(pathname)), false],
+        [["--force", "--all"], forcedTracked, true],
+        [["--all"], ordinary.filter((pathname) => !preparedTrackedSet.has(pathname)), true],
+      ] as const) {
+        if (!batch.length) continue
+        try {
+          await checkedSourceGit(
+            run,
+            gitSourceEntryArgs(["--literal-pathspecs", "add", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"]),
+            gitSourceInput(Buffer.from(batch.map((pathname) => pathname + "\0").join(""))),
+          )
+        } catch (error) {
+          if (
+            allowVanishedRetry &&
+            attempt < MAX_STAGE_ATTEMPTS &&
+            error instanceof Error &&
+            error.message.includes("did not match any files")
+          ) {
+            let missingAny = false
+            for (const pathname of batch) {
+              const stillThere = await fs
+                .lstat(path.join(options.cwd, pathname))
+                .then(() => true)
+                .catch((statErr: NodeJS.ErrnoException) => !["ENOENT", "ENOTDIR"].includes(statErr.code ?? ""))
+              if (!stillThere) {
+                missingAny = true
+                break
+              }
+            }
+            if (missingAny) {
+              vanishedDuringStage = true
+              break
+            }
+          }
+          throw error
+        }
+      }
+      if (vanishedDuringStage) continue
+      if (!predecessor && !forcedTracked.length && !ordinary.length && !links.length) {
+        await checkedSourceGit(run, ["read-tree", "--empty"])
+      }
+      break
     }
     const records: string[] = []
     const prefix = links.length ? (await checkedSourceGit(run, ["rev-parse", "--show-prefix"])).text().replace(/\n$/, "") : ""

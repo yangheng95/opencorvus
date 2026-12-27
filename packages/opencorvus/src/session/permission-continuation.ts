@@ -327,6 +327,12 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     let recoveredAny = false
     while (next) {
       if (SessionPromptState.hasOwnedPromptInAnyDirectory(session.id)) {
+        // An idle standby owner holds no live tool waiter; retire it atomically
+        // so accepted permission decisions settle immediately instead of waiting
+        // until the next process restart.
+        await SessionPromptState.retireIdleStandbyPrompts([session.id])
+      }
+      if (SessionPromptState.hasOwnedPromptInAnyDirectory(session.id)) {
         if (primaryFailure) throw primaryFailure.error
         return primary ?? "live"
       }

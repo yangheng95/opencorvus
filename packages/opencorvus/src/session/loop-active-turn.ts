@@ -3,6 +3,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
+import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
 import { completedControllerFrontier } from "@/continuous-goal/store"
 
 import { Session } from "."
@@ -233,6 +234,18 @@ export async function executeActiveTurn({
             Database.use((db) => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID })),
           )
         : undefined
+      // A standalone session waiting on an undecided durable permission must
+      // neither generate a second reply for the blocked input nor drain queued
+      // inbox entries ahead of the human decision or cancellation.
+      if (
+        turn &&
+        !compaction &&
+        !runRuntimeContractTurn &&
+        session.kind !== "mission" &&
+        hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
+      ) {
+        return { kind: "break", result: { type: "stop", finalized: false } }
+      }
       // A queue wake has no reply attachment. Advance to the next
       // real input instead of continuing an interrupted tool step or copied fork history.
       const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)

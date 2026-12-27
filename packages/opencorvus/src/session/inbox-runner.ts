@@ -1,5 +1,6 @@
 import { cancelSessionPromptInScope, awaitSessionPromptFinishedInScope } from "@/engine/cancellation-scope"
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
+import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
@@ -100,6 +101,10 @@ export namespace SessionInboxRunner {
   export function wakeReleased(sessionID: string, directory: string, through: number): boolean {
     if (SessionInbox.isSessionArchived(sessionID)) return false
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) return false
+    // Keep the durable wake revision intact while a standalone permission wait
+    // is still undecided; draining ahead of the decision would duplicate replies
+    // and consume queued follow-ups prematurely.
+    if (hasUndecidedStandalonePermissionWait({ sessionID })) return false
     const outstanding = SessionPromptOwner.pendingHandoff(sessionID)
     if (outstanding < through || !SessionInbox.hasPendingThrough(sessionID, outstanding)) return false
     const previous = currentDrain(sessionID)

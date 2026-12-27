@@ -4,6 +4,7 @@ import type { BigIntStats } from "node:fs"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { FileTime } from "@/file/time"
 import { FileWriteConflictError } from "@/file/content-revision"
+import { trackActiveFormatterTempPath } from "@/util/git-source-stage"
 import type { ExecutionFiles } from "./plugin-tool-files-host"
 import type { Tool } from "./tool"
 
@@ -332,8 +333,9 @@ export function fileMutations(files: ToolFiles & Pick<ExecutionFiles, "rmdir">, 
       // Formatters can replace the inode even on warnings. Only grant them a
       // private sibling, retaining the destination's verified rollback revision.
       const candidate = path.join(path.dirname(before.target), `.oc-format-${randomUUID()}${path.extname(file)}`)
-      await exclusive(files, candidate, before.bytes, before.stamp.mode)
+      const releaseTemp = trackActiveFormatterTempPath(candidate)
       try {
+        await exclusive(files, candidate, before.bytes, before.stamp.mode)
         const formatted = await format(candidate)
         const formatFailed =
           formatted !== null &&
@@ -359,7 +361,7 @@ export function fileMutations(files: ToolFiles & Pick<ExecutionFiles, "rmdir">, 
         await reconcile(files, file, publication)
         throw error
       } finally {
-        await files.rm(candidate, { force: true })
+        await files.rm(candidate, { force: true }).finally(releaseTemp)
       }
     },
     async create(file: string, bytes: Uint8Array, mode?: number) {

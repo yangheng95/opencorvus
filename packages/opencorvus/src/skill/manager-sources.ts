@@ -30,7 +30,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
     get(): Promise<ConfigInfo>
     getGlobal(): Promise<{ skills?: Skills }>
     updateProjectPatchAtomic(change: (project: SourceConfig) => Record<string, unknown>): Promise<unknown>
-    state: { resetAll(): Promise<unknown> }
+    state: { reset(): Promise<unknown>; resetAll(): Promise<unknown> }
   }
   Instance: {
     current(): { directory: string } | undefined
@@ -340,23 +340,25 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
         await pruneGrants()
 
         let removedFromGlobal = false
-        await patchGlobal((next) => {
-          next.skills = next.skills || {}
-          const beforePaths = next.skills.paths ?? []
-          const beforeUrls = next.skills.urls ?? []
-          const afterPaths = beforePaths.filter((item) => !matchesPath(item))
-          const afterUrls = beforeUrls.filter((item) => !matchesUrl(item))
-          if (afterPaths.length !== beforePaths.length || afterUrls.length !== beforeUrls.length) {
-            removedFromGlobal = true
+        if (matchedInGlobal) {
+          await patchGlobal((next) => {
+            next.skills = next.skills || {}
+            const beforePaths = next.skills.paths ?? []
+            const beforeUrls = next.skills.urls ?? []
+            const afterPaths = beforePaths.filter((item) => !matchesPath(item))
+            const afterUrls = beforeUrls.filter((item) => !matchesUrl(item))
+            if (afterPaths.length !== beforePaths.length || afterUrls.length !== beforeUrls.length) {
+              removedFromGlobal = true
+            }
+            next.skills.paths = afterPaths
+            next.skills.urls = afterUrls
+          })
+          const effective = await Config.getGlobal()
+          const stillConfigured =
+            effective.skills?.paths?.some(matchesPath) || effective.skills?.urls?.some(matchesUrl)
+          if (stillConfigured) {
+            throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
           }
-          next.skills.paths = afterPaths
-          next.skills.urls = afterUrls
-        })
-        const effective = await Config.getGlobal()
-        const stillConfigured =
-          effective.skills?.paths?.some(matchesPath) || effective.skills?.urls?.some(matchesUrl)
-        if (stillConfigured) {
-          throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
         }
 
         if (exists) {
@@ -364,7 +366,11 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
           await rm(source, { recursive: true, force: false })
         }
         if (!removedFromGlobal && !exists) return false
-        await Config.state.resetAll()
+        if (removedFromGlobal) {
+          await Config.state.resetAll()
+        } else {
+          await Config.state.reset()
+        }
         await resetInstalledDiscoveryState()
         return true
       })
