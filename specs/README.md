@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus Harness 第十三轮 Astra 实机深度审计（Slices AW–AZ，端口 18031–18044，20 项确证缺陷 / 18 项零冲突根治）与源码优化方案](records/2026-12/2026-12-27-round13-harness-slices-aw-az-ports-18031-18044-audit-and-optimization.md)
 - [Round 13 — OpenCorvus Harness 实机审计与系统性架构优化（Slices AS–AV，端口 `18291`–`18295`，46/46 项 `[CLEAN]` 缺陷全量根治含 OCV2 v32 迁移与 11 图可见 Chromium 视觉复核）](records/2026-12/2026-12-27-round13-18291-astra-real-machine-audit-and-optimization.md)
 - [Harness Slices AW–AX Astra 实机深度审计与源码根因修复记录（15/15 项零冲突根治，含 1 P1 与 11 图可见 Chrome 视觉验收）](records/2026-12/2026-12-27-harness-slices-aw-ax-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 第十二轮 Astra 实机深度审计（Slices AS–AV，端口 18011–18024，23 项确证缺陷 / 17 项零冲突根治与 9 项可见 Chromium 视觉复核）与源码优化方案](records/2026-12/2026-12-27-round12-harness-slices-as-av-ports-18011-18024-audit-and-optimization.md)
