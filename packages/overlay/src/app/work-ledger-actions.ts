@@ -663,30 +663,66 @@ export async function renameWorkLedgerChat(
 export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<void> {
   const authority = captureApiAuthority()
   const activeBefore = document.activeElement
-  const hadHeaderFocus = Boolean(
-    activeBefore instanceof HTMLElement &&
-      (activeBefore.closest('.chat-header-title, [data-ui="chat-title-menu"], [data-ui="chat-title-actions"], [role="menu"]') ||
-        activeBefore.dataset.ui === "chat-title-archive"),
-  )
+  const headerTrigger = document.querySelector<HTMLElement>('[data-ui="chat-title-more"]')
+  const wasSelected = boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === row.sessionID
+  const focusMayDrop =
+    !activeBefore ||
+    activeBefore === document.body ||
+    activeBefore === document.documentElement ||
+    (activeBefore instanceof HTMLElement &&
+      Boolean(
+        activeBefore.closest(
+          '.chat-header, .chat-header-title, [data-ui="chat-title-menu"], [data-ui="chat-title-actions"], [role="menu"]',
+        ) ||
+          activeBefore.dataset.ui === "chat-title-archive" ||
+          activeBefore.dataset.ui === "chat-title-more",
+      ))
   await setConversationSessionArchived(
     { sessionID: row.sessionID, directory: row.directory, experience: row.experience, authority },
     true,
   )
   if (!isApiAuthorityCurrent(authority)) return
+  const scheduleComposerFocus = (expectedEpoch: number) => {
+    if (!focusMayDrop) return
+    const startedAt = Date.now()
+    const restoreComposerFocus = () => {
+      if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== expectedEpoch) return
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (hasBlockingModalLayer()) {
+        if (Date.now() - startedAt < 1500) window.requestAnimationFrame(restoreComposerFocus)
+        return
+      }
+      const active = document.activeElement
+      const lostOrHeader =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        !active.isConnected ||
+        active === headerTrigger ||
+        active === activeBefore
+      if (!lostOrHeader) return
+      const composer = document.querySelector<HTMLTextAreaElement>(
+        '#chatTextarea:not(:disabled), #solidChatComposer textarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled)',
+      )
+      if (
+        composer?.isConnected &&
+        !composer.disabled &&
+        composer.getClientRects().length &&
+        !composer.closest('[inert], [hidden], [aria-hidden="true"]')
+      ) {
+        composer.focus({ preventScroll: true })
+        return
+      }
+      if (Date.now() - startedAt < 1500) window.requestAnimationFrame(restoreComposerFocus)
+    }
+    window.requestAnimationFrame(restoreComposerFocus)
+  }
   if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === row.sessionID) {
     const selectionEpoch = beginWorkspaceSelection()
     void selectTask("", { selectionEpoch })
       .then(() => {
-        if (!hadHeaderFocus || !isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== selectionEpoch) return
-        queueMicrotask(() => {
-          if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== selectionEpoch) return
-          const active = document.activeElement
-          if (active && active !== document.body && active.isConnected) return
-          const composer = document.querySelector<HTMLElement>(
-            '#chatTextarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)',
-          )
-          composer?.focus({ preventScroll: true })
-        })
+        if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== selectionEpoch) return
+        scheduleComposerFocus(selectionEpoch)
       })
       .catch((error) => {
         runPostCommitUiEffect(
@@ -700,6 +736,8 @@ export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<voi
             }),
         )
       })
+  } else if (wasSelected && boardStore.selectedSource === null) {
+    scheduleComposerFocus(boardStore.selectEpoch)
   }
   runPostCommitUiEffect({ id: `chat:archive-refresh:${row.sessionID}`, title: t("committed.archive_chat") }, () =>
     refreshWorkLedgerViews({ sessionID: row.sessionID, conversationExperience: row.experience }),

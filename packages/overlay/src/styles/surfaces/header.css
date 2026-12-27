@@ -165,10 +165,15 @@
 .session-fork-lineage {
   display: inline-flex;
   align-items: center;
-  min-width: calc(64px * var(--ui-scale));
+  min-width: calc(36px * var(--ui-scale));
   flex: 0 2 auto;
   overflow: hidden;
   gap: var(--ui-gap-xs);
+}
+
+.session-fork-lineage:has([data-ui="session-fork-worktree-badge"]) {
+  min-width: calc(136px * var(--ui-scale));
+  flex: 0 1 auto;
 }
 
 .session-fork-lineage:not(:has([data-ui="session-fork-parent-link"], [data-ui="session-fork-worktree-badge"])) {
@@ -187,8 +192,8 @@
 
   display: inline-flex;
   align-items: center;
-  min-width: calc(32px * var(--ui-scale));
-  flex: 0 1 auto;
+  min-width: calc(28px * var(--ui-scale));
+  flex: 0 4 auto;
   max-width: calc(220px * var(--ui-scale));
   height: var(--oc-density-chip-height);
   padding: 0 var(--ui-gap-md);
@@ -242,9 +247,9 @@
 .session-fork-lineage__worktree.oc-badge {
   display: inline-flex;
   align-items: center;
-  flex: 0 1 auto;
-  min-width: calc(64px * var(--ui-scale));
-  max-width: calc(180px * var(--ui-scale));
+  flex: 0 0 auto;
+  min-width: calc(72px * var(--ui-scale));
+  max-width: calc(136px * var(--ui-scale));
   overflow: hidden;
   gap: var(--ui-gap-xs);
   font-family: var(--mono);
