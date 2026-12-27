@@ -66,6 +66,12 @@ export type Permission = z.infer<typeof Permission>
 
 export const PrimaryAssistantID = z.enum(["coding", "chat", "control", "mission"])
 
+export const SELECTABLE_DEFAULT_AGENT_IDS = ["coding"] as const
+
+export const SelectableDefaultAgentID = z.enum(SELECTABLE_DEFAULT_AGENT_IDS, {
+  error: `default_agent must be a selectable non-hidden primary assistant (${SELECTABLE_DEFAULT_AGENT_IDS.join(", ")}).`,
+})
+
 export const Command = z.strictObject({
   template: z.string(),
   description: z.string().optional(),

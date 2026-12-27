@@ -147,7 +147,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           const oldBytes = await mutations.observe(filePath, false).catch((error) => {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
-          FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
+          FileTime.assert(ctx.sessionID, filePath, oldBytes)
           const oldContent = Patch.decodePatchSourceBytes(oldBytes)
           fileChanges.push({
             filePath,
@@ -230,6 +230,9 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         for (const change of fileChanges) {
           if (change.oldBytes) {
             await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes, taskFileHost)
+            if (change.type === "delete") {
+              FileTime.assert(ctx.sessionID, change.filePath, change.oldBytes)
+            }
           }
           if (change.type === "add") {
             await Patch.assertNewFileTargetDoesNotExist(change.filePath, "Add File", taskFileHost)

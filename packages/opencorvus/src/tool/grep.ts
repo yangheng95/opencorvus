@@ -42,6 +42,15 @@ function parseIncludeFilter(include: string | undefined) {
   }
 }
 
+function normalizeBareCrBytes(bytes: Uint8Array): Uint8Array {
+  const copy = new Uint8Array(bytes.byteLength)
+  for (let i = 0; i < bytes.byteLength; i++) {
+    const b = bytes[i]!
+    copy[i] = b === 13 && bytes[i + 1] !== 10 ? 10 : b
+  }
+  return copy
+}
+
 function noFiles(pattern: string) {
   return {
     title: pattern,
@@ -143,6 +152,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       return result
     }
     const modeFlagArgs = [
+      "--crlf",
       ...(params.fixed_strings ? ["--fixed-strings"] : []),
       ...(params.case_insensitive ? ["--ignore-case"] : []),
     ]
@@ -271,6 +281,97 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
+    // Ripgrep's --crlf handles LF and CRLF line boundaries natively, but standalone CR (\r not followed by \n)
+    // is still treated as an ordinary byte. Scan only for files containing bare CR and re-evaluate them through
+    // the exact same ripgrep engine over 1-to-1 bare-CR-normalized bytes so anchors and counts agree across LF/CRLF/CR.
+    const bareCrFiles = new Set<string>()
+    const bareCrScanArgs = [
+      "--files-with-matches",
+      "--null",
+      "--crlf",
+      "--encoding=none",
+      "--hidden",
+      "--regexp",
+      "\\r",
+      "--glob",
+      "!**/.git/**",
+      ...runtimeGlobArgs,
+    ]
+    for (const targets of searchTargets) {
+      check()
+      const bareResult = await run([...bareCrScanArgs, ...nativeTypeArgs, ...targets])
+      if (bareResult.code === 1) continue
+      if (bareResult.code !== 0 && bareResult.code !== 2) continue
+      if (!bareResult.stdout.byteLength) continue
+      try {
+        for (const filePath of Ripgrep.parseFileList(bareResult.stdout)) {
+          bareCrFiles.add(filePath)
+        }
+      } catch {
+        continue
+      }
+    }
+
+    for (const filePath of bareCrFiles) {
+      check()
+      const stat = await fs.stat(filePath).catch(() => undefined)
+      if (!stat || !stat.isFile() || stat.size > SEARCH_CODE_MAX_OUTPUT_BYTES) continue
+      const rawBytes = await fs.readFile(filePath).catch(() => undefined)
+      if (!rawBytes) continue
+      const normalized = normalizeBareCrBytes(rawBytes)
+      const streamInput = async function* () {
+        yield normalized
+      }
+      if (outputMode === "content") {
+        const stdinResult = await run(
+          [
+            "--json",
+            "--line-number",
+            "--with-filename",
+            "--encoding=none",
+            ...modeFlagArgs,
+            ...contextFlagArgs,
+            "--regexp",
+            params.pattern,
+            "-",
+          ],
+          streamInput(),
+        )
+        if (stdinResult.code === 1) {
+          recordsByFile.delete(filePath)
+          continue
+        }
+        if (stdinResult.code !== 0 && stdinResult.code !== 2) {
+          throw executionError(
+            new Error(stdinResult.stderr.toString().trim() || `ripgrep exited with code ${stdinResult.code}`),
+          )
+        }
+        const parsed = Ripgrep.parseSearchRecords(stdinResult.stdout.toString(), { includeContext: contextLines > 0 })
+        for (const record of parsed) {
+          record.data.path.text = filePath
+        }
+        if (parsed.length > 0) recordsByFile.set(filePath, parsed)
+        else recordsByFile.delete(filePath)
+      } else {
+        const stdinResult = await run(
+          ["--count-matches", "--encoding=none", ...modeFlagArgs, "--regexp", params.pattern, "-"],
+          streamInput(),
+        )
+        if (stdinResult.code === 1) {
+          countsByFile.delete(filePath)
+          continue
+        }
+        if (stdinResult.code !== 0 && stdinResult.code !== 2) {
+          throw executionError(
+            new Error(stdinResult.stderr.toString().trim() || `ripgrep exited with code ${stdinResult.code}`),
+          )
+        }
+        const count = Number(stdinResult.stdout.toString().trim())
+        if (Number.isSafeInteger(count) && count > 0) countsByFile.set(filePath, count)
+        else countsByFile.delete(filePath)
+      }
+    }
+
     const paths = outputMode === "content" ? recordsByFile.keys() : countsByFile.keys()
     const files = await Ripgrep.filesByModificationTime([...paths], check)
     const incomplete = files.filter(file => file.mtime === undefined).length
@@ -356,9 +457,17 @@ export const SearchCodeTool = Tool.define("search_code", {
         throw executionError(cause)
       }
     })
+    const readNonNormalizedPrefixes = (targetPaths: string[]) => {
+      const remaining = targetPaths.filter((p) => !bareCrFiles.has(p))
+      return remaining.length ? readPrefixes(remaining) : Promise.resolve([])
+    }
     const displayed = new Set(pageEntries.map(entry => entry.record.data.path.text))
     const records = [...displayed].flatMap(path => recordsByFile.get(path)!)
-    const { matches: presentedMatches, extraLines } = await projectSearchPage(pageEntries, records, readPrefixes)
+    const { matches: presentedMatches, extraLines } = await projectSearchPage(
+      pageEntries,
+      records,
+      readNonNormalizedPrefixes,
+    )
     check()
     const outputLines = [notice || `Found ${totalMatches} matches`]
 

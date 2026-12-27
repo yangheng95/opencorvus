@@ -6,6 +6,7 @@ import { recordedFileChanges } from "./attachment-index"
 import type { Message } from "./message"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import {
   ToolFailureCause as SharedToolFailureCause,
   ToolFailureClassification as SharedToolFailureClassification,
@@ -152,7 +153,12 @@ export function toolFailureCauseFromUnknown(input: {
     }
   }
 
-  const details = error instanceof NamedError ? error.toObject().data : undefined
+  const details =
+    error instanceof NamedError
+      ? error.toObject().data
+      : error instanceof TextDecodingError
+        ? { code: error.code, encoding: error.encoding }
+        : undefined
   const { message: _message, ...metadata } = isRecord(details) ? details : {}
   const data = Object.keys(metadata).length ? { ...input.data, canonical_error_metadata: metadata } : input.data
   const name = error instanceof Error ? error.name || classification : typeof error === "string" ? classification : "NonError"

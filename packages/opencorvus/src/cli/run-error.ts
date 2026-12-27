@@ -1,21 +1,23 @@
 import { NamedError } from "@opencorvus-ai/util/error"
-import { executionValues } from "./run-options"
+import { executionFlags, executionValues } from "./run-options"
 import { commands } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
 const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "session", "db", "export"])
 const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "session", "sandbox", "config", "status", "doctor", "db", "auth", "mcp"])
+const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, option]) => {
+  if (option.type !== "boolean") return []
+  const aliases = "alias" in option ? (Array.isArray(option.alias) ? option.alias : [option.alias]) : []
+  return [name, ...aliases.filter((alias) => alias.length > 1)]
+})
 const STRICT_BOOLEAN_FLAGS = new Set([
+  ...EXECUTION_BOOLEAN_FLAGS,
   "json",
   "network",
   "global",
   "project",
   "strict",
   "refresh",
-  "thinking",
-  "quiet",
-  "stream",
-  "show-usage",
   "summary",
   "timeline",
   "benchmark",
@@ -26,6 +28,11 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "idle-exit",
   "archived",
   "verbose",
+  "settled-only",
+  "pick",
+  "print",
+  "uncommitted",
+  "staged",
 ])
 
 const NON_BOOLEAN_FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
@@ -114,8 +121,21 @@ export function executionInvocation(args: string[]) {
       format = arg.slice(arg.indexOf("=") + 1)
       formatCount++
       if (format === "json") sawFormatJson = true
-    } else if (arg === "--json" || arg === "--json=true") {
-      json = true
+    } else if (arg === "--json" || arg === "--no-json") {
+      const negated = arg === "--no-json"
+      const next = args[i + 1]
+      if (next === "true" || next === "false") {
+        i++
+        json = negated ? next !== "true" : next === "true"
+      } else {
+        json = !negated
+      }
+    } else if (arg.startsWith("--json=") || arg.startsWith("--no-json=")) {
+      const negated = arg.startsWith("--no-json=")
+      const value = arg.slice(arg.indexOf("=") + 1)
+      if (value === "true" || value === "false") {
+        json = negated ? value !== "true" : value === "true"
+      }
     } else if (command === undefined && print < 0) {
       if (arg === "-p" || arg === "--print") print = i
       else if (executionValues.has(arg) && !args[i + 1]?.startsWith("-")) i++

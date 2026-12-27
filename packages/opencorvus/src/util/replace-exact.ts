@@ -48,6 +48,20 @@ function findWholeLiteralMatches(content: string, needle: string, all: boolean):
   return matches
 }
 
+function localLineEndingAt(content: string, start: number, defaultEnding: string): string {
+  for (let i = start; i < content.length; i++) {
+    const ch = content.charCodeAt(i)
+    if (ch === 13) return content.charCodeAt(i + 1) === 10 ? "\r\n" : "\r"
+    if (ch === 10) return "\n"
+  }
+  for (let i = Math.min(start - 1, content.length - 1); i >= 0; i--) {
+    const ch = content.charCodeAt(i)
+    if (ch === 10) return i > 0 && content.charCodeAt(i - 1) === 13 ? "\r\n" : "\n"
+    if (ch === 13) return content.charCodeAt(i + 1) === 10 ? "\r\n" : "\r"
+  }
+  return defaultEnding
+}
+
 /** A literal match wins even if another block has the same logical lines,
  * while keeping CRLF sequences indivisible at match boundaries. */
 export function replaceEditSpan(
@@ -63,8 +77,8 @@ export function replaceEditSpan(
   if (literal) {
     spans = literalMatches.map((start) => ({ start, end: start + oldText.length }))
   } else {
-    const text = content.replaceAll("\r\n", "\n")
-    const needle = oldText.replaceAll("\r\n", "\n")
+    const text = content.replace(/\r\n|\r/g, "\n")
+    const needle = oldText.replace(/\r\n|\r/g, "\n")
     const matches = findWholeLiteralMatches(text, needle, all)
     if (!matches.length) throw new Error(
       "Could not find oldString in the file. Read the file to verify the exact lines and surrounding context.",
@@ -83,16 +97,9 @@ export function replaceEditSpan(
   }
   const parts: string[] = []
   let previous = 0
-  let newline = -1
-  let finalLine = false
   for (const { start, end } of spans) {
-    if (newline < start && !finalLine) {
-      newline = content.indexOf("\n", start)
-      finalLine = newline < 0
-      if (finalLine) newline = content.lastIndexOf("\n", start)
-    }
-    const ending = newline < 0 ? defaultEnding : content[newline - 1] === "\r" ? "\r\n" : "\n"
-    parts.push(content.slice(previous, start), replacement.replace(/\r?\n/g, ending))
+    const ending = localLineEndingAt(content, start, defaultEnding)
+    parts.push(content.slice(previous, start), replacement.replace(/\r\n|\r|\n/g, ending))
     previous = end
   }
   const result = parts.join("") + content.slice(previous)

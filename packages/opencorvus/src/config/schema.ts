@@ -4,6 +4,7 @@ import {
   Mcp,
   PermissionAction,
   PrimaryAssistantID,
+  SelectableDefaultAgentID,
   Command,
   Skills,
   PackageUpdates,
@@ -38,7 +39,7 @@ import {
 
 export {
   ModelId, type SecurityPreset, McpLocal, McpStaticCredential, Mcp, PermissionAction, PermissionObject,
-  PermissionRule, Permission, PrimaryAssistantID, Command, Skills, PackageUpdates, NativeAgentOverride,
+  PermissionRule, Permission, PrimaryAssistantID, SelectableDefaultAgentID, SELECTABLE_DEFAULT_AGENT_IDS, Command, Skills, PackageUpdates, NativeAgentOverride,
   MemoryAgentOverride, ConversationCapabilityDomainPolicy, ConversationMcpRef, ConversationCapabilityDomainConfig,
   PrimaryAssistantAgentCapabilities, PrimaryAssistantCapabilities, GlobalMemoryTokenLimit,
   type HabitGuardMode, HabitGuardConfigSchema,
@@ -320,8 +321,8 @@ export const Info = z
     small_model: ModelId.describe(
       "Historical provider/model setting retained for compatibility. It does not select a runtime model.",
     ).optional(),
-    default_agent: PrimaryAssistantID.optional().describe(
-      "Default agent to use when none is specified. Must be a primary agent. When omitted, the built-in default is 'coding'; an invalid configured agent is an error.",
+    default_agent: SelectableDefaultAgentID.optional().describe(
+      "Default agent to use when none is specified. Must be a selectable non-hidden primary agent ('coding'). When omitted, the built-in default is 'coding'; an invalid configured agent is an error.",
     ),
     username: z.string().optional().describe("Custom username to display in conversations instead of system username"),
     locale: z

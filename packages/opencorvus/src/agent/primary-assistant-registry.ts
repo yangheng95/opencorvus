@@ -1,4 +1,6 @@
 import { Config } from "@/config/config"
+import { SELECTABLE_DEFAULT_AGENT_IDS } from "@/config/assistant-schemas"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { AgentRoleContract, type AgentRoleID } from "@/agent/role-contract"
 import { nativeAgentPermissionProfiles } from "@/agent/native-agent-permissions"
 import { materializeNativeAgentDefinitions } from "@/agent/native-agent-materializer"
@@ -75,6 +77,15 @@ function primaryIDs(): PrimaryAssistantID[] {
   }
   for (const id of Object.keys(definitions) as PrimaryAssistantID[]) {
     if (!ids.includes(id)) throw new Error(`Primary assistant definition ${id} is not classified as primary`)
+  }
+  const visibleDefaults = ids.filter((id) => definitions[id].hidden !== true)
+  if (
+    visibleDefaults.length !== SELECTABLE_DEFAULT_AGENT_IDS.length ||
+    visibleDefaults.some((id, index) => id !== SELECTABLE_DEFAULT_AGENT_IDS[index])
+  ) {
+    throw new Error(
+      `Selectable default assistants (${SELECTABLE_DEFAULT_AGENT_IDS.join(", ")}) drifted from non-hidden primary definitions (${visibleDefaults.join(", ")})`,
+    )
   }
   return ids
 }
@@ -160,9 +171,12 @@ export namespace PrimaryAssistantRegistry {
   export async function defaultID(options?: { config?: Config.Info }): Promise<PrimaryAssistantID> {
     const config = options?.config ?? (await Config.get())
     const id = config.default_agent ?? "coding"
-    if (!isID(id)) throw new Error(`default agent "${id}" is not a primary assistant`)
+    if (!isID(id)) throw new ConfigCandidateValidationError({ message: `default agent "${id}" is not a primary assistant` })
+    if (definitions[id].hidden === true) {
+      throw new ConfigCandidateValidationError({ message: `default agent "${id}" is hidden` })
+    }
     const primary = await get(id, { config })
-    if (primary.hidden === true) throw new Error(`default agent "${id}" is hidden`)
+    if (primary.hidden === true) throw new ConfigCandidateValidationError({ message: `default agent "${id}" is hidden` })
     return id
   }
 

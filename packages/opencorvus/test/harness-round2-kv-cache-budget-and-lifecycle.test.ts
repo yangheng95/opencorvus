@@ -464,16 +464,12 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     try {
       await configurePermissionProject(directory, model, provider.apiURL)
       await Instance.provide({ directory, fn: async () => {
-        await Config.updateProjectPatch({ default_agent: "chat" })
+        await expect(Config.updateProjectPatch({ default_agent: "chat" as never })).rejects.toThrow(/default_agent/)
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "Assistant selection" })
         const port = SessionHarnessDriver.open(sessionID)
         const turn = { type: "user_turn", text: "Check the draft.", model, wait: false } as const
-        const hidden = 'default agent "chat" is hidden'
-        await expect(port.submit(turn)).rejects.toThrow(hidden)
         await port.submit({ ...turn, agent: "chat" })
         await waitFor(() => provider.promptRequests()[0], 30_000)
-        await expect(port.submit(turn)).rejects.toThrow(hidden)
-        await expect(port.submit({ type: "steer", text: "Review the edits." })).rejects.toThrow(hidden)
         await expect(port.submit({ ...turn, agent: "mission" })).rejects.toThrow(
           "Session message agent mission requires mission session, found assistant",
         )

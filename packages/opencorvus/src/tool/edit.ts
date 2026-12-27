@@ -18,15 +18,24 @@ import { assertWellFormedUnicode, decodeUtf8Text } from "@opencorvus-ai/util/tex
 import { assertTextBytesNotBinary } from "./text-file"
 import { Filesystem } from "../util/filesystem"
 
-export function detectLineEnding(text: string): "\n" | "\r\n" {
+export function detectLineEnding(text: string): "\n" | "\r\n" | "\r" {
   let crlfCount = 0
   let lfOnlyCount = 0
+  let crOnlyCount = 0
   for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) {
-      if (i > 0 && text.charCodeAt(i - 1) === 13) crlfCount += 1
-      else lfOnlyCount += 1
+    const code = text.charCodeAt(i)
+    if (code === 13) {
+      if (text.charCodeAt(i + 1) === 10) {
+        crlfCount += 1
+        i += 1
+      } else {
+        crOnlyCount += 1
+      }
+    } else if (code === 10) {
+      lfOnlyCount += 1
     }
   }
+  if (crOnlyCount > crlfCount && crOnlyCount > lfOnlyCount) return "\r"
   return crlfCount > lfOnlyCount ? "\r\n" : "\n"
 }
 

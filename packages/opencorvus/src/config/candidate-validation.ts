@@ -3,6 +3,7 @@ import { ConversationCapability } from "@/conversation/capability"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
+import { SELECTABLE_DEFAULT_AGENT_IDS, SelectableDefaultAgentID } from "./assistant-schemas"
 import { validateConfigModelReferences } from "./model-reference-validation"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 
@@ -19,6 +20,14 @@ export async function validateConfigCandidate(input: {
   providerScope?: "project" | "global"
   explicitVariant?: boolean
 }) {
+  if (
+    input.config.default_agent !== undefined &&
+    !SelectableDefaultAgentID.safeParse(input.config.default_agent).success
+  ) {
+    throw new ConfigCandidateValidationError({
+      message: `${input.root}.default_agent: default agent "${input.config.default_agent}" is hidden or not selectable; use ${SELECTABLE_DEFAULT_AGENT_IDS.join(", ")}.`,
+    })
+  }
   await SkillReadDiagnostics.phase("config.validate.models", () =>
     validateConfigModelReferences(input.config, input.root, input.providerScope, input.explicitVariant === true),
   )
