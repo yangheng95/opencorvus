@@ -31,6 +31,54 @@ export function moduleLabel(kind: RsiAssetKind): string {
   }
 }
 
+export function assetChangeActionLabel(action: "added" | "modified" | "deleted"): string {
+  switch (action) {
+    case "added":
+      return t("rsi.assets.action_added")
+    case "modified":
+      return t("rsi.assets.action_modified")
+    case "deleted":
+      return t("rsi.assets.action_deleted")
+  }
+}
+
+function buildGeneratedModuleSummary(
+  changedAssets: readonly { kind: RsiAssetKind; key: string; action: "added" | "modified" | "deleted" }[],
+  localized: boolean,
+): string {
+  const grouped = new Map<RsiAssetKind, string[]>()
+  for (const item of changedAssets) {
+    const list = grouped.get(item.kind) ?? []
+    list.push(localized ? `${assetChangeActionLabel(item.action)} ${item.key}` : `${item.action} ${item.key}`)
+    grouped.set(item.kind, list)
+  }
+  return [...grouped.entries()]
+    .map(([kind, items]) => {
+      const label = localized ? moduleLabel(kind) : kind
+      const suffix = items.length > 4 ? ` (+${items.length - 4})` : ""
+      return `[${label}] ${items.slice(0, 4).join(", ")}${suffix}`
+    })
+    .join(" | ")
+}
+
+export function formatGenerationNotes(
+  gen: Pick<RsiGenerationItem, "title" | "hypothesis" | "versionNotes" | "changedAssets">,
+): string {
+  const raw = (gen.versionNotes || gen.hypothesis || "").trim()
+  if (!raw) return ""
+  const changed = gen.changedAssets ?? []
+  if (changed.length === 0) return raw
+  const generatedRaw = buildGeneratedModuleSummary(changed, false)
+  if (!generatedRaw) return raw
+  const generatedLocalized = buildGeneratedModuleSummary(changed, true)
+  if (raw === generatedRaw) return generatedLocalized
+  const suffix = `\n${generatedRaw}`
+  if (raw.endsWith(suffix)) {
+    return `${raw.slice(0, -generatedRaw.length)}${generatedLocalized}`
+  }
+  return raw
+}
+
 export function auditActionLabel(action: RsiAuditAction): string {
   switch (action) {
     case "evolution_cycle":

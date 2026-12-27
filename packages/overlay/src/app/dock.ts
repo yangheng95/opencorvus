@@ -71,12 +71,19 @@ import { AppLog } from "../utils/log"
 import { terminalTabState, removePtySession, terminalReceipt } from "../services/pty"
 import { runUserNavigation } from "./diagnostics"
 import { type EditorLocation } from "../services/lsp"
+import { ComposerCommandError } from "../services/composer-command"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 
 export function requestSideChat(quotation?: Quotation, prompt?: string, sourceDraft?: SideChatRequest["sourceDraft"], targetSessionID?: string) {
   if (fileEditorReserved()) return
   const source = sideChatSource()
-  if (!source) throw new Error(t("side_chat.source_required"))
+  if (!source) {
+    throw new ComposerCommandError({
+      code: "source_required",
+      command: "side",
+      message: "side_chat.source_required",
+    })
+  }
   setSideChatRequest({ source, targetSessionID, selectionEpoch: boardStore.selectEpoch, intent: quotation || prompt?.trim() ? "fork" : "open", quotation, prompt, sourceDraft })
   showRightDockForExplicitAction()
   openRightDockSingleton("side-chat")

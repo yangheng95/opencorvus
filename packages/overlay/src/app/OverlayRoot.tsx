@@ -23,6 +23,7 @@ import {
   setExpertSquadLauncherSubmitting,
   logOpen,
   setLogOpen,
+  sideChatSource,
 } from "./composer-runtime"
 import { rightDockOpen, rightDockActiveTabID, setRightDockVisible, rightDockActiveTab } from "../store/right-dock"
 import { MissionBoard } from "../components/MissionBoard"
@@ -428,13 +429,21 @@ export function OverlayRoot() {
           onGoal={onGoal()}
           goalHud={goalHud}
           onAcceptedSubmit={() => setAcceptedComposerSubmissionRevision((revision) => revision + 1)}
-          onSideChat={async (prompt, sourceDraft) => requestSideChat(undefined, prompt, sourceDraft)}
+          onSideChat={
+            sideChatSource()
+              ? async (prompt, sourceDraft) => requestSideChat(undefined, prompt, sourceDraft)
+              : undefined
+          }
           onForkConversation={
             readableSelectedItem()?.kind === "chat" && !selectedArchived() && !selectionReadError()
               ? async (prompt, sourceDraft) => {
                   const item = readableSelectedItem()
                   if (!item || item.kind !== "chat" || item.archived !== undefined) {
-                    throw new Error(t("fork.error.chat_required"))
+                    throw new ComposerCommandError({
+                      code: "chat_required",
+                      command: "fork",
+                      message: "fork.error.chat_required",
+                    })
                   }
                   await runUserNavigation("composer.fork-chat", () =>
                     forkWorkLedgerChat(item, {

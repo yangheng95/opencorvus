@@ -396,7 +396,6 @@ export function createSquadActions(scope: SquadCatalog) {
   function toggleConfigurationClear(key: string): void {
     if (configurationFeedback()?.kind === "saved") setConfigurationFeedback(undefined)
     setConfigurationClears((current) => ({ ...current, [key]: !current[key] }))
-    setConfigurationValues((current) => ({ ...current, [key]: "" }))
   }
 
   function configurationInvalid(): boolean {

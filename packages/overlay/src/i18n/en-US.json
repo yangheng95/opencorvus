@@ -1,6 +1,12 @@
 {
-  "diff.show_changed": {"one":"Show {{count}} changed line","other":"Show {{count}} changed lines"},
-  "diff.hide_changed": {"one":"Hide {{count}} changed line","other":"Hide {{count}} changed lines"},
+  "diff.show_changed": {
+    "one": "Show {{count}} changed line",
+    "other": "Show {{count}} changed lines"
+  },
+  "diff.hide_changed": {
+    "one": "Hide {{count}} changed line",
+    "other": "Hide {{count}} changed lines"
+  },
   "worktree.cleanup_partial": "Removed {{accepted}}. Remaining worktrees include {{remaining}}.",
   "mission_board.create.target_unavailable": "The draft’s project ({{directory}}) is unavailable. Select a project to assign this draft.",
   "continuous_goal.replaced": "This goal was replaced or removed. Review the current goal before continuing.",
@@ -931,7 +937,7 @@
   "settings.connection_references_retired": "Connection-specific references were removed. Your draft text was kept.",
   "settings.back_to_app": "Back to app",
   "settings.search_placeholder": "Search settings pages...",
-  "settings.search_paged_keyboard_hint": "↑\u00a0↓\u00a0Browse · PgUp/PgDn\u00a0Page · Enter\u00a0Open · Esc\u00a0Back\u00a0to\u00a0search",
+  "settings.search_paged_keyboard_hint": "↑ ↓ Browse · PgUp/PgDn Page · Enter Open · Esc Back to search",
   "settings.search_no_results": "No settings pages match this search.",
   "settings.search_retained_page": "Outside search results",
   "settings.nav.application": "Application",
@@ -6286,5 +6292,10 @@
   "rewind.turn.mode_restore_files": "Restore workspace files only (keep conversation history)",
   "rewind.turn.mode_restore_and_fork": "Restore workspace files and fork conversation here",
   "rewind.turn.error_failed": "Could not rewind to this checkpoint.",
-  "rewind.turn.error_stale": "Workspace files or session checkpoints changed while reviewing. Open rewind again to refresh the preview."
+  "rewind.turn.error_stale": "Workspace files or session checkpoints changed while reviewing. Open rewind again to refresh the preview.",
+  "rewind.turn.partial_warning": "Checkpoint coverage is partial (for example, files over 10 MiB could not be backed up). Some listed files may be skipped on restore.",
+  "rewind.turn.partial_warning_evicted": "Checkpoint coverage is partial ({{count}} older checkpoint(s) were evicted or some files could not be backed up). Some listed files may be skipped on restore.",
+  "rsi.assets.action_added": "added",
+  "rsi.assets.action_modified": "modified",
+  "rsi.assets.action_deleted": "deleted"
 }

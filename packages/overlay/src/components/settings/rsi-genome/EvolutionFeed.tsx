@@ -21,6 +21,7 @@ import {
   moduleLabel,
   shortSha,
   formatBytes,
+  formatGenerationNotes,
   formatPercent,
   tierLabel,
   lifecycleTone,
@@ -428,8 +429,8 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                     <Show when={gen.status === "experimental" && reasonLabel(related()?.reasonCode ?? "")}>
                       {(reason) => <p class="rsi-genome-item-summary">{reason()}</p>}
                     </Show>
-                    <Show when={gen.versionNotes || gen.hypothesis}>
-                      <p class="rsi-genome-item-summary">{gen.versionNotes || gen.hypothesis}</p>
+                    <Show when={formatGenerationNotes(gen)}>
+                      {(summary) => <p class="rsi-genome-item-summary">{summary()}</p>}
                     </Show>
 
                     <div class="rsi-genome-item-actions">
@@ -438,7 +439,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                         size="sm"
                         variant="outline"
                         tone="neutral"
-                        onClick={() => inspectGenerationDiff(gen.commitSha)}
+                        onClick={(event) => inspectGenerationDiff(gen.commitSha, undefined, event.currentTarget)}
                       >
                         {t("rsi.generation.view_diff")}
                       </Button>

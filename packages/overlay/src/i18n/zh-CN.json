@@ -1,6 +1,12 @@
 {
-  "diff.show_changed": {"one":"显示 {{count}} 行更改","other":"显示 {{count}} 行更改"},
-  "diff.hide_changed": {"one":"隐藏 {{count}} 行更改","other":"隐藏 {{count}} 行更改"},
+  "diff.show_changed": {
+    "one": "显示 {{count}} 行更改",
+    "other": "显示 {{count}} 行更改"
+  },
+  "diff.hide_changed": {
+    "one": "隐藏 {{count}} 行更改",
+    "other": "隐藏 {{count}} 行更改"
+  },
   "worktree.cleanup_partial": "已移除 {{accepted}}。剩余工作树包括 {{remaining}}。",
   "mission_board.create.target_unavailable": "草稿所属项目（{{directory}}）不可用。请选择项目以重新指定草稿归属。",
   "continuous_goal.replaced": "该目标已被替换或移除。请先查看当前目标。",
@@ -931,7 +937,7 @@
   "settings.connection_references_retired": "已移除原连接的引用，草稿文字已保留。",
   "settings.back_to_app": "返回应用",
   "settings.search_placeholder": "搜索设置页面...",
-  "settings.search_paged_keyboard_hint": "↑\u00a0↓\u00a0浏览结果 · PgUp/PgDn\u00a0翻页 · 回车打开 · Esc\u00a0返回搜索",
+  "settings.search_paged_keyboard_hint": "↑ ↓ 浏览结果 · PgUp/PgDn 翻页 · 回车打开 · Esc 返回搜索",
   "settings.search_no_results": "没有匹配此搜索的设置页面。",
   "settings.search_retained_page": "不在搜索结果中",
   "settings.nav.application": "应用",
@@ -6286,5 +6292,10 @@
   "rewind.turn.mode_restore_files": "仅恢复工作区文件（保留完整对话记录）",
   "rewind.turn.mode_restore_and_fork": "恢复工作区文件并在此创建对话分支",
   "rewind.turn.error_failed": "无法回退到此检查点。",
-  "rewind.turn.error_stale": "预览期间工作区文件或检查点已变化，请重新打开回退以刷新预览。"
+  "rewind.turn.error_stale": "预览期间工作区文件或检查点已变化，请重新打开回退以刷新预览。",
+  "rewind.turn.partial_warning": "检查点覆盖不完整（例如超过 10 MiB 的文件未能备份），执行恢复时部分文件可能会被跳过。",
+  "rewind.turn.partial_warning_evicted": "检查点覆盖不完整（已清理 {{count}} 个较早检查点，或部分文件未能备份），执行恢复时部分文件可能会被跳过。",
+  "rsi.assets.action_added": "新增",
+  "rsi.assets.action_modified": "修改",
+  "rsi.assets.action_deleted": "删除"
 }

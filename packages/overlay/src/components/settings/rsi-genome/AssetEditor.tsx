@@ -126,9 +126,10 @@ export function AssetEditor(input: { model: GenomeModel }) {
                       variant="ghost"
                       tone="neutral"
                       data-ui="rsi-asset-edit-btn"
+                      data-asset-path={entry.path}
                       aria-keyshortcuts="ArrowUp ArrowDown Escape"
                       onKeyDown={assetNavigation.handleResultKeyDown}
-                      onClick={() => openAssetEditor(entry.path)}
+                      onClick={(event) => openAssetEditor(entry.path, { focus: true, trigger: event.currentTarget })}
                     >
                       {t("rsi.assets.inspect_edit")}
                     </Button>
@@ -144,7 +145,8 @@ export function AssetEditor(input: { model: GenomeModel }) {
             class="rsi-genome-drawer"
             ref={revealSection}
             data-ui="rsi-asset-editor"
-            onKeyDown={(event) => handleInlineFormEscape(event, closeEditor, Boolean(saving()))}
+            tabIndex={-1}
+            onKeyDown={(event) => handleInlineFormEscape(event, () => closeEditor({ restoreFocus: true }), Boolean(saving()))}
           >
             <Show when={assetState().status === "loading"}>
               <Feedback>{t("rsi.loading")}</Feedback>
@@ -189,7 +191,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
                           ]}
                         />
                       </div>
-                      <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={closeEditor}>
+                      <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => closeEditor({ restoreFocus: true })}>
                         {t("common.close")}
                       </Button>
                     </div>

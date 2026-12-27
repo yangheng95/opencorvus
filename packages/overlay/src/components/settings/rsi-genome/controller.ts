@@ -104,9 +104,37 @@ export function createGenomeController() {
     return data.assets.filter((item) => matchesSearchTerms(query, [item.path, item.kind, item.effectiveSource]))
   })
 
-  function inspectGenerationDiff(commitSha: string, baseCommitSha?: string) {
+  let diffReturnFocus: HTMLElement | null = null
+  let assetReturnFocus: HTMLElement | null = null
+  let assetReturnPath: string | null = null
+  let pendingAssetFocusPath: string | null = null
+
+  function restoreTriggerFocus(target: HTMLElement | null, fallbackSelector?: () => HTMLElement | null) {
+    queueMicrotask(() => {
+      if (genome.disposed) return
+      const element = target?.isConnected ? target : fallbackSelector?.()
+      if (!element?.isConnected) return
+      element.scrollIntoView({ block: "nearest" })
+      element.focus({ preventScroll: true })
+    })
+  }
+
+  function focusRevealedAssetEditor(expectedPath: string) {
+    if (pendingAssetFocusPath !== expectedPath) return
+    pendingAssetFocusPath = null
+    queueMicrotask(() => {
+      if (genome.disposed || !refs.panelRoot?.isConnected) return
+      const editor = refs.panelRoot.querySelector<HTMLElement>('[data-ui="rsi-asset-editor"]')
+      if (!editor?.isConnected) return
+      editor.scrollIntoView({ block: "start" })
+      editor.focus({ preventScroll: true })
+    })
+  }
+
+  function inspectGenerationDiff(commitSha: string, baseCommitSha?: string, trigger?: HTMLElement | null) {
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
+    diffReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     genome.diffRead?.abort()
     const controller = (genome.diffRead = new AbortController())
     const request = view(++genome.diffRequestSeq)
@@ -116,7 +144,10 @@ export function createGenomeController() {
     })
     queueMicrotask(() => {
       if (!genome.disposed && !controller.signal.aborted && refs.panelRoot?.isConnected && current(request, genome.diffRequestSeq)) {
-        refs.panelRoot.querySelector('[data-ui="rsi-diff-viewer"]')?.scrollIntoView({ block: "start" })
+        const viewer = refs.panelRoot.querySelector<HTMLElement>('[data-ui="rsi-diff-viewer"]')
+        if (!viewer) return
+        viewer.scrollIntoView({ block: "start" })
+        viewer.focus({ preventScroll: true })
       }
     })
     void fetchRsiGenerationDiff({
@@ -147,7 +178,7 @@ export function createGenomeController() {
       if (!key) {
         genome.assetRead?.abort()
         ++genome.assetRequestSeq
-        if (overviewState().status !== "failed") closeEditor()
+        if (overviewState().status !== "failed") closeEditor({ restoreFocus: false })
         return
       }
       if (state.status === "ready" && saving()) return
@@ -155,8 +186,14 @@ export function createGenomeController() {
     })
   })
 
-  function openAssetEditor(path: string) {
+  function openAssetEditor(path: string, options?: { focus?: boolean; trigger?: HTMLElement | null }) {
     if (!activePointer()) return
+    if (options?.focus) {
+      assetReturnPath = path
+      assetReturnFocus =
+        options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+      pendingAssetFocusPath = path
+    }
     genome.assetRead?.abort()
     const controller = (genome.assetRead = new AbortController())
     const activeScope = effectiveScope()
@@ -190,10 +227,12 @@ export function createGenomeController() {
           )
             setConflict(asset)
         })
+        focusRevealedAssetEditor(path)
       })
       .catch((error) => {
         if (controller.signal.aborted || !current(request, genome.assetRequestSeq)) return
         setAssetState({ status: "error", path, error })
+        focusRevealedAssetEditor(path)
       })
   }
 
@@ -201,6 +240,9 @@ export function createGenomeController() {
     genome.diffRead?.abort()
     ++genome.diffRequestSeq
     setDiffState({ status: "idle" })
+    const target = diffReturnFocus
+    diffReturnFocus = null
+    restoreTriggerFocus(target)
   }
 
   function editDraft(asset: RsiAssetContentResponse, field: "title" | "content", value: string) {
@@ -223,13 +265,28 @@ export function createGenomeController() {
     rememberDraft(latest)
   }
 
-  function closeEditor() {
+  function closeEditor(options?: { restoreFocus?: boolean }) {
     genome.assetRead?.abort()
     genome.assetRequestSeq++
     genome.editorView = undefined
+    pendingAssetFocusPath = null
     setSaving()
     setConflict()
     setAssetState({ status: "idle" })
+    const target = assetReturnFocus
+    const targetPath = assetReturnPath
+    assetReturnFocus = null
+    assetReturnPath = null
+    if (options?.restoreFocus !== false) {
+      restoreTriggerFocus(target, () => {
+        if (!targetPath || !refs.panelRoot?.isConnected) return null
+        const buttons = refs.panelRoot.querySelectorAll<HTMLElement>('[data-ui="rsi-asset-edit-btn"]')
+        for (const button of buttons) {
+          if (button.dataset.assetPath === targetPath) return button
+        }
+        return null
+      })
+    }
   }
 
   async function reviewLatest(asset: RsiAssetContentResponse) {

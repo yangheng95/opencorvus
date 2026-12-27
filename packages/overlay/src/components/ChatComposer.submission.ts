@@ -142,11 +142,10 @@ export function createComposerSubmission(
   const localCommand = createMemo(() => {
     const command = parseComposerCommand(text())
     if (command.kind === "goal" && props.onGoal) return command
-    if (command.kind === "side" && props.onSideChat && !composerQuotation(props.draftKey) && attachments().length === 0)
+    if (command.kind === "side" && !composerQuotation(props.draftKey) && attachments().length === 0)
       return command
     if (
       command.kind === "fork" &&
-      props.onForkConversation &&
       !composerQuotation(props.draftKey) &&
       attachments().length === 0
     )
@@ -270,11 +269,25 @@ export function createComposerSubmission(
         props.onGoal()
         return
       }
-      if (command?.kind === "side" && props.onSideChat) {
+      if (command?.kind === "side") {
+        if (!props.onSideChat) {
+          throw new ComposerCommandError({
+            code: "source_required",
+            command: "side",
+            message: "side_chat.source_required",
+          })
+        }
         await props.onSideChat(command.text, captureComposerDraftRevision(submittedDraftKey))
         return
       }
-      if (command?.kind === "fork" && props.onForkConversation) {
+      if (command?.kind === "fork") {
+        if (!props.onForkConversation) {
+          throw new ComposerCommandError({
+            code: "chat_required",
+            command: "fork",
+            message: "fork.error.chat_required",
+          })
+        }
         await props.onForkConversation(command.text, captureComposerDraftRevision(submittedDraftKey))
         return
       }
@@ -286,9 +299,9 @@ export function createComposerSubmission(
       }
       if (parseComposerCommand(trimmed).kind === "compact") {
         throw new ComposerCommandError({
-          code: "failed",
+          code: "compact_unavailable",
           command: "compact",
-          message: t("chat.compact.unavailable"),
+          message: "chat.compact.unavailable",
         })
       }
       const parsedCommand = parseComposerCommand(trimmed)

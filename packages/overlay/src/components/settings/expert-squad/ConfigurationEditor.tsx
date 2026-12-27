@@ -86,7 +86,7 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                           <TextField.Input
                             type={field.type === "secret" ? "password" : "text"}
                             name={`expert_squad_${current.id}_${field.key}`}
-                            value={String(value() ?? "")}
+                            value={clearing() ? "" : String(value() ?? "")}
                             placeholder={field.placeholder ?? ""}
                             disabled={clearing()}
                             readOnly={configurationBusy()}

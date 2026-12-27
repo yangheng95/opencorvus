@@ -6,7 +6,7 @@ import { t } from "../../../utils/i18n"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
 import { type GenomeModel } from "./controller"
-import { renderReasonText } from "./presentation"
+import { formatGenerationNotes, renderReasonText } from "./presentation"
 
 export function StatusCard(input: { model: GenomeModel }) {
   const {
@@ -42,8 +42,8 @@ export function StatusCard(input: { model: GenomeModel }) {
         {(gen) => (
           <div class="rsi-status-card__staged">
             <strong class="rsi-status-card__staged-title">{gen().title}</strong>
-            <Show when={gen().versionNotes}>
-              <p class="rsi-status-card__summary">{gen().versionNotes}</p>
+            <Show when={formatGenerationNotes(gen())}>
+              {(summary) => <p class="rsi-status-card__summary">{summary()}</p>}
             </Show>
           </div>
         )}

@@ -15,6 +15,8 @@ export interface SubmitTaskRewindInput {
 
 export interface SessionRewindResult {
   previewToken: string
+  completeness?: "complete" | "partial"
+  evictedCount?: number
   sessionID: string
   targetMessageID: string
   messagesAfterTarget: number
@@ -145,7 +147,10 @@ export function resolveSessionTurnRewindTarget(
 }
 
 export function formatSessionRewindPreviewMessage(
-  preview: Pick<SessionRewindResult, "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles">,
+  preview: Pick<
+    SessionRewindResult,
+    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "completeness" | "evictedCount"
+  >,
   translate: typeof t = t,
 ): string {
   const checkpoints = preview.checkpointCount ?? preview.patchCount
@@ -157,6 +162,15 @@ export function formatSessionRewindPreviewMessage(
     result = result.replace(/(\d[\d,]*) workspace file\(s\)/g, "$1 workspace files")
     return result
   }
+  const partialWarning =
+    preview.completeness === "partial"
+      ? (preview.evictedCount ?? 0) > 0
+        ? translate("rewind.turn.partial_warning_evicted", {
+            count: formatNumber(preview.evictedCount ?? 0),
+          })
+        : translate("rewind.turn.partial_warning")
+      : ""
+  const appendWarning = (base: string) => (partialWarning ? `${base}\n\n${partialWarning}` : base)
   if (preview.affectedFiles.length > 0) {
     const visible = preview.affectedFiles.slice(0, 10)
     const remaining = preview.affectedFiles.length - visible.length
@@ -173,16 +187,18 @@ export function formatSessionRewindPreviewMessage(
     if (remaining > 0) {
       lines.push(translate("rewind.turn.summary_more_files", { count: formatNumber(remaining) }))
     }
-    return lines.join("\n")
+    return appendWarning(lines.join("\n"))
   }
   if (preview.messagesAfterTarget > 0) {
-    return fixEnglishCountGrammar(
-      translate("rewind.turn.summary_no_files", {
-        messages: formatNumber(preview.messagesAfterTarget),
-      }),
+    return appendWarning(
+      fixEnglishCountGrammar(
+        translate("rewind.turn.summary_no_files", {
+          messages: formatNumber(preview.messagesAfterTarget),
+        }),
+      ),
     )
   }
-  return translate("rewind.turn.no_changes")
+  return appendWarning(translate("rewind.turn.no_changes"))
 }
 
 export function isRewindPreviewStaleError(error: unknown): boolean {

@@ -43,6 +43,9 @@ export type ComposerCommandErrorCode =
   | "invalid"
   | "projection_changed"
   | "unavailable"
+  | "source_required"
+  | "chat_required"
+  | "compact_unavailable"
   | "failed"
 
 export class ComposerCommandError extends Error {
@@ -335,6 +338,12 @@ export function formatComposerCommandError(error: ComposerCommandError): string 
       return t("chat.command.error_projection_changed", { command: commandLabel })
     case "unavailable":
       return t("chat.command.error_unavailable", { command: commandLabel })
+    case "source_required":
+      return t("side_chat.source_required")
+    case "chat_required":
+      return t("fork.error.chat_required")
+    case "compact_unavailable":
+      return t("chat.compact.unavailable")
     default:
       return error.rawMessage
   }
