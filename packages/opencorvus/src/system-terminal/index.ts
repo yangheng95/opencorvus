@@ -147,7 +147,7 @@ export namespace SystemTerminal {
   }
 
   function windowsConsoleLauncherArgs(options: BuildOptions, argv: string[]): string[] {
-    return [unwrapCommandQuotes(options.terminalApp), "/d", "/s", "/c", windowsStartCommandLine(options, argv)]
+    return [unwrapCommandQuotes(options.terminalApp), "/d", "/s", "/c", `"${windowsStartCommandLine(options, argv)}"`]
   }
 
   function shellLine(options: BuildOptions): string {
@@ -173,7 +173,6 @@ export namespace SystemTerminal {
       return {
         command: profileCommand,
         args: [...options.profile.args, "-Command", command],
-        windowsVerbatimArguments: true,
       }
     }
     if (options.profile.icon === "bash") {
@@ -184,7 +183,7 @@ export namespace SystemTerminal {
     }
     return {
       command: profileCommand,
-      args: [...options.profile.args, "/d", "/s", "/k", cmdCommandLine(argv)],
+      args: [...options.profile.args, "/d", "/s", "/k", `"${cmdCommandLine(argv)}"`],
       windowsVerbatimArguments: true,
     }
   }
@@ -197,7 +196,7 @@ export namespace SystemTerminal {
       }
       const command = windowsInteractiveArgv(options)
       const launcher = windowsConsoleLauncherArgs(options, command)
-      return { command: launcher[0], args: launcher.slice(1), detached: true }
+      return { command: launcher[0], args: launcher.slice(1), detached: true, windowsVerbatimArguments: true }
     }
 
     if (options.platform === "darwin") {

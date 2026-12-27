@@ -13,7 +13,7 @@ import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { SessionEventLog } from "@/session/event-log"
-import { Instance, reenterActiveInstance } from "../../project/instance"
+import { Instance } from "../../project/instance"
 import {
   dispatchRuntimeDeclarativeHook,
   registerExtensionHostHookDispatcher,
@@ -207,7 +207,7 @@ export async function loadState(config: Config.Info) {
   const unregisterLifecycle = registerExtensionHostHookDispatcher(directory, async ({ name, input, output }) => {
     const deliver = () => host.triggerHook(name, input, output)
     if (activeHookDirectory() === directory) await deliver()
-    else await reenterActiveInstance({ directory, fn: deliver })
+    else await Instance.tryProvideActive({ directory, fn: deliver })
   })
 
   return {

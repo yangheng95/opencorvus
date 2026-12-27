@@ -122,19 +122,22 @@ export async function replacePackageReferences(input: {
   return replaced
 }
 
-export async function assertEmptyJsonBody(input: {
-  header: (name: string) => string | undefined
-  json: () => Promise<unknown>
-}) {
-  const contentType = input.header("content-type") ?? ""
-  if (!contentType.toLowerCase().includes("application/json")) return
+export async function assertEmptyJsonBody(
+  input: {
+    header: (name: string) => string | undefined
+    text: () => Promise<string>
+  },
+  label = "Expert squad payload release",
+) {
+  const raw = (await input.text()).trim()
+  if (raw.length === 0) return
   let body: unknown
   try {
-    body = await input.json()
+    body = JSON.parse(raw)
   } catch (error) {
     throw new ExpertSquadPackageError(
       {
-        message: "Expert squad payload release requires valid JSON when the content type is application/json",
+        message: `${label} requires an empty body or valid empty JSON object`,
       },
       { cause: error },
     )
@@ -142,7 +145,7 @@ export async function assertEmptyJsonBody(input: {
   const parsed = ReleasePayloadInput.safeParse(body)
   if (!parsed.success) {
     throw new ExpertSquadPackageError({
-      message: "Expert squad payload release does not accept request body fields",
+      message: `${label} does not accept request body fields`,
     })
   }
 }

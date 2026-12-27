@@ -481,13 +481,36 @@ async function assertPublicInput(
   const readSession = (db: Database.TxOrDb) => {
     if (target.scope !== "session") return
     const session = db
-      .select({ projectID: SessionTable.project_id, directory: SessionTable.directory, kind: SessionTable.kind })
+      .select({
+        projectID: SessionTable.project_id,
+        directory: SessionTable.directory,
+        kind: SessionTable.kind,
+        timeArchived: SessionTable.time_archived,
+      })
       .from(SessionTable)
       .where(and(eq(SessionTable.id, target.sessionId), sessionNotDeletedSql(SessionTable.id)))
       .get()
     if (!session) {
       if (allowMissingTarget) return
       throw new NotFoundError({ message: "Automation target session not found" })
+    }
+    if (!allowMissingTarget && session.kind === "root") {
+      throw new z.ZodError([
+        {
+          code: "custom",
+          path: ["target", "sessionId"],
+          message: "Root container sessions cannot be targeted by an automation",
+        },
+      ])
+    }
+    if (!allowMissingTarget && session.timeArchived !== null) {
+      throw new z.ZodError([
+        {
+          code: "custom",
+          path: ["target", "sessionId"],
+          message: "Archived sessions cannot be targeted by an automation",
+        },
+      ])
     }
     if (!allowMissingTarget && session.kind === "mission" && !currentMissionExecutionClosureInTransaction(db, target.sessionId)) {
       throw new z.ZodError([

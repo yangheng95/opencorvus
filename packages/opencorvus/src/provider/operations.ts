@@ -105,6 +105,10 @@ function normalizeApiBaseURL(raw: string | undefined): string | undefined {
   }
 }
 
+function ownRecordEntry<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined
+}
+
 function providerAllowsSavedKey(
   provider: Provider.Info | undefined,
   requestedApi: string,
@@ -192,7 +196,7 @@ export async function discoverProviderModels(
     }
   }
   const config = await scope.config()
-  const settings = input.providerID ? config.provider?.[input.providerID] : undefined
+  const settings = input.providerID ? ownRecordEntry(config.provider, input.providerID) : undefined
   const saved = input.providerID && !explicitKey ? await Auth.get(input.providerID) : undefined
   const projection =
     input.providerID && !explicitKey && (saved || settings)
@@ -207,8 +211,8 @@ export async function discoverProviderModels(
       }
     }
     const declaration =
-      provider && input.providerID && config.provider?.[input.providerID]?.api === undefined
-        ? (await ModelsDev.get())[input.providerID]
+      provider && input.providerID && settings?.api === undefined
+        ? ownRecordEntry(await ModelsDev.get(), input.providerID)
         : undefined
     const endpoint = input.providerID ? Provider.discoveryEndpoint(input.providerID, config, declaration) : undefined
     if (!providerAllowsSavedKey(provider, requestedApi, endpoint)) {
@@ -388,8 +392,8 @@ export async function testProviderConnection(
 ): Promise<ProviderOperationResult<ProviderConnectionTestResult>> {
   scope.signal?.throwIfAborted()
   const snapshot = await scope.config()
-  const providerConfig = snapshot.provider?.[providerID]
-  const selected = modelID ? providerConfig?.models?.[modelID] : undefined
+  const providerConfig = ownRecordEntry(snapshot.provider, providerID)
+  const selected = modelID ? ownRecordEntry(providerConfig?.models, modelID) : undefined
   const override = {
     ...(scope.protocol ? { protocol: scope.protocol } : {}),
     ...(scope.npm ? { npm: scope.npm } : {}),

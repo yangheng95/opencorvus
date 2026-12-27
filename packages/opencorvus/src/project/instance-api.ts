@@ -32,7 +32,7 @@ export type InstanceApi = {
     signal?: AbortSignal
     fn: () => R
   }): Promise<R>
-  provideProjectIdentity<R>(input: { directory: string; fn: () => R }): Promise<R>
+  provideProjectIdentity<R>(input: { directory: string; signal?: AbortSignal; fn: () => R }): Promise<R>
   /** Retain each encountered identity until this multi-stage operation settles. */
   withRetainedProjectIdentities<R>(input: { directories: readonly string[]; fn: () => Promise<R> }): Promise<R>
   tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined>

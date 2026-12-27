@@ -65,6 +65,9 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["DatabaseUnavailableError", 503],
   ["RuntimeExecutionAdmissionClosedError", 503],
   ["AuthReadError", 503],
+  ["APIError", 502],
+  ["CompactionSummaryInvalidError", 502],
+  ["CompactionContinuationMissingError", 502],
   ["SkillMarketUpstreamError", 502],
   ["SkillMarketSourceUnavailableError", 400],
   ["SkillLocalSourceError", 400],
@@ -159,6 +162,8 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["MissingModelConfigError", 400],
   ["NonCanonicalConfigFileError", 409],
   ["PtyCreateFailedError", 400],
+  ["TerminalProfileConfigError", 400],
+  ["SystemTerminalConfigError", 400],
   ["FileUploadConflictError", 409],
   ["FileNotFoundError", 404],
   ["FileConflictError", 409],
@@ -196,6 +201,8 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ExpertSquadCatalogCursorInvalidError", 400],
   ["ExpertSquadCatalogRevisionConflictError", 409],
   ["ExpertSquadPackageMutationConflictError", 409],
+  ["AuthInvalidProviderKeyError", 400],
+  ["MissionSkillRootError", 400],
 ])
 
 export function namedErrorStatus(err: { name: string }): ContentfulStatusCode {

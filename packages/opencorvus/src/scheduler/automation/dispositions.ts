@@ -49,9 +49,23 @@ export function reservedTargetDisposition(run: AutomationRunRow) {
   if (mission?.kind === "mission_closed") return mission
   return Database.use(db => {
     if (run.target_scope === "session" && run.session_id) {
-      const target = db.select({ projectID: SessionTable.project_id }).from(SessionTable)
-        .where(and(eq(SessionTable.id, run.session_id), sessionNotDeletedSql(SessionTable.id))).get()
-      if (!target || (run.project_id && target.projectID !== run.project_id)) return { kind: "target_deleted" as const }
+      const target = db
+        .select({
+          projectID: SessionTable.project_id,
+          kind: SessionTable.kind,
+          timeArchived: SessionTable.time_archived,
+        })
+        .from(SessionTable)
+        .where(and(eq(SessionTable.id, run.session_id), sessionNotDeletedSql(SessionTable.id)))
+        .get()
+      if (
+        !target ||
+        target.kind === "root" ||
+        target.timeArchived !== null ||
+        (run.project_id && target.projectID !== run.project_id)
+      ) {
+        return { kind: "target_deleted" as const }
+      }
     }
     const kind = schedulerProjectDisposition(db, {
       projectID: run.project_id, generation: run.target_project_generation,

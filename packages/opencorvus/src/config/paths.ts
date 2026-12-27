@@ -145,7 +145,10 @@ export namespace ConfigPaths {
       const value = (typeof input === "string" ? undefined : input.bindings?.get(varName)) ?? process.env[varName]
       if (value !== undefined) return value
       if (missing === "error") {
-        throw new Error(`Config substitution failed: env var ${varName} is unset (referenced from ${sourceLabel})`)
+        throw new InvalidError({
+          path: sourceLabel,
+          message: `bad env reference: "{env:${varName}}" is unset`,
+        })
       }
       return ""
     })

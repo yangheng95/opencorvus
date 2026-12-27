@@ -17,6 +17,7 @@ import { Filesystem } from "@/util/filesystem"
 import { Database } from "@/storage/db"
 import { rename, rm, lstat, mkdir } from "fs/promises"
 import { ExpertSquadRegistry } from "../registry"
+import { ExpertSquadConfigurationStore } from "../configuration"
 import type { UninstallResult } from "./contracts"
 import { ExpertSquadInstallLock } from "../install-lock"
 import { reconcilePendingPackageMutationUnderLease } from "./identity-and-recovery"
@@ -27,6 +28,7 @@ const UninstallIntent = z.strictObject({
   operationID: z.string().uuid(),
   databaseAuthority: z.string().uuid(),
   installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
+  projectID: z.string().min(1).optional(),
   id: ExpertSquadIDSchema,
   namespace: ExpertSquadNamespaceSchema,
   packageDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -60,8 +62,10 @@ async function resumeUninstall<T>(
   location: ExpertSquadPackageLocations.Location,
   intent: z.infer<typeof UninstallIntent>,
   migrate: () => Promise<T>,
+  projectID?: string,
 ) {
   const { namespace, id, packageDigest, operationID } = intent
+  const resolvedProjectID = intent.projectID ?? projectID
   const targetRoot = targetRootForLocation(location, namespace, id)
   const discard = discardRootForLocation(location, id, operationID)
   const file = uninstallFile(location, id)
@@ -89,12 +93,21 @@ async function resumeUninstall<T>(
     throw new Error("Expert squad uninstall scratch does not belong to this operation")
   }
   await rm(discard, { recursive: true, force: true })
+  if (location.kind === "global" || resolvedProjectID) {
+    await ExpertSquadConfigurationStore.remove({
+      installationScope: location.kind,
+      ...(location.kind === "project" ? { projectID: resolvedProjectID } : {}),
+      namespace,
+      id,
+    })
+  }
   await rm(file)
   return { namespace, id, targetRoot, installationScope: location.kind, beforeRemove }
 }
 
 export async function uninstallPackage<T>(input: {
   projectDirectory: string
+  projectID?: string
   id: string
   installationScope: ExpertSquadPackageLocations.InstallationScope
   beforeRemove: () => Promise<T>
@@ -110,7 +123,7 @@ export async function uninstallPackage<T>(input: {
     const pending = await pendingUninstall(location, id)
     if (pending) {
       await squadRemovalDirectories({ ...input, id })
-      return resumeUninstall(location, pending, input.beforeRemove)
+      return resumeUninstall(location, pending, input.beforeRemove, input.projectID)
     }
     const identity = await resolveInstalledIdentity({ ...input, id })
     if (!identity) throw new Error(`Expert squad package ${id} is not installed in ${input.installationScope} scope`)
@@ -145,11 +158,12 @@ export async function uninstallPackage<T>(input: {
       id,
       namespace: identity.namespace,
       installationScope: location.kind,
+      ...(location.kind === "project" && input.projectID ? { projectID: input.projectID } : {}),
       packageDigest: revision.packageDigest,
       phase: "references",
     })
     await mkdir(scratchBaseForLocation(location), { recursive: true })
     await Filesystem.writeAtomic(uninstallFile(location, id), JSON.stringify(intent), 0o600)
-    return resumeUninstall(location, intent, input.beforeRemove)
+    return resumeUninstall(location, intent, input.beforeRemove, input.projectID)
   })
 }

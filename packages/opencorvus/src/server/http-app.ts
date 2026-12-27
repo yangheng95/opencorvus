@@ -227,10 +227,12 @@ export function createHttpApp(
           return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
         }
         if (projectContext === "identity") {
-          return enterBoundedProjectRuntime(() => Instance.provideProjectIdentity({ directory, fn: () => next() }))
+          return enterBoundedProjectRuntime(() =>
+            Instance.provideProjectIdentity({ directory, signal: c.req.raw.signal, fn: () => next() }),
+          )
         }
         return enterBoundedProjectRuntime(() =>
-          Instance.provide({ directory, init: InstanceBootstrap, fn: () => next() }),
+          Instance.provide({ directory, init: InstanceBootstrap, signal: c.req.raw.signal, fn: () => next() }),
         )
       })
       .all("*", async (c) => {

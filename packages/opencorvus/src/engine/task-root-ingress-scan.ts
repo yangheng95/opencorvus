@@ -2,7 +2,7 @@ import type { createDispatchRecovery } from "./abandoned-dispatch"
 import { sessionExecution } from "@/application/execution"
 
 import { type OrchestratorEvent } from "./orchestrator-event"
-import { Instance, reenterActiveInstance } from "@/project/instance"
+import { Instance } from "@/project/instance"
 import {
   currentRuntimeOccurrenceID,
   cachedRuntimeProcessOccurrenceObserver,
@@ -472,7 +472,7 @@ export function createIngressScanner(deps: {
     const directory = Instance.directory
     return (
       (await Database.runOutsideContext(() =>
-        reenterActiveInstance({
+        Instance.tryProvideActive({
           directory,
           fn: () => scanTaskRuntimeControlPlane(taskID, context),
         }),

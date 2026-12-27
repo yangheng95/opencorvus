@@ -1,10 +1,13 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 
+const nonBlankToken = (name: string, max = 200) =>
+  z.string().regex(/\S/, `${name} must contain non-whitespace characters`).trim().min(1).max(max)
+
 export const ContinuousGoalOwner = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("chat"), id: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("task"), id: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("mission"), id: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("chat"), id: nonBlankToken("ownerID") }).strict(),
+  z.object({ kind: z.literal("task"), id: nonBlankToken("ownerID") }).strict(),
+  z.object({ kind: z.literal("mission"), id: nonBlankToken("ownerID") }).strict(),
 ])
 export type ContinuousGoalOwner = z.infer<typeof ContinuousGoalOwner>
 const ContinuousGoalLimits = z
@@ -14,13 +17,13 @@ const ContinuousGoalLimits = z
   })
   .strict()
 export const ContinuousGoalCreate = ContinuousGoalLimits.extend({
-  requestID: z.string().min(1).max(200),
+  requestID: nonBlankToken("requestID"),
   objective: z.string().regex(/\S/, "objective must contain non-whitespace characters").trim().min(1).max(16_000),
 }).strict()
 export const ContinuousGoalUpdate = ContinuousGoalLimits.extend({
-  requestID: z.string().min(1).max(200),
-  goalID: z.string().min(1),
-  expectedRevision: z.string().min(1),
+  requestID: nonBlankToken("requestID"),
+  goalID: nonBlankToken("goalID"),
+  expectedRevision: nonBlankToken("expectedRevision"),
   status: z.enum(["active", "paused", "blocked", "complete"]),
   reason: z.string().regex(/\S/, "reason must contain non-whitespace characters").trim().min(1).max(4_000),
 }).strict()

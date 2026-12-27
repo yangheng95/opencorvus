@@ -59,9 +59,11 @@ export namespace Pty {
 
   export type UpdateInput = z.infer<typeof UpdateInput>
 
-  export const Input = z.object({
-    data: z.string().max(65_536),
-  })
+  export const Input = z
+    .object({
+      data: z.string().max(65_536),
+    })
+    .strict()
 
   export type Input = z.infer<typeof Input>
 
@@ -183,7 +185,7 @@ export namespace Pty {
           cleanupMessage = ` (cleanup failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)})`
         }
       }
-      if (error instanceof CreateFailedError && !cleanupMessage) throw error
+      if (!cleanupMessage && (error instanceof CreateFailedError || error instanceof NamedError)) throw error
       throw new CreateFailedError({
         message: `${error instanceof Error ? error.message : String(error)}${cleanupMessage}`,
         cwd,

@@ -589,7 +589,7 @@ index 85b2446..2b04c99 100644
                  break;
              case 'EXRULE':
                  if (parms.length) {
-@@ -3456,7 +3453,7 @@ function parseInput(s, options) {
+@@ -3456,7 +3465,7 @@ function parseInput(s, options) {
                  exrulevals.push(parseString(value));
                  break;
              case 'EXDATE':

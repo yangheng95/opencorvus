@@ -157,6 +157,7 @@ export function createSessionFork({
                   isolation?: string
                   boundaryMode?: string
                   forkPointMessageID?: string
+                  requestedTitle?: string
                 }
                 sideChat?: {
                   boundaryMode?: string
@@ -169,6 +170,10 @@ export function createSessionFork({
           const priorBoundarySource = priorPurpose === "side-chat" ? priorMeta?.sideChat : priorMeta?.fork
           const priorBoundaryMode = priorBoundarySource?.boundaryMode ?? "full"
           const priorForkPoint = priorBoundarySource?.forkPointMessageID
+          const priorRequestedTitle = priorMeta?.fork?.requestedTitle
+          const requestedTitle = purpose === "fork" ? input.title : undefined
+          const titleChanged =
+            priorPurpose === "fork" && purpose === "fork" && priorRequestedTitle !== requestedTitle
           const boundaryChanged =
             priorPurpose === purpose &&
             (purpose === "fork" || purpose === "side-chat") &&
@@ -176,7 +181,7 @@ export function createSessionFork({
               ((requestedBoundaryMode === "through_message" || requestedBoundaryMode === "before_message") &&
                 priorForkPoint !== requestedForkPoint))
           const intentChanged =
-            priorPurpose !== purpose || priorIsolation !== requestedIsolation || boundaryChanged
+            priorPurpose !== purpose || priorIsolation !== requestedIsolation || boundaryChanged || titleChanged
           if (intentChanged) {
             throw new SessionForkReplayConflictError({
               sessionID: original.id,
@@ -580,6 +585,7 @@ export function createSessionFork({
               inheritedMessageCount: clones.length,
               isolation: effectiveIsolation,
               ...(input.requestID ? { requestID: input.requestID } : {}),
+              ...(input.title !== undefined ? { requestedTitle: input.title } : {}),
               ...(createdWorktree
                 ? {
                     worktreeBaseDirectory: original.directory,

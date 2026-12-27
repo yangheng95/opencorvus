@@ -7,7 +7,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { Pty } from "@/pty"
 import { NotFoundError } from "../../storage/db"
-import { errors } from "../error"
+import { errors, namedErrorResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
 import { Log } from "../../util/log"
@@ -119,6 +119,7 @@ export const PtyRoutes = lazy(() =>
             },
           },
           ...errors(400),
+          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
         },
       }),
       validator("json", Pty.CreateInput),
@@ -128,9 +129,6 @@ export const PtyRoutes = lazy(() =>
         } catch (error) {
           if (error instanceof Error && error.message === "PTY cwd must match current project directory") {
             throw new HTTPException(400, { message: error.message })
-          }
-          if (error instanceof Pty.CreateFailedError) {
-            throw new HTTPException(400, { message: error.data.message })
           }
           throw error
         }

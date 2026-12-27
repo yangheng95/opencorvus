@@ -186,6 +186,18 @@ export namespace ExpertSquadConfigurationStore {
     })
   }
 
+  export async function remove(identity: ExpertSquadConfigurationIdentity): Promise<boolean> {
+    const key = storageKey(identity)
+    return serialized(async () => {
+      const stored = await read()
+      if (!Object.hasOwn(stored, key)) return false
+      const next = { ...stored }
+      delete next[key]
+      await write(next)
+      return true
+    })
+  }
+
   export async function values(input: {
     identity: ExpertSquadConfigurationIdentity
     configuration?: ExpertSquadConfiguration

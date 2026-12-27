@@ -43,19 +43,26 @@ const FilesCommand = cmd({
         description: "Limit number of results",
       }),
   async handler(args) {
+    if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 0)) {
+      throw new Error(`Invalid --limit value: ${args.limit} (must be a non-negative integer)`)
+    }
+    const query = args.query?.trim().toLowerCase()
     const { Ripgrep } = await import("../../../file/ripgrep")
     const { Instance } = await import("../../../project/instance")
     const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const files: string[] = []
-      for await (const file of Ripgrep.filesForHost({
-        cwd: Instance.directory,
-        glob: args.glob ? [args.glob] : undefined,
-      })) {
-        files.push(file)
-        if (args.limit && files.length >= args.limit) break
+      if (args.limit !== 0) {
+        for await (const file of Ripgrep.filesForHost({
+          cwd: Instance.directory,
+          glob: args.glob ? [args.glob] : undefined,
+        })) {
+          if (query && !file.replaceAll("\\", "/").toLowerCase().includes(query)) continue
+          files.push(file)
+          if (args.limit !== undefined && files.length >= args.limit) break
+        }
       }
-      process.stdout.write(files.join(EOL) + EOL)
+      if (files.length > 0) process.stdout.write(files.join(EOL) + EOL)
     })
   },
 })

@@ -120,7 +120,7 @@ async function loadState(
   for (const hook of plugins) {
     const projection = hook.provider
     if (!projection || disabled.has(projection.id)) continue
-    if (projection.register && !database[projection.id]) {
+    if (projection.register && !Object.hasOwn(database, projection.id)) {
       try {
         const registered = projection.register()
         database[projection.id] = {
@@ -147,14 +147,17 @@ async function loadState(
     }
     if (!projection.models || (projection.remoteModels && (options.localOnly || !isProviderAllowed(projection.id))))
       continue
-    const provider = database[projection.id]
+    const provider = Object.hasOwn(database, projection.id) ? database[projection.id] : undefined
     if (!provider) continue
     try {
       const generations = authSnapshot?.generation.generations
       const generation = generations && Object.hasOwn(generations, projection.id) ? generations[projection.id] : undefined
       const models = await projection.models(provider, {
-        auth: savedAuth[projection.id],
-        sourceModels: projection.sourceProvider ? database[projection.sourceProvider]?.models : undefined,
+        auth: Object.hasOwn(savedAuth, projection.id) ? savedAuth[projection.id] : undefined,
+        sourceModels:
+          projection.sourceProvider && Object.hasOwn(database, projection.sourceProvider)
+            ? database[projection.sourceProvider]?.models
+            : undefined,
         credentialGeneration: generation === "invalid" ? undefined : generation,
       })
       provider.models = Object.fromEntries(

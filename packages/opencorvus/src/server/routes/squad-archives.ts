@@ -40,7 +40,7 @@ export function squadArchives() {
         },
       }),
       async (c) => {
-        await assertEmptyJsonBody(c.req)
+        await assertEmptyJsonBody(c.req, "Expert squad payload release")
         return c.json(
           await packageRoute(() =>
             ExpertSquadPackageManager.releasePayloadPackages({

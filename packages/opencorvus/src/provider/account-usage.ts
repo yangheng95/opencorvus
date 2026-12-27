@@ -197,7 +197,7 @@ export namespace ProviderAccountUsage {
 
   export async function read(providerID: string, config: Config.Info, signal?: AbortSignal): Promise<Response> {
     signal?.throwIfAborted()
-    const strategy = STRATEGIES[providerID]
+    const strategy = Object.hasOwn(STRATEGIES, providerID) ? STRATEGIES[providerID] : undefined
     if (!strategy) {
       return failure("PROVIDER_USAGE_UNSUPPORTED", `Provider ${providerID} does not publish account usage.`)
     }

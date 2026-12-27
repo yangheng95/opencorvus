@@ -294,8 +294,7 @@ export function WorkLedgerRoutes() {
         },
       }),
       validator("param", z.object({ kind: z.enum(["task", "session"]), id: z.string().min(1) })),
-      validator("query", z.object({ directory: z.string().min(1) })),
-      async (c) => c.json(await readWorkLedgerSelection({ ...c.req.valid("param"), ...c.req.valid("query") })),
+      async (c) => c.json(await readWorkLedgerSelection({ ...c.req.valid("param"), directory: Instance.directory })),
     )
     .patch(
       "/project/:projectID/pin",

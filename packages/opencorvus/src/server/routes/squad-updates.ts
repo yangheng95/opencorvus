@@ -158,7 +158,7 @@ export function squadUpdates() {
       describeRoute({
         summary: "Install one bundled expert squad",
         description:
-          "Installs the selected bundled expert-squad payload package into the explicitly selected project or user-global catalog without activating or overwriting it. If that scope already contains the package, installed is false and version/packageDigest describe the existing bytes at targetRoot.",
+          "Installs the selected bundled expert-squad payload package into the explicitly selected project or user-global catalog without activating or overwriting it. If that scope already contains the package, operation is unchanged and before/after describe the existing bytes at targetRoot.",
         operationId: "expertSquad.installPayload",
         responses: {
           200: {
@@ -218,7 +218,7 @@ export function squadUpdates() {
         },
       }),
       async (c) => {
-        await assertEmptyJsonBody(c.req)
+        await assertEmptyJsonBody(c.req, "Expert squad bundled repair")
         return c.json(
           await packageRoute(() =>
             ExpertSquadPackageManager.repairObsoleteBundledPackages({
@@ -307,6 +307,7 @@ export function squadUpdates() {
           await packageRoute(async () => {
             const result = await ExpertSquadPackageManager.uninstallPackage({
               projectDirectory: Instance.project.worktree,
+              projectID: Instance.project.id,
               id: input.id,
               installationScope: input.installationScope,
               beforeRemove: () =>

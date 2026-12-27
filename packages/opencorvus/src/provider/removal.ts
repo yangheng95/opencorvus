@@ -190,6 +190,13 @@ export async function removeProvider(input: {
   providerID: string
   scope: "project" | "global"
 }): Promise<ProviderRemovalReceipt> {
+  const validatedKey = Auth.RemovalProviderKeySchema.safeParse(input.providerID)
+  if (!validatedKey.success) {
+    throw new Auth.InvalidProviderKeyError({
+      providerID: input.providerID,
+      message: `Invalid providerID ${JSON.stringify(input.providerID)}: ${validatedKey.error.issues[0]?.message ?? "invalid"}`,
+    })
+  }
   await fs.mkdir(path.dirname(ownerPath), { recursive: true })
   await Filesystem.writeAtomicIfAbsent(ownerPath, "provider removal owner\n", 0o600)
   return withKeyedLock(removalLocks, ownerPath, async () => {

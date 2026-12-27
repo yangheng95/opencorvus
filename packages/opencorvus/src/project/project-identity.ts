@@ -1,4 +1,5 @@
 import { Filesystem } from "../util/filesystem"
+import { Global } from "../global"
 import path from "path"
 import { Database, eq } from "../storage/db"
 import { ProjectTable, registeredProject } from "./project.sql"
@@ -130,6 +131,15 @@ export function isMissingPathError(error: unknown) {
 }
 
 export async function assertDirectoryIntegrity(directory: string): Promise<void> {
+  const resolved = Filesystem.resolve(directory)
+  const globalConfigRoot = Filesystem.resolve(Global.Path.config)
+  if (Filesystem.contains(globalConfigRoot, resolved)) {
+    throw new DirectoryIntegrityError({
+      directory,
+      reason: "reserved-internal",
+      message: `Project directory cannot be inside OpenCorvus global configuration directory: ${globalConfigRoot}`,
+    })
+  }
   let info
   try {
     info = await stat(directory)
@@ -141,12 +151,22 @@ export async function assertDirectoryIntegrity(directory: string): Promise<void>
       message: `Project directory does not exist: ${directory}`,
     })
   }
-  if (info.isDirectory()) return
-  throw new DirectoryIntegrityError({
-    directory,
-    reason: "not-directory",
-    message: `Project directory is not a directory: ${directory}`,
-  })
+  if (!info.isDirectory()) {
+    throw new DirectoryIntegrityError({
+      directory,
+      reason: "not-directory",
+      message: `Project directory is not a directory: ${directory}`,
+    })
+  }
+  const realDir = await realpath(resolved).catch(() => undefined)
+  const realGlobalConfig = await realpath(globalConfigRoot).catch(() => globalConfigRoot)
+  if (realDir && Filesystem.contains(realGlobalConfig, realDir)) {
+    throw new DirectoryIntegrityError({
+      directory,
+      reason: "reserved-internal",
+      message: `Project directory cannot resolve inside OpenCorvus global configuration directory: ${globalConfigRoot}`,
+    })
+  }
 }
 
 async function realComparePath(value: string) {

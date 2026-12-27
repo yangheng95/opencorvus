@@ -1,7 +1,9 @@
+import pkg from "../../../package.json"
+
 export const AppDocumentation = {
   info: {
     title: "opencorvus",
-    version: "0.0.1-alpha",
+    version: pkg.version,
     description: "opencorvus api",
   },
   openapi: "3.1.1",

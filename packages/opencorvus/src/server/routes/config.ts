@@ -166,9 +166,11 @@ export const ConfigRoutes = lazy(() =>
           }
           if (Config.InvalidError.isInstance(error)) {
             const issues = error.data.issues ?? []
-            if (!issues) throw error
-            const message = issues.map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`).join("; ")
-            return c.json(badRequestBody(`config: ${message}`), 400)
+            const detail =
+              issues.length > 0
+                ? issues.map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`).join("; ")
+                : error.data.message?.trim() || "invalid configuration"
+            return c.json(badRequestBody(`config: ${detail}`), 400)
           }
           throw error
         }

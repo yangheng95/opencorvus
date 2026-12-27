@@ -4,7 +4,7 @@ import { validator } from "@/server/validator"
 import { HTTPException } from "hono/http-exception"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { SystemTerminal } from "@/system-terminal"
-import { errors } from "../error"
+import { errors, namedErrorResponse } from "../error"
 
 export function TerminalRoutes() {
   return new Hono()
@@ -24,6 +24,7 @@ export function TerminalRoutes() {
             },
           },
           ...errors(400),
+          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
         },
       }),
       async (c) => {

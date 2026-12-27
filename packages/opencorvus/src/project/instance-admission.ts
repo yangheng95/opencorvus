@@ -434,7 +434,8 @@ export function createInstanceAdmission(
       if (errors.length) throw new AggregateError(errors, "Project identity scope settlement failed")
       return result
     },
-    async provideProjectIdentity<R>(input: { directory: string; fn: () => R }): Promise<R> {
+    async provideProjectIdentity<R>(input: { directory: string; signal?: AbortSignal; fn: () => R }): Promise<R> {
+      input.signal?.throwIfAborted()
       const directory = Filesystem.resolve(input.directory)
       assertNotDisposing(directory)
       const key = instanceCacheKey(directory)
@@ -445,22 +446,25 @@ export function createInstanceAdmission(
         const entry = cache.get(key)
         if (entry !== inheritedLease.entry) throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)
         if (entry.rollback) throw rollbackError(entry.rollback)
-        const ctx = await entry.context
+        const ctx = await awaitWithAbort(entry.context, input.signal)
         assertProjectAdmissionOpen(ctx)
+        input.signal?.throwIfAborted()
         retainProjectIdentity(key, entry)
         return await provideLeaseContext(inheritedLease, ctx, async () => input.fn())
       }
       for (;;) {
+        input.signal?.throwIfAborted()
         assertNotDisposing(directory)
         const entry = await getOrCreateCacheEntry(directory, key)
         retainProjectIdentity(key, entry)
         touchEntry(entry)
-        const ctx = await entry.context
+        const ctx = await awaitWithAbort(entry.context, input.signal)
         if (cache.get(key) !== entry) continue
         if (entry.rollback) throw rollbackError(entry.rollback)
         assertProjectAdmissionOpen(ctx)
-        const admitted = await waitForIdentityAdmission(entry)
+        const admitted = await waitForIdentityAdmission(entry, input.signal)
         if (cache.get(key) !== entry || !admitted()) continue
+        input.signal?.throwIfAborted()
         assertNotDisposing(directory)
         assertProjectAdmissionOpen(ctx)
         const lease = createLease(key, entry, true)

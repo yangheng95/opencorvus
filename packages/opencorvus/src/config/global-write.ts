@@ -39,8 +39,13 @@ async function globalProjectDirectories(): Promise<string[]> {
     },
   })
   const uniqueDirectories = [...new Set(candidates.map((directory) => Filesystem.resolve(directory)))]
+  const globalConfigRoot = Filesystem.resolve(Global.Path.config)
   const present: string[] = []
   for (const directory of uniqueDirectories) {
+    if (Filesystem.contains(globalConfigRoot, directory)) {
+      log.warn("skipping global configuration directory mistakenly registered as a project", { directory })
+      continue
+    }
     if (!(await Filesystem.exists(directory))) {
       log.warn("skipping offline registered project directory during global config validation", { directory })
       continue

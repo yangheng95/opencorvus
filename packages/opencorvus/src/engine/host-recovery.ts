@@ -3,7 +3,7 @@ import { projectExecution } from "@/application/execution"
 import {
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-execution"
-import { Instance, reenterActiveInstance } from "@/project/instance"
+import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
 import { EngineTaskTable } from "./engine.sql"
@@ -143,7 +143,7 @@ async function reconcileMissionRetention(sessionID: string): Promise<boolean> {
 async function scanMissionExecution(sessionID: string): Promise<TaskControlScanResult> {
   if (await reconcileMissionRetention(sessionID)) return { activated: 0 }
 
-  const recovered = await Database.runOutsideContext(() => reenterActiveInstance({
+  const recovered = await Database.runOutsideContext(() => Instance.tryProvideActive({
     directory: Instance.directory,
     fn: () => recoverMissionProcessSession(sessionID),
   }))

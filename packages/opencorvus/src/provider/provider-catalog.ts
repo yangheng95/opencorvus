@@ -137,6 +137,10 @@ export async function refreshModels(config?: Config.Info, signal?: AbortSignal):
   }
 }
 
+function ownEntry<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined
+}
+
 export async function operationProjection(
   providerID: string,
   scope: { config: Config.Info; global: boolean; discovery?: boolean },
@@ -145,19 +149,19 @@ export async function operationProjection(
   const state = await (scope.global ? globalStateFor(scope.config) : stateFor(scope.config))
   const catalogIssue = state.issues.find((issue) => issue.phase === "catalog.read")
   // Generic discovery can rely solely on an explicitly configured endpoint.
-  const settings = scope.config.provider?.[providerID]
+  const settings = ownEntry(scope.config.provider, providerID)
   if (catalogIssue && !(scope.discovery && settings?.api)) {
     return { code: "catalog_unreadable", message: catalogIssue.message } as const
   }
   const { disabled_providers, enabled_providers } = scope.config
+  const declaration = ownEntry(state.database, providerID)
   if (
     disabled_providers?.includes(providerID) ||
-    (state.database[providerID] && enabled_providers && !enabled_providers.includes(providerID))
+    (declaration && enabled_providers && !enabled_providers.includes(providerID))
   ) {
     return { code: "provider_disabled", message: `Provider ${providerID} is disabled by configuration.` } as const
   }
-  const provider = state.providers[providerID]
-  const declaration = state.database[providerID]
+  const provider = ownEntry(state.providers, providerID)
   if (!provider && !declaration) {
     return { code: "provider_unavailable", message: "Provider is unavailable in the current configuration." } as const
   }
@@ -170,7 +174,7 @@ export async function operationProjection(
   if (conflict) return { code: conflict.code!, message: conflict.message } as const
   if (
     modelID &&
-    (!Object.hasOwn((provider ?? declaration).models, modelID) ||
+    (!Object.hasOwn((provider ?? declaration)!.models, modelID) ||
       settings?.blacklist?.includes(modelID) ||
       (settings?.whitelist && !settings.whitelist.includes(modelID)))
   ) {
@@ -185,18 +189,18 @@ export async function operationProjection(
     const name = providerID === "opencorvus" ? "OpenCorvus" : providerID
     return { code: "credentials_missing", message: `${name} Provider credentials are not configured` } as const
   }
-  return { provider, credentialSource: state.credentialSources[providerID] } as const
+  return { provider, credentialSource: ownEntry(state.credentialSources, providerID) } as const
 }
 
 /** Explicit discovery reads the same configured facts before model availability is established. */
 export async function getConfiguredProvider(providerID: string, scope: { config: Config.Info; global: boolean }) {
   const state = await (scope.global ? globalStateFor(scope.config) : stateFor(scope.config))
-  return state.providers[providerID] as Info | undefined
+  return ownEntry(state.providers, providerID)
 }
 
 /** The current declaration owns discovery, independently of individual inference endpoints. */
 export function discoveryEndpoint(providerID: string, config: Config.Info, declaration?: ModelsDev.ProviderSnapshot) {
-  return (config.provider?.[providerID]?.api ?? declaration?.api)?.trim().replace(/\/+$/, "")
+  return (ownEntry(config.provider, providerID)?.api ?? declaration?.api)?.trim().replace(/\/+$/, "")
 }
 
 export async function list(opts?: { config?: Config.Info }) {

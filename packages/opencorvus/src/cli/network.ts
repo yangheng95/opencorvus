@@ -44,6 +44,9 @@ export async function resolveNetworkOptions(args: NetworkOptions) {
   const { Config } = await import("../config/config")
   const { server } = await Config.global()
   const { mdns, hostname, port } = listener(args, server)
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new Error(`Invalid --port value: ${String(port)} (expected an integer between 0 and 65535)`)
+  }
   const mdnsDomain = args["mdns-domain"] ?? server?.mdnsDomain ?? DEFAULT_MDNS_DOMAIN
   const configCors = server?.cors ?? []
   const argsCors = Array.isArray(args.cors) ? args.cors : args.cors ? [args.cors] : []

@@ -11,7 +11,7 @@ export const DirectoryIntegrityError = NamedError.create(
   "ProjectDirectoryIntegrityError",
   z.object({
     directory: z.string(),
-    reason: z.enum(["missing", "not-directory"]),
+    reason: z.enum(["missing", "not-directory", "reserved-internal"]),
     message: z.string(),
   }),
 )

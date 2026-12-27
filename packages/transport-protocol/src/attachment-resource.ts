@@ -23,6 +23,12 @@ export const AttachmentDownloadFilenameSchema = z
   .refine(isWellFormedUtf16, {
     message: "Attachment download filename must be well-formed Unicode",
   })
+  .refine((value) => value.trim().length > 0, {
+    message: "Attachment download filename must contain non-whitespace characters",
+  })
+  .refine((value) => !/[/\\]/.test(value) && isSafeAttachmentSegment(value.trim()), {
+    message: "Attachment download filename must be a single safe filename without path separators or control characters",
+  })
 
 const SAFE_EXTENSION = "[a-z0-9][a-z0-9_-]{0,15}"
 export const SAFE_EXTENSION_RE = new RegExp("^" + SAFE_EXTENSION + "$")

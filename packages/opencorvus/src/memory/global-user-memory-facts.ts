@@ -317,10 +317,22 @@ export function read(options?: { tokenLimit?: number }) {
   })
 }
 
+const FORBIDDEN_MEMORY_CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+const REDACTED_ONLY_MEMORY_RE = /^(?:<redacted>[\s.,;:!?-]*)+$/i
+
+function hasSemanticMemoryContentAfterRedaction(value: string): boolean {
+  const cleaned = sanitizeMemoryText(value).trim()
+  return cleaned.length > 0 && !REDACTED_ONLY_MEMORY_RE.test(cleaned)
+}
+
 export const globalDocumentContent = z
   .string()
   .max(32_000)
   .refine((value) => value.isWellFormed(), "Content must be well-formed Unicode without unpaired surrogates")
+  .refine(
+    (value) => !FORBIDDEN_MEMORY_CONTROL_RE.test(value),
+    "Content must not contain NUL or non-whitespace control characters",
+  )
 
 export function updateContent(input: {
   content: string
@@ -377,8 +389,20 @@ export function updateContent(input: {
   })
 }
 
-export const globalNoteContent = z.string().trim().min(1).max(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)
+export const globalNoteContent = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)
   .refine((value) => value.isWellFormed(), "Content must be well-formed Unicode without unpaired surrogates")
+  .refine(
+    (value) => !FORBIDDEN_MEMORY_CONTROL_RE.test(value),
+    "Content must not contain NUL or non-whitespace control characters",
+  )
+  .refine(
+    hasSemanticMemoryContentAfterRedaction,
+    "Note must contain non-secret preference text beyond redacted credentials",
+  )
 
 export function addNote(input: {
   content: string
@@ -386,8 +410,8 @@ export function addNote(input: {
   sourceSessionID?: string
 }): GlobalNoteRecord {
   const cleaned = sanitizeMemoryText(globalNoteContent.parse(input.content)).trim()
-  if (!cleaned) {
-    throw new Error("Global user memory note content must not be empty")
+  if (!cleaned || REDACTED_ONLY_MEMORY_RE.test(cleaned)) {
+    throw new Error("Global user memory note content must contain non-secret preference text")
   }
   const id = Identifier.ascending("memory")
   const now = Date.now()

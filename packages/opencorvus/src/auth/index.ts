@@ -21,6 +21,14 @@ function isEnoent(error: unknown): boolean {
 export const OAUTH_DUMMY_KEY = "opencorvus-oauth-dummy-key"
 
 export namespace Auth {
+  export const InvalidProviderKeyError = NamedError.create(
+    "AuthInvalidProviderKeyError",
+    z.object({
+      providerID: z.string(),
+      message: z.string(),
+    }),
+  )
+
   export const ReadError = NamedError.create(
     "AuthReadError",
     z
@@ -89,7 +97,12 @@ export namespace Auth {
   export const External = z
     .object({
       type: z.literal("external"),
-      methodID: z.string(),
+      methodID: z
+        .string()
+        .min(1)
+        .refine((value) => value.trim().length > 0, {
+          message: "External auth methodID must contain non-whitespace characters",
+        }),
       metadata: z.record(z.string(), z.string()).optional(),
     })
     .meta({ ref: "ExternalAuth" })
@@ -97,8 +110,24 @@ export namespace Auth {
   export const WellKnown = z
     .object({
       type: z.literal("wellknown"),
-      key: z.string(),
-      token: z.string(),
+      key: z
+        .string()
+        .min(1)
+        .refine((value) => value.trim().length > 0, {
+          message: "Well-known auth key must contain non-whitespace characters",
+        })
+        .refine(notRedactedSentinel, {
+          message: "Well-known auth key cannot be the redacted placeholder",
+        }),
+      token: z
+        .string()
+        .min(1)
+        .refine((value) => value.trim().length > 0, {
+          message: "Well-known auth token must contain non-whitespace characters",
+        })
+        .refine(notRedactedSentinel, {
+          message: "Well-known auth token cannot be the redacted placeholder",
+        }),
     })
     .meta({ ref: "WellKnownAuth" })
 

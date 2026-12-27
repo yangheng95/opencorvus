@@ -87,7 +87,11 @@ export async function readArchiveFiles(input: ExpertSquadPackageManager.ImportAr
       `Expert squad archive base64 payload exceeds limit: ${input.archiveBase64.length} characters > ${EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.base64Characters} characters`,
     )
   }
-  const archive = Uint8Array.from(Buffer.from(input.archiveBase64, "base64"))
+  const compactBase64 = input.archiveBase64.replace(/\s+/g, "")
+  if (compactBase64.length === 0 || compactBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compactBase64)) {
+    throw new Error("Expert squad archive base64 payload contains invalid base64 characters")
+  }
+  const archive = Uint8Array.from(Buffer.from(compactBase64, "base64"))
   assertArchiveByteLimit("Expert squad archive", archive.byteLength, EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.archiveBytes)
   const reader = new ZipReader(new Uint8ArrayReader(archive))
   try {
@@ -101,6 +105,13 @@ export async function readArchiveFiles(input: ExpertSquadPackageManager.ImportAr
     const seen = new Set<string>()
     const readEntry = archiveBudget("Expert squad archive", EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS)
     for (const entry of entries) {
+      const unixFileType = (entry.externalFileAttribute >>> 16) & 0o170000
+      if (unixFileType === 0o120000) {
+        throw new Error(`Expert squad archive entry must not be a symbolic link: ${entry.filename}`)
+      }
+      if (unixFileType !== 0 && unixFileType !== 0o100000 && unixFileType !== 0o040000) {
+        throw new Error(`Expert squad archive entry has unsupported Unix file mode: ${entry.filename}`)
+      }
       const relativePath = ExpertSquadArchive.canonicalEntryPath(entry.filename, seen, entry.directory)
       if (entry.directory) continue
       const data = await readEntry(entry, relativePath)

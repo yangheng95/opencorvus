@@ -27,7 +27,8 @@ export async function executionTargets(job: AutomationRow, fireID: string): Prom
       if (error instanceof NotFoundError) return undefined
       throw error
     })
-    return session
+    const eligible = session && session.kind !== "root" && session.time.archived === undefined
+    return eligible
       ? [
           {
             scope: "session",
