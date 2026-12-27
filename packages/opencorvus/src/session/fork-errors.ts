@@ -21,3 +21,13 @@ export const SessionRewindApplyError = NamedError.create(
   "SessionRewindApplyError",
   z.object({ message: z.string(), sessionID: Identifier.schema("session"), forkedSessionID: Identifier.schema("session") }),
 )
+
+export const SessionForkReplayConflictError = NamedError.create(
+  "SessionForkReplayConflictError",
+  z.object({
+    message: z.string(),
+    sessionID: Identifier.schema("session"),
+    existingSessionID: Identifier.schema("session"),
+    requestID: z.string(),
+  }),
+)

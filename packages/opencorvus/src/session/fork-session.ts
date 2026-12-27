@@ -21,7 +21,7 @@ import { Instance } from "../project/instance"
 import { fn } from "@opencorvus-ai/util/fn"
 import { Filesystem } from "@/util/filesystem"
 import { CapabilityRules } from "@/capability/rules"
-import { IncompleteSessionForkError, TaskBoundSessionForkError } from "./fork-errors"
+import { IncompleteSessionForkError, SessionForkReplayConflictError, TaskBoundSessionForkError } from "./fork-errors"
 import { CompactionCoverage } from "./compaction-coverage"
 // Part-write invariant violations are deterministic Host faults: they are
 // raised while the processor persists a streamed chunk, so the LLM activity
@@ -118,6 +118,25 @@ export function createSessionFork({
           if (!(error instanceof NotFoundError)) throw error
         }
       }
+      const purpose = input.purpose ?? "fork"
+      const side = purpose === "side-chat"
+      const subagent = purpose === "subagent"
+      const requestedIsolation = input.isolation ?? "shared"
+      if (side && requestedIsolation === "worktree") {
+        throw new SideChatSourceError({
+          sessionID: original.id,
+          reason: "worktree_unsupported",
+          message: "Cannot open a side chat in an isolated worktree.",
+        })
+      }
+      const requestedBoundaryMode: z.output<typeof ForkBoundaryMode> = input.throughMessageID
+        ? "through_message"
+        : input.messageID
+          ? "before_message"
+          : input.settledOnly === true
+            ? "settled"
+            : "full"
+      const requestedForkPoint = input.throughMessageID ?? input.messageID
       const runFork = async () => {
       if (deterministicID) {
         const prior = Database.use((db) => {
@@ -126,20 +145,45 @@ export function createSessionFork({
           if (sessionDeletionEventIDInTransaction(db, deterministicID)) return { status: "deleted" as const }
           return { status: "absent" as const }
         })
-        if (prior.status === "live") return prior.session
+        if (prior.status === "live") {
+          const priorMeta = prior.session.metadata as
+            | {
+                fork?: {
+                  isolation?: string
+                  boundaryMode?: string
+                  forkPointMessageID?: string
+                }
+                sideChat?: unknown
+              }
+            | undefined
+          const priorPurpose: SessionForkPurpose = sideChatIdentity(prior.session.metadata) ? "side-chat" : "fork"
+          const priorIsolation = priorMeta?.fork?.isolation ?? "shared"
+          const priorBoundaryMode = priorMeta?.fork?.boundaryMode ?? "full"
+          const priorForkPoint = priorMeta?.fork?.forkPointMessageID
+          const boundaryChanged =
+            purpose === "fork" &&
+            priorPurpose === "fork" &&
+            (priorBoundaryMode !== requestedBoundaryMode ||
+              ((requestedBoundaryMode === "through_message" || requestedBoundaryMode === "before_message") &&
+                priorForkPoint !== requestedForkPoint))
+          const intentChanged =
+            priorPurpose !== purpose || priorIsolation !== requestedIsolation || boundaryChanged
+          if (intentChanged) {
+            throw new SessionForkReplayConflictError({
+              sessionID: original.id,
+              existingSessionID: prior.session.id,
+              requestID: input.requestID!,
+              message: `Fork request ID ${JSON.stringify(input.requestID)} was already used with different fork intent (purpose=${priorPurpose}, isolation=${priorIsolation}).`,
+            })
+          }
+          return prior.session
+        }
         if (prior.status === "deleted") {
           throw new ProjectConversationCreationUnavailableError({
             message: "The forked session was deleted.",
             sessionID: deterministicID,
           })
         }
-      }
-      const purpose = input.purpose ?? "fork"
-      const side = purpose === "side-chat"
-      const subagent = purpose === "subagent"
-      const requestedIsolation = input.isolation ?? "shared"
-      if (side && requestedIsolation === "worktree") {
-        throw new Error("Cannot open a side chat in an isolated worktree")
       }
       const { taskIDForSession } = await import("@/engine/task-session-lineage")
       input.signal?.throwIfAborted()

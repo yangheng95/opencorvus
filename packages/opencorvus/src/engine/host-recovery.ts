@@ -23,9 +23,12 @@ import { Scheduler } from "@/scheduler"
 import { EventService } from "@/scheduler/event-service"
 import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
 import { joinAll, mapBounded, settledWork } from "@/util/queue"
-import { Database, and, asc, desc, eq, gt, ne } from "@/storage/db"
-import { MessageTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, gt, isNotNull, ne } from "@/storage/db"
+import { MessageTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
+import { findStrandedAdmittedInputInTransaction } from "@/session/inbox-replay"
+import { SessionInboxRunner } from "@/session/inbox-runner"
+import { operatorInputStop } from "@/session/completed-reply"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Session } from "@/session"
@@ -481,6 +484,7 @@ type InterruptedSession = {
   directory: string
   messages: { messageID: string; completedAt: number }[]
   questions: Question.Request[]
+  strandedInboxMessageID?: string
 }
 
 function projectInRecoveryScope(projectID: string, worktree?: string) {
@@ -513,44 +517,75 @@ function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
     for (const { request, kind, ...row } of failedToolQuestions(db)) {
       if (kind !== "mission") include(row)?.questions.push(request)
     }
+    const strandedOwners = db
+      .select({
+        projectID: SessionTable.project_id,
+        sessionID: SessionTable.id,
+        directory: SessionTable.directory,
+      })
+      .from(SessionPromptOwnerTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, SessionPromptOwnerTable.session_id))
+      .where(
+        and(
+          isNotNull(SessionPromptOwnerTable.active_input_message_id),
+          sessionNotDeletedSql(SessionTable.id),
+          ne(SessionTable.kind, "mission"),
+        ),
+      )
+      .all()
+    for (const row of strandedOwners) {
+      const stranded = findStrandedAdmittedInputInTransaction(db, row.sessionID)
+      if (!stranded) continue
+      const entry = include(row)
+      if (entry) entry.strandedInboxMessageID = stranded.messageID
+    }
     return [...sessions.values()]
   })
 }
 
 async function reconcileInterruptedStandaloneSessions(sessions: InterruptedSession[], failures: StartedTaskProjectRecoveryFailure[]) {
-  for (const { sessionID, directory, messages, questions } of sessions) {
+  for (const { sessionID, directory, messages, questions, strandedInboxMessageID } of sessions) {
     const changed = new Error(`Session ${sessionID} recovery frontier changed`)
     try {
       const observed = SessionPromptOwner.observeCurrent(sessionID)
       if (observed && observed.observation !== "dead_or_reused") continue
-      // start() acquires SessionPromptOwner in an immediate transaction. Its
-      // preflight runs before takeover and the local owner protects tool writes.
-      let generation: string | undefined
-      const owner = SessionPromptState.withPromptOwnerCapture(sessionID,
-        (_owner, _started, id) => { generation = id },
-        () => SessionPromptState.start(sessionID, directory),
-        db => {
-          const prior = SessionPromptOwner.currentInTransaction(db, sessionID)
-          const ids = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
-          if (!SessionPromptOwner.sameAuthority(prior, observed?.authority) || taskIDForSession(sessionID) ||
-            ids.length !== messages.length || ids.some((id, index) => messages[index]?.messageID !== id)) throw changed
-        },
-      )
-      if (!owner) continue
-      try {
-        if (!generation) throw new SessionPromptOwner.GenerationLostError(sessionID)
-        const recoveryGeneration = generation
-        await Session.processorWrites(sessionID, owner)(async () => {
-          for (const request of questions) {
-            owner.throwIfAborted()
-            await Question.abandon({ request, error: new Error("Question tool failed before restart") })
-          }
-          await terminalizeRecoveredIncompleteAssistant(sessionID, owner, messages, db => {
-            SessionPromptOwner.requireGenerationInTransaction(db, sessionID, recoveryGeneration)
+      if (messages.length > 0 || questions.length > 0) {
+        // start() acquires SessionPromptOwner in an immediate transaction. Its
+        // preflight runs before takeover and the local owner protects tool writes.
+        let generation: string | undefined
+        const owner = SessionPromptState.withPromptOwnerCapture(sessionID,
+          (_owner, _started, id) => { generation = id },
+          () => SessionPromptState.start(sessionID, directory),
+          db => {
+            const prior = SessionPromptOwner.currentInTransaction(db, sessionID)
+            const ids = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
+            if (!SessionPromptOwner.sameAuthority(prior, observed?.authority) || taskIDForSession(sessionID) ||
+              ids.length !== messages.length || ids.some((id, index) => messages[index]?.messageID !== id)) throw changed
+          },
+        )
+        if (!owner) continue
+        try {
+          if (!generation) throw new SessionPromptOwner.GenerationLostError(sessionID)
+          const recoveryGeneration = generation
+          await Session.processorWrites(sessionID, owner)(async () => {
+            for (const request of questions) {
+              owner.throwIfAborted()
+              await Question.abandon({ request, error: new Error("Question tool failed before restart") })
+            }
+            await terminalizeRecoveredIncompleteAssistant(sessionID, owner, messages, db => {
+              SessionPromptOwner.requireGenerationInTransaction(db, sessionID, recoveryGeneration)
+            })
           })
+        } finally {
+          await SessionPromptState.finish(sessionID, owner, directory)
+        }
+      }
+      if (strandedInboxMessageID && !operatorInputStop(sessionID, strandedInboxMessageID)) {
+        SessionInboxRunner.recoverStrandedAdmittedInput({
+          sessionID,
+          directory,
+          messageID: strandedInboxMessageID,
         })
-      } finally {
-        await SessionPromptState.finish(sessionID, owner, directory)
       }
     } catch (error) {
       if (error === changed) continue

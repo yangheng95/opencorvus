@@ -62,9 +62,12 @@ const ScheduleCreateParameters = z.object({
 })
 const ScheduleCreateEventParameters = z.object({
   action: z.literal("create_event"),
-  name: z.string().describe("Short name for the event task"),
-  eventType: z.string().describe("Bus event type wildcard (for example: 'command.*' or 'session.updated')"),
-  prompt: z.string().describe("The instruction to execute when the event matches"),
+  name: z.string().trim().min(1).describe("Short name for the event task"),
+  eventType: z.string().trim().min(1).describe("Bus event type wildcard (for example: 'command.*' or 'session.updated')"),
+  prompt: z
+    .string()
+    .refine((value) => value.trim().length > 0, "Event job prompt must be non-empty")
+    .describe("The instruction to execute when the event matches"),
   match: MatchSchema.optional().describe("Optional event property matcher, e.g. {'properties.name':'init'}"),
   oneShot: z.boolean().default(false).describe("Execute only once"),
   cooldownMs: z.number().int().min(0).optional().describe("Minimum ms between runs for this job"),

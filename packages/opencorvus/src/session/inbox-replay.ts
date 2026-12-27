@@ -3,8 +3,9 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
-import { Database, and, asc, eq, sql, type SQL } from "@/storage/db"
-import { sessionInboxLanes, sessionInboxSourceKinds, SessionInboxEventTable, SessionInboxItemTable, type SessionInboxEventKind } from "./session.sql"
+import { Database, and, asc, desc, eq, gt, sql, type SQL } from "@/storage/db"
+import { MessageTable, sessionInboxLanes, sessionInboxSourceKinds, SessionInboxEventTable, SessionInboxItemTable, type SessionInboxEventKind } from "./session.sql"
+import { assistantAcceptsInputSql, operatorInputStoppedSql } from "./completed-reply"
 import { PromptInput } from "./prompt/schema"
 import { sessionNotDeletedSql } from "./retention-read"
 
@@ -439,4 +440,84 @@ export function retireDeletedChildWakes(db: Database.TxOrDb, queue: Queue) {
   const stale = [...queue.nextTurn, ...queue.nextStep].filter(entry => entry.deletedChild)
   for (const { id } of stale) appendEvent(db, queue, "removed", { itemID: id })
   return stale.length > 0
+}
+
+/**
+ * Locate the latest inbox-admitted user input that never received an assistant
+ * reply and was not stopped by an operator. Used to reconcile crashes between
+ * inbox admission (`skipPendingDelivery: true`) and first assistant creation.
+ */
+export function findStrandedAdmittedInputInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+): { messageID: string; claimID: string } | undefined {
+  const latestAdmitted = db
+    .select({
+      seq: SessionInboxEventTable.seq,
+      payload: SessionInboxEventTable.payload,
+    })
+    .from(SessionInboxEventTable)
+    .where(and(eq(SessionInboxEventTable.session_id, sessionID), eq(SessionInboxEventTable.kind, "admitted")))
+    .orderBy(desc(SessionInboxEventTable.seq))
+    .limit(1)
+    .get()
+  if (!latestAdmitted) return undefined
+  const payload = latestAdmitted.payload as { claimID?: unknown; admittedMessageIDs?: unknown }
+  const claimID = typeof payload?.claimID === "string" ? payload.claimID : undefined
+  const admittedIDs = Array.isArray(payload?.admittedMessageIDs)
+    ? payload.admittedMessageIDs.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : []
+  const messageID = admittedIDs.at(-1)
+  if (!claimID || !messageID) return undefined
+
+  const userRow = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        eq(MessageTable.id, messageID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+      ),
+    )
+    .get()
+  if (!userRow) return undefined
+
+  const newerUser = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        gt(MessageTable.id, messageID),
+      ),
+    )
+    .limit(1)
+    .get()
+  if (newerUser) return undefined
+
+  const hasAssistant = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${messageID}` }),
+      ),
+    )
+    .limit(1)
+    .get()
+  if (hasAssistant) return undefined
+
+  const stopped = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(and(eq(MessageTable.id, messageID), operatorInputStoppedSql(sql`${sessionID}`, sql`${messageID}`)))
+    .limit(1)
+    .get()
+  if (stopped) return undefined
+
+  return { messageID, claimID }
 }

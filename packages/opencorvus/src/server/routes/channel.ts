@@ -17,6 +17,7 @@ import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelAttachment } from "@/channel/attachment"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
+import { formatContentDisposition } from "../content-disposition"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
 
@@ -142,7 +143,7 @@ export const ChannelRoutes = lazy(() =>
         return new Response(file.bytes, {
           headers: {
             "content-type": file.mime,
-            "content-disposition": `inline; filename="${file.filename.replace(/"/g, "")}"`,
+            "content-disposition": formatContentDisposition("inline", file.filename),
             "cache-control": `public, max-age=${maxAge}`,
           },
         })

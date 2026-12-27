@@ -637,9 +637,13 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
             activeStepState = undefined
           }
           currentStepState = undefined
-          // A compactor's input is the history it just replaced.
-          // Its usage cannot predict the next conversation step.
+          // A compactor's input is the history it just replaced, and a terminal
+          // non-tool reply has no remaining step for this input (predictive
+          // compaction handles any subsequent turn).
+          const stepContinues =
+            Boolean(input.assistantMessage.finish?.includes("tool")) || pendingBatchToolCalls.size > 0
           if (
+            stepContinues &&
             input.assistantMessage.author !== "compaction" &&
             ContextBudget.isUsageOverflow(request.contextBudget, usage.tokens)
           ) {

@@ -4,7 +4,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { ChannelId } from "@/channel/catalog"
-import { ChannelIngress, ChannelIngressInput, ChannelIngressResult } from "@/channel/ingress"
+import { ChannelIngress, ChannelIngressConflict, ChannelIngressInput, ChannelIngressResult } from "@/channel/ingress"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult } from "@/control/message-schema"
@@ -235,6 +235,11 @@ export function GatewayRoutes() {
           200: {
             description: "Channel message handled",
             content: { "application/json": { schema: resolver(ChannelIngressResult) } },
+          },
+          409: {
+            description:
+              "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.",
+            content: { "application/json": { schema: resolver(ChannelIngressConflict) } },
           },
           ...errors(400),
         },

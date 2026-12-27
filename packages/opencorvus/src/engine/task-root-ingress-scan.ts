@@ -567,11 +567,14 @@ export function createIngressScanner(deps: {
             taskRootIngressFactsInTransaction(db, ingress.id, readTaskRootIngressEvidence),
           )
           const projection = reduceTaskRootIngressFacts(facts, now)
-          if (
+          const latestLease = latestTaskRootIngressLease(facts)
+          const needsDeadActivationRecovery =
             !["resolved", "terminal_inapplicable", "input_rejected", "operator_abandoned", "host_fault"].includes(
               projection.state,
-            )
-          ) {
+            ) ||
+            (projection.state === "terminal_inapplicable" &&
+              Boolean(latestLease && !latestLease.released && !taskRootIngressActivationConsumed(facts, latestLease.id)))
+          if (needsDeadActivationRecovery) {
             const ownership = await recoverTaskRootActivationOwner(facts, now)
             if (ownership.changed) continue
             if (ownership.wakeAt !== undefined) {

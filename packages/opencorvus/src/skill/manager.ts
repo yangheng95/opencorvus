@@ -11,7 +11,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { Instance } from "@/project/instance"
 import { registeredDirectories } from "@/project/project-registry"
 import { Filesystem } from "@/util/filesystem"
-import { Discovery } from "./discovery"
+import { Discovery, type DiscoveryIssue } from "./discovery"
 import { SkillNameSchema } from "./name"
 import { Skill } from "./skill"
 import { PackageUpdateClient } from "@/package-update/client"
@@ -50,6 +50,7 @@ import {
   managedMarketTarget,
   assertMarketTargetOwnership,
   assertInstallationTarget,
+  validateGitSource,
   validateSkillDirectory,
   patchGlobal,
   applyPolicyToConfig,
@@ -283,15 +284,60 @@ export namespace SkillManager {
   export const hasCatalogOwner = hasCatalogOwnerImpl
   export const withCatalogProjection = withCatalogProjectionImpl
 
+  export function refineInstallSource(
+    input: { kind: "url" | "git" | "path"; value: string },
+    ctx: z.RefinementCtx,
+  ): void {
+    if (input.kind === "url") {
+      const checked = Discovery.validateRemoteSourceUrl(input.value)
+      if (!checked.ok) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["value"],
+          message: checked.message,
+        })
+      }
+      return
+    }
+    if (input.kind === "git") {
+      const checked = validateGitSource(input.value)
+      if (!checked.ok) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["value"],
+          message: checked.message,
+        })
+      }
+    }
+  }
+
   export async function install(raw: z.input<typeof InstallInput>) {
     const { kind, value, policy } = InstallInput.parse(raw)
+    if (kind === "git") {
+      const checked = validateGitSource(value)
+      if (!checked.ok) throw new Skill.InvalidError({ path: value, message: checked.message })
+    }
     const repository = kind === "git" ? managedGitRepository(value) : undefined
     const source = repository?.source ?? (kind === "url" ? Discovery.normalizeSource(value) : resolveSource(value))
     const target = repository?.target ?? source
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(target, async () => {
         if (kind === "git") {
-          await replaceSkillDirectories([{ targetDir: target, repository: source, policy }])
+          try {
+            await replaceSkillDirectories([{ targetDir: target, repository: source, policy }])
+          } catch (error) {
+            if (error instanceof SkillDirectoryError) {
+              throw new LocalSourceError(
+                {
+                  path: source,
+                  reason: error.reason,
+                  message: error.message.replace(error.path, source),
+                },
+                { cause: error },
+              )
+            }
+            throw error
+          }
           return { source, path: target, kind }
         }
         const definitions = await installDefinitions(kind, source, target)
@@ -333,8 +379,17 @@ export namespace SkillManager {
 
   async function installDefinitions(kind: "url" | "path", source: string, target: string) {
     if (kind === "url") {
-      const pulled = await Discovery.pull(source)
-      if (pulled.length === 0) throw new Error(`No skills discovered from ${source}`)
+      const issues: DiscoveryIssue[] = []
+      const pulled = await Discovery.pull(source, (issue) => issues.push(issue))
+      if (pulled.length === 0) {
+        const primary = issues[0]
+        const message = primary
+          ? primary.detail
+            ? `${primary.message} (${primary.detail})`
+            : primary.message
+          : `No skills discovered from ${source}`
+        throw new Skill.InvalidError({ path: source, message })
+      }
       return (await Promise.all(pulled.map(validateSkillDirectory))).flat()
     }
     return validateSkillDirectory(target).catch((error) => {

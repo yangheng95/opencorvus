@@ -82,6 +82,24 @@ export function normalizeGit(value: string) {
   return url.href
 }
 
+export function validateGitSource(
+  value: string,
+): { ok: true; source: string } | { ok: false; message: string } {
+  const trimmed = value.trim()
+  if (!trimmed) return { ok: false, message: "Git skill repository source must be non-empty" }
+  try {
+    return { ok: true, source: normalizeGit(trimmed) }
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.message && error.message !== "Invalid URL"
+          ? error.message
+          : "Invalid Git skill repository source. Use a Git URL (https://, ssh://, git@, file://), owner/repo shorthand, or absolute local path.",
+    }
+  }
+}
+
 export function slug(value: string) {
   return value
     .replace(/^[a-z]+:\/\//i, "")

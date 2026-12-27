@@ -24,7 +24,11 @@ export function sideChatIdentity(metadata: Record<string, unknown> | undefined) 
 
 export const SideChatSourceError = NamedError.create(
   "SideChatSourceError",
-  z.object({ message: z.string(), sessionID: z.string(), reason: z.enum(["nested", "archived"]) }),
+  z.object({
+    message: z.string(),
+    sessionID: z.string(),
+    reason: z.enum(["nested", "archived", "worktree_unsupported"]),
+  }),
 )
 
 export function sideChatInstructions(identity: z.infer<typeof SideChatIdentity>): string {

@@ -11,7 +11,7 @@ import { Filesystem } from "@/util/filesystem"
 import { withProcessLock, CROSS_PROCESS_LOCK_RETRY } from "@/util/process-lock"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
-import { existingRewindDirectory, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind-target"
+import { existingRewindDirectory, exactBaseNameOnDisk, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind-target"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const blobHash = z.string().regex(/^[a-f0-9]{64}$/, "Invalid checkpoint blob hash")
@@ -291,7 +291,7 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-async function observeTarget(filePath: string, executableAfter?: boolean, afterMode?: number) {
+async function observeTarget(filePath: string, executableAfter?: boolean, afterMode?: number, inspectDiskCase = false) {
   const directory = await existingRewindDirectory(filePath)
   if (!directory) return
   const bytes = await smallRegularFile(filePath)
@@ -300,7 +300,10 @@ async function observeTarget(filePath: string, executableAfter?: boolean, afterM
     if (afterMode !== undefined && mode !== (afterMode & 0o777)) return
     if (afterMode === undefined && executableAfter !== undefined && Boolean(mode & 0o100) !== executableAfter) return
   }
-  if (bytes !== null) return { directory, hash: bytes && sha256(bytes) }
+  if (bytes !== null) {
+    const baseName = bytes && inspectDiskCase ? await exactBaseNameOnDisk(filePath) : undefined
+    return { directory, hash: bytes && sha256(bytes), baseName }
+  }
 }
 
 // The same session lock protects staging, publication and restart reconciliation.
@@ -351,6 +354,8 @@ async function recoverRewind(sessionID: string, publish: PublishRewind) {
 
 type PreparedChange = {
   filePath: string
+  afterBaseName?: string
+  caseRename: boolean
   executableAfter?: boolean
   afterMode?: number
   after?: string
@@ -361,7 +366,12 @@ type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
 
 export type RewindFile = FileCheckpointEntry & {
   resumeBefore?: boolean
-  snapshot?: { known: boolean; executableAfter?: boolean; readBefore: () => Promise<Buffer | undefined> }
+  snapshot?: {
+    known: boolean
+    executableAfter?: boolean
+    afterFilePath?: string
+    readBefore: () => Promise<Buffer | undefined>
+  }
 }
 
 async function revertCheckpoints(sessionID: string, records: readonly FileCheckpointRecord[]) {
@@ -385,7 +395,15 @@ async function revertFiles(
   },
 ): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
-  const changes = new Map<string, { first: RewindFile; resumed?: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean; afterMode?: number }>()
+  const changes = new Map<string, {
+    first: RewindFile
+    resumed?: RewindFile
+    after?: string
+    afterFilePath?: string
+    continuous: boolean
+    executableAfter?: boolean
+    afterMode?: number
+  }>()
   for (const file of files) {
     const key = Filesystem.normalizeForCompare(file.filePath)
     const prior = changes.get(key)
@@ -394,6 +412,7 @@ async function revertFiles(
       changes.set(key, {
         first: file,
         after: file.afterHash,
+        afterFilePath: file.snapshot?.afterFilePath,
         continuous,
         executableAfter: file.snapshot?.executableAfter ?? file.executableAfter,
         afterMode: file.afterMode,
@@ -410,6 +429,8 @@ async function revertFiles(
     prior.executableAfter = file.snapshot?.executableAfter ?? file.executableAfter
     prior.afterMode = file.afterMode
     prior.after = file.afterHash
+    const nextAfterPath = file.snapshot?.afterFilePath ?? file.filePath
+    prior.afterFilePath = path.basename(nextAfterPath) !== path.basename(prior.first.filePath) ? nextAfterPath : undefined
   }
 
   const rewind = operation?.rewind
@@ -425,18 +446,24 @@ async function revertFiles(
         const afterMode = resumed ? resumed.beforeMode : chain.afterMode
         const executableAfter = resumed ? undefined : chain.executableAfter
         const filePath = path.resolve(first.filePath)
+        const expectedBeforeBaseName = path.basename(filePath)
+        const afterFilePath = resumed ? resumed.filePath : chain.afterFilePath
+        const afterBaseName = afterFilePath ? path.basename(afterFilePath) : undefined
+        const caseRename = process.platform === "win32" && Boolean(afterBaseName && afterBaseName !== expectedBeforeBaseName)
         if (!continuous || (first.existedBefore && !first.beforeHash)) {
           skippedFiles.push(filePath)
           continue
         }
-        const current = await observeTarget(filePath, executableAfter, afterMode)
-        if (current && current.hash === first.beforeHash &&
+        const current = await observeTarget(filePath, executableAfter, afterMode, caseRename)
+        const beforeCaseMatches = !caseRename || !current?.hash || current.baseName === expectedBeforeBaseName
+        if (current && current.hash === first.beforeHash && beforeCaseMatches &&
           (first.beforeMode === undefined || process.platform === "win32" || ((await lstat(filePath)).mode & 0o777) === first.beforeMode)) continue
-        if (!current || current.hash !== after) {
+        const afterCaseMatches = !caseRename || !current?.hash || current.baseName === afterBaseName
+        if (!current || current.hash !== after || !afterCaseMatches) {
           skippedFiles.push(filePath)
           continue
         }
-        const change: PreparedChange = { filePath, after, executableAfter, afterMode }
+        const change: PreparedChange = { filePath, afterBaseName, caseRename, after, executableAfter, afterMode }
         prepared.push(change)
         if (first.beforeHash) {
           const bytes = first.snapshot
@@ -481,9 +508,10 @@ async function revertFiles(
       }
       if (receipt) receipt.forkedSessionID = rewind?.forkedSessionID
       for (const change of prepared) {
-        const { filePath, after, replace, executableAfter, afterMode } = change
-        const current = await observeTarget(filePath, executableAfter, afterMode)
-        if (!current || current.hash !== after) {
+        const { filePath, afterBaseName, caseRename, after, replace, executableAfter, afterMode } = change
+        const current = await observeTarget(filePath, executableAfter, afterMode, caseRename)
+        const afterCaseMatches = !caseRename || !current?.hash || current.baseName === afterBaseName
+        if (!current || current.hash !== after || !afterCaseMatches) {
           skippedFiles.push(filePath)
           continue
         }
@@ -495,7 +523,24 @@ async function revertFiles(
         if (replace) {
           const dir = path.dirname(filePath)
           if (dir !== current.directory) await mkdir(dir, { recursive: true })
-          await Filesystem.renameAfterTransientContention(replace.temp, filePath)
+          const expectedBeforeBaseName = path.basename(filePath)
+          if (caseRename && current.baseName && current.baseName !== expectedBeforeBaseName) {
+            // NTFS MoveFileExW overwrites an existing entry in place, preserving
+            // its old directory-entry spelling. Move the stale spelling aside
+            // atomically before placing the restored filename so exact casing wins.
+            const existingPath = path.join(dir, current.baseName)
+            const caseBackup = path.join(dir, `.oc-revert-case-${randomUUID()}.tmp`)
+            await Filesystem.renameAfterTransientContention(existingPath, caseBackup)
+            try {
+              await Filesystem.renameAfterTransientContention(replace.temp, filePath)
+            } catch (error) {
+              await Filesystem.renameAfterTransientContention(caseBackup, existingPath).catch(() => undefined)
+              throw error
+            }
+            await unlink(caseBackup).catch(() => undefined)
+          } else {
+            await Filesystem.renameAfterTransientContention(replace.temp, filePath)
+          }
           delete change.replace
           if (hasInstance) FileTime.recordRevision(sessionID, replace.key, replace.revision)
         } else {

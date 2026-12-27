@@ -3,7 +3,6 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Skill } from "@/skill/skill"
-import { Discovery as SkillDiscovery } from "@/skill/discovery"
 import { ImportError as SkillImportError } from "@/skill/manager-bundles"
 import { SkillManager } from "@/skill/manager"
 import { PackageUpdateClient } from "@/package-update/client"
@@ -29,15 +28,7 @@ const SkillInvalidErrorSchema = z
   .meta({ ref: "SkillInvalidError" })
 
 const ProjectSkillInstallInput = SkillManager.InstallInput.superRefine((input, ctx) => {
-  if (input.kind !== "url") return
-  const checked = SkillDiscovery.validateRemoteSourceUrl(input.value)
-  if (!checked.ok) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["value"],
-      message: checked.message,
-    })
-  }
+  SkillManager.refineInstallSource(input, ctx)
 })
 
 export function SkillRoutes() {

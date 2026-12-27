@@ -284,15 +284,15 @@ export async function executeActiveTurn({
           return { kind: "continue", resetStep: true }
         }
       }
-      if (
-        !runRuntimeContractTurn &&
-        lastAssistant &&
-        isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
-      ) {
+      const completedReply =
+        lastAssistant && isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
+          ? lastAssistant
+          : inputHistory.findLast((message) => isCompletedReplyToUserMessage(message, lastUser.id))
+      if (!runRuntimeContractTurn && completedReply) {
         if (compaction) {
           // Settle the completed reply before servicing a pending compaction so
           // its reply waiters do not remain attached and trigger a duplicate turn.
-          flushCallbacks(sessionID, lastAssistant, directory, "reply")
+          flushCallbacks(sessionID, completedReply, directory, "reply")
           acceptedInputMessageIDs = undefined
           surfaceCache.clear()
         } else {
@@ -304,7 +304,7 @@ export async function executeActiveTurn({
               await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
             }
           }
-          flushCallbacks(sessionID, lastAssistant, directory, "reply")
+          flushCallbacks(sessionID, completedReply, directory, "reply")
           if (hasQueuedFollowUp) {
             if (MessageStore.hasPendingInput(sessionID)) {
               acceptedInputMessageIDs = undefined
@@ -329,7 +329,7 @@ export async function executeActiveTurn({
           const { waitForWake } = await beginStandby({
             sessionID,
             abort,
-            afterOrderKey: timelineMessageOrderKey(lastAssistant),
+            afterOrderKey: timelineMessageOrderKey(msgs.at(-1) ?? completedReply),
             ordinaryChat: session.kind === "assistant" && !session.parentID,
           })
           return { kind: "break", result: { type: "standby", waitForWake } }

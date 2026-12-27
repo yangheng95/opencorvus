@@ -415,11 +415,21 @@ export interface NormalizedExternalSkillData {
 
 const skillDecoder = new TextDecoder("utf-8", { fatal: true })
 
+export class InvalidSkillEncodingError extends Error {
+  override readonly name = "InvalidSkillEncodingError"
+  constructor(
+    readonly file: string,
+    options?: ErrorOptions,
+  ) {
+    super(`Skill file contains invalid UTF-8 byte sequence: ${file}`, options)
+  }
+}
+
 function decodeSkillDocument(bytes: Uint8Array, file: string): string {
   try {
     return skillDecoder.decode(bytes)
   } catch (cause) {
-    throw new Error("Skill file contains invalid UTF-8 byte sequence: " + file, { cause })
+    throw new InvalidSkillEncodingError(file, { cause })
   }
 }
 

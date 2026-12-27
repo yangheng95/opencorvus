@@ -1,4 +1,4 @@
-import { projectExecution } from "@/application/execution"
+import { projectExecution, sessionExecution } from "@/application/execution"
 import { enqueueTaskNotice } from "@/channel/ingress/outbound"
 import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
@@ -30,6 +30,8 @@ import { Event } from "@/engine/model"
 import { requestTaskControlScanInBackground } from "@/engine/task-root-ingress-delivery"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { SessionPromptState } from "@/session/prompt/state"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { observeProcessLiveness } from "@/engine/process-liveness"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import {
   createExecutionCancellationOrigin,
@@ -52,6 +54,8 @@ import { FifoPermitPool, mapBounded } from "@/util/queue"
 import { type TaskRow, taskDeletedInTransaction } from "@/engine/store"
 import {
   assertControlLeaseInTransaction,
+  controlLeaseAuthorityInTransaction,
+  releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
@@ -569,6 +573,58 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       })
       convergenceOwner.assertActive()
       logConvergenceStage("permission_decisions_settled")
+
+      // Close unfinished assistants and dead prompt owners left by a crashed
+      // prior process before sealing TaskStopSettled and absorbing ingress
+      // dispositions (otherwise startup scan skips terminal_inapplicable rows).
+      for (const sessionID of lifecycle.sessionIDs) {
+        convergenceOwner.assertActive()
+        const observed = SessionPromptOwner.observeCurrent(sessionID)
+        if (observed && observed.observation !== "dead_or_reused") continue
+        const unfinishedIDs = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
+        if (unfinishedIDs.length > 0) {
+          const completedAt = Date.now()
+          await sessionExecution.get().terminalize(
+            sessionID,
+            convergenceOwner.signal,
+            unfinishedIDs.map((messageID) => ({ messageID, completedAt })),
+          )
+        }
+        if (observed?.observation === "dead_or_reused") {
+          Database.immediateTransaction((db) => {
+            const current = SessionPromptOwner.currentInTransaction(db, sessionID)
+            if (current && SessionPromptOwner.sameAuthority(current, observed.authority)) {
+              SessionPromptOwner.releaseDeadInTransaction(db, { observed })
+            }
+          })
+        }
+      }
+      const deadIngressLeases: Array<{ ingressID: string; leaseID: string; ownerOccurrenceID: string }> = []
+      const preStopUnsettled = Database.use((db) =>
+        db
+          .select({ id: EngineTaskRootIngressTable.id })
+          .from(EngineTaskRootIngressTable)
+          .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
+          .all(),
+      )
+      for (const row of preStopUnsettled) {
+        const leaseAuth = Database.use((db) => controlLeaseAuthorityInTransaction(db, "task_root_ingress", row.id))
+        if (!leaseAuth) continue
+        let liveness: ReturnType<typeof observeProcessLiveness>
+        try {
+          liveness = observeProcessLiveness(leaseAuth.lease.owner_occurrence_id)
+        } catch {
+          continue
+        }
+        if (liveness === "dead_or_reused") {
+          deadIngressLeases.push({
+            ingressID: row.id,
+            leaseID: leaseAuth.lease.id,
+            ownerOccurrenceID: leaseAuth.lease.owner_occurrence_id,
+          })
+        }
+      }
+
       let stopSettledPub: Bus.Publication | undefined
       let releaseOwners: (() => Promise<void>) | undefined
       await ProcessSupervisor.withTaskCancellationBarrier(
@@ -608,6 +664,15 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
                 ),
               )
               .all()
+            for (const deadLease of deadIngressLeases) {
+              releaseControlLeaseInTransaction(db, {
+                target: "task_root_ingress",
+                targetID: deadLease.ingressID,
+                leaseID: deadLease.leaseID,
+                ownerOccurrenceID: deadLease.ownerOccurrenceID,
+                now,
+              })
+            }
             for (const row of unsettledIngresses) {
               if (
                 !taskStopCoversIngress(currentPending, {

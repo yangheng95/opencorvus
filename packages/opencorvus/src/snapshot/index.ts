@@ -16,7 +16,7 @@ import { inspectGitBlobs, parseTreeDiff, treeDiffArgs, type GitTreeChange, type 
 import { LruCache } from "../util/lru-cache"
 import { stageGitSourceEntries } from "../util/git-source-stage"
 import type { RewindFile } from "./checkpoint"
-import { existingRewindDirectory, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind-target"
+import { existingRewindDirectory, exactBaseNameOnDisk, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind-target"
 import {
   EMPTY_TREE_HASH as _EMPTY_TREE_HASH,
   EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT as _EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT,
@@ -183,7 +183,8 @@ export namespace Snapshot {
     hash: string
     before?: TreeEntry
     after?: TreeEntry
-    resumed?: { entry?: TreeEntry }
+    afterFile?: string
+    resumed?: { entry?: TreeEntry; file?: string }
     continuous: boolean
     removeBeforeCheckout?: string[]
   }
@@ -258,10 +259,11 @@ export namespace Snapshot {
         })
       }
       const canonicalFile = beforeMatches[0] ?? afterMatches[0] ?? spellings[0]!
+      const afterFile = afterMatches[0] && afterMatches[0] !== canonicalFile ? afterMatches[0] : undefined
       const first = beforeMatches[0] ? before.get(beforeMatches[0]) : undefined
       const last = afterMatches[0] ? after?.get(afterMatches[0]) : undefined
       const continuous = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
-      const resumed = spellings.some((file) => resume.has(file)) ? { entry: first } : undefined
+      const resumed = spellings.some((file) => resume.has(file)) ? { entry: first, file: canonicalFile } : undefined
       let removeBeforeCheckout: string[] | undefined
       if (first) {
         for (const spelling of spellings) {
@@ -273,6 +275,7 @@ export namespace Snapshot {
         hash: item.hash,
         before: first,
         after: last,
+        afterFile,
         continuous,
         resumed,
         removeBeforeCheckout,
@@ -306,7 +309,7 @@ export namespace Snapshot {
         const body = blobs.get(entry.id)?.body
         return body && (entry.mode === "100644" || entry.mode === "100755") ? sha256(body) : null
       }
-      for (const { file, before, after, continuous, resumed } of batch) {
+      for (const { file, before, after, afterFile, continuous, resumed } of batch) {
         const first = digest(before)
         const last = digest(after)
         files.push({
@@ -317,6 +320,7 @@ export namespace Snapshot {
           snapshot: {
             known: continuous && first !== null && last !== null,
             executableAfter: after && process.platform !== "win32" ? after.mode === "100755" : undefined,
+            ...(afterFile ? { afterFilePath: path.resolve(cwd, afterFile) } : {}),
             readBefore: async () => before ? (await read([{ before }])).get(before.id)?.body : undefined,
           },
         })
@@ -338,6 +342,8 @@ export namespace Snapshot {
           prior.continuous &&= step.continuous && sameEntry(prior.after, step.before)
           if (step.resumed) prior.resumed = step.resumed
           prior.after = step.after
+          const nextAfterFile = step.afterFile ?? step.file
+          prior.afterFile = nextAfterFile !== prior.file ? nextAfterFile : undefined
           if (prior.before) {
             prior.removeBeforeCheckout = recordRemoveBeforeCheckout(prior.removeBeforeCheckout, step.file, prior.file)
             for (const stale of step.removeBeforeCheckout ?? []) {
@@ -405,11 +411,20 @@ export namespace Snapshot {
     const skippedFiles: string[] = []
     for (const batch of gitPathBatches(changes.values(), change => change.file, MAX_SNAPSHOT_PATHS)) {
       const live = mode === "if-unchanged" ? await worktreeEntries(git, batch) : undefined
-      const eligible = batch.filter(({ file, before, after, continuous, resumed }) => {
+      const eligible = batch.filter(({ file, before, after, afterFile, continuous, resumed }) => {
         if (live) {
           const current = live.get(file)
-          if (current !== null && sameEntry(current, before)) return false
-          if (!continuous || current === null || !sameEntry(current, resumed ? resumed.entry : after)) {
+          const expectedAfterFile = resumed ? (resumed.file ?? file) : (afterFile ?? file)
+          const caseRename = process.platform === "win32" && path.basename(expectedAfterFile) !== path.basename(file)
+          const beforeCaseMatches = !caseRename || current?.baseName === path.basename(file)
+          const afterCaseMatches = !caseRename || current?.baseName === path.basename(expectedAfterFile)
+          if (current !== null && sameEntry(current, before) && beforeCaseMatches) return false
+          if (
+            !continuous ||
+            current === null ||
+            !sameEntry(current, resumed ? resumed.entry : after) ||
+            !afterCaseMatches
+          ) {
             skippedFiles.push(file)
             return false
           }
@@ -630,10 +645,10 @@ export namespace Snapshot {
   // safely, including a replacement link anywhere below the worktree root.
   async function worktreeEntries(git: string, changes: Change[]) {
     const root = currentProject().worktree
-    const entries = new Map<string, TreeEntry | null>()
+    const entries = new Map<string, (TreeEntry & { baseName?: string }) | null>()
     const files: string[] = []
     const directories = new Set<string>()
-    for (const { file } of changes) {
+    for (const { file, afterFile } of changes) {
       const absolute = path.join(root, file)
       if (!(await existingRewindDirectory(absolute, directories))) {
         entries.set(file, null)
@@ -647,8 +662,9 @@ export namespace Snapshot {
         entries.set(file, null)
         continue
       }
+      const baseName = process.platform === "win32" && afterFile ? await exactBaseNameOnDisk(absolute) : path.basename(file)
       files.push(file)
-      entries.set(file, { id: "", mode: stat.mode & 0o100 ? "100755" : "100644" })
+      entries.set(file, { id: "", mode: stat.mode & 0o100 ? "100755" : "100644", baseName })
     }
     if (files.length) {
       // Compare physical bytes, without rewriting them through a clean filter or

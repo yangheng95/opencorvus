@@ -187,6 +187,82 @@ export namespace SessionInboxRunner {
    * If the Session is currently unwinding an active cancellation, waking
    * input is routed to `next_turn` and registered on the closing generation.
    */
+  /**
+   * Re-drive an inbox-admitted user message that became stranded when a prior
+   * process crashed after committing admission (`skipPendingDelivery: true`)
+   * and before persisting its first assistant reply. Reuses the exact admitted
+   * `messageID` without creating a second user message.
+   */
+  export function recoverStrandedAdmittedInput(input: {
+    sessionID: string
+    directory: string
+    messageID?: string
+  }): boolean {
+    const { sessionID, directory } = input
+    if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) {
+      return false
+    }
+    const stranded = SessionInbox.findStrandedAdmittedInput(sessionID)
+    if (!stranded) return false
+    if (input.messageID && stranded.messageID !== input.messageID) return false
+    if (hasLocalTurnForInput(sessionID, directory, stranded.messageID)) return true
+    if (currentDrain(sessionID)) return true
+
+    const reservation = RuntimeExecutionSettlement.reserve(
+      "session_wake_loop",
+      `session-inbox-stranded:${sessionID}:${stranded.messageID}`,
+    )
+    const cancellationBridge = SessionPromptState.bindWakeCancellation({
+      reservation,
+      sessionID,
+      directory,
+      surface: "session-inbox-stranded-recovery",
+    })
+
+    const run = async () => {
+      try {
+        await runWithInitializedIndependentProject({
+          directory,
+          signal: reservation.signal,
+          fn: async () => {
+            await SessionPrompt.withPromptOwnerCapture(
+              sessionID,
+              (owner, started) => {
+                if (started) cancellationBridge.captureOwner(owner)
+              },
+              () => SessionPrompt.loop({ sessionID, reply_to_message_id: stranded.messageID }),
+              () => reservation.signal.throwIfAborted(),
+            )
+          },
+        })
+      } catch (error) {
+        if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
+          log.info("stranded inbox input recovery cancelled", { sessionID, messageID: stranded.messageID })
+          return
+        }
+        log.error("stranded inbox input recovery failed", {
+          sessionID,
+          messageID: stranded.messageID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+
+    const done = Promise.resolve()
+      .then(() => {
+        if (!reservation.signal.aborted) return run()
+      })
+      .finally(cancellationBridge.finish)
+    trackTurn(sessionID, {
+      kind: "user_turn",
+      directory,
+      messageID: stranded.messageID,
+      reservation,
+      done,
+    })
+    return true
+  }
+
   export function enqueueAndWake(
     input: SessionInbox.EnqueueInput & {
       directory: string
@@ -204,12 +280,17 @@ export namespace SessionInboxRunner {
 
     if (!wakeup) return result
     if (result.deduplicated) {
-      // A replay can recover an interrupted ownerless transfer or a wake
-      // stranded on a dead process owner. It cannot manufacture a new wake or
-      // reopen a Stop that already retired it.
+      // A replay can recover an interrupted ownerless transfer, a wake
+      // stranded on a dead process owner, or an already-admitted input whose
+      // owner died before persisting its first assistant reply. It cannot
+      // manufacture a new wake or reopen a Stop that already retired it.
       SessionInbox.afterCommit(() => {
         const outstanding = SessionPromptOwner.transferDeadOwnerWake(input.sessionID)
-        if (outstanding) wakeReleased(input.sessionID, directory, outstanding)
+        if (outstanding) {
+          wakeReleased(input.sessionID, directory, outstanding)
+          return
+        }
+        recoverStrandedAdmittedInput({ sessionID: input.sessionID, directory })
       })
       return result
     }
@@ -226,7 +307,13 @@ export namespace SessionInboxRunner {
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
     const result = SessionInbox.requestResume(input.sessionID)
-    if (result.resumed) wakeAfterCommit(input.sessionID, input.directory, "resume", result.view.revision)
+    if (result.resumed) {
+      wakeAfterCommit(input.sessionID, input.directory, "resume", result.view.revision)
+      return result
+    }
+    if (recoverStrandedAdmittedInput({ sessionID: input.sessionID, directory: input.directory })) {
+      return { resumed: true, view: result.view }
+    }
     return result
   }
 

@@ -8,6 +8,8 @@ import { Bus } from "@/bus"
 import { ProjectTable } from "@/project/project.sql"
 import { joinProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
+import { hasAuthoredInput } from "@/control/message-schema"
+import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { CHANNEL_CAUSATION_SOURCE, ChannelIngressInput, ChannelIngressResult } from "./ingress/schema"
 import { inspect as inspectIngress, assertCurrentOwner } from "./ingress/inspection"
@@ -85,6 +87,14 @@ export namespace ChannelIngress {
     return owned
   }
 
+  export const ChannelIngressValidationError = NamedError.create(
+    "ChannelIngressValidationError",
+    z.object({
+      message: z.string(),
+      path: z.string(),
+    }),
+  )
+
   async function executeOwnedMessage(input: z.output<typeof ChannelIngressInput>) {
     const acceptedID = Identifier.deterministic(
       "call",
@@ -125,6 +135,12 @@ export namespace ChannelIngress {
         const root = input.reply_to ? conversationRoot(db, input.platform, input.channel, input.thread) : input.thread
         input = { ...input, thread: root }
         const selection = selectEffect(input)
+        if (selection.effect?.kind === "control" && !hasAuthoredInput(input.text, input.attachments)) {
+          throw new ChannelIngressValidationError({
+            path: "text",
+            message: "Control message requires text or an attachment",
+          })
+        }
         const row = {
           id: acceptedID,
           project_id: Instance.project.id,

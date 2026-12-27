@@ -401,6 +401,9 @@ export function SessionLifecycleRoutes() {
             400,
           )
         }
+        if (body.purpose === "side-chat" && body.isolation === "worktree") {
+          return c.json(badRequestBody("Cannot open a side chat in an isolated worktree."), 400)
+        }
         const session = await assertActiveProjectSession(sessionID)
         if (body.purpose !== "side-chat") {
           assertPublicSessionOperationAuthority(session, "session.fork")

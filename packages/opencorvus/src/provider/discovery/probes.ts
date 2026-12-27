@@ -197,10 +197,14 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
   // 3. Static shell / dotenv / PowerShell / Fish files + Windows HKCU\Environment + local runtimes + external CLIs (concurrent).
   const ollamaOrigin = resolveLoopbackRuntimeOrigin(input.probe?.ollamaOrigin ?? processEnv.OLLAMA_HOST, 11_434)
   const lmstudioOrigin = resolveLoopbackRuntimeOrigin(input.probe?.lmstudioOrigin, 1_234)
+  const isolatedProfile = Boolean(
+    processEnv.OPENCORVUS_TEST_PROCESS_ROOT?.trim() || processEnv.OPENCORVUS_TEST_HOME?.trim(),
+  )
+  const shouldReadRegistry = Boolean(input.probe?.readRegistryEnv) || !isolatedProfile
 
   const [envFiles, registryEnv, ollamaRuntime, lmstudioRuntime, awsProfiles, gcloudInfo] = await Promise.all([
     collectStaticEnvFiles({ home, platform, projectDirectory }),
-    readRegistry(),
+    shouldReadRegistry ? readRegistry() : Promise.resolve<Record<string, string>>({}),
     probeOllamaRuntime({ origin: ollamaOrigin, home, which, fetchFn }),
     probeLmStudioRuntime({ origin: lmstudioOrigin, home, which, fetchFn }),
     discoverAwsProfilesAtHome(home, processEnv),

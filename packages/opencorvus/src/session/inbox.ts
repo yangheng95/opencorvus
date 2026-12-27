@@ -11,7 +11,9 @@ import {
   materialize,
   appendEvent,
   retireDeletedChildWakes,
+  findStrandedAdmittedInputInTransaction,
 } from "./inbox-replay"
+import { operatorInputStop } from "./completed-reply"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
@@ -815,5 +817,16 @@ export namespace SessionInbox {
     const currentView = view(sessionID)
     publishView(currentView, false, options?.ifChanged === true)
     return currentView
+  }
+
+  /**
+   * Find an inbox-admitted user input stranded by a crash before its first
+   * assistant row was persisted (excluding operator-stopped inputs).
+   */
+  export function findStrandedAdmittedInput(sessionID: string): { messageID: string; claimID: string } | undefined {
+    const found = Database.readSnapshot((db) => findStrandedAdmittedInputInTransaction(db, sessionID))
+    if (!found) return undefined
+    if (operatorInputStop(sessionID, found.messageID)) return undefined
+    return found
   }
 }

@@ -9,7 +9,9 @@ import z from "zod"
 import { isPathAllowed } from "@/file/paths"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
+import { Filesystem } from "@/util/filesystem"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { formatContentDisposition } from "../content-disposition"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, AttachmentDownloadFilenameSchema, DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
@@ -70,7 +72,7 @@ function attachmentHeaders(name: string, reference: AttachmentStore.Reference, b
     "content-length": String(reference.size),
     "cache-control": "public, max-age=31536000, immutable",
     "x-content-type-options": "nosniff",
-    "content-disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(downloadFilename ?? reference.filename ?? name).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+    "content-disposition": formatContentDisposition(disposition, downloadFilename ?? reference.filename ?? name),
   }
   return headers
 }
@@ -100,14 +102,9 @@ async function assertExplicitAttachmentProjectBoundary(
     headerDirectory: c.req.header("x-opencorvus-directory"),
   })
   if (!rawDirectory) return
-  let decoded = rawDirectory
-  try {
-    decoded = decodeURIComponent(rawDirectory)
-  } catch {
-    // Use raw value when not percent-encoded.
-  }
+  const directory = Filesystem.resolve(rawDirectory)
   const active = Instance.current()
-  const expectedProjectID = active ? active.project.id : (await Project.fromDirectory(decoded)).project.id
+  const expectedProjectID = active ? active.project.id : (await Project.fromDirectory(directory)).project.id
   if (projectID !== expectedProjectID) {
     throw new AttachmentStore.ProjectBoundaryError({
       url: `/attachment/${projectID}/${name}`,
@@ -249,6 +246,14 @@ export const AttachmentRoutes = lazy(() =>
             description: "Verified original attachment reference",
             content: { "application/json": { schema: resolver(AttachmentReference) } },
           },
+          403: {
+            description: "Attachment belongs to another project",
+            content: {
+              "application/json": {
+                schema: resolver(AttachmentStore.ProjectBoundaryError.Schema),
+              },
+            },
+          },
           404: { description: "Not found" },
         },
       }),
@@ -284,6 +289,14 @@ export const AttachmentRoutes = lazy(() =>
           400: {
             description: "Invalid filename or named download combined with an image variant",
             content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, z.object({ message: z.string() })])) } },
+          },
+          403: {
+            description: "Attachment belongs to another project",
+            content: {
+              "application/json": {
+                schema: resolver(AttachmentStore.ProjectBoundaryError.Schema),
+              },
+            },
           },
           404: {
             description: "Unknown attachment or variant",

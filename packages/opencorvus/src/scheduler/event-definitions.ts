@@ -3,6 +3,7 @@ import { Database, and, eq, sql } from "@/storage/db"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
+import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { Wildcard } from "@/util/wildcard"
 import { Identifier } from "@/id/id"
@@ -100,6 +101,14 @@ export function list(projectID: string): EventJobView[] {
     }))
 }
 
+export const EventJobValidationError = NamedError.create(
+  "EventJobValidationError",
+  z.object({
+    path: z.string(),
+    message: z.string(),
+  }),
+)
+
 async function assertSessionInProject(input: { sessionId?: string; projectId: string }) {
   const sessionId = input.sessionId
   if (!sessionId) return
@@ -111,13 +120,10 @@ async function assertSessionInProject(input: { sessionId?: string; projectId: st
       .where(eq(SessionTable.id, sessionId))
       .get()
     if (session?.kind === "mission" && !currentMissionExecutionClosureInTransaction(db, sessionId)) {
-      throw new z.ZodError([
-        {
-          code: "custom",
-          path: ["sessionId"],
-          message: "Mission draft must be started before subscribing events against its session",
-        },
-      ])
+      throw new EventJobValidationError({
+        path: "sessionId",
+        message: "Mission draft must be started before subscribing events against its session",
+      })
     }
   })
 }
@@ -187,6 +193,17 @@ async function createEventJob(
     const replay = Database.immediateTransaction(readAccepted)
     if (replay) return definitionReceiptInTransaction(replay)
   }
+  const normalizedName = input.name.trim()
+  if (!normalizedName) {
+    throw new EventJobValidationError({ path: "name", message: "Event job name must be non-empty" })
+  }
+  const normalizedEventType = input.eventType.trim()
+  if (!normalizedEventType) {
+    throw new EventJobValidationError({ path: "eventType", message: "Event type must be non-empty" })
+  }
+  if (!input.prompt.trim()) {
+    throw new EventJobValidationError({ path: "prompt", message: "Event job prompt must be non-empty" })
+  }
   await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
   const row = Database.immediateTransaction((db) => {
     assertSchedulerProjectOwner(db, {
@@ -203,8 +220,8 @@ async function createEventJob(
         revision: 1,
         project_id: input.projectId,
         session_id: input.sessionId,
-        name: input.name,
-        event_type: input.eventType,
+        name: normalizedName,
+        event_type: normalizedEventType,
         match_json: input.match,
         prompt: input.prompt,
         enabled: true,

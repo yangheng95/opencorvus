@@ -5,7 +5,12 @@ import { RUNTIME_EXECUTION_KINDS } from "../runtime/execution-settlement"
 import { SkillMarket } from "../skill/market"
 import { MissionSessionAuthorityError } from "../mission/public-session-authority"
 import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
-import { IncompleteSessionForkError, RewindPreviewStaleError, TaskBoundSessionForkError } from "../session/fork-errors"
+import {
+  IncompleteSessionForkError,
+  RewindPreviewStaleError,
+  SessionForkReplayConflictError,
+  TaskBoundSessionForkError,
+} from "../session/fork-errors"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "../expert-squad/catalog-cursor"
 
 export const archiveTargetChangedStatus = [ArchiveTargetChangedError.name, 409] as const
@@ -245,6 +250,7 @@ const forkConflicts = [
   MissionSessionAuthorityError.Schema,
   TaskBoundSessionForkError.Schema,
   IncompleteSessionForkError.Schema,
+  SessionForkReplayConflictError.Schema,
 ] as const
 
 export const SessionRewindConflict = {

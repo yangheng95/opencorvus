@@ -3,7 +3,7 @@ import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-sq
 import { NamedError } from "@opencorvus-ai/util/error"
 import path from "path"
 import z from "zod"
-import { parseSkillDocument } from "./external"
+import { InvalidSkillEncodingError, parseSkillDocument } from "./external"
 import { CapabilityRules } from "@/capability/rules"
 import { SkillNameSchema } from "./name"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
@@ -96,7 +96,14 @@ export const ImportFileInput = z
 export const ImportError = NamedError.create(
   "SkillImportError",
   z.object({
-    reason: z.enum(["invalid_zip", "invalid_archive", "missing_skill_md", "duplicate_identity", "invalid_name"]),
+    reason: z.enum([
+      "invalid_zip",
+      "invalid_archive",
+      "invalid_utf8",
+      "missing_skill_md",
+      "duplicate_identity",
+      "invalid_name",
+    ]),
     message: z.string(),
   }),
 )
@@ -300,7 +307,15 @@ function parseSkillRoots(files: NormalizedSkillFile[]) {
   return skillFiles.map((skillFile) => {
     const rootPath = path.posix.dirname(skillFile.path)
     const root = rootPath === "." ? "" : rootPath
-    const parsed = parseSkillDocument(skillFile.bytes, skillFile.path)
+    let parsed: ReturnType<typeof parseSkillDocument>
+    try {
+      parsed = parseSkillDocument(skillFile.bytes, skillFile.path)
+    } catch (error) {
+      if (error instanceof InvalidSkillEncodingError) {
+        throw new ImportError({ reason: "invalid_utf8", message: error.message }, { cause: error })
+      }
+      throw error
+    }
     const definition = parseDefinition(parsed.data, skillFile.path)
     const info = {
       name: definition.name,
