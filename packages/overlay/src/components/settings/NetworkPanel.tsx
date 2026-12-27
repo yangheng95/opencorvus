@@ -255,7 +255,14 @@ export default function NetworkPanel() {
     feedbackTimer = undefined
   })
 
-  function settleWriteError(owner: NetworkOperationOwner, error: unknown, failedKey: string, removing: boolean) {
+  function settleWriteError(
+    owner: NetworkOperationOwner,
+    error: unknown,
+    failedKey: string,
+    removing: boolean,
+    trigger?: HTMLButtonElement,
+    hadFocus = false,
+  ) {
     const evidence = projectConfigWriteEvidence(error)
     if (evidence.kind !== "committed") {
       if (ownsScope(owner)) setError({ key: failedKey, details: formatErrorDetails(error) })
@@ -263,6 +270,7 @@ export default function NetworkPanel() {
     }
     const proxy = (evidence.config.network as { proxy?: unknown } | undefined)?.proxy
     recordProxyCommit(owner, removing ? proxy ? "inherited" : "deleted" : "saved")
+    restoreFocusAfterProxyCommit(owner, trigger, hadFocus)
     if (!ownsScope(owner)) return
     setError({ warning: true, details: formatErrorDetails(error), key: ownsCurrentDraft(owner)
       ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning" })
@@ -351,12 +359,29 @@ export default function NetworkPanel() {
     return result ? formatNetworkProxyTestFeedback(result) : undefined
   }
 
-  async function saveProxy() {
+  function restoreFocusAfterProxyCommit(owner: NetworkOperationOwner, trigger: HTMLButtonElement | undefined, hadFocus: boolean): void {
+    if (!hadFocus) return
+    queueMicrotask(() => {
+      if (!ownsScope(owner)) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== trigger && active.isConnected) return
+      const target =
+        urlInput?.isConnected && !urlInput.disabled
+          ? urlInput
+          : projectScopeTrigger?.isConnected
+            ? projectScopeTrigger
+            : undefined
+      target?.focus({ preventScroll: true })
+    })
+  }
+
+  async function saveProxy(trigger?: HTMLButtonElement) {
     if (busy() || !proxyFormReady() || !proxyDirty()) return
     clearFeedback()
     const input = readProxyInput()
     if (!validateProxyInput(input, false)) return
     const owner = captureOwner()
+    const hadFocus = Boolean(trigger && document.activeElement === trigger)
 
     setWrite("save")
     try {
@@ -373,17 +398,19 @@ export default function NetworkPanel() {
         return
       }
       recordProxyCommit(owner, nextProxy === null && savedConfig.network?.proxy ? "inherited" : "saved")
+      restoreFocusAfterProxyCommit(owner, trigger, hadFocus)
     } catch (err) {
-      settleWriteError(owner, err, "network.proxy.save_failed", !input.proxyUrl)
+      settleWriteError(owner, err, "network.proxy.save_failed", !input.proxyUrl, trigger, hadFocus)
     } finally {
       if (ownsScope(owner)) setWrite(undefined)
     }
   }
 
-  async function deleteProxy() {
+  async function deleteProxy(trigger?: HTMLButtonElement) {
     if (busy() || !proxyFormReady() || !proxyConfigured()) return
     clearFeedback()
     const owner = captureOwner()
+    const hadFocus = Boolean(trigger && document.activeElement === trigger)
 
     setWrite("delete")
     try {
@@ -393,8 +420,9 @@ export default function NetworkPanel() {
         return
       }
       recordProxyCommit(owner, savedConfig.network?.proxy ? "inherited" : "deleted")
+      restoreFocusAfterProxyCommit(owner, trigger, hadFocus)
     } catch (err) {
-      settleWriteError(owner, err, "network.proxy.delete_failed", true)
+      settleWriteError(owner, err, "network.proxy.delete_failed", true, trigger, hadFocus)
     } finally {
       if (ownsScope(owner)) setWrite(undefined)
     }
@@ -659,7 +687,7 @@ export default function NetworkPanel() {
                   variant="outline"
                   size="md"
                   tone="danger"
-                  onClick={() => void deleteProxy()}
+                  onClick={(event) => void deleteProxy(event.currentTarget)}
                   disabled={!proxyConfigured()}
                   aria-disabled={busy() || undefined}
                   aria-busy={deleting() || undefined}
@@ -676,7 +704,7 @@ export default function NetworkPanel() {
                   size="md"
                   tone="accent"
                   data-ui="network-proxy-save"
-                  onClick={() => void saveProxy()}
+                  onClick={(event) => void saveProxy(event.currentTarget)}
                   disabled={!proxyDirty()}
                   aria-disabled={busy() || undefined}
                   aria-busy={saving() || undefined}

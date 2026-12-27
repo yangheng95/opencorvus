@@ -67,6 +67,23 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     if (dockMode() === "real" && extensionReady()) return "ready"
     return "idle"
   }
+  const handleDisconnect = () => {
+    const ownedFocus = Boolean(
+      refs.panelElement &&
+      document.activeElement instanceof Node &&
+      refs.panelElement.contains(document.activeElement),
+    )
+    live.disconnect()
+    if (!ownedFocus) return
+    queueMicrotask(() => {
+      if (!panelActive()) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement) return
+      const input = refs.addressInput
+      if (input?.isConnected && !input.disabled) input.focus({ preventScroll: true })
+    })
+  }
+
   return (
     <section
       ref={refs.panelElement}
@@ -130,7 +147,24 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               title={t("browser_preview.navigation.back_title")}
               aria-label={t("browser_preview.navigation.back_title")}
               disabled={!canNavigateBack()}
-              onClick={() => navigatePreview("back")}
+              onClick={(event) => {
+                const trigger = event.currentTarget
+                const hadFocus = document.activeElement === trigger
+                const chrome = trigger.closest<HTMLElement>('[data-ui="browser-preview-chrome"]')
+                navigatePreview("back")
+                if (!hadFocus) return
+                queueMicrotask(() => {
+                  if (!trigger.disabled) return
+                  const active = document.activeElement
+                  if (active && active !== document.body && active !== trigger && active.isConnected) return
+                  const fallback =
+                    chrome?.querySelector<HTMLElement>('[data-ui="browser-preview-forward"]:enabled') ??
+                    chrome?.querySelector<HTMLElement>('[data-ui="browser-preview-address-form"] input:not(:disabled)')
+                  if (fallback?.isConnected && fallback.getClientRects().length > 0) {
+                    fallback.focus({ preventScroll: true })
+                  }
+                })
+              }}
             >
               <Icon name="nav-back" />
             </Button>
@@ -143,7 +177,24 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               title={t("browser_preview.navigation.forward_title")}
               aria-label={t("browser_preview.navigation.forward_title")}
               disabled={!canNavigateForward()}
-              onClick={() => navigatePreview("forward")}
+              onClick={(event) => {
+                const trigger = event.currentTarget
+                const hadFocus = document.activeElement === trigger
+                const chrome = trigger.closest<HTMLElement>('[data-ui="browser-preview-chrome"]')
+                navigatePreview("forward")
+                if (!hadFocus) return
+                queueMicrotask(() => {
+                  if (!trigger.disabled) return
+                  const active = document.activeElement
+                  if (active && active !== document.body && active !== trigger && active.isConnected) return
+                  const fallback =
+                    chrome?.querySelector<HTMLElement>('[data-ui="browser-preview-back"]:enabled') ??
+                    chrome?.querySelector<HTMLElement>('[data-ui="browser-preview-address-form"] input:not(:disabled)')
+                  if (fallback?.isConnected && fallback.getClientRects().length > 0) {
+                    fallback.focus({ preventScroll: true })
+                  }
+                })
+              }}
             >
               <Icon name="nav-forward" />
             </Button>
@@ -309,7 +360,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             realTabs={realTabs()}
             viewportBarOpen={viewportBarOpen()}
             onToggleViewportBar={() => setViewportBarOpen((open) => !open)}
-            onDisconnect={() => live.disconnect()}
+            onDisconnect={handleDisconnect}
           />
         </Show>
         <Show when={webEmbedHostMode() && embedFrameDiverged() && stageKind() === "web-iframe"}>

@@ -34,6 +34,7 @@ export function ComposerReasoningSelector(props: { disclosure: Disclosure; disab
     <Show when={state().availableVariants.length > 0}>
       <div class="composer-reasoning-selector" data-ui="composer-reasoning-selector">
         <DropdownMenu.Root
+          modal={false}
           open={!props.disabled && props.disclosure.open()}
           onOpenChange={(next) => {
             if (props.disabled) props.disclosure.close()

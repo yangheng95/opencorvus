@@ -51,6 +51,7 @@ export function ChatComposerToolbar(input: {
     <div class="composer-toolbar-options" data-presentation={toolbarLayout() === "overflow" ? "menu" : toolbarLayout()}>
       <Show when={!props.conversationActive}>
         <DropdownMenu.Root
+          modal={false}
           open={launchModes.open()}
           onOpenChange={launchModes.set}
           placement="top-start"

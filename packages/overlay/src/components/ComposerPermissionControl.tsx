@@ -85,6 +85,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
 
   return (
     <DropdownMenu.Root
+      modal={false}
       open={!props.disabled && props.disclosure.open()}
       onOpenChange={(next) => {
         if (props.disabled) props.disclosure.close()

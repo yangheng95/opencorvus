@@ -19,12 +19,25 @@ export function VcsCommitForm(props: {
 }) {
   const git = props.controller
   const drawer = props.drawer
+  let messageInputEl: HTMLTextAreaElement | undefined
   const pending = (action: VcsCommitAction) => git.pendingAction() === action
   const scopeLabel = () => t(git.scope() === "all" ? "git_review.commit_all" : "git_review.commit_staged")
   const failure = () => {
     const result = git.result()
     const push = git.pushResult()
     return result && "error" in result ? result.error : push?.ok === false ? push.error : undefined
+  }
+  const confirmAndRestoreFocus = (trigger: HTMLButtonElement) => {
+    const hadFocus = document.activeElement === trigger
+    git.confirm()
+    if (!hadFocus) return
+    queueMicrotask(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected) return
+      if (messageInputEl?.isConnected && !messageInputEl.disabled && messageInputEl.getClientRects().length > 0) {
+        messageInputEl.focus({ preventScroll: true })
+      }
+    })
   }
   return (
     <>
@@ -40,7 +53,7 @@ export function VcsCommitForm(props: {
               disabled={!git.info()}
               aria-disabled={git.busy() || undefined}
               aria-busy={git.busy() || undefined}
-              onClick={git.confirm}
+              onClick={(event) => confirmAndRestoreFocus(event.currentTarget)}
             >
               {t("project_runtime.git_use_current_branch", { branch: props.branchLabel })}
             </Button>
@@ -62,7 +75,7 @@ export function VcsCommitForm(props: {
               data-ui="vcs-commit-confirm-scope"
               aria-disabled={git.busy() || undefined}
               aria-busy={git.busy() || undefined}
-              onClick={git.confirm}
+              onClick={(event) => confirmAndRestoreFocus(event.currentTarget)}
             >
               {t("git_review.confirm_scope_action", { scope: scopeLabel() })}
             </Button>
@@ -87,7 +100,10 @@ export function VcsCommitForm(props: {
           </Button>
         </div>
         <AutoGrowTextarea
-          ref={props.inputRef}
+          ref={(el) => {
+            messageInputEl = el
+            props.inputRef?.(el)
+          }}
           class={drawer ? "changes-commit-drawer__input" : "project-runtime-commit-message"}
           data-ui={drawer ? "changes-commit-input" : "project-runtime-commit-message"}
           value={git.draft() ?? git.message()}

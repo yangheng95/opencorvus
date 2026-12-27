@@ -195,7 +195,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
           <Show
             when={!artifact.loading}
             fallback={
-              <div class="msg-artifact-state" role="status">
+              <div class="msg-artifact-state" role="status" data-viewport-loading="true">
                 {t("artifact.loading")}
               </div>
             }

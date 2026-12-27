@@ -279,7 +279,19 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     takeOverFullscreenReturn()
     if (event.defaultPrevented || event.altKey || event.metaKey || event.shiftKey) return
     if (event.ctrlKey && event.key !== "Home" && event.key !== "End") return
-    if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"]')) return
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"]',
+      )
+    ) return
+    if (
+      !event.ctrlKey &&
+      event.target instanceof Element &&
+      event.target.closest(
+        '[role="application"], [role="tree"], [role="treeitem"], [role="listbox"], [role="grid"], [role="tablist"]',
+      )
+    ) return
     if (event.key === "End") {
       if (hasNestedVerticalScrollTarget(event.target)) return
       rememberInputIntent("down")

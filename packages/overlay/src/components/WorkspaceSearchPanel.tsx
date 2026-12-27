@@ -202,7 +202,14 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                 tone="accent"
                 class="workspace-search-panel__replace-all"
                 data-ui="workspace-search-replace-all"
-                disabled={replacing() || loading() || !preview()}
+                disabled={
+                  replacing() ||
+                  loading() ||
+                  !preview() ||
+                  !visibleGroups().some((group) =>
+                    preview()!.files.some((file) => file.path === group.path && file.replacementCount > 0),
+                  )
+                }
                 aria-busy={replacing() || undefined}
                 title={t("workspace_search.replace_all")}
                 onClick={() => void replaceAllVisible()}
@@ -530,7 +537,13 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                   tone="accent"
                                   class="workspace-search-group__action-btn"
                                   data-ui="workspace-search-replace-file"
-                                  disabled={replacing() || loading() || !preview()}
+                                  disabled={
+                                    replacing() ||
+                                    loading() ||
+                                    !preview()?.files.some(
+                                      (file) => file.path === group.path && file.replacementCount > 0,
+                                    )
+                                  }
                                   aria-busy={replacing() || undefined}
                                   title={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   aria-label={t("workspace_search.replace_in_file", { file: group.fileName })}
@@ -553,6 +566,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                 aria-label={t("workspace_search.dismiss_file", { file: group.fileName })}
                                 onClick={(event) => {
                                   event.stopPropagation()
+                                  if (document.activeElement === event.currentTarget) focusSearchInput()
                                   dismissFileGroup(group.path)
                                 }}
                               >
@@ -652,6 +666,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                           aria-label={workspaceSearchDismissRowLabel(match, t, localeTag())}
                                           onClick={(event) => {
                                             event.stopPropagation()
+                                            if (document.activeElement === event.currentTarget) focusSearchInput()
                                             dismissSingleMatch(match)
                                           }}
                                         >

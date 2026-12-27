@@ -373,7 +373,7 @@ export function ChatComposer(props: ChatComposerProps) {
                       : props.placeholder?.trim() || t("chat.placeholder")
                     : props.unavailableReason ?? t("chat.placeholder_disabled")
               }
-              title={t("chat.tip")}
+              aria-label={props.placeholder?.trim() || t("chat.placeholder")}
               value={text()}
               data-ui={props.textareaDataUI}
               aria-autocomplete={prediction.text() ? "inline" : "list"}

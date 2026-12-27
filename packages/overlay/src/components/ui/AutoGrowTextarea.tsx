@@ -39,9 +39,11 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
     const scrollTop = el.scrollTop
     const editingEnd = revealEditingEnd && el.ownerDocument.activeElement === el &&
       el.selectionStart === el.value.length && el.selectionEnd === el.value.length
-    // Reset to auto first so scrollHeight reflects the natural content height
-    // rather than the previously-pinned height.
-    el.style.height = "auto"
+    // Collapse height and min-height to 0px during measurement so neither an
+    // older inline height nor a flex container's stretched min-height inflates
+    // scrollHeight beyond natural text height.
+    el.style.minHeight = "0px"
+    el.style.height = "0px"
     const cs = getComputedStyle(el)
     const height = autoGrowHeight({
       scrollHeight: el.scrollHeight,
@@ -53,6 +55,7 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
       borderBox: cs.boxSizing === "border-box",
       maxLines: local.maxLines ?? DEFAULT_MAX_VISIBLE_LINES,
     })
+    el.style.minHeight = ""
     el.style.height = `${height}px`
     // Measuring must preserve a reader's viewport. Value changes also keep an
     // actual end caret visible when an edit grows beyond the line cap.

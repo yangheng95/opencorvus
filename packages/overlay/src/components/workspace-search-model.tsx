@@ -284,7 +284,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         setDismissedFiles(new Set<string>())
         setDismissedMatchKeys(new Set<string>())
         const trimmedTerm = pattern.trim()
-        if (trimmedTerm && next.totalMatches > 0) {
+        if (trimmedTerm && next.totalMatches > 0 && (immediate || historyCursor() === -1)) {
           setSearchHistory((current) => {
             const updated = recordSearchHistoryEntry(current, {
               pattern: trimmedTerm,

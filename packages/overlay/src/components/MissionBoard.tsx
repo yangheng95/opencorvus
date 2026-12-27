@@ -2,7 +2,7 @@ import { createComputed, createEffect, createMemo, createSignal, createUniqueId,
 import { captureMissionDeletion, confirmMissionDeletion, type MissionDeletion } from "../services/mission-deletion"
 import type { ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome } from "../services/expert-squad"
-import type { MissionBoardLane, MissionDraftEditInput, MissionRecord } from "../services/mission"
+import { MISSION_BOARD_LANES, type MissionBoardLane, type MissionDraftEditInput, type MissionRecord } from "../services/mission"
 import { missionBoardStore, reloadMissionBoard, resolvePendingMissionDraftReceipt } from "../services/mission-board"
 import { formatErrorDetails } from "../services/diagnostics"
 import { distinctProjectDirectories } from "../services/work-ledger"
@@ -158,27 +158,70 @@ export function MissionBoard(props: MissionBoardProps) {
     pageViewport: (action) => layout() === "list" ? lanesElement : action.closest<HTMLElement>(".mission-board-lane__cards"),
     pageRow: (action) => action.closest<HTMLElement>('[data-ui="mission-board-card"]'),
   })
-  // Moving an existing card during list reconciliation can blur its focused control.
+  const laneMissions = (lane: MissionBoardLane) => visibleMissions().filter((mission) => mission.boardLane === lane)
+  const laneLayoutSignature = createMemo(() =>
+    `${layout()}:${MISSION_BOARD_LANES.map((lane) => `${lane}=${laneMissions(lane).length}`).join(",")}`,
+  )
+  // Moving an existing card or hiding an emptied lane during list reconciliation can blur its focused control.
   createComputed(
-    on(visibleMissions, () => {
+    on([visibleMissions, laneLayoutSignature], () => {
       const viewport = lanesElement
       if (!viewport) return
       const owner = viewport.ownerDocument
       const control = owner.activeElement
-      if (
-        !(control instanceof HTMLElement) ||
-        !viewport.contains(control) ||
-        !control.closest('[data-ui="mission-board-card"]')
-      ) return
+      if (!(control instanceof HTMLElement) || !viewport.contains(control)) return
+      const isCardControl = Boolean(control.closest('[data-ui="mission-board-card"]'))
+      const focusedLane = !isCardControl
+        ? (control.matches(".mission-board-lane__header h2")
+            ? (control.closest<HTMLElement>(".mission-board-lane")?.dataset.lane as MissionBoardLane | undefined)
+            : undefined)
+        : undefined
+      if (!isCardControl && !focusedLane) return
       const authority = captureApiAuthority()
       queueMicrotask(() => {
+        if (!mounted || lanesElement !== viewport || !isApiAuthorityCurrent(authority)) return
+        if (focusedLane) {
+          const active = owner.activeElement
+          if (active && active !== owner.body && active !== control) return
+          const laneHidden =
+            (layout() === "list" && laneMissions(focusedLane).length === 0) ||
+            !control.isConnected ||
+            control.getClientRects().length === 0 ||
+            Boolean(control.closest('[hidden], [inert], [aria-hidden="true"]'))
+          if (!laneHidden) return
+          const idx = MISSION_BOARD_LANES.indexOf(focusedLane)
+          const order = [
+            ...MISSION_BOARD_LANES.slice(idx + 1),
+            ...MISSION_BOARD_LANES.slice(0, idx).reverse(),
+          ]
+          for (const candidateLane of order) {
+            const heading = laneHeadings[candidateLane]
+            if (
+              heading?.isConnected &&
+              (layout() !== "list" || laneMissions(candidateLane).length > 0) &&
+              heading.getClientRects().length > 0 &&
+              !heading.closest('[hidden], [inert], [aria-hidden="true"]')
+            ) {
+              heading.focus({ preventScroll: true })
+              return
+            }
+          }
+          const statusBtn = viewport.parentElement?.querySelector<HTMLButtonElement>(
+            ".mission-board__status-navigation button:enabled",
+          )
+          if (statusBtn?.isConnected && statusBtn.getClientRects().length > 0) {
+            statusBtn.focus({ preventScroll: true })
+            return
+          }
+          if (titleHeading?.isConnected && titleHeading.getClientRects().length > 0) {
+            titleHeading.focus({ preventScroll: true })
+          }
+          return
+        }
         if (
-          !mounted ||
           owner.activeElement !== owner.body ||
-          lanesElement !== viewport ||
           !control.isConnected ||
           !viewport.contains(control) ||
-          !isApiAuthorityCurrent(authority) ||
           control.matches(':disabled, [aria-disabled="true"]') ||
           control.closest('[hidden], [inert], [aria-hidden="true"]') ||
           !control.getClientRects().length
@@ -195,7 +238,6 @@ export function MissionBoard(props: MissionBoardProps) {
       if (mounted && searchInput?.isConnected) searchInput.focus()
     })
   }
-  const laneMissions = (lane: MissionBoardLane) => visibleMissions().filter((mission) => mission.boardLane === lane)
   const readBusy = () => missionBoardStore.loading || retryingRead()
   const showReadIssue = () => retryingRead() || Boolean(missionBoardStore.error) || (!appStore.connected && !readBusy())
 

@@ -43,8 +43,11 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   let explicitActivationInProgress = false
   let explicitActivationTimer: ReturnType<typeof setTimeout> | undefined
   let docsFocusFrame: number | undefined
+  let menubarRootCleanup: (() => void) | undefined
   onCleanup(() => {
     disposed = true
+    menubarRootCleanup?.()
+    menubarRootCleanup = undefined
     if (explicitActivationTimer !== undefined) clearTimeout(explicitActivationTimer)
     if (docsFocusFrame !== undefined) cancelAnimationFrame(docsFocusFrame)
   })
@@ -388,6 +391,35 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   return (
     /* OpenCorvus is the visible product brand, so this menubar landmark keeps the literal brand label. */
     <Menubar.Root
+      ref={(rootEl: HTMLElement) => {
+        menubarRootCleanup?.()
+        const onClosedArrow = (event: KeyboardEvent) => {
+          if (
+            openMenu() !== null ||
+            isImeKeyboardEvent(event) ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            (event.key !== "ArrowRight" && event.key !== "ArrowLeft")
+          ) {
+            return
+          }
+          const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-menu-trigger]") : null
+          const currentID = target?.dataset.menuTrigger as MenuID | undefined
+          if (!currentID) return
+          const currentIdx = MENU_IDS.indexOf(currentID)
+          if (currentIdx < 0) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          const step = event.key === "ArrowRight" ? 1 : -1
+          const nextID = MENU_IDS[(currentIdx + step + MENU_IDS.length) % MENU_IDS.length]!
+          markPointerDrift()
+          focusTrigger(nextID)
+        }
+        rootEl.addEventListener("keydown", onClosedArrow, true)
+        menubarRootCleanup = () => rootEl.removeEventListener("keydown", onClosedArrow, true)
+      }}
       class="titlebar-menubar"
       aria-label="OpenCorvus"
       data-no-drag="true"

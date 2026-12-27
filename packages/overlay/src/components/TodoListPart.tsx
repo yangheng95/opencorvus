@@ -16,6 +16,7 @@ function TodoItems(props: { todos: TodoItem[]; listClass: string }) {
             <span class="msg-todo-icon" aria-hidden="true">
               <Icon name={todoStatusIconName(todo.status)} />
             </span>
+            <span class="todo-progress__sr-only">{t(`todo.status.${todo.status}`)}, </span>
             <span class="msg-todo-content">
               {todo.status === "in_progress" && todo.activeForm ? todo.activeForm : todo.content}
             </span>

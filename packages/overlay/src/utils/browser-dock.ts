@@ -22,12 +22,12 @@ export function browserDockScopeTransition(
 }
 
 export function browserDockOpenInput(
-  input: Pick<OpenBody, "sessionID" | "mode" | "url" | "viewport" | "browserTabId">,
+  input: Pick<OpenBody, "sessionID" | "mode" | "url" | "viewport" | "browserTabId" | "headless">,
 ): OpenBody {
   return {
     sessionID: input.sessionID,
     mode: input.mode,
-    headless: true,
+    ...(input.headless === undefined ? {} : { headless: input.headless }),
     ...(input.url === undefined ? {} : { url: input.url }),
     ...(input.viewport === undefined ? {} : { viewport: input.viewport }),
     ...(input.browserTabId === undefined ? {} : { browserTabId: input.browserTabId }),

@@ -429,8 +429,34 @@ function PerformancePanel({ tools }: { tools: Tools }) {
 
 export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
   let start = 0
-  return <section class="browser-devtools" data-ui="browser-devtools-drawer" aria-label={t("browser_devtools.title")}
-    style={{ height: `${tools.height()}px` }}>
+  let drawerEl: HTMLElement | undefined
+  const closeDrawer = () => {
+    const ownerDoc = drawerEl?.ownerDocument ?? document
+    const focusedInside = Boolean(drawerEl && ownerDoc.activeElement && drawerEl.contains(ownerDoc.activeElement))
+    const hostPanel = drawerEl?.closest<HTMLElement>(".browser-preview-panel, .right-dock") ?? null
+    tools.toggle()
+    if (!focusedInside) return
+    queueMicrotask(() => {
+      const active = ownerDoc.activeElement
+      if (active && active !== ownerDoc.body && active.isConnected) return
+      const opener =
+        hostPanel?.querySelector<HTMLButtonElement>('[data-ui="browser-preview-devtools-toggle"]:not(:disabled)') ??
+        ownerDoc.querySelector<HTMLButtonElement>('[data-ui="browser-preview-devtools-toggle"]:not(:disabled)')
+      if (opener?.isConnected && opener.getClientRects().length > 0) {
+        opener.focus({ preventScroll: true })
+      }
+    })
+  }
+  return <section ref={drawerEl} class="browser-devtools" data-ui="browser-devtools-drawer" aria-label={t("browser_devtools.title")}
+    style={{ height: `${tools.height()}px` }}
+    onKeyDown={(event) => {
+      if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+      if (isPlainEscapeKey(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeDrawer()
+      }
+    }}>
     <div class="bd-handle" role="separator" tabIndex={0} aria-label={t("browser_devtools.resize")} aria-orientation="horizontal"
       aria-valuemin={tools.bounds.min} aria-valuemax={tools.bounds.max} aria-valuenow={tools.height()}
       onPointerDown={(event) => {
@@ -457,7 +483,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
       <ToolAction id="browser-devtools-refresh" label={t("common.refresh")} icon="refresh" action={tools.sync} />
       <ToolAction id="browser-devtools-clear" label={t("common.clear")} icon="delete" action={tools.clear}
         disabled={tools.tab() !== "console" && tools.tab() !== "network"} ariaDisabled={tools.evaluating()} ariaBusy={tools.evaluating()} />
-      <ToolAction id="browser-devtools-close" label={t("common.close")} icon="close" action={tools.toggle} />
+      <ToolAction id="browser-devtools-close" label={t("common.close")} icon="close" action={closeDrawer} />
     </div>
     <Show when={tools.error()}>{(error) => <div class="bd-error" role="alert">{t("browser_preview.live.failure", { error: error() })}</div>}</Show>
     <Show when={tools.scope()} keyed>{(_current) => (
