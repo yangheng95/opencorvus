@@ -9,6 +9,7 @@ import {
   openFileEditor,
   openFilePathsForDirectory,
   requestOpenFileDiskCheck,
+  workspaceFileChangeRevision,
 } from "../services/file-workbench"
 import {
   filterWorkspaceSearchGroups,
@@ -131,6 +132,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const snapshot = () => ({
     selectionEpoch: boardStore.selectEpoch,
     directory: props.directory().trim(), authority: captureApiAuthority(),
+    fileChangeRevision: workspaceFileChangeRevision(),
     pattern: query(), caseSensitive: caseSensitive(), wholeWord: wholeWord(), regex: regex(),
     path: folderPath().trim() || undefined,
     glob: buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()),
@@ -339,6 +341,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           captureApiAuthority().revision,
           boardStore.selectEpoch,
           fileWorkbenchRevision(),
+          workspaceFileChangeRevision(),
         ] as const,
       ([, nextQuery]) => {
         const fb = replaceFeedbackState()

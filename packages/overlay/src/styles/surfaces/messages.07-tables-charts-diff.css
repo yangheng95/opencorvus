@@ -148,6 +148,7 @@
 }
 
 .msg-artifact-vega.vega-embed.has-actions {
+  padding-top: calc(36px * var(--ui-scale) + var(--ui-gap-lg));
   padding-right: calc(38px * var(--ui-scale) + var(--ui-gap-lg));
 }
 

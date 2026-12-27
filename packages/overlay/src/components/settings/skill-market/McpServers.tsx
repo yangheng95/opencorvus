@@ -1,7 +1,7 @@
 import { PanelFeedback } from "./PanelFeedback"
 import { Feedback } from "../../ui/Feedback"
 import { For, Index, Show } from "solid-js"
-import { canKeepMcpCredential, canKeepMcpProperty } from "./mcp-add-draft"
+import { canKeepMcpCredential, canKeepMcpProperty, validateMcpPropertyKeys, type McpPropertyKeyError } from "./mcp-add-draft"
 import { Key } from "@solid-primitives/keyed"
 import { t, tc } from "../../../utils/i18n"
 import { guardNativeFormEnter } from "../../../utils/keyboard"
@@ -92,8 +92,22 @@ export function McpServers(input: { model: McpModel }) {
     ? `${t("common.edit")} · ${displayMcpName(mcpForm().editingOriginalName!)}`
     : t("mcp.add_action")
   const propertyLabel = () => t(mcpForm().type === "local" ? "project_runtime.local_environment_variables" : "mcp.credential.header")
+  const propertyKeyErrors = () => validateMcpPropertyKeys(mcpForm())
+  function clearAddFormNotice() {
+    if (notice()?.origin === "mcp-add") setNotice(undefined)
+  }
   function changeProperty(index: number, field: "key" | "value", value: string) {
+    clearAddFormNotice()
     setMcpForm("properties", mcpForm().properties.map((row, i) => index === i ? { ...row, [field]: value } : row))
+  }
+  function propertyKeyErrorMessage(error: McpPropertyKeyError, key: string): string {
+    if (error === "missing-key") return t("dialog.input_required")
+    if (error === "duplicate-key") {
+      return mcpForm().type === "local"
+        ? t("project_runtime.local_environment_duplicate_key", { key })
+        : `${t("mcp.credential.header")}: ${key} · ${t("tool.invalid_arguments")}`
+    }
+    return `${t("mcp.credential.header")}: ${key} · ${t("tool.invalid_arguments")}`
   }
   const discoveryFailure = () => {
     const discovery = mcpDiscovery()
@@ -250,6 +264,7 @@ export function McpServers(input: { model: McpModel }) {
                   value={mcpForm().name}
                   placeholder="exa"
                   onInput={(e) => {
+                    clearAddFormNotice()
                     if (mcpDuplicateNameError()) setMcpDraftError(undefined)
                     setMcpForm("name", e.currentTarget.value)
                   }}
@@ -308,6 +323,7 @@ export function McpServers(input: { model: McpModel }) {
                     value={mcpForm().url}
                     placeholder="https://example.com/mcp"
                     onInput={(e) => {
+                      clearAddFormNotice()
                       setMcpDraftError(undefined)
                       setMcpForm("url", e.currentTarget.value)
                     }}
@@ -410,7 +426,10 @@ export function McpServers(input: { model: McpModel }) {
                   <span>{propertyLabel()}</span>
                   <Button type="button" size="sm" tone="neutral" variant="outline" disabled={loading()}
                     aria-label={`${t("provider.action.add")} · ${propertyLabel()}`}
-                    onClick={() => setMcpForm("properties", [...mcpForm().properties, { key: "", value: "" }])}>
+                    onClick={() => {
+                      clearAddFormNotice()
+                      setMcpForm("properties", [...mcpForm().properties, { key: "", value: "" }])
+                    }}>
                     <Icon name="plus" size="compact" />{t("provider.action.add")}
                   </Button>
                 </div>
@@ -418,27 +437,52 @@ export function McpServers(input: { model: McpModel }) {
                   {(row, index) => {
                     const keep = () => canKeepMcpProperty(mcpForm(), row())
                     const required = () => Boolean(row().storedKey && !keep() && !row().value)
+                    const keyError = () => {
+                      const err = propertyKeyErrors().get(index)
+                      // Avoid flagging a freshly added blank row until it has input or another row conflicts
+                      if (err === "missing-key" && !row().key && !row().value) return undefined
+                      return err
+                    }
+                    const errorID = `${mcpAddFormID}-prop-err-${index}`
                     return (
-                      <div class="project-runtime-local-environment-variable-row">
-                        <TextField.Root as="label">
-                          <TextField.Label>
-                            {t(mcpForm().type === "local" ? "project_runtime.local_environment_key" : "project_runtime.local_environment_name")}
-                          </TextField.Label>
-                          <TextField.Input autocomplete="off" autocapitalize="off" readOnly={loading()}
-                            value={row().key} onInput={e => changeProperty(index, "key", e.currentTarget.value)} />
-                        </TextField.Root>
-                        <TextField.Root as="label" invalid={required()}>
-                          <TextField.Label>{t("project_runtime.local_environment_value")}</TextField.Label>
-                          <TextField.Input type={row().storedKey || mcpForm().type === "remote" ? "password" : "text"}
-                            autocomplete="off" readOnly={loading()} value={row().value}
-                            placeholder={keep() ? t("channel.secret_stored_placeholder") : required() ? t("dialog.input_required") : ""}
-                            onInput={e => changeProperty(index, "value", e.currentTarget.value)} />
-                        </TextField.Root>
-                        <Button type="button" variant="ghost" size="icon" tone="danger" disabled={loading()}
-                          aria-label={`${t("common.delete")} · ${row().key || propertyLabel()}`}
-                          onClick={() => setMcpForm("properties", mcpForm().properties.filter((_, i) => i !== index))}>
-                          <Icon name="delete" size="compact" />
-                        </Button>
+                      <div class="mcp-property-row-group">
+                        <div class="project-runtime-local-environment-variable-row">
+                          <TextField.Root as="label" invalid={Boolean(keyError())}>
+                            <TextField.Label>
+                              {t(mcpForm().type === "local" ? "project_runtime.local_environment_key" : "project_runtime.local_environment_name")}
+                            </TextField.Label>
+                            <TextField.Input
+                              autocomplete="off"
+                              autocapitalize="off"
+                              readOnly={loading()}
+                              aria-describedby={keyError() ? errorID : undefined}
+                              value={row().key}
+                              onInput={e => changeProperty(index, "key", e.currentTarget.value)}
+                            />
+                          </TextField.Root>
+                          <TextField.Root as="label" invalid={required()}>
+                            <TextField.Label>{t("project_runtime.local_environment_value")}</TextField.Label>
+                            <TextField.Input type={row().storedKey || mcpForm().type === "remote" ? "password" : "text"}
+                              autocomplete="off" readOnly={loading()} value={row().value}
+                              placeholder={keep() ? t("channel.secret_stored_placeholder") : required() ? t("dialog.input_required") : ""}
+                              onInput={e => changeProperty(index, "value", e.currentTarget.value)} />
+                          </TextField.Root>
+                          <Button type="button" variant="ghost" size="icon" tone="danger" disabled={loading()}
+                            aria-label={`${t("common.delete")} · ${row().key || propertyLabel()}`}
+                            onClick={() => {
+                              clearAddFormNotice()
+                              setMcpForm("properties", mcpForm().properties.filter((_, i) => i !== index))
+                            }}>
+                            <Icon name="delete" size="compact" />
+                          </Button>
+                        </div>
+                        <Show when={keyError()}>
+                          {(err) => (
+                            <p id={errorID} class="mcp-property-row-error" role="alert">
+                              {propertyKeyErrorMessage(err(), row().key.trim())}
+                            </p>
+                          )}
+                        </Show>
                       </div>
                     )
                   }}

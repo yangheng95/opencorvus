@@ -281,8 +281,14 @@
   border-top: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
+.skill-installed-item .s-row-main,
+.skill-installed-item .s-row-meta {
+  min-width: 0;
+  max-width: 100%;
+}
 .skill-installed-item .s-row-meta small {
   display: inline-block;
+  max-width: 100%;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
@@ -290,6 +296,9 @@
   color: var(--text-soft);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
 }
 .skill-installed-item .oc-disclosure__indicator {
   margin-top: var(--ui-gap-3xs);
@@ -330,6 +339,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--ui-gap-xs);
 }
 .skill-compatibility-note,
@@ -345,6 +356,20 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-gap-xs);
+}
+
+.mcp-property-row-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+}
+
+.mcp-property-row-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
 }
 
 .skill-drop-zone {

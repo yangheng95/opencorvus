@@ -32,7 +32,7 @@ export function usageModelCSV(data: UsageModelReport, labels: UsageModelCSVLabel
       cacheRead: tokens.cacheRead,
       cacheWrite: tokens.cacheWrite,
       total: tokens.total,
-      costUSD: model.summary.costUSD,
+      costUSD: tokens.total > 0 && billing.pricedTokens === 0 ? "" : model.summary.costUSD,
       priced: billing.pricedTokens,
       unpriced: billing.unpricedTokens,
       unknown: billing.unknownTokens,

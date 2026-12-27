@@ -82,6 +82,14 @@ export function skillSourceErrorNotice(error: unknown): SkillNoticeResolution | 
         return { key: "skill.error.missing_skill_md" }
     }
   }
+  if (error instanceof ApiError && isObjectRecord(error.body) && error.body.name === "SkillInvalidError") {
+    const data = isObjectRecord(error.body.data) ? error.body.data : undefined
+    const raw = typeof data?.message === "string" ? data.message.trim() : ""
+    const message = raw.replace(/\s*\(\[\s*\{[\s\S]*$/, "").trim() || raw
+    if (message) {
+      return { key: "skill.issue_incomplete", vars: () => ({ path: message }) }
+    }
+  }
   const importKey = skillImportErrorKey(error)
   return importKey ? { key: importKey } : undefined
 }

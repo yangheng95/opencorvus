@@ -629,8 +629,8 @@ export function GlobalPreferencesSection(props: {
                     type="text"
                     autocomplete="off"
                     value={globalNoteDraft()}
-                    placeholder={t("memory.global_note_placeholder")}
-                    aria-label={t("memory.global_note_placeholder")}
+                    placeholder={t("memory.global_note_add")}
+                    aria-label={t("memory.global_notes_heading")}
                     data-ui="global-memory-note-input"
                     disabled={addingGlobalNote()}
                     onKeyDown={(event) => {
@@ -658,8 +658,11 @@ export function GlobalPreferencesSection(props: {
                       if (globalNoteError() !== undefined) setGlobalNoteError(undefined)
                     }}
                   />
-                  <TextField.Description>
-                    {number(noteDraft().content.length)} / {number(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)}
+                  <TextField.Description class="memory-global-note-description">
+                    <span>{t("memory.global_note_placeholder")}</span>
+                    <span class="memory-global-note-counter">
+                      {number(noteDraft().content.length)} / {number(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)}
+                    </span>
                   </TextField.Description>
                   <Show when={noteDraft().overLimit}>
                     <TextField.ErrorMessage role="alert">{noteLimitMessage()}</TextField.ErrorMessage>

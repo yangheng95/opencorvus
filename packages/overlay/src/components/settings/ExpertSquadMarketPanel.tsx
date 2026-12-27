@@ -552,6 +552,12 @@ export default function ExpertSquadMarketPanel() {
             const detailState = () => currentPreviewDetail()
             return (
               <div class="expert-squad-market-preview__body" data-ui="expert-squad-market-preview-body">
+                <Show when={notice()}>
+                  <Feedback tone="success" data-ui="expert-squad-market-preview-feedback">{notice()}</Feedback>
+                </Show>
+                <Show when={error()}>
+                  <Feedback tone="error" data-ui="expert-squad-market-preview-feedback">{error()}</Feedback>
+                </Show>
                 <div class="expert-squad-market-preview__badges">
                   <For each={entry.product_pillars}>
                     {(pillar) => (

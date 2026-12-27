@@ -27,7 +27,7 @@ export function ChartArtifact(props: { payload: ChartPayload; stateKey: string }
       const availableHeight = expanded ? container.clientHeight : parseFloat(style.minHeight)
       const width = Math.floor(container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
       const height = Math.floor(availableHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom))
-      return { width: width > 0 ? Math.max(240, width) : 0, height: height > 0 ? Math.max(220, height) : 0 }
+      return { width: width > 0 ? Math.max(120, width) : 0, height: height > 0 ? Math.max(180, height) : 0 }
     },
     error: setError,
   })

@@ -59,6 +59,12 @@ export function MissionBoard(props: MissionBoardProps) {
   const [pendingAction, setPendingAction] = createSignal<{ kind: "dispatch" | "delete"; missionID: string } | null>(
     null,
   )
+  const [pendingDeleteFocus, setPendingDeleteFocus] = createSignal<{
+    missionID: string
+    index: number
+    authority: ApiAuthority
+    opener?: HTMLButtonElement
+  } | null>(null)
   const [actionError, setActionError] = createSignal("")
   const [retryOwner, setRetryOwner] = createSignal<ApiAuthority>()
   const retryingRead = () => Boolean(retryOwner())
@@ -290,8 +296,49 @@ export function MissionBoard(props: MissionBoardProps) {
     deletion = undefined
     setRetryOwner(undefined)
     setPendingAction(null)
+    setPendingDeleteFocus(null)
     setActionError("")
   }, { defer: true }))
+
+  createEffect(() => {
+    const pending = pendingDeleteFocus()
+    const missions = visibleMissions()
+    if (!pending) return
+    if (!isApiAuthorityCurrent(pending.authority)) {
+      setPendingDeleteFocus(null)
+      return
+    }
+    if (pendingAction() !== null) return
+    if (missions.some((item) => item.missionID === pending.missionID)) return
+    setPendingDeleteFocus(null)
+    queueMicrotask(() => {
+      if (!mounted || !isApiAuthorityCurrent(pending.authority)) return
+      const active = document.activeElement
+      if (
+        active &&
+        active !== document.body &&
+        active !== pending.opener &&
+        active.isConnected
+      ) {
+        return
+      }
+      const cards = Array.from(
+        lanesElement?.querySelectorAll<HTMLButtonElement>('button[data-ui="mission-board-card-open"]:not(:disabled)') ??
+          [],
+      )
+      const nextCard =
+        cards.length > 0
+          ? cards[Math.min(Math.max(pending.index, 0), cards.length - 1)]
+          : undefined
+      if (nextCard?.isConnected) {
+        nextCard.focus({ preventScroll: true })
+      } else if (createButton?.isConnected && !createButton.disabled) {
+        createButton.focus({ preventScroll: true })
+      } else if (titleHeading?.isConnected) {
+        titleHeading.focus({ preventScroll: true })
+      }
+    })
+  })
 
   async function deleteMission(mission: MissionRecord, opener: HTMLButtonElement | undefined): Promise<void> {
     if (pendingAction() || deletion) return
@@ -303,11 +350,20 @@ export function MissionBoard(props: MissionBoardProps) {
       const approved = await confirmMissionDeletion(target, lifetime, (signal) =>
         props.onConfirmDeleteMission(target, opener, signal))
       if (!approved || !current() || pendingAction()) return
+      const deletedIndex = visibleMissions().findIndex((item) => item.missionID === target.missionID)
       const generation = ++actionGeneration
       setPendingAction({ kind: "delete", missionID: target.missionID })
       try {
         const deleted = await props.onDeleteConfirmedMission(target)
-        if (current() && deleted && savedDraftReceipt()?.sessionID === target.sessionID) setSavedDraftReceipt(null)
+        if (current() && deleted) {
+          if (savedDraftReceipt()?.sessionID === target.sessionID) setSavedDraftReceipt(null)
+          setPendingDeleteFocus({
+            missionID: target.missionID,
+            index: deletedIndex,
+            authority: target.authority,
+            opener,
+          })
+        }
       } finally {
         if (mounted && generation === actionGeneration) setPendingAction(null)
       }

@@ -138,6 +138,7 @@ function setActiveFileTabID(tabID: string | null): void {
   setRecentFileTabIDs((current) => [tabID, ...current.filter((id) => id !== tabID)].slice(0, 60))
 }
 const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
+const [workspaceFileChangeRevision, setWorkspaceFileChangeRevision] = createSignal(0)
 
 const [fileEditorDiskChangeRevision, setFileEditorDiskChangeRevision] = createSignal(0)
 
@@ -319,6 +320,7 @@ export {
   activeFileTabID,
   recentFileTabIDs,
   fileWorkbenchRevision,
+  workspaceFileChangeRevision,
   fileEditorRevealRevision,
   fileEditorDiskChangeRevision,
 }
@@ -336,6 +338,7 @@ export function bumpFileWorkbenchRevision(): void {
 export function observeFileWorkbenchCheckout(directory: string): void {
   const key = projectDirectoryKey(directory)
   batch(() => {
+    setWorkspaceFileChangeRevision((current) => current + 1)
     if (key === projectDirectoryKey(activeProjectDirectory())) bumpFileWorkbenchRevision()
     observeFileEditorDiskChange(directory)
   })
@@ -349,6 +352,7 @@ export function observeFileEditorDiskChange(directory: string): void {
 }
 
 export function requestOpenFileDiskCheck(change?: { directory: string; path: string; resourceID?: string }): void {
+  setWorkspaceFileChangeRevision((current) => current + 1)
   const owners = fileEditorOwners()
   for (const tab of openFileTabs()) {
     const target = tab.target

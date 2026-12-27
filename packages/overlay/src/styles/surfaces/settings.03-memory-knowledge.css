@@ -167,6 +167,21 @@
   min-width: 0;
 }
 
+.memory-global-note-description {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.memory-global-note-counter {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .memory-global-note-list {
   display: flex;
   flex-direction: column;

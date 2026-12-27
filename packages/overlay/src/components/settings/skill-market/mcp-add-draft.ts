@@ -78,12 +78,37 @@ export function canKeepMcpProperty(form: Readonly<McpForm>, row: McpProperty) {
     new URL(form.url).origin === new URL(form.original.url).origin
 }
 
+export const MCP_HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+
+export type McpPropertyKeyError = "missing-key" | "duplicate-key" | "invalid-header-name"
+
+export function validateMcpPropertyKeys(form: Readonly<McpForm>): Map<number, McpPropertyKeyError> {
+  const errors = new Map<number, McpPropertyKeyError>()
+  const seen = new Map<string, number>()
+  for (let index = 0; index < form.properties.length; index++) {
+    const rawKey = form.properties[index]!.key.trim()
+    if (!rawKey) {
+      errors.set(index, "missing-key")
+      continue
+    }
+    if (form.type === "remote" && !MCP_HTTP_HEADER_NAME_RE.test(rawKey)) {
+      errors.set(index, "invalid-header-name")
+      continue
+    }
+    const normalized = form.type === "remote" ? rawKey.toLowerCase() : rawKey
+    if (seen.has(normalized)) {
+      errors.set(index, "duplicate-key")
+    } else {
+      seen.set(normalized, index)
+    }
+  }
+  return errors
+}
+
 export function mcpPropertiesValid(form: Readonly<McpForm>) {
-  const keys = new Set<string>()
+  if (validateMcpPropertyKeys(form).size > 0) return false
   for (const row of form.properties) {
-    const key = form.type === "remote" ? row.key.trim().toLowerCase() : row.key.trim()
-    if (!key || keys.has(key) || (row.storedKey && !row.value && !canKeepMcpProperty(form, row))) return false
-    keys.add(key)
+    if (row.storedKey && !row.value && !canKeepMcpProperty(form, row)) return false
   }
   return true
 }

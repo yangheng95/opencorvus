@@ -419,10 +419,33 @@
    zoom -, +, and percentage buttons accessible. */
 @container artifact-spreadsheet (max-width: 520px) {
   .msg-artifact-spreadsheet footer > section {
+    gap: var(--ui-gap-xs);
     padding-inline: var(--ui-gap-sm);
   }
 
+  .msg-artifact-spreadsheet footer > section > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .msg-artifact-spreadsheet footer > section > div:first-child > div:nth-child(2) {
+    flex: 1 1 auto;
+    min-width: calc(96px * var(--ui-scale));
+  }
+
   .msg-artifact-spreadsheet footer > section > section > div > div {
+    display: none !important;
+  }
+}
+
+@container artifact-spreadsheet (max-width: 380px) {
+  .msg-artifact-spreadsheet footer > section > section {
+    flex-shrink: 1;
+    gap: var(--ui-gap-3xs);
+  }
+
+  .msg-artifact-spreadsheet footer > section > section > div > button:first-child,
+  .msg-artifact-spreadsheet footer > section > section > div > button:nth-child(3) {
     display: none !important;
   }
 }

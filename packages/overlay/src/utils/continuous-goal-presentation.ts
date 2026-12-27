@@ -101,7 +101,17 @@ export function summarizeContinuousGoalHud(
   }
 }
 
+const PROVIDER_REQUEST_REJECTED_PREFIX = "provider_request_rejected:"
+
 /** Completed reasons are authored evidence, including text matching a code. */
 export function continuousGoalReasonLabel(status: string | undefined, reason: string | undefined): string | undefined {
-  return status !== "complete" && reason && systemReasons.has(reason) ? t(`continuous_goal.reason.${reason}`) : reason
+  if (!reason) return reason
+  if (status === "complete") return reason
+  if (systemReasons.has(reason)) return t(`continuous_goal.reason.${reason}`)
+  if (reason.startsWith(PROVIDER_REQUEST_REJECTED_PREFIX)) {
+    const detail = reason.slice(PROVIDER_REQUEST_REJECTED_PREFIX.length).trim()
+    const summary = t("provider.test.failed")
+    return detail ? `${summary}: ${detail}` : summary
+  }
+  return reason
 }
