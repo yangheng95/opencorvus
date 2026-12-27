@@ -210,10 +210,16 @@ export const PermissionDecisionBadRequest = badRequestOrNamedErrorResponse(
 )
 
 export const SessionExecutionBadRequest = badRequestOrNamedErrorResponse(
-  "Invalid session request, model or configuration",
+  "Invalid session request, model, configuration, or archived session state",
   "ProviderModelNotFoundError",
   "ConfigCandidateValidationError",
   "MissingModelConfigError",
+  "SessionInboxEditUnsupportedError",
+)
+
+export const SessionInboxBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid session inbox request or unsupported archived/lane operation",
+  "SessionInboxEditUnsupportedError",
 )
 
 export const CancellationIncompleteResponse = namedErrorResponse(

@@ -141,10 +141,16 @@ export function SessionMessageRoutes() {
             "RootSessionExecutionAuthorityError",
           ),
           502: {
-            description: "Model returned an incomplete or unusable compaction summary",
+            description: "Upstream provider failure or incomplete compaction summary",
             content: {
               "application/json": {
-                schema: resolver(Message.CompactionSummaryInvalidError.Schema),
+                schema: resolver(
+                  z.union([
+                    Message.CompactionSummaryInvalidError.Schema,
+                    Message.CompactionContinuationMissingError.Schema,
+                    Message.APIError.Schema,
+                  ]),
+                ),
               },
             },
           },
@@ -153,7 +159,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator(
@@ -236,7 +242,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator(
@@ -277,7 +283,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
         }),
       ),
@@ -308,7 +314,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
           partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
@@ -337,7 +343,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
         }),
       ),
@@ -366,7 +372,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
           partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
@@ -393,7 +399,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
           partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
@@ -448,7 +454,7 @@ export function SessionMessageRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator(

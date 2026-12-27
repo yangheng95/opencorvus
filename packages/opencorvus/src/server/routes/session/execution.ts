@@ -580,7 +580,7 @@ export function SessionExecutionRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator("json", SessionInitializer.initialize.schema.omit({ sessionID: true, extra: true })),
@@ -647,13 +647,27 @@ export function SessionExecutionRoutes() {
             "PublicSessionPromptIdentityConflictError",
             "AttachmentMediaTypeConflictError",
           ),
+          502: {
+            description: "Upstream provider failure or invalid compaction summary during turn preparation",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.union([
+                    Message.CompactionSummaryInvalidError.Schema,
+                    Message.CompactionContinuationMissingError.Schema,
+                    Message.APIError.Schema,
+                  ]),
+                ),
+              },
+            },
+          },
           503: PromptUnavailableResponse,
         },
       }),
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator("json", PublicSessionPromptInput),
@@ -693,7 +707,7 @@ export function SessionExecutionRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator("json", PublicSessionCommandInput),
@@ -759,7 +773,7 @@ export function SessionExecutionRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator("json", PublicSessionShellInput),

@@ -5,6 +5,12 @@ import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
 export const SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = "screenshot-browser-thumbnail" as const
 export const ATTACHMENT_IMAGE_PREVIEW_VARIANT = "image-preview" as const
 export const ATTACHMENT_IMAGE_DISPLAY_VARIANT = "image-display" as const
+export const ATTACHMENT_IMAGE_VARIANTS = [
+  ATTACHMENT_IMAGE_DISPLAY_VARIANT,
+  ATTACHMENT_IMAGE_PREVIEW_VARIANT,
+  SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
+] as const
+export type AttachmentImageVariant = (typeof ATTACHMENT_IMAGE_VARIANTS)[number]
 
 // ── Conversation message part projection ──
 

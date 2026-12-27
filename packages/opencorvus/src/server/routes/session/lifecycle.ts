@@ -154,7 +154,7 @@ export function SessionLifecycleRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       async (c) => {
@@ -300,13 +300,13 @@ export function SessionLifecycleRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string(),
+          sessionID: Identifier.schema("session"),
         }),
       ),
       validator(
         "json",
         z.object({
-          title: z.string().optional(),
+          title: Session.TitleSchema.optional(),
           time: z
             .object({
               archived: SessionArchiveTimestamp.nullable().optional(),
@@ -317,10 +317,7 @@ export function SessionLifecycleRoutes() {
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const updates = c.req.valid("json")
-        const normalizedTitle = updates.title === undefined ? undefined : updates.title.trim()
-        if (normalizedTitle !== undefined && (normalizedTitle.length === 0 || normalizedTitle.length > 200)) {
-          return c.json(badRequestBody("Session title must be 1 to 200 non-whitespace characters"), 400)
-        }
+        const normalizedTitle = updates.title
 
         const session = await getActiveProjectSession(sessionID)
         if (updates.time?.archived !== undefined) {
@@ -456,7 +453,7 @@ export function SessionLifecycleRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string(),
+          sessionID: Identifier.schema("session"),
         }),
       ),
       async (c) => {

@@ -20,6 +20,7 @@ import {
 import { isRightSidebarConversationSession, rightSidebarConversationExperience } from "@/chat/session"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { getActiveProjectSession } from "@/server/active-project-session"
+import { Identifier } from "@/id/id"
 import { Question } from "@/question"
 import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import {
@@ -52,13 +53,13 @@ export function SessionConversationRoutes() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       async (c) => {
@@ -92,7 +93,7 @@ export function SessionConversationRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator("query", ConversationHydrationQuery),
@@ -161,7 +162,7 @@ export function SessionConversationRoutes() {
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ sessionID: z.string().min(1) })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("query", HttpSessionHistoryQuery),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID

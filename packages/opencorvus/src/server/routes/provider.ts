@@ -406,7 +406,11 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Provider auth prompt request rejected",
+            "ProviderAuthProviderNotFound",
+            "ProviderAuthMethodNotFound",
+          ),
         },
       }),
       validator(
@@ -444,7 +448,13 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Provider auth execution request rejected",
+            "ProviderAuthProviderNotFound",
+            "ProviderAuthMethodNotFound",
+            "ProviderAuthMethodExecutionTypeMismatch",
+            "ProviderAuthExecuteFailed",
+          ),
           503: AuthReadUnavailableResponse,
         },
       }),

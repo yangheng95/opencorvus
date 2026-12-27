@@ -17,7 +17,7 @@ import { PromptProfile } from "@/agent/prompt-profile"
 import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "@/server/error"
-import { assertActiveProjectSession, assertValidSessionIDParam } from "@/server/active-project-session"
+import { assertActiveProjectSession } from "@/server/active-project-session"
 import { HttpCursorTime, HttpQueryBoolean, HttpQueryLimit, HttpSessionListQuery } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { InstructionPrompt } from "@/session/instruction"
@@ -237,11 +237,11 @@ export function SessionQueryRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       async (c) => {
-        const sessionID = assertValidSessionIDParam(c.req.valid("param").sessionID)
+        const sessionID = c.req.valid("param").sessionID
         const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
         Session.assertConfigurableRoot(session)
         const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
@@ -279,12 +279,12 @@ export function SessionQueryRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       validator("json", Config.Overlay),
       async (c) => {
-        const sessionID = assertValidSessionIDParam(c.req.valid("param").sessionID)
+        const sessionID = c.req.valid("param").sessionID
         const patch = c.req.valid("json")
         const projectID = Instance.project.id
         const owner = await Session.assertLineageInProject({ sessionID, projectID })
@@ -381,7 +381,7 @@ export function SessionQueryRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       async (c) => {

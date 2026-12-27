@@ -587,6 +587,14 @@ export namespace ProviderAuth {
     return selectValue
   }
 
+  async function resolveAuthMethod(input: { providerID: string; method: number; scope?: Scope }) {
+    const auth = await state(input.scope).then((s) => s.methods[input.providerID])
+    if (!auth) throw new ProviderNotFound({ providerID: input.providerID })
+    const method = auth.methods[input.method]
+    if (!method) throw new MethodNotFound({ providerID: input.providerID, method: input.method })
+    return { auth, method }
+  }
+
   export const prompts = fn(
     z.object({
       providerID: z.string(),
@@ -595,10 +603,8 @@ export namespace ProviderAuth {
       scope: Scope.optional(),
     }),
     async (input): Promise<Prompt[]> => {
-      const auth = await state(input.scope).then((s) => s.methods[input.providerID])
-      if (!auth) return []
-      const method = auth.methods[input.method]
-      if (!method?.prompts) return []
+      const { method } = await resolveAuthMethod(input)
+      if (!method.prompts) return []
       const currentInputs = input.inputs ?? {}
       return method.prompts
         .filter((prompt) => !prompt.when || matchesWhen(prompt.when, currentInputs))
@@ -630,10 +636,7 @@ export namespace ProviderAuth {
       scope: Scope.optional(),
     }),
     async (input) => {
-      const auth = await state(input.scope).then((s) => s.methods[input.providerID])
-      if (!auth) throw new ProviderNotFound({ providerID: input.providerID })
-      const method = auth.methods[input.method]
-      if (!method) throw new MethodNotFound({ providerID: input.providerID, method: input.method })
+      const { method } = await resolveAuthMethod(input)
 
       if (method.type !== "api" && method.type !== "external") {
         throw new MethodExecutionTypeMismatch({

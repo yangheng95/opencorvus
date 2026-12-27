@@ -13,7 +13,12 @@ import { Filesystem } from "@/util/filesystem"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { formatContentDisposition } from "../content-disposition"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, AttachmentDownloadFilenameSchema, DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
+import {
+  ATTACHMENT_IMAGE_VARIANTS,
+  AttachmentDownloadFilenameSchema,
+  DIRECTORY_REFERENCE_MIME,
+  DirectoryReferenceManifestSchema,
+} from "@opencorvus-ai/transport-protocol"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { textContentType } from "@opencorvus-ai/util/text-decoding"
@@ -309,7 +314,7 @@ export const AttachmentRoutes = lazy(() =>
           },
           304: { description: "Not Modified — current attachment representation matches wildcard precondition" },
           400: {
-            description: "Invalid filename or named download combined with an image variant",
+            description: "Invalid download filename, image variant, or named download combined with an image variant",
             content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, z.object({ message: z.string() })])) } },
           },
           403: {
@@ -321,7 +326,7 @@ export const AttachmentRoutes = lazy(() =>
             },
           },
           404: {
-            description: "Unknown attachment or variant",
+            description: "Unknown attachment",
             content: { "text/plain": { schema: resolver(z.literal("Not found")) } },
           },
           422: {
@@ -347,7 +352,7 @@ export const AttachmentRoutes = lazy(() =>
         z.object({
           download: AttachmentDownloadFilenameSchema.optional().meta({ description: "Download the verified original bytes using this caller-owned filename. Cannot be combined with variant." }),
           variant: z
-            .string()
+            .enum(ATTACHMENT_IMAGE_VARIANTS)
             .optional()
             .meta({ description: "Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition." }),
         }),
@@ -359,16 +364,11 @@ export const AttachmentRoutes = lazy(() =>
           return c.text("Not found", 404)
         }
         await assertExplicitAttachmentProjectBoundary(c, projectID, name)
-        const { variant = "", download } = c.req.valid("query")
+        const { variant, download } = c.req.valid("query")
         if (download !== undefined && variant) return c.json(badRequestBody("Named downloads require the original attachment, without an image variant"), 400)
-        if (
-          variant !== "" && variant !== ATTACHMENT_IMAGE_DISPLAY_VARIANT &&
-          variant !== AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT &&
-          variant !== AttachmentStore.IMAGE_PREVIEW_VARIANT
-        ) return c.text("Not found", 404)
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
         if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
-        const snapshot = await AttachmentStore.readRepresentation(projectID, name, variant, c.req.raw.signal)
+        const snapshot = await AttachmentStore.readRepresentation(projectID, name, variant ?? "", c.req.raw.signal)
         if (hasWildcardIfNoneMatch(c.req.header("if-none-match"))) return notModifiedAttachmentResponse()
         if (snapshot instanceof Blob) {
           return new Response(snapshot, {

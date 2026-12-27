@@ -6,6 +6,7 @@ import z from "zod"
 import { errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { getActiveProjectSession } from "../active-project-session"
+import { Identifier } from "@/id/id"
 
 /**
  * Export routes only expose session transcript export. Task JSON/archive
@@ -34,7 +35,7 @@ export const ExportRoutes = lazy(() =>
         ...errors(400, 404),
       },
     }),
-    validator("param", z.object({ sessionID: z.string() })),
+    validator("param", z.object({ sessionID: Identifier.schema("session") })),
     async (c) => {
       const sessionID = c.req.valid("param").sessionID
       const session = await getActiveProjectSession(sessionID)

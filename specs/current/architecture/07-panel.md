@@ -10415,7 +10415,8 @@ entries. The client formats each `{ kind, count }` with the current locale's
 `space.metric.<kind>` plural rules and joins the labels with the subtitle.
 
 Gallery cards lazy-load cover thumbnails via `IntersectionObserver` and
-`AttachmentStore` `?variant=thumbnail` URLs while keeping heavy renderers
+`AttachmentStore` `?variant=screenshot-browser-thumbnail` URLs (derived from
+the published `coverUrl` via `SCREENSHOT_BROWSER_THUMBNAIL_VARIANT`) while keeping heavy renderers
 unmounted until a card is selected. Selecting an entry opens the inline
 `ArtifactSpaceInspector` (supporting full-surface expand and Escape dismiss),
 which renders directly through the existing authoritative viewers

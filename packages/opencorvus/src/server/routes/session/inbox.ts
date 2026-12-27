@@ -8,7 +8,13 @@ import { Plugin } from "@/plugin"
 import { preflightInboxSelection } from "@/session/inbox-admission"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
-import { badRequestBody, errors, ExecutionUnavailableResponse, namedErrorResponse } from "@/server/error"
+import {
+  badRequestBody,
+  errors,
+  ExecutionUnavailableResponse,
+  namedErrorResponse,
+  SessionInboxBadRequest,
+} from "@/server/error"
 import { ProjectMemory } from "@/memory/project-memory"
 import { conversationExecutionPrompt } from "@/chat/identity"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
@@ -66,7 +72,8 @@ export function SessionInboxRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionInboxBadRequest,
           503: ExecutionUnavailableResponse,
           409: namedErrorResponse(
             "Inbox request identity, Mission authority or selected task project conflict",
@@ -205,7 +212,8 @@ export function SessionInboxRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionInboxBadRequest,
           503: ExecutionUnavailableResponse,
         },
       }),
@@ -238,7 +246,8 @@ export function SessionInboxRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionInboxBadRequest,
           503: ExecutionUnavailableResponse,
           409: namedErrorResponse(
             "Queued item is no longer pending, its text or position changed, or steering is unavailable",
@@ -316,7 +325,8 @@ export function SessionInboxRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionInboxBadRequest,
           409: namedErrorResponse("Queued item is no longer pending", "SessionInboxItemNotPendingError"),
         },
       }),
