@@ -11,22 +11,41 @@ const GOAL_KINDS = ["bootstrap", "feature", "verification", "integration", "syst
 
 const GOAL_PRIORITIES = ["blocking", "advisory"] as const
 
+const NonBlankGoalIDSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value.trim().length > 0, "Goal ID must contain non-whitespace characters")
+  .describe("Unique goal ID, e.g. goal_bootstrap, goal_api, goal_ui")
+
+const NonBlankGoalTitleSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value.trim().length > 0, "Goal title must contain non-whitespace characters")
+  .describe("Short human-readable goal title")
+
+const GoalObjectiveSchema = z
+  .string()
+  .min(50)
+  .refine((value) => value.trim().length >= 50, "Goal objective must contain at least 50 non-whitespace characters")
+
+const NonBlankOwnedPathSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value.trim().length > 0, "Owned path must contain non-whitespace characters")
+
 /**
  * Core fields consumed by any capability that creates a durable Goal. Goal
  * updates use a partial version (`GoalContractUpdateSchema`) further down.
  */
 export const GoalContractFieldsSchema = z
   .object({
-    id: z.string().min(1).describe("Unique goal ID, e.g. goal_bootstrap, goal_api, goal_ui"),
-    title: z.string().min(1).describe("Short human-readable goal title"),
-    objective: z
-      .string()
-      .min(50)
-      .describe(
-        "Complete objective for this Goal: the outcome to produce, its Goal-specific constraints, " +
-          "and the edge cases its selected projected capability must handle. Keep cross-Goal facts in " +
-          "their canonical persisted contracts instead of copying another Goal's objective.",
-      ),
+    id: NonBlankGoalIDSchema,
+    title: NonBlankGoalTitleSchema,
+    objective: GoalObjectiveSchema.describe(
+      "Complete objective for this Goal: the outcome to produce, its Goal-specific constraints, " +
+        "and the edge cases its selected projected capability must handle. Keep cross-Goal facts in " +
+        "their canonical persisted contracts instead of copying another Goal's objective.",
+    ),
     acceptance_specs: z
       .array(AcceptanceSpecSchema)
       .min(1)
@@ -35,7 +54,7 @@ export const GoalContractFieldsSchema = z
           "without acceptance criteria cannot be evaluated.",
       ),
     owned_paths: z
-      .array(z.string().min(1))
+      .array(NonBlankOwnedPathSchema)
       .min(1)
       .describe(
         "Primary responsibility paths for this Goal. These guide collaboration and review; " +
@@ -62,19 +81,15 @@ export function normalizeGoalContractFields(input: z.input<typeof GoalContractFi
  */
 export const GoalContractUpdateSchema = z
   .object({
-    title: z.string().min(1).describe("Short human-readable goal title").optional(),
-    objective: z
-      .string()
-      .min(50)
-      .describe("Complete objective for this Goal. Replaces the prior objective when present.")
-      .optional(),
+    title: NonBlankGoalTitleSchema.optional(),
+    objective: GoalObjectiveSchema.describe("Complete objective for this Goal. Replaces the prior objective when present.").optional(),
     acceptance_specs: z
       .array(AcceptanceSpecSchema)
       .min(1)
       .describe("Typed acceptance specs. Replaces the prior acceptance spec list when present.")
       .optional(),
     owned_paths: z
-      .array(z.string().min(1))
+      .array(NonBlankOwnedPathSchema)
       .min(1)
       .describe("Primary responsibility paths for this Goal. Replaces the prior path list when present.")
       .optional(),

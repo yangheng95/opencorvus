@@ -1,4 +1,4 @@
-import { decimalCursor, HttpEventCursor, httpQueryLimit } from "../query-schema"
+import { decimalCursor, HttpEventCursor, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
@@ -19,6 +19,7 @@ import {
   RsiConversationStreamEventSchema,
   type RsiConversationStreamEvent,
   domainError,
+  NonBlankOpaqueRefSchema,
   DeploymentRefSchema,
   RsiOperationSchema,
   RsiMutationSchema,
@@ -129,9 +130,9 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
   })
 }
 
-const OverviewQuerySchema = z.object({
+const OverviewQuerySchema = z.strictObject({
   directory: z.string().optional(),
-  projectID: z.string().min(1).optional(),
+  projectID: NonBlankOpaqueRefSchema.optional(),
   scope: RsiScopeSchema.optional(),
 })
 
@@ -141,16 +142,16 @@ function pageLimit(max: number, initial: number) {
   return z.pipe(limit.in, limit.out.default(initial))
 }
 
-const GenerationsQuerySchema = z.object({
+const GenerationsQuerySchema = z.strictObject({
   directory: z.string().optional(),
-  projectID: z.string().min(1).optional(),
+  projectID: NonBlankOpaqueRefSchema.optional(),
   scope: RsiScopeSchema.default("global"),
   limit: pageLimit(100, 25),
 })
 
-const GenerationDiffQuerySchema = z.object({
+const GenerationDiffQuerySchema = z.strictObject({
   directory: z.string().optional(),
-  projectID: z.string().min(1).optional(),
+  projectID: NonBlankOpaqueRefSchema.optional(),
   scope: RsiScopeSchema.default("global"),
   commitSha: z.string().regex(/^(factory|[0-9a-f]{40})$/),
   baseCommitSha: z
@@ -159,24 +160,24 @@ const GenerationDiffQuerySchema = z.object({
     .optional(),
 })
 
-const AssetContentQuerySchema = z.object({
+const AssetContentQuerySchema = z.strictObject({
   scope: RsiScopeSchema.default("global"),
   directory: z.string().optional(),
-  projectID: z.string().min(1).optional(),
-  path: z.string().min(1),
+  projectID: NonBlankOpaqueRefSchema.optional(),
+  path: NonBlankOpaqueRefSchema,
 })
 
-const SkillsQuerySchema = z.object({
+const SkillsQuerySchema = z.strictObject({
   directory: z.string().optional(),
-  projectID: z.string().min(1).optional(),
+  projectID: NonBlankOpaqueRefSchema.optional(),
 })
 
 const LogsQuerySchema = z.strictObject({
   scope: RsiScopeSchema.optional(),
-  projectID: z.string().min(1).optional(),
+  projectID: NonBlankOpaqueRefSchema.optional(),
   beforeSeq: decimalCursor(z.number().int().positive()).optional(),
-  operationID: z.string().min(1).optional(),
-  correlationID: z.string().min(1).optional(),
+  operationID: NonBlankOpaqueRefSchema.optional(),
+  correlationID: NonBlankOpaqueRefSchema.optional(),
   action: RsiAuditActionSchema.optional(),
   limit: pageLimit(200, 50),
 })
@@ -193,10 +194,11 @@ const SkillsListResponseSchema = z
   })
   .strict()
 
-const ConversationsQuery = OverviewQuerySchema.extend({
+const ConversationsQuery = z.strictObject({
+  ...OverviewQuerySchema.shape,
   limit: pageLimit(50, 20),
 })
-const ConversationParams = z.strictObject({ correlationID: z.string().min(1) })
+const ConversationParams = z.strictObject({ correlationID: NonBlankOpaqueRefSchema })
 const streamResponses = {
   ...sseEncodingResponses,
   200: {
@@ -666,7 +668,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("cancelOperation"),
         responses: { 202: operation, ...errors },
       }),
-      validator("param", z.object({ id: z.string() })),
+      validator("param", z.strictObject({ id: NonBlankOpaqueRefSchema })),
       validator("json", RsiMutationSchema),
       async (c) => {
         try {
@@ -691,10 +693,10 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           ...errors,
         },
       }),
-      validator("param", z.object({ id: z.string() })),
+      validator("param", z.strictObject({ id: NonBlankOpaqueRefSchema })),
       (c) => {
         try {
-          return c.json(Store.details(c.req.param("id")))
+          return c.json(Store.details(c.req.valid("param").id))
         } catch (error) {
           return handleRsiDomainError(c, error)
         }
@@ -723,8 +725,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           .object({
             after: HttpEventCursor.optional(),
             scope: RsiScopeSchema.optional(),
-            projectID: z.string().trim().min(1).optional(),
-            recover: z.stringbool().optional(),
+            projectID: NonBlankOpaqueRefSchema.optional(),
+            recover: HttpQueryBoolean.optional(),
             limit: pageLimit(200, 50),
           })
           .strict(),

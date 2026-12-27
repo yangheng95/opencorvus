@@ -26,10 +26,13 @@ export const UpgradeCommand = cmd({
       return
     }
     prompts.log.info("Using method: " + method)
-    const target = args.target ? args.target.replace(/^v/, "") : await Installation.latest()
+    const rawTarget = args.target ?? (await Installation.latest())
+    const parsedTarget = Installation.parseTargetVersion(rawTarget)
+    const target = parsedTarget ?? rawTarget
+    const installedVersion = Installation.parseTargetVersion(Installation.VERSION)
 
-    if (Installation.VERSION === target) {
-      prompts.log.warn(`opencorvus upgrade skipped: ${target} is already installed`)
+    if (parsedTarget && installedVersion === parsedTarget) {
+      prompts.log.warn(`opencorvus upgrade skipped: ${parsedTarget} is already installed`)
       prompts.outro("Done")
       return
     }

@@ -680,14 +680,20 @@ export namespace AgentTrace {
       } else {
         const fd = fs.openSync(file, "r")
         try {
-          const buffer = Buffer.allocUnsafe(stat.size - start)
-          const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, start)
-          raw = buffer.subarray(0, bytesRead).toString("utf-8")
+          // Read one preceding byte to know whether `start` is already aligned to a record boundary (`\n`).
+          const buffer = Buffer.allocUnsafe(stat.size - start + 1)
+          const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, start - 1)
+          const precedingNewline = bytesRead > 0 && buffer[0] === 0x0a
+          const windowBytes = buffer.subarray(1, bytesRead)
+          if (precedingNewline) {
+            raw = windowBytes.toString("utf-8")
+          } else {
+            const firstNewline = windowBytes.indexOf(0x0a)
+            raw = firstNewline >= 0 ? windowBytes.subarray(firstNewline + 1).toString("utf-8") : ""
+          }
         } finally {
           fs.closeSync(fd)
         }
-        const firstNewline = raw.indexOf("\n")
-        raw = firstNewline >= 0 ? raw.slice(firstNewline + 1) : ""
       }
     } catch {
       return []

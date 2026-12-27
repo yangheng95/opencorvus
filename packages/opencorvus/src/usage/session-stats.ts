@@ -81,10 +81,11 @@ export function readSessionStats(input: { days?: number; projectID?: string; now
     records.map((row) => {
       // The membership subquery already requires a non-null session ID.
       const id = row.session_id!
-      totals.set(id, (totals.get(id) ?? 0) + row.total_tokens)
+      const record = UsageStats.fromLedgerRow(row)
+      totals.set(id, (totals.get(id) ?? 0) + record.tokens.total)
       earliest = Math.min(earliest, row.occurred_at)
       latest = Math.max(latest, row.occurred_at)
-      return UsageStats.fromLedgerRow(row)
+      return record
     }),
   )
   const sorted = [...totals.values()].sort((a, b) => a - b)

@@ -35,7 +35,7 @@ const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
 })
 
 const ConversationSessionSelectionInput = z.object({
-  taskID: z.string().nullable(),
+  taskID: Identifier.schema("task").nullable(),
 })
 
 const ConversationSessionCreateInput = z

@@ -81,9 +81,17 @@ export namespace Installation {
     stdin?: string
   }) => Promise<UpgradeCommandObservation>
 
+  export function parseTargetVersion(value: string): string | undefined {
+    const trimmed = value.trim()
+    if (!trimmed) return undefined
+    // Accept at most one leading "v" prefix and preserve exact canonical identity (no silent build metadata stripping).
+    const stripped = trimmed.startsWith("v") ? trimmed.slice(1) : trimmed
+    const canonical = validSemver(stripped)
+    return canonical === stripped ? canonical : undefined
+  }
+
   function normalizeUpgradeVersion(value: string): string | undefined {
-    const normalized = value.trim().replace(/^v/, "")
-    return validSemver(normalized) ?? undefined
+    return parseTargetVersion(value)
   }
 
   async function productionUpgradeCommand(input: {

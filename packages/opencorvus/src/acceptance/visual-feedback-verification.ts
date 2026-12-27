@@ -5,6 +5,7 @@ import { browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema
 import { BrowserPreviewViewportID } from "@/browser-preview/viewport"
 import type { EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import type { PersistedBrowserPreviewEvidence } from "@/browser-preview/persist"
+import { visualQaReferenceParityBlockerIssues } from "@/visual-qa/acceptance-semantics"
 import type { VisualReviewArtifact } from "@/visual-qa/persist"
 
 const ReferenceComparisonContentMetricsSchema = z
@@ -138,7 +139,11 @@ export async function validateVisualFeedbackVerification<Row extends VisualFeedb
   )
   if (artifact.taskID !== input.expectedTaskID) note("identity_mismatch", "Visual review belongs to another Task")
   if (review.accepted !== true) note("verdict_failed", "Visual review was not accepted")
+  const recordedCompleteness = new Set(artifact.payload.completeness_findings)
   for (const detail of artifact.payload.completeness_findings) note("contract_failed", detail)
+  for (const detail of visualQaReferenceParityBlockerIssues(review)) {
+    if (!recordedCompleteness.has(detail)) note("contract_failed", detail)
+  }
   if (review.production_blockers.length || parity.blocker_ids.length || parity.missing_regions.length)
     note("verdict_failed", "Visual review records unresolved production blockers or regions")
   const messages = await reader.sessionMessages(session_id)

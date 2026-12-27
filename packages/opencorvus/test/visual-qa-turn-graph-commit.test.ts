@@ -94,7 +94,7 @@ test("review judgment identity follows the exact completed turn when a child Ses
             input, { toolCallId: callID, messages: [], context: {} },
           )
           // Permission recovery compares this exact collector receipt with its committed Tool Part.
-          expect(result).toBe(`RECORDED: reviewer judgment updated (accepted=false). Graph findings: ${missing} Findings: ${missing}; ${rejected}`)
+          expect(result).toBe(`RECORDED: reviewer judgment updated (accepted=false). Graph findings: ${missing} Findings: ${rejected}`)
           await Session.updatePart({
             sessionID, messageID, id, type: "tool", tool, callID,
             state: { status: "completed", input, output: String(result), title: tool, metadata: {},

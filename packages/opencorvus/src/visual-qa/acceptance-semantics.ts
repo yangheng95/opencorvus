@@ -39,6 +39,23 @@ export function visualQaReferenceRegionAuthorityIssues(
   return issues
 }
 
+export function visualQaReferenceParityBlockerIssues(report: VisualReview): string[] {
+  const issues: string[] = []
+  const parityBlockers = report.reference_parity.blocker_ids
+  if (parityBlockers.length === 0) return issues
+  if (report.accepted) {
+    issues.push(
+      `accepted=true was recorded with reference_parity.blocker_ids: ${parityBlockers.join(", ")}.`,
+    )
+  }
+  const blockerIDs = new Set(report.production_blockers.map((blocker) => blocker.id))
+  const unknown = parityBlockers.filter((id) => !blockerIDs.has(id))
+  if (unknown.length > 0) {
+    issues.push(`reference_parity.blocker_ids references unknown production blockers: ${unknown.join(", ")}.`)
+  }
+  return issues
+}
+
 export function visualReviewConsistencyFindings(report: VisualReview): string[] {
   if (!report.accepted) return []
   const issues: string[] = []
@@ -53,12 +70,6 @@ export function visualReviewConsistencyFindings(report: VisualReview): string[] 
   }
   if (report.check_items.length === 0) {
     issues.push("accepted=true was recorded without registered visual QA check_items.")
-  }
-  const unresolvedChecks = report.check_items
-    .filter((item) => item.status === "failed" || item.status === "inconclusive")
-    .map((item) => item.id)
-  if (unresolvedChecks.length > 0) {
-    issues.push(`accepted=true was recorded with failed/inconclusive check_items: ${unresolvedChecks.join(", ")}.`)
   }
   const openBlocking = visualQaOpenBlockingFindings(report)
   if (openBlocking.length > 0) {

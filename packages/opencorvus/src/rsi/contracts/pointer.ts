@@ -1,5 +1,5 @@
 import z from "zod"
-import { RsiScopeSchema, DeploymentRefSchema } from "./genome"
+import { RsiAssetKindSchema, RsiScopeSchema, DeploymentRefSchema } from "./genome"
 
 const RsiTriggerPolicySchema = z
   .strictObject({
@@ -61,6 +61,17 @@ export const RsiTriggerReadinessSchema = z
   .meta({ ref: "RsiTriggerReadiness" })
 export type RsiTriggerReadiness = z.infer<typeof RsiTriggerReadinessSchema>
 
+export const RsiOperatorPolicySummarySchema = z
+  .strictObject({
+    allowedModules: z.array(RsiAssetKindSchema).nullable(),
+    minEvidence: z.number().int().positive().nullable(),
+    operationLimitUsd: z.number().nonnegative().nullable(),
+    planLimitUsd: z.number().nonnegative().nullable(),
+    gatewayDailyLimitUsd: z.number().nonnegative().nullable(),
+  })
+  .meta({ ref: "RsiOperatorPolicySummary" })
+export type RsiOperatorPolicySummary = z.infer<typeof RsiOperatorPolicySummarySchema>
+
 export const RsiPointerSummarySchema = z
   .object({
     scopeKey: z.string(),
@@ -79,6 +90,7 @@ export const RsiPointerSummarySchema = z
     autoEvolveEnabled: z.boolean(),
     projectAutoActivation: z.boolean(),
     allowBuiltinToolEvolution: z.boolean(),
+    operatorPolicy: RsiOperatorPolicySummarySchema,
     triggerPolicy: RsiTriggerPolicySchema,
     triggerLimits: z.strictObject({ minimum: RsiTriggerPolicySchema, maximum: RsiTriggerPolicySchema }),
     triggerReadiness: RsiTriggerReadinessSchema,

@@ -169,18 +169,27 @@ export function pointer(db: Database.TxOrDb, key: string) {
   if (!row) throw new RsiDomainError("project_not_found")
   return { ...row, policy: row.policy as unknown as OperatorPolicy }
 }
+export function canonicalAllowedModules(modules: readonly RsiAssetKind[] | undefined): RsiAssetKind[] | undefined {
+  if (!modules) return undefined
+  const allowed = new Set(modules)
+  return evolutionLimits.allowedModules.filter((kind) => allowed.has(kind))
+}
+
 export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest) {
   const key = input.expected.scopeKey
   const row = pointer(db, key)
   const beforeTrigger = resolveTriggerPolicy(row.policy)
+  const beforeAllowedModules = canonicalAllowedModules(row.policy.allowedModules)
   const beforeNormalized: OperatorPolicy = {
     ...row.policy,
+    ...(beforeAllowedModules ? { allowedModules: beforeAllowedModules } : {}),
     minTriggerOccurrences: beforeTrigger.minOccurrences,
     minTriggerSignals: beforeTrigger.minSignals,
     cooldownHours: beforeTrigger.cooldownHours,
   }
+  if (!beforeAllowedModules) delete beforeNormalized.allowedModules
   const candidate: OperatorPolicy = { ...beforeNormalized }
-  if (input.allowedModules) candidate.allowedModules = input.allowedModules
+  if (input.allowedModules) candidate.allowedModules = canonicalAllowedModules(input.allowedModules)
   if (input.minEvidence !== undefined) candidate.minEvidence = input.minEvidence
   if (input.autoEvolveEnabled !== undefined) {
     candidate.autoEvolveEnabled = input.autoEvolveEnabled

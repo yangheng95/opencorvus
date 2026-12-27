@@ -52,7 +52,6 @@ export function* rootSessionsByID() {
 }
 
 export function literalSessionSearchCondition(search: string, field: SQL = sql`${SessionTable.title}`): SQL {
-  if (search.includes("\0")) return sql`0 = 1`
   return sql`${field} GLOB ${unicodeCaseInsensitiveGlob(search)}`
 }
 

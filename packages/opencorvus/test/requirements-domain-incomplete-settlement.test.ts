@@ -454,7 +454,7 @@ describe("Requirements domain-incomplete settlement", () => {
         const task = await fixture("Wire-valid Requirements")
         const output = createRequirementsOutputToolFactory({ taskID: task.taskID })
         await executeTool(output.materializeExact("register_requirement"), { ...requirement, acceptance: "x" }, "requirement")
-        await executeTool(output.materializeExact("register_decision"), { key: "runtime", value: "Bun", reason: "" }, "decision")
+        await executeTool(output.materializeExact("register_decision"), { key: "runtime", value: "Bun", reason: "r" }, "decision")
         await executeTool(output.materializeExact("finalize_requirements"), completeDeclaration(task), "finalization")
         const collector = output.getCollector()
         const result = await run({
@@ -466,7 +466,7 @@ describe("Requirements domain-incomplete settlement", () => {
         expect(result).toMatchObject({
           outcome: { kind: "terminal_success" },
           artifacts: [
-            { payload: { schema_version: 2, requirements: [{ acceptance: "x" }], decisions: [{ reason: "" }] } },
+            { payload: { schema_version: 2, requirements: [{ acceptance: "x" }], decisions: [{ reason: "r" }] } },
           ],
           workflow: { dispatches: [{ settlement: { outcome_kind: "terminal_success" } }] },
         })

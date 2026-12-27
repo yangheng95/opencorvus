@@ -1,5 +1,6 @@
 import * as materialization from "./skill-materialization"
 import { withCatalogProjection } from "./publication-owner"
+import { createHash } from "node:crypto"
 import * as fs from "node:fs/promises"
 import z from "zod"
 import path from "path"
@@ -729,17 +730,128 @@ export namespace Skill {
     }
   }
 
+  const MAX_FINGERPRINT_FILE_BYTES = 262_144n
+
+  async function localSkillFingerprint(
+    config: ReturnType<typeof catalogSources>,
+    projectScope?: CatalogProjectScope,
+  ): Promise<string> {
+    const hash = createHash("sha256")
+    const entries: Array<{ key: string; target?: string; marker?: string }> = []
+    const seenFiles = new Set<string>()
+
+    const scanMatches = async (root: string, pattern: string, dot: boolean, label: string) => {
+      try {
+        const matches = await Glob.scan(pattern, {
+          cwd: root,
+          absolute: true,
+          include: "file",
+          dot,
+          symlink: true,
+        })
+        for (const match of matches) {
+          const key = `${label}:${Filesystem.normalizeForCompare(match)}`
+          if (seenFiles.has(key)) continue
+          seenFiles.add(key)
+          entries.push({ key, target: match })
+        }
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code ?? "error")
+            : "error"
+        entries.push({ key: `${label}:err:${Filesystem.normalizeForCompare(root)}`, marker: code })
+      }
+    }
+
+    const configDirectories = projectScope
+      ? await ConfigPaths.directories(projectScope.directory, projectScope.worktree, config.discovery)
+      : [Global.Path.config, ...(config.discovery.extra ? [config.discovery.extra] : [])]
+    for (const dir of configDirectories) {
+      await scanMatches(dir, OPENCORVUS_SKILL_PATTERN, false, "opencorvus")
+    }
+
+    for (const expanded of config.paths ?? []) {
+      const resolved = path.isAbsolute(expanded)
+        ? expanded
+        : path.join(projectScope?.directory ?? Global.Path.config, expanded)
+      if (await Filesystem.isDir(resolved)) {
+        await scanMatches(resolved, SKILL_PATTERN, true, "configured")
+      } else {
+        entries.push({ key: `configured:not-dir:${Filesystem.normalizeForCompare(resolved)}`, marker: "not-dir" })
+      }
+    }
+
+    if (config.external) {
+      if (projectScope) {
+        for await (const root of Filesystem.up({
+          targets: [...EXTERNAL_PROJECT_DIRS],
+          start: projectScope.directory,
+          stop: projectScope.worktree,
+        })) {
+          const ecosystem = ecosystemForDirectoryName(path.basename(root)) ?? "agents"
+          if (ecosystem === "claude" && !config.externalHomes?.claude) continue
+          await scanMatches(root, EXTERNAL_SKILL_PATTERN, true, `ext-project:${ecosystem}`)
+        }
+      }
+      const globalTargets = await globalExternalSkillScanTargets(
+        process.env,
+        Global.Path.home,
+        config.externalHomes?.claude !== undefined,
+      )
+      for (const target of globalTargets) {
+        if (await Filesystem.isDir(target.root)) {
+          await scanMatches(target.root, target.pattern, true, `ext-global:${target.ecosystem}`)
+        }
+      }
+    }
+
+    entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    for (const entry of entries) {
+      hash.update(entry.key)
+      hash.update("\0")
+      if (entry.marker !== undefined) {
+        hash.update("m:")
+        hash.update(entry.marker)
+        hash.update("\0")
+        continue
+      }
+      const target = entry.target!
+      try {
+        const real = await fs.realpath(target).catch(() => target)
+        const stat = await fs.stat(target, { bigint: true })
+        hash.update(`f:${Filesystem.normalizeForCompare(real)}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:`)
+        if (stat.size <= MAX_FINGERPRINT_FILE_BYTES) {
+          hash.update(await fs.readFile(target))
+        }
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code ?? "error")
+            : "error"
+        hash.update(`e:${code}`)
+      }
+      hash.update("\0")
+    }
+    return hash.digest("hex")
+  }
+
   // The instance initializer must load the same inputs that admitted this read.
-  const catalogInput = Context.create<{ revision: string; sources: ReturnType<typeof catalogSources> }>("skill-catalog-input")
+  const catalogInput = Context.create<{
+    revision: string
+    sources: ReturnType<typeof catalogSources>
+    localFingerprint: string
+  }>("skill-catalog-input")
 
   export const state = createInstanceState(
     () =>
       SkillReadDiagnostics.initialize("skill", async () => {
-        const { revision, sources } = catalogInput.use()
+        const { revision, sources, localFingerprint } = catalogInput.use()
         return {
           ...(await loadCatalogState(sources, { directory: Instance.directory, worktree: Instance.worktree })),
           sources,
           publicationRevision: revision,
+          localFingerprint,
         }
       }),
     undefined,
@@ -750,15 +862,20 @@ export namespace Skill {
     return withCatalogProjection(async (revision) => {
       const { config, discovery } = await SkillReadDiagnostics.phase("skill.config", () => Config.state())
       const sources = catalogSources(config, discovery)
+      const localFingerprint = await localSkillFingerprint(sources, {
+        directory: Instance.directory,
+        worktree: Instance.worktree,
+      })
       const current = await state.peek(Instance.directory)
       if (current && (
         current.expiresAt <= Date.now() ||
         current.publicationRevision !== revision ||
+        current.localFingerprint !== localFingerprint ||
         !isDeepStrictEqual(current.sources, sources)
       )) {
         await state.reset()
       }
-      return catalogInput.provide({ revision, sources }, async () =>
+      return catalogInput.provide({ revision, sources, localFingerprint }, async () =>
         read(await SkillReadDiagnostics.readState("skill", state)),
       )
     })

@@ -1,4 +1,5 @@
 import { Session } from "@/session"
+import { Message } from "@/session/message"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -12,6 +13,14 @@ import { Identifier } from "@/id/id"
  * Export routes only expose session transcript export. Task JSON/archive
  * export and task archive import were retired with the overlay entry point.
  */
+const ExportSessionResponseSchema = z
+  .object({
+    session: Session.Info.pick({ id: true, title: true, time: true }).strict(),
+    messages: Message.WithParts.array(),
+  })
+  .strict()
+  .meta({ ref: "ExportSessionResponse" })
+
 export const ExportRoutes = lazy(() =>
   new Hono().get(
     "/session/:sessionID",
@@ -23,12 +32,7 @@ export const ExportRoutes = lazy(() =>
           description: "Session metadata and messages",
           content: {
             "application/json": {
-              schema: resolver(
-                z.object({
-                  session: z.unknown(),
-                  messages: z.unknown().array(),
-                }),
-              ),
+              schema: resolver(ExportSessionResponseSchema),
             },
           },
         },

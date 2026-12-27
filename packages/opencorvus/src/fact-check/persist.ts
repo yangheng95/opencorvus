@@ -4,6 +4,7 @@ import {
   FactCheckIncompleteArtifactSchema,
   FactCheckReviewArtifactSchema,
   validateFactCheckReviewSemantics,
+  validateFactCheckReviewTargetMatch,
   type FactCheckReview,
 } from "./schema"
 import type { ArtifactReadLocator, EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -37,6 +38,10 @@ export function recordFactCheckReview(input: RecordFactCheckReviewInput): string
     source_artifact_locators: input.sourceArtifactLocators,
     review: input.review,
   })
+  const targetError = validateFactCheckReviewTargetMatch(payload, payload.review.scope)
+  if (targetError) {
+    throw new Error(`FactCheckReview failed target validation: ${targetError}`)
+  }
   const semanticError = validateFactCheckReviewSemantics(payload.review)
   if (semanticError) {
     throw new Error(`FactCheckReview failed semantic validation: ${semanticError}`)

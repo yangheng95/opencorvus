@@ -25,6 +25,7 @@ export {
   GenomeRuntimeFault,
   GenomeRepositoryCorruptError,
   GenomeGitError,
+  NonBlankOpaqueRefSchema,
   DeploymentRefSchema,
   type DeploymentRef,
   type ScopeRef,

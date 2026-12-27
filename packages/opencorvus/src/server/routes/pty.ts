@@ -206,8 +206,8 @@ export const PtyRoutes = lazy(() =>
       validator("param", z.object({ ptyID: z.string() })),
       async (c) => {
         const id = c.req.valid("param").ptyID
-        if (!Pty.get(id)) throw new NotFoundError({ message: "PTY session not found" })
-        await Pty.remove(id)
+        const removed = await Pty.remove(id)
+        if (!removed) throw new NotFoundError({ message: "PTY session not found" })
         return c.json(true)
       },
     )

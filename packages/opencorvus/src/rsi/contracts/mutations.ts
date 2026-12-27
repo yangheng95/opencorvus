@@ -1,5 +1,6 @@
 import z from "zod"
 import {
+  NonBlankOpaqueRefSchema,
   RsiScopeSchema,
   DeploymentRefSchema,
   RsiDomainSchema,
@@ -10,7 +11,7 @@ import {
 
 export const RsiMutationSchema = z.strictObject({
   scope: RsiScopeSchema,
-  projectID: z.string().min(1).nullable(),
+  projectID: NonBlankOpaqueRefSchema.nullable(),
   expected: DeploymentRefSchema,
   idempotencyKey: z.string().trim().min(1).max(200),
 })
@@ -112,15 +113,15 @@ export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
   targetModules: z.array(RsiAssetKindSchema).min(1).max(RsiAssetKindSchema.options.length).optional(),
 })
 export const RsiRollbackRequestSchema = RsiMutationSchema.extend({
-  targetActivationID: z.string().min(1),
+  targetActivationID: NonBlankOpaqueRefSchema,
   reason: z.string().trim().min(1).max(400),
 })
 export const RsiRevertRequestSchema = RsiMutationSchema.extend({
-  revertedActivationID: z.string().min(1),
+  revertedActivationID: NonBlankOpaqueRefSchema,
   reason: z.string().trim().min(1).max(400),
 })
 export const RsiPromoteRequestSchema = RsiMutationSchema.extend({
-  stagedOperationID: z.string().min(1),
+  stagedOperationID: NonBlankOpaqueRefSchema,
   candidateCommit: z.string().regex(/^[a-f0-9]{40}$/),
 })
 const limit = z.number().min(0).max(100000)
@@ -183,7 +184,7 @@ export const RsiSkillActionRequestSchema = RsiMutationSchema.extend({
   source: DeploymentRefSchema.optional(),
 })
 export const RsiBudgetResolveRequestSchema = RsiMutationSchema.extend({
-  callID: z.string().min(1),
+  callID: NonBlankOpaqueRefSchema,
   action: z.enum(["settle_uncertain", "acknowledge_overrun"]),
   resolvedMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   reason: z.string().trim().min(1).max(400),

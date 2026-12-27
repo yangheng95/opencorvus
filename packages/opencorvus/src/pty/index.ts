@@ -205,10 +205,11 @@ export namespace Pty {
     return mapped
   }
 
-  export async function remove(id: string) {
-    if (!get(id)) return
-    await PtyHost.remove({ id })
+  export async function remove(id: string): Promise<boolean> {
+    const removed = await PtyHost.remove({ id })
+    if (!removed) return false
     await Bus.publish(Event.Deleted, { id })
+    return true
   }
 
   export function input(id: string, data: string) {

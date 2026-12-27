@@ -1,5 +1,6 @@
 import { RsiDomainError } from "@/rsi/types"
 import { RsiBudgetLedger } from "@/rsi/budget-ledger"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { DateTime, IANAZone } from "luxon"
 import z from "zod"
 
@@ -108,6 +109,14 @@ export namespace UsageLedger {
 }
 
 export namespace UsageStats {
+  export const AggregationRangeError = NamedError.create(
+    "UsageAggregationRangeError",
+    z.object({
+      field: z.string(),
+      message: z.string(),
+    }),
+  )
+
   export const Period = z.enum(["day", "week", "month", "year"]).meta({ ref: "UsagePeriod" })
   export type Period = z.infer<typeof Period>
 
@@ -241,45 +250,129 @@ export namespace UsageStats {
     previous: { start: number; end: number }
   }
 
-  type MutableSummary = Summary
+  const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER)
+  const COST_INTERNAL_DECIMALS = 15
+  const COST_OUTPUT_DECIMALS = 12
+  const COST_ROUNDING_DIVISOR = 1000n
+  const COST_ROUNDING_HALF = 500n
 
-  function emptyTokens(): TokenTotals {
-    return { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
+  type ExactTokenTotals = {
+    input: bigint
+    output: bigint
+    reasoning: bigint
+    cacheRead: bigint
+    cacheWrite: bigint
+    total: bigint
+  }
+
+  type ExactBillingCoverage = {
+    pricedTokens: bigint
+    unpricedTokens: bigint
+    unknownTokens: bigint
+  }
+
+  type MutableSummary = {
+    tokens: ExactTokenTotals
+    costScaled: bigint
+    calls: number
+    billing: ExactBillingCoverage
+  }
+
+  function emptyExactTokens(): ExactTokenTotals {
+    return { input: 0n, output: 0n, reasoning: 0n, cacheRead: 0n, cacheWrite: 0n, total: 0n }
   }
 
   function emptySummary(): MutableSummary {
     return {
-      tokens: emptyTokens(),
-      costUSD: 0,
+      tokens: emptyExactTokens(),
+      costScaled: 0n,
       calls: 0,
-      averageTokensPerCall: 0,
-      billing: { pricedTokens: 0, unpricedTokens: 0, unknownTokens: 0, percent: null },
+      billing: { pricedTokens: 0n, unpricedTokens: 0n, unknownTokens: 0n },
     }
   }
 
-  function roundCost(value: number): number {
-    return Number(value.toFixed(12))
+  function toScaledCost(value: number): bigint {
+    if (!Number.isFinite(value) || value <= 0) return 0n
+    const match = /^(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(value.toExponential())
+    if (!match) return 0n
+    const digits = match[1]! + (match[2] ?? "")
+    const exp = Number(match[3]!) - (match[2]?.length ?? 0)
+    const shift = exp + COST_INTERNAL_DECIMALS
+    const raw = BigInt(digits)
+    if (shift >= 0) return raw * 10n ** BigInt(shift)
+    const divisor = 10n ** BigInt(-shift)
+    return (raw + divisor / 2n) / divisor
+  }
+
+  function projectCost(scaled: bigint, field: string): number {
+    const rounded = (scaled + COST_ROUNDING_HALF) / COST_ROUNDING_DIVISOR
+    if (rounded === 0n) return 0
+    const digits = rounded.toString()
+    const decimal =
+      digits.length <= COST_OUTPUT_DECIMALS
+        ? `0.${digits.padStart(COST_OUTPUT_DECIMALS, "0")}`
+        : `${digits.slice(0, -COST_OUTPUT_DECIMALS)}.${digits.slice(-COST_OUTPUT_DECIMALS)}`
+    const projected = Number(decimal)
+    if (!Number.isFinite(projected)) {
+      throw new AggregationRangeError({
+        field,
+        message: `Usage aggregate ${field} exceeds representable finite range`,
+      })
+    }
+    return projected
+  }
+
+  function projectSafeInteger(value: bigint, field: string): number {
+    if (value > MAX_SAFE_BIGINT) {
+      throw new AggregationRangeError({
+        field,
+        message: `Usage aggregate ${field} (${value.toString()}) exceeds Number.MAX_SAFE_INTEGER`,
+      })
+    }
+    return Number(value)
   }
 
   function addRecord(summary: MutableSummary, record: Record): void {
-    summary.tokens.input += record.tokens.input
-    summary.tokens.output += record.tokens.output
-    summary.tokens.reasoning += record.tokens.reasoning
-    summary.tokens.cacheRead += record.tokens.cache.read
-    summary.tokens.cacheWrite += record.tokens.cache.write
-    summary.tokens.total += record.tokens.total
-    summary.costUSD = roundCost(summary.costUSD + record.costUSD)
+    const total = BigInt(record.tokens.total)
+    summary.tokens.input += BigInt(record.tokens.input)
+    summary.tokens.output += BigInt(record.tokens.output)
+    summary.tokens.reasoning += BigInt(record.tokens.reasoning)
+    summary.tokens.cacheRead += BigInt(record.tokens.cache.read)
+    summary.tokens.cacheWrite += BigInt(record.tokens.cache.write)
+    summary.tokens.total += total
+    summary.costScaled += toScaledCost(record.costUSD)
     summary.calls += 1
-    if (record.billing?.status === "priced") summary.billing.pricedTokens += record.tokens.total
-    else if (record.billing?.status === "unpriced") summary.billing.unpricedTokens += record.tokens.total
-    else summary.billing.unknownTokens += record.tokens.total
+    if (record.billing?.status === "priced") summary.billing.pricedTokens += total
+    else if (record.billing?.status === "unpriced") summary.billing.unpricedTokens += total
+    else summary.billing.unknownTokens += total
   }
 
-  function finishSummary(summary: MutableSummary): Summary {
+  function finishSummary(summary: MutableSummary, scope = "summary"): Summary {
+    const tokens: TokenTotals = {
+      input: projectSafeInteger(summary.tokens.input, `${scope}.tokens.input`),
+      output: projectSafeInteger(summary.tokens.output, `${scope}.tokens.output`),
+      reasoning: projectSafeInteger(summary.tokens.reasoning, `${scope}.tokens.reasoning`),
+      cacheRead: projectSafeInteger(summary.tokens.cacheRead, `${scope}.tokens.cacheRead`),
+      cacheWrite: projectSafeInteger(summary.tokens.cacheWrite, `${scope}.tokens.cacheWrite`),
+      total: projectSafeInteger(summary.tokens.total, `${scope}.tokens.total`),
+    }
+    const pricedTokens = projectSafeInteger(summary.billing.pricedTokens, `${scope}.billing.pricedTokens`)
+    const unpricedTokens = projectSafeInteger(summary.billing.unpricedTokens, `${scope}.billing.unpricedTokens`)
+    const unknownTokens = projectSafeInteger(summary.billing.unknownTokens, `${scope}.billing.unknownTokens`)
     const measured = summary.billing.pricedTokens + summary.billing.unpricedTokens + summary.billing.unknownTokens
-    summary.averageTokensPerCall = summary.calls === 0 ? 0 : summary.tokens.total / summary.calls
-    summary.billing.percent = measured === 0 ? null : (summary.billing.pricedTokens / measured) * 100
-    return summary
+    const costUSD = projectCost(summary.costScaled, `${scope}.costUSD`)
+    return {
+      tokens,
+      costUSD,
+      calls: summary.calls,
+      averageTokensPerCall: summary.calls === 0 ? 0 : tokens.total / summary.calls,
+      billing: {
+        pricedTokens,
+        unpricedTokens,
+        unknownTokens,
+        percent: measured === 0n ? null : (Number(summary.billing.pricedTokens) / Number(measured)) * 100,
+      },
+    }
   }
 
   function periodStart(now: DateTime, period: Period): DateTime {
@@ -350,20 +443,26 @@ export namespace UsageStats {
       totalTokens <= 0 ? 0 : Math.min(1, Math.max(0, part / totalTokens))
     return {
       providers: [...providers.entries()]
-        .map(([providerID, value]) => ({
-          providerID,
-          modelCount: value.models.size,
-          share: clampShare(value.summary.tokens.total),
-          summary: finishSummary(value.summary),
-        }))
+        .map(([providerID, value]) => {
+          const summary = finishSummary(value.summary, `providers.${providerID}`)
+          return {
+            providerID,
+            modelCount: value.models.size,
+            share: clampShare(summary.tokens.total),
+            summary,
+          }
+        })
         .sort((left, right) => ordering(left, right) || left.providerID.localeCompare(right.providerID)),
       models: [...models.values()]
-        .map((value) => ({
-          providerID: value.providerID,
-          modelID: value.modelID,
-          share: clampShare(value.summary.tokens.total),
-          summary: finishSummary(value.summary),
-        }))
+        .map((value) => {
+          const summary = finishSummary(value.summary, `models.${value.providerID}/${value.modelID}`)
+          return {
+            providerID: value.providerID,
+            modelID: value.modelID,
+            share: clampShare(summary.tokens.total),
+            summary,
+          }
+        })
         .sort(
           (left, right) =>
             ordering(left, right) ||
@@ -431,12 +530,13 @@ export namespace UsageStats {
         addRecord(summary, orderedRecords[recordIndex])
         recordIndex += 1
       }
+      const bucketSummary = finishSummary(summary, `buckets.${buckets.length}`)
       buckets.push({
         start: cursor.toMillis(),
         end: bucketEnd,
-        tokens: summary.tokens,
-        costUSD: summary.costUSD,
-        calls: summary.calls,
+        tokens: bucketSummary.tokens,
+        costUSD: bucketSummary.costUSD,
+        calls: bucketSummary.calls,
       })
       cursor = next
     }

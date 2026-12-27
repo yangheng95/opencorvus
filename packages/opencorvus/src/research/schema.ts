@@ -473,11 +473,9 @@ export function validateResearchBriefIntegrity(brief: ResearchBrief): string | u
   const runtimePrefix = `${ProjectRuntimePaths.relativeRuntimeRoot()}/`
   for (const bundlePath of bundlePaths) {
     const normalized = bundlePath.replaceAll("\\", "/")
-    if (
-      normalized.startsWith("/") ||
-      normalized.includes("..") ||
-      !normalized.startsWith(runtimePrefix)
-    ) {
+    const segments = normalized.split("/")
+    const hasInvalidSegment = segments.some((segment) => segment === "" || segment === "." || segment === "..")
+    if (normalized.startsWith("/") || hasInvalidSegment || !normalized.startsWith(runtimePrefix)) {
       return `bundle path is outside the task research runtime boundary: ${bundlePath}.`
     }
   }
@@ -514,6 +512,6 @@ export function researchSourceDigest(evidence: ResearchEvidenceRef[]): string {
       reliability: item.reliability,
       volatile: item.volatile,
     }))
-    .sort((a, b) => a.id.localeCompare(b.id))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return createHash("sha256").update(JSON.stringify(normalized)).digest("hex")
 }

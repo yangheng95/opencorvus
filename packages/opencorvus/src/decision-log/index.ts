@@ -108,7 +108,23 @@ function renderContractIRValue(value: string): string | undefined {
 export function createDecisionLog(taskID: string): DecisionLog {
   return {
     append(entry) {
-      const occurrenceKey = entry.occurrenceKey?.trim()
+      const key = entry.key.trim()
+      if (!key) {
+        throw new Error("DecisionLog.append requires a non-blank key")
+      }
+      if (!entry.value.trim()) {
+        throw new Error("DecisionLog.append requires a non-blank value")
+      }
+      if (!entry.reason.trim()) {
+        throw new Error("DecisionLog.append requires a non-blank reason")
+      }
+      let occurrenceKey: string | undefined
+      if (entry.occurrenceKey !== undefined) {
+        occurrenceKey = entry.occurrenceKey.trim()
+        if (!occurrenceKey) {
+          throw new Error("DecisionLog.append occurrenceKey must be non-blank when provided")
+        }
+      }
       const id = occurrenceKey
         ? Identifier.deterministic("decision_log", `opencorvus.decision-log.v1\0${taskID}\0${occurrenceKey}`)
         : Identifier.ascending("decision_log")

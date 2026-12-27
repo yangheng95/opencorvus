@@ -30,7 +30,11 @@ export const FactCheckItemSchema = z
      *  specific claims; generic words ("tbd", "unknown") are flagged at
      *  fact-check time as ambiguous, not rejected here (rule 20: no host
      *  keyword regex). */
-    claim: z.string().min(20).max(280),
+    claim: z
+      .string()
+      .min(20)
+      .max(280)
+      .refine((value) => value.trim().length >= 20, "Claim must contain at least 20 non-whitespace characters"),
     /** Agent self-assessment. Honest "low" is rewarded; over-claiming
      *  "high" surfaces as a verifier finding. */
     /**
@@ -44,7 +48,10 @@ export const FactCheckItemSchema = z
     /** Where the worker got the claim from. Empty string forbidden by
      *  min(3). Conventional values: "assumed", "model prior", "<url>",
      *  "<file:line>", "user-said:<short>". */
-    source: z.string().min(3),
+    source: z
+      .string()
+      .min(3)
+      .refine((value) => value.trim().length >= 3, "Source must contain at least 3 non-whitespace characters"),
   })
   .strict()
   .meta({ ref: "FactCheckItem" })
@@ -181,8 +188,37 @@ function deriveFactCheckVerdict(input: {
   return "clean"
 }
 
+export interface FactCheckTargetIdentity {
+  target_session_id: string
+  target_agent: string
+  target_message_id: string
+  target_message_content_hash: string
+}
+
+export function validateFactCheckReviewTargetMatch(
+  target: FactCheckTargetIdentity,
+  scope: FactCheckReview["scope"],
+): string | undefined {
+  const mismatches: string[] = []
+  if (scope.target_session_id !== target.target_session_id) {
+    mismatches.push(`target_session_id (${scope.target_session_id} !== ${target.target_session_id})`)
+  }
+  if (scope.target_agent !== target.target_agent) {
+    mismatches.push(`target_agent (${scope.target_agent} !== ${target.target_agent})`)
+  }
+  if (scope.target_message_id !== target.target_message_id) {
+    mismatches.push(`target_message_id (${scope.target_message_id} !== ${target.target_message_id})`)
+  }
+  if (scope.target_message_content_hash !== target.target_message_content_hash) {
+    mismatches.push(
+      `target_message_content_hash (${scope.target_message_content_hash} !== ${target.target_message_content_hash})`,
+    )
+  }
+  return mismatches.length > 0 ? `review scope target mismatch: ${mismatches.join(", ")}.` : undefined
+}
+
 function normalizeFactCheckClaimIdentity(claim: string): string {
-  return claim.trim().replace(/\s+/g, " ").toLowerCase()
+  return claim.trim().replace(/\s+/g, " ")
 }
 
 export function validateFactCheckReviewSemantics(review: FactCheckReview): string | undefined {

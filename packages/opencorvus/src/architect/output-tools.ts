@@ -16,6 +16,7 @@ import path from "path"
 import fs from "fs"
 import { isDeepStrictEqual } from "node:util"
 import { Instance } from "@/project/instance"
+import { sliceUtf16 } from "@/util/utf8"
 import {
   GoalContractFieldsSchema,
   GoalContractUpdateSchema,
@@ -359,7 +360,7 @@ function formatScorerSnapshot(scorer: AcceptanceSpec["scorers"][number]): string
 
 function limitInline(value: string, max: number): string {
   const compact = value.replace(/\s+/g, " ").trim()
-  return compact.length > max ? `${compact.slice(0, max - 3)}...` : compact
+  return compact.length > max ? `${sliceUtf16(compact, 0, Math.max(0, max - 3))}...` : compact
 }
 
 // ---------------------------------------------------------------------------

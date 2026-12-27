@@ -1,4 +1,5 @@
 import z from "zod"
+import { ContractIDSchema } from "@/acceptance/types"
 import { ContractIRSchema } from "./contract-ir"
 
 const ArchitectContractKindSchema = z.enum([
@@ -29,9 +30,11 @@ const ComponentContractSchema = z.object({
   slots: z.array(z.string().min(1)).describe("Named content slots exposed by the component.").default([]),
 }).strict()
 
+export const ArchitectContractIDSchema = ContractIDSchema
+
 export const ArchitectContractRefSchema = z
   .object({
-    id: z.string().min(1),
+    id: ArchitectContractIDSchema,
     kind: ArchitectContractKindSchema,
     name: z.string().min(1),
     producer_goal_id: z.string().min(1),
@@ -65,6 +68,20 @@ export const ArchitectContractRefSchema = z
         code: z.ZodIssueCode.custom,
         path: ["ir", "kind"],
         message: `ContractIR kind ${value.ir.kind} must match graph kind ${value.kind}`,
+      })
+    }
+    if (value.route && value.kind !== "route") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["route"],
+        message: `${value.kind} contract must not carry route details`,
+      })
+    }
+    if (value.component && value.kind !== "component") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["component"],
+        message: `${value.kind} contract must not carry component details`,
       })
     }
   })

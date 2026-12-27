@@ -77,6 +77,8 @@ export const HeuristicScorerSchema = z
   })
   .strict()
 
+export const ContractIDSchema = z.string().trim().min(1)
+
 export const LlmJudgeScorerSchema = z
   .object({
     type: z
@@ -88,6 +90,21 @@ export const LlmJudgeScorerSchema = z
       .array(RubricLevelSchema)
       .min(2)
       .max(5)
+      .superRefine((levels, ctx) => {
+        const seen = new Map<number, number>()
+        for (const [index, level] of levels.entries()) {
+          const first = seen.get(level.score)
+          if (first !== undefined) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [index, "score"],
+              message: `Rubric score ${level.score} duplicates rubric[${first}].score`,
+            })
+            continue
+          }
+          seen.set(level.score, index)
+        }
+      })
       .optional()
       .describe("Ordinal anchors, 2-5 levels. Omit for binary MET/UNMET."),
     inputs: z
@@ -119,7 +136,7 @@ export const ContractAuditScorerSchema = z
     spec: z
       .object({
         kind: z.literal("contract_graph"),
-        contract_ids: z.array(z.string().trim().min(1)).min(1),
+        contract_ids: z.array(ContractIDSchema).min(1),
       })
       .strict(),
     expect: z

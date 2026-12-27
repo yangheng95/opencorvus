@@ -16,6 +16,8 @@ export namespace Patch {
     is_end_of_file?: boolean
     /** Index in old_lines for each unchanged context row in new_lines. */
     contextRows?: Map<number, number>
+    /** Index in old_lines for each paired replacement row (`-` run paired with following `+` run) in new_lines. */
+    pairedRows?: Map<number, number>
   }
 
   export function parsePatch(patchText: string): { hunks: Hunk[] } {
@@ -68,12 +70,31 @@ export namespace Patch {
         const chunk: UpdateFileChunk = {
           change_context: lines[i++]!.slice(2).trim() || undefined, old_lines: [], new_lines: [],
         }
+        let removedStart = -1
+        let removedCount = 0
+        let addedOffsetInPair = 0
         while (i < end && !lines[i]!.startsWith("***") && !lines[i]!.startsWith("@@")) {
           const line = lines[i]!
           if (!/^[ +\-]/.test(line)) invalid(i, "expected context, + or - line")
           if (line[0] === " ") {
+            removedStart = -1
+            removedCount = 0
+            addedOffsetInPair = 0
             chunk.contextRows ??= new Map()
             chunk.contextRows.set(chunk.new_lines.length, chunk.old_lines.length)
+          } else if (line[0] === "-") {
+            if (addedOffsetInPair > 0 || removedStart === -1) {
+              removedStart = chunk.old_lines.length
+              removedCount = 0
+              addedOffsetInPair = 0
+            }
+            removedCount += 1
+          } else if (line[0] === "+") {
+            if (removedStart !== -1 && addedOffsetInPair < removedCount) {
+              chunk.pairedRows ??= new Map()
+              chunk.pairedRows.set(chunk.new_lines.length, removedStart + addedOffsetInPair)
+            }
+            addedOffsetInPair += 1
           }
           if (line[0] !== "+") chunk.old_lines.push(line.slice(1))
           if (line[0] !== "-") chunk.new_lines.push(line.slice(1))
@@ -160,7 +181,7 @@ export namespace Patch {
     const replacements = computeReplacements(lines, filePath, chunks)
     const output: string[] = []
     let cursor = 0
-    for (const [start, count, added, context] of replacements) {
+    for (const [start, count, added, context, paired] of replacements) {
       while (cursor < start) output.push(rows[cursor++]!)
       const local = nearestLineEnding(endings, start)
       const tail = output.at(-1)
@@ -172,9 +193,13 @@ export namespace Patch {
           if (!endings[start + original] && index + 1 < added.length) output.push(local)
           continue
         }
-        const source = start + index
+        const pairedOriginal = paired?.get(index)
+        const source = pairedOriginal !== undefined ? start + pairedOriginal : undefined
         const last = index === added.length - 1 && start + count === rows.length
-        const ending = last && !hadTrailingNewline ? "" : (source < start + count && endings[source]) || local
+        const ending =
+          last && !hadTrailingNewline
+            ? ""
+            : (source !== undefined && source < start + count && endings[source]) || local
         output.push(line + ending)
       }
       cursor = start + count
@@ -187,8 +212,8 @@ export namespace Patch {
     originalLines: string[],
     filePath: string,
     chunks: UpdateFileChunk[],
-  ): Array<[number, number, string[], Map<number, number>?]> {
-    const replacements: Array<[number, number, string[], Map<number, number>?]> = []
+  ): Array<[number, number, string[], Map<number, number>?, Map<number, number>?]> {
+    const replacements: Array<[number, number, string[], Map<number, number>?, Map<number, number>?]> = []
     let lineIndex = 0
 
     for (const chunk of chunks) {
@@ -219,7 +244,7 @@ export namespace Patch {
       const found = seekSequence(originalLines, pattern, lineIndex, chunk.is_end_of_file)
 
       if (found !== -1) {
-        replacements.push([found, pattern.length, newSlice, chunk.contextRows])
+        replacements.push([found, pattern.length, newSlice, chunk.contextRows, chunk.pairedRows])
         lineIndex = found + pattern.length
       } else {
         throw new Error(`Failed to find expected lines in ${filePath}:\n${chunk.old_lines.join("\n")}`)

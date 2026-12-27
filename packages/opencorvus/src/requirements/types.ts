@@ -34,7 +34,7 @@ export const RequirementsDecisionSchema = z
   .object({
     key: z.string().trim().min(1).max(160),
     value: z.string().trim().min(1).max(4_000),
-    reason: z.string().trim().max(4_000),
+    reason: z.string().trim().min(1).max(4_000),
   })
   .strict()
 

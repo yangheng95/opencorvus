@@ -35,6 +35,8 @@ interface HostSession {
   exitCode: number | null
   createdAt: number
   updatedAt: number
+  removing?: boolean
+  removalPromise?: Promise<void>
 }
 
 const state = createInstanceState(
@@ -367,12 +369,31 @@ export namespace PtyHost {
     return info(session)
   }
 
-  export async function remove(input: { id: string }) {
+  export async function remove(input: { id: string }): Promise<boolean> {
     const s = state()
     const session = s.sessions.get(input.id)
-    if (!session) return true
-    await closeSession(session, "PTY session removed")
-    s.sessions.delete(input.id)
-    return true
+    if (!session) return false
+    if (session.removing) {
+      await session.removalPromise?.catch(() => undefined)
+      return false
+    }
+    session.removing = true
+    const removal = (async () => {
+      await closeSession(session, "PTY session removed")
+      if (s.sessions.get(input.id) === session) {
+        s.sessions.delete(input.id)
+      }
+    })()
+    session.removalPromise = removal
+    try {
+      await removal
+      return true
+    } catch (error) {
+      if (s.sessions.get(input.id) === session && session.status === "running") {
+        session.removing = false
+        session.removalPromise = undefined
+      }
+      throw error
+    }
   }
 }

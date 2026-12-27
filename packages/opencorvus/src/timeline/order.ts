@@ -49,6 +49,7 @@ function parseCanonicalOrderKey(value: unknown, label = "timeline order key"): {
   if (typeof value !== "string") throw new Error(`${label} is required`)
   const key = value.trim()
   if (!key) throw new Error(`${label} is required`)
+  if (value !== key) throw new Error(`${label} must not contain leading or trailing whitespace: ${JSON.stringify(value)}`)
   if (!key.startsWith("v1:")) throw new Error(`${label} has unsupported version: ${key}`)
   const fields = key.split(":")
   if (fields.length !== 6) throw new Error(`${label} must have 6 colon-separated fields: ${key}`)
@@ -67,6 +68,9 @@ function parseCanonicalOrderKey(value: unknown, label = "timeline order key"): {
     throw new Error(`${label} rank does not match domain ${domain}: ${key}`)
   }
   const id = entityID(rawID)
+  if (rawID !== id) {
+    throw new Error(`${label} entity id is not canonical: ${key}`)
+  }
   return { key, time, rank, sequence, domain, id }
 }
 
@@ -149,8 +153,8 @@ export function requireTimelineOrderKeyDomain(
   label: string,
   expectedDomain: TimelineOrderDomain,
 ): string {
-  const key = String(value || "").trim()
-  const actualDomain = timelineOrderKeyDomain(key, label)
+  const actualDomain = timelineOrderKeyDomain(value, label)
+  const key = value as string
   if (actualDomain !== expectedDomain) {
     throw new Error(`${label} expected ${expectedDomain} orderKey, got ${actualDomain}: ${key}`)
   }

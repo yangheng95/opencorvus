@@ -1,7 +1,12 @@
 import { tool } from "ai"
 import z from "zod"
 import { factCheckRegistrationTool, type FactCheckCollector } from "@/fact-check/registration"
-import { visualQaOpenBlockingFindings, visualQaReferenceRegionAuthorityIssues, visualReviewConsistencyFindings } from "./acceptance-semantics"
+import {
+  visualQaOpenBlockingFindings,
+  visualQaReferenceParityBlockerIssues,
+  visualQaReferenceRegionAuthorityIssues,
+  visualReviewConsistencyFindings,
+} from "./acceptance-semantics"
 import { annotateVisualQaProblemDomRegion } from "./annotated-screenshot"
 import { assertVisualQaEvidence, formatVisualQaArtifactLocator } from "./evidence"
 import { parseVisualQaReferenceRegionKey } from "./reference-region-key"
@@ -10,6 +15,7 @@ import {
   VisualQaCoverageSchema,
   VisualQaEvidenceSchema,
   VisualQaFindingSchema,
+  VisualQaProblemDomRegionInputSchema,
   VisualQaProblemDomRegionSchema,
   VisualQaProductionBlockerSchema,
   VisualQaReferenceParitySchema,
@@ -84,36 +90,35 @@ async function summarizeVisualReviewFeedback(
   report: VisualReview,
   context: VisualQaOutputToolContext,
 ) {
-  const graphIssues = visualQaCheckGraphIssues(report, context)
-  const blockers = [...visualReviewConsistencyFindings(report), ...graphIssues]
-  blockers.push(...(await visualQaToolResultAcceptanceIssues(report, context)))
+  const graphIssues = [...new Set(visualQaCheckGraphIssues(report, context))]
+  const graphIssueSet = new Set(graphIssues)
+  const rawFindings: string[] = [
+    ...visualReviewConsistencyFindings(report),
+    ...(await visualQaToolResultAcceptanceIssues(report, context)),
+  ]
   if (report.accepted === false && report.production_blockers.length === 0 && visualQaOpenBlockingFindings(report).length === 0) {
-    blockers.push("accepted=false was recorded without production_blockers or open critical/major findings.")
+    rawFindings.push("accepted=false was recorded without production_blockers or open critical/major findings.")
   }
   const referenceParityRequired = context.referenceParityRequired === true
-  blockers.push(
+  rawFindings.push(
     ...visualQaReferenceRegionAuthorityIssues(report, referenceParityRequired, context.requiredReferenceRegions ?? []),
+    ...visualQaReferenceParityBlockerIssues(report),
   )
   if (referenceParityRequired) {
     const rawReferenceComparisonRefs = report.reference_parity.reference_comparison_evidence_refs
     const requiredRegions = new Set(context.requiredReferenceRegions ?? [])
     const requiredRegionKeys = [...requiredRegions].sort()
     if (report.accepted && requiredRegionKeys.length === 0) {
-      blockers.push("accepted=true was recorded for required reference parity without required reference regions.")
+      rawFindings.push("accepted=true was recorded for required reference parity without required reference regions.")
     }
     if (report.accepted && rawReferenceComparisonRefs.length === 0) {
-      blockers.push(
+      rawFindings.push(
         "accepted=true was recorded for required reference parity without reference_comparison_evidence_refs.",
       )
     }
     if (report.accepted && report.reference_parity.missing_regions.length > 0) {
-      blockers.push(
+      rawFindings.push(
         `accepted=true was recorded with reference_parity.missing_regions: ${report.reference_parity.missing_regions.join(", ")}.`,
-      )
-    }
-    if (report.accepted && report.reference_parity.blocker_ids.length > 0) {
-      blockers.push(
-        `accepted=true was recorded with reference_parity.blocker_ids: ${report.reference_parity.blocker_ids.join(", ")}.`,
       )
     }
     if (report.accepted && rawReferenceComparisonRefs.length > 0) {
@@ -129,37 +134,30 @@ async function summarizeVisualReviewFeedback(
           if (evidence) validEvidence.push(evidence)
         } catch (cause) {
           const detail = cause instanceof Error ? cause.message : String(cause)
-          blockers.push(
+          rawFindings.push(
             `recorded reference comparison locator ${formatVisualQaArtifactLocator(locator)} is invalid: ${detail}`,
           )
         }
       }
       if (validEvidence.length === 0) {
-        blockers.push(
+        rawFindings.push(
           "no recorded reference comparison locator resolved to readable passed reference-comparison evidence.",
         )
       }
       for (const key of requiredRegionKeys) {
         const parsed = parseVisualQaReferenceRegionKey(key)
         if ("issue" in parsed) {
-          blockers.push(parsed.issue)
+          rawFindings.push(parsed.issue)
           continue
         }
         const matched = validEvidence.some(
           (evidence) => evidence.regionID === parsed.regionID && evidence.viewportID === parsed.viewportID && evidence.stateID === parsed.stateID,
         )
         if (!matched) {
-          blockers.push(
+          rawFindings.push(
             `recorded review lacks readable passed reference-comparison evidence for ${key}.`,
           )
         }
-      }
-    }
-    if (!report.accepted && report.reference_parity.blocker_ids.length > 0) {
-      const blockerIDs = new Set(report.production_blockers.map((blocker) => blocker.id))
-      const unknown = report.reference_parity.blocker_ids.filter((id) => !blockerIDs.has(id))
-      if (unknown.length > 0) {
-        blockers.push(`reference_parity.blocker_ids references unknown production blockers: ${unknown.join(", ")}.`)
       }
     }
   }
@@ -169,15 +167,17 @@ async function summarizeVisualReviewFeedback(
       problem.blocker_ids.filter((id) => !blockerIDs.has(id)),
     )
     if (report.production_blockers.length === 0) {
-      blockers.push("unresolved_code_module_problems were recorded without production_blockers.")
+      rawFindings.push("unresolved_code_module_problems were recorded without production_blockers.")
     }
     if (unknown.length > 0) {
-      blockers.push(
+      rawFindings.push(
         `unresolved_code_module_problems.blocker_ids references unknown production blockers: ${unknown.join(", ")}.`,
       )
     }
   }
-  return { blockers, graphIssues }
+  const findings = [...new Set(rawFindings)].filter((issue) => !graphIssueSet.has(issue))
+  const blockers = [...graphIssues, ...findings]
+  return { blockers, findings, graphIssues }
 }
 
 function snapshotVisualQaReview(collector: VisualQaCollector): VisualReview {
@@ -219,9 +219,9 @@ export function materializeVisualQaProblemDomRegionTool(
   return bindStageToolMaterializer(
     tool({
       description: "Register one DOM-localized visual problem region tied to registered check_ids and blocker_ids.",
-      inputSchema: VisualQaProblemDomRegionSchema,
+      inputSchema: VisualQaProblemDomRegionInputSchema,
       execute: async (rawRegion) => {
-        const parsed = VisualQaProblemDomRegionSchema.parse(rawRegion)
+        const parsed = VisualQaProblemDomRegionInputSchema.parse(rawRegion)
         const locatorIssues = await visualQaLocatorInputIssues({
           taskID: context.taskID,
           rows: pairedLocatorRows({
@@ -380,7 +380,7 @@ export function createVisualQaOutputTools(
           )
         : tool({
             description: "Register one DOM-localized visual problem region tied to registered check_ids and blocker_ids.",
-            inputSchema: VisualQaProblemDomRegionSchema,
+            inputSchema: VisualQaProblemDomRegionInputSchema,
             execute: async () => "Error: visual QA problem DOM annotation requires taskID and projectRoot.",
           }),
     register_visual_qa_unresolved_code_module_problem: () => tool({
@@ -453,11 +453,11 @@ export function createVisualQaOutputTools(
       inputSchema: z.object({ accepted: z.boolean(), summary: z.string().min(1) }).strict(),
       execute: async (judgment) => {
         const report = snapshotVisualQaReview({ ...collector, judgment })
-        const { blockers, graphIssues } = await summarizeVisualReviewFeedback(report, context)
+        const { findings, graphIssues } = await summarizeVisualReviewFeedback(report, context)
         collector.judgment = judgment
         // Permission recovery replays the two categories in the recorded tool receipt.
         const graphText = graphIssues.length > 0 ? ` Graph findings: ${graphIssues.join("; ")}` : ""
-        const blockerText = blockers.length > 0 ? ` Findings: ${blockers.join("; ")}` : ""
+        const blockerText = findings.length > 0 ? ` Findings: ${findings.join("; ")}` : ""
         return `RECORDED: reviewer judgment updated (accepted=${judgment.accepted}).${graphText}${blockerText}`
       },
     }),

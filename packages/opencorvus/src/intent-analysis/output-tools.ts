@@ -54,24 +54,46 @@ const COMPLEXITY_BANDS = [
  */
 const CLARIFICATION_PRIORITIES = ["blocker", "nice"] as const satisfies readonly ClarificationPriority[]
 
+export const NonBlankIntentTextSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value.trim().length > 0, "Text must contain non-whitespace characters")
+
+export const IntentSlotInputSchema = z
+  .object({
+    key: NonBlankIntentTextSchema.describe(
+      "Slot name in snake_case, e.g. 'target_file', 'module', 'stack', " +
+        "'action_verb', 'constraint', 'data_source'.",
+    ),
+    value: NonBlankIntentTextSchema.describe("Extracted value, verbatim or lightly normalized."),
+    confidence: z.number().min(0).max(1).describe("Confidence in this extraction, 0-1."),
+  })
+  .strict()
+
+export const IntentMissingInfoKeySchema = NonBlankIntentTextSchema.describe(
+  "Missing info key in snake_case, e.g. 'target_file', 'acceptance_criteria', 'env_credentials'.",
+)
+
 const ClarificationOptionSchema = z
   .object({
-    value: z.string().min(1).describe("Stable machine-facing answer value returned when selected."),
-    label: z.string().min(1).describe("Short selectable answer label shown to the operator."),
-    description: z.string().min(1).describe("One sentence explaining when to choose this answer."),
+    value: NonBlankIntentTextSchema.describe("Stable machine-facing answer value returned when selected."),
+    label: NonBlankIntentTextSchema.describe("Short selectable answer label shown to the operator."),
+    description: NonBlankIntentTextSchema.describe("One sentence explaining when to choose this answer."),
   })
   .strict()
 
 export const IntentClarificationInputSchema = z
   .object({
-    header: z.string().min(1).max(30).describe("Short label for the question, at most 30 characters."),
-    question: z.string().min(1).describe("The clarifying question, phrased directly to the user."),
+    header: NonBlankIntentTextSchema.pipe(z.string().max(30)).describe(
+      "Short label for the question, at most 30 characters.",
+    ),
+    question: NonBlankIntentTextSchema.describe("The clarifying question, phrased directly to the user."),
     options: z
       .array(ClarificationOptionSchema)
       .describe("Concrete selectable answers. Use [] only when the answer must be free-form."),
     multiple: z.boolean().describe("Whether the user may select more than one option."),
     custom: z.boolean().describe("Whether the user may type a custom free-form answer."),
-    why_needed: z.string().min(1).describe("Why answering is needed — which downstream decision it unblocks."),
+    why_needed: NonBlankIntentTextSchema.describe("Why answering is needed — which downstream decision it unblocks."),
     priority: z.enum(CLARIFICATION_PRIORITIES).describe("'blocker' or 'nice'."),
   })
   .strict()
@@ -94,7 +116,7 @@ export const IntentJudgmentSchema = z.object({
       "Rough work size: trivial (minutes), small (one file / one goal), medium (few files, coordinated), large (multi-subsystem), unknown (not enough info to judge).",
     ),
   confidence: z.number().min(0).max(1).describe("Overall confidence in this analysis, 0-1."),
-  summary: z.string().min(1).describe("One-line statement of what the user wants."),
+  summary: NonBlankIntentTextSchema.describe("One-line statement of what the user wants."),
   // Optional fact-check registration: missing means no items registered.
   fact_check_items: FactCheckItemListSchema.default([]).describe(
     "Every factual claim (API behaviour, library version, file path you did not read this session) you have NOT verified via tool calls. Empty when only intent inference or in-session-verified statements.",
@@ -136,17 +158,7 @@ export function createIntentOutputTools(onMaterialize?: (toolID: string) => void
         "request. Call once per distinct element — e.g. target file, module, " +
         "action verb, stack, constraint, data source, etc. If nothing can be " +
         "extracted with non-trivial confidence, do not call this tool.",
-      inputSchema: z.object({
-        key: z
-          .string()
-          .min(1)
-          .describe(
-            "Slot name in snake_case, e.g. 'target_file', 'module', 'stack', " +
-              "'action_verb', 'constraint', 'data_source'.",
-          ),
-        value: z.string().min(1).describe("Extracted value, verbatim or lightly normalized."),
-        confidence: z.number().min(0).max(1).describe("Confidence in this extraction, 0-1."),
-      }),
+      inputSchema: IntentSlotInputSchema,
       execute: async ({ key, value, confidence }) => {
         collector.slots.push({ key, value, confidence })
         const output = `OK: slot "${key}" recorded (${collector.slots.length} total)`
@@ -160,12 +172,7 @@ export function createIntentOutputTools(onMaterialize?: (toolID: string) => void
         "downstream planning agents. Use short snake_case keys; the matching " +
         "human-phrased question (if any) belongs in ask_clarification.",
       inputSchema: z.object({
-        key: z
-          .string()
-          .min(1)
-          .describe(
-            "Missing info key in snake_case, e.g. 'target_file', " + "'acceptance_criteria', 'env_credentials'.",
-          ),
+        key: IntentMissingInfoKeySchema,
       }),
       execute: async ({ key }) => {
         if (!collector.missing.includes(key)) collector.missing.push(key)

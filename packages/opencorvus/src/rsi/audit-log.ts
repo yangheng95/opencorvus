@@ -20,7 +20,10 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   if (typeof value === "string") {
     return sliceUtf16(sanitizeMemoryText(value), 0, 1200)
   }
-  if (typeof value === "number" || typeof value === "boolean" || value === null || value === undefined) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : `[non-finite:${String(value)}]`
+  }
+  if (typeof value === "boolean" || value === null || value === undefined) {
     return value ?? null
   }
   if (Array.isArray(value)) {

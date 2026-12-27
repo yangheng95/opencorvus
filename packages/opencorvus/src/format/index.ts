@@ -114,8 +114,7 @@ export namespace Format {
     }
 
     for (const item of target.formatters.values()) {
-      for (const ext of item.extensions) {
-        const normalized = ext.toLowerCase()
+      for (const normalized of new Set(item.extensions.map((ext) => ext.toLowerCase()))) {
         let bucket = target.byExtension.get(normalized)
         if (!bucket) {
           bucket = []

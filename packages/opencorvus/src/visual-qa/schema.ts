@@ -237,6 +237,18 @@ export const VisualQaProblemDomRegionSchema = z
   })
   .strict()
 
+export const VisualQaProblemDomRegionInputSchema = VisualQaProblemDomRegionSchema.omit({
+  annotated_evidence_refs: true,
+})
+  .extend({
+    bbox: VisualQaDomBoxSchema.describe("Rendered CSS pixel box for the target DOM node (required for annotation)."),
+    evidence_refs: z
+      .array(VisualReviewEvidenceRefSchema)
+      .min(1)
+      .describe("Non-empty screenshot evidence_refs required to draw the annotated DOM region."),
+  })
+  .strict()
+
 export const VisualQaEvidenceSchema = z
   .object({
     check_ids: z

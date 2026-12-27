@@ -3,7 +3,7 @@ import fsSync from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { RsiBudgetLedger } from "./budget-ledger"
-import { deployment, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
+import { canonicalAllowedModules, deployment, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
 import { completedEvolutionCycle } from "./learning-queue"
 import { RsiOperationTable, RsiActivationTable } from "./rsi.sql"
 import { Database, and, desc, eq, sql } from "@/storage/db"
@@ -284,6 +284,7 @@ export namespace GenomeRepository {
       ) t`)!
       const stats = { n: cycle.n, t: latest.t ?? 0 }
       const health = healthStats(db, current.activationID)
+      const savedPolicy = row.policy as unknown as OperatorPolicy
       return RsiPointerStateSchema.parse({
         scopeKey,
         scope: row.project_id ? "project" : "global",
@@ -297,11 +298,19 @@ export namespace GenomeRepository {
         stagedCommit: staged?.commit_sha ?? null,
         consecutiveBootFailures: health.failures,
         activeCommitVerifiedRuns: health.verified,
-        autoEvolveEnabled: row.policy.autoEvolveEnabled,
-        projectAutoActivation: row.policy.projectAutoActivation === true,
-        allowBuiltinToolEvolution: row.policy.allowBuiltinToolEvolution === true,
+        autoEvolveEnabled: savedPolicy.autoEvolveEnabled,
+        projectAutoActivation: savedPolicy.projectAutoActivation === true,
+        allowBuiltinToolEvolution: savedPolicy.allowBuiltinToolEvolution === true,
+        operatorPolicy: {
+          allowedModules: canonicalAllowedModules(savedPolicy.allowedModules) ?? null,
+          minEvidence: savedPolicy.minEvidence ?? null,
+          operationLimitUsd: savedPolicy.operationLimitMicro == null ? null : savedPolicy.operationLimitMicro / 1e6,
+          planLimitUsd: savedPolicy.planLimitMicro == null ? null : savedPolicy.planLimitMicro / 1e6,
+          gatewayDailyLimitUsd:
+            savedPolicy.gatewayDailyLimitMicro == null ? null : savedPolicy.gatewayDailyLimitMicro / 1e6,
+        },
         triggerLimits,
-        triggerPolicy: resolveTriggerPolicy(row.policy as unknown as OperatorPolicy),
+        triggerPolicy: resolveTriggerPolicy(savedPolicy),
         dailyBudgetUsd: row.daily_micro / 1e6,
         spentTodayUsd: budget.cost / 1e6,
         reservedBudgetUsd: budget.pending / 1e6,
