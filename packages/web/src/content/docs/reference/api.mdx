@@ -129,10 +129,10 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | GET | `/command` | List commands Errors: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `command.list` |
 | GET | `/config` | Get configuration Errors: `AuthReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.get` |
-| PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`. | `config.update` |
+| PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`. | `config.update` |
 | GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.prompt` |
 | GET | `/config/providers` | List config providers Errors: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.providers` |
-| POST | `/config/proxy/test` | Test network proxy Body: `proxy`; Errors: `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.proxy.test` |
+| POST | `/config/proxy/test` | Test network proxy Body: `proxy`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.proxy.test` |
 | GET | `/formatter` | Get formatter status Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `formatter.status` |
 | GET | `/path` | Get paths Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `path.get` |
 

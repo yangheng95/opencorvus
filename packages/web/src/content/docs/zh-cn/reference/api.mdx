@@ -129,10 +129,10 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/command` | 列出命令 错误: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnknownError`. | `command.list` |
 | GET | `/config` | 读取配置 错误: `AuthReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.get` |
-| PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`. | `config.update` |
+| PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`. | `config.update` |
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.prompt` |
 | GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.providers` |
-| POST | `/config/proxy/test` | 测试网络代理 请求体: `proxy`; 错误: `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.proxy.test` |
+| POST | `/config/proxy/test` | 测试网络代理 请求体: `proxy`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `config.proxy.test` |
 | GET | `/formatter` | 获取格式化工具状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `formatter.status` |
 | GET | `/path` | 读取路径 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`. | `path.get` |
 
