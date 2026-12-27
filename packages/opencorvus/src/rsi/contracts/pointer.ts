@@ -61,7 +61,7 @@ export const RsiTriggerReadinessSchema = z
   .meta({ ref: "RsiTriggerReadiness" })
 export type RsiTriggerReadiness = z.infer<typeof RsiTriggerReadinessSchema>
 
-export const RsiOperatorPolicySummarySchema = z
+const RsiOperatorPolicySummarySchema = z
   .strictObject({
     allowedModules: z.array(RsiAssetKindSchema).nullable(),
     minEvidence: z.number().int().positive().nullable(),

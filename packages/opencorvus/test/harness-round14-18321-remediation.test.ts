@@ -3,8 +3,10 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import type { Tool } from "ai"
 import { Hono } from "hono"
 import { generateSpecs } from "hono-openapi"
+import { z } from "zod"
 import { tmpdir } from "./fixture/fixture"
 import { Instance } from "@/project/instance"
 import { Database, eq } from "@/storage/db"
@@ -85,6 +87,19 @@ import { Session } from "@/session"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { persistEstablishedTask } from "./fixture/engine-task"
 
+async function executeOutputTool(tool: Tool | undefined, input: unknown, toolCallId: string) {
+  if (!tool?.execute || !(tool.inputSchema instanceof z.ZodType)) {
+    throw new Error(`Expected an executable tool with a Zod schema for ${toolCallId}`)
+  }
+  const receipt = await tool.execute(tool.inputSchema.parse(input), { toolCallId, messages: [], context: {} })
+  if (typeof receipt !== "string") throw new Error(`Expected a text receipt for ${toolCallId}`)
+  return receipt
+}
+
+function issuePaths(schema: z.ZodType, input: unknown) {
+  return schema.safeParse(input).error?.issues.map((issue) => issue.path.join(".")).sort()
+}
+
 const testPackageRevision = {
   scope: "built_in" as const,
   projectID: null,
@@ -138,6 +153,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
               scope: "project",
               projectID,
               expected: initial,
+              idempotencyKey: "be01-initial-policy",
               allowedModules: ["skill", "prompt", "skill"],
             }),
           )
@@ -150,6 +166,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
               scope: "project",
               projectID,
               expected: afterFirst,
+              idempotencyKey: "be01-reordered-policy",
               allowedModules: ["prompt", "skill", "prompt"],
             }),
           )
@@ -180,6 +197,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
               scope: "project",
               projectID,
               expected: initial,
+              idempotencyKey: "be02-overview-policy",
               allowedModules: ["prompt", "skill"],
               minEvidence: 25,
               operationLimitUsd: 1.5,
@@ -226,27 +244,21 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
       commitSha: "sha_1",
       revision: 1,
     }
-    expect(
-      RsiPolicyUpdateRequestSchema.safeParse({
-        scope: "project",
-        projectID: "   ",
-        expected: validDeployment,
-      }).success,
-    ).toBe(false)
-    expect(
-      RsiRollbackRequestSchema.safeParse({
-        scope: "global",
-        expected: validDeployment,
-        targetActivationID: "  ",
-      }).success,
-    ).toBe(false)
-    expect(
-      RsiRevertRequestSchema.safeParse({
-        scope: "global",
-        expected: validDeployment,
-        revertedActivationID: "\t",
-      }).success,
-    ).toBe(false)
+    const policy = {
+      scope: "project",
+      projectID: "prj_be03",
+      expected: { ...validDeployment, scopeKey: "project:prj_be03" },
+      idempotencyKey: "be03-update",
+      minEvidence: 25,
+    } satisfies z.infer<typeof RsiPolicyUpdateRequestSchema>
+    expect(RsiPolicyUpdateRequestSchema.parse(policy)).toEqual(policy)
+    expect(issuePaths(RsiPolicyUpdateRequestSchema, { ...policy, projectID: "   " })).toEqual(["projectID"])
+
+    const mutation = { scope: "global", projectID: null, expected: validDeployment, reason: "Restore deployment" }
+    const rollback = { ...mutation, idempotencyKey: "be03-rollback", targetActivationID: "  " }
+    const revert = { ...mutation, idempotencyKey: "be03-revert", revertedActivationID: "\t" }
+    expect(issuePaths(RsiRollbackRequestSchema, rollback)).toEqual(["targetActivationID"])
+    expect(issuePaths(RsiRevertRequestSchema, revert)).toEqual(["revertedActivationID"])
 
     const app = new Hono().route("/rsi", createRsiRoutes("global")).onError(serverErrorResponse)
     const unknownOverview = await app.request("/rsi/overview?scope=global&bogus=1")
@@ -302,7 +314,6 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
         corrected: [],
         unresolved: [],
         overall_verdict: "clean",
-        summary: "Both case-distinct claims verified.",
       }),
     ).toBeUndefined()
     expect(
@@ -315,7 +326,6 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
         corrected: [],
         unresolved: [],
         overall_verdict: "clean",
-        summary: "Duplicate after whitespace normalization.",
       }),
     ).toContain("duplicate claim")
 
@@ -350,7 +360,6 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
           corrected: [],
           unresolved: [],
           overall_verdict: "clean",
-          summary: "No claims found.",
         },
       }),
     ).toThrow(/FactCheckReview failed target validation/)
@@ -476,13 +485,10 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
       await Instance.provide({
         directory: dir,
         fn: async () => {
-          const architect = createArchitectOutputTools({
-            knownRequirementIDs: ["REQ-1"],
-            factCheckCollector: { fact_check_items: [] },
-          })
-          const manageGoal = architect.materializeExact("manage_goal")!
+          const architect = createArchitectOutputTools({ workDir: dir })
           const cmdWithSurrogates = `${"a".repeat(44)}🚀🚀🚀🚀`
-          const receipt = await manageGoal.execute!(
+          const receipt = await executeOutputTool(
+            architect.materializeExact("manage_goal"),
             {
               action: "register_goal",
               id: "goal_utf16",
@@ -509,10 +515,10 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
               priority: "blocking",
               kind: "feature",
             },
-            { toolCallId: "tc_be09", messages: [] },
+            "tc_be09",
           )
-          expect(typeof receipt).toBe("string")
-          expect(String(receipt).isWellFormed()).toBe(true)
+          expect(receipt).toContain("heuristic:shell:" + "a".repeat(44) + "...")
+          expect(receipt.isWellFormed()).toBe(true)
         },
       })
     } finally {
@@ -521,58 +527,91 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
   })
 
   test("BE-11 & BE-12: Intent analysis, RequirementsDecision, and DecisionLog reject whitespace-only authored values", async () => {
-    const blankIntentPayload = IntentAnalysisArtifactPayloadSchema.safeParse({
+    const clarification = {
+      header: "Format",
+      question: "Which format should the report use?",
+      why_needed: "The format determines the exporter.",
+      priority: "blocker" as const,
+      multiple: false,
+      custom: true,
+      options: [{ value: "csv", label: "CSV", description: "Export rows for a spreadsheet." }],
+    }
+    const payload = {
       schema_version: 1,
       observed_artifact_locators: [],
       source_artifact_locators: [],
-      producer: { session_id: "   ", final_message_id: "   " },
+      producer: { session_id: "ses_be11", final_message_id: "msg_be11" },
       judgment: {
-        ready_for_planning: false,
-        estimated_complexity: "small",
-        confidence: 0.5,
-        summary: "   ",
+        intent_class: "feature",
+        complexity: "small",
+        confidence: 0.9,
+        summary: "Export the report",
+        fact_check_items: [],
       },
-      slots: [{ key: "   ", value: "   ", confidence: 0.8 }],
-      missing_info: ["   "],
-      clarifications: [
-        {
-          header: "   ",
-          question: "   ",
-          why_needed: "   ",
-          priority: "blocker",
-          options: [{ value: "  ", label: "  ", description: "  " }],
-        },
-      ],
+      slots: [{ key: "action_verb", value: "export", confidence: 0.8 }],
+      missing_info: ["format"],
+      clarifications: [clarification],
       clarification_outcome: {
-        status: "not_required",
-        answers: [],
-        clarified_user_request: "   ",
+        status: "answered",
+        answers: [{ header: "Format", answers: ["csv"] }],
+        clarified_user_request: "Export the report as CSV",
       },
-    })
-    expect(blankIntentPayload.success).toBe(false)
+    } satisfies z.infer<typeof IntentAnalysisArtifactPayloadSchema>
+    expect(IntentAnalysisArtifactPayloadSchema.parse(payload)).toEqual(payload)
+    expect(
+      issuePaths(IntentAnalysisArtifactPayloadSchema, {
+        ...payload,
+        judgment: { ...payload.judgment, intent_class: " ", complexity: " " },
+      }),
+    ).toEqual(["judgment.complexity", "judgment.intent_class"])
+    expect(
+      issuePaths(IntentAnalysisArtifactPayloadSchema, {
+        ...payload,
+        producer: { session_id: "   ", final_message_id: "   " },
+        judgment: { ...payload.judgment, summary: "   " },
+        slots: [{ key: "   ", value: "   ", confidence: 0.8 }],
+        missing_info: ["   "],
+        clarifications: [
+          {
+            ...clarification,
+            header: "   ",
+            question: "   ",
+            why_needed: "   ",
+            options: [{ value: "  ", label: "  ", description: "  " }],
+          },
+        ],
+        clarification_outcome: { ...payload.clarification_outcome, clarified_user_request: "   " },
+      }),
+    ).toEqual([
+      "clarification_outcome.clarified_user_request",
+      "clarifications.0.header",
+      "clarifications.0.options.0.description",
+      "clarifications.0.options.0.label",
+      "clarifications.0.options.0.value",
+      "clarifications.0.question",
+      "clarifications.0.why_needed",
+      "judgment.summary",
+      "missing_info.0",
+      "producer.final_message_id",
+      "producer.session_id",
+      "slots.0.key",
+      "slots.0.value",
+    ])
 
     const intent = createIntentOutputTools()
-    const extractSlot = intent.materializeExact("extract_slot")!
-    const flagMissing = intent.materializeExact("flag_missing_info")!
-    expect(
-      (extractSlot.inputSchema as { safeParse: (v: unknown) => { success: boolean } }).safeParse({
-        key: "  ",
-        value: "ok",
-        confidence: 0.9,
-      }).success,
-    ).toBe(false)
-    expect(
-      (flagMissing.inputSchema as { safeParse: (v: unknown) => { success: boolean } }).safeParse({ key: "  " })
-        .success,
-    ).toBe(false)
+    const slotSchema = intent.materializeExact("extract_slot")?.inputSchema
+    const missingSchema = intent.materializeExact("flag_missing_info")?.inputSchema
+    if (!(slotSchema instanceof z.ZodType) || !(missingSchema instanceof z.ZodType)) {
+      throw new Error("Expected Zod input schemas for intent tools")
+    }
+    expect(slotSchema.parse(payload.slots[0])).toEqual(payload.slots[0])
+    expect(missingSchema.parse({ key: "format" })).toEqual({ key: "format" })
+    expect(issuePaths(slotSchema, { key: "  ", value: "ok", confidence: 0.9 })).toEqual(["key"])
+    expect(issuePaths(missingSchema, { key: "  " })).toEqual(["key"])
 
-    expect(
-      RequirementsDecisionSchema.safeParse({
-        key: "runtime",
-        value: "bun",
-        reason: "   ",
-      }).success,
-    ).toBe(false)
+    const decision = { key: "runtime", value: "bun", reason: "Repo uses Bun workspace" }
+    expect(RequirementsDecisionSchema.parse(decision)).toEqual(decision)
+    expect(issuePaths(RequirementsDecisionSchema, { ...decision, reason: "   " })).toEqual(["reason"])
 
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({
@@ -704,7 +743,8 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
       expect(missingBbox.error.issues.map((i) => i.path[0]).sort()).toEqual(["bbox", "evidence_refs"])
     }
 
-    const withHostAnnotated = VisualQaProblemDomRegionInputSchema.safeParse({
+    const shotLocator = validEngineArtifactLocator("art_shot_1")
+    const region = VisualQaProblemDomRegionInputSchema.parse({
       id: "dom_1",
       check_ids: ["chk_1"],
       blocker_ids: ["blk_1"],
@@ -712,13 +752,18 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
       locator: "header.main",
       outer_html_excerpt: "<header class='main'></header>",
       bbox: { x: 0, y: 0, width: 100, height: 40 },
-      evidence_refs: [validEngineArtifactLocator("art_shot_1")],
-      annotated_evidence_refs: [validEngineArtifactLocator("art_shot_2")],
+      evidence_refs: [shotLocator],
       notes: "Overlap",
     })
-    expect(withHostAnnotated.success).toBe(false)
+    expect(region.evidence_refs).toEqual([shotLocator])
+    const withHostAnnotated = VisualQaProblemDomRegionInputSchema.safeParse({
+      ...region,
+      annotated_evidence_refs: [validEngineArtifactLocator("art_shot_2")],
+    })
+    expect(withHostAnnotated.error?.issues).toEqual([
+      expect.objectContaining({ code: "unrecognized_keys", path: [], keys: ["annotated_evidence_refs"] }),
+    ])
 
-    const shotLocator = validEngineArtifactLocator("art_shot_1")
     const baseReport: VisualReview = {
       accepted: true,
       summary: "Accepted with contradiction",
@@ -783,7 +828,8 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
         taskID: "tsk_round14_18321",
         timeCreated: Date.now(),
         payload: {
-          schema_version: 1,
+          goal_ids: [],
+          evidence_artifact_locators: [shotLocator],
           session_id: "ses_vqa_1",
           final_message_id: "msg_vqa_1",
           observed_artifact_locators: [],
@@ -845,12 +891,10 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
     collector.evidence.push(...baseReport.evidence)
     collector.check_items.push(...baseReport.check_items)
     collector.coverage.push(...baseReport.coverage)
-    const updateJudgment = vqa.materializeExact("update_visual_qa_judgment")!
-    const judgmentReceipt = String(
-      await updateJudgment.execute!(
-        { accepted: true, summary: "Attempted accept" },
-        { toolCallId: "tc_judg", messages: [] },
-      ),
+    const judgmentReceipt = await executeOutputTool(
+      vqa.materializeExact("update_visual_qa_judgment"),
+      { accepted: true, summary: "Attempted accept" },
+      "tc_judg",
     )
     const failedMentions = judgmentReceipt.match(/failed\/inconclusive check_items/g) ?? []
     expect(failedMentions.length).toBe(1)
@@ -866,9 +910,9 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
         db,
         {
           scope: "global",
-          action: "evolve",
-          actor: "operator",
-          status: "completed",
+          action: "evolution_cycle",
+          actor: "user",
+          status: "ok",
           title: "BE-19 non-finite audit test",
           summary: "Verify non-finite encoding",
           details: {
@@ -894,8 +938,8 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
 
     const exportApp = new Hono().route("/export", ExportRoutes())
     const spec = await generateSpecs(exportApp, { documentation: { info: { title: "t", version: "1" } } })
-    const respSchema =
-      spec.paths["/export/session/{sessionID}"]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
+    const response = spec.paths["/export/session/{sessionID}"]?.get?.responses?.["200"]
+    const respSchema = response && "content" in response ? response.content?.["application/json"]?.schema : undefined
     expect(respSchema).toBeDefined()
     const exportDef =
       (spec.components?.schemas?.ExportSessionResponse as { properties?: Record<string, unknown> } | undefined) ??
@@ -909,7 +953,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
       occurredAt: 1_700_000_000_000,
       providerID: "openai",
       modelID: "gpt-5",
-      purpose: "chat" as const,
+      purpose: "session" as const,
       tokens: { input, output: 0, reasoning: 0, cache: { read: 0, write: 0 }, total },
       costUSD,
       billing: { status: "priced" as const },
@@ -950,7 +994,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
           .values({
             id: sessionID,
             project_id: projectID,
-            kind: "chat",
+            kind: "assistant",
             slug: `bf03-${sessionID}`,
             directory: dir,
             title: "BF-03 median session",
@@ -966,7 +1010,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
               occurred_at: now - 500,
               provider_id: "openai",
               model_id: "gpt-5",
-              purpose: "chat",
+              purpose: "session",
               input_tokens: -10,
               output_tokens: 0,
               reasoning_tokens: 0,
@@ -982,7 +1026,7 @@ describe("Round 14 (18321-18325) Astra real-machine remediation contracts", () =
               occurred_at: now - 400,
               provider_id: "openai",
               model_id: "gpt-5",
-              purpose: "chat",
+              purpose: "session",
               input_tokens: 100,
               output_tokens: 0,
               reasoning_tokens: 0,

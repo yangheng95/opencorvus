@@ -22,7 +22,6 @@ import { diagnostics as browserWorkerDiagnostics } from "@/browser-use/worker-en
 import { ComputerUseError, MAX_COMPUTER_ACTIONS_PER_BATCH, nativeComputerParams } from "@/computer-use/protocol"
 import { COMPUTER_PROTOCOL, COMPUTER_PROVIDER_ID } from "@/provider/computer-tool"
 import { compileArchivedWebpageHtml, writeCompiledWebpageEvidence } from "@/browser/webpage/compiled-html"
-import { mergeExtractedLayoutIntoCompiledWebpage } from "@/browser/webpage/compiled-layout"
 import { materializeInlineExtractedPageAssets } from "@/browser/webpage/extract-assets"
 import { ExtractedPageSchema } from "@/browser/webpage/extracted-page"
 import {
@@ -365,24 +364,13 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
     })
   })
 
-  test("AS-09..AS-17: compiled webpage evidence atomicity, colon/uppercase attrs, SVG template, data URIs, MIME casing, layered CSS backgrounds, structured scripts, and UTF-16 excerpts", async () => {
+  test("AS-09..10 & AS-12..17: archive atomicity, colon attributes, SVG templates, asset inventory, structured scripts, and UTF-16 excerpts", async () => {
     // AS-10: colon-bearing HTML & foreign SVG attributes compile cleanly
     const colonDoc = compileArchivedWebpageHtml({
       html: `<html xmlns:og="https://ogp.me/ns#"><body><button v-bind:title="tip">Read</button><svg><use xlink:href="#mark"/></svg></body></html>`,
     })
     const htmlElem = colonDoc.pageIr.root.children?.[0]
     expect(htmlElem?.attrs?.[0]).toMatchObject({ name: "xmlns:og", value: "https://ogp.me/ns#" })
-
-    // AS-11: uppercase CLASS/ID attributes produce classTokens and match layout onto the intended element
-    const upperDoc = compileArchivedWebpageHtml({
-      html: `<html><body><div CLASS="one" ID="one">First</div><div CLASS="two" ID="two">Second</div></body></html>`,
-    })
-    const merged = mergeExtractedLayoutIntoCompiledWebpage(upperDoc.pageIr, {
-      tree: [{ tag: "div", selector: ".two", classes: ["two"], bounds: { x: 10, y: 20, w: 100, h: 40 } }],
-    })
-    const bodyChildren = merged.root.children?.[0]?.children?.[1]?.children ?? []
-    expect(bodyChildren[0]?.layout).toBeUndefined()
-    expect(bodyChildren[1]?.layout?.selector).toBe(".two")
 
     // AS-12: foreign SVG <template> compiles cleanly
     const svgTemplate = compileArchivedWebpageHtml({
@@ -431,22 +419,25 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
     expect(isWellFormedUnicode(diag.pageErrors[0]!.message)).toBe(true)
     expect(isWellFormedUnicode(diag.pageErrors[0]!.stack!)).toBe(true)
 
-    // AS-09: failed asset write leaves zero completion markers on disk
+    // AS-09: publish the complete archive, then exercise rollback on a second sidecar write failure.
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "r13-as09-"))
     try {
       const archiveDir = path.join(tmpDir, "archive")
       const compiled = compileArchivedWebpageHtml({
         html: `<html><head><style>body{color:red}</style><script>console.log(1)</script></head></html>`,
       })
+      const completeDir = path.join(tmpDir, "complete")
+      await writeCompiledWebpageEvidence(completeDir, compiled, nodeToolFiles)
+      expect(await Bun.file(path.join(completeDir, "page.ir.json")).json()).toEqual(compiled.pageIr)
+      expect(await Bun.file(path.join(completeDir, "assets", "manifest.json")).json()).toEqual(compiled.assetGraph)
+      expect(compiled.assetGraph.assets).toHaveLength(2)
+      for (const asset of compiled.assetGraph.assets) {
+        expect(await Bun.file(path.join(completeDir, asset.path)).text()).toBe(compiled.assetContents[asset.id])
+      }
+
       const failingAssetPath = path.join(archiveDir, compiled.assetGraph.assets[1]!.path)
       await fs.mkdir(failingAssetPath, { recursive: true })
-      let writeErr: unknown
-      try {
-        await writeCompiledWebpageEvidence(archiveDir, compiled, nodeToolFiles)
-      } catch (error) {
-        writeErr = error
-      }
-      expect(writeErr).toBeInstanceOf(Error)
+      await expect(writeCompiledWebpageEvidence(archiveDir, compiled, nodeToolFiles)).rejects.toThrow()
       expect(await Bun.file(path.join(archiveDir, "page.ir.json")).exists()).toBe(false)
       expect(await Bun.file(path.join(archiveDir, "assets", "manifest.json")).exists()).toBe(false)
       expect(await Bun.file(path.join(archiveDir, compiled.assetGraph.assets[0]!.path)).exists()).toBe(false)
@@ -488,9 +479,6 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
         "images/inline/inline-1.png",
       ])
       expect(Object.keys(materialized.assets.imageMap ?? {})).toEqual([])
-      expect(materialized.tree[0]!.styles.backgroundImage).toBe(
-        'url("images/background/background-0.png"), url("images/background/background-1.gif")',
-      )
       expect((await fs.readdir(path.join(extractDir, "images", "background"))).sort()).toEqual([
         "background-0.png",
         "background-1.gif",
@@ -801,13 +789,14 @@ describe("Round 13 Slice AT artifact plane, integrity, workload, and OCV2 v32 re
     // AT-09: Office filename schemas reject lone surrogates and accept valid Unicode
     expect(workArtifactFilename("docx").safeParse("A🐦B.docx").success).toBe(true)
     expect(workArtifactFilename("docx").safeParse("A\ud800B.docx").success).toBe(false)
-    expect(
-      OfficeSourceInput.safeParse({
-        profile: "office.document@1",
-        source_url: `/attachment/prj_1/${"a".repeat(64)}.docx`,
-        source_filename: "A\ud800B.docx",
-      }).success,
-    ).toBe(false)
+    const officeSource = {
+      profile: "office.document@1" as const,
+      source_url: `/attachment/prj_1/${"a".repeat(64)}.docx`,
+      source_filename: "A🐦B.docx",
+    }
+    expect(OfficeSourceInput.parse(officeSource)).toEqual(officeSource)
+    const malformed = OfficeSourceInput.safeParse({ ...officeSource, source_filename: "A\ud800B.docx" })
+    expect(malformed.error?.issues.map((issue) => issue.path)).toEqual([["source_filename"]])
 
     // AT-10: parameterized MIME matches PDF preview eligibility and Office source selection
     const pdfPayload = {

@@ -12,6 +12,15 @@ import { ConversationExportError, readConversationSnapshot } from "./conversatio
 import { markdownBacktickFence } from "../utils/markdown-fence"
 export { ConversationExportError } from "./conversation-snapshot"
 
+export type ConversationExportInput = Pick<ExportSessionResponse, "session"> & {
+  messages: ReadonlyArray<{
+    info: Pick<ExportSessionResponse["messages"][number]["info"], "id" | "sessionID" | "time" | "author"> & {
+      role: string
+    }
+    parts: readonly unknown[]
+  }>
+}
+
 export type ConversationExportFormat = "markdown" | "json"
 type ConversationAttachmentDestination =
   | { kind: "server"; url: string }
@@ -113,7 +122,7 @@ function toolFailureMarkdown(part: Record<string, unknown>, labels: Conversation
   return `### ${heading(label)}: ${code(part.tool)}\n\n${fence}text\n${diagnostic}\n${fence}`
 }
 
-export function conversationAttachmentUrls(exported: ExportSessionResponse, sessionID: string): string[] {
+export function conversationAttachmentUrls(exported: ConversationExportInput, sessionID: string): string[] {
   const { messages } = readConversationSnapshot(exported, sessionID)
   return [...new Set(messages.flatMap((message) => message.parts.flatMap((part) => {
     const text = messageMarkdown(part)
@@ -139,7 +148,7 @@ function exportedMessageText(text: string, destination: ConversationAttachmentDe
 }
 
 /** Both downloads are projections of the same complete server snapshot. */
-export function conversationExport(exported: ExportSessionResponse, options: ConversationExportOptions): { filename: string; mime: string; text: string } {
+export function conversationExport(exported: ConversationExportInput, options: ConversationExportOptions): { filename: string; mime: string; text: string } {
   if (options.format !== "json" && options.format !== "markdown") throw new ConversationExportError("INVALID_CONVERSATION_EXPORT", "format")
   const { session, sessionID, title, created, updated, messages } = readConversationSnapshot(exported, options.sessionID)
   const filenameTitle = title || sessionID

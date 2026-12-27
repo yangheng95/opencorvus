@@ -9,6 +9,7 @@ import {
   CONVERSATION_FILENAME_BYTE_LIMIT,
   conversationAttachmentUrls,
   conversationExport,
+  type ConversationExportInput,
   type ConversationExportOptions,
 } from "./conversation-export"
 
@@ -34,7 +35,7 @@ function assertCount(count: number): void {
 
 /** One ZIP author for a complete, identity-checked snapshot and its selected resources. */
 export async function createConversationBundle(
-  exported: ExportSessionResponse,
+  exported: ConversationExportInput,
   options: ConversationBundleOptions,
   references: readonly StoredAttachmentReference[],
   readAttachment: (reference: StoredAttachmentReference) => Promise<Blob>,

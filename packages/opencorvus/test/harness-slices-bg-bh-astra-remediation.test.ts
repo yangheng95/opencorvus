@@ -295,9 +295,11 @@ describe("Slices BG-BH Astra real-machine remediation contracts", () => {
             (m) => m.info.role === "assistant" && m.info.parentID === invalidUserID && m.info.error !== undefined,
           )
           expect(errorReplies).toHaveLength(1)
-          expect(errorReplies[0]!.info.finish).toBe("error")
-          expect(errorReplies[0]!.info.time.completed).toBeGreaterThan(0)
-          expect(errorReplies[0]!.info.error?.data?.message).toContain("removed-after-admission")
+          const reply = errorReplies[0]?.info
+          if (reply?.role !== "assistant") throw new Error("Expected an assistant error reply")
+          expect(reply.finish).toBe("error")
+          expect(reply.time.completed).toBeGreaterThan(0)
+          expect(reply.error).toMatchObject({ data: { message: expect.stringContaining("removed-after-admission") } })
 
           const validReplies = history.filter(
             (m) =>
@@ -315,7 +317,8 @@ describe("Slices BG-BH Astra real-machine remediation contracts", () => {
           const resumeAgain = SessionInboxRunner.resumeParked({ sessionID: session.id, directory: session.directory })
           expect(resumeAgain.resumed).toBe(false)
           const historyAfterResume = await Session.messages({ sessionID: session.id })
-          expect(historyAfterResume.filter((m) => m.info.parentID === invalidUserID)).toHaveLength(1)
+          expect(historyAfterResume.filter(({ info }) => info.role === "assistant" && info.parentID === invalidUserID))
+            .toHaveLength(1)
         },
       })
     } finally {
@@ -335,7 +338,8 @@ describe("Slices BG-BH Astra real-machine remediation contracts", () => {
         model: "bginherit/atlas",
       },
     })
-    const origExitCode = process.exitCode
+    const readExitCode = () => process.exitCode
+    const origExitCode = readExitCode()
     try {
       await fs.mkdir(path.dirname(globalConfigPath), { recursive: true })
       const baseGlobal = prevGlobal ? JSON.parse(prevGlobal) : {}
@@ -383,7 +387,7 @@ describe("Slices BG-BH Astra real-machine remediation contracts", () => {
       }
       const parsedValid = JSON.parse(chunks.join("")) as { valid: boolean; scope: string }
       expect(parsedValid).toMatchObject({ valid: true, scope: "project" })
-      expect(process.exitCode ?? 0).toBe(0)
+      expect(readExitCode() ?? 0).toBe(0)
 
       // Now write an unavailable model into project config and verify project validation rejects it cleanly.
       const projectConfigPath = path.join(tmp.path, ".opencorvus", "opencorvus.jsonc")
@@ -414,7 +418,7 @@ describe("Slices BG-BH Astra real-machine remediation contracts", () => {
         scope: "project",
         name: "ProviderModelNotFoundError",
       })
-      expect(process.exitCode).toBe(1)
+      expect(readExitCode()).toBe(1)
     } finally {
       process.exitCode = origExitCode ?? 0
       if (prevGlobal === undefined) {

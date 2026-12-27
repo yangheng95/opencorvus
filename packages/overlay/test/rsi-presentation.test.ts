@@ -35,6 +35,13 @@ function basePointer(overrides: Partial<RsiPointerSummary> = {}): RsiPointerSumm
     autoEvolveEnabled: true,
     projectAutoActivation: false,
     allowBuiltinToolEvolution: false,
+    operatorPolicy: {
+      allowedModules: null,
+      gatewayDailyLimitUsd: null,
+      minEvidence: null,
+      operationLimitUsd: null,
+      planLimitUsd: null,
+    },
     cycleCounter: 0,
     activeCommitVerifiedRuns: 0,
     consecutiveBootFailures: 0,

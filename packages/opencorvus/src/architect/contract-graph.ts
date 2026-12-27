@@ -30,7 +30,7 @@ const ComponentContractSchema = z.object({
   slots: z.array(z.string().min(1)).describe("Named content slots exposed by the component.").default([]),
 }).strict()
 
-export const ArchitectContractIDSchema = ContractIDSchema
+const ArchitectContractIDSchema = ContractIDSchema
 
 export const ArchitectContractRefSchema = z
   .object({

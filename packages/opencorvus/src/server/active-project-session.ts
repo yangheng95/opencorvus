@@ -5,7 +5,7 @@ import { Session } from "@/session"
 
 const SessionIDSchema = Identifier.schema("session")
 
-export function assertValidSessionIDParam(sessionID: string): string {
+function assertValidSessionIDParam(sessionID: string): string {
   const parsed = SessionIDSchema.safeParse(sessionID)
   if (!parsed.success) {
     throw new HTTPException(400, {

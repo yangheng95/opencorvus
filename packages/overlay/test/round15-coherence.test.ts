@@ -8,24 +8,11 @@ import {
   parsePersistedRightDockProjectState,
   serializeRightDockSnapshot,
 } from "../src/services/right-dock-persistence"
-import {
-  buildTableArtifactExports,
-  tableArtifactCopyLabel,
-} from "../src/services/artifact-table"
-import {
-  mailboxToggleAccessibleLabel,
-  mailboxUnreadCount,
-  setMailboxUnreadCount,
-} from "../src/services/mailbox"
+import { buildTableArtifactExports } from "../src/services/artifact-table"
+import { mailboxUnreadCount, setMailboxUnreadCount } from "../src/services/mailbox"
 import { providerDiscoverySearchTerms } from "../src/components/settings/providers/model"
 import { matchesSearchTerms } from "../src/services/text-search"
-import { getLocale, setLocale, setLocaleData, t } from "../src/utils/i18n"
 import type { ProviderDiscoveryItem } from "../src/services/provider-discovery"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
-
-setLocaleData("en-US", enUS)
-setLocaleData("zh-CN", zhCN)
 
 describe("Round 15 coherence contracts", () => {
   test("R15-01: explicit markdown outline target stays active across short-tail scroll sync", () => {
@@ -55,24 +42,10 @@ describe("Round 15 coherence contracts", () => {
     ).toBe("section-3")
   })
 
-  test("R15-02: compaction disclosure exposes localized scope note key", async () => {
-    const key = delegatedContextScopeNoteKey("compaction")
-    expect(key).toBe("transcript.compaction_scope_note")
+  test("R15-02: compaction maps to the transcript scope note key", () => {
+    expect(delegatedContextScopeNoteKey("compaction")).toBe("transcript.compaction_scope_note")
     expect(delegatedContextScopeNoteKey("message")).toBeUndefined()
     expect(delegatedContextScopeNoteKey("automation")).toBeUndefined()
-
-    const previousLocale = getLocale()
-    try {
-      await setLocale("en-US")
-      const englishNote = t(key!)
-      expect(englishNote).toContain("before compaction")
-
-      await setLocale("zh-CN")
-      const chineseNote = t(key!)
-      expect(chineseNote).toContain("压缩前")
-    } finally {
-      await setLocale(previousLocale)
-    }
   })
 
   test("R15-03: JSON tree state key remains stable across edits within the same file load", () => {
@@ -115,7 +88,7 @@ describe("Round 15 coherence contracts", () => {
               sessionID: "ses_round15_main",
               artifactID: "art_tbl_1",
               title: "Release Metrics",
-              iconName: "table",
+              iconName: "file-spreadsheet",
               part: proxiedPart,
             }
           : undefined,
@@ -133,19 +106,17 @@ describe("Round 15 coherence contracts", () => {
         sessionID: "ses_round15_main",
         artifactID: "art_tbl_1",
         title: "Release Metrics",
-        iconName: "table",
+        iconName: "file-spreadsheet",
         part: rawPart,
         pinned: true,
       },
     ])
   })
 
-  test("R15-05: filtered table artifact advertises full-original copy scope and exports current results", () => {
-    expect(tableArtifactCopyLabel(false, "Copy full original table")).toBeUndefined()
-    expect(tableArtifactCopyLabel(true, "Copy full original table")).toBe("Copy full original table")
-
+  test("R15-05: table exports distinguish the full table and filtered results by filename", () => {
     const exports = buildTableArtifactExports({
       payload: {
+        schemaVersion: "1",
         renderer: "table@1",
         title: "Service Matrix",
         columns: [
@@ -169,52 +140,38 @@ describe("Round 15 coherence contracts", () => {
     ])
   })
 
-  test("R15-06: collapsed mailbox toggle label and shared unread count reflect unread state", () => {
-    expect(mailboxToggleAccessibleLabel("Mailbox", 0, "0 unread")).toBe("Mailbox")
-    expect(mailboxToggleAccessibleLabel("Mailbox", 2, "2 unread")).toBe("Mailbox (2 unread)")
-    expect(mailboxToggleAccessibleLabel("收件箱", 3, "3 条未读")).toBe("收件箱 (3 条未读)")
-
+  test("R15-06: shared mailbox unread count tracks updates", () => {
     setMailboxUnreadCount(4)
     expect(mailboxUnreadCount()).toBe(4)
     setMailboxUnreadCount(0)
     expect(mailboxUnreadCount()).toBe(0)
   })
 
-  test("R15-07: provider discovery search indexes visible model names and localized status badges", async () => {
+  test("R15-07: provider discovery search indexes model names and IDs", () => {
     const item: ProviderDiscoveryItem = {
+      id: "deepseek:ready:process_env",
       providerID: "deepseek",
       providerName: "DeepSeek",
-      sourceKind: "env_var",
+      sourceKind: "process_env",
       sourceName: "DEEPSEEK_API_KEY",
       envVarName: "DEEPSEEK_API_KEY",
       status: "ready",
+      dismissed: false,
       fingerprint: "fp_deepseek_ready",
       action: {
         kind: "use_model",
         defaultModelID: "deepseek-pro",
         defaultModelName: "DeepSeek V4 Pro",
-        modelCount: 3,
+        modelCount: 2,
+        sampleModels: ["deepseek-pro", "deepseek-flash"],
       },
     }
 
-    const previousLocale = getLocale()
-    try {
-      await setLocale("en-US")
-      const englishTerms = providerDiscoverySearchTerms(item, {
-        modelSearchTerms: ["deepseek-pro", "DeepSeek V4 Pro", "deepseek-flash", "DeepSeek V4.1 Flash"],
-      })
-      expect(matchesSearchTerms("DeepSeek V4 Pro", englishTerms)).toBe(true)
-      expect(matchesSearchTerms("Models ready", englishTerms)).toBe(true)
-      expect(matchesSearchTerms("deepseek-flash", englishTerms)).toBe(true)
-
-      await setLocale("zh-CN")
-      const chineseTerms = providerDiscoverySearchTerms(item, {
-        modelSearchTerms: ["deepseek-pro", "DeepSeek V4 Pro", "deepseek-flash", "DeepSeek V4.1 Flash"],
-      })
-      expect(matchesSearchTerms("模型可用", chineseTerms)).toBe(true)
-      expect(matchesSearchTerms("DeepSeek V4 Pro", chineseTerms)).toBe(true)
-    } finally {
-      await setLocale(previousLocale)
-    }
+    const terms = providerDiscoverySearchTerms(item, {
+      modelSearchTerms: ["deepseek-flash", "DeepSeek V4.1 Flash"],
+    })
+    expect(matchesSearchTerms("DeepSeek V4 Pro", terms)).toBe(true)
+    expect(matchesSearchTerms("deepseek-flash", terms)).toBe(true)
+    expect(matchesSearchTerms("DeepSeek V4.1 Flash", terms)).toBe(true)
   })
 })

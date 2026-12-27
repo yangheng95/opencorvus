@@ -21,6 +21,7 @@ describe("Round 14 Slice BF packages/util remediation (BF-05..BF-08, BF-11..BF-1
       const row = db.query("SELECT (? GLOB ?) AS matched").get(candidate, pattern) as { matched: number }
       expect(row.matched).toBe(0)
     }
+    expect(unicodeCaseInsensitiveIncludes("Main STRAßE 12", "straße")).toBe(true)
     expect(unicodeCaseInsensitiveIncludes("ws", "ws\0missing")).toBe(false)
     // Ordinary Unicode case-folded search still matches cleanly in SQLite GLOB.
     const normalPattern = unicodeCaseInsensitiveGlob("straße")

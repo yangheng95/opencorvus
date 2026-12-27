@@ -193,18 +193,20 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
       },
     })
 
-    expect(
-      ContinuousGoalCreate.safeParse({ requestID: "   ", objective: "valid goal", turnBudget: 3 }).success,
-    ).toBe(false)
-    expect(
-      ContinuousGoalUpdate.safeParse({
-        requestID: "\t\n",
-        goalID: "g1",
-        expectedRevision: "r1",
-        status: "paused",
-        reason: "pause",
-      }).success,
-    ).toBe(false)
+    const create = { requestID: crypto.randomUUID(), objective: "valid goal", turnBudget: 3 }
+    const update = {
+      requestID: crypto.randomUUID(),
+      goalID: "g1",
+      expectedRevision: "r1",
+      status: "paused" as const,
+      reason: "pause",
+    }
+    expect(ContinuousGoalCreate.parse(create)).toEqual(create)
+    expect(ContinuousGoalUpdate.parse(update)).toEqual(update)
+    const blankCreate = ContinuousGoalCreate.safeParse({ ...create, requestID: "   " })
+    const blankUpdate = ContinuousGoalUpdate.safeParse({ ...update, requestID: "\t\n" })
+    expect(blankCreate.error?.issues[0]?.path).toEqual(["requestID"])
+    expect(blankUpdate.error?.issues[0]?.path).toEqual(["requestID"])
 
     expect(AttachmentDownloadFilenameSchema.safeParse("  ").success).toBe(false)
     expect(AttachmentDownloadFilenameSchema.safeParse("../../evil.txt").success).toBe(false)
@@ -282,6 +284,7 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
     expect(selectionBody.sessionID).toBe(created.id)
 
     expect(GlobalUserMemory.globalNoteContent.safeParse("\u0000").success).toBe(false)
+    expect(GlobalUserMemory.globalDocumentContent.parse("hello world")).toBe("hello world")
     expect(GlobalUserMemory.globalDocumentContent.safeParse("hello\u0000world").success).toBe(false)
     expect(
       GlobalUserMemory.globalNoteContent.safeParse(
@@ -297,6 +300,7 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
     }
     expect(SessionArchiveTimestamp.safeParse(-1).success).toBe(false)
     expect(SessionArchiveTimestamp.safeParse(1_700_000_000_000).success).toBe(true)
+    expect(Pty.Input.parse({ data: "hi" })).toEqual({ data: "hi" })
     expect(Pty.Input.safeParse({ data: "hi", extra: 1 }).success).toBe(false)
   })
 

@@ -539,26 +539,25 @@ describe("Round 12 Astra Slices AO–AR positive contract suite", () => {
     expect(() => parseCliPageLimit("1e2", "--limit", "project-task")).toThrow(/--limit must be an integer from 1 to 100/)
   })
 
-  test("AR-06: BrowserUseService.operatorOpen forwards omitted headless so project browser.headless config governs", async () => {
+  test("AR-06: BrowserUseService.operatorOpen distinguishes inherited and explicit headless options", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         await Config.updateProjectPatch({ browser: { mode: "isolated", headless: false } })
         const service = new BrowserUseService()
-        let capturedHeadless: boolean | undefined = true
+        const capturedHeadless: (boolean | undefined)[] = []
         const fakeOpen = async (_ownerSessionID: string, _params: unknown, options?: { headless?: boolean }) => {
-          capturedHeadless = options?.headless
+          capturedHeadless.push(options?.headless)
           throw new Error("STOP_AFTER_CAPTURE")
         }
         ;(service as unknown as { openSession: typeof fakeOpen }).openSession = fakeOpen
-        await expect(
-          service.operatorOpen("ses_ar06_test", {
-            mode: "isolated",
-            url: "http://127.0.0.1:18169/one",
-          }),
-        ).rejects.toThrow("STOP_AFTER_CAPTURE")
-        expect(capturedHeadless).toBeUndefined()
+        const input = { mode: "isolated" as const, url: "http://127.0.0.1:18169/one" }
+        await expect(service.operatorOpen("ses_ar06_test", input)).rejects.toThrow("STOP_AFTER_CAPTURE")
+        await expect(service.operatorOpen("ses_ar06_test", { ...input, headless: true })).rejects.toThrow(
+          "STOP_AFTER_CAPTURE",
+        )
+        expect(capturedHeadless).toEqual([undefined, true])
       },
     })
   })

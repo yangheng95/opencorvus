@@ -62,6 +62,7 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
           providerID: "test",
           time: { created: Date.now() },
         })
+        if (assistantMsg.role !== "assistant") throw new Error("Expected the persisted assistant message")
 
         const abort = new AbortController()
         const state = createProcessorToolState({
@@ -70,7 +71,7 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
           model: {
             id: "model",
             providerID: "test",
-            api: { id: "model", url: "http://127.0.0.1:9", npm: "@ai-sdk/openai-compatible" },
+            api: { id: "model", url: "http://127.0.0.1:9", npm: "@ai-sdk/openai-compatible", protocol: "openai-chat" },
             name: "Model",
             capabilities: {
               temperature: true,
@@ -81,7 +82,7 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
               output: { text: true, audio: false, image: false, video: false, pdf: false },
               interleaved: false,
             },
-            cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+            cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
             limit: { context: 128000, output: 8192 },
             status: "active",
             options: {},
@@ -157,11 +158,8 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
               session_id: root.id,
               title: "BA-02 Task",
               request: "Verify BA-02 & BA-06",
-              status: "idle",
-              activity_status: "inactive",
               product_pillar: "code",
               time_created: now,
-              time_updated: now,
             })
             .run(),
         )
@@ -491,7 +489,7 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
 
   test("BB-06: ACP embedded resource with invalid base64 throws JSON-RPC -32602 Invalid params", async () => {
     class ProbeAcpAgent extends AcpPromptAgent {
-      protected override async loadPrimarySurface() {
+      protected override async loadPrimarySurface(): Promise<never> {
         throw new Error("should fail validation before surface load")
       }
     }
