@@ -254,12 +254,9 @@ export namespace BrowserRuntime {
   }
 
   export function parseDevToolsActivePort(contents: string, host = "127.0.0.1"): DevToolsActivePortInfo | undefined {
-    const lines = contents
-      .trim()
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-    if (lines.length === 0 || lines.length > 2) return undefined
+    const lines = contents.split(/\r?\n/)
+    if (lines.at(-1) === "") lines.pop()
+    if (lines.length < 1 || lines.length > 2) return undefined
     const rawPort = lines[0]!
     if (!/^[1-9]\d{0,4}$/.test(rawPort)) return undefined
     const port = Number(rawPort)

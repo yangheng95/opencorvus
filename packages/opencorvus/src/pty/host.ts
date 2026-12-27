@@ -16,6 +16,7 @@ import { Database } from "@/storage/db"
 import { runtimePackageRequire } from "@/runtime/package-require"
 import { observedProcessOccurrence } from "@/runtime/process-occurrence"
 import { terminateWindowsProcessTree, type ProcessIdentity } from "@/shell/process-supervisor/windows-helper"
+import { awaitWithAbort } from "@/util/abort"
 import { Log } from "@/util/log"
 
 const MAX_BUFFER_BYTES = 1_000_000
@@ -76,16 +77,17 @@ try {
     send({ type: "error", error: errorMessage(error) })
   })
   const agent = proc._agent
-  if (
-    process.platform === "win32" &&
-    agent &&
-    typeof agent._completePtyConnection === "function" &&
-    agent._pendingPtyInfo
-  ) {
+  if (process.platform === "win32") {
+    if (!agent || typeof agent._completePtyConnection !== "function" || !agent._pendingPtyInfo) {
+      throw new Error("ConPTY inner process readiness hooks are unavailable")
+    }
     const complete = agent._completePtyConnection.bind(agent)
     agent._completePtyConnection = function () {
       try {
         complete()
+        if (!Number.isSafeInteger(agent.innerPid) || agent.innerPid <= 0) {
+          throw new Error("ConPTY did not report a running inner process")
+        }
         emitReady()
       } catch (error) {
         emitStartupError(error)
@@ -170,24 +172,81 @@ export interface PtyPreparedCommand {
   env: NodeJS.ProcessEnv
 }
 
+/** All detached starts retain the project that admitted them until handoff or cleanup. */
+export class PtyBridgeOwner {
+  private readonly stopped = new AbortController()
+  private readonly pending = new Set<Promise<unknown>>()
+  private readonly bridgeCleanupPending = new Set<() => Promise<void>>()
+
+  async start<T>(caller: AbortSignal | undefined, open: (signal: AbortSignal) => Promise<T>) {
+    const signals = [this.stopped.signal, AbortSignal.timeout(15_000)]
+    if (caller) signals.push(caller)
+    const signal = AbortSignal.any(signals)
+    signal.throwIfAborted()
+    const operation = Promise.resolve().then(async () => {
+      signal.throwIfAborted()
+      await this.retryCleanup()
+      signal.throwIfAborted()
+      return open(signal)
+    })
+    this.pending.add(operation)
+    try {
+      return await operation
+    } finally {
+      this.pending.delete(operation)
+    }
+  }
+
+  async failedStart(cause: unknown, cleanup: () => Promise<void>): Promise<never> {
+    try {
+      await cleanup()
+    } catch (error) {
+      this.bridgeCleanupPending.add(cleanup)
+      throw new AggregateError([cause, error], "PTY bridge startup and cleanup failed")
+    }
+    throw cause
+  }
+
+  async stop() {
+    this.stopped.abort(new Error("PTY host stopped during startup"))
+    await Promise.allSettled(this.pending)
+    await this.retryCleanup()
+  }
+
+  private async retryCleanup() {
+    const pending = [...this.bridgeCleanupPending]
+    if (pending.length === 0) return
+    const results = await Promise.allSettled(
+      pending.map(async (cleanup) => {
+        await cleanup()
+        this.bridgeCleanupPending.delete(cleanup)
+      }),
+    )
+    const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `PTY bridge cleanup retry failed for ${failures.length} owner(s)`)
+    }
+  }
+}
+
 const state = createInstanceState(
   () => ({
     sessions: new Map<string, HostSession>(),
-    bridgeCleanupPending: new Set<() => Promise<void>>(),
+    bridges: new PtyBridgeOwner(),
   }),
   async (s) => {
     const failures: unknown[] = []
+    try {
+      await s.bridges.stop()
+    } catch (error) {
+      failures.push(error)
+    }
     for (const session of s.sessions.values()) {
       try {
         await closeSession(session, "PTY host stopped")
       } catch (error) {
         failures.push(error)
       }
-    }
-    try {
-      await settlePendingBridgeCleanup(s)
-    } catch (error) {
-      failures.push(error)
     }
     if (failures.length > 0) {
       throw new AggregateError(failures, `PTY host cleanup failed for ${failures.length} owner(s)`)
@@ -429,12 +488,15 @@ async function waitForBridgeSpawn(child: ChildProcess, executable: string): Prom
 }
 
 async function nodeBridgePtyProcess(input: {
+  bridges: PtyBridgeOwner
+  signal: AbortSignal
   command: PtyPreparedCommand
   cols: number
   rows: number
   env: Record<string, string>
 }): Promise<HostProcess> {
-  const runtime = await resolvePtyNodeRuntime()
+  const runtime = await awaitWithAbort(resolvePtyNodeRuntime(), input.signal)
+  input.signal.throwIfAborted()
   const payload = Buffer.from(
     JSON.stringify({
       command: input.command.command,
@@ -452,8 +514,24 @@ async function nodeBridgePtyProcess(input: {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   })
-  await waitForBridgeSpawn(child, runtime.nodeExecutable)
-  const owner = process.platform === "win32" && child.pid ? observedProcessOccurrence(child.pid) : undefined
+  let owner: ProcessIdentity | undefined
+  try {
+    const spawned = waitForBridgeSpawn(child, runtime.nodeExecutable)
+    if (process.platform === "win32" && child.pid) owner = observedProcessOccurrence(child.pid)
+    await awaitWithAbort(spawned, input.signal)
+    if (process.platform === "win32" && child.pid && !owner) owner = observedProcessOccurrence(child.pid)
+    return await attachBridge(child, owner, runtime.nodeExecutable, input.signal)
+  } catch (error) {
+    return input.bridges.failedStart(error, () => forceKillBridgeChild(child, owner))
+  }
+}
+
+async function attachBridge(
+  child: ReturnType<typeof nodeSpawn>,
+  owner: ProcessIdentity | undefined,
+  executable: string,
+  signal: AbortSignal,
+): Promise<HostProcess> {
   child.stdin?.on("error", () => {
     // The Pseudo Terminal (PTY) child may exit before a late kill/input message reaches stdin.
   })
@@ -540,6 +618,10 @@ async function nodeBridgePtyProcess(input: {
       return
     }
     if (message.type === "ready") {
+      if (!Number.isSafeInteger(message.pid) || message.pid <= 0) {
+        rejectBridgeReady?.(new Error("Invalid PTY bridge ready process identity"))
+        return
+      }
       terminalPID = message.pid
       resolveBridgeReady?.()
       return
@@ -565,7 +647,7 @@ async function nodeBridgePtyProcess(input: {
       .map((line) => line.trim())
       .find((line) => line.length > 0 && !line.startsWith("at "))
     const detail = firstStderrLine ? `: ${firstStderrLine.slice(0, 240)}` : ""
-    rejectBridgeReady?.(new Error(`PTY bridge ${runtime.nodeExecutable} exited before PTY startup with ${exitCode}${detail}`))
+    rejectBridgeReady?.(new Error(`PTY bridge ${executable} exited before PTY startup with ${exitCode}${detail}`))
     if (exited) return
     exited = true
     emitExit({ exitCode })
@@ -575,21 +657,8 @@ async function nodeBridgePtyProcess(input: {
     if (bridgeReadySettled) emitError(error)
   })
 
-  try {
-    await bridgeReady
-  } catch (startupError) {
-    const cleanup = () => forceKillBridgeChild(child, owner)
-    try {
-      await cleanup()
-    } catch (cleanupError) {
-      state().bridgeCleanupPending.add(cleanup)
-      throw new AggregateError(
-        [startupError, cleanupError],
-        `PTY bridge ${runtime.nodeExecutable} startup and cleanup failed`,
-      )
-    }
-    throw startupError
-  }
+  await awaitWithAbort(bridgeReady, signal)
+  signal.throwIfAborted()
 
   let termination: Promise<void> | undefined
   return {
@@ -622,22 +691,8 @@ async function nodeBridgePtyProcess(input: {
   }
 }
 
-async function settlePendingBridgeCleanup(owner: ReturnType<typeof state>) {
-  const pending = [...owner.bridgeCleanupPending]
-  if (pending.length === 0) return
-  const results = await Promise.allSettled(
-    pending.map(async (cleanup) => {
-      await cleanup()
-      owner.bridgeCleanupPending.delete(cleanup)
-    }),
-  )
-  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-  if (failures.length > 0) {
-    throw new AggregateError(failures, `PTY bridge cleanup retry failed for ${failures.length} owner(s)`)
-  }
-}
 
-async function spawnPrepared(input: {
+async function spawnPrepared(owner: ReturnType<typeof state>, signal: AbortSignal, input: {
   command: PtyPreparedCommand
   cols: number
   rows: number
@@ -646,7 +701,6 @@ async function spawnPrepared(input: {
   onExit?: (id: string, event: PtyExitEvent) => void
 }) {
   assertSize(input.cols, input.rows)
-  const owner = state()
   const now = Date.now()
   const session: HostSession = {
     id: Identifier.ascending("pty"),
@@ -672,12 +726,13 @@ async function spawnPrepared(input: {
       OPENCORVUS_PTY_HOST: "1",
     }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   )
-  await settlePendingBridgeCleanup(owner)
   // Long-lived PTY child listeners outlive the creating HTTP request lease; detach
   // them from request-scoped Instance/Database AsyncLocalStorage contexts on spawn.
   const proc = await Database.runOutsideContext(() =>
     runOutsideInstanceContext(() =>
       nodeBridgePtyProcess({
+        bridges: owner.bridges,
+        signal,
         command: input.command,
         cols: input.cols,
         rows: input.rows,
@@ -742,6 +797,7 @@ export namespace PtyHost {
   }
 
   export async function startPrepared(input: {
+    signal?: AbortSignal
     command: PtyPreparedCommand
     cols?: number
     rows?: number
@@ -750,18 +806,13 @@ export namespace PtyHost {
     onExit?: (id: string, event: PtyExitEvent) => void
   }) {
     const s = state()
-    const session = await spawnPrepared({
-      command: input.command,
-      cols: input.cols ?? 100,
-      rows: input.rows ?? 30,
-      title: input.title,
-      onData: input.onData,
-      onExit: input.onExit,
+    return s.bridges.start(input.signal, async (signal) => {
+      const session = await spawnPrepared(s, signal, {
+        ...input, cols: input.cols ?? 100, rows: input.rows ?? 30,
+      })
+      if (session.status === "running") s.sessions.set(session.id, session)
+      return info(session)
     })
-    if (session.status === "running") {
-      s.sessions.set(session.id, session)
-    }
-    return info(session)
   }
 
   export function list() {

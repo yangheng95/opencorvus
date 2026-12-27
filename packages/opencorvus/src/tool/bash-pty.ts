@@ -118,6 +118,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   }
 
   const ptyInfo = await PtyHost.startPrepared({
+    signal: deadline.signal,
     command: {
       command: shell,
       args: shellArgsForCommand(shell, effectiveCommand),

@@ -37,12 +37,13 @@ const CdpEndpointUrlSchema = z
     (value) => {
       try {
         const parsed = new URL(value)
-        return ALLOWED_CDP_ENDPOINT_PROTOCOLS.has(parsed.protocol) && parsed.hostname.length > 0
+        return ALLOWED_CDP_ENDPOINT_PROTOCOLS.has(parsed.protocol) && parsed.hostname.length > 0 &&
+          (!(parsed.protocol === "ws:" || parsed.protocol === "wss:") || !value.includes("#"))
       } catch {
         return false
       }
     },
-    { message: "browser.cdp_endpoint must use an http, https, ws, or wss URL with a non-empty host" },
+    { message: "browser.cdp_endpoint requires an HTTP(S) or WebSocket URL with a host. WebSocket fragments are invalid." },
   )
 
 // Describe defaults for the published schema without applying them while parsing a config layer.
@@ -57,18 +58,29 @@ const resolvedBrowserConfig = z.strictObject({
 })
 
 export const BrowserUseConfigSchema = resolvedBrowserConfig.partial()
+
+// Partial layers can supply mode and endpoint independently. Validate after merging.
+export const BrowserConnectionSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("cdp_endpoint"), cdp_endpoint: CdpEndpointUrlSchema }),
+  z.object({
+    mode: BrowserModeSchema.exclude(["cdp_endpoint"]),
+    cdp_endpoint: resolvedBrowserConfig.shape.cdp_endpoint,
+  }),
+])
 export type BrowserUseConfig = z.infer<typeof resolvedBrowserConfig>
 
 export function resolveBrowserUseSettings(
   browser: z.infer<typeof BrowserUseConfigSchema> = {},
   preset?: "auto" | "read-only" | "full-access",
 ): BrowserUseConfig {
-  return resolvedBrowserConfig.parse({
+  const resolved = resolvedBrowserConfig.parse({
     ...DEFAULT_BROWSER_USE_CONFIG,
     ...browser,
     allow_private_network: browser.allow_private_network ??
       (preset === "full-access" || DEFAULT_BROWSER_USE_CONFIG.allow_private_network),
   })
+  BrowserConnectionSchema.parse({ mode: resolved.mode, cdp_endpoint: resolved.cdp_endpoint })
+  return resolved
 }
 
 export const BrowserErrorCodeSchema = z.enum([

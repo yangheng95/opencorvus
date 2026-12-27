@@ -244,25 +244,30 @@ describe("Round 9 Phase 2 — Text, Windows CRLF, Patch, QuickNote & Interactive
     )
     expect(() => Patch.decodePatchSourceBytes(new Uint8Array([65, 0, 66]), "bin.dat")).toThrow(/binary/i)
 
+    function updateChunks(patch: ReturnType<typeof Patch.parsePatch>) {
+      const h = patch.hunks[0]
+      if (h?.type === "update") return h.chunks
+      throw new Error("Expected an update hunk")
+    }
     const eofMismatch = Patch.parsePatch(
       ["*** Begin Patch", "*** Update File: sample.txt", "@@ anchor", "+inserted", "*** End of File", "*** End Patch"].join(
         "\n",
       ),
     )
     expect(() =>
-      Patch.deriveNewContentsFromContent("sample.txt", "anchor\ntrailing\n", eofMismatch.hunks[0]!.chunks),
+      Patch.deriveNewContentsFromContent("sample.txt", "anchor\ntrailing\n", updateChunks(eofMismatch)),
     ).toThrow(/End of File|end of file/i)
 
     const crlfAppend = Patch.parsePatch(
       ["*** Begin Patch", "*** Update File: win.txt", "@@", "+tail", "*** End of File", "*** End Patch"].join("\n"),
     )
-    const derived = Patch.deriveNewContentsFromContent("win.txt", "first\r\nsecond", crlfAppend.hunks[0]!.chunks)
+    const derived = Patch.deriveNewContentsFromContent("win.txt", "first\r\nsecond", updateChunks(crlfAppend))
     expect(derived).toBe("first\r\nsecond\r\ntail")
 
     const crReplace = Patch.parsePatch(
       ["*** Begin Patch", "*** Update File: mac.txt", "@@", "-two", "+TWO", "*** End Patch"].join("\n"),
     )
-    const crDerived = Patch.deriveNewContentsFromContent("mac.txt", "one\rtwo\rthree", crReplace.hunks[0]!.chunks)
+    const crDerived = Patch.deriveNewContentsFromContent("mac.txt", "one\rtwo\rthree", updateChunks(crReplace))
     expect(crDerived).toBe("one\rTWO\rthree")
   })
 })
@@ -496,7 +501,7 @@ describe("Round 9 Phase 3 — Engine, Protocol, Metrics, Acceptance, Artifacts, 
         expect(() =>
           Database.immediateTransaction((db) =>
             acquireControlLeaseInTransaction(db, {
-              target: "task",
+              target: "task_root_ingress",
               targetID: taskA,
               ownerOccurrenceID: "owner-1",
               now: Date.now(),
@@ -508,7 +513,7 @@ describe("Round 9 Phase 3 — Engine, Protocol, Metrics, Acceptance, Artifacts, 
         expect(() =>
           Database.immediateTransaction((db) =>
             acquireControlLeaseInTransaction(db, {
-              target: "task",
+              target: "task_root_ingress",
               targetID: taskA,
               ownerOccurrenceID: "owner-1",
               now: Date.now(),
@@ -519,7 +524,7 @@ describe("Round 9 Phase 3 — Engine, Protocol, Metrics, Acceptance, Artifacts, 
 
         const acquired = Database.immediateTransaction((db) =>
           acquireControlLeaseInTransaction(db, {
-            target: "task",
+            target: "task_root_ingress",
             targetID: taskA,
             ownerOccurrenceID: "owner-ok",
             now: Date.now(),
@@ -530,7 +535,7 @@ describe("Round 9 Phase 3 — Engine, Protocol, Metrics, Acceptance, Artifacts, 
         expect(() =>
           Database.immediateTransaction((db) =>
             renewControlLeaseInTransaction(db, {
-              target: "task",
+              target: "task_root_ingress",
               targetID: taskA,
               leaseID: acquired.lease.id,
               ownerOccurrenceID: "owner-ok",

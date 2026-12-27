@@ -1,7 +1,17 @@
+/** Self-contained so the worker receives exactly the host decoder. */
+export function decodeCapsuleBase64(encoded: unknown): Buffer {
+  if (typeof encoded !== "string" || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))
+    throw new Error("Invalid Capsule file frame encoding")
+  const bytes = Buffer.from(encoded, "base64")
+  if (bytes.toString("base64") !== encoded) throw new Error("Invalid Capsule file frame encoding")
+  return bytes
+}
+
 // This source executes inside the per-Task Linux namespace. Every traversal is
 // anchored to an open directory handle, so a concurrent rename or symlink swap
 // cannot redirect the eventual operation after authority has been checked.
 export const EXECUTION_CAPSULE_FILE_WORKER_SOURCE = String.raw`
+const decodeBytes = ${decodeCapsuleBase64.toString()};
 const fs = require("node:fs/promises");
 const constants = require("node:fs").constants;
 const path = require("node:path");
@@ -85,7 +95,7 @@ async function closeTarget(target) {
 }
 
 function decode(value) {
-  if (value && typeof value === "object" && typeof value.__bytes === "string") return Buffer.from(value.__bytes, "base64");
+  if (value && typeof value === "object" && Object.hasOwn(value, "__bytes")) return decodeBytes(value.__bytes);
   if (Array.isArray(value)) return value.map(decode);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decode(item)]));
   return value;

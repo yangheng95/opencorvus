@@ -1,13 +1,15 @@
 import { parseServerBaseUrl } from "@opencorvus-ai/transport-protocol"
-import { HttpQueryLimit } from "@/server/query-schema"
+import { HttpQueryLimit, HttpTaskListQuery } from "@/server/query-schema"
 import { local } from "../interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 
-/** Parse a required strict decimal page limit (1-200) for CLI list commands. */
-export function parseCliPageLimit(raw: unknown, flag = "--limit"): number {
-  const limit = HttpQueryLimit.safeParse(raw)
+/** Use the same limit schema as the command’s HTTP route. */
+export function parseCliPageLimit(raw: unknown, flag = "--limit", scope: "project-task" | "ledger" = "ledger"): number {
+  const project = scope === "project-task"
+  const max = project ? 100 : 200
+  const limit = (project ? HttpTaskListQuery.shape.limit.unwrap() : HttpQueryLimit).safeParse(raw)
   if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || !limit.success) {
-    throw new TypeError(local(`${flag} must be an integer from 1 to 200`, `${flag} 必须是 1 到 200 之间的整数`))
+    throw new TypeError(local(`${flag} must be an integer from 1 to ${max}`, `${flag} 必须是 1 到 ${max} 之间的整数`))
   }
   return limit.data
 }

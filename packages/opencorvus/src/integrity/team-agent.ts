@@ -1,4 +1,4 @@
-import { tool } from "ai"
+import { tool, type Tool as AITool } from "ai"
 import z from "zod"
 import { agentCoordinationHandoffResult, runAgentSession, type AgentCoordinationHandoffResult } from "@/agent/runner"
 import { createAiSdkToolFromInfo } from "@/tool/ai-sdk-adapter"
@@ -439,24 +439,29 @@ export async function createSingleSessionIntegrityToolKit(input: {
       },
     }),
   }
+  async function materializeExact<K extends keyof typeof outputToolFactories>(
+    toolID: K,
+  ): Promise<ReturnType<(typeof outputToolFactories)[K]> | undefined>
+  async function materializeExact(toolID: string): Promise<AITool | undefined>
+  async function materializeExact(toolID: string) {
+    const output = materializeExactTool(outputToolFactories, toolID, input.onToolMaterialized)
+    if (output) return output
+    const evidence = evidenceFactory?.materializeExact(toolID)
+    if (evidence) return evidence
+    if (input.factRefs) {
+      const taskID = typeof input.factRefs === "function" ? input.factRefs().taskID : input.factRefs.taskID
+      return materializeIntegrityPreviewToolExact({
+        toolID,
+        agentID: input.agentID,
+        taskID,
+        signal: input.signal,
+        onToolMaterialized: input.onToolMaterialized,
+      })
+    }
+    return undefined
+  }
   return {
-    async materializeExact(toolID: string) {
-      const output = materializeExactTool(outputToolFactories, toolID, input.onToolMaterialized)
-      if (output) return output
-      const evidence = evidenceFactory?.materializeExact(toolID)
-      if (evidence) return evidence
-      if (input.factRefs) {
-        const taskID = typeof input.factRefs === "function" ? input.factRefs().taskID : input.factRefs.taskID
-        return materializeIntegrityPreviewToolExact({
-          toolID,
-          agentID: input.agentID,
-          taskID,
-          signal: input.signal,
-          onToolMaterialized: input.onToolMaterialized,
-        })
-      }
-      return undefined
-    },
+    materializeExact,
     stageOwnedToolIDs: DispatchAdapterContractRegistry.privateStageToolIDs("integrity"),
     getCollector: () => input.collector,
   }

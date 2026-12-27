@@ -58,7 +58,7 @@ import {
   tree,
   warmDeployedProjectTrees,
   assertGlobalProjectCompatibility,
-  activate,
+  activate as commitActivation,
   publish,
 } from "./publication-commit"
 export { assertGlobalProjectCompatibility } from "./publication-commit"
@@ -214,6 +214,13 @@ function checkBasis(db: Database.TxOrDb, basis: GenerationBasis) {
   )
     throw new RsiDomainError("genome_conflict")
 }
+function activate(...args: Parameters<typeof commitActivation>) {
+  const [db, , , , expected] = args
+  commitActivation(...args)
+  if (deployment(db, expected.scopeKey)?.activationID !== expected.activationID)
+    RsiConversation.invalidateDeploymentInTransaction(db, expected.activationID)
+}
+
 export namespace RsiPublicationAuthority {
   function prepare(
     request: PublicationRequest,
@@ -292,6 +299,7 @@ export namespace RsiPublicationAuthority {
           const changed = details.after.revision !== details.before.revision
           if (changed) {
             Store.supersede(db, scopeKey, "revision")
+            RsiConversation.invalidateDeploymentInTransaction(db, expected.activationID)
             RsiConversation.notifyStateInTransaction(db, Store.row(db, expected.activationID).correlation_id)
           }
           Store.finish(db, op, "done", changed ? "policy_updated" : "noop", { details })

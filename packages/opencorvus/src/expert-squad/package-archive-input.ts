@@ -1,4 +1,5 @@
-import { archiveBudget, normalizeArchiveEntry, validateArchiveInventory } from "@/util/bounded-zip"
+import { ExpertSquadArchive } from "./archive"
+import { archiveBudget } from "@/util/bounded-zip"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
 import path from "path"
@@ -16,13 +17,7 @@ export function assertInside(parent: string, child: string, context: string) {
   if (!Filesystem.contains(parent, child)) throw new Error(`${context}: path escapes expert squad package directory`)
 }
 
-function normalizeArchivePath(value: string) {
-  return normalizeArchiveEntry(value, "expert squad archive")
-}
-
-export function normalizePayloadPath(value: string) {
-  return normalizeArchiveEntry(value, "expert squad payload")
-}
+export const normalizePayloadPath = ExpertSquadArchive.normalizeEntryPath
 
 function stripSingleRoot(files: NormalizedArchiveFile[]): NormalizedArchiveFile[] {
   if (files.some((file) => file.path === MANIFEST)) return files
@@ -103,10 +98,11 @@ export async function readArchiveFiles(input: ExpertSquadPackageManager.ImportAr
       )
     }
     const files: NormalizedArchiveFile[] = []
+    const seen = new Set<string>()
     const readEntry = archiveBudget("Expert squad archive", EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS)
     for (const entry of entries) {
+      const relativePath = ExpertSquadArchive.canonicalEntryPath(entry.filename, seen, entry.directory)
       if (entry.directory) continue
-      const relativePath = normalizeArchivePath(entry.filename)
       const data = await readEntry(entry, relativePath)
       files.push({
         path: relativePath,
@@ -114,7 +110,7 @@ export async function readArchiveFiles(input: ExpertSquadPackageManager.ImportAr
       })
     }
     if (files.length === 0) throw new Error(`No files found in ${input.filename ?? "expert squad archive"}`)
-    return validateArchiveInventory(stripSingleRoot(files), "expert squad archive")
+    return stripSingleRoot(files)
   } finally {
     await reader.close()
   }

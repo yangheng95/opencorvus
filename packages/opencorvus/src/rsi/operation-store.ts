@@ -22,6 +22,8 @@ import { admitWindow } from "./trace-projection"
 import { assertDeployment } from "./operator-policy"
 import {
   RsiDomainError,
+  errorStatuses,
+  type RsiErrorCode,
   domainError,
   rsiScopeKey,
   RsiOperationDetailsSchema,
@@ -129,6 +131,21 @@ export namespace RsiOperationStore {
   export function get(id: string) {
     return Database.use((db) => view(db, row(db, id)))
   }
+  // A replay returns the originally admitted operation. Only a direct return
+  // of the target itself carries its pre-existing terminal outcome.
+  export function assertMutationResult(
+    op: Pick<Operation, "id" | "scope_key" | "correlation_id">,
+    result: Pick<RsiOperation, "state" | "reasonCode">,
+    cancellationTargetID?: string,
+  ) {
+    if (op.id === cancellationTargetID) return
+    const refs = { operationID: op.id, scopeKey: op.scope_key, correlationID: op.correlation_id }
+    if (["queued", "running", "cancelling", "reconciling"].includes(result.state))
+      throw new RsiDomainError("lease_busy", refs)
+    if (["failed", "rejected", "conflict"].includes(result.state) && Object.hasOwn(errorStatuses, result.reasonCode))
+      throw new RsiDomainError(result.reasonCode as RsiErrorCode, refs)
+  }
+
   export function details(id: string) {
     return Database.transaction((db) => {
       const op = view(db, row(db, id))

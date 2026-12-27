@@ -2,7 +2,7 @@ import z from "zod"
 import { awaitWithAbort } from "../util/abort"
 import { parseBrowserNetworkPolicy } from "./worker-entry.model"
 import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab } from "./worker-entry.model"
-import { type BrowserSessionParams, BrowserSessionParamsSchema, type BrowserMode, BrowserUseError } from "./protocol"
+import { type BrowserSessionParams, BrowserSessionParamsSchema, BrowserConnectionSchema, BrowserUseError } from "./protocol"
 import {
   realIdentity,
   realViewport,
@@ -78,8 +78,11 @@ async function handleSession(
 ): Promise<Record<string, unknown>> {
   const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, _networkGeneration, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
-  const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
-  const cdpEndpoint = typeof _cdpEndpoint === "string" ? _cdpEndpoint : undefined
+  const resolved = BrowserConnectionSchema.parse({
+    mode: _resolvedMode ?? params.mode ?? "isolated",
+    cdp_endpoint: _cdpEndpoint,
+  })
+  const { mode: runtimeMode, cdp_endpoint: cdpEndpoint } = resolved
   const headlessOverride = typeof _headless === "boolean" ? _headless : undefined
   if (params.action === "open") {
     const networkPolicy = parseBrowserNetworkPolicy(_networkPolicy, _networkGeneration)
@@ -129,31 +132,24 @@ async function handleSession(
             mode: "remote_debugging",
           })
         }
-      } else if (runtimeMode === "attached_chrome") {
-        try {
-          connection = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
-        } catch (error) {
-          throw new BrowserUseError("BROWSER_ATTACH_FAILED", error instanceof Error ? error.message : String(error), {
-            mode: "attached_chrome",
-          })
-        }
-      } else {
-        if (!cdpEndpoint) {
-          throw new BrowserUseError(
-            "BROWSER_ATTACH_FAILED",
-            "cdp_endpoint mode requires browser.cdp_endpoint to be configured.",
-            { mode: "cdp_endpoint" },
-          )
-        }
+      } else if (resolved.mode === "cdp_endpoint") {
         try {
           connection = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
-            endpointURL: cdpEndpoint,
+            endpointURL: resolved.cdp_endpoint,
             target: "endpoint",
           })
         } catch (error) {
           throw new BrowserUseError("BROWSER_ATTACH_FAILED", error instanceof Error ? error.message : String(error), {
             mode: "cdp_endpoint",
             cdpEndpoint,
+          })
+        }
+      } else {
+        try {
+          connection = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
+        } catch (error) {
+          throw new BrowserUseError("BROWSER_ATTACH_FAILED", error instanceof Error ? error.message : String(error), {
+            mode: "attached_chrome",
           })
         }
       }
@@ -175,7 +171,7 @@ async function handleSession(
       ownerKey,
       mode: runtimeMode,
       networkPolicy,
-      cdpEndpoint,
+      cdpEndpoint: cdpEndpoint ?? undefined,
       browser,
       context,
       ownsContext,

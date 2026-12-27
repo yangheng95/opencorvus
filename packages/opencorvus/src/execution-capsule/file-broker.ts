@@ -5,7 +5,7 @@ import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
 import { activeExecutionCapsuleRuntimeFact, ExecutionCapsuleRuntimeUnavailableError } from "./runtime"
-import { EXECUTION_CAPSULE_FILE_WORKER_SOURCE } from "./file-worker-source"
+import { EXECUTION_CAPSULE_FILE_WORKER_SOURCE, decodeCapsuleBase64 } from "./file-worker-source"
 import { Filesystem } from "@/util/filesystem"
 import { PhysicalOperationScope } from "@/util/physical-operation-scope"
 
@@ -55,7 +55,7 @@ function decode(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(decode)
   if (!value || typeof value !== "object") return value
   const record = value as Record<string, unknown>
-  if (typeof record.__bytes === "string") return Buffer.from(record.__bytes, "base64")
+  if (Object.hasOwn(record, "__bytes")) return decodeCapsuleBase64(record.__bytes)
   if (record.__dirent === true)
     return Object.freeze({ name: record.name, parentPath: record.parentPath, ...fileType(record) })
   if (record.__stats === true) {
@@ -92,14 +92,11 @@ async function* decodeStream(stream: NodeJS.ReadableStream) {
   yield decoder.end()
 }
 
-const STRICT_BASE64_FRAME = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 const MAX_DECODED_FRAME_BYTES = 65_536
 
 function decodeStrictFileFrame(encoded: string): Buffer {
-  if (encoded.length === 0 || encoded.length % 4 !== 0 || !STRICT_BASE64_FRAME.test(encoded)) {
-    throw new Error("Invalid Capsule file frame encoding")
-  }
-  const bytes = Buffer.from(encoded, "base64")
+  if (!encoded) throw new Error("Invalid Capsule file frame encoding")
+  const bytes = decodeCapsuleBase64(encoded)
   if (bytes.length === 0 || bytes.length > MAX_DECODED_FRAME_BYTES) {
     throw new Error("Invalid Capsule file frame size")
   }

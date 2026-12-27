@@ -70,8 +70,9 @@ export function parseAcpAbsoluteCwd(cwd: string): string {
   const valid =
     typeof cwd === "string" &&
     cwd.trim().length > 0 &&
+    !cwd.includes("\0") &&
     path.isAbsolute(cwd) &&
-    (process.platform !== "win32" || isWindowsDriveOrUnc)
+    (process.platform !== "win32" || (isWindowsDriveOrUnc && !/[<>:"|?*\x00-\x1f]/.test(cwd.replace(/^[A-Za-z]:/, ""))))
   if (!valid) {
     throw RequestError.invalidParams({ cwd }, "ACP working directory must be an absolute path")
   }
@@ -109,7 +110,7 @@ export function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor
   const sessionID = record.sessionID
   if (
     typeof updated !== "number" ||
-    !Number.isFinite(updated) ||
+    !Number.isSafeInteger(updated) || updated < 0 ||
     typeof sessionID !== "string" ||
     !Identifier.schema("session").safeParse(sessionID).success
   ) {

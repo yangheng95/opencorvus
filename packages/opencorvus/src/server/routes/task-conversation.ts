@@ -54,6 +54,7 @@ import {
   taskSessionIDs,
   taskTranscriptPage,
   conversationEventPage,
+  requireTaskEventCursor,
 } from "./task-history"
 
 export function TaskConversationRoutes() {
@@ -218,6 +219,7 @@ export function TaskConversationRoutes() {
         }
         const rewindCursor = taskRewindCursor(taskID)
         const cursors = c.req.valid("query")
+        requireTaskEventCursor(taskID, cursors.after_event_sequence)
         const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
         // Rewinding changes membership without producing live Message events.
         // Epoch one is reserved outside the live allocation range. A historical
@@ -314,6 +316,7 @@ export function TaskConversationRoutes() {
         const query = c.req.valid("query")
         const { sessionIDs } = await taskSessionIDs(taskID)
         const rewindCursor = taskRewindCursor(taskID)
+        requireTaskEventCursor(taskID, query.after_event_sequence)
         const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
         const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
         const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(

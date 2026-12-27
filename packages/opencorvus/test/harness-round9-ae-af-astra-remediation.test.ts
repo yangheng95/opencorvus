@@ -77,6 +77,8 @@ describe("Round 9 Astra Slices AE & AF positive contract suite", () => {
           `http://localhost/session/${encodeURIComponent(session.id)}/harness/stream?directory=${dirParam}&afterSeq=0&follow=false`,
         )
         expect(okRes.status).toBe(200)
+        // follow=false is a finite stream. Join its project lease before disposing the fixture.
+        await okRes.text()
       },
     })
   }, 30_000)
@@ -153,7 +155,6 @@ describe("Round 9 Astra Slices AE & AF positive contract suite", () => {
         time: { created: 1000, completed: 1005 },
         modelID: "gpt-5",
         providerID: "openai",
-        mode: "chat",
         agent: "chat",
         path: { cwd: "/p", root: "/p" },
         cost: 0,
@@ -168,8 +169,9 @@ describe("Round 9 Astra Slices AE & AF positive contract suite", () => {
       id: "art_01",
       sessionID: "ses_01",
       messageID: "msg_01",
-      payload: { schemaVersion: "1", renderer: "document@1", title: "Doc", body: "Hello" },
+      payload: { schemaVersion: "1", renderer: "document@1", title: "Doc", markdown: "Hello" },
       timeCreated: 1001,
+      timeUpdated: 1001,
     }
     expect(collectSnapshotAttachmentReferences([message], "prj_01", [artifact])).toEqual([])
     expect(() => collectSnapshotAttachmentReferences([message], "prj_01", [artifact, artifact])).toThrow(
@@ -179,22 +181,26 @@ describe("Round 9 Astra Slices AE & AF positive contract suite", () => {
 
   test("AF-03 & AF-08: config validation rejects colliding MCP sanitized server IDs and query-bearing publicUrl", async () => {
     const collision = findMcpServerRuntimeNameCollision({
-      af_one: { type: "remote", url: "https://example.com/a" },
-      "af.one": { type: "remote", url: "https://example.com/b" },
+      af_one: { type: "remote", transport: "streamable-http", url: "https://example.com/a" },
+      "af.one": { type: "remote", transport: "streamable-http", url: "https://example.com/b" },
     })
     expect(collision).toEqual({ left: "af.one", right: "af_one", projected: "af_one" })
 
     await expect(
       validateConfigModelReferences({
+        prompt_profile: { active: "base" },
+        permission_mode: "full_access",
         mcp: {
-          af_one: { type: "remote", url: "https://example.com/a" },
-          "af.one": { type: "remote", url: "https://example.com/b" },
+          af_one: { type: "remote", transport: "streamable-http", url: "https://example.com/a" },
+          "af.one": { type: "remote", transport: "streamable-http", url: "https://example.com/b" },
         },
       }),
     ).rejects.toBeInstanceOf(ConfigCandidateValidationError)
 
     await expect(
       validateConfigModelReferences({
+        prompt_profile: { active: "base" },
+        permission_mode: "full_access",
         server: { publicUrl: "http://127.0.0.1:18312/?tenant=af" },
       }),
     ).rejects.toBeInstanceOf(ConfigCandidateValidationError)

@@ -28,7 +28,7 @@ function isSplitCrlfBoundary(content: string, start: number, needle: string): bo
   return false
 }
 
-function findWholeLiteralMatches(content: string, needle: string): number[] {
+function findWholeLiteralMatches(content: string, needle: string, all: boolean): number[] {
   if (!needle) return []
   const matches: number[] = []
   let from = 0
@@ -40,7 +40,10 @@ function findWholeLiteralMatches(content: string, needle: string): number[] {
       continue
     }
     matches.push(index)
-    from = index + needle.length
+    if (!all && matches.length === 2) {
+      throw new Error("Found multiple matches for oldString. Provide more surrounding context to make the match unique.")
+    }
+    from = index + (all ? needle.length : 1)
   }
   return matches
 }
@@ -54,19 +57,18 @@ export function replaceEditSpan(
   defaultEnding: string,
   all = false,
 ) {
-  const literalMatches = findWholeLiteralMatches(content, oldText)
+  const literalMatches = findWholeLiteralMatches(content, oldText, all)
   const literal = literalMatches.length > 0
   let spans: Array<{ start: number; end: number }>
   if (literal) {
-    if (!all && literalMatches.length > 1) {
-      throw new Error("Found multiple matches for oldString. Provide more surrounding context to make the match unique.")
-    }
-    const chosen = all ? literalMatches : [literalMatches[0]!]
-    spans = chosen.map((start) => ({ start, end: start + oldText.length }))
+    spans = literalMatches.map((start) => ({ start, end: start + oldText.length }))
   } else {
     const text = content.replaceAll("\r\n", "\n")
     const needle = oldText.replaceAll("\r\n", "\n")
-    const first = matchOffset(text, needle, all)
+    const matches = findWholeLiteralMatches(text, needle, all)
+    if (!matches.length) throw new Error(
+      "Could not find oldString in the file. Read the file to verify the exact lines and surrounding context.",
+    )
     let logical = 0
     let physical = 0
     const originalOffset = (offset: number) => {
@@ -77,11 +79,7 @@ export function replaceEditSpan(
       }
       return physical
     }
-    spans = []
-    for (let cursor = first; cursor >= 0; cursor = text.indexOf(needle, cursor + needle.length)) {
-      spans.push({ start: originalOffset(cursor), end: originalOffset(cursor + needle.length) })
-      if (!all) break
-    }
+    spans = matches.map((cursor) => ({ start: originalOffset(cursor), end: originalOffset(cursor + needle.length) }))
   }
   const parts: string[] = []
   let previous = 0

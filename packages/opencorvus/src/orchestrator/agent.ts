@@ -664,8 +664,9 @@ export namespace Orchestrator {
           ? SessionPromptState.cancellationReceipt(agentSession.id, agentSession.directory, promptGenerationOwner)
           : undefined
         const occurrence = SessionStatus.executionOccurrence(agentSession.id)
-        if (!executionInputMessageID && promptGenerationOwner && occurrence?.owner === promptGenerationOwner) {
-          executionInputMessageID = occurrence.inputMessageID
+        if (!executionInputMessageID && promptGenerationOwner) {
+          executionInputMessageID = promptCancellationReceipt?.inputMessageID ??
+            (occurrence?.owner === promptGenerationOwner ? occurrence.inputMessageID : undefined)
         }
         // A cancelled attachment returns before its own prompt generation unwinds.
         // A peer or a successor can remain in standby indefinitely.

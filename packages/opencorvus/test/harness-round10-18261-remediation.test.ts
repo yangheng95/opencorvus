@@ -343,7 +343,7 @@ describe("Round 10 (18261) Slice AH positive contracts", () => {
         targetIDs: [],
         userRequestQuotes: [],
       },
-      { toolCallId: "t1", messages: [] },
+      { toolCallId: "t1", messages: [], context: {} },
     )
     await registerReviewer.execute!(
       {
@@ -378,21 +378,21 @@ describe("Round 10 (18261) Slice AH positive contracts", () => {
         evidence: [{ checkIDs: ["C1"], note: "read A2 = 1" }],
         openQuestions: [],
       },
-      { toolCallId: "t1b", messages: [] },
+      { toolCallId: "t1b", messages: [], context: {} },
     )
     await registerCoverage.execute!(
       { checkIDs: ["C1"], promise: "check A2", reviewerIDs: ["R1"], notes: "initial", status: "missing" },
-      { toolCallId: "t2", messages: [] },
+      { toolCallId: "t2", messages: [], context: {} },
     )
     const second = await registerCoverage.execute!(
       { checkIDs: ["C1"], promise: "check A2", reviewerIDs: ["R1"], notes: "verified", status: "covered" },
-      { toolCallId: "t3", messages: [] },
+      { toolCallId: "t3", messages: [], context: {} },
     )
     expect(String(second)).toContain("overwritten (1 total)")
     expect(collector.coverageAudit).toHaveLength(1)
     expect(collector.coverageAudit[0]?.status).toBe("covered")
 
-    const judged = await updateJudgment.execute!({ verdict: "pass", summary: "cell A2 = 1" }, { toolCallId: "t4", messages: [] })
+    const judged = await updateJudgment.execute!({ verdict: "pass", summary: "cell A2 = 1" }, { toolCallId: "t4", messages: [], context: {} })
     expect(String(judged)).toBe("RECORDED: integrity reviewer judgment updated with verdict=pass.")
   })
 

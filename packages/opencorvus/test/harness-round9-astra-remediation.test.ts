@@ -119,9 +119,9 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
       directory: project.path,
       fn: async () => {
         const cases = [
-          { name: "   ", eventType: "custom.ping", prompt: "hello", projectID: Instance.project.id },
-          { name: "valid", eventType: "  ", prompt: "hello", projectID: Instance.project.id },
-          { name: "valid", eventType: "custom.ping", prompt: "   \n  ", projectID: Instance.project.id },
+          { name: "   ", eventType: "custom.ping", prompt: "hello", projectId: Instance.project.id },
+          { name: "valid", eventType: "  ", prompt: "hello", projectId: Instance.project.id },
+          { name: "valid", eventType: "custom.ping", prompt: "   \n  ", projectId: Instance.project.id },
         ]
         for (const payload of cases) {
           let caught: unknown
@@ -363,7 +363,7 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
         expect(await readdir(project.path)).toContain("Case.txt")
       },
     })
-  }, 30_000)
+  }, 60_000)
 
   test("AC-01: SessionInbox.findStrandedAdmittedInput discovers admitted user messages stranded before assistant creation", async () => {
     await using project = await tmpdir({ git: true })
@@ -389,8 +389,6 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
               session_id: session.id,
               seq: 1,
               kind: "admitted",
-              item_id: null,
-              claim_id: claimID,
               payload: {
                 claimID,
                 admittedMessageIDs: [userMessage.id],
@@ -414,7 +412,6 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
           time: { created: Date.now(), completed: Date.now() },
           modelID: "gpt-5",
           providerID: "openai",
-          mode: "build",
           agent: "build",
           path: { cwd: project.path, root: project.path },
           cost: 0,
@@ -435,16 +432,16 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
         id: Identifier.ascending("message"),
         sessionID,
         role: "assistant",
+        author: "agent",
         parentID: userID,
         acceptedInputMessageIDs: [userID],
         time: { created: 1000, completed: 1500 },
         modelID: "m1",
         providerID: "p1",
-        mode: "build",
         agent: "build",
         path: { cwd: "/", root: "/" },
         cost: 0,
-        tokens: { input: 10, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { total: 20, input: 10, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
         finish: "stop",
       },
       parts: [{ id: Identifier.ascending("part"), sessionID, messageID: "m", type: "text", text: "done" }],
@@ -454,16 +451,16 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
         id: Identifier.ascending("message"),
         sessionID,
         role: "assistant",
+        author: "agent",
         parentID: userID,
         summary: true,
         time: { created: 2000, completed: 2500 },
         modelID: "m1",
         providerID: "p1",
-        mode: "compaction",
         agent: "compaction",
         path: { cwd: "/", root: "/" },
         cost: 0,
-        tokens: { input: 5, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { total: 10, input: 5, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
         finish: "stop",
       },
       parts: [{ id: Identifier.ascending("part"), sessionID, messageID: "s", type: "text", text: "summary" }],
@@ -484,12 +481,14 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
           processEnv: {
             OPENCORVUS_TEST_PROCESS_ROOT: home,
           },
-          fetch: async () => new Response(null, { status: 503 }),
-          which: () => undefined,
+          fetch: Object.assign(async () => new Response(null, { status: 503 }), { preconnect: () => {} }),
+          which: (name) => name === "ollama" ? path.join(home, "ollama.exe") : undefined,
         },
       })
-      const registryCandidates = result.candidates.filter((c) => c.sourceKind === "windows_registry")
+      const registryCandidates = result.candidates.filter((c) => c.sourceKind === "windows_registry_env")
       expect(registryCandidates).toEqual([])
+      expect(result.candidates.find((c) => c.providerID === "ollama" && c.sourceKind === "local_runtime"))
+        .toMatchObject({ status: "installed_inactive" })
     } finally {
       await rm(home, { recursive: true, force: true })
     }

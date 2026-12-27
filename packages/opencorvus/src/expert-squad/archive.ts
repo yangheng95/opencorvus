@@ -1,7 +1,9 @@
 import { BlobWriter, Uint8ArrayReader, ZipWriter } from "@zip.js/zip.js"
 import { createHash } from "node:crypto"
 import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
-import { ExpertSquadRegistry } from "./registry"
+import type { EmbeddedPackageSource } from "./registry/contract"
+import { loadEmbeddedPackageDeclaration } from "./registry/embedded"
+import { embeddedPackageFileBytes } from "./registry/tree"
 
 export namespace ExpertSquadArchive {
   export const CANONICAL_DATE = new Date("1980-01-01T00:00:00.000Z")
@@ -26,12 +28,12 @@ export namespace ExpertSquadArchive {
     return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"))
   }
 
-  function normalizeEntryPath(value: string) {
+  export function normalizeEntryPath(value: string) {
     if (
       !value ||
       value.includes("\\") ||
       value.startsWith("/") ||
-      /^[A-Za-z]:/.test(value) ||
+      value.includes(":") ||
       /[\u0000-\u001f\u007f]/.test(value)
     ) {
       throw new Error(`Expert Squad archive entry must be a canonical relative path: ${value}`)
@@ -40,14 +42,22 @@ export namespace ExpertSquadArchive {
     if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
       throw new Error(`Expert Squad archive entry contains an unsafe path segment: ${value}`)
     }
-    return segments.join("/")
+    return value.normalize("NFC")
   }
 
   /** Producer and importer must admit the same physical archive members. */
-  export function canonicalEntryPath(value: string, seen: Set<string>): string {
-    const path = normalizeEntryPath(value)
-    const key = path.normalize("NFC").toLowerCase()
+  export function canonicalEntryPath(value: string, seen: Set<string>, directory = false): string {
+    const path = normalizeEntryPath(directory && value.endsWith("/") ? value.slice(0, -1) : value)
+    const key = path.toLowerCase()
     if (seen.has(key)) throw new Error(`Duplicate Expert Squad archive entry after normalization: ${path}`)
+    const parts = key.split("/")
+    for (let i = 1; i <= parts.length; i++) {
+      const prefix = parts.slice(0, i).join("/")
+      const isDirectory = directory || i < parts.length
+      if (seen.has((isDirectory ? "file:" : "dir:") + prefix))
+        throw new Error(`Expert Squad archive file/directory collision: ${path}`)
+      seen.add((isDirectory ? "dir:" : "file:") + prefix)
+    }
     seen.add(key)
     return path
   }
@@ -119,8 +129,8 @@ export namespace ExpertSquadArchive {
     }
   }
 
-  export async function createFromEmbeddedSource(source: ExpertSquadRegistry.EmbeddedPackageSource): Promise<Result> {
-    const declaration = ExpertSquadRegistry.loadEmbeddedPackageDeclaration(source)
+  export async function createFromEmbeddedSource(source: EmbeddedPackageSource): Promise<Result> {
+    const declaration = loadEmbeddedPackageDeclaration(source)
     return create({
       namespace: declaration.namespace,
       id: declaration.id,
@@ -128,7 +138,7 @@ export namespace ExpertSquadArchive {
       packageDigest: declaration.packageDigest,
       files: Object.entries(source.files).map(([path, file]) => ({
         path,
-        bytes: ExpertSquadRegistry.embeddedPackageFileBytes(file),
+        bytes: embeddedPackageFileBytes(file),
       })),
     })
   }

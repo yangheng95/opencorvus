@@ -34,24 +34,52 @@ const EditHunkSchema = z
   .object({
     oldString: z.string().describe("Exact text to replace"),
     newString: z.string().describe("Replacement text (must differ)"),
-    replaceAll: z.boolean().optional().describe("Replace all matches"),
+    replaceAll: z.boolean().optional().describe("Replace all non-overlapping matches. Otherwise the match must be unique, including overlaps."),
   })
   .strict()
 
 export const EditTool = Tool.define("edit", {
   description: DESCRIPTION,
-  parameters: z.object({
-    filePath: z.string().describe("Target file path"),
-    oldString: z.string().optional().describe("Exact text to replace (or use `edits`)"),
-    newString: z.string().optional().describe("Replacement text (must differ)"),
-    replaceAll: z.boolean().optional().describe("Replace all matches"),
-    edits: z
-      .array(EditHunkSchema)
-      .min(1)
-      .max(100)
-      .optional()
-      .describe("Atomic ordered replacements in one pass"),
-  }),
+  parameters: z
+    .object({
+      filePath: z.string().min(1, "filePath is required").describe("Target file path"),
+      oldString: z.string().optional().describe("Exact text to replace (or use `edits`)"),
+      newString: z.string().optional().describe("Replacement text (must differ)"),
+      replaceAll: z
+        .boolean()
+        .optional()
+        .describe("Replace all non-overlapping matches. Otherwise the match must be unique, including overlaps."),
+      edits: z
+        .array(EditHunkSchema)
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("Atomic ordered replacements in one pass"),
+    })
+    .superRefine((params, ctx) => {
+      const hasBatchEdits = Array.isArray(params.edits) && params.edits.length > 0
+      if (hasBatchEdits && (params.oldString !== undefined || params.newString !== undefined)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["edits"],
+          message: "Ambiguous edit input: provide either oldString/newString or edits, not both.",
+        })
+      }
+      if (hasBatchEdits && params.replaceAll !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["replaceAll"],
+          message: "Ambiguous edit input: top-level replaceAll cannot be combined with edits; set replaceAll on each edit hunk.",
+        })
+      }
+      if (!hasBatchEdits && (typeof params.oldString !== "string" || typeof params.newString !== "string")) {
+        ctx.addIssue({
+          code: "custom",
+          path: typeof params.oldString !== "string" ? ["oldString"] : ["newString"],
+          message: "oldString and newString are required when edits is not provided.",
+        })
+      }
+    }),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)
     if (!params.filePath) {
@@ -119,7 +147,7 @@ export const EditTool = Tool.define("edit", {
           )
         }
         ctx.abort.throwIfAborted()
-        await files.mkdir(path.dirname(filePath), { recursive: true })
+        await mutations.ensureParentDir(filePath)
         ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(creationContent, "utf8")
         assertTextBytesNotBinary(submittedBytes, filePath)
@@ -127,7 +155,7 @@ export const EditTool = Tool.define("edit", {
         let afterBytes: Uint8Array
         try {
           const result = await mutations.format(filePath, candidate =>
-            Format.file(candidate, processAuthority, { trigger: "tool_write" }),
+            Format.file(candidate, processAuthority, { trigger: "tool_write", displayFile: filePath }),
           )
           if (typeof result.formatted === "object") formatting = result.formatted.warning
           afterBytes = result.afterBytes
@@ -179,7 +207,7 @@ export const EditTool = Tool.define("edit", {
       let afterBytes: Uint8Array
       try {
         const result = await mutations.format(filePath, candidate =>
-          Format.file(candidate, processAuthority, { trigger: "tool_write" }),
+          Format.file(candidate, processAuthority, { trigger: "tool_write", displayFile: filePath }),
         )
         if (typeof result.formatted === "object") formatting = result.formatted.warning
         afterBytes = result.afterBytes

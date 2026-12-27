@@ -25,13 +25,19 @@ import {
   taskIngressWithoutDisposition,
   taskStopCoversIngress,
 } from "@/engine/task-stop-fence"
-import { taskControlProjectFrontierSliceInTransaction, type TaskControlProjectFrontierCursor, recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import {
+  taskControlProjectFrontierSliceInTransaction,
+  type TaskControlProjectFrontierCursor,
+  recordTaskRootIngressDispositionInTransaction,
+  taskActivationAuthority,
+  observeTaskActivationSettlement,
+} from "@/engine/task-root-ingress-disposition"
 import { Event } from "@/engine/model"
 import { requestTaskControlScanInBackground } from "@/engine/task-root-ingress-delivery"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { observeProcessLiveness } from "@/engine/process-liveness"
+import { cachedRuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import {
   createExecutionCancellationOrigin,
@@ -54,7 +60,6 @@ import { FifoPermitPool, mapBounded } from "@/util/queue"
 import { type TaskRow, taskDeletedInTransaction } from "@/engine/store"
 import {
   assertControlLeaseInTransaction,
-  controlLeaseAuthorityInTransaction,
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
@@ -111,7 +116,7 @@ export async function settleTaskSessionWork(
  * TaskCancellationIncompleteError instead of marking an executing Task cancelled.
  * Tests can override via CancelTaskOptions.
  */
-export const CANCEL_PROMPT_SETTLE_INACTIVITY_MS = 5_000
+const CANCEL_PROMPT_SETTLE_INACTIVITY_MS = 5_000
 
 /**
  * Inactivity window for ingress and prompt settlement. Any observable ingress/session
@@ -574,6 +579,29 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       convergenceOwner.assertActive()
       logConvergenceStage("permission_decisions_settled")
 
+      const observe = cachedRuntimeProcessOccurrenceObserver()
+      const activations = new Map<string, {
+        authority: ReturnType<typeof taskActivationAuthority>
+        proof: ReturnType<typeof observeTaskActivationSettlement>
+      }>()
+      const coveredIngresses = (db: Database.TxOrDb) => {
+        const wave = findPendingTaskStopWaveInTransaction(db, taskID)
+        if (!wave || wave.requestEventID !== cancellationRequest.id) return []
+        return db.select().from(EngineTaskRootIngressTable)
+          .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
+          .all().filter((row) => taskStopCoversIngress(wave, { executionEpoch: row.execution_epoch, sequence: row.sequence }))
+      }
+      for (const { id } of Database.use(coveredIngresses)) {
+        try {
+          const authority = Database.use((db) => taskActivationAuthority(db, id))
+          const proof = observeTaskActivationSettlement(taskID, id, authority, observe)
+          Database.use(proof.assertSettled)
+          activations.set(id, { authority, proof })
+        } catch (error) {
+          onAbortFailure("Task root ingress physical owner settlement", error, { ingressID: id })
+        }
+      }
+
       // Close unfinished assistants and dead prompt owners left by a crashed
       // prior process before sealing TaskStopSettled and absorbing ingress
       // dispositions (otherwise startup scan skips terminal_inapplicable rows).
@@ -599,31 +627,6 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
           })
         }
       }
-      const deadIngressLeases: Array<{ ingressID: string; leaseID: string; ownerOccurrenceID: string }> = []
-      const preStopUnsettled = Database.use((db) =>
-        db
-          .select({ id: EngineTaskRootIngressTable.id })
-          .from(EngineTaskRootIngressTable)
-          .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
-          .all(),
-      )
-      for (const row of preStopUnsettled) {
-        const leaseAuth = Database.use((db) => controlLeaseAuthorityInTransaction(db, "task_root_ingress", row.id))
-        if (!leaseAuth) continue
-        let liveness: ReturnType<typeof observeProcessLiveness>
-        try {
-          liveness = observeProcessLiveness(leaseAuth.lease.owner_occurrence_id)
-        } catch {
-          continue
-        }
-        if (liveness === "dead_or_reused") {
-          deadIngressLeases.push({
-            ingressID: row.id,
-            leaseID: leaseAuth.lease.id,
-            ownerOccurrenceID: leaseAuth.lease.owner_occurrence_id,
-          })
-        }
-      }
 
       let stopSettledPub: Bus.Publication | undefined
       let releaseOwners: (() => Promise<void>) | undefined
@@ -637,6 +640,17 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
             const persistedTask = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
             if (!persistedTask || taskDeletedInTransaction(db, taskID)) return
             const now = Date.now()
+            const unsettledIngresses = coveredIngresses(db)
+            for (const row of unsettledIngresses) {
+              const observed = activations.get(row.id)
+              if (!observed) throw new Error(`Unobserved Task root ingress ${row.id} during stop`)
+              observed.proof.assertSettled(db)
+              const lease = observed.authority?.lease
+              if (lease) releaseControlLeaseInTransaction(db, {
+                target: "task_root_ingress", targetID: row.id, leaseID: lease.id,
+                ownerOccurrenceID: lease.owner_occurrence_id, now,
+              })
+            }
             const settledPayload = {
               taskID,
               stopped_through_epoch: currentPending.stoppedThroughEpoch,
@@ -651,37 +665,10 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
               correlationID: cancellationOrigin.requestID,
               emittedAt: now,
             })
-            enqueueTaskNotice(db,taskID,cancellationRequest.id,settledEvent.id,settledPayload.summary)
+            enqueueTaskNotice(db, taskID, cancellationRequest.id, settledEvent.id, settledPayload.summary)
             stopSettledPub = Bus.publishOwnedInTransaction(Event.TaskStopSettled, settledPayload)
 
-            const unsettledIngresses = db
-              .select()
-              .from(EngineTaskRootIngressTable)
-              .where(
-                and(
-                  eq(EngineTaskRootIngressTable.task_id, taskID),
-                  taskIngressWithoutDisposition(),
-                ),
-              )
-              .all()
-            for (const deadLease of deadIngressLeases) {
-              releaseControlLeaseInTransaction(db, {
-                target: "task_root_ingress",
-                targetID: deadLease.ingressID,
-                leaseID: deadLease.leaseID,
-                ownerOccurrenceID: deadLease.ownerOccurrenceID,
-                now,
-              })
-            }
             for (const row of unsettledIngresses) {
-              if (
-                !taskStopCoversIngress(currentPending, {
-                  executionEpoch: row.execution_epoch,
-                  sequence: row.sequence,
-                })
-              ) {
-                continue
-              }
               recordTaskRootIngressDispositionInTransaction(db, {
                 taskID,
                 ingressID: row.id,

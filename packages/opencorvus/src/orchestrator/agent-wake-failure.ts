@@ -43,6 +43,23 @@ export function recordOrchestratorTurnTraceBestEffort(
   }
 }
 
+export function classifyWakeTermination(
+  error: unknown,
+  signal: AbortSignal,
+  inputMessageID?: string,
+  receipt?: Pick<SessionPromptState.CancellationReceipt, "inputMessageID" | "error">,
+) {
+  const exact = receipt && inputMessageID && receipt.inputMessageID === inputMessageID ? receipt.error : undefined
+  if (exact) return { kind: "cancelled", reason: exact.origin.reason } as const
+  if (error instanceof AgentRunError || (receipt && receipt.inputMessageID !== inputMessageID))
+    return { kind: "error" } as const
+  const cause = isExecutionCancellationError(error) ? error : signal.reason
+  if (isExecutionCancellationError(cause)) return { kind: "cancelled", reason: cause.origin.reason } as const
+  if (!signal.aborted) return { kind: "error" } as const
+  const reason = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : ""
+  return { kind: "cancelled", reason: reason || "orchestrator aborted" } as const
+}
+
 export async function handleWakeFailure(context: {
   error: unknown
   taskID: string
@@ -83,12 +100,8 @@ export async function handleWakeFailure(context: {
   //      decides whether to retry / restart / fail. We do NOT stamp
   //      task.error on an abort: aborts are control-flow signals,
   //      not task-broken states.
-  const cancellation = isExecutionCancellationError(error)
-    ? error
-    : isExecutionCancellationError(executionSignal.reason)
-      ? executionSignal.reason
-      : undefined
-  const wasCancelled = executionSignal.aborted || cancellation !== undefined
+  const termination = classifyWakeTermination(error, executionSignal, executionInputMessageID, promptCancellationReceipt)
+  const wasCancelled = termination.kind === "cancelled"
   // A second wake may attach to the Session while the current prompt owner
   // is still unwinding. Its natural closure rejects that attached caller
   // with this exact disposition; the occurrence is not a provider,
@@ -106,14 +119,7 @@ export async function handleWakeFailure(context: {
   const latestMessageID = agentSessionID ? MessageStore.latestPosition(agentSessionID)?.id : undefined
   const failedBeforeMessageMaterialized =
     !wasCancelled && (!agentSessionID || latestMessageID === wakeStartMessageID)
-  const abortReasonText = (() => {
-    if (!wasCancelled) return undefined
-    if (cancellation) return cancellation.origin.reason
-    const reason = executionSignal.reason
-    if (typeof reason === "string" && reason.length > 0) return reason
-    if (reason instanceof Error && reason.message) return reason.message
-    return "orchestrator aborted"
-  })()
+  const abortReasonText = wasCancelled ? termination.reason : undefined
   const logLevel = wasCancelled ? log.info : log.error
   logLevel(wasCancelled ? "orchestrator aborted mid-prompt" : "orchestrator failed", {
     taskID,
@@ -133,10 +139,7 @@ export async function handleWakeFailure(context: {
     })
   }
   if (
-    wasCancelled &&
-    agentSessionInfo &&
-    executionInputMessageID &&
-    (!promptCancellationReceipt || promptCancellationReceipt.inputMessageID === executionInputMessageID)
+    wasCancelled && agentSessionInfo && executionInputMessageID
   ) {
     try {
       await publishSettledSessionTerminalStatus({
@@ -160,7 +163,7 @@ export async function handleWakeFailure(context: {
     return
   }
   if (agentSessionID) {
-    if (error instanceof AgentRunError) {
+    if (!wasCancelled && error instanceof AgentRunError) {
       await recordOrchestratorSessionHardError({
         taskID,
         sessionID: agentSessionID,

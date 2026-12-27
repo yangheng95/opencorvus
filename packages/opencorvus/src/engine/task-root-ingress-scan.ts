@@ -40,18 +40,18 @@ import {
 } from "./task-control-driver"
 import { isCheckpointBlocked } from "@/storage/db-pragmas"
 import { TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
-import { joinProcessLiveness, observeProcessLiveness, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
+import { joinProcessLiveness } from "./process-liveness"
 import {
   ControlLeaseFenceLostError,
-  controlLeaseAuthorityInTransaction,
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
-  sameControlLeaseAuthority,
 } from "./control-lease"
 import { insertEngineInteractionRequest } from "./interaction-request"
 import { listCurrentTaskWaitsInTransaction } from "./task-wait"
 import {
   taskRootIngressReconciliationPageInTransaction,
+  taskActivationAuthority,
+  observeTaskActivationSettlement,
   type TaskRootIngressFrontierCursor,
 } from "./task-root-ingress-disposition"
 import { persistTaskRootIngressInTransaction } from "./task-ingress-acceptance"
@@ -186,22 +186,17 @@ export function createIngressScanner(deps: {
   async function recoverTaskRootActivationOwner(
     facts: TaskRootIngressFacts,
     now: number,
+    terminal: boolean,
     observe: RuntimeProcessOccurrenceObserver = cachedRuntimeProcessOccurrenceObserver(),
   ): Promise<{ changed?: boolean; wakeAt?: number }> {
     const latest = latestTaskRootIngressLease(facts)
-    if (!latest || taskRootIngressActivationConsumed(facts, latest.id)) return {}
+    if (!latest) return {}
+    if (!terminal && taskRootIngressActivationConsumed(facts, latest.id)) return {}
     const local = latest.ownerOccurrenceID === ownerOccurrenceID()
-    if (local && !latest.released && latest.expiresAt > now) return {}
+    if (local && !latest.released && latest.expiresAt > now && !terminal) return {}
     const ingressID = facts.ingress.id
-    const authority = (db: Database.TxOrDb) =>
-      controlLeaseAuthorityInTransaction(
-        db,
-        "task_root_ingress",
-        ingressID,
-        (id) => new ProcessLivenessOwnerUnavailableError(`Task-root activation ${id} has inconsistent lease grants`),
-      )
     const snapshot = Database.use((db) => {
-      const current = authority(db)
+      const current = taskActivationAuthority(db, ingressID)
       if (
         !current ||
         current.lease.id !== latest.id ||
@@ -218,18 +213,11 @@ export function createIngressScanner(deps: {
       return { ...current, rootSessionID: task.rootSessionID }
     })
     if (!snapshot) return { changed: true }
-    if (local) {
-      if (
-        RuntimeExecutionSettlement.ownsTaskActivation({
-          taskID: facts.ingress.taskID,
-          ingressID,
-          activationID: latest.id,
-          ownerOccurrenceID: latest.ownerOccurrenceID,
-        })
-      ) {
-        return { wakeAt: now + TASK_CONTROL_HEARTBEAT_MS }
-      }
-    } else if (observeProcessLiveness(latest.ownerOccurrenceID, observe) !== "dead_or_reused") {
+    const proof = observeTaskActivationSettlement(facts.ingress.taskID, ingressID, snapshot, observe)
+    if (proof.status !== "settled") {
+      log.warn("Task-root physical owner remains unresolved", {
+        ingressID, activationID: latest.id, ownerOccurrenceID: latest.ownerOccurrenceID, observation: proof.status,
+      })
       return {
         wakeAt:
           !latest.released && latest.expiresAt > now
@@ -237,7 +225,7 @@ export function createIngressScanner(deps: {
             : now + TASK_CONTROL_HEARTBEAT_MS,
       }
     }
-    const sameSnapshot = (db: Database.TxOrDb) => sameControlLeaseAuthority(authority(db), snapshot)
+    const sameSnapshot = proof.matches
     if (beforeTaskRootOwnerSettlementForTest) {
       await beforeTaskRootOwnerSettlementForTest({ ingressID, activationID: latest.id })
     }
@@ -567,15 +555,8 @@ export function createIngressScanner(deps: {
             taskRootIngressFactsInTransaction(db, ingress.id, readTaskRootIngressEvidence),
           )
           const projection = reduceTaskRootIngressFacts(facts, now)
-          const latestLease = latestTaskRootIngressLease(facts)
-          const needsDeadActivationRecovery =
-            !["resolved", "terminal_inapplicable", "input_rejected", "operator_abandoned", "host_fault"].includes(
-              projection.state,
-            ) ||
-            (projection.state === "terminal_inapplicable" &&
-              Boolean(latestLease && !latestLease.released && !taskRootIngressActivationConsumed(facts, latestLease.id)))
-          if (needsDeadActivationRecovery) {
-            const ownership = await recoverTaskRootActivationOwner(facts, now)
+          if (!["resolved", "input_rejected", "operator_abandoned", "host_fault"].includes(projection.state)) {
+            const ownership = await recoverTaskRootActivationOwner(facts, now, projection.state === "terminal_inapplicable")
             if (ownership.changed) continue
             if (ownership.wakeAt !== undefined) {
               wakeAt = ownership.wakeAt
@@ -673,7 +654,7 @@ export function createIngressScanner(deps: {
         const facts = Database.transaction((db) =>
           taskRootIngressFactsInTransaction(db, ingressID, readTaskRootIngressEvidence),
         )
-        return recoverTaskRootActivationOwner(facts, now, observe)
+        return recoverTaskRootActivationOwner(facts, now, reduceTaskRootIngressFacts(facts, now).state === "terminal_inapplicable", observe)
       },
       replaceBeforeTaskRootOwnerSettlement(
         hook: (input: { ingressID: string; activationID: string }) => void | Promise<void>,

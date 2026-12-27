@@ -670,8 +670,9 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       validator("json", RsiMutationSchema),
       async (c) => {
         try {
-          const request = { ...c.req.valid("json"), operationID: c.req.param("id") } as Command
-          return c.json(await GatewayRsiDaemon.submit("cancel", request, true), 202)
+          const request: Command = { ...c.req.valid("json"), operationID: c.req.valid("param").id }
+          const target = await GatewayRsiDaemon.submit("cancel", request, true)
+          return c.json(target, 202)
         } catch (error) {
           return handleRsiDomainError(c, error)
         }

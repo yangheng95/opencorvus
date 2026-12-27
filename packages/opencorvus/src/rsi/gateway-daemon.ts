@@ -6,7 +6,7 @@ import { EvalBank } from "./eval-bank"
 import { RsiOperationStore as Store, withRsiLease, type Command, type Operation } from "./operation-store"
 import { RsiPublicationAuthority } from "./publication-authority"
 import { RsiRecovery } from "./recovery"
-import { RsiDomainError, errorStatuses, type RsiErrorCode } from "./types"
+import { RsiDomainError } from "./types"
 import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -674,23 +674,8 @@ export namespace GatewayRsiDaemon {
     if (wait && (op.state === "queued" || op.state === "running")) await resume(op)
     else if (created) wake(op)
     const result = Store.get(op.id)
-    if (wait && ["queued", "running", "cancelling", "reconciling"].includes(result.state))
-      throw new RsiDomainError("lease_busy", {
-        operationID: op.id,
-        scopeKey: op.scope_key,
-        correlationID: op.correlation_id,
-      })
-    if (
-      wait &&
-      kind !== "cancel" &&
-      ["failed", "rejected", "conflict"].includes(result.state) &&
-      Object.hasOwn(errorStatuses, result.reasonCode)
-    )
-      throw new RsiDomainError(result.reasonCode as RsiErrorCode, {
-        scopeKey: op.scope_key,
-        operationID: op.id,
-        correlationID: op.correlation_id,
-      })
-    return kind === "cancel" ? Store.get(String(request.operationID)) : result
+    const targetID = kind === "cancel" ? String(request.operationID) : undefined
+    if (wait) Store.assertMutationResult(op, result, targetID)
+    return targetID && targetID !== op.id ? Store.get(targetID) : result
   }
 }

@@ -92,8 +92,11 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
   return { ok: true, formula: normalizedFormula }
 }
 
-type ExcelToken =
-  | { kind: "operand" | "call" | "lparen" | "rparen" | "lbrace" | "rbrace" | "comma" | "semicolon" | "percent" | "plusminus" | "binop"; value: string }
+type ExcelToken = {
+  kind: "operand" | "call" | "lparen" | "rparen" | "lbrace" | "rbrace" | "comma" | "semicolon" | "percent" | "plusminus" | "binop"
+  value: string
+  literal?: "number" | "text" | "boolean" | "error"
+}
 
 function tokenizeExcelFormula(formula: string): { ok: true; tokens: ExcelToken[] } | { ok: false; message: string } {
   const tokens: ExcelToken[] = []
@@ -117,7 +120,7 @@ function tokenizeExcelFormula(formula: string): { ok: true; tokens: ExcelToken[]
         j++
       }
       if (j >= formula.length) return { ok: false, message: "formula has an unterminated double-quoted string" }
-      tokens.push({ kind: "operand", value: formula.slice(i, j + 1) })
+      tokens.push({ kind: "operand", value: formula.slice(i, j + 1), literal: "text" })
       i = j + 1
       continue
     }
@@ -197,13 +200,17 @@ function tokenizeExcelFormula(formula: string): { ok: true; tokens: ExcelToken[]
     if (ch === "#") {
       const err = /^#[A-Z0-9/]+[!?]?/.exec(formula.slice(i))?.[0]
       if (!err) return { ok: false, message: `formula contains unexpected token near "${formula.slice(i, i + 8)}"` }
-      tokens.push({ kind: "operand", value: err })
+      tokens.push({
+        kind: "operand",
+        value: err,
+        literal: /^#(?:N\/A|DIV\/0!|NULL!|VALUE!|REF!|NAME\?|NUM!)$/.test(err) ? "error" : undefined,
+      })
       i += err.length
       continue
     }
     const num = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(formula.slice(i))?.[0]
     if (num && !/^[A-Za-z_$]/.test(formula[i + num.length] ?? "")) {
-      tokens.push({ kind: "operand", value: num })
+      tokens.push({ kind: "operand", value: num, literal: "number" })
       i += num.length
       continue
     }
@@ -222,7 +229,7 @@ function tokenizeExcelFormula(formula: string): { ok: true; tokens: ExcelToken[]
       if (formula[next] === "(") {
         tokens.push({ kind: "call", value: ident })
       } else {
-        tokens.push({ kind: "operand", value: ident })
+        tokens.push({ kind: "operand", value: ident, literal: /^(TRUE|FALSE)$/i.test(ident) ? "boolean" : undefined })
       }
       i += ident.length
       continue
@@ -313,16 +320,23 @@ function validateExcelExpressionSyntax(formula: string): string | undefined {
     }
     if (token.kind === "lbrace") {
       pos++
-      const first = parseExpression()
-      if (first) return first
-      while (tokens[pos]?.kind === "comma" || tokens[pos]?.kind === "semicolon") {
-        pos++
-        const next = parseExpression()
-        if (next) return next
+      let width: number | undefined
+      let columns = 0
+      for (;;) {
+        const signed = tokens[pos]?.kind === "plusminus"
+        if (signed) pos++
+        const cell = tokens[pos++]
+        if (!cell?.literal || (signed && cell.literal !== "number"))
+          return "formula array constants require literal values"
+        columns++
+        const separator = tokens[pos++]?.kind
+        if (separator === "comma") continue
+        if (separator !== "semicolon" && separator !== "rbrace") return "formula array constants require literal values"
+        width ??= columns
+        if (columns !== width) return "formula array constant rows must have equal width"
+        if (separator === "rbrace") return undefined
+        columns = 0
       }
-      if (tokens[pos]?.kind !== "rbrace") return "formula has an unterminated array constant"
-      pos++
-      return undefined
     }
     return `formula has unexpected operator or token "${token.value}"`
   }

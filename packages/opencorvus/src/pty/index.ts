@@ -131,7 +131,8 @@ export namespace Pty {
     return info
   }
 
-  export async function create(input: CreateInput) {
+  export async function create(input: CreateInput, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const cwd = projectCwd(input.cwd)
     const projectOwner = { projectID: Instance.project.id, directory: Instance.directory }
     let command: PtyPreparedCommand | undefined
@@ -148,6 +149,7 @@ export namespace Pty {
         env: TerminalProfile.environment(profile),
       }
       const info = await PtyHost.startPrepared({
+        signal,
         command,
         cols: input.size?.cols,
         rows: input.size?.rows,

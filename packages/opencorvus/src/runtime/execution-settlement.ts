@@ -128,6 +128,18 @@ export namespace RuntimeExecutionSettlement {
     if (closedAdmission.has(kind)) throw new RuntimeExecutionAdmissionClosedError(kind)
   }
 
+  export function taskActivationSettled(
+    identity: TaskActivation,
+    localOccurrenceID: string,
+    observe: (ownerID: string) => "dead_or_reused" | "exact_live" | "unknown_live",
+  ) {
+    if (identity.ownerOccurrenceID === localOccurrenceID) {
+      return ownsTaskActivation(identity) ? "local_active" : "settled"
+    }
+    const observation = observe(identity.ownerOccurrenceID)
+    return observation === "dead_or_reused" ? "settled" : observation
+  }
+
   export function ownsTaskActivation(identity: TaskActivation): boolean {
     for (const { activation } of entries) {
       if (activation && activation.taskID === identity.taskID && activation.ingressID === identity.ingressID &&
@@ -150,7 +162,7 @@ export namespace RuntimeExecutionSettlement {
     const labelPrefix = `task-control:${input.taskID}:`
     const matchesTask = (entry: Entry) =>
       entry.kind === "task_control_activation" &&
-      (entry.activation?.taskID === input.taskID || entry.label.startsWith(labelPrefix))
+      (entry.activation ? entry.activation.taskID === input.taskID : entry.label.startsWith(labelPrefix))
     input.signal?.throwIfAborted()
     // Freeze this wave before cancellation callbacks can admit successors.
     const wave = [...entries].filter(matchesTask)

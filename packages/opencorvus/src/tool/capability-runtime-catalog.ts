@@ -1,219 +1,41 @@
 import {
-  type PublicationDraft, CapabilityOwnerUnavailableError, addPublication, addPublicationsByOwner, materializePublications,
+  type PublicationDraft,
+  CapabilityOwnerUnavailableError,
+  addPublication,
+  addPublicationsByOwner,
+  materializePublications,
 } from "./catalog-publications"
-import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
-import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { MissionSkillRuntime } from "@/mission-skill/runtime"
 import { MissionSkillCatalog } from "@/mission-skill/catalog"
-import { MCP } from "@/mcp"
-import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
-import {
-  isProjectedWorkerRuntimeContract,
-  sessionRuntimeToolOwner,
-  SessionRuntimeContractStore,
-} from "@/session/runtime-contract"
+import { isProjectedWorkerRuntimeContract, sessionRuntimeToolOwner, SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { runtimeToolOwnerIDs } from "@/session/runtime-tool-owner"
 import { SkillManager } from "@/skill/manager"
 import { ToolCapabilityInventory } from "@/tool/capability-inventory"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityCatalogCache, type CapabilityCatalogSnapshot } from "@/capability/catalog"
-import {
-  createCapabilityCatalogViewEntry,
-  createCapabilityDescriptor,
-  type CapabilityAvailability,
-  type CapabilityBehavior,
-  type CapabilityCaller,
-  type CapabilityCatalogViewEntry,
-  type CapabilityDescriptor,
-  type CapabilityNextOwner,
-} from "@/capability/descriptor"
-import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
+import { type CapabilityCaller, type CapabilityCatalogViewEntry, type CapabilityDescriptor } from "@/capability/descriptor"
+import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { harnessGrantedRefs, type HarnessGrantSet } from "@/capability/harness-projection"
 import { resolveCapabilityCaller } from "@/capability/caller-authority"
 import { Session } from "@/session"
 import type { McpToolParentBindingV2 } from "@/capability/catalog-binding"
-import { CapabilityRules } from "@/capability/rules"
 import { visibleExecutionToolIDs } from "@/tool/execution-surface"
-
-function titleFromID(id: string): string {
-  return id
-    .split(/[-_]/g)
-    .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
-    .join(" ")
-}
-
-async function readOwner<T>(ownerRef: string, read: () => T | Promise<T>): Promise<T> {
-  try {
-    return await read()
-  } catch (error) {
-    if (error instanceof CapabilityOwnerUnavailableError) throw error
-    throw new CapabilityOwnerUnavailableError(ownerRef, error instanceof Error ? error.message : String(error), {
-      cause: error,
-    })
-  }
-}
-
-function descriptor(input: Parameters<typeof createCapabilityDescriptor>[0]): CapabilityDescriptor {
-  return createCapabilityDescriptor(input)
-}
-
-function view(input: {
-  descriptor: CapabilityDescriptor
-  caller: CapabilityCaller
-  availability: CapabilityAvailability
-  nextOwner?: CapabilityNextOwner
-}): CapabilityCatalogViewEntry {
-  return createCapabilityCatalogViewEntry({
-    descriptor_ref: input.descriptor.ref,
-    descriptor_digest: input.descriptor.metadata_digest,
-    discoverable_by: [input.caller],
-    availability: input.availability,
-    next_owner: input.nextOwner ?? modelNextOwner(input.descriptor.behavior),
-  })
-}
-
-function platformToolRef(toolID: string): CapabilityRef {
-  return capabilityRef({ kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: toolID })
-}
-
-function modelNextOwner(behavior: CapabilityBehavior): CapabilityNextOwner {
-  switch (behavior.kind) {
-    case "call_tool":
-      return { kind: "call_tool", tool_id: behavior.tool_ref.local_ref }
-    case "open_skill":
-    case "open_mission_skill":
-      return { kind: "load_skill", name: behavior.name }
-    case "create_task":
-      return { kind: "create_task_with_expert_squad", profile_id: behavior.profile_id }
-    case "inspect_mcp":
-      return { kind: "open_settings", target: `mcp.${behavior.server_ref.local_ref}` }
-    case "manage":
-      return { kind: "open_settings", target: behavior.action_tool_ref.local_ref }
-    case "open_mcp_prompt":
-    case "open_mcp_resource":
-      return { kind: "unavailable", reason: `Use exact ${behavior.kind} action owner.` }
-    case "unavailable":
-      return { kind: "unavailable", reason: behavior.reason_code }
-  }
-}
-
-function toolDescriptor(input: {
-  toolID: string
-  ownerRef: string
-  source?: "platform" | "project" | "package"
-  description?: string
-}): CapabilityDescriptor {
-  const title = titleFromID(input.toolID)
-  const ref = capabilityRef({
-    kind: "tool",
-    source: input.source ?? "platform",
-    owner_ref: input.ownerRef,
-    local_ref: input.toolID,
-  })
-  return descriptor({
-    ref,
-    name: input.toolID,
-    description: input.description ?? `${title} is available from ${input.ownerRef}.`,
-    aliases: [title],
-    search_terms: [input.toolID, title],
-    behavior: { kind: "call_tool", tool_ref: ref },
-  })
-}
-
-function descriptorForProjectedRef(
-  ref: CapabilityRef,
-  details?: { name?: string; description?: string },
-): CapabilityDescriptor {
-  const name = details?.name ?? ref.local_ref
-  const description = details?.description ?? `Projected ${ref.kind.replaceAll("_", " ")} ${ref.local_ref}.`
-  if (ref.kind === "skill" || ref.kind === "mission_skill") {
-    return descriptor({
-      ref,
-      name,
-      description,
-      aliases: [],
-      search_terms: [],
-      behavior:
-        ref.kind === "mission_skill"
-          ? { kind: "open_mission_skill", loader_tool_ref: platformToolRef("mission_skill"), name }
-          : { kind: "open_skill", loader_tool_ref: platformToolRef("skill"), name },
-    })
-  }
-  if (ref.kind === "tool" || ref.kind === "mcp_tool") {
-    return descriptor({
-      ref,
-      name,
-      description,
-      aliases: [titleFromID(ref.local_ref)],
-      search_terms: [ref.local_ref, ...(ref.kind === "mcp_tool" ? ["MCP"] : [])],
-      behavior: { kind: "call_tool", tool_ref: ref },
-    })
-  }
-  if (ref.kind === "mcp_server") {
-    return descriptor({
-      ref,
-      name,
-      description,
-      aliases: [],
-      search_terms: ["MCP", "Model Context Protocol"],
-      behavior: { kind: "unavailable", reason_code: "mcp_server_requires_context_owner" },
-    })
-  }
-  return descriptor({
-    ref,
-    name,
-    description,
-    aliases: [],
-    search_terms: [`MCP ${ref.kind === "mcp_prompt" ? "prompt" : "resource"}`],
-    behavior: { kind: "unavailable", reason_code: `${ref.kind}_requires_exact_owner` },
-  })
-}
-
-function descriptorForMcpMetadata(
-  kind: "mcp_prompt" | "mcp_resource",
-  ownerRef: string,
-  binding: MCP.CatalogMetadataBinding,
-): CapabilityDescriptor {
-  const ref = capabilityRef({
-    kind,
-    source: "project",
-    owner_ref: ownerRef,
-    local_ref: binding.runtime_name,
-  })
-  const label = binding.capability_name.trim().slice(0, 240) || binding.runtime_name.slice(0, 240)
-  const description =
-    binding.description?.slice(0, 2_000) ??
-    `Model Context Protocol ${kind === "mcp_prompt" ? "prompt" : "resource"} ${label}.`
-  return descriptor({
-    ref,
-    name: label,
-    description,
-    aliases: [],
-    search_terms: [kind === "mcp_prompt" ? "MCP prompt" : "MCP resource"],
-    behavior: {
-      kind: "unavailable",
-      reason_code: kind === "mcp_prompt" ? "mcp_prompt_metadata_only" : "mcp_resource_metadata_only",
-    },
-  })
-}
-
-function mcpAvailability(status: MCP.Status | undefined, assigned: boolean): CapabilityAvailability {
-  if (status?.status === "needs_auth" || status?.status === "needs_client_registration") return "requires_auth"
-  if (status?.status === "disabled" || status?.status === "failed") return "unavailable"
-  return assigned ? "visible" : "installed_unbound"
-}
-
-function scopedMcpAvailability(status: MCP.Status | undefined): CapabilityAvailability {
-  if (status?.status === "needs_auth" || status?.status === "needs_client_registration") return "requires_auth"
-  if (status?.status === "connected" || status?.status === "connecting") return "visible"
-  return "unavailable"
-}
+import {
+  type RuntimeInput,
+  titleFromID,
+  readOwner,
+  descriptor,
+  view,
+  platformToolRef,
+  toolDescriptor,
+  descriptorForProjectedRef,
+  scopedMcpAvailability,
+  publishMcpCapabilities,
+} from "./catalog-mcp-publications"
 
 function publishExpertSquads(input: {
   publications: Map<string, PublicationDraft>
@@ -245,17 +67,6 @@ function publishExpertSquads(input: {
       .filter((entry) => input.visibleIDs.has(entry.ref.local_ref))
       .map((entry) => view({ descriptor: entry, caller: input.caller, availability: "installed_unbound" })),
   })
-}
-
-type RuntimeInput = {
-  config: Config.Info
-  sessionID: string
-  agentID: string
-  executionToolIDs: readonly string[]
-  missionAgent?: SessionAgentRuntime
-  harnessGrants?: HarnessGrantSet
-  permission: CapabilityRules.Ruleset
-  toolSwitches?: Readonly<Record<string, boolean>>
 }
 
 async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
@@ -300,11 +111,6 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
     views: visiblePlatformDescriptors.map((entry) => view({ descriptor: entry, caller, availability: "visible" })),
     sets: toolInventory.sets,
   })
-
-  let directlyProjectedMcpToolDescriptors =
-    !contract && harnessGrants
-      ? discoverableGrantRefs.filter((ref) => ref.kind === "mcp_tool").map((ref) => descriptorForProjectedRef(ref))
-      : []
 
   if (contract) {
     const identity = contract.identity
@@ -589,233 +395,9 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
     })
   }
 
-  if (!contract && (caller === "conversation" || caller === "mission")) {
-    const attachedServers = HostSessionMcpRuntime.attachedServerNames(input.sessionID)
-    const assignedMcpServerRefs = discoverableGrantRefs
-      .filter((ref) => ref.kind === "mcp_server" && ref.owner_ref === "mcp-config")
-      .map((ref) => ref.local_ref)
-    assignedMcpServerRefs.push(...attachedServers)
-    const mcpCatalog = await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(input.config))
-    await HostSessionMcpRuntime.prepareCatalog(input.config, input.sessionID, assignedMcpServerRefs)
-    const hostSessionCatalogs = await readOwner("host-session-mcp", () =>
-      HostSessionMcpRuntime.catalogSnapshots(input.sessionID),
-    )
-    const assignedServers = new Set(assignedMcpServerRefs)
-    const candidateChildToolIDs = [
-      ...hostSessionCatalogs.flatMap((catalog) =>
-        Object.values(catalog.tool_bindings)
-          .filter((binding) => assignedServers.has(binding.server_id))
-          .map((binding) => binding.runtime_name),
-      ),
-      ...directlyProjectedMcpToolDescriptors.map((entry) => entry.ref.local_ref),
-    ]
-    const eligibleChildToolIDs = new Set(
-      visibleExecutionToolIDs({
-        toolIDs: [...new Set(candidateChildToolIDs)],
-        permission: input.permission,
-        switches: input.toolSwitches,
-      }),
-    )
-    directlyProjectedMcpToolDescriptors = directlyProjectedMcpToolDescriptors.filter((entry) =>
-      eligibleChildToolIDs.has(entry.ref.local_ref),
-    )
-    const descendantToolRefs = [
-      ...hostSessionCatalogs.flatMap((catalog) => {
-        const ownerRef = HostSessionMcpRuntime.catalogOwnerRef(catalog.owner.owner_id)
-        return Object.values(catalog.tool_bindings)
-          .filter((binding) => assignedServers.has(binding.server_id) && eligibleChildToolIDs.has(binding.runtime_name))
-          .map((binding) =>
-            capabilityRef({
-              kind: "mcp_tool" as const,
-              source: "project" as const,
-              owner_ref: ownerRef,
-              local_ref: binding.runtime_name,
-            }),
-          )
-      }),
-    ]
-    const projectedMcpChildren = new Map(
-      [...directlyProjectedMcpToolDescriptors.map((entry) => entry.ref), ...descendantToolRefs].map((ref) => [
-        CapabilityRefCodec.encode(ref),
-        descriptorForProjectedRef(ref),
-      ]),
-    )
-    directlyProjectedMcpToolDescriptors = [...projectedMcpChildren.values()]
-    const mcpServerDescriptors = [...new Set([...Object.keys(input.config.mcp ?? {}), ...attachedServers])]
-      .sort(compareCanonicalStrings)
-      .map((serverID) => {
-        const name = displayMcpName(serverID)
-        const label = name.length > 240 ? `${name.slice(0, 239)}…` : name
-        return descriptor({
-          ref: capabilityRef({
-            kind: "mcp_server",
-            source: "project",
-            owner_ref: "mcp-config",
-            local_ref: serverID,
-          }),
-          name: label,
-          description: `Configured Model Context Protocol server ${label}.`,
-          aliases: [],
-          search_terms: ["MCP", "Model Context Protocol"],
-          behavior: { kind: "unavailable", reason_code: "mcp_server_managed_in_settings" },
-        })
-      })
-    const mcpConfigToolDescriptors = mcpCatalog.tool_ids.map((toolID) =>
-      descriptorForProjectedRef(
-        capabilityRef({
-          kind: "mcp_tool",
-          source: "project",
-          owner_ref: "mcp-config",
-          local_ref: toolID,
-        }),
-      ),
-    )
-    for (const binding of Object.values(mcpCatalog.tool_bindings).filter((candidate) =>
-      directlyProjectedMcpToolDescriptors.some(
-        (entry) => entry.ref.owner_ref === "mcp-config" && entry.ref.local_ref === candidate.runtime_name,
-      ),
-    )) {
-      mcpToolParentBindings.push({
-        tool_ref: capabilityRef({
-          kind: "mcp_tool",
-          source: "project",
-          owner_ref: "mcp-config",
-          local_ref: binding.runtime_name,
-        }),
-        server_ref: capabilityRef({
-          kind: "mcp_server",
-          source: "project",
-          owner_ref: "mcp-config",
-          local_ref: binding.server_id,
-        }),
-      })
-    }
-    const mcpConfigDescriptors = [...mcpServerDescriptors, ...mcpConfigToolDescriptors]
-    const projectedMcpRefIDs = new Set(
-      directlyProjectedMcpToolDescriptors.map((entry) => CapabilityRefCodec.encode(entry.ref)),
-    )
-    const hostCatalogByOwner = new Map(
-      hostSessionCatalogs.map((entry) => [HostSessionMcpRuntime.catalogOwnerRef(entry.owner.owner_id), entry]),
-    )
-    const hostStatusByServer = new Map(
-      hostSessionCatalogs.flatMap((catalog) =>
-        catalog.owner.entries.map((entry) => [entry.server_id, entry.status] as const),
-      ),
-    )
-    for (const projected of directlyProjectedMcpToolDescriptors) {
-      const inventory =
-        projected.ref.owner_ref === "mcp-config"
-          ? mcpCatalog.tool_ids
-          : hostCatalogByOwner.get(projected.ref.owner_ref)?.tool_ids
-      if (projected.ref.owner_ref.startsWith("host-session-mcp:") && !inventory) {
-        throw new CapabilityOwnerUnavailableError(
-          projected.ref.owner_ref,
-          `Harness projects ${CapabilityRefCodec.encode(projected.ref)}, but its exact Host Session owner is absent.`,
-        )
-      }
-      if (inventory && !inventory.includes(projected.ref.local_ref)) {
-        throw new CapabilityOwnerUnavailableError(
-          projected.ref.owner_ref,
-          `Harness projects MCP Tool ${CapabilityRefCodec.encode(projected.ref)}, but its exact owner inventory does not publish it.`,
-        )
-      }
-    }
-    addPublication(publications, {
-      ownerRef: "mcp-config",
-      ownerRevision: mcpCatalog.owner_revision,
-      descriptors: mcpConfigDescriptors,
-      views: mcpConfigDescriptors.flatMap((entry) => {
-        if (entry.ref.kind !== "mcp_server") {
-          return projectedMcpRefIDs.has(CapabilityRefCodec.encode(entry.ref))
-            ? [view({ descriptor: entry, caller, availability: "visible" })]
-            : []
-        }
-        const assigned = assignedServers.has(entry.ref.local_ref)
-        const availability = mcpAvailability(
-          assigned
-            ? (hostStatusByServer.get(entry.ref.local_ref) ?? mcpCatalog.statuses[entry.ref.local_ref])
-            : mcpCatalog.statuses[entry.ref.local_ref],
-          assigned,
-        )
-        return [
-          view({
-            descriptor: entry,
-            caller,
-            availability,
-            nextOwner:
-              availability === "unavailable"
-                ? { kind: "unavailable", reason: `MCP server ${entry.ref.local_ref} is unavailable.` }
-                : assigned
-                  ? { kind: "open_settings", target: `mcp.${entry.ref.local_ref}` }
-                  : { kind: "open_settings", target: `${input.agentID}.capability.mcp` },
-          }),
-        ]
-      }),
-    })
-    for (const hostCatalog of hostSessionCatalogs) {
-      const ownerRef = HostSessionMcpRuntime.catalogOwnerRef(hostCatalog.owner.owner_id)
-      const toolDescriptors = hostCatalog.tool_ids.map((toolID) =>
-        descriptorForProjectedRef(
-          capabilityRef({ kind: "mcp_tool", source: "project", owner_ref: ownerRef, local_ref: toolID }),
-        ),
-      )
-      const metadataDescriptors = [
-        ...Object.values(hostCatalog.prompt_bindings).map((binding) =>
-          descriptorForMcpMetadata("mcp_prompt", ownerRef, binding),
-        ),
-        ...Object.values(hostCatalog.resource_bindings).map((binding) =>
-          descriptorForMcpMetadata("mcp_resource", ownerRef, binding),
-        ),
-      ]
-      const descriptors = [...toolDescriptors, ...metadataDescriptors]
-      for (const binding of Object.values(hostCatalog.tool_bindings).filter(
-        (candidate) => assignedServers.has(candidate.server_id) && eligibleChildToolIDs.has(candidate.runtime_name),
-      )) {
-        mcpToolParentBindings.push({
-          tool_ref: capabilityRef({
-            kind: "mcp_tool",
-            source: "project",
-            owner_ref: ownerRef,
-            local_ref: binding.runtime_name,
-          }),
-          server_ref: capabilityRef({
-            kind: "mcp_server",
-            source: "project",
-            owner_ref: "mcp-config",
-            local_ref: binding.server_id,
-          }),
-        })
-      }
-      addPublication(publications, {
-        ownerRef,
-        ownerRevision: hostCatalog.owner_revision,
-        descriptors,
-        views: [
-          ...toolDescriptors
-            .filter((entry) => projectedMcpRefIDs.has(CapabilityRefCodec.encode(entry.ref)))
-            .map((entry) => view({ descriptor: entry, caller, availability: "visible" })),
-          ...metadataDescriptors.map((entry) => view({ descriptor: entry, caller, availability: "visible" })),
-        ],
-      })
-    }
-    const foreignMcpToolDescriptors = directlyProjectedMcpToolDescriptors.filter(
-      (entry) => entry.ref.owner_ref !== "mcp-config" && !hostCatalogByOwner.has(entry.ref.owner_ref),
-    )
-    addPublicationsByOwner(publications, {
-      ownerRevision: harnessGrants?.owner_revision ?? "direct-mcp-projection",
-      descriptors: foreignMcpToolDescriptors,
-      views: foreignMcpToolDescriptors.map((entry) => view({ descriptor: entry, caller, availability: "visible" })),
-    })
-  } else if (!contract && directlyProjectedMcpToolDescriptors.length > 0) {
-    addPublicationsByOwner(publications, {
-      ownerRevision: harnessGrants?.owner_revision ?? "direct-mcp-projection",
-      descriptors: directlyProjectedMcpToolDescriptors,
-      views: directlyProjectedMcpToolDescriptors.map((entry) =>
-        view({ descriptor: entry, caller, availability: "visible" }),
-      ),
-    })
+  if (!contract) {
+    await publishMcpCapabilities(input, caller, harnessGrants, discoverableGrantRefs, publications, mcpToolParentBindings)
   }
-
   const contextRef = harnessGrants
     ? CapabilityRefCodec.encode(
         capabilityRef({

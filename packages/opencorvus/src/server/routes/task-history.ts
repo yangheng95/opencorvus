@@ -14,6 +14,15 @@ import { protocolTaskEvent } from "./task-event-codec"
 
 export const CONVERSATION_EVENT_PAGE_LIMIT = ProtocolStore.TASK_EVENT_PAGE_LIMIT
 
+export function requireTaskEventCursor(taskID: string, after = 0) {
+  try {
+    return ProtocolStore.validateTaskEventCursor(taskID, after)
+  } catch (error) {
+    if (error instanceof RangeError) throw new HTTPException(400, { message: error.message })
+    throw error
+  }
+}
+
 export const ConversationEventPageQuery = z.object({
   after: HttpEventCursor.default(0),
   until: HttpEventCursor.optional(),
@@ -99,12 +108,7 @@ export function conversationEventPage(
     sinceTimestamp?: number | null
   },
 ) {
-  const actualLatestSequence = ProtocolStore.latestTaskSequence(taskID)
-  if (input.after > actualLatestSequence) {
-    throw new HTTPException(400, {
-      message: `Task event cursor after=${input.after} exceeds latest durable sequence ${actualLatestSequence} for Task ${taskID}`,
-    })
-  }
+  const actualLatestSequence = requireTaskEventCursor(taskID, input.after)
   const effectiveUntil =
     typeof input.until === "number" ? Math.min(input.until, actualLatestSequence) : actualLatestSequence
   const rows = ProtocolStore.listTaskEventsAfter(taskID, input.after, {

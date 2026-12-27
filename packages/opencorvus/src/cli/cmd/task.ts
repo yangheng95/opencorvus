@@ -44,8 +44,8 @@ const TaskListCommand = cmd({
       .option("limit", {
         type: "string",
         requiresArg: true,
-        coerce: (raw: unknown) => parseCliPageLimit(raw, "--limit"),
-        describe: local("maximum Tasks to return (1-200)", "最大返回任务数（1 至 200）"),
+        coerce: (raw: unknown) => parseCliPageLimit(raw, "--limit", "project-task"),
+        describe: local("maximum Tasks to return (1-100)", "最大返回任务数（1 至 100）"),
       }),
   handler: async (args) => {
     const { attach } = await import("./attach")

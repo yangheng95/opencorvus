@@ -102,7 +102,7 @@ export namespace ACP {
           defaultModeID: primarySurface.defaultModeID,
         })
 
-        const state = await this.sessionManager.prepareCreate(params.cwd, params.mcpServers, undefined, modeId)
+        const state = await this.sessionManager.prepareCreate(directory, params.mcpServers, undefined, modeId)
         sessionId = state.id
 
         log.info("creating_session", { sessionId, mcpServers: params.mcpServers.length })
@@ -141,7 +141,7 @@ export namespace ACP {
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
 
-        const state = await this.sessionManager.prepareLoad(sessionId, params.cwd, params.mcpServers, undefined, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, directory, params.mcpServers, undefined, modeId)
 
         log.info("load_session", { sessionId, mcpServers: params.mcpServers.length })
 
@@ -508,7 +508,7 @@ export namespace ACP {
       if (params.configId !== "model" || typeof params.value !== "string") {
         throw RequestError.invalidParams({ configId: params.configId, value: params.value })
       }
-      const session = this.sessionManager.get(params.sessionId)
+      const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
       const persisted = await this.sdk.session.get(
         { sessionID: session.id, directory: session.cwd },
         { throwOnError: false },
@@ -554,7 +554,7 @@ export namespace ACP {
     }
 
     async setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse | void> {
-      const session = this.sessionManager.get(params.sessionId)
+      const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
       const primarySurface = await this.loadPrimarySurface(session.cwd, session.id)
       const availableModes = selectableAcpModes(primarySurface, session.modeId)
       if (!availableModes.some((mode) => mode.id === params.modeId)) {
@@ -574,7 +574,7 @@ export namespace ACP {
       const models = buildAvailableModels(providers.data.providers)
       const options = modelVariants(models, model)
       const base = `${model.providerID}/${model.modelID}`
-      this.sessionManager.setMode(params.sessionId, modeId)
+      this.sessionManager.setMode(session.id, modeId)
       await this.connection.sessionUpdate({ sessionId: session.id, update: {
         sessionUpdate: "config_option_update",
         configOptions: modelConfigOptions(variant && options.includes(variant) ? `${base}/${variant}` : base, models),
@@ -584,7 +584,7 @@ export namespace ACP {
     private readonly prompts = new Map<string, PromptOccurrence>()
 
     async prompt(params: PromptRequest) {
-      const sessionID = params.sessionId
+      const sessionID = parseAcpSessionID(params.sessionId)
       const previous = this.prompts.get(sessionID)
       if (previous) {
         throw RequestError.invalidParams({ sessionID }, "A prompt is already active in this session")
@@ -779,12 +779,13 @@ export namespace ACP {
     }
 
     async cancel(params: CancelNotification) {
-      const occurrence = this.prompts.get(params.sessionId)
+      const sessionID = parseAcpSessionID(params.sessionId)
+      const occurrence = this.prompts.get(sessionID)
       if (!occurrence) return
       occurrence.controller.abort()
       const directory = occurrence.directory
       if (!directory || occurrence.done.signal.aborted) return
-      occurrence.cancellation ??= this.interrupt(params.sessionId, directory, occurrence)
+      occurrence.cancellation ??= this.interrupt(sessionID, directory, occurrence)
       await occurrence.cancellation
     }
 

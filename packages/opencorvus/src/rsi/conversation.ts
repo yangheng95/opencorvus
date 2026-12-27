@@ -170,6 +170,14 @@ export namespace RsiConversation {
     }
   }
 
+  // A pointer mutation changes the previous activation's rollback projection
+  // without updating its operation or messages, so neither revision trigger fires.
+  export function invalidateDeploymentInTransaction(db: Database.TxOrDb, activationID: string) {
+    db.run(sql`INSERT INTO rsi_conversation_revision(correlation_id, revision)
+      SELECT correlation_id, 1 FROM rsi_operation WHERE id=${activationID}
+      ON CONFLICT(correlation_id) DO UPDATE SET revision=revision+1`)
+  }
+
   export function notifyStateInTransaction(_db: Database.TxOrDb, correlationID: string) {
     Database.effect(() => {
       if (listeners.has(correlationID)) emit(correlationID, { type: "state.updated", snapshot: get(correlationID) })

@@ -611,6 +611,13 @@ export namespace ProtocolStore {
     return row ? eventView(row) : undefined
   }
 
+  export function validateTaskEventCursor(taskID: string, after: number) {
+    const latest = latestTaskSequence(taskID)
+    if (after > latest)
+      throw new RangeError(`Task event cursor after=${after} exceeds latest durable sequence ${latest} for Task ${taskID}`)
+    return latest
+  }
+
   export function latestTaskSequence(taskID: string) {
     const row = Database.use((db) =>
       db

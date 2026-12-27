@@ -1,3 +1,7 @@
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
+import { currentRuntimeOccurrenceID, type RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
+import { observeProcessLiveness, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
+import { controlLeaseAuthorityInTransaction, sameControlLeaseAuthority } from "./control-lease"
 import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
@@ -71,6 +75,37 @@ function parsePayload(value: unknown, artifactID: string): TaskRootIngressDispos
   return parsed.data as TaskRootIngressDispositionPayload
 }
 
+export function taskActivationAuthority(db: Database.TxOrDb, ingressID: string) {
+  return controlLeaseAuthorityInTransaction(db, "task_root_ingress", ingressID,
+    (id) => new ProcessLivenessOwnerUnavailableError(`Task-root activation ${id} has inconsistent lease grants`))
+}
+
+// Observation may outlive a grant. The writer must recheck the entire snapshot
+// (including absence of a lease) in the transaction that consumes the proof.
+export function observeTaskActivationSettlement(
+  taskID: string,
+  ingressID: string,
+  snapshot: ReturnType<typeof taskActivationAuthority>,
+  observe?: RuntimeProcessOccurrenceObserver,
+) {
+  const lease = snapshot?.lease
+  const status = lease ? RuntimeExecutionSettlement.taskActivationSettled({
+    taskID, ingressID, activationID: lease.id, ownerOccurrenceID: lease.owner_occurrence_id,
+  }, currentRuntimeOccurrenceID(), (id) => observeProcessLiveness(id, observe)) : "settled"
+  const matches = (db: Database.TxOrDb) => sameControlLeaseAuthority(taskActivationAuthority(db, ingressID), snapshot)
+  return {
+    status,
+    matches,
+    assertSettled(db: Database.TxOrDb) {
+      if (status !== "settled" || !matches(db)) {
+        throw new ProcessLivenessOwnerUnavailableError(
+          `Task ${taskID} ingress ${ingressID} activation ${lease?.id} owner ${lease?.owner_occurrence_id}: ${status === "settled" ? "lease or grant changed" : status}`,
+        )
+      }
+    },
+  }
+}
+
 export function taskRootIngressDispositionInTransaction(
   db: Database.TxOrDb,
   input: { taskID: string; ingressID: string },
@@ -137,6 +172,10 @@ export function recordTaskRootIngressDispositionInTransaction(
       throw new Error(`Task-root ingress ${input.ingressID} disposition drift`)
     }
     return { id: existing.id, created: false }
+  }
+  if (input.disposition === "terminal_inapplicable") {
+    const authority = taskActivationAuthority(db, input.ingressID)
+    observeTaskActivationSettlement(input.taskID, input.ingressID, authority).assertSettled(db)
   }
   const artifactID = Identifier.deterministic(
     "artifact",
