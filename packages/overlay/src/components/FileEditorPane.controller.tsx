@@ -1,5 +1,6 @@
-import { Show } from "solid-js"
+import { createMemo, Show } from "solid-js"
 import { fileEditorReserved } from "../services/file-workbench"
+import { activeDocumentSymbolAtLine, type DocumentSymbol } from "../utils/document-symbols"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { type FileEditorPaneProps } from "./FileEditorPane.review"
@@ -21,7 +22,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     setEditorNavigation, setSelectionInfo, revealFocusOrigin, fileLocation, fullFileLocation,
     showFileLocation, folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol,
     textNavigationTarget, runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut,
-    filteredDocumentSymbols, activeBreadcrumbSymbol, htmlDependencies, downloading, setPdfNavigation,
+    documentSymbols, filteredDocumentSymbols, htmlDependencies, downloading, setPdfNavigation,
     tableFormat, projectBinary, officeSource, zipSource, originalDownloadOnly, binarySizeLabel,
     originalDownloadFailure, decodeFailureEncoding, downloadable, expanded, expandLabel, syncExpanded, htmlPage, mediaKind,
     mediaSource, mediaFailure, pdfSource, writable, withDownload, downloadCurrentFile, previewRevision,
@@ -42,12 +43,18 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
   } = persistence
   const { leaveDialogOpen, leaveSaving, leavePrompt, unsavedDialogID, finishLeaveDecision } = leave
   const {
-    returnToPreviousDocument, showContainingFolder, currentLineRefBadge, currentLineReference, lineCopy,
+    returnToPreviousDocument, showContainingFolder, activeLineReference, currentLineRefBadge, currentLineReference, lineCopy,
     breadcrumbSegments, addSelectionOrFileToChat, previewActive, selection, markdownOutput, syncScroll,
     setSyncScroll, markdownModel, stats, sourceActive, uploading, writingError, setWritingError,
     canWriteMarkdown, applyWriting, checkTask, insertImages, projectNotices, setSourceTarget,
     hasTextSelection, closeCurrentFile, revertDraft, saveAndLeave,
   } = actions
+  const activeBreadcrumbSymbol = createMemo<DocumentSymbol | null>(() => {
+    if (!textContent()) return null
+    const line = activeLineReference()?.line
+    if (line === undefined) return null
+    return activeDocumentSymbolAtLine(documentSymbols(), line)
+  })
 
   const saveComparisonAction = () => needsDiskComparison() ? (
       <Button type="button" variant="outline" size="sm" tone="neutral"

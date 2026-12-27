@@ -38,6 +38,7 @@ import { activeDirectory, ownsWorkspaceSelection } from "../services/workspace"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
   reconcileRightDockForContextChange,
+  shouldCloseRemainingDockTabs,
   setRightDockVisible,
   rightDockOpen,
   rightDockActiveTab,
@@ -557,19 +558,22 @@ export async function closeRightDockTabBatch(tabIDs: readonly string[]): Promise
     .filter((tab): tab is RightDockTab => Boolean(tab && tab.panel === "file"))
   const otherTabIDs = tabIDs.filter((id) => !fileTabs.some((tab) => tab.id === id))
 
+  let fileTabsClosed = true
   if (fileTabs.length > 0) {
     const records = fileTabs
       .map((tab) => captureTabReopenRecord(tab))
       .filter((record): record is NonNullable<typeof record> => Boolean(record))
-    let closed = false
+    fileTabsClosed = false
     await runUserNavigation("workspace.close-file", async () => {
-      closed = await closeFileTabs(fileTabs.map((tab) => tab.id))
+      fileTabsClosed = await closeFileTabs(fileTabs.map((tab) => tab.id))
     })
-    if (closed) {
+    if (fileTabsClosed) {
       const directory = activeDirectory()
       for (const record of records) recordClosedRightDockTab(record, directory)
     }
   }
+
+  if (!shouldCloseRemainingDockTabs({ fileTabCount: fileTabs.length, fileTabsClosed })) return
 
   for (const id of otherTabIDs) {
     await closeRightDockTab(id)

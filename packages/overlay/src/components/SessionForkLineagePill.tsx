@@ -48,7 +48,13 @@ export function SessionForkLineagePill(props: {
     return current?.kind === "chat" ? current : null
   })
   const forkInfo = createMemo(() => chatRow()?.fork)
-  const forkCount = createMemo(() => chatRow()?.forkCount ?? 0)
+  const rawForkCount = createMemo(() => chatRow()?.forkCount ?? 0)
+  const forkScopeKey = createMemo(() => `${chatRow()?.sessionID ?? ""}\0${chatRow()?.directory ?? ""}\0${rawForkCount()}`)
+  const [reconciledForks, setReconciledForks] = createSignal<{ key: string; count: number } | null>(null)
+  const forkCount = createMemo(() => {
+    const reconciled = reconciledForks()
+    return reconciled && reconciled.key === forkScopeKey() ? reconciled.count : rawForkCount()
+  })
 
   const [menuOpen, setMenuOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(false)
@@ -74,6 +80,7 @@ export function SessionForkLineagePill(props: {
         cancelFetch()
         setMenuOpen(false)
         setChildren([])
+        setReconciledForks(null)
         setLoadError("")
         setLoading(false)
       },
@@ -89,6 +96,7 @@ export function SessionForkLineagePill(props: {
     const authority = captureApiAuthority()
     setLoading(true)
     setLoadError("")
+    const scopeKey = forkScopeKey()
     try {
       const list = await listConversationForks({
         sessionID: row.sessionID,
@@ -98,6 +106,7 @@ export function SessionForkLineagePill(props: {
       })
       if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setChildren(list)
+      setReconciledForks({ key: scopeKey, count: list.length })
     } catch (error) {
       if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setLoadError(formatErrorSummary(error))
@@ -122,7 +131,7 @@ export function SessionForkLineagePill(props: {
   const childrenCountLabel = () => tc("fork.lineage.children_count", forkCount(), { count: formattedCount() })
 
   return (
-    <Show when={chatRow() && (forkInfo() || forkCount() > 0)}>
+    <Show when={chatRow() && (forkInfo() || forkCount() > 0 || menuOpen())}>
       <div class="session-fork-lineage" data-ui="session-fork-lineage">
         <Show when={forkInfo()}>
           {(fork) => {
@@ -208,7 +217,7 @@ export function SessionForkLineagePill(props: {
           }}
         </Show>
 
-        <Show when={forkCount() > 0}>
+        <Show when={forkCount() > 0 || menuOpen()}>
           <DropdownMenu.Root
             placement="bottom-start"
             gutter={6}

@@ -1,4 +1,5 @@
 import type { MailboxItem } from "../services/mailbox"
+import { matchesSearchTerms } from "../services/text-search"
 import type { LocalizedFeedback } from "./i18n"
 
 const sourceKeys = new Map([
@@ -67,4 +68,47 @@ export function mailboxPresentation(item: MailboxContent): MailboxPresentation {
     summary,
     detail: systemDetail(item, summary),
   }
+}
+
+export interface MailboxSearchContext {
+  translate: (key: string, vars?: Record<string, string | number>) => string
+  projectName?: string
+}
+
+export function matchesMailboxSearch(
+  item: Pick<
+    MailboxItem,
+    "subject" | "body" | "sourceAgentID" | "expertSquadID" | "taskTitle" | "taskDirectory" | "category" | "eventType"
+  >,
+  query: string,
+  context: MailboxSearchContext,
+): boolean {
+  const trimmed = query.trim()
+  if (!trimmed) return true
+  const presented = mailboxPresentation(item)
+  const localizedSummary =
+    presented.kind === "system" && presented.summary
+      ? context.translate(presented.summary.key, presented.summary.vars)
+      : presented.body
+  const localizedSource =
+    presented.kind === "system" && presented.sourceKey
+      ? context.translate(presented.sourceKey)
+      : item.sourceAgentID
+  const localizedDetail = presented.kind === "system" ? presented.detail : undefined
+  const localizedCategory = context.translate(`mailbox.category.${item.category}`)
+  return matchesSearchTerms(trimmed, [
+    item.subject,
+    item.body,
+    item.sourceAgentID,
+    item.expertSquadID,
+    item.taskTitle,
+    item.taskDirectory,
+    item.taskDirectory.replaceAll("\\", "/"),
+    item.category,
+    localizedSummary,
+    localizedSource,
+    localizedDetail,
+    localizedCategory,
+    context.projectName,
+  ])
 }

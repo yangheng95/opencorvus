@@ -740,7 +740,11 @@ export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<voi
     scheduleComposerFocus(boardStore.selectEpoch)
   }
   runPostCommitUiEffect({ id: `chat:archive-refresh:${row.sessionID}`, title: t("committed.archive_chat") }, () =>
-    refreshWorkLedgerViews({ sessionID: row.sessionID, conversationExperience: row.experience }),
+    refreshWorkLedgerViews({
+      sessionID: row.sessionID,
+      conversationExperience: row.experience,
+      forkSourceSessionID: row.fork?.sourceSessionID,
+    }),
   )
 }
 

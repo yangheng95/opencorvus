@@ -41,6 +41,8 @@
   "git_review.unstage_hunk": "取消暂存此块",
   "git_review.commit_staged": "仅提交已暂存的更改",
   "git_review.commit_all": "提交全部更改",
+  "git_review.scope_changed_notice": "撰写提交说明期间暂存范围已变化。生成说明或提交前，请先确认新的提交范围（{{scope}}）。",
+  "git_review.confirm_scope_action": "确认范围：{{scope}}",
   "git_review.confirm_delete": "永久删除未跟踪的文件“{{file}}”？Git 无法恢复此文件。",
   "git_review.confirm_discard": "丢弃“{{file}}”未暂存的更改？文件会被索引中的版本覆盖。",
   "git_review.history": "提交历史",

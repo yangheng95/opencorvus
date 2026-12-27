@@ -56,6 +56,7 @@ export type WorkLedgerChangeIdentity = {
   sessionID?: string
   taskID?: string | null
   conversationExperience?: WorkLedgerChatRow["experience"]
+  forkSourceSessionID?: string | null
 }
 
 export function workLedgerConversationTitle(
@@ -121,10 +122,12 @@ export function workLedgerRefreshScope(
     selected !== null &&
     selected.kind === "session" &&
     (selected.id === change?.sessionID ||
-      Boolean(selectedForkSourceID && selectedForkSourceID === change?.sessionID))
+      Boolean(selectedForkSourceID && selectedForkSourceID === change?.sessionID) ||
+      Boolean(change?.forkSourceSessionID && selected.id === change.forkSourceSessionID))
   return {
     // Task events can also change a selected Mission through a child Task;
-    // source-session archive/restore events also change a selected fork's lineage pill (R6-06).
+    // source-session archive/restore events also change a selected fork's lineage pill (R6-06),
+    // and fork archive/delete/restore events change the selected parent's forkCount (R11-04).
     selection: selected !== null && (!sessionOnly || matchesSelected),
     missionBoard: !sessionOnly || !change?.conversationExperience,
   }

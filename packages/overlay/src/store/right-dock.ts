@@ -464,6 +464,13 @@ export function rightDockAllClosableTabIDs(): string[] {
     .map((tab) => tab.id)
 }
 
+export function shouldCloseRemainingDockTabs(input: {
+  fileTabCount: number
+  fileTabsClosed: boolean
+}): boolean {
+  return input.fileTabCount === 0 || input.fileTabsClosed
+}
+
 export function neutralBrowserTab(tab: RightDockTab) {
   return tab.panel === "browser" && !tab.taskPreview && Boolean(tab.pinned)
 }

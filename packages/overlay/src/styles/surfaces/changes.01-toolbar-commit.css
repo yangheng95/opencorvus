@@ -125,6 +125,17 @@
   background: var(--surface-inset);
 }
 
+.changes-commit-drawer > .oc-feedback {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ui-gap-sm);
+}
+
+.changes-commit-drawer > .oc-feedback .oc-feedback__actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
 .changes-commit-drawer__header {
   display: flex;
   align-items: center;

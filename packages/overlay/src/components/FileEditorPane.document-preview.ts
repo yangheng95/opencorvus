@@ -36,7 +36,7 @@ import { restoreFileDocumentPosition } from "../utils/file-reference"
 import { type MarkdownNavigation, type MarkdownRenderedHandler } from "./TextPart"
 import type { CodeEditorNavigation, CodeEditorSelectionInfo } from "./ui/CodeEditor"
 import {
-  activeDocumentSymbolAtLine, extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol,
+  extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol,
 } from "../utils/document-symbols"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import {
@@ -187,11 +187,6 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   const filteredDocumentSymbols = createMemo<DocumentSymbol[]>(() =>
     filterDocumentSymbols(documentSymbols(), outlineQuery()),
   )
-  const activeBreadcrumbSymbol = createMemo<DocumentSymbol | null>(() => {
-    if (!textContent()) return null
-    const line = selectionInfo()?.line ?? 1
-    return activeDocumentSymbolAtLine(documentSymbols(), line)
-  })
   // Keep just the last project page mounted across Source and linked files.
   // Its draft always comes from the active editor, never from the return stack.
   const htmlPage = createMemo<{
@@ -682,7 +677,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     switchTextView, outlineOpen, outlineQuery, setEditorNavigation, setSelectionInfo, fileLocation,
     fullFileLocation, showFileLocation, folderTarget, revealRenderedDocument, toggleDocumentOutline,
     jumpToDocumentSymbol, textNavigationTarget, runTextNavigation, findInFile, replaceInFile,
-    handleGoToLineShortcut, filteredDocumentSymbols, activeBreadcrumbSymbol, setPdfNavigation, tableFormat,
+    handleGoToLineShortcut, documentSymbols, filteredDocumentSymbols, setPdfNavigation, tableFormat,
     projectBinary, officeSource, zipSource, binarySizeLabel, originalDownloadFailure, decodeFailureEncoding, downloadable, expanded,
     expandLabel, syncExpanded, htmlPage, mediaKind, mediaSource, mediaFailure, pdfSource, withDownload,
     downloadCurrentFile, previewRevision, markdownPreview, setMarkdownPreview, setImagePreviewTrigger,

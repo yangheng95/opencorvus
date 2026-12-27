@@ -2,6 +2,7 @@ import { createMemo, createSignal } from "solid-js"
 import { parseAutomationRecurrence } from "../../../services/automation-recurrence"
 import { type AutomationRunView, type AutomationView } from "../../../services/automations"
 import { localeTag, t } from "../../../utils/i18n"
+import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { projectDirectoryHints } from "../../../utils/project-directory"
 import { matchesSearchTerms } from "../../../services/text-search"
 import {
@@ -30,9 +31,10 @@ export function createAutomationListProjection(
     const owners = new Map<string, Set<string>>()
     for (const { targetSession } of automations()) {
       if (!targetSession) continue
-      const matches = owners.get(targetSession.title) ?? new Set<string>()
+      const localized = targetSession.title ? formatLocalizedSessionTitle(targetSession.title) : ""
+      const matches = owners.get(localized) ?? new Set<string>()
       matches.add(targetSession.id)
-      owners.set(targetSession.title, matches)
+      owners.set(localized, matches)
     }
     return owners
   })
@@ -44,7 +46,8 @@ export function createAutomationListProjection(
       const wallTime = parsed.preset === "custom" ? undefined : parsed.time
       const fields = [name, prompt, recurrenceSummary(parsed), recurrence, wallTime]
       if (target.scope === "session") {
-        fields.push(target.sessionId, targetSession?.title, targetSession?.directory)
+        const localizedTitle = targetSession?.title ? formatLocalizedSessionTitle(targetSession.title) : undefined
+        fields.push(target.sessionId, targetSession?.title, localizedTitle, targetSession?.directory)
       } else if (target.scope === "project") {
         for (const id of target.projectIds) {
           const project = projectsByID().get(id)
@@ -66,8 +69,9 @@ export function createAutomationListProjection(
       if (!targetSession) return t("automations.session_target_with_id", {
         name: t("automations.session_target_unavailable"), session: target.sessionId,
       })
-      const { title } = targetSession
-      if (!title.trim()) return t("automations.session_target_exact", { session: target.sessionId })
+      const rawTitle = targetSession.title
+      if (!rawTitle.trim()) return t("automations.session_target_exact", { session: target.sessionId })
+      const title = formatLocalizedSessionTitle(rawTitle)
       return (sessionTitles().get(title)?.size ?? 0) > 1
         ? t("automations.session_target_with_id", { name: title, session: target.sessionId }) : title
     }

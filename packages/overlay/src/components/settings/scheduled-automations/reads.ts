@@ -6,6 +6,7 @@ import {
   hasPendingAutomationRun, manualRunSettlementRevision, listAutomationRuns, listAutomations, type AutomationView,
 } from "../../../services/automations"
 import { workLedgerSessionExecution } from "../../../services/work-ledger"
+import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import {
   type AutomationError, type AutomationProjectRead, type AutomationMutationOwner, type AutomationRunState,
   type ScheduledAutomationsPanelProps, type ScheduledAutomationsController, projectOptionLabel, automationFailure,
@@ -197,7 +198,8 @@ export function createAutomationReads(
   })
   const sessionTargetTitle = createMemo(() => {
     const opened = openedSessionTarget()
-    return opened ? opened.targetSession?.title : workLedgerSessionExecution(sessionTargetID())?.title
+    const raw = opened ? opened.targetSession?.title : workLedgerSessionExecution(sessionTargetID())?.title
+    return raw ? formatLocalizedSessionTitle(raw) : raw
   })
   const missingOpenedSession = () => openedSessionTarget()?.targetSession === null
 

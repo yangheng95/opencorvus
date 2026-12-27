@@ -2,6 +2,7 @@ import { Feedback } from "../../ui/Feedback"
 import { createMemo, For, Show } from "solid-js"
 import { parseAutomationRecurrence } from "../../../services/automation-recurrence"
 import { localeTag, t } from "../../../utils/i18n"
+import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
 import { Disclosure } from "../../ui/Disclosure"
@@ -519,7 +520,11 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             <h4>{t("automations.linked_conversation")}</h4>
                             <ul class="automation-target-summary-list">
                               <li>
-                                <strong>{automation().targetSession?.title || t("automations.session_target_unavailable")}</strong>
+                                <strong>
+                                  {automation().targetSession?.title
+                                    ? formatLocalizedSessionTitle(automation().targetSession!.title)
+                                    : t("automations.session_target_unavailable")}
+                                </strong>
                                 <small>{t("automations.session_target_exact", { session: sessionId() })}</small>
                                 <Show when={automation().targetSession}>{(session) => <small>{session().directory}</small>}</Show>
                               </li>

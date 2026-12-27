@@ -49,24 +49,32 @@ export function VcsCommitForm(props: {
           {t("project_runtime.git_branch_changed", { branch: props.branchLabel })}
         </Feedback>
       </Show>
+      <Show when={git.scopeChanged() && !git.branchChanged() && git.scope()}>
+        <Feedback
+          tone="warning"
+          data-ui="vcs-commit-scope-changed"
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="vcs-commit-confirm-scope"
+              aria-disabled={git.busy() || undefined}
+              aria-busy={git.busy() || undefined}
+              onClick={git.confirm}
+            >
+              {t("git_review.confirm_scope_action", { scope: scopeLabel() })}
+            </Button>
+          }
+        >
+          {t("git_review.scope_changed_notice", { scope: scopeLabel() })}
+        </Feedback>
+      </Show>
       <Show when={git.scope() || git.message() || git.generating()}>
         <div class="changes-commit-drawer__header">
           <Show when={git.scope()}>
-            <Show when={git.scopeChanged() && !git.branchChanged()} fallback={
-              <span class="changes-commit-drawer__title">{scopeLabel()}</span>
-            }>
-              <Button
-                type="button"
-                variant="outline"
-                tone="neutral"
-                size="sm"
-                aria-disabled={git.busy() || undefined}
-                aria-busy={git.busy() || undefined}
-                onClick={git.confirm}
-              >
-                {scopeLabel()}
-              </Button>
-            </Show>
+            <span class="changes-commit-drawer__title">{scopeLabel()}</span>
           </Show>
           <Button type="button" variant="ghost" tone="neutral" size="sm"
             data-ui={drawer ? "changes-commit-generate" : "project-runtime-regenerate-commit-message"}

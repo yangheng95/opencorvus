@@ -21,6 +21,7 @@ import { appStore } from "../store/app"
 import { workLedgerProject } from "../services/work-ledger"
 import { useNowTick } from "../services/clock"
 import { localeTag, t } from "../utils/i18n"
+import { matchesMailboxSearch } from "../utils/mailbox-presentation"
 import { projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
 import { revealRenderedListRow } from "../utils/rendered-list-navigation"
 import type { IconName } from "./ui/Icon"
@@ -122,6 +123,14 @@ export function createMailboxModel(props: MailboxPanelProps) {
   }, { defer: true }))
 
   const currentSearch = createMemo(() => query().trim())
+  const searchLocale = createMemo(() => (currentSearch() ? localeTag() : ""))
+  const mailboxProjectName = (directory: string) =>
+    projectLedgerDisplayName({
+      directory,
+      customName: workLedgerProject(directory)?.title,
+      unknownName: t("task.project.unknown"),
+      implicitProjectName: t("work_ledger.implicit_project"),
+    })
   const hasAcceptedMailbox = () => loadedAuthorityRevision() === currentAuthority().revision
   const activeCountText = createMemo(() =>
     appStore.connected && hasAcceptedMailbox() ? counts().active.toLocaleString(localeTag()) : undefined,
@@ -130,7 +139,11 @@ export function createMailboxModel(props: MailboxPanelProps) {
     const count = activeCountText()
     return count === undefined ? t("mailbox.active") : `${t("mailbox.active")} (${count})`
   }
-  const currentRequestScope = () => ({ authority: currentAuthority(), view: MAILBOX_VIEW, search: currentSearch() })
+  const currentRequestScope = () => ({
+    authority: currentAuthority(),
+    view: MAILBOX_VIEW,
+    search: currentSearch() ? `${searchLocale()}\u0000${currentSearch()}` : "",
+  })
   const retryUnavailable = () => loading() || !appStore.connected
   const baseLoadIssue = () => {
     const issue = loadIssue()
@@ -163,12 +176,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         const label = projectDirectoryLabel(item.taskDirectory, t("task.project.unknown"))
         grouped.set(item.taskDirectory, {
           directory: item.taskDirectory,
-          name: projectLedgerDisplayName({
-            directory: item.taskDirectory,
-            customName: workLedgerProject(item.taskDirectory)?.title,
-            unknownName: t("task.project.unknown"),
-            implicitProjectName: t("work_ledger.implicit_project"),
-          }),
+          name: mailboxProjectName(item.taskDirectory),
           parent: label.parent,
           items: [item],
         })
@@ -276,7 +284,12 @@ export function createMailboxModel(props: MailboxPanelProps) {
     if (!appStore.connected || (append && continuationUnavailable())) return
     const authority = currentAuthority()
     const requestView = MAILBOX_VIEW
-    const requestedScope = { authority, view: requestView, search: currentSearch() }
+    const activeSearchQuery = currentSearch()
+    const requestedScope = {
+      authority,
+      view: requestView,
+      search: activeSearchQuery ? `${searchLocale()}\u0000${activeSearchQuery}` : "",
+    }
     const previousTail = items().at(-1)
     const previousCursor = cursor()
     let retainedTail: MailboxItem | undefined
@@ -315,16 +328,39 @@ export function createMailboxModel(props: MailboxPanelProps) {
         page = await loadMailbox({
           authority,
           view: requestView,
-          search: requestedScope.search,
+          search: "",
           limit: MAILBOX_PAGE_SIZE,
           cursor: nextCursor,
           signal: request.signal,
         })
         if (disposed || !request.owns(currentRequestScope())) return
-        refreshed = mergeItems(refreshed, page.items)
+        const pageItems = activeSearchQuery
+          ? page.items.filter((item) =>
+              matchesMailboxSearch(item, activeSearchQuery, {
+                translate: t,
+                projectName: mailboxProjectName(item.taskDirectory),
+              }),
+            )
+          : page.items
+        refreshed = mergeItems(refreshed, pageItems)
         nextCursor = page.nextCursor
+        if (!nextCursor) break
+        if (activeSearchQuery) {
+          if (append) {
+            if (refreshed.length >= MAILBOX_PAGE_SIZE) break
+          } else {
+            const oldestRaw = page.items.at(-1)
+            const coveredRetained =
+              !retainedTail ||
+              !oldestRaw ||
+              oldestRaw.createdAt < retainedTail.createdAt ||
+              (oldestRaw.createdAt === retainedTail.createdAt && oldestRaw.id <= retainedTail.id)
+            if (coveredRetained && refreshed.length >= MAILBOX_PAGE_SIZE) break
+          }
+          continue
+        }
         const oldest = refreshed.at(-1)
-        if (append || !retainedTail || !nextCursor || !oldest || oldest.createdAt < retainedTail.createdAt ||
+        if (append || !retainedTail || !oldest || oldest.createdAt < retainedTail.createdAt ||
           (oldest.createdAt === retainedTail.createdAt && oldest.id <= retainedTail.id)) break
       } while (true)
       const committed = request.commit(currentRequestScope(), () => {
@@ -556,7 +592,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   }
 
   createEffect(
-    on([() => appStore.connected, currentAuthority, currentSearch], ([connected]) => {
+    on([() => appStore.connected, currentAuthority, currentSearch, searchLocale], ([connected]) => {
       if (!connected) {
         requestOwner.abortAll()
         setItems([])

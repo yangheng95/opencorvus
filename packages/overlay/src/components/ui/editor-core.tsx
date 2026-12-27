@@ -1,7 +1,7 @@
 import { markdownEdit, type MarkdownCommand } from "../../utils/markdown-edits"
 import { taskChange, type TaskMarker } from "../../utils/markdown-source-map"
 import { indentUnit } from "@codemirror/language"
-import { Compartment, EditorSelection, EditorState } from "@codemirror/state"
+import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { isolateHistory, redo, undo } from "@codemirror/commands"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
@@ -153,6 +153,7 @@ export interface CodeEditorProps extends EditorRevealRequest, Omit<JSX.HTMLAttri
   initialReadingPosition?: CodeEditorReadingPosition
   onRetireReadingPosition?: (position: CodeEditorReadingPosition) => void
   onGoToLineShortcut?: () => void
+  onAddToChatShortcut?: () => void
   shouldFocusOnMount?: () => boolean
   readOnly?: boolean
   class?: string
@@ -177,6 +178,7 @@ export function createEditorCore(props: CodeEditorProps) {
     "initialReadingPosition",
     "onRetireReadingPosition",
     "onGoToLineShortcut",
+    "onAddToChatShortcut",
     "shouldFocusOnMount",
     "lineRange",
     "revealRevision",
@@ -252,6 +254,7 @@ export function createEditorCore(props: CodeEditorProps) {
   onMount(() => {
     if (!host) return
     const onGoToLineShortcut = local.onGoToLineShortcut
+    const onAddToChatShortcut = local.onAddToChatShortcut
     const initialSearchQuery = local.initialSearchQuery
     const onSearchQueryChange = local.onSearchQueryChange
     view = new EditorView({
@@ -273,6 +276,19 @@ export function createEditorCore(props: CodeEditorProps) {
             return true
           },
         }),
+        onAddToChatShortcut
+          ? Prec.high(
+              keymap.of([
+                {
+                  key: "Mod-Shift-l",
+                  run: () => {
+                    onAddToChatShortcut()
+                    return true
+                  },
+                },
+              ]),
+            )
+          : [],
         basicSetup,
         onGoToLineShortcut ? keymap.of(goToLineBindings.map((binding) => ({
           ...binding,

@@ -41,6 +41,8 @@
   "git_review.unstage_hunk": "Unstage hunk",
   "git_review.commit_staged": "Commit staged changes only",
   "git_review.commit_all": "Commit all changes",
+  "git_review.scope_changed_notice": "Staged files changed while drafting this commit. Confirm the new scope ({{scope}}) before generating or committing.",
+  "git_review.confirm_scope_action": "Confirm scope: {{scope}}",
   "git_review.confirm_delete": "Permanently delete the untracked file “{{file}}”? Git cannot recover it.",
   "git_review.confirm_discard": "Discard unstaged changes to “{{file}}”? This will replace the file with its indexed version.",
   "git_review.history": "History",

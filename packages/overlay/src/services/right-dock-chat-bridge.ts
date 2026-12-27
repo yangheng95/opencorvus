@@ -216,6 +216,63 @@ export function formatFileLineReference(input: FileLineReferenceInput): string {
   return single ? `${normalizedPath}:L${single}` : normalizedPath
 }
 
+export interface ActiveFileLineReference {
+  badge: string
+  reference: string
+  line: number
+}
+
+export function resolveFileLineReferenceTarget(input: {
+  filePath: string
+  inPreview: boolean
+  previewSelection?: DocumentSelection
+  sourceSelection?: {
+    line: number
+    startLine: number
+    endLine: number
+    selectedChars: number
+  } | null
+}): ActiveFileLineReference | undefined {
+  const filePath = input.filePath.trim()
+  if (!filePath) return undefined
+
+  if (input.previewSelection?.kind === "markdown" && input.previewSelection.lines) {
+    const [rawStart, rawEnd] = input.previewSelection.lines
+    if (Number.isInteger(rawStart) && rawStart >= 1 && Number.isInteger(rawEnd) && rawEnd >= 1) {
+      const startLine = Math.min(rawStart, rawEnd)
+      const endLine = Math.max(rawStart, rawEnd)
+      const reference = formatFileLineReference({ path: filePath, line: startLine, startLine, endLine })
+      if (!reference) return undefined
+      return {
+        badge: endLine > startLine ? `L${startLine}-L${endLine}` : `L${startLine}`,
+        reference,
+        line: startLine,
+      }
+    }
+  }
+
+  if (input.inPreview) return undefined
+
+  const info = input.sourceSelection
+  if (!info) {
+    const reference = formatFileLineReference({ path: filePath, line: 1 })
+    return reference ? { badge: "L1", reference, line: 1 } : undefined
+  }
+  const hasRange = info.selectedChars > 0 && info.endLine > info.startLine
+  const reference = formatFileLineReference({
+    path: filePath,
+    line: info.line,
+    startLine: info.selectedChars > 0 ? info.startLine : undefined,
+    endLine: info.selectedChars > 0 ? info.endLine : undefined,
+  })
+  if (!reference) return undefined
+  return {
+    badge: hasRange ? `L${info.startLine}-L${info.endLine}` : `L${info.line}`,
+    reference,
+    line: info.selectedChars > 0 ? info.startLine : info.line,
+  }
+}
+
 export function cleanTerminalOutputForCopy(rawText: string, maxLines = 80): string {
   const cleaned = stripAnsi(rawText)
     .replace(/\r\n/g, "\n")

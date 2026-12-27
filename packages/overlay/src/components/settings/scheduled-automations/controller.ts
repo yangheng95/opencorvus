@@ -15,6 +15,7 @@ import { loadProviderInfo } from "../../../services/config-load"
 import { closeConfigDialog } from "../../../services/config-dialog-control"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
 import { t } from "../../../utils/i18n"
+import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { randomUUID } from "../../../utils/random-id"
 import {
   type AutomationError, type AutomationMutationOwner, type AutomationRefreshRequest, type AutomationSuggestion,
@@ -421,7 +422,9 @@ export function createScheduledAutomationsController(
       const { targetSession } = automation
       const targetLines = [
         t("automations.linked_conversation"),
-        targetSession?.title || t("automations.session_target_unavailable"),
+        targetSession?.title
+          ? formatLocalizedSessionTitle(targetSession.title)
+          : t("automations.session_target_unavailable"),
         t("automations.session_target_exact", { session: sessionId }),
         targetSession?.directory,
       ].filter(Boolean)

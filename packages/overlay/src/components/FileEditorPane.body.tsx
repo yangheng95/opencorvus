@@ -53,6 +53,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       editorNavigation,
       setEditorNavigation,
       setSelectionInfo,
+      addSelectionOrFileToChat,
       revealFocusOrigin,
       folderTarget,
       revealRenderedDocument,
@@ -272,6 +273,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                 onSourceActive={sourceActive} onWheel={sourceActive}
                 onImagePaste={writable() && previewableFile() === "markdown" ? insertImages : undefined}
                 onGoToLineShortcut={() => runTextNavigation("goToLine")}
+                onAddToChatShortcut={addSelectionOrFileToChat}
                 readOnly={detachedDraft() || !writable() || fileEditorReserved()}
               />
               <Show when={storedHtmlPreview()}>

@@ -22,7 +22,7 @@ import { localeTag, t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { parentProjectPath, projectFileLocation, projectWebResource } from "../utils/server-path"
 import {
-  documentChatTarget, formatFileContextForChat, formatFileLineReference, sendContextToChat,
+  documentChatTarget, formatFileContextForChat, resolveFileLineReferenceTarget, sendContextToChat,
 } from "../services/right-dock-chat-bridge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { dialogOpeningFocusTarget } from "./ui/Dialog"
@@ -399,23 +399,16 @@ export function createFileDraftActions(
   const [sourceTarget, setSourceTarget] = createSignal<string>()
   const hasSourceSelection = () => !inPreview() && textContent() && (selectionInfo()?.selectedChars ?? 0) > 0
   const hasTextSelection = createMemo(() => !!selection.snapshot() || hasSourceSelection())
-  const currentLineRefBadge = createMemo(() => {
-    const info = selectionInfo()
-    if (!info) return "L1"
-    if (info.selectedChars > 0 && info.endLine > info.startLine) return `L${info.startLine}-L${info.endLine}`
-    return `L${info.line}`
-  })
-  const currentLineReference = createMemo(() => {
-    const filePath = fileLocation() || path()
-    if (!filePath) return ""
-    const info = selectionInfo()
-    return formatFileLineReference({
-      path: filePath,
-      line: info?.line,
-      startLine: info && info.selectedChars > 0 ? info.startLine : undefined,
-      endLine: info && info.selectedChars > 0 ? info.endLine : undefined,
-    })
-  })
+  const activeLineReference = createMemo(() =>
+    resolveFileLineReferenceTarget({
+      filePath: fileLocation() || path(),
+      inPreview: inPreview(),
+      previewSelection: selection.snapshot()?.selection,
+      sourceSelection: selectionInfo(),
+    }),
+  )
+  const currentLineRefBadge = createMemo(() => activeLineReference()?.badge ?? "")
+  const currentLineReference = createMemo(() => activeLineReference()?.reference ?? "")
   const lineCopy = createClipboardCopy({
     text: currentLineReference,
     label: () => t("file_editor.copy_ref_hint", { ref: currentLineReference() }),
@@ -494,7 +487,7 @@ export function createFileDraftActions(
   const saveAndLeave = () => leave.saveAndLeave(save)
 
   return {
-    returnToPreviousDocument, showContainingFolder, currentLineRefBadge, currentLineReference, lineCopy,
+    returnToPreviousDocument, showContainingFolder, activeLineReference, currentLineRefBadge, currentLineReference, lineCopy,
     breadcrumbSegments, addSelectionOrFileToChat, previewActive, selection, markdownOutput, syncScroll,
     setSyncScroll, markdownModel, stats, sourceActive, uploading, writingError, setWritingError,
     canWriteMarkdown, applyWriting, checkTask, insertImages, projectNotices, setSourceTarget,
