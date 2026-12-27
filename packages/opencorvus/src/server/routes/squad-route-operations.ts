@@ -1,4 +1,3 @@
-import { mapBounded } from "@/util/queue"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -10,13 +9,12 @@ import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfile, PromptProfileConfigSchema } from "@/agent/prompt-profile"
 import { Instance } from "@/project/instance"
-import { dependentMissionIDsForExpertSquad } from "@/mission/squad-dependencies"
+import { squadRemovalDirectories } from "@/mission/squad-dependencies"
 import { Session } from "@/session"
 import z from "zod"
 import { Auth } from "@/auth"
 import { assertActiveProjectSession } from "../active-project-session"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
-import { Project } from "@/project/project"
 import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
@@ -89,6 +87,7 @@ export async function replacePackageReferences(input: {
   replacementID: typeof BASE_EXPERT_SQUAD_ID
   projectDirectory: string
 }): Promise<{ global: number; projects: number; sessions: number }> {
+  const directories = await packageRoute(() => squadRemovalDirectories(input))
   const replaced = { global: 0, projects: 0, sessions: 0 }
   if (input.installationScope === "global") {
     const global = await Config.getGlobal()
@@ -100,36 +99,9 @@ export async function replacePackageReferences(input: {
       })
     }
   }
-  const registeredProjects = [...Project.list()]
-  if (!registeredProjects.some((project) => project.id === Instance.project.id)) {
-    registeredProjects.push(Instance.project)
-  }
-  const projectTargets =
-    input.installationScope === "project"
-      ? [{ directory: input.projectDirectory, localOverride: false }]
-      : await mapBounded(registeredProjects, 8, async (project) => {
-          const localOverride = (await ExpertSquadRegistry.discoverInstalledPackageIdentities(project.worktree)).some(
-            (identity) => identity.id === input.id && identity.location === "project",
-          )
-          return { directory: project.worktree, localOverride }
-        })
-  const affectedDirectories = projectTargets.filter((target) => !target.localOverride).map((target) => target.directory)
-  // Mission visible expert squad catalogs are immutable launch history. Block
-  // uninstall when any non-deleted Mission in the affected scope(s) holds this
-  // package so active or resumable Missions cannot be stranded on next wake.
-  const dependentMissionIDs = dependentMissionIDsForExpertSquad({
-    expertSquadID: input.id,
-    directories: affectedDirectories,
-  })
-  if (dependentMissionIDs.length > 0) {
-    throw new ExpertSquadPackageError({
-      message: `Cannot uninstall expert squad ${JSON.stringify(input.id)} because Mission(s) ${dependentMissionIDs.join(", ")} require it in their held visible catalog. Delete those Mission(s) before uninstalling.`,
-    })
-  }
-  for (const target of projectTargets) {
-    if (target.localOverride) continue
+  for (const directory of directories) {
     await Instance.provide({
-      directory: target.directory,
+      directory,
       fn: async () => {
         const projectConfig = await Config.getProject()
         if (PromptProfileConfigSchema.parse(projectConfig.prompt_profile).active === input.id) {

@@ -17,12 +17,13 @@ type FileOperationTracker = <T>(operation: () => Promise<T>) => Promise<T>
  * executor can replace this implementation without changing package code.
  */
 export type ExecutionFiles = ToolFiles & {
+  rmdir(path: string): Promise<void>
   readBounded: typeof readBoundedRegularFile
   readTextPage: typeof readTextFilePage
 }
 
 export function createPluginToolFilesHost(track: FileOperationTracker, scope: { taskID: string }): ExecutionFiles {
-  const capsuleOperation = async (operation: keyof ToolFiles, args: unknown[]) => {
+  const capsuleOperation = async (operation: keyof ToolFiles | "rmdir", args: unknown[]) => {
     const binding = readTaskProcessBinding(scope.taskID)
     if (binding.protocol !== TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL) {
       throw new Error(`Task ${scope.taskID} package-tool filesystem does not have a Capsule binding`)
@@ -46,6 +47,7 @@ export function createPluginToolFilesHost(track: FileOperationTracker, scope: { 
     "realpath",
     "rename",
     "rm",
+    "rmdir",
     "stat",
     "writeFile",
   ] as const

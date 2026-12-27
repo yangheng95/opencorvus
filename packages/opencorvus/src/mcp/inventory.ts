@@ -78,7 +78,7 @@ function immutableCapabilitySnapshot(input: {
   })
 }
 
-export function assertValidServerCapabilityInventory(
+function assertValidServerCapabilityInventory(
   connection: Pick<McpConnection, "key" | "catalogOwnerRef">,
   snapshot: Pick<ScopedCapabilitySnapshot, "tool_definitions" | "prompt_definitions">,
 ): void {
@@ -113,13 +113,14 @@ export function commitConnectionCapabilityInventory(
   },
 ): ScopedCapabilitySnapshot | undefined {
   const snapshot = immutableCapabilitySnapshot(input)
-  assertValidServerCapabilityInventory(connection, snapshot)
   if (connection.listChangeGeneration !== expected.generation) return undefined
   if (connection.capabilitySnapshot !== expected.snapshot) {
     return connection.capabilitySnapshot.inventory_revision === snapshot.inventory_revision
       ? connection.capabilitySnapshot
       : undefined
   }
+  assertValidServerCapabilityInventory(connection, snapshot)
+  connection.validatePublication?.(snapshot)
   connection.capabilitySnapshot = snapshot
   return snapshot
 }

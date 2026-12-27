@@ -1,6 +1,7 @@
 import {
   type McpState,
   type McpConnection,
+  type ScopedCapabilitySnapshot,
   Status,
   log,
   type McpEntry,
@@ -32,26 +33,20 @@ import { runWithIndependentProjectIdentity } from "../project/independent-projec
 import { entries } from "@/util/object"
 import { closeHostSessionServer, state } from "./instance-state"
 
-function assertNoCrossServerRuntimeNameCollision(
-  state: McpState,
-  candidateName: string,
-  candidateConnection: McpConnection,
-) {
-  const capabilities: Array<{ serverID: string; capabilityName: string; value: null }> = []
-  for (const [serverID, connection] of Object.entries(state.connections)) {
-    if (serverID === candidateName) continue
-    for (const tool of connection.capabilitySnapshot.tool_definitions) {
-      capabilities.push({ serverID, capabilityName: tool.name, value: null })
-    }
+function validateProjectInventory(state: McpState, name: string, candidate: ScopedCapabilitySnapshot) {
+  const inventories = Object.entries(state.connections)
+    .filter(([key, connection]) => key !== name && connection.ownerGeneration === state.durableGeneration[key])
+    .map(([serverID, connection]) => ({ serverID, snapshot: connection.capabilitySnapshot }))
+  inventories.push({ serverID: name, snapshot: candidate })
+  for (const kind of ["tool_definitions", "prompt_definitions"] as const) {
+    projectMcpRuntimeNames({
+      ownerRef: kind === "tool_definitions" ? "mcp-config" : "mcp-config:prompt",
+      separator: "_",
+      capabilities: inventories.flatMap(({ serverID, snapshot }) =>
+        snapshot[kind].map(({ name: capabilityName }) => ({ serverID, capabilityName, value: null })),
+      ),
+    })
   }
-  for (const tool of candidateConnection.capabilitySnapshot.tool_definitions) {
-    capabilities.push({ serverID: candidateName, capabilityName: tool.name, value: null })
-  }
-  projectMcpRuntimeNames({
-    ownerRef: "mcp-config",
-    separator: "_",
-    capabilities,
-  })
 }
 
 function publishRuntimeConnection(
@@ -61,6 +56,13 @@ function publishRuntimeConnection(
   status: Status,
   statusIdentity: string,
 ) {
+  validateProjectInventory(state, name, connection.capabilitySnapshot)
+  const generation = connection.ownerGeneration
+  connection.validatePublication = (snapshot) => {
+    if (state.connections[name] !== connection || state.durableGeneration[name] !== generation)
+      throw new CatalogBindingStaleError([`mcp.${name}.generation`])
+    validateProjectInventory(state, name, snapshot)
+  }
   state.connections[name] = connection
   state.clients[name] = connection.client
   state.status[name] = status
@@ -117,12 +119,12 @@ function startConnection(
         queueConnectionCleanup(state, key, cleanup)
       },
     })
-    if (
-      state.connecting[key] !== connection ||
-      state.connectingIdentity[key] !== identity ||
-      state.durableIdentity[key] !== ownerIdentity ||
-      state.durableGeneration[key] !== ownerGeneration
-    ) {
+    const ownsAttempt = () =>
+      state.connecting[key] === connection &&
+      state.connectingIdentity[key] === identity &&
+      state.durableIdentity[key] === ownerIdentity &&
+      state.durableGeneration[key] === ownerGeneration
+    if (!ownsAttempt()) {
       await closeOrQueueUnpublished(state, key, result.mcpConnection)
       return
     }
@@ -134,31 +136,23 @@ function startConnection(
         await rejectReplacementAfterCloseFailure(state, key, result.mcpConnection, error)
       }
     }
-    if (
-      state.connecting[key] !== connection ||
-      state.connectingIdentity[key] !== identity ||
-      state.durableIdentity[key] !== ownerIdentity ||
-      state.durableGeneration[key] !== ownerGeneration ||
-      state.connections[key] !== existingConnection
-    ) {
+    if (!ownsAttempt() || state.connections[key] !== existingConnection) {
       await closeOrQueueUnpublished(state, key, result.mcpConnection)
       return
     }
     if (result.mcpConnection) {
       try {
-        assertNoCrossServerRuntimeNameCollision(state, key, result.mcpConnection)
+        result.mcpConnection.ownerGeneration = ownerGeneration
+        publishRuntimeConnection(state, key, result.mcpConnection, result.status, identity)
       } catch (collisionError) {
         await closeOrQueueUnpublished(state, key, result.mcpConnection)
+        if (!ownsAttempt() || state.connections[key] !== existingConnection) return
         state.status[key] = { status: "failed", error: errorMessage(collisionError) }
         state.statusIdentity[key] = identity
         delete state.connections[key]
         delete state.clients[key]
         return
       }
-      state.status[key] = result.status
-      state.statusIdentity[key] = identity
-      result.mcpConnection.ownerGeneration = ownerGeneration
-      publishRuntimeConnection(state, key, result.mcpConnection, result.status, identity)
     } else {
       state.status[key] = result.status
       state.statusIdentity[key] = identity
@@ -361,7 +355,7 @@ export async function add(name: string, mcp: Config.Mcp) {
       queueConnectionCleanup(s, name, cleanup)
     },
   })
-  if (!ownerStillCurrent()) {
+  if (!ownerStillCurrent() || s.connections[name] !== existing) {
     await closeOrQueueUnpublished(s, name, result.mcpConnection)
     return { status: s.status }
   }
@@ -376,6 +370,14 @@ export async function add(name: string, mcp: Config.Mcp) {
       status: s.status,
     }
   }
+  if (existing) {
+    try {
+      validateProjectInventory(s, name, result.mcpConnection.capabilitySnapshot)
+    } catch (error) {
+      await closeOrQueueUnpublished(s, name, result.mcpConnection)
+      throw error
+    }
+  }
   try {
     await closeConnection(name, existing)
   } catch (error) {
@@ -385,8 +387,19 @@ export async function add(name: string, mcp: Config.Mcp) {
     await closeOrQueueUnpublished(s, name, result.mcpConnection)
     return { status: s.status }
   }
-  result.mcpConnection.ownerGeneration = durableIdentity === inputIdentity ? durableGeneration : undefined
-  publishRuntimeConnection(s, name, result.mcpConnection, result.status, mcpConfigIdentity(mcp))
+  result.mcpConnection.ownerGeneration = durableGeneration
+  try {
+    publishRuntimeConnection(s, name, result.mcpConnection, result.status, inputIdentity)
+  } catch (error) {
+    await closeOrQueueUnpublished(s, name, result.mcpConnection)
+    if (ownerStillCurrent() && s.connections[name] === existing) {
+      delete s.connections[name]
+      delete s.clients[name]
+      s.status[name] = { status: "failed", error: errorMessage(error) }
+      s.statusIdentity[name] = inputIdentity
+    }
+    throw error
+  }
 
   return {
     status: s.status,

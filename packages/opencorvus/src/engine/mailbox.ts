@@ -196,6 +196,8 @@ export function formatSettledAssistantExcerpt(
   return `${codePoints.slice(0, MAILBOX_SETTLED_EXCERPT_MAX_CHARS - 1).join("").trimEnd()}…`
 }
 
+const SETTLEMENT_BATCH_SIZE = 500
+
 function settledAssistantOutcomes(rows: readonly MailboxSourceRow[]): Map<string, string> {
   const messageIDs = [
     ...new Set(
@@ -205,20 +207,22 @@ function settledAssistantOutcomes(rows: readonly MailboxSourceRow[]): Map<string
         .filter((id): id is string => Boolean(id)),
     ),
   ]
-  if (messageIDs.length === 0) return new Map()
-  const partRows = Database.use((db) =>
-    db
-      .select({ messageID: PartTable.message_id, data: PartTable.data })
-      .from(PartTable)
-      .where(and(inArray(PartTable.message_id, messageIDs), sql`json_extract(${PartTable.data}, '$.type') = 'text'`))
-      .orderBy(asc(PartTable.time_created), asc(PartTable.id))
-      .all(),
-  )
   const grouped = new Map<string, Array<{ type?: unknown; text?: unknown; ignored?: unknown; synthetic?: unknown }>>()
-  for (const part of partRows) {
-    const bucket = grouped.get(part.messageID) ?? []
-    bucket.push(part.data as { type?: unknown; text?: unknown; ignored?: unknown; synthetic?: unknown })
-    grouped.set(part.messageID, bucket)
+  for (let offset = 0; offset < messageIDs.length; offset += SETTLEMENT_BATCH_SIZE) {
+    const ids = messageIDs.slice(offset, offset + SETTLEMENT_BATCH_SIZE)
+    const partRows = Database.use((db) =>
+      db
+        .select({ messageID: PartTable.message_id, data: PartTable.data })
+        .from(PartTable)
+        .where(and(inArray(PartTable.message_id, ids), sql`json_extract(${PartTable.data}, '$.type') = 'text'`))
+        .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+        .all(),
+    )
+    for (const part of partRows) {
+      const bucket = grouped.get(part.messageID) ?? []
+      bucket.push(part.data as { type?: unknown; text?: unknown; ignored?: unknown; synthetic?: unknown })
+      grouped.set(part.messageID, bucket)
+    }
   }
   const outcomes = new Map<string, string>()
   for (const [messageID, parts] of grouped) {
@@ -392,7 +396,6 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
   const search = input.search?.trim().toLowerCase() ?? ""
   const state = mailboxState()
   const allRows = allMailboxSourceRows()
-  const settledOutcomes = settledAssistantOutcomes(allRows)
   let activeCount = 0
   let archivedCount = 0
   let unreadCount = 0
@@ -411,25 +414,41 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
     if (itemState?.deletedAt !== undefined) return false
     const inView = view === "archived" ? itemState?.archivedAt !== undefined : itemState?.archivedAt === undefined
     if (!inView) return false
-    if (search) {
-      const item = mailboxItemFromRow({ row, state: itemState, settledOutcomes })
-      const fields = [item.subject, item.body, item.sourceAgentID, item.expertSquadID, item.taskTitle,
-        item.taskDirectory, item.taskDirectory.replaceAll("\\", "/"), row.projectName]
-      if (!fields.some(value => value?.toLowerCase().includes(search))) return false
-    }
     if (!input.cursor) return true
     return (
       row.event.emitted_at < input.cursor.createdAt ||
       (row.event.emitted_at === input.cursor.createdAt && row.event.id < input.cursor.id)
     )
   })
-  const hasMore = pageRows.length > limit
-  const scannedRows = pageRows.slice(0, limit)
-  const items = scannedRows.map((row) => mailboxItemFromRow({ row, state: state.get(row.event.id), settledOutcomes }))
-  const cursorRow = hasMore ? scannedRows.at(-1)?.event : undefined
+  const items: MailboxItem[] = []
+  let hasMore = false
+  const batchSize = search ? SETTLEMENT_BATCH_SIZE : limit
+  for (let offset = 0; offset < pageRows.length; offset += batchSize) {
+    const batch = pageRows.slice(offset, offset + batchSize)
+    const settledOutcomes = settledAssistantOutcomes(batch)
+    for (const row of batch) {
+      const item = mailboxItemFromRow({ row, state: state.get(row.event.id), settledOutcomes })
+      if (search) {
+        const fields = [item.subject, item.body, item.sourceAgentID, item.expertSquadID, item.taskTitle,
+          item.taskDirectory, item.taskDirectory.replaceAll("\\", "/"), row.projectName]
+        if (!fields.some(value => value?.toLowerCase().includes(search))) continue
+      }
+      if (items.length === limit) {
+        hasMore = true
+        break
+      }
+      items.push(item)
+    }
+    if (!search) {
+      hasMore = pageRows.length > limit
+      break
+    }
+    if (hasMore) break
+  }
+  const last = hasMore ? items.at(-1) : undefined
   return MailboxPage.parse({
     items,
-    nextCursor: cursorRow ? { createdAt: cursorRow.emitted_at, id: cursorRow.id } : null,
+    nextCursor: last ? { createdAt: last.createdAt, id: last.id } : null,
     unreadCount,
     activeCount,
     archivedCount,

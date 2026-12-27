@@ -20,6 +20,7 @@ export const nativeToolFiles = Object.freeze({
   realpath: nativeFiles.realpath,
   rename: nativeFiles.rename,
   rm: nativeFiles.rm,
+  rmdir: nativeFiles.rmdir,
   stat: nativeFiles.stat,
   writeFile: nativeFiles.writeFile,
 }) as ExecutionFiles

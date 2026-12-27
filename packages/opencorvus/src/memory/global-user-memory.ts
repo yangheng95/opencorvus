@@ -107,6 +107,7 @@ export namespace GlobalUserMemory {
     taskID?: string
     abort?: AbortSignal
   }): Promise<{ status: z.infer<typeof GlobalUserMemoryStatusSchema>; revision: number }> {
+    input?.abort?.throwIfAborted()
     // The recovery deadline belongs to a live instance. The model and policy
     // are global even when a session supplies that lifecycle and attribution.
     const run = () => withKeyedLock(
@@ -118,7 +119,7 @@ export namespace GlobalUserMemory {
     )
     if (Instance.current()) return run()
     const directory = memoryDirectory(input?.sessionID)
-    if (directory) return Instance.provide({ directory, fn: run })
+    if (directory) return Instance.provide({ directory, signal: input?.abort, fn: run })
     const snapshot = read()
     return { status: snapshot.pendingChanges > 0 ? "unavailable" : "idle", revision: snapshot.revision }
   }

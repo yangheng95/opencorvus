@@ -11,17 +11,21 @@ function isNfcContinuation(character: string): boolean {
   return code !== undefined && ((code >= 0x1161 && code <= 0x1175) || (code >= 0x11a8 && code <= 0x11c2))
 }
 
+export function normalizeMemoryText(source: string) {
+  return source.replace(/\0/g, " ").normalize("NFC")
+}
+
 /** Versioned persisted full-text search (FTS) text contract: replaces NUL bytes so
  * SQLite FTS5 C-string highlight cannot truncate, composes to NFC so decomposed Hangul
  * and accents match canonical queries, and separates Han characters. */
 export function memoryIndexTextV1(source: string): string {
-  return source.replace(/\0/g, " ").normalize("NFC").replace(HAN_BOUNDARY, " $& ")
+  return normalizeMemoryText(source).replace(HAN_BOUNDARY, " $& ")
 }
 
 // Compose before extracting words so a combining accent cannot split a filename mid-word.
 export function memoryQueryTerms(raw: string, grouping: "words" | "hyphenated" = "words"): string[] {
   const pattern = grouping === "hyphenated" ? /[\p{L}\p{M}\p{N}_-]+/gu : /[\p{L}\p{M}\p{N}_]+/gu
-  return raw.normalize("NFC").match(pattern) ?? []
+  return normalizeMemoryText(raw).match(pattern) ?? []
 }
 
 export function memoryFtsPhrases(raw: string, maxTerms?: number) {

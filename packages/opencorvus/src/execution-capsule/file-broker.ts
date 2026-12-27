@@ -9,7 +9,7 @@ import { EXECUTION_CAPSULE_FILE_WORKER_SOURCE, decodeCapsuleBase64 } from "./fil
 import { Filesystem } from "@/util/filesystem"
 import { PhysicalOperationScope } from "@/util/physical-operation-scope"
 
-type Operation = keyof ToolFiles | "streamFile"
+type Operation = keyof ToolFiles | "rmdir" | "streamFile"
 const operationPathIndexes: Partial<Record<Operation, readonly number[]>> = {
   access: [0],
   copyFile: [0, 1],
@@ -23,6 +23,7 @@ const operationPathIndexes: Partial<Record<Operation, readonly number[]>> = {
   realpath: [0],
   rename: [0, 1],
   rm: [0],
+  rmdir: [0],
   stat: [0],
   writeFile: [0],
 }
@@ -134,7 +135,7 @@ export async function executeCapsuleFileOperation(input: {
   cwd: string
   args: unknown[]
   signal?: AbortSignal
-} & ({ operation: "streamFile"; consume: (chunk: Uint8Array) => void } | { operation: keyof ToolFiles })): Promise<unknown> {
+} & ({ operation: "streamFile"; consume: (chunk: Uint8Array) => void } | { operation: Exclude<Operation, "streamFile"> })): Promise<unknown> {
   const physical = PhysicalOperationScope.current()
   const signal = input.signal && physical ? AbortSignal.any([input.signal, physical.signal]) : input.signal ?? physical?.signal
   signal?.throwIfAborted()

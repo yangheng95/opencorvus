@@ -28,8 +28,9 @@ export namespace SessionCommand {
 
   function runInCommandOrder<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
     const previous = commandOrderQueues.get(sessionID) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(fn)
-    const tracked = next.finally(() => {
+    const next = previous.then(fn)
+    const tracked = next.then(() => undefined, () => undefined)
+    void tracked.then(() => {
       if (commandOrderQueues.get(sessionID) === tracked) commandOrderQueues.delete(sessionID)
     })
     commandOrderQueues.set(sessionID, tracked)
@@ -165,92 +166,6 @@ export namespace SessionCommand {
     prompt: (input: PromptInput, hooks: { prepared: PreparedUserMessage }) => Promise<Message.WithParts>,
   ) {
     log.info("command", input)
-    const cmd = await Command.get(input.command, input.sessionID)
-    const session = await Session.get(input.sessionID)
-    const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
-    const config = await layers.effective()
-    const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))
-    if (!PrimaryAssistantRegistry.isID(requestedAgentID)) {
-      const message = `Command agent ${JSON.stringify(requestedAgentID)} is not a primary assistant`
-      const error = new Command.ArgumentsError({
-        command: input.command,
-        reason: "invalid",
-        message,
-      })
-      await Bus.publishAfterCommit(Session.Event.Error, {
-        sessionID: input.sessionID,
-        orderKey: sessionLifecycleOrderKey(input.sessionID),
-        error: new NamedError.Unknown({ message }).toObject(),
-      })
-      throw error
-    }
-    const identity = await resolveSessionMessageIdentity({ session, requestedAgentID, config })
-
-    const args = Command.parseArguments(input.arguments)
-
-    const template =
-      cmd.source === "mcp"
-        ? { text: await readMcpTemplate(cmd, args, input.arguments), files: [] }
-        : renderStaticTemplate(cmd, args, input.arguments)
-
-    const selected = cmd.model || input.model
-    const modelPreflight = await preflightUserMessageModel({
-      prompt: {
-        sessionID: input.sessionID,
-        model: selected ? Provider.parseModel(selected) : undefined,
-        variant: input.variant,
-      },
-      config, identity, layers,
-      requireAvailableModel: true,
-    }).catch(async e => {
-      if (Provider.ModelNotFoundError.isInstance(e)) {
-        const { providerID, modelID, suggestions } = e.data
-        const hint = suggestions?.length ? ` Did you mean: ${suggestions.join(", ")}?` : ""
-        await Bus.publishAfterCommit(Session.Event.Error, {
-          sessionID: input.sessionID,
-          orderKey: sessionLifecycleOrderKey(input.sessionID),
-          error: new NamedError.Unknown({ message: `Model not found: ${providerID}/${modelID}.${hint}` }).toObject(),
-        })
-      }
-      throw e
-    })
-    const templateParts = await resolvePromptParts(template.text.trim(), template.files)
-    const { parts } = await Plugin.trigger(
-      "command.execute.before",
-      {
-        command: input.command,
-        sessionID: input.sessionID,
-        arguments: input.arguments,
-      },
-      { parts: [...templateParts, ...(input.parts ?? [])] },
-    )
-    const hasContent = parts.some((part) => part.type !== "text" || part.text.trim().length > 0)
-    if (!hasContent) {
-      throw new Command.ArgumentsError({
-        command: input.command,
-        reason: "invalid",
-        message: `Command ${JSON.stringify(input.command)} expanded to empty content.`,
-      })
-    }
-
-    const promptInput = conversationExecutionPrompt(session, PromptInput.parse({
-      sessionID: input.sessionID,
-      author: "user",
-      messageID: input.messageID,
-      model: modelPreflight.model,
-      agent: identity.agentID,
-      byteMaterializationProjectID: session.projectID,
-      extra: {
-        ...ProjectMemory.userInputExtra({
-          surface: "session.command",
-          literalText: `/${input.command}${input.arguments ? ` ${input.arguments}` : ""}`,
-        }),
-        ...input.extra,
-      },
-      parts,
-      variant: input.variant,
-    }), typeof input.extra?.taskID === "string" ? input.extra.taskID : undefined)
-
     // Capture inbox entries that were already ahead of this command when it
     // arrived, then serialize execution behind them so busy direct commands
     // never overtake older FIFO inbox items or share another item's reply.
@@ -261,6 +176,91 @@ export namespace SessionCommand {
     ])
 
     return await runInCommandOrder(input.sessionID, async () => {
+      const cmd = await Command.get(input.command, input.sessionID)
+      const session = await Session.get(input.sessionID)
+      const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
+      const config = await layers.effective()
+      const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))
+      if (!PrimaryAssistantRegistry.isID(requestedAgentID)) {
+        const message = `Command agent ${JSON.stringify(requestedAgentID)} is not a primary assistant`
+        const error = new Command.ArgumentsError({
+          command: input.command,
+          reason: "invalid",
+          message,
+        })
+        await Bus.publishAfterCommit(Session.Event.Error, {
+          sessionID: input.sessionID,
+          orderKey: sessionLifecycleOrderKey(input.sessionID),
+          error: new NamedError.Unknown({ message }).toObject(),
+        })
+        throw error
+      }
+      const identity = await resolveSessionMessageIdentity({ session, requestedAgentID, config })
+
+      const args = Command.parseArguments(input.arguments)
+
+      const template =
+        cmd.source === "mcp"
+          ? { text: await readMcpTemplate(cmd, args, input.arguments), files: [] }
+          : renderStaticTemplate(cmd, args, input.arguments)
+
+      const selected = cmd.model || input.model
+      const modelPreflight = await preflightUserMessageModel({
+        prompt: {
+          sessionID: input.sessionID,
+          model: selected ? Provider.parseModel(selected) : undefined,
+          variant: input.variant,
+        },
+        config, identity, layers,
+        requireAvailableModel: true,
+      }).catch(async e => {
+        if (Provider.ModelNotFoundError.isInstance(e)) {
+          const { providerID, modelID, suggestions } = e.data
+          const hint = suggestions?.length ? ` Did you mean: ${suggestions.join(", ")}?` : ""
+          await Bus.publishAfterCommit(Session.Event.Error, {
+            sessionID: input.sessionID,
+            orderKey: sessionLifecycleOrderKey(input.sessionID),
+            error: new NamedError.Unknown({ message: `Model not found: ${providerID}/${modelID}.${hint}` }).toObject(),
+          })
+        }
+        throw e
+      })
+      const templateParts = await resolvePromptParts(template.text.trim(), template.files)
+      const { parts } = await Plugin.trigger(
+        "command.execute.before",
+        {
+          command: input.command,
+          sessionID: input.sessionID,
+          arguments: input.arguments,
+        },
+        { parts: [...templateParts, ...(input.parts ?? [])] },
+      )
+      const hasContent = parts.some((part) => part.type !== "text" || part.text.trim().length > 0)
+      if (!hasContent) {
+        throw new Command.ArgumentsError({
+          command: input.command,
+          reason: "invalid",
+          message: `Command ${JSON.stringify(input.command)} expanded to empty content.`,
+        })
+      }
+
+      const promptInput = conversationExecutionPrompt(session, PromptInput.parse({
+        sessionID: input.sessionID,
+        author: "user",
+        messageID: input.messageID,
+        model: modelPreflight.model,
+        agent: identity.agentID,
+        byteMaterializationProjectID: session.projectID,
+        extra: {
+          ...ProjectMemory.userInputExtra({
+            surface: "session.command",
+            literalText: `/${input.command}${input.arguments ? ` ${input.arguments}` : ""}`,
+          }),
+          ...input.extra,
+        },
+        parts,
+        variant: input.variant,
+      }), typeof input.extra?.taskID === "string" ? input.extra.taskID : undefined)
       await waitForPriorInboxEntries(input.sessionID, priorInboxIDs)
       // Bind the final plugin-edited parts to the selection checked before expansion.
       Database.immediateTransaction(db => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))

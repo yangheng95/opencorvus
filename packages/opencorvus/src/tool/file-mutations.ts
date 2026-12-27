@@ -4,6 +4,7 @@ import type { BigIntStats } from "node:fs"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { FileTime } from "@/file/time"
 import { FileWriteConflictError } from "@/file/content-revision"
+import type { ExecutionFiles } from "./plugin-tool-files-host"
 import type { Tool } from "./tool"
 
 type Undo = { file: string; published: boolean; restore: () => Promise<void> }
@@ -255,7 +256,7 @@ async function replace(
   }
 }
 
-export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "sessionID" | "messageID" | "abort">) {
+export function fileMutations(files: ToolFiles & Pick<ExecutionFiles, "rmdir">, ctx: Pick<Tool.Context, "sessionID" | "messageID" | "abort">) {
   const undo: Undo[] = []
   const planned = new Map<string, Revision>()
   const published = new Map<string, Publication>()
@@ -313,9 +314,12 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
           const currentStat = await leaf(files, dir)
           if (!currentStat) return
           if (!currentStat.isDirectory() || mutationStamp(currentStat).identity !== createdIdentity) return
-          const remaining = await files.readdir(dir)
-          if (remaining.length > 0) return
-          await files.rm(dir, { recursive: true, force: false })
+          try {
+            await files.rmdir(dir)
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code
+            if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST" && code !== "EBUSY") throw error
+          }
         })
         publishedDir()
       }

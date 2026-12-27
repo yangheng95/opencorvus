@@ -289,19 +289,36 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-async function observeTarget(filePath: string, executableAfter?: boolean, afterMode?: number, inspectDiskCase = false) {
+async function observeTarget(filePath: string) {
   const directory = await existingRewindDirectory(filePath)
   if (!directory) return
   const bytes = await smallRegularFile(filePath)
-  if (bytes && process.platform !== "win32") {
-    const mode = (await lstat(filePath)).mode & 0o777
-    if (afterMode !== undefined && mode !== (afterMode & 0o777)) return
-    if (afterMode === undefined && executableAfter !== undefined && Boolean(mode & 0o100) !== executableAfter) return
-  }
-  if (bytes !== null) {
-    const baseName = bytes && inspectDiskCase ? await exactBaseNameOnDisk(filePath) : undefined
-    return { directory, hash: bytes && sha256(bytes), baseName }
-  }
+  if (bytes === null) return
+  const mode = bytes && process.platform !== "win32" ? (await lstat(filePath)).mode & 0o777 : undefined
+  const baseName = bytes ? await exactBaseNameOnDisk(filePath) : undefined
+  return { directory, hash: bytes && sha256(bytes), baseName, mode }
+}
+
+type Observation = Awaited<ReturnType<typeof observeTarget>>
+
+function matchesBefore(file: FileCheckpointEntry, current: Observation) {
+  if (!current || file.existedBefore !== Boolean(current.hash)) return false
+  if (!file.existedBefore) return true
+  return current.hash === file.beforeHash && current.baseName === path.basename(file.filePath) &&
+    (file.beforeMode === undefined || process.platform === "win32" || current.mode === file.beforeMode)
+}
+
+async function atRewindTarget(file: FileCheckpointEntry) {
+  return matchesBefore(file, await observeTarget(file.filePath))
+}
+
+function matchesAfter(current: Observation, change: PreparedChange): current is NonNullable<Observation> {
+  if (!current || current.hash !== change.after) return false
+  if (!current.hash) return true
+  if (current.baseName !== (change.afterBaseName ?? path.basename(change.filePath))) return false
+  if (current.mode === undefined) return true
+  if (change.afterMode !== undefined) return current.mode === change.afterMode
+  return change.executableAfter === undefined || Boolean(current.mode & 0o100) === change.executableAfter
 }
 
 // The same session lock protects staging, publication and restart reconciliation.
@@ -339,8 +356,7 @@ async function recoverRewind(sessionID: string, publish: PublishRewind) {
     }
     const pending = receipt.pending
     if (pending) {
-      const current = await observeTarget(pending.filePath, undefined, pending.beforeMode)
-      if (current && current.hash === pending.beforeHash && pending.existedBefore === Boolean(current.hash)) {
+      if (await atRewindTarget(pending)) {
         receipt.files.push(pending.filePath)
       }
       delete receipt.pending
@@ -452,16 +468,13 @@ async function revertFiles(
           skippedFiles.push(filePath)
           continue
         }
-        const current = await observeTarget(filePath, executableAfter, afterMode, caseRename)
-        const beforeCaseMatches = !caseRename || !current?.hash || current.baseName === expectedBeforeBaseName
-        if (current && current.hash === first.beforeHash && beforeCaseMatches &&
-          (first.beforeMode === undefined || process.platform === "win32" || ((await lstat(filePath)).mode & 0o777) === first.beforeMode)) continue
-        const afterCaseMatches = !caseRename || !current?.hash || current.baseName === afterBaseName
-        if (!current || current.hash !== after || !afterCaseMatches) {
+        const current = await observeTarget(filePath)
+        if (matchesBefore(first, current)) continue
+        const change: PreparedChange = { filePath, afterBaseName, caseRename, after, executableAfter, afterMode }
+        if (!matchesAfter(current, change)) {
           skippedFiles.push(filePath)
           continue
         }
-        const change: PreparedChange = { filePath, afterBaseName, caseRename, after, executableAfter, afterMode }
         prepared.push(change)
         if (first.beforeHash) {
           const bytes = first.snapshot
@@ -507,9 +520,8 @@ async function revertFiles(
       if (receipt) receipt.forkedSessionID = rewind?.forkedSessionID
       for (const change of prepared) {
         const { filePath, afterBaseName, caseRename, after, replace, executableAfter, afterMode } = change
-        const current = await observeTarget(filePath, executableAfter, afterMode, caseRename)
-        const afterCaseMatches = !caseRename || !current?.hash || current.baseName === afterBaseName
-        if (!current || current.hash !== after || !afterCaseMatches) {
+        const current = await observeTarget(filePath)
+        if (!matchesAfter(current, change)) {
           skippedFiles.push(filePath)
           continue
         }
@@ -581,6 +593,7 @@ export const FileCheckpoints = {
   MAX_CHECKPOINTS_PER_SESSION,
   MAX_SINGLE_FILE_BYTES,
   afterImage,
+  atRewindTarget,
   record: recordFileCheckpoint,
   recordCommitted,
   list: listSessionCheckpoints,

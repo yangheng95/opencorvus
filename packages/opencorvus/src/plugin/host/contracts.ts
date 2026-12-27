@@ -80,11 +80,19 @@ export const PluginManifest = z.object({
   ),
 })
 
+export function pluginFileKind(specifier: string) {
+  const file = specifier.startsWith("file://") ? fileURLToPath(specifier) : specifier
+  const suffix = file.slice(file.lastIndexOf(".")).toLowerCase()
+  if (suffix === ".jsonc") return "jsonc"
+  if (suffix === ".json") return "json"
+  return "module"
+}
+
 export function readPluginManifest(plugin: string) {
   const manifestPath = plugin.startsWith("file://") ? fileURLToPath(plugin) : plugin
   const raw = readFileSync(manifestPath, "utf8")
   const errors: ParseError[] = []
-  const parsed: unknown = manifestPath.endsWith(".jsonc")
+  const parsed: unknown = pluginFileKind(manifestPath) === "jsonc"
     ? parseJsonc(raw, errors, { allowTrailingComma: true })
     : JSON.parse(raw)
   if (errors.length) throw new Error(`Invalid plugin manifest ${plugin} at offset ${errors[0]!.offset}`)

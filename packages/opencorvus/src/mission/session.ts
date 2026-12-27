@@ -505,6 +505,7 @@ type GlobalMissionProcessRecoveryCandidate = {
  */
 export function listGlobalMissionProcessRecoveryCandidates(input: {
   scopeProjectID?: string
+  directory?: string
   sessionID?: string
   afterSessionID?: string
   limit: number
@@ -521,6 +522,7 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
           eq(SessionTable.kind, "mission"),
           belongsToRegisteredProject(SessionTable.project_id),
           input.scopeProjectID ? eq(SessionTable.project_id, input.scopeProjectID) : undefined,
+          input.directory !== undefined ? eq(SessionTable.directory, input.directory) : undefined,
           input.sessionID ? eq(SessionTable.id, input.sessionID) : undefined,
           input.afterSessionID ? sql`${SessionTable.id} > ${input.afterSessionID}` : undefined,
           sql`json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL`,

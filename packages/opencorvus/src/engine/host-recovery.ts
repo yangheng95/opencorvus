@@ -188,6 +188,7 @@ const missionProjectReconciliationState = createInstanceState(
       liveTasks: () => {
         const page = listGlobalMissionProcessRecoveryCandidates({
           scopeProjectID: projectID,
+          directory,
           afterSessionID: heartbeatCursor,
           limit: MISSION_RECOVERY_PAGE_SIZE,
         })
@@ -229,6 +230,7 @@ async function requestMissionProjectReconciliation(input: {
     while (true) {
       const page = listGlobalMissionProcessRecoveryCandidates({
         scopeProjectID: input.projectID,
+        directory: input.directory,
         afterSessionID,
         limit: MISSION_RECOVERY_PAGE_SIZE,
       })
@@ -249,6 +251,7 @@ async function requestMissionProjectReconciliation(input: {
         // position in a page after independently completing siblings vanish.
         const current = listGlobalMissionProcessRecoveryCandidates({
           scopeProjectID: input.projectID,
+          directory: input.directory,
           sessionID: candidate.sessionID,
           limit: 1,
         })
@@ -455,14 +458,14 @@ async function settleInterruptedExecutionStops(input?: { scopeProjectWorktree?: 
         const projectID = Instance.project.id
         let cursor: string | undefined
         while (true) {
-          const page = listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: projectID, afterSessionID: cursor, limit: MISSION_RECOVERY_PAGE_SIZE })
+          const page = listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: projectID, directory, afterSessionID: cursor, limit: MISSION_RECOVERY_PAGE_SIZE })
           if (page.length === 0) break
           cursor = page.at(-1)!.sessionID
           await settledWork({ concurrency: MISSION_RECOVERY_CONCURRENCY, items: page, run: async candidate => {
             try {
               if (!await reconcileMissionRetention(candidate.sessionID)) return
               result.missionAttempted += 1
-              if (listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: projectID, sessionID: candidate.sessionID, limit: 1 }).length === 0)
+              if (listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: projectID, directory, sessionID: candidate.sessionID, limit: 1 }).length === 0)
                 result.missionCompleted += 1
             } catch (error) {
               result.missionAttempted += 1

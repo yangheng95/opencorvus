@@ -372,6 +372,7 @@ export type McpConnection = {
   capabilitySnapshot: ScopedCapabilitySnapshot
   listChangeGeneration: number
   catalogOwnerRef?: string
+  validatePublication?: (snapshot: ScopedCapabilitySnapshot) => void
   transport?: ClosableTransport
   command?: string[]
   cwd?: string

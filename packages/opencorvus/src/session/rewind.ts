@@ -17,6 +17,8 @@ import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
 
 const SessionRewindResultSchema = z.object({
   previewToken: z.string().min(1),
+  completeness: z.enum(["complete", "partial"]),
+  evictedCount: z.number().int().nonnegative(),
   sessionID: z.string(),
   targetMessageID: z.string(),
   messagesAfterTarget: z.number().int().nonnegative(),
@@ -68,7 +70,7 @@ function priorRewindBoundaries(sessionID: string, worktree: string, offsets: Map
   return boundaries
 }
 
-async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
+async function planRewind(sessionID: string, targetMessageID: string, inspectPending: boolean): Promise<SessionRewindPlan> {
   const { project, directory, worktree } = ProjectInstanceContext.use()
   const session = await Session.assertLineageInProject({ sessionID, projectID: project.id })
   // Linked worktrees share the project and Git objects, but not the files or their locks.
@@ -155,13 +157,10 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   // Bind the inclusive fork boundary and every later message (including
   // copied messages), even when a new turn has no file changes.
   const priorBoundaries = priorRewindBoundaries(sessionID, worktree, offsets)
-  const pendingAffectedFiles = await filterPendingAffectedFiles({
-    steps,
-    mixed,
-    priorBoundaries,
-    affectedFiles: [...affectedFiles].sort(),
-    worktree,
-  })
+  // An application receipt describes the entire boundary, including paths
+  // already restored on an earlier attempt. Only a preview filters those out.
+  const paths = [...affectedFiles].sort()
+  const pendingAffectedFiles = inspectPending ? await filterPendingAffectedFiles(steps, paths, worktree) : paths
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
     matched.map(record => record.id), steps, eviction, [...priorBoundaries],
@@ -182,25 +181,21 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   }
 }
 
-async function filterPendingAffectedFiles(input: {
-  steps: SessionRewindPlan["steps"]
-  mixed: Map<string, string>
-  priorBoundaries: Map<string, number>
-  affectedFiles: string[]
-  worktree: string
-}): Promise<string[]> {
-  if (input.affectedFiles.length === 0) return []
-  const boundaries = new Map(input.priorBoundaries)
+function preview(sessionID: string, targetMessageID: string) {
+  return planRewind(sessionID, targetMessageID, true)
+}
+
+async function filterPendingAffectedFiles(
+  steps: SessionRewindPlan["steps"],
+  affectedFiles: string[],
+  worktree: string,
+): Promise<string[]> {
+  if (affectedFiles.length === 0) return []
   const firstByKey = new Map<string, RewindFile>()
-  for (const [index, step] of input.steps.entries()) {
-    const resumeBefore = (file: string) => {
-      const key = Filesystem.normalizeForCompare(path.resolve(input.worktree, file))
-      const offset = boundaries.get(key)
-      return offset !== undefined && index >= offset && boundaries.delete(key)
-    }
-    const stepFiles: RewindFile[] = "messageID" in step
-      ? step.files.map((file) => (resumeBefore(file.filePath) ? { ...file, resumeBefore: true } : file))
-      : await Snapshot.checkpointFiles({ ...step, resumeBefore: step.files.filter(resumeBefore) }).catch(() => [])
+  // Resuming a partial application changes the expected after image only.
+  // The earliest before image always defines the preview target.
+  for (const step of steps) {
+    const stepFiles = "messageID" in step ? step.files : await Snapshot.checkpointFiles(step)
     for (const file of stepFiles) {
       const key = Filesystem.normalizeForCompare(path.resolve(file.filePath))
       if (!firstByKey.has(key)) firstByKey.set(key, file)
@@ -208,26 +203,11 @@ async function filterPendingAffectedFiles(input: {
   }
   const alreadyAtTarget = new Set<string>()
   for (const [key, first] of firstByKey) {
-    const resolved = path.resolve(first.filePath)
-    if (!first.existedBefore) {
-      if (!fs.existsSync(resolved)) alreadyAtTarget.add(key)
-      continue
-    }
-    if (first.beforeHash) {
-      try {
-        const stat = fs.lstatSync(resolved)
-        if (stat.isFile() && stat.size <= 16 * 1024 * 1024) {
-          const currentBytes = fs.readFileSync(resolved)
-          if (sha256(currentBytes) === first.beforeHash) alreadyAtTarget.add(key)
-        }
-      } catch {
-        // File missing or unreadable when before-state existed: still pending restore.
-      }
-    }
+    if (await FileCheckpoints.atRewindTarget(first)) alreadyAtTarget.add(key)
   }
-  if (alreadyAtTarget.size === 0) return input.affectedFiles
-  return input.affectedFiles.filter((displayPath) => {
-    const resolved = path.isAbsolute(displayPath) ? path.resolve(displayPath) : path.resolve(input.worktree, displayPath)
+  if (alreadyAtTarget.size === 0) return affectedFiles
+  return affectedFiles.filter((displayPath) => {
+    const resolved = path.isAbsolute(displayPath) ? path.resolve(displayPath) : path.resolve(worktree, displayPath)
     const key = Filesystem.normalizeForCompare(resolved)
     return !alreadyAtTarget.has(key)
   })
@@ -300,7 +280,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
         get forkedSessionID() { return forkedSession?.id },
         async verify() {
           // Staging and file-lock acquisition can span further conversation writes.
-          if (expected !== undefined) verifyPreview(await preview(plan.sessionID, plan.targetMessageID), expected)
+          if (expected !== undefined) verifyPreview(await planRewind(plan.sessionID, plan.targetMessageID, false), expected)
         },
       },
       async apply() {
@@ -342,7 +322,7 @@ async function rewindAndFork(input: {
   forkConversation?: boolean
   expectedPreviewToken?: string
 }) {
-  const plan = await preview(input.sessionID, input.targetMessageID)
+  const plan = await planRewind(input.sessionID, input.targetMessageID, !input.applyFiles)
   if (input.applyFiles || input.forkConversation) verifyPreview(plan, input.expectedPreviewToken)
   const fork = input.forkConversation
     ? () => Session.fork({ sessionID: input.sessionID, throughMessageID: input.targetMessageID })

@@ -107,45 +107,33 @@ export function readActionableMissionProcessRecoveryWake(input: {
  * and before the first assistant Message is persisted.
  */
 export function unansweredMissionOperatorInputSql(sessionID: SQL, openedEventID?: string): SQL {
-  const isOpened = openedEventID
-    ? sql`1 = 1`
-    : sql`EXISTS (
-        SELECT 1 FROM protocol_event AS latest_closure
-        WHERE latest_closure.aggregate_type = 'session'
-          AND latest_closure.aggregate_id = ${sessionID}
-          AND latest_closure.type = 'mission.execution.opened'
-          AND NOT EXISTS (
-            SELECT 1 FROM protocol_event AS newer_closure
-            WHERE newer_closure.aggregate_type = 'session'
-              AND newer_closure.aggregate_id = ${sessionID}
-              AND newer_closure.type IN ('mission.execution.opened', 'mission.execution.closing', 'mission.execution.closed')
-              AND (
-                newer_closure.seq > latest_closure.seq
-                OR (newer_closure.seq = latest_closure.seq AND newer_closure.id > latest_closure.id)
-              )
-          )
-      )`
-  const opening =
-    openedEventID ??
-    sql`(
-      SELECT id FROM protocol_event
-      WHERE aggregate_type = 'session' AND aggregate_id = ${sessionID}
-        AND type IN ('mission.execution.opened', 'mission.execution.closing', 'mission.execution.closed')
-      ORDER BY seq DESC, id DESC LIMIT 1
-    )`
   return sql`(
-    ${isOpened}
-    AND ${MessageTable.session_id} = ${sessionID}
+    ${MessageTable.session_id} = ${sessionID}
     AND json_extract(${MessageTable.data}, '$.role') = 'user'
     AND COALESCE(json_extract(${MessageTable.data}, '$.extra.wake_reason.source'), '') != 'mission.process_recovery'
-    AND (
-      json_extract(${MessageTable.data}, '$.extra.wake_reason.openedEventID') = ${opening}
-      OR EXISTS (
-        SELECT 1 FROM session_inbox_event AS inbox_admitted
-        WHERE inbox_admitted.session_id = ${sessionID}
-          AND inbox_admitted.kind = 'admitted'
-          AND instr(inbox_admitted.payload, ${MessageTable.id}) > 0
-      )
+    AND EXISTS (
+      SELECT 1 FROM protocol_event AS opening
+      WHERE opening.aggregate_type = 'session'
+        AND opening.aggregate_id = ${sessionID}
+        AND opening.type = 'mission.execution.opened'
+        AND opening.id = (
+          SELECT id FROM protocol_event
+          WHERE aggregate_type = 'session' AND aggregate_id = ${sessionID}
+            AND type IN ('mission.execution.opened', 'mission.execution.closing', 'mission.execution.closed')
+          ORDER BY seq DESC, id DESC LIMIT 1
+        )
+        ${openedEventID === undefined ? sql`` : sql`AND opening.id = ${openedEventID}`}
+        AND (
+          json_extract(${MessageTable.data}, '$.extra.wake_reason.openedEventID') = opening.id
+          OR EXISTS (
+            SELECT 1 FROM session_inbox_event AS inbox_admitted
+            JOIN json_each(inbox_admitted.payload, '$.admittedMessageIDs') AS admitted
+            WHERE inbox_admitted.session_id = ${sessionID}
+              AND inbox_admitted.kind = 'admitted'
+              AND inbox_admitted.time_created >= opening.emitted_at
+              AND admitted.type = 'text' AND admitted.value = ${MessageTable.id}
+          )
+        )
     )
     AND NOT EXISTS (
       SELECT 1 FROM message AS newer_user

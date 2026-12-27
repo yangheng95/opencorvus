@@ -1,5 +1,5 @@
 import { type ExecutionTarget } from "./targets"
-import { automationTargetSessionID, automationTargetIdentity } from "./target-identity"
+import { automationWakeIdentity, automationTargetSessionID, automationTargetIdentity } from "./target-identity"
 import { deterministicAutomationID } from "../automation-identity"
 import { Session } from "@/session"
 import { admitMissionExecutionWake, type MissionExecutionWakeAdmission } from "@/mission/execution-closure"
@@ -34,14 +34,9 @@ export function findAutomationWake(
   fireID: string,
   target: ExecutionTarget,
 ): { sessionID: string; messageID: string } | undefined {
-  const sessionID = automationTargetSessionID(
-    target,
-    deterministicAutomationID("atr", fireID, automationTargetIdentity(target)),
-  )
-  const messageID = deterministicAutomationID(
-    "msg",
-    deterministicAutomationID("atr", fireID, automationTargetIdentity(target)),
-  )
+  const runID = deterministicAutomationID("atr", fireID, automationTargetIdentity(target))
+  const sessionID = automationTargetSessionID(target, runID)
+  const { messageID } = automationWakeIdentity({ fireID, runID, sessionID })
   return findExactAutomationWake({ jobID, fireID, sessionID, messageID })
 }
 
@@ -204,7 +199,7 @@ export async function executePublicWake(
       fn: async () => {
         Database.use((db) => assertAutomationRunProjectOwner(db, readOwner()))
         return {
-          sessionID: await wakeSession(job, fireID, globalSession.id, runID, runID, owner, signal, inactivityFence),
+          sessionID: await wakeSession(job, fireID, globalSession.id, runID, owner, signal, inactivityFence),
         }
       },
     })
@@ -218,7 +213,7 @@ export async function executePublicWake(
       if (target.scope === "session") {
         if (!target.sessionID) throw new Error(`Session automation ${job.id} has no session target`)
         return {
-          sessionID: await wakeSession(job, fireID, target.sessionID, runID, runID, owner, signal, inactivityFence),
+          sessionID: await wakeSession(job, fireID, target.sessionID, runID, owner, signal, inactivityFence),
         }
       }
       if (job.execution_mode === "worktree") {
@@ -231,14 +226,14 @@ export async function executePublicWake(
             signal.throwIfAborted()
             await ensureAutomationTargetSession(targetSessionID, job.name)
             return {
-              sessionID: await wakeSession(job, fireID, targetSessionID, runID, runID, owner, signal, inactivityFence),
+              sessionID: await wakeSession(job, fireID, targetSessionID, runID, owner, signal, inactivityFence),
             }
           },
         })
       }
       await ensureAutomationTargetSession(targetSessionID, job.name)
       return {
-        sessionID: await wakeSession(job, fireID, targetSessionID, runID, runID, owner, signal, inactivityFence),
+        sessionID: await wakeSession(job, fireID, targetSessionID, runID, owner, signal, inactivityFence),
       }
     },
   })
@@ -265,7 +260,6 @@ async function wakeSession(
   job: AutomationRow,
   fireID: string,
   sessionID: string,
-  identityID: string,
   runID: string,
   owner: string,
   signal: AbortSignal,
@@ -273,8 +267,9 @@ async function wakeSession(
 ): Promise<string> {
   const scope = job.kind === "delay" ? "session" : job.scope
   if (!scope) throw new Error(`Automation ${job.id} has no execution scope`)
-  const messageID = deterministicAutomationID("msg", identityID)
-  const textPartID = deterministicAutomationID("prt", identityID)
+  const { messageID, textPartID } = automationWakeIdentity({
+    fireID, runID, sessionID,
+  })
   const session = await Session.get(sessionID)
   const receipt = await admitAutomationSessionWake(session, runID, (missionAdmission) =>
     (runtimeState.wakeSessionForTest ?? SessionWake.wakeWithReceipt)({
@@ -397,12 +392,12 @@ export async function executeDelayedWake(
     ? await Session.assertLineageInProject({ sessionID: job.session_id, projectID: job.project_id })
     : undefined
   if (!session) throw new Error(`Delayed session wake ${job.id} has no Session target`)
-  const identityID = deterministicAutomationID("atr", fireID, `session:${session.id}`)
+  const { messageID } = automationWakeIdentity({ fireID, runID, sessionID: session.id })
   const existing = findExactAutomationWake({
     jobID: job.id,
     fireID,
     sessionID: session.id,
-    messageID: deterministicAutomationID("msg", identityID),
+    messageID,
   })
   if (existing) return { sessionID: await resumeAutomationWake(existing, inactivityFence, runID, job.id, fireID, owner) }
   const project = Database.use((db) =>
@@ -412,7 +407,7 @@ export async function executeDelayedWake(
   const sessionID = await runInTargetProject({
     signal,
     directory: session.directory ?? project.worktree,
-    fn: () => wakeSession(job, fireID, session.id, identityID, runID, owner, signal, inactivityFence),
+    fn: () => wakeSession(job, fireID, session.id, runID, owner, signal, inactivityFence),
   })
   return { sessionID }
 }

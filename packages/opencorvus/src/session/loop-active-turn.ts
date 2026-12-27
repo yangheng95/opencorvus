@@ -15,6 +15,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { SessionProcessor } from "./processor"
 import { SessionStatus } from "./status"
 import { ensureTitle } from "./prompt/title"
+import { automationWakeIdentity } from "@/scheduler/automation/target-identity"
 import { Database, sql } from "@/storage/db"
 import { SessionPromptLoopFinishedError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
@@ -112,7 +113,7 @@ export async function executeActiveTurn({
       sessionID,
       users.map((user) => user.id),
     )
-    const failedAutomationWakeIDs: string[] = []
+    const wakeFires = new Map<string, string>()
     for (const user of users) {
       if (completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user)) {
         retired.add(user.id)
@@ -120,30 +121,23 @@ export async function executeActiveTurn({
       }
       const wakeReason = user.extra?.wake_reason as { source?: string; fireID?: string } | undefined
       if (wakeReason?.source === "scheduler.automation" && typeof wakeReason.fireID === "string") {
-        failedAutomationWakeIDs.push(user.id)
+        wakeFires.set(user.id, wakeReason.fireID)
       }
     }
-    if (failedAutomationWakeIDs.length > 0) {
-      // Never admit a scheduled automation wake whose fire/run already settled
-      // terminally failed into a later unrelated user turn.
-      const failedFires = new Set(
-        Database.use((db) =>
-          db
-            .select({
-              fireID: sql<string>`r.fire_id`,
-            })
-            .from(sql`automation_run r`)
-            .innerJoin(sql`automation_run_receipt rec`, sql`rec.run_id = r.id`)
-            .where(sql`rec.outcome = 'failed'`)
-            .all()
-            .map((row) => row.fireID),
-        ),
-      )
-      for (const user of users) {
-        const wakeReason = user.extra?.wake_reason as { source?: string; fireID?: string } | undefined
-        if (wakeReason?.source === "scheduler.automation" && typeof wakeReason.fireID === "string" && failedFires.has(wakeReason.fireID)) {
-          retired.add(user.id)
-        }
+    if (wakeFires.size) {
+      // A single fire can contain successful and failed targets. Only retire
+      // the input published by this Session's exact failed run.
+      const failed = Database.use(db => db
+        .select({ runID: sql<string>`r.id`, fireID: sql<string>`r.fire_id` })
+        .from(sql`automation_run r`)
+        .innerJoin(sql`automation_run_receipt rec`, sql`rec.run_id = r.id`)
+        .where(sql`rec.outcome = 'failed' AND r.fire_id IN (
+          SELECT value FROM json_each(${JSON.stringify([...new Set(wakeFires.values())])})
+        )`)
+        .all())
+      for (const { fireID, runID } of failed) {
+        const { messageID } = automationWakeIdentity({ fireID, runID, sessionID })
+        if (wakeFires.get(messageID) === fireID) retired.add(messageID)
       }
     }
     return retired

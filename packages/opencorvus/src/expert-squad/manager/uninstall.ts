@@ -1,3 +1,4 @@
+import { squadRemovalDirectories } from "@/mission/squad-dependencies"
 import { resolveInstalledIdentity } from "../registry/inventory"
 import { readInstalledPackageRevision } from "../registry/tree"
 import z from "zod"
@@ -107,7 +108,10 @@ export async function uninstallPackage<T>(input: {
     })
     const location = ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory)
     const pending = await pendingUninstall(location, id)
-    if (pending) return resumeUninstall(location, pending, input.beforeRemove)
+    if (pending) {
+      await squadRemovalDirectories({ ...input, id })
+      return resumeUninstall(location, pending, input.beforeRemove)
+    }
     const identity = await resolveInstalledIdentity({ ...input, id })
     if (!identity) throw new Error(`Expert squad package ${id} is not installed in ${input.installationScope} scope`)
     if (identity.source === "genome") {
@@ -133,6 +137,7 @@ export async function uninstallPackage<T>(input: {
         `Expert squad uninstall target manifest "${revision.namespace}/${revision.id}" does not match "${identity.namespace}/${id}"`,
       )
     }
+    await squadRemovalDirectories({ ...input, id })
     const intent = UninstallIntent.parse({
       version: 1,
       operationID: randomUUID(),

@@ -295,10 +295,11 @@ async function operation(root, name, args) {
     try { return await fs.rename(fdPath(source.parent, source.name), fdPath(destination.parent, destination.name)); }
     finally { await source.parent.close(); await destination.parent.close(); }
   }
-  if (name === "rm") {
+  if (name === "rm" || name === "rmdir") {
     const target = await openParent(root, args[0], name, false);
     try {
-      if (target.name === "") throw Object.assign(new Error("Capsule root cannot be removed"), { code: "EACCES", path: args[0], syscall: "rm" });
+      if (target.name === "") throw Object.assign(new Error("Capsule root cannot be removed"), { code: "EACCES", path: args[0], syscall: name });
+      if (name === "rmdir") return await fs.rmdir(fdPath(target.parent, target.name));
       return await fs.rm(fdPath(target.parent, target.name), args[1]);
     } finally { await target.parent.close(); }
   }

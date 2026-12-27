@@ -1,4 +1,4 @@
-import { readPluginManifest } from "@/plugin/host/contracts"
+import { pluginFileKind, readPluginManifest } from "@/plugin/host/contracts"
 import { PackageInstallReceipt } from "@/bun/install-receipt"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import path from "path"
@@ -301,7 +301,7 @@ export async function loadPackagedPlugins() {
 export async function loadPlugin(dir: string) {
   const plugins: string[] = []
 
-  for (const item of await Glob.scan("{plugin,plugins}/**/*.{ts,js,json,jsonc}", {
+  for (const item of await Glob.scan("{plugin,plugins}/**/*.{ts,js,[jJ][sS][oO][nN],[jJ][sS][oO][nN][cC]}", {
     cwd: dir,
     absolute: true,
     dot: true,
@@ -335,7 +335,7 @@ function fileModuleStem(specifier: string): string {
 
 export function getPluginName(plugin: string): string {
   if (plugin.startsWith("file://")) {
-    if (/\.jsonc?$/i.test(plugin)) return "service:" + readPluginManifest(plugin).manifest.serviceID
+    if (pluginFileKind(plugin) !== "module") return "service:" + readPluginManifest(plugin).manifest.serviceID
     return fileModuleStem(plugin)
   }
   const lastAt = plugin.lastIndexOf("@")

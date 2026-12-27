@@ -1,5 +1,5 @@
 import { type FireExecution, runtimeState, log } from "./runtime-state"
-import { deterministicAutomationID } from "../automation-identity"
+import { automationDelayRunID } from "./target-identity"
 import { Session } from "@/session"
 import { Database, NotFoundError, eq } from "@/storage/db"
 import { ownedControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
@@ -18,7 +18,7 @@ import { MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
 export async function executeDelay({ job, owner, fire, inactivityFence }: FireExecution): Promise<string> {
   const { id: fireID, scheduled_due_at: scheduledDue } = fire
   const executionSignal = inactivityFence.signal
-  const runID = deterministicAutomationID("atr", fireID, "delay")
+  const runID = automationDelayRunID(fireID)
   if (!job.session_id) throw new Error(`Session delay ${job.id} has no Session target`)
   const targetSession = await Session.get(job.session_id).catch((error) => {
     if (error instanceof NotFoundError) return undefined

@@ -5,6 +5,22 @@ import z from "zod"
 import { badRequestBody, errors, namedErrorResponse } from "../error"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 
+async function settleOrganizer(abort: AbortSignal, changed = true) {
+  abort.throwIfAborted()
+  if (changed) {
+    try {
+      const result = await GlobalUserMemory.organize({ abort })
+      abort.throwIfAborted()
+      return result
+    } catch {
+      abort.throwIfAborted()
+      // The organizer persists the actual lease settlement even when streaming fails.
+    }
+  }
+  const { status, revision } = GlobalUserMemory.read()
+  return { status, revision }
+}
+
 const GlobalUserMemoryNoteSchema = z
   .object({
     id: z.string(),
@@ -158,14 +174,9 @@ export function GlobalMemoryRoutes() {
       validator("json", z.object({ content: GlobalUserMemory.globalNoteContent }).strict()),
       async (c) => {
         const { content } = c.req.valid("json")
+        c.req.raw.signal.throwIfAborted()
         const note = GlobalUserMemory.addNote({ content })
-        let organize: { status: string; revision: number }
-        try {
-          organize = await GlobalUserMemory.organize()
-        } catch {
-          const settled = GlobalUserMemory.read()
-          organize = { status: settled.status, revision: settled.revision }
-        }
+        const organize = await settleOrganizer(c.req.raw.signal)
         return c.json({
           note,
           organize,
@@ -200,19 +211,9 @@ export function GlobalMemoryRoutes() {
       validator("param", z.object({ noteID: z.string().trim().min(1) })),
       async (c) => {
         const { noteID } = c.req.valid("param")
+        c.req.raw.signal.throwIfAborted()
         const deleted = GlobalUserMemory.removeNote(noteID)
-        let organize: { status: string; revision: number }
-        if (deleted) {
-          try {
-            organize = await GlobalUserMemory.organize()
-          } catch {
-            const settled = GlobalUserMemory.read()
-            organize = { status: settled.status, revision: settled.revision }
-          }
-        } else {
-          const current = GlobalUserMemory.read()
-          organize = { status: current.status, revision: current.revision }
-        }
+        const organize = await settleOrganizer(c.req.raw.signal, deleted)
         return c.json({
           deleted,
           organize,
@@ -244,14 +245,7 @@ export function GlobalMemoryRoutes() {
         },
       }),
       async (c) => {
-        let result: { status: string; revision: number }
-        try {
-          result = await GlobalUserMemory.organize({ abort: c.req.raw.signal })
-        } catch (error) {
-          if (c.req.raw.signal.aborted) throw error
-          const settled = GlobalUserMemory.read()
-          result = { status: settled.status, revision: settled.revision }
-        }
+        const result = await settleOrganizer(c.req.raw.signal)
         return c.json({
           result,
           document: GlobalUserMemory.read(await GlobalUserMemory.policy()),

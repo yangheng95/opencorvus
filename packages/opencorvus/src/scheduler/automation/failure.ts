@@ -6,7 +6,7 @@ import {
 } from "../automation-projection"
 import { Database, and, eq, sql } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
-import { deterministicAutomationID } from "../automation-identity"
+import { automationWakeIdentity } from "./target-identity"
 import { activeControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import {
   AutomationFireAttemptReceiptTable,
@@ -165,11 +165,14 @@ function appendAutomationFailureReceipts(
       })
       .run()
     if (retryAt === null) {
-      const wakeMessageID = deterministicAutomationID("msg", run.id)
+      const { messageID: wakeMessageID } = automationWakeIdentity({
+        fireID: run.fire_id, runID: run.id, sessionID: run.session_id,
+      })
       db.run(sql`
         UPDATE ${MessageTable}
         SET data = json_remove(${MessageTable.data}, '$.pendingDelivery')
         WHERE ${MessageTable.id} = ${wakeMessageID}
+          AND ${MessageTable.session_id} = ${run.session_id}
           AND json_extract(${MessageTable.data}, '$.pendingDelivery') = 1
       `)
     }

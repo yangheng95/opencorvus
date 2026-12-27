@@ -1,5 +1,5 @@
 import { resolveRuntimeProfile } from "@/runtime/extension-host"
-import { type HookEntry, log, type RuntimeHooks, PluginManifest, readPluginManifest } from "./contracts"
+import { type HookEntry, log, type RuntimeHooks, PluginManifest, pluginFileKind, readPluginManifest } from "./contracts"
 import { credentials, sessions, INTERNAL_PLUGINS } from "./internal-providers"
 import { Instance } from "../../project/instance"
 import { IN_PROCESS_BASE_URL } from "@/server/in-process-client"
@@ -106,7 +106,7 @@ export async function loadSelection(specifiers: readonly string[]) {
   }
 
   async function loadPluginSpecifier(plugin: string) {
-    if (plugin.endsWith(".json") || plugin.endsWith(".jsonc")) {
+    if (pluginFileKind(plugin) !== "module") {
       try {
         const { manifest, manifestPath, raw } = readPluginManifest(plugin)
         const backend = manifestModuleSpecifier(manifest)

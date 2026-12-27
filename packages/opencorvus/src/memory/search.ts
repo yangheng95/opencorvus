@@ -3,7 +3,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
-import { memoryExcerptMarkers, memoryFtsPhrases, memorySourceExcerpt } from "./search-text"
+import { memoryExcerptMarkers, memoryFtsPhrases, memorySourceExcerpt, normalizeMemoryText } from "./search-text"
 
 export namespace MemorySearch {
   const log = Log.create({ service: "memory.search" })
@@ -112,7 +112,7 @@ export namespace MemorySearch {
         : sql``
     const technicalTerms = [
       ...new Set(
-        (input.query.normalize("NFC").match(/[^\s]*[^\p{L}\p{M}\p{N}_\s][^\s]*/gu) ?? [])
+        (normalizeMemoryText(input.query).match(/[^\s]*[^\p{L}\p{M}\p{N}_\s][^\s]*/gu) ?? [])
           .filter((term) => /[\p{L}\p{N}]/u.test(term)),
       ),
     ]
