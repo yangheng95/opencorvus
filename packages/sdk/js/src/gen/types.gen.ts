@@ -203,6 +203,16 @@ export type AttachmentMediaTypeConflictError = {
   name: "AttachmentMediaTypeConflictError"
 }
 
+export type AttachmentProjectBoundaryError = {
+  data: {
+    actualProjectID: string
+    expectedProjectID: string
+    message: string
+    url: string
+  }
+  name: "AttachmentProjectBoundaryError"
+}
+
 export type Auth = OAuth | ApiAuth | ExternalAuth | WellKnownAuth
 
 export type AuthReadError = {
@@ -1292,7 +1302,7 @@ export type Config = {
   security_preset?: "read-only" | "auto" | "full-access"
   server?: ServerConfig
   /**
-   * Control sharing behavior:'manual' allows manual sharing via commands, 'auto' enables automatic sharing, 'disabled' disables all sharing
+   * Historical sharing setting retained for config-file compatibility. Session sharing is not implemented in this runtime and this setting has no runtime effect.
    */
   share?: "manual" | "auto" | "disabled"
   /**
@@ -7548,6 +7558,16 @@ export type SessionDeleteResult =
       status: "physically_deleted_with_residue"
     }
 
+export type SessionForkReplayConflictError = {
+  data: {
+    existingSessionID: string
+    message: string
+    requestID: string
+    sessionID: string
+  }
+  name: "SessionForkReplayConflictError"
+}
+
 export type SessionInboxCapabilities = {
   clear: boolean
   edit: boolean
@@ -7713,7 +7733,7 @@ export type SessionStreamEvent = SessionConnectedEvent | SessionProtocolEvent
 export type SideChatSourceError = {
   data: {
     message: string
-    reason: "nested" | "archived"
+    reason: "nested" | "archived" | "worktree_unsupported"
     sessionID: string
   }
   name: "SideChatSourceError"
@@ -7743,7 +7763,13 @@ export type SkillBatchMountInput = {
 export type SkillImportError = {
   data: {
     message: string
-    reason: "invalid_zip" | "invalid_archive" | "missing_skill_md" | "duplicate_identity" | "invalid_name"
+    reason:
+      | "invalid_zip"
+      | "invalid_archive"
+      | "invalid_utf8"
+      | "missing_skill_md"
+      | "duplicate_identity"
+      | "invalid_name"
   }
   name: "SkillImportError"
 }
@@ -9430,6 +9456,10 @@ export type AttachmentGetErrors = {
         message: string
       }
   /**
+   * Attachment belongs to another project
+   */
+  403: AttachmentProjectBoundaryError
+  /**
    * Unknown attachment or variant
    */
   404: "Not found"
@@ -9469,6 +9499,10 @@ export type AttachmentReferenceErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Attachment belongs to another project
+   */
+  403: AttachmentProjectBoundaryError
   /**
    * Not found
    */
@@ -13780,6 +13814,15 @@ export type WorktreeRemoveErrors = {
         name: "WorkspaceLifecyclePendingError"
       }
   /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
+  /**
    * Required ownership authority could not be observed safely
    */
   503: WorktreeOwnershipObservationError
@@ -13879,6 +13922,15 @@ export type WorktreeCreateErrors = {
         }
         name: "WorkspaceLifecyclePendingError"
       }
+  /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
 }
 
 export type WorktreeCreateError = WorktreeCreateErrors[keyof WorktreeCreateErrors]
@@ -13922,6 +13974,15 @@ export type WorktreeResetErrors = {
    * Worktree startup outcome is unknown; existing files are preserved
    */
   409: WorktreeStartupOutcomeUnknownError
+  /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
 }
 
 export type WorktreeResetError = WorktreeResetErrors[keyof WorktreeResetErrors]
@@ -17288,6 +17349,10 @@ export type GatewayChannelMessageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
+  /**
+   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
+   */
+  409: ChannelIngressConflict
 }
 
 export type GatewayChannelMessageError = GatewayChannelMessageErrors[keyof GatewayChannelMessageErrors]
@@ -18600,7 +18665,11 @@ export type GatewayControlActionErrors = {
   /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
-  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
+  409:
+    | MissionSessionAuthorityError
+    | TaskBoundSessionForkError
+    | IncompleteSessionForkError
+    | SessionForkReplayConflictError
 }
 
 export type GatewayControlActionError = GatewayControlActionErrors[keyof GatewayControlActionErrors]
@@ -27197,6 +27266,7 @@ export type MissionListResponses = {
     directory: string
     interruptible: boolean
     latestTurnFailed?: boolean
+    latestTurnStopped?: boolean
     missionID: string
     outcome?:
       | {
@@ -27238,6 +27308,7 @@ export type MissionListResponses = {
       directory: string
       id: string
       latestTurnFailed?: boolean
+      latestTurnStopped?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -27484,6 +27555,7 @@ export type MissionCreateDraftResponses = {
     directory: string
     interruptible: boolean
     latestTurnFailed?: boolean
+    latestTurnStopped?: boolean
     missionID: string
     outcome?:
       | {
@@ -27525,6 +27597,7 @@ export type MissionCreateDraftResponses = {
       directory: string
       id: string
       latestTurnFailed?: boolean
+      latestTurnStopped?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -27574,10 +27647,16 @@ export type MissionWakeData = {
 
 export type MissionWakeErrors = {
   /**
-   * Mission wake request or immutable Expert Squad snapshot rejected
+   * Mission wake request, model configuration, or immutable Expert Squad snapshot rejected
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -27702,6 +27781,12 @@ export type MissionDeleteErrors = {
         name: "MissionExecutionClosingError"
       }
     | ArchiveTargetChangedError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionDeleteRetentionOwnedError"
+      }
 }
 
 export type MissionDeleteError = MissionDeleteErrors[keyof MissionDeleteErrors]
@@ -27896,6 +27981,18 @@ export type MissionSetArchivedErrors = {
         name: "MissionExecutionClosingError"
       }
     | ArchiveTargetChangedError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionDeleteRetentionRequestedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
 }
 
 export type MissionSetArchivedError = MissionSetArchivedErrors[keyof MissionSetArchivedErrors]
@@ -27911,6 +28008,7 @@ export type MissionSetArchivedResponses = {
     directory: string
     interruptible: boolean
     latestTurnFailed?: boolean
+    latestTurnStopped?: boolean
     missionID: string
     outcome?:
       | {
@@ -27952,6 +28050,7 @@ export type MissionSetArchivedResponses = {
       directory: string
       id: string
       latestTurnFailed?: boolean
+      latestTurnStopped?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -27987,9 +28086,18 @@ export type MissionDispatchData = {
 
 export type MissionDispatchErrors = {
   /**
-   * Bad request
+   * Mission dispatch request or model configuration rejected
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28104,6 +28212,7 @@ export type MissionEditDraftResponses = {
     directory: string
     interruptible: boolean
     latestTurnFailed?: boolean
+    latestTurnStopped?: boolean
     missionID: string
     outcome?:
       | {
@@ -28145,6 +28254,7 @@ export type MissionEditDraftResponses = {
       directory: string
       id: string
       latestTurnFailed?: boolean
+      latestTurnStopped?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -28479,6 +28589,7 @@ export type MissionRenameResponses = {
     directory: string
     interruptible: boolean
     latestTurnFailed?: boolean
+    latestTurnStopped?: boolean
     missionID: string
     outcome?:
       | {
@@ -28520,6 +28631,7 @@ export type MissionRenameResponses = {
       directory: string
       id: string
       latestTurnFailed?: boolean
+      latestTurnStopped?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -29473,6 +29585,9 @@ export type ProjectListResponse = ProjectListResponses[keyof ProjectListResponse
 
 export type ProjectCurrentDeleteData = {
   body: {
+    forceDirtyWorktrees?: {
+      [key: string]: string
+    }
     reason: string
     surface:
       | "api"
@@ -29508,14 +29623,21 @@ export type ProjectCurrentDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Cancellation incomplete or worktree changes require confirmation
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeDirtyError"
+      }
 }
 
 export type ProjectCurrentDeleteError = ProjectCurrentDeleteErrors[keyof ProjectCurrentDeleteErrors]
@@ -29886,6 +30008,15 @@ export type ProjectWorktreeRemoveErrors = {
         name: "WorktreeDirtyError"
       }
   /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
+  /**
    * Required ownership authority could not be observed safely
    */
   503: WorktreeOwnershipObservationError
@@ -29915,6 +30046,76 @@ export type ProjectWorktreeRemoveResponses = {
 }
 
 export type ProjectWorktreeRemoveResponse = ProjectWorktreeRemoveResponses[keyof ProjectWorktreeRemoveResponses]
+
+export type ProjectDeleteData = {
+  body: {
+    forceDirtyWorktrees?: {
+      [key: string]: string
+    }
+    reason: string
+    surface:
+      | "api"
+      | "overlay.work_ledger"
+      | "overlay.selected_task"
+      | "overlay.composer_stop"
+      | "overlay.chat_request_stop"
+      | "overlay.interrupt_task"
+      | "overlay.archive_panel"
+  }
+  path: {
+    projectID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/project/{projectID}"
+}
+
+export type ProjectDeleteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * Cancellation incomplete or worktree changes require confirmation
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeDirtyError"
+      }
+}
+
+export type ProjectDeleteError = ProjectDeleteErrors[keyof ProjectDeleteErrors]
+
+export type ProjectDeleteResponses = {
+  /**
+   * Project deleted
+   */
+  200: ProjectDeleteResult
+}
+
+export type ProjectDeleteResponse = ProjectDeleteResponses[keyof ProjectDeleteResponses]
 
 export type ProjectUpdateData = {
   body?: {
@@ -33828,7 +34029,11 @@ export type SessionForkErrors = {
   /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
-  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
+  409:
+    | MissionSessionAuthorityError
+    | TaskBoundSessionForkError
+    | IncompleteSessionForkError
+    | SessionForkReplayConflictError
   /**
    * Previously forked session for this request ID was deleted
    */
@@ -35303,7 +35508,12 @@ export type SessionRewindErrors = {
   /**
    * The preview changed or the requested fork conflicts with the session state
    */
-  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError | RewindPreviewStaleError
+  409:
+    | MissionSessionAuthorityError
+    | TaskBoundSessionForkError
+    | IncompleteSessionForkError
+    | SessionForkReplayConflictError
+    | RewindPreviewStaleError
   /**
    * File rewind failed
    */

@@ -639,6 +639,8 @@ import type {
   ProjectCurrentUpdateResponses,
   ProjectCurrentWorktreesErrors,
   ProjectCurrentWorktreesResponses,
+  ProjectDeleteErrors,
+  ProjectDeleteResponses,
   ProjectListErrors,
   ProjectListResponses,
   ProjectUpdateErrors,
@@ -11039,7 +11041,9 @@ export class Global extends HeyApiClient {
 
   private _browserExtension?: BrowserExtension
   get browserExtension(): BrowserExtension {
-    return (this._browserExtension ??= new BrowserExtension({ client: this.client }))
+    return (this._browserExtension ??= new BrowserExtension({
+      client: this.client,
+    }))
   }
 
   private _chat?: Chat3
@@ -11089,7 +11093,9 @@ export class Global extends HeyApiClient {
 
   private _welcomeSuggestions?: WelcomeSuggestions
   get welcomeSuggestions(): WelcomeSuggestions {
-    return (this._welcomeSuggestions ??= new WelcomeSuggestions({ client: this.client }))
+    return (this._welcomeSuggestions ??= new WelcomeSuggestions({
+      client: this.client,
+    }))
   }
 
   private _work?: Work2
@@ -15009,6 +15015,9 @@ export class Current extends HeyApiClient {
   public delete<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      forceDirtyWorktrees?: {
+        [key: string]: string
+      }
       reason: string
       surface:
         | "api"
@@ -15027,6 +15036,7 @@ export class Current extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "forceDirtyWorktrees" },
             { in: "body", key: "reason" },
             { in: "body", key: "surface" },
           ],
@@ -15276,6 +15286,54 @@ export class Project2 extends HeyApiClient {
       url: "/project/current",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Delete the selected project by its registered identity
+   */
+  public delete<ThrowOnError extends boolean = false>(
+    parameters: {
+      projectID: string
+      directory?: string
+      forceDirtyWorktrees?: {
+        [key: string]: string
+      }
+      reason: string
+      surface:
+        | "api"
+        | "overlay.work_ledger"
+        | "overlay.selected_task"
+        | "overlay.composer_stop"
+        | "overlay.chat_request_stop"
+        | "overlay.interrupt_task"
+        | "overlay.archive_panel"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "projectID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "forceDirtyWorktrees" },
+            { in: "body", key: "reason" },
+            { in: "body", key: "surface" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<ProjectDeleteResponses, ProjectDeleteErrors, ThrowOnError>({
+      url: "/project/{projectID}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -20272,7 +20330,9 @@ export class OpenCorvusClient extends HeyApiClient {
 
   private _continuousGoal?: ContinuousGoal
   get continuousGoal(): ContinuousGoal {
-    return (this._continuousGoal ??= new ContinuousGoal({ client: this.client }))
+    return (this._continuousGoal ??= new ContinuousGoal({
+      client: this.client,
+    }))
   }
 
   private _event?: Event_
@@ -20427,7 +20487,9 @@ export class OpenCorvusClient extends HeyApiClient {
 
   private _interactiveArtifact?: InteractiveArtifact
   get interactiveArtifact(): InteractiveArtifact {
-    return (this._interactiveArtifact ??= new InteractiveArtifact({ client: this.client }))
+    return (this._interactiveArtifact ??= new InteractiveArtifact({
+      client: this.client,
+    }))
   }
 
   private _part?: Part
@@ -20447,7 +20509,9 @@ export class OpenCorvusClient extends HeyApiClient {
 
   private _browserPreview?: BrowserPreview
   get browserPreview(): BrowserPreview {
-    return (this._browserPreview ??= new BrowserPreview({ client: this.client }))
+    return (this._browserPreview ??= new BrowserPreview({
+      client: this.client,
+    }))
   }
 
   private _terminal?: Terminal
