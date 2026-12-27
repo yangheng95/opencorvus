@@ -7022,7 +7022,7 @@ export class Control extends HeyApiClient {
             /**
              * Product pillar for direct panel-UI creation. Mission and conversation callers inherit their persisted pillar.
              */
-            productPillar?: "code" | "work"
+            productPillar: "code" | "work"
             /**
              * Exact expert-squad manifest ID that owns the new Task for its full lifetime. Preserve an explicit operator selection. Otherwise search installed candidates and inspect promising identities before choosing; use Dynamic only when none is very well matched. Mission stays within its held set. No creator omits this exact identity.
              */
@@ -8245,6 +8245,8 @@ export class Rsi extends HeyApiClient {
 
   /**
    * RSI rollback
+   *
+   * Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.
    */
   public rollback<ThrowOnError extends boolean = false>(
     parameters: {
@@ -10574,6 +10576,8 @@ export class Rsi2 extends HeyApiClient {
 
   /**
    * RSI rollback
+   *
+   * Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.
    */
   public rollback<ThrowOnError extends boolean = false>(
     parameters: {

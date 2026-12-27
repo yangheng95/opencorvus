@@ -3139,6 +3139,38 @@
         ],
         "type": "object"
       },
+      "CommandInvalidDefinitionError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
+              "file",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "CommandInvalidDefinitionError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "CompactionContinuationMissingError": {
         "properties": {
           "data": {
@@ -60846,6 +60878,19 @@
                           "action": {
                             "type": "string"
                           },
+                          "actors": {
+                            "items": {
+                              "enum": [
+                                "panel_ui",
+                                "control_agent",
+                                "mission",
+                                "explore",
+                                "right_sidebar_conversation"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "description": {
                             "type": "string"
                           },
@@ -60959,6 +61004,7 @@
                           "description",
                           "kind",
                           "surfaces",
+                          "actors",
                           "local_only",
                           "schema"
                         ],
@@ -62369,6 +62415,7 @@
                     },
                     "required": [
                       "request",
+                      "productPillar",
                       "promptProfile",
                       "action"
                     ],
@@ -70380,6 +70427,7 @@
     },
     "/gateway/rsi/rollback": {
       "post": {
+        "description": "Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.",
         "operationId": "gateway.rsi.rollback",
         "requestBody": {
           "content": {
@@ -83649,6 +83697,7 @@
     },
     "/global/rsi/rollback": {
       "post": {
+        "description": "Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.",
         "operationId": "global.rsi.rollback",
         "requestBody": {
           "content": {
@@ -98735,6 +98784,19 @@
                           "action": {
                             "type": "string"
                           },
+                          "actors": {
+                            "items": {
+                              "enum": [
+                                "panel_ui",
+                                "control_agent",
+                                "mission",
+                                "explore",
+                                "right_sidebar_conversation"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "description": {
                             "type": "string"
                           },
@@ -98848,6 +98910,7 @@
                           "description",
                           "kind",
                           "surfaces",
+                          "actors",
                           "local_only",
                           "schema"
                         ],
@@ -109385,6 +109448,9 @@
                       "$ref": "#/components/schemas/CommandArgumentsError"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandInvalidDefinitionError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -109457,7 +109523,7 @@
                 }
               }
             },
-            "description": "Invalid command request, arguments, model or configuration"
+            "description": "Invalid command request, arguments, definition, model or configuration"
           },
           "401": {
             "content": {
@@ -119352,6 +119418,9 @@
                       "$ref": "#/components/schemas/CommandArgumentsError"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandInvalidDefinitionError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -119424,7 +119493,7 @@
                 }
               }
             },
-            "description": "Invalid command request, arguments, model or configuration"
+            "description": "Invalid command request, arguments, definition, model or configuration"
           },
           "401": {
             "content": {

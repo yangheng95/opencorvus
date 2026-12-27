@@ -807,6 +807,15 @@ export type CommandArgumentsError = {
   name: "CommandArgumentsError"
 }
 
+export type CommandInvalidDefinitionError = {
+  data: {
+    command: string
+    file: string
+    message: string
+  }
+  name: "CommandInvalidDefinitionError"
+}
+
 export type CompactionContinuationMissingError = {
   data: {
     assistantMessageID: string
@@ -19170,6 +19179,7 @@ export type GatewayCapabilitiesResponses = {
   200: {
     actions: Array<{
       action: string
+      actors: Array<"panel_ui" | "control_agent" | "mission" | "explore" | "right_sidebar_conversation">
       description: string
       kind: "query" | "mutation"
       local_action_surfaces?: Array<
@@ -19731,7 +19741,7 @@ export type GatewayControlActionData = {
         /**
          * Product pillar for direct panel-UI creation. Mission and conversation callers inherit their persisted pillar.
          */
-        productPillar?: "code" | "work"
+        productPillar: "code" | "work"
         /**
          * Exact expert-squad manifest ID that owns the new Task for its full lifetime. Preserve an explicit operator selection. Otherwise search installed candidates and inspect promising identities before choosing; use Dynamic only when none is very well matched. Mission stays within its held set. No creator omits this exact identity.
          */
@@ -31711,6 +31721,7 @@ export type PanelCapabilitiesResponses = {
   200: {
     actions: Array<{
       action: string
+      actors: Array<"panel_ui" | "control_agent" | "mission" | "explore" | "right_sidebar_conversation">
       description: string
       kind: "query" | "mutation"
       local_action_surfaces?: Array<
@@ -35842,11 +35853,12 @@ export type SessionCommandData = {
 
 export type SessionCommandErrors = {
   /**
-   * Invalid command request, arguments, model or configuration
+   * Invalid command request, arguments, definition, model or configuration
    */
   400:
     | BadRequestError
     | CommandArgumentsError
+    | CommandInvalidDefinitionError
     | {
         data: {
           [key: string]: unknown
@@ -38612,11 +38624,12 @@ export type SessionInitData = {
 
 export type SessionInitErrors = {
   /**
-   * Invalid command request, arguments, model or configuration
+   * Invalid command request, arguments, definition, model or configuration
    */
   400:
     | BadRequestError
     | CommandArgumentsError
+    | CommandInvalidDefinitionError
     | {
         data: {
           [key: string]: unknown

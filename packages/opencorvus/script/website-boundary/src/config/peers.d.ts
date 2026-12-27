@@ -1836,6 +1836,7 @@ export declare const state: typeof currentProjectState & {
             };
             hookSourceFailures: string[];
             projectHookSourceFailures: string[];
+            commandDiagnostics: Record<string, import("./plugins").CommandLoadDiagnostic>;
             discovery: {
                 project: boolean;
                 extra: string | undefined;
@@ -2700,6 +2701,7 @@ export declare function settleProjectRuntimeTransition(transition: RuntimeTransi
     resetDerivedCaches?: boolean;
 }): Promise<void>;
 export declare function currentProjectState(): Promise<LoadedState>;
+export declare function getForProjectRuntimeState(): Promise<LoadedState>;
 export declare function getForProjectRuntime(): Promise<Info>;
 export declare function getGlobal(): Promise<{
     prompt_profile: {
