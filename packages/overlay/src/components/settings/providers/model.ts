@@ -22,7 +22,7 @@ import {
 } from "../../../services/llm"
 import type { BadgeTone } from "../../ui/Badge"
 import { formatErrorDetails } from "../../../utils/error-details"
-import type { ProviderDiscoveryItem } from "../../../services/provider-discovery"
+import { discoveryAuthMethodLabel, type ProviderDiscoveryItem } from "../../../services/provider-discovery"
 
 export interface ProviderFeedback {
   key: string
@@ -217,6 +217,19 @@ function modelListIssue(providerID: string): boolean {
   )
 }
 
+export function providerModelSearchTerms(providerID: string): string[] {
+  const models = providerEntry(providerID)?.models
+  if (!models || typeof models !== "object") return []
+  const terms: string[] = []
+  for (const [modelID, model] of Object.entries(models)) {
+    terms.push(modelID)
+    if (typeof model?.name === "string" && model.name.trim() && model.name !== modelID) {
+      terms.push(model.name)
+    }
+  }
+  return terms
+}
+
 export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>) {
   return Object.entries(configProviders()).map(([id, provider]) => {
     const modelIssue = modelListIssue(id)
@@ -243,6 +256,7 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
       protocolLabel,
       envText: provider.env?.join(", ") || "",
       modelIds,
+      modelSearchTerms: modelsKnown ? providerModelSearchTerms(id) : [],
       modelCountText: modelsKnown ? tc("provider.models.count", modelIds.length) : "—",
       modelSummaryText: modelsKnown
         ? modelIds.slice(0, VISIBLE_MODEL_SUMMARY_LIMIT).join(", ")
@@ -276,6 +290,7 @@ export function catalogProviderEntries(configuredProviderIDs: ReadonlySet<string
       return {
         id: p.id,
         name: p.id === GOOGLE_AI_PLAN ? providerLabel(p.id) : p.name || p.id,
+        modelSearchTerms: modelsKnown ? providerModelSearchTerms(p.id) : [],
         modelCountText: modelsKnown ? tc("provider.models.count", modelCount) : "—",
         authMethods: providerAuthMethods(p.id).length,
         configured,
@@ -336,4 +351,47 @@ export function discoveryModelCountText(item: ProviderDiscoveryItem): string {
     return tc("provider.models.count", item.action.modelCount)
   }
   return ""
+}
+
+export function providerDiscoverySearchTerms(
+  item: ProviderDiscoveryItem,
+  options?: {
+    customStatusLabel?: string
+    providerDisplayName?: string
+    authLabel?: string
+    modelSearchTerms?: readonly string[]
+  },
+): string[] {
+  const statusLabel = options?.customStatusLabel || discoveryStatusText(item.status)
+  const terms: Array<string | undefined> = [
+    item.providerID,
+    options?.providerDisplayName ?? item.providerName,
+    item.providerName,
+    item.sourceName,
+    t("discovery.settings.source_label", { source: item.sourceName }),
+    item.envVarName,
+    item.detail,
+    item.status,
+    statusLabel,
+    discoveryStatusText(item.status),
+    discoveryModelCountText(item),
+    discoveryAuthMethodLabel(item) ?? undefined,
+    ...(options?.modelSearchTerms ?? []),
+  ]
+  if (item.action.kind === "use_model") {
+    terms.push(
+      item.action.defaultModelID,
+      item.action.defaultModelName,
+      t("discovery.action.use_model", { model: item.action.defaultModelName }),
+    )
+  } else if (item.action.kind === "activate") {
+    terms.push(
+      item.sourceKind === "local_runtime"
+        ? t("discovery.action.connect_local")
+        : t("discovery.action.activate"),
+    )
+  } else if (item.action.kind === "provider_auth") {
+    terms.push(options?.authLabel || t("discovery.action.authenticate"))
+  }
+  return terms.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
 }

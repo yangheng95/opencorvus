@@ -12,7 +12,7 @@ type Project = { serverUrl: string; directory: string; authority: ApiAuthority }
 type FileTab = Extract<PersistedRightDockTab, { kind: "file" }>
 type Dock = {
   canRestore(): boolean
-  openTab(tab: Exclude<PersistedRightDockTab, FileTab>): string
+  openTab(tab: Exclude<PersistedRightDockTab, FileTab>, scope: Project): string | null
   openFile(tab: FileTab, scope: Project): Promise<boolean>
   registerFile(tab: FileTab): string | null
   restoreLayout(state: PersistedRightDockProjectState, active?: string, split?: string): void
@@ -79,7 +79,8 @@ export function createRightDockController(
       for (const [index, item] of saved.tabs.entries()) {
         if (!current()) return
         if (item.kind !== "file") {
-          ids.set(index, dock.openTab(item))
+          const id = dock.openTab(item, scope)
+          if (id) ids.set(index, id)
           continue
         }
         try {

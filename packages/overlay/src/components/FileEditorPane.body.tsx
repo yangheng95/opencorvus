@@ -1,5 +1,10 @@
 import { Match, Show, Suspense, Switch } from "solid-js"
-import { fileEditorRevealRevision, fileEditorAdmissionPhase, fileEditorReserved } from "../services/file-workbench"
+import {
+  fileEditorAdmissionPhase,
+  fileEditorReserved,
+  fileEditorRevealRevision,
+  workspaceJsonTreeStateKey,
+} from "../services/file-workbench"
 import { OfficePreview } from "./OfficePreview"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
@@ -29,10 +34,8 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       detachedDraft,
       draft,
       textView,
-      draftRevision,
       setPendingCell,
       contentTarget,
-      content,
       loading,
       target,
       path,
@@ -342,7 +345,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                       {(payload) => (
                         <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
                           <TreeArtifact
-                            stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision()])}
+                            stateKey={workspaceJsonTreeStateKey(identityOf(contentTarget()), refs.loadGeneration)}
                             payload={payload()}
                             treeRef={setJsonTreeContainer}
                             exportFiles={() => [{ filename: artifactFilename(fileTitleLabel()), mime: "application/json", text: draft() }]}

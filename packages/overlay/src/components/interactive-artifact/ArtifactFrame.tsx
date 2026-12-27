@@ -35,6 +35,7 @@ export function ArtifactFrame(props: {
   exportFiles?: () => ArtifactExport[]
   documentOutput?: DocumentOutputSource
   copyText?: () => string | Promise<string>
+  copyLabel?: string
   class?: string
   artifactID?: string
   expandable?: boolean
@@ -194,11 +195,12 @@ export function ArtifactFrame(props: {
                 onActionError={(cause) => setActionError({ cause })}
                 copyText={props.copyText}
                 copyLabel={
-                  props.payload?.renderer === "mcp-app@1"
+                  props.copyLabel ||
+                  (props.payload?.renderer === "mcp-app@1"
                     ? t("artifact.actions.copy_result")
                     : copiesFilename()
                       ? t("artifact.actions.copy_name")
-                      : undefined
+                      : undefined)
                 }
                 disabled={props.payload?.renderer === "mcp-app@1" && artifactExports(props.payload).length === 0}
               />

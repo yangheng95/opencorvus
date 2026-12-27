@@ -258,6 +258,15 @@
   overflow-wrap: anywhere;
 }
 
+.msg-delegated-context__scope-note {
+  margin: 0 0 var(--ui-gap-sm);
+  padding-bottom: var(--ui-gap-xs);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+
 .msg-delegated-context__body .msg-text {
   font-size: inherit;
   line-height: inherit;

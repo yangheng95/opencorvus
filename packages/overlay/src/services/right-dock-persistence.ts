@@ -1,5 +1,6 @@
 import { openBrowserRecord, type BrowserRecord } from "./browser-record-storage"
 import type { RightDockPanel, RightDockTab } from "../store/right-dock"
+import type { IconName } from "../components/ui/Icon"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 export type PersistedRightDockTab =
@@ -7,6 +8,8 @@ export type PersistedRightDockTab =
   | { kind: "file"; path: string; sourceAbsolutePath?: string; pinned?: boolean }
   | { kind: "browser"; url?: string; taskPreview?: true; pinned?: boolean }
   | { kind: "terminal"; profileID?: string; ptyID?: string; title?: string; pinned?: boolean }
+  | { kind: "side-chat"; sessionID: string; pinned?: boolean }
+  | { kind: "artifact"; sessionID: string; artifactID: string; title: string; iconName?: IconName; part: unknown; pinned?: boolean }
 
 export interface PersistedRightDockProjectState {
   open: boolean
@@ -63,6 +66,16 @@ export function rightDockPersistenceProjectKey(serverUrl: string, directory: str
   return `${base}\u0000${projectDirectoryKey(dir)}`
 }
 
+function cloneSerializablePart(value: unknown): unknown {
+  if (value === undefined) return undefined
+  try {
+    const serialized = JSON.stringify(value)
+    return serialized === undefined ? undefined : JSON.parse(serialized)
+  } catch {
+    return undefined
+  }
+}
+
 export function serializeRightDockSnapshot(input: {
   open: boolean
   expanded: boolean
@@ -70,13 +83,28 @@ export function serializeRightDockSnapshot(input: {
   splitTabID?: string | null
   splitRatio?: number
   tabs: readonly RightDockTab[]
+  activeSessionID?: string
   fileTargetForTab: (tabID: string) => { path: string; sourceAbsolutePath?: string; attachment?: unknown } | undefined
   browserUrlForTab: (tabID: string) => string | undefined
   terminalInfoForTab: (tabID: string) => { profileID?: string; ptyID?: string; title?: string } | undefined
+  artifactEntryForTab?: (
+    tabID: string,
+  ) =>
+    | {
+        kind: "interactive"
+        sessionID: string
+        artifactID: string
+        title: string
+        iconName?: IconName
+        part: unknown
+      }
+    | { kind: "task-resource" }
+    | undefined
 }): PersistedRightDockProjectState {
   const tabs: PersistedRightDockTab[] = []
   let activeTabIndex = -1
   let splitTabIndex = -1
+  const currentSessionID = input.activeSessionID?.trim() || ""
 
   for (const tab of input.tabs) {
     let persisted: PersistedRightDockTab | null = null
@@ -109,6 +137,32 @@ export function serializeRightDockSnapshot(input: {
         ...(ptyID ? { ptyID } : {}),
         ...(title ? { title } : {}),
         ...(tab.pinned ? { pinned: true } : {}),
+      }
+    } else if (tab.panel === "side-chat" && currentSessionID) {
+      persisted = {
+        kind: "side-chat",
+        sessionID: currentSessionID,
+        ...(tab.pinned ? { pinned: true } : {}),
+      }
+    } else if (tab.panel === "artifact") {
+      const entry = input.artifactEntryForTab?.(tab.id)
+      const plainPart = entry?.kind === "interactive" ? cloneSerializablePart(entry.part) : undefined
+      if (
+        entry?.kind === "interactive" &&
+        entry.sessionID.trim() &&
+        entry.artifactID.trim() &&
+        entry.title.trim() &&
+        plainPart !== undefined
+      ) {
+        persisted = {
+          kind: "artifact",
+          sessionID: entry.sessionID.trim(),
+          artifactID: entry.artifactID.trim(),
+          title: entry.title,
+          ...(entry.iconName ? { iconName: entry.iconName } : {}),
+          part: plainPart,
+          ...(tab.pinned ? { pinned: true } : {}),
+        }
       }
     } else if (RESTORABLE_SINGLETON_PANELS.has(tab.panel)) {
       persisted = {
@@ -179,6 +233,33 @@ function parsePersistedTab(value: unknown): PersistedRightDockTab | null {
       ...(typeof item.profileID === "string" && item.profileID.trim() ? { profileID: item.profileID.trim() } : {}),
       ...(typeof item.ptyID === "string" && item.ptyID.trim() ? { ptyID: item.ptyID.trim() } : {}),
       ...(typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {}),
+      ...pinned,
+    }
+  }
+  if (item.kind === "side-chat" && typeof item.sessionID === "string" && item.sessionID.trim()) {
+    return {
+      kind: "side-chat",
+      sessionID: item.sessionID.trim(),
+      ...pinned,
+    }
+  }
+  if (
+    item.kind === "artifact" &&
+    typeof item.sessionID === "string" &&
+    item.sessionID.trim() &&
+    typeof item.artifactID === "string" &&
+    item.artifactID.trim() &&
+    typeof item.title === "string" &&
+    item.title.trim() &&
+    item.part !== undefined
+  ) {
+    return {
+      kind: "artifact",
+      sessionID: item.sessionID.trim(),
+      artifactID: item.artifactID.trim(),
+      title: item.title,
+      ...(typeof item.iconName === "string" && item.iconName.trim() ? { iconName: item.iconName.trim() as IconName } : {}),
+      part: item.part,
       ...pinned,
     }
   }

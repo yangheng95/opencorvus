@@ -169,6 +169,7 @@ export function ArtifactActions(props: {
       reportActionError(error, "artifact-export")
     }
   }
+  const copyButtonLabel = () => props.copyLabel || t("artifact.actions.copy")
   return (
     <div class="msg-artifact__actions">
       <Button
@@ -179,7 +180,8 @@ export function ArtifactActions(props: {
         disabled={props.disabled}
         aria-disabled={Boolean(operation()) || props.disabled || undefined}
         aria-busy={Boolean(operation()) || undefined}
-        aria-label={props.copyLabel || t("artifact.actions.copy")}
+        title={copyButtonLabel()}
+        aria-label={copyButtonLabel()}
         onClick={() => void copy()}
       >
         <Icon name={showsCopied() ? "check" : "copy"} size="compact" />

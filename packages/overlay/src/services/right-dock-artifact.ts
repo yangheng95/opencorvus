@@ -168,6 +168,48 @@ export function openInteractiveArtifactInRightDock(input: {
   return tabID
 }
 
+export function restoreInteractiveArtifactInRightDock(input: {
+  sessionID: string
+  artifactID: string
+  directory: string
+  title: string
+  part: unknown
+  authority?: ApiAuthority
+  iconName?: IconName
+}): string {
+  const authority = input.authority ?? captureApiAuthority()
+  const key = interactiveArtifactRightDockKey(input.sessionID, input.artifactID)
+  if (!isApiAuthorityCurrent(authority)) return ""
+  const existing = rightDockArtifacts().find((entry) => entry.key === key && rightDockArtifactOwnedBy(entry, input.directory))
+  if (existing && existing.kind === "interactive") {
+    const nextEntry: RightDockInteractiveArtifactEntry = {
+      ...existing,
+      title: input.title || existing.title,
+      part: input.part,
+      directory: input.directory,
+      authority,
+      iconName: input.iconName ?? existing.iconName,
+    }
+    setRightDockArtifacts((current) => current.map((item) => (item.tabID === existing.tabID ? nextEntry : item)))
+    return existing.tabID
+  }
+  const tabID = `artifact:${randomUUID()}`
+  const created: RightDockInteractiveArtifactEntry = {
+    kind: "interactive",
+    key,
+    tabID,
+    sessionID: input.sessionID,
+    artifactID: input.artifactID,
+    directory: input.directory,
+    title: input.title,
+    part: input.part,
+    iconName: input.iconName ?? "file-document",
+    authority,
+  }
+  setRightDockArtifacts((current) => [...current, created])
+  return tabID
+}
+
 export function focusRightDockArtifactTab(tabID: string): void {
   if (!rightDockArtifactByTabID(tabID)) return
   presenter?.openTab(tabID, { focus: true })

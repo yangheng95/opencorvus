@@ -5,6 +5,7 @@ import {
   deleteMailboxItems,
   loadMailbox,
   markAllMailboxItemsRead,
+  setMailboxUnreadCount,
   subscribeMailboxChangeNotifications,
   type MailboxAction,
   type MailboxCursor,
@@ -76,6 +77,10 @@ export function createMailboxModel(props: MailboxPanelProps) {
   const [items, setItems] = createSignal<MailboxItem[]>([])
   const [cursor, setCursor] = createSignal<MailboxCursor | null>(null)
   const [counts, setCounts] = createSignal({ unread: 0, active: 0, archived: 0 })
+  function updateCounts(next: { unread: number; active: number; archived: number }): void {
+    setCounts(next)
+    setMailboxUnreadCount(next.unread)
+  }
   const [loading, setLoading] = createSignal(true)
   const [loadingMore, setLoadingMore] = createSignal(false)
   const [loadedAuthorityRevision, setLoadedAuthorityRevision] = createSignal<number>()
@@ -302,7 +307,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
           setItems([])
           setCursor(null)
           if (!sameAuthority) {
-            setCounts({ unread: 0, active: 0, archived: 0 })
+            updateCounts({ unread: 0, active: 0, archived: 0 })
             setLoadedAuthorityRevision(undefined)
             setExpandedMessageIDs(new Set<string>())
           }
@@ -373,7 +378,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         batch(() => {
           setItems((current) => (append ? mergeItems(current, refreshed) : refreshed))
           setCursor(nextCursor)
-          setCounts({ unread: page.unreadCount, active: page.activeCount, archived: page.archivedCount })
+          updateCounts({ unread: page.unreadCount, active: page.activeCount, archived: page.archivedCount })
           if (!append) setLoadedAuthorityRevision(authority.revision)
           const sameContinuation = !append && nextCursor && previousCursor &&
             nextCursor.id === previousCursor.id && nextCursor.createdAt === previousCursor.createdAt
@@ -611,7 +616,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         requestOwner.abortAll()
         setItems([])
         setCursor(null)
-        setCounts({ unread: 0, active: 0, archived: 0 })
+        updateCounts({ unread: 0, active: 0, archived: 0 })
         setLoadIssue(null)
         setLoadedAuthorityRevision(undefined)
         setExpandedMessageIDs(new Set<string>())
@@ -656,6 +661,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
     requestOwner.abortAll()
     unsubscribeMailboxChanges?.()
     if (refreshTimer) clearTimeout(refreshTimer)
+    setMailboxUnreadCount(0)
   })
 
   return {

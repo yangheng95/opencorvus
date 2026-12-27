@@ -1,5 +1,11 @@
 import { createEffect, For, onCleanup, Show } from "solid-js"
-import { fileEditorNavigationBlocked, fileEditorReserved, requestFileExplorerFolder, selectFileTab } from "../services/file-workbench"
+import {
+  fileEditorNavigationBlocked,
+  fileEditorReserved,
+  requestFileExplorerFolder,
+  resolveScrollSyncedMarkdownFragment,
+  selectFileTab,
+} from "../services/file-workbench"
 import { DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DocumentOutputActions } from "./DocumentOutputActions"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
@@ -115,22 +121,33 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     refs,
   } = controller
   const { activeMarkdownFragment, setActiveMarkdownFragment } = lineCopy
+  let explicitMarkdownFragment: string | undefined
 
   createEffect(() => {
     const visible = markdownPreviewVisible()
     const preview = markdownPreview()
     const nav = markdownNavigation()
     if (!visible || !preview || !nav || nav.sections.length === 0) {
+      explicitMarkdownFragment = undefined
       setActiveMarkdownFragment(undefined)
       return
     }
     const sections = nav.sections
+    const availableFragments = sections.map((section) => section.fragment)
+    if (explicitMarkdownFragment && !availableFragments.includes(explicitMarkdownFragment)) {
+      explicitMarkdownFragment = undefined
+    }
     const syncFromScroll = () => {
       if (!preview.isConnected) return
       const headings = Array.from(preview.querySelectorAll<HTMLElement>("[data-markdown-heading]"))
       if (headings.length === 0) {
         setActiveMarkdownFragment((current) =>
-          current && sections.some((s) => s.fragment === current) ? current : sections[0]?.fragment,
+          resolveScrollSyncedMarkdownFragment({
+            explicitFragment: explicitMarkdownFragment,
+            computedFragment:
+              current && availableFragments.includes(current) ? current : sections[0]?.fragment,
+            availableFragments,
+          }),
         )
         return
       }
@@ -143,17 +160,34 @@ export function FileEditorPane(props: FileEditorPaneProps) {
           break
         }
       }
-      setActiveMarkdownFragment(sections[activeIdx]?.fragment)
+      setActiveMarkdownFragment(
+        resolveScrollSyncedMarkdownFragment({
+          explicitFragment: explicitMarkdownFragment,
+          computedFragment: sections[activeIdx]?.fragment,
+          availableFragments,
+        }),
+      )
     }
     let frame = requestAnimationFrame(syncFromScroll)
+    const clearExplicitTarget = () => {
+      explicitMarkdownFragment = undefined
+    }
     const onScroll = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(syncFromScroll)
     }
     preview.addEventListener("scroll", onScroll, { passive: true })
+    preview.addEventListener("wheel", clearExplicitTarget, { passive: true })
+    preview.addEventListener("pointerdown", clearExplicitTarget, { passive: true })
+    preview.addEventListener("touchstart", clearExplicitTarget, { passive: true })
+    preview.addEventListener("keydown", clearExplicitTarget)
     onCleanup(() => {
       cancelAnimationFrame(frame)
       preview.removeEventListener("scroll", onScroll)
+      preview.removeEventListener("wheel", clearExplicitTarget)
+      preview.removeEventListener("pointerdown", clearExplicitTarget)
+      preview.removeEventListener("touchstart", clearExplicitTarget)
+      preview.removeEventListener("keydown", clearExplicitTarget)
     })
   })
 
@@ -433,6 +467,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                     return fragment
                   }
                 })()
+                explicitMarkdownFragment = decoded
                 setActiveMarkdownFragment(decoded)
                 navigation().revealSection(fragment)
               }

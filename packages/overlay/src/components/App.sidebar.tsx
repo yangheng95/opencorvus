@@ -1,5 +1,7 @@
-import { createSignal, onCleanup, type JSX } from "solid-js"
-import { t } from "../utils/i18n"
+import { Show, createSignal, onCleanup, type JSX } from "solid-js"
+import { localeTag, t } from "../utils/i18n"
+import { appStore } from "../store/app"
+import { mailboxToggleAccessibleLabel, mailboxUnreadCount } from "../services/mailbox"
 import { ConnectionBadge } from "./ConnectionBadge"
 import { SidebarVersionLabel } from "./SidebarVersionLabel"
 import { SidebarUpdateButton } from "./SidebarUpdateButton"
@@ -21,6 +23,15 @@ export function AppSidebar(props: AppSidebarProps) {
   const [mailboxHoverPreview, setMailboxHoverPreview] = createSignal(false)
   const [mailboxPinned, setMailboxPinned] = createSignal(false)
   const mailboxVisible = () => mailboxPinned() || mailboxHoverPreview()
+  const unreadMailboxCount = () => (appStore.connected ? mailboxUnreadCount() : 0)
+  const mailboxButtonLabel = () => {
+    const unread = unreadMailboxCount()
+    return mailboxToggleAccessibleLabel(
+      t("mailbox.title"),
+      unread,
+      t("mailbox.unread_count", { count: unread.toLocaleString(localeTag()) }),
+    )
+  }
 
   function cancelMailboxHoverOpen(): void {
     if (mailboxHoverOpenTimer !== undefined) window.clearTimeout(mailboxHoverOpenTimer)
@@ -109,14 +120,22 @@ export function AppSidebar(props: AppSidebarProps) {
             data-chrome="icon-action"
             data-ui="mailbox-toggle"
             data-active={String(mailboxVisible())}
-            title={t("mailbox.title")}
-            aria-label={t("mailbox.title")}
+            data-unread={unreadMailboxCount() > 0 ? "true" : undefined}
+            title={mailboxButtonLabel()}
+            aria-label={mailboxButtonLabel()}
             aria-controls="leftPanelMailbox"
             aria-expanded={mailboxVisible()}
             onMouseEnter={scheduleMailboxHoverPreview}
             onClick={toggleMailbox}
           >
             <Icon name="mailbox" size="medium" />
+            <Show when={unreadMailboxCount() > 0}>
+              <span
+                class="workspace-command-mailbox__unread-dot"
+                data-ui="mailbox-unread-dot"
+                aria-hidden="true"
+              />
+            </Show>
           </Button>
         </div>
       </div>

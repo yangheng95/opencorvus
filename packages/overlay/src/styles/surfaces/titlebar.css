@@ -132,6 +132,19 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   border-radius: var(--oc-radius-soft);
 }
 
+.workspace-command-mailbox__unread-dot {
+  box-sizing: border-box;
+  position: absolute;
+  top: calc(1px * var(--ui-scale));
+  right: calc(1px * var(--ui-scale));
+  width: calc(10px * var(--ui-scale));
+  height: calc(10px * var(--ui-scale));
+  border: calc(2px * var(--ui-scale)) solid var(--chrome);
+  border-radius: var(--oc-radius-pill);
+  background: var(--info);
+  pointer-events: none;
+}
+
 .titlebar-context-spacer {
   min-width: 0;
   height: 100%;

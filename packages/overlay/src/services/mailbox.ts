@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import { apiJson, type ApiAuthority } from "./api"
 import type { MailboxListResponse, MailboxDeleteResponse } from "@opencorvus-ai/sdk"
 import { subscribeMailboxChanges } from "./sse"
@@ -8,6 +9,24 @@ export type MailboxAction = "read" | "archive" | "restore"
 export type MailboxPage = MailboxListResponse
 export type MailboxItem = MailboxPage["items"][number]
 export type MailboxCursor = NonNullable<MailboxPage["nextCursor"]>
+
+const [mailboxUnreadCountSignal, setMailboxUnreadCountSignal] = createSignal(0)
+
+export function mailboxUnreadCount(): number {
+  return mailboxUnreadCountSignal()
+}
+
+export function setMailboxUnreadCount(count: number): void {
+  setMailboxUnreadCountSignal(Number.isFinite(count) && count > 0 ? Math.floor(count) : 0)
+}
+
+export function mailboxToggleAccessibleLabel(
+  baseLabel: string,
+  unreadCount: number,
+  unreadText: string,
+): string {
+  return unreadCount > 0 ? `${baseLabel} (${unreadText})` : baseLabel
+}
 
 export interface MailboxReadAllResult {
   changedCount: number

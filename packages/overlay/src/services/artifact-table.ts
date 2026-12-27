@@ -125,3 +125,7 @@ export function buildTableArtifactExports(input: {
   const filenames = artifactExportFilenames(exports.map((file) => file.filename))
   return exports.map((file, index) => ({ ...file, filename: filenames[index]! }))
 }
+
+export function tableArtifactCopyLabel(hasActiveView: boolean, fullOriginalLabel: string): string | undefined {
+  return hasActiveView ? fullOriginalLabel : undefined
+}

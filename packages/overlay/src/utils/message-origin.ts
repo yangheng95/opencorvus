@@ -17,3 +17,9 @@ export function messageContextKind(origin: MessageOrigin, extra?: unknown): Cont
     "source" in wake && wake.source === "scheduler.automation") return "automation"
   return "message"
 }
+
+export function delegatedContextScopeNoteKey(
+  kind: ContextKind | "control" | "input",
+): "transcript.compaction_scope_note" | undefined {
+  return kind === "compaction" ? "transcript.compaction_scope_note" : undefined
+}

@@ -18,6 +18,7 @@ import type { InteractiveArtifactPayload } from "../../services/interactive-arti
 import type { ArtifactExport } from "../../services/artifact-export"
 import {
   buildTableArtifactExports,
+  tableArtifactCopyLabel,
   compareArtifactTableBooleans,
   compareArtifactTableDates,
   compareArtifactTableNumbers,
@@ -405,7 +406,13 @@ export function TableArtifact(props: TableArtifactProps) {
 
   return (
     <Show when={props.embedded} fallback={
-      <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Table" exportFiles={files}>
+      <ArtifactFrame
+        payload={props.payload}
+        title={props.payload.title}
+        kind="Table"
+        exportFiles={files}
+        copyLabel={tableArtifactCopyLabel(hasView(), t("artifact.table.copy_original"))}
+      >
         {body}
       </ArtifactFrame>
     }>

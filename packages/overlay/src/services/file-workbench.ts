@@ -521,3 +521,18 @@ export async function loadFileEntries(paths: string[], scope: FileOperationScope
     body: JSON.stringify({ paths } satisfies FileStatData["body"]),
   })
 }
+
+export function resolveScrollSyncedMarkdownFragment(input: {
+  explicitFragment: string | undefined
+  computedFragment: string | undefined
+  availableFragments: readonly string[]
+}): string | undefined {
+  if (input.explicitFragment && input.availableFragments.includes(input.explicitFragment)) {
+    return input.explicitFragment
+  }
+  return input.computedFragment
+}
+
+export function workspaceJsonTreeStateKey(fileIdentity: string, loadGeneration: number): string {
+  return JSON.stringify(["workspace-json", fileIdentity, loadGeneration])
+}

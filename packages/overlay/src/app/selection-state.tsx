@@ -62,6 +62,8 @@ import { taskOwningDirectory } from "../services/task-directory"
 import { abortMission } from "../services/mission"
 import { t } from "../utils/i18n"
 import { registerRightDockChatComposerBridge, appendToDraftText } from "../services/right-dock-chat-bridge"
+import { rightDockArtifactByTabID, restoreInteractiveArtifactInRightDock } from "../services/right-dock-artifact"
+import { workspaceLocationFromSearch } from "../services/workspace-location"
 import { setComposerDraft, composerDraftText } from "../services/composer-draft"
 
 export function createSelectionState() {
@@ -78,15 +80,51 @@ export function createSelectionState() {
     if (appStore.connected && directory)
       return { directory, serverUrl: settingsStore.serverUrl, authority: captureApiAuthority() }
   })
+  const currentDockSessionID = (): string => {
+    const active = activeSessionID()
+    if (active) return active
+    if (typeof window === "undefined") return ""
+    try {
+      const loc = workspaceLocationFromSearch(window.location.search)
+      return loc && (loc.kind === "conversation" || loc.kind === "mission") ? loc.sessionID : ""
+    } catch {
+      return ""
+    }
+  }
+
   const dockPersistence = createRightDockController({
     canRestore: () => rightDockTabs().every(neutralBrowserTab),
-    openTab(item) {
+    openTab(item, scope) {
       if (item.kind === "panel") {
         openRightDockTab(
           { id: item.panel, panel: item.panel, ...(item.pinned ? { pinned: true } : {}) },
           { reveal: false },
         )
         return item.panel
+      } else if (item.kind === "side-chat") {
+        if (item.sessionID !== currentDockSessionID()) return null
+        openRightDockTab(
+          { id: "side-chat", panel: "side-chat", ...(item.pinned ? { pinned: true } : {}) },
+          { reveal: false },
+        )
+        return "side-chat"
+      } else if (item.kind === "artifact") {
+        if (item.sessionID !== currentDockSessionID()) return null
+        const id = restoreInteractiveArtifactInRightDock({
+          sessionID: item.sessionID,
+          artifactID: item.artifactID,
+          directory: scope.directory,
+          title: item.title,
+          part: item.part,
+          iconName: item.iconName,
+          authority: scope.authority,
+        })
+        if (!id) return null
+        openRightDockTab(
+          { id, panel: "artifact", ...(item.pinned ? { pinned: true } : {}) },
+          { reveal: false },
+        )
+        return id
       } else if (item.kind === "browser") {
         if (item.pinned && !item.taskPreview) {
           const retained = rightDockTabs().find(tab => neutralBrowserTab(tab) &&
@@ -158,9 +196,11 @@ export function createSelectionState() {
         splitTabID: rightDockSplitTabID(),
         splitRatio: rightDockSplitRatio(),
         tabs: rightDockTabs(),
+        activeSessionID: currentDockSessionID() || undefined,
         fileTargetForTab,
         browserUrlForTab: (tabID) => browserPreviewTabUrls()[tabID],
         terminalInfoForTab: (tabID) => terminalTabState(tabID),
+        artifactEntryForTab: rightDockArtifactByTabID,
       }),
     )
   })

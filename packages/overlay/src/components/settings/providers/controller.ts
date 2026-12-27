@@ -6,11 +6,14 @@ import { apiJson, isApiAuthorityCurrent } from "../../../services/api"
 import { settleProviderSaveFollowups, type ProviderSaveFollowup } from "../../../services/provider-save"
 import { providerMutationScope, publishProviderMutation } from "../../../services/provider-mutation"
 import { activeDirectory } from "../../../services/workspace"
+import { GOOGLE_AI_PLAN, providerConnected, providerLabel } from "../../../services/llm"
 import { formatErrorDetails } from "../../../utils/error-details"
+import { t } from "../../../utils/i18n"
 import { currentDiscoveryReport, type ProviderDiscoveryItem } from "../../../services/provider-discovery"
 import {
   feedback, describeProviderIssue, type AuthMutationResult, type ProvidersController, providerConfigs,
-  catalogProviders, customProviderEntries, catalogProviderEntries,
+  catalogProviders, customProviderEntries, catalogProviderEntries, customProviderDisplayStatus,
+  providerDiscoverySearchTerms, providerModelSearchTerms,
 } from "./model"
 import { removeProjectApiKeyOverride } from "./config-edits"
 import { createProviderConnections } from "./provider-connections"
@@ -21,7 +24,7 @@ export function createProvidersController(): ProvidersController {
     updateActiveProviderConfig, refreshProviderDetails, providerMutationBusy, fields, providerMatchesSearch,
     clearApiKeyInput,
   } = createProviderConnections()
-  const { providerSearch, providerInfoIssues, apiKeyInput } = connectionState
+  const { providerSearch, providerInfoIssues, apiKeyInput, testResults } = connectionState
 
   async function handleSaveApiKey(providerId: string) {
     const value = apiKeyInput(providerId).trim()
@@ -215,9 +218,11 @@ export function createProvidersController(): ProvidersController {
   })
 
   const unfilteredProviderEntries = createMemo(() => customProviderEntries(configuredProviderIDs()))
+  const unfilteredProviderMap = createMemo(() => new Map(unfilteredProviderEntries().map((row) => [row.id, row])))
   const providerEntries = createMemo(() => {
-    const visible = unfilteredProviderEntries().filter((row) =>
-      providerMatchesSearch([
+    const visible = unfilteredProviderEntries().filter((row) => {
+      const displayStatus = customProviderDisplayStatus(row.status, testResults().get(row.id))
+      return providerMatchesSearch([
         row.id,
         row.name,
         row.provider.api,
@@ -227,32 +232,49 @@ export function createProvidersController(): ProvidersController {
         row.modelCountText,
         row.modelSummaryText,
         ...row.modelIds,
+        ...row.modelSearchTerms,
         row.modelOverflowText,
+        row.statusText,
+        displayStatus?.label,
+        row.configurationText,
+      ])
+    })
+    return new Map(visible.map((row) => [row.id, row]))
+  })
+  const unfilteredCatalogEntries = createMemo(() => catalogProviderEntries(configuredProviderIDs()))
+  const catalogEntries = createMemo(() => {
+    const visible = unfilteredCatalogEntries().filter((row) =>
+      providerMatchesSearch([
+        row.id,
+        row.name,
+        ...row.modelSearchTerms,
+        row.modelCountText,
         row.statusText,
         row.configurationText,
       ]),
     )
     return new Map(visible.map((row) => [row.id, row]))
   })
-  const unfilteredCatalogEntries = createMemo(() => catalogProviderEntries(configuredProviderIDs()))
-  const catalogEntries = createMemo(() => {
-    const visible = unfilteredCatalogEntries().filter((row) =>
-      providerMatchesSearch([row.id, row.name, row.modelCountText, row.statusText, row.configurationText]),
-    )
-    return new Map(visible.map((row) => [row.id, row]))
-  })
   const filteredDiscoveryItems = createMemo<ProviderDiscoveryItem[]>(() => {
     const items = currentDiscoveryReport()?.items ?? []
-    return items.filter((item) =>
-      providerMatchesSearch([
-        item.providerID,
-        item.providerName,
-        item.sourceName,
-        item.envVarName,
-        item.detail,
-        item.status,
-      ]),
-    )
+    const customMap = unfilteredProviderMap()
+    return items.filter((item) => {
+      const customRow = item.status === "ready" ? customMap.get(item.providerID) : undefined
+      const customStatusLabel = customRow
+        ? customProviderDisplayStatus(customRow.status, testResults().get(item.providerID))?.label
+        : undefined
+      const authLabel = item.providerID === GOOGLE_AI_PLAN
+        ? t(providerConnected(item.providerID) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
+        : undefined
+      return providerMatchesSearch(
+        providerDiscoverySearchTerms(item, {
+          customStatusLabel,
+          providerDisplayName: item.providerID === GOOGLE_AI_PLAN ? providerLabel(item.providerID) : item.providerName,
+          authLabel,
+          modelSearchTerms: item.status === "ready" ? providerModelSearchTerms(item.providerID) : undefined,
+        }),
+      )
+    })
   })
   const totalDiscoveryCount = createMemo(() => currentDiscoveryReport()?.items.length ?? 0)
   const totalProviderCount = createMemo(() => unfilteredProviderEntries().length + unfilteredCatalogEntries().length)
