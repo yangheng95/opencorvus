@@ -26,6 +26,9 @@ export function unicodeCaseInsensitiveIncludes(text: string, term: string): bool
 
 /** A bound SQLite GLOB value with the same case equivalence and literal input characters. */
 export function unicodeCaseInsensitiveGlob(term: string): string {
+  // SQLite GLOB evaluates C-strings and truncates at embedded NUL bytes. An unclosed
+  // character class ("[]") never matches any string in SQLite GLOB, preserving literal semantics.
+  if (term.includes("\0")) return "[]"
   let pattern = "*"
   for (const point of term) {
     const entry = variants.get(point)

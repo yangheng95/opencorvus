@@ -30,11 +30,11 @@ function versionParts(value: string) {
   return {
     version,
     order: [
-      Number(match[1]),
-      Number(match[2]),
-      Number(match[3]),
-      beta ? 0 : 1,
-      match[4] === undefined ? -1 : Number(match[4]),
+      BigInt(match[1]!),
+      BigInt(match[2]!),
+      BigInt(match[3]!),
+      beta ? 0n : 1n,
+      match[4] === undefined ? -1n : BigInt(match[4]!),
     ],
   }
 }
@@ -43,8 +43,8 @@ export function compareChangelogVersions(a: string, b: string) {
   const left = versionParts(a).order
   const right = versionParts(b).order
   for (let index = 0; index < left.length; index++) {
-    const difference = left[index]! - right[index]!
-    if (difference) return difference
+    if (left[index]! < right[index]!) return -1
+    if (left[index]! > right[index]!) return 1
   }
   return 0
 }
@@ -69,6 +69,38 @@ function updateCodeFence(
     return { fence: undefined, isBoundary: true }
   }
   return { fence, isBoundary: false }
+}
+
+const releaseParser = createMarkdownParser()
+
+type MarkdownBlockToken = {
+  type: string
+  raw?: string
+  text?: string
+  tokens?: readonly MarkdownBlockToken[]
+  items?: readonly { tokens?: readonly MarkdownBlockToken[] }[]
+}
+
+function hasVisibleChangelogContent(tokens: readonly MarkdownBlockToken[]): boolean {
+  for (const token of tokens) {
+    if (token.type === "space" || token.type === "hr" || token.type === "heading") continue
+    if (token.type === "html") {
+      const stripped = (token.raw ?? token.text ?? "").replace(/<!--[\s\S]*?-->/g, "").trim()
+      if (stripped) return true
+      continue
+    }
+    if (token.type === "list") {
+      if (token.items?.some((item) => hasVisibleChangelogContent(item.tokens ?? []))) return true
+      continue
+    }
+    if (token.type === "blockquote") {
+      if (hasVisibleChangelogContent(token.tokens ?? [])) return true
+      continue
+    }
+    const candidate = (token.text ?? token.raw ?? "").replace(/<!--[\s\S]*?-->/g, "").trim()
+    if (candidate) return true
+  }
+  return false
 }
 
 function localizedNotes(body: string, version: string): Record<ChangelogLocale, string> {
@@ -96,7 +128,8 @@ function localizedNotes(body: string, version: string): Record<ChangelogLocale, 
     if (!lines)
       throw new ChangelogError("release_notes_locale_missing", `Written ${locale} release notes are required for ${version}`)
     const text = lines.join("\n").trim()
-    if (!text.split("\n").some((line) => line.trim() && !line.startsWith("#") && !line.startsWith("<!--")))
+    const tokens = releaseParser.lexer(text) as unknown as readonly MarkdownBlockToken[]
+    if (!text || !hasVisibleChangelogContent(tokens))
       throw new ChangelogError("changelog_invalid", `Changelog ${version} requires written ${locale} change entries`)
     notes[locale] = text
   }
@@ -163,7 +196,6 @@ export function renderReleaseNotes(entry: ChangelogEntry): string {
   return `## ${entry.displayVersion} - ${entry.date}\n\n### 简体中文\n\n${entry.notes["zh-CN"]}\n\n[完整版本历史](https://opencorvus.com/zh-cn/changelog/${entry.version}/)\n\n### English\n\n${entry.notes["en-US"]}\n\n[Version history](https://opencorvus.com/changelog/${entry.version}/)`
 }
 
-const releaseParser = createMarkdownParser()
 const upgradeHeading = /^(?:before\s+(?:upgrading|you\s+upgrade)|upgrade\s+(?:notes?|guidance|instructions?)|(?:升级|更新)前(?:请读|必读|须知|请阅读|注意事项)?|升级说明|升级提示|更新说明)$/iu
 
 /** Only change lists contribute to the preview. Respect nested headings and literal examples. */

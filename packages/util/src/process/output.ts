@@ -11,7 +11,7 @@ export async function collectOutput(
   for await (const value of source) {
     const chunk = value instanceof Uint8Array ? value : new Uint8Array(value)
     const kept = retain(chunk)
-    if (kept?.byteLength) chunks.push(kept)
+    if (kept?.byteLength) chunks.push(Uint8Array.from(kept))
     observe?.(Uint8Array.from(chunk))
     onActivity()
   }

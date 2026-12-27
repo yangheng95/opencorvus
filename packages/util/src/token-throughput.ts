@@ -98,6 +98,11 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+/** Preserve strictly positive sub-0.1 rates so presentation renders "<0.1" instead of dropping them to 0. */
+function projectTokensPerSec(value: number): number {
+  return value > 0 && value < 0.1 ? value : round1(value)
+}
+
 function finiteNonNegative(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0
 }
@@ -281,8 +286,7 @@ export function createStepTimingTracker(now: () => number = () => performance.no
     let outputDurationMs: number | undefined
     if (firstOutputAt !== undefined) {
       firstTokenMs = Math.min(durationMs, Math.max(0, Math.round(firstOutputAt - stepStartedAt - pausedBeforeFirst)))
-      const pausedAfterFirst = Math.max(0, totalPaused - pausedBeforeFirst)
-      outputDurationMs = Math.min(durationMs, Math.max(0, Math.round(finishedAt - firstOutputAt - pausedAfterFirst)))
+      outputDurationMs = durationMs - firstTokenMs
     }
 
     const hiddenReasoning =
@@ -350,7 +354,7 @@ export function resolveStepThroughput(
   const useDecodeBasis = candidateDecodeMs !== null && candidateDecodeMs >= MIN_DECODE_WINDOW_MS
   const generationMs = useDecodeBasis ? candidateDecodeMs : durationMs
   const basis: StepThroughputBasis = useDecodeBasis ? "decode" : "step"
-  const tokensPerSec = round1(outputTokens / (generationMs / 1000))
+  const tokensPerSec = projectTokensPerSec(outputTokens / (generationMs / 1000))
 
   return {
     outputTokens,
@@ -391,7 +395,7 @@ export function summarizeStepThroughputs<T extends ResolvedStepThroughput>(
     measuredSteps: steps.length,
     totalOutputTokens,
     totalGenerationMs,
-    averageTokensPerSec: round1(totalOutputTokens / (totalGenerationMs / 1000)),
+    averageTokensPerSec: projectTokensPerSec(totalOutputTokens / (totalGenerationMs / 1000)),
     averageFirstTokenMs: firstTokenCount > 0 ? Math.round(firstTokenSumMs / firstTokenCount) : null,
     latest: steps[steps.length - 1]!,
   }
@@ -418,7 +422,7 @@ export function computeLiveStreamingTokensPerSec(input: {
     return null
   }
   const rate = input.estimatedTokens / (input.elapsedMs / 1000)
-  return Number.isFinite(rate) && rate > 0 ? round1(rate) : null
+  return Number.isFinite(rate) && rate > 0 ? projectTokensPerSec(rate) : null
 }
 
 /** Format a positive `tok/s` value without unit suffix (`<0.1`, `4.2`, `68.4`, `142`). */
