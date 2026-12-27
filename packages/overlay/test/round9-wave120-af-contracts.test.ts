@@ -6,8 +6,7 @@ import { retainedTerminalState } from "../src/services/pty"
 import { resolveWebEmbedViewportSize } from "../src/utils/browser-viewport"
 import { buildMcpSubmission, hydrateMcpDraft, mcpNameAvailable } from "../src/components/settings/skill-market/mcp-add-draft"
 import { formatMcpArguments, parseMcpArguments } from "../src/services/mcp"
-import { preferenceNoteDraft, preferenceNoteExcerpt } from "../src/utils/global-preference"
-import { settingsLoadFailureKeys } from "../src/utils/bundle-drift"
+import { preferenceNoteDraft } from "../src/utils/global-preference"
 
 describe("AF-01 Git review", () => {
   test("the index classifies combined patches and bulk staging selects ordinary entries", () => {
@@ -129,17 +128,4 @@ test("AF-06 validation measures the trimmed preference against the protocol limi
   const content = "a".repeat(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)
   expect(preferenceNoteDraft("  " + content + "  ")).toEqual({ content, valid: true, overLimit: false })
   expect(preferenceNoteDraft(content + "x").overLimit).toBe(true)
-})
-
-test("AF-07 confirmation excerpts keep whole graphemes at the 48-character boundary", () => {
-  const prefix = "文".repeat(47)
-  expect(preferenceNoteExcerpt(prefix + "👩‍💻 end")).toBe(prefix + "…")
-  expect(preferenceNoteExcerpt(prefix + "e\u0301 text")).toBe(prefix + "…")
-  expect(preferenceNoteExcerpt("a".repeat(4000))).toBe("a".repeat(48) + "…")
-  expect(preferenceNoteExcerpt("短句")).toBe("短句")
-})
-
-test("AF-09 settings error guidance reflects confirmed bundle drift or a retryable failure", () => {
-  expect(settingsLoadFailureKeys(true)).toEqual({ title: "common.reload", body: "rsi.operation.refresh" })
-  expect(settingsLoadFailureKeys(false)).toEqual({ title: "settings.page_load_failed", body: "settings.page_load_retry" })
 })

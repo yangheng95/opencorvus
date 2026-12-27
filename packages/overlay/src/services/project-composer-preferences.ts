@@ -55,7 +55,7 @@ function defaultStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> |
 function ensureStorageListener() {
   if (storageListenerAttached || typeof globalThis.addEventListener !== "function") return
   storageListenerAttached = true
-  globalThis.addEventListener("storage", (event) => {
+  globalThis.addEventListener("storage", (event: StorageEvent) => {
     if (event.storageArea && event.storageArea !== defaultStorage()) return
     if (event.key === null) {
       memoryCachedIntents.clear()

@@ -65,7 +65,7 @@ describe("Round 9 overlay pure coherence contracts (R9-04, R9-07)", () => {
   test("R9-07: published table@1 exports both CSV and JSON for original and filtered/sorted current results without doubling .json suffix", () => {
     const unsorted = buildTableArtifactExports({
       payload: telemetryTable,
-      currentResultsLabel: "Current results",
+      currentResultsLabel: "slice-B",
     })
     expect(unsorted.map((file) => [file.filename, file.mime])).toEqual([
       ["Helios Telemetry Table.csv", "text/csv;charset=utf-8"],
@@ -80,13 +80,13 @@ describe("Round 9 overlay pure coherence contracts (R9-04, R9-07)", () => {
     const sorted = buildTableArtifactExports({
       payload: telemetryTable,
       currentRows: sortedRows,
-      currentResultsLabel: "Current results",
+      currentResultsLabel: "slice-B",
     })
     expect(sorted.map((file) => [file.filename, file.mime])).toEqual([
       ["Helios Telemetry Table.csv", "text/csv;charset=utf-8"],
       ["Helios Telemetry Table.json", "application/json"],
-      ["Helios Telemetry Table - Current results.csv", "text/csv;charset=utf-8"],
-      ["Helios Telemetry Table - Current results.json", "application/json"],
+      ["Helios Telemetry Table - slice-B.csv", "text/csv;charset=utf-8"],
+      ["Helios Telemetry Table - slice-B.json", "application/json"],
     ])
     const sortedJson = sorted[3]!
     expect("text" in sortedJson ? JSON.parse(sortedJson.text).rows.map((r: { p95_ms: number }) => r.p95_ms) : []).toEqual([
@@ -95,7 +95,7 @@ describe("Round 9 overlay pure coherence contracts (R9-04, R9-07)", () => {
 
     const alreadyJsonTitled = buildTableArtifactExports({
       payload: { ...telemetryTable, title: "telemetry.json" },
-      currentResultsLabel: "当前结果",
+      currentResultsLabel: "slice-B",
     })
     expect(alreadyJsonTitled.map((file) => file.filename)).toEqual([
       "telemetry.json.csv",

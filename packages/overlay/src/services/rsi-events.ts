@@ -1,3 +1,7 @@
+import { bumpMcpCatalogRevision } from "./mcp"
+import { invalidateComposerSlashCatalog } from "./composer-slash-refresh"
+import { activeProjectDirectory } from "./project-directory"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { bindInbox, closeInbox, wakeInbox } from "./rsi-event-inbox"
 import { assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { invalidateDailyUsageReading, invalidateSessionUsageReading } from "./usage"
@@ -16,6 +20,14 @@ export function dispatchGlobalEventFrame(rawData: string): void {
   const payload = (envelope as { payload?: { type?: unknown; properties?: unknown } }).payload
   if (!payload || typeof payload !== "object") return
 
+  if (payload.type === "mcp.tools.changed" || payload.type === "mcp.prompts.changed" || payload.type === "mcp.resources.changed") {
+    const directory = (envelope as { directory?: unknown }).directory
+    if (typeof directory !== "string" || !directory.trim() ||
+      projectDirectoryKey(directory) !== projectDirectoryKey(activeProjectDirectory())) return
+    bumpMcpCatalogRevision()
+    if (payload.type !== "mcp.resources.changed") invalidateComposerSlashCatalog()
+    return
+  }
   if (payload.type === "rsi.changed" || payload.type === "server.connected") {
     wakeInbox()
     return

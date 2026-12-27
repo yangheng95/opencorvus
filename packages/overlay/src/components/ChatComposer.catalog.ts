@@ -1,6 +1,6 @@
 import { settingsStore } from "../store/settings"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { createSignal, createMemo, createEffect, on, untrack } from "solid-js"
+import { createSignal, createMemo, createEffect, on, onCleanup, untrack } from "solid-js"
 import { t } from "../utils/i18n"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
@@ -40,6 +40,58 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { composerSlashCatalogRevision } from "../services/composer-slash-refresh"
 import { type ChatComposerProps } from "./ChatComposer.contract"
 
+export function createServerSlashCatalog(
+  currentDirectory: () => string,
+  load: typeof loadServerSlashCommands = loadServerSlashCommands,
+) {
+  const [commands, setCommands] = createSignal<ServerSlashCommand[]>([])
+  const [loading, setLoading] = createSignal(false)
+  const [error, setError] = createSignal<string>()
+  let slashLoadGeneration = 0
+  let scope: { revision: number; directory: string; reload: number; catalog: number } | undefined
+  let wasOpen = false
+  let pending = false
+
+  async function sync(open: boolean, reload: number) {
+    const authority = captureApiAuthority()
+    const directory = currentDirectory()
+    const catalog = composerSlashCatalogRevision()
+    const changed = scope?.revision !== authority.revision || scope.directory !== directory ||
+      scope.reload !== reload || scope.catalog !== catalog
+    const justOpened = open && !wasOpen
+    wasOpen = open
+    if (changed) {
+      scope = { revision: authority.revision, directory, reload, catalog }
+      ++slashLoadGeneration
+      pending = false
+      setCommands([])
+      setLoading(false)
+      setError(undefined)
+    }
+    if (!directory || !open || pending || !(changed || justOpened)) return
+
+    const generation = ++slashLoadGeneration
+    const owns = () => generation === slashLoadGeneration && isApiAuthorityCurrent(authority) &&
+      directory === currentDirectory()
+    pending = true
+    setLoading(untrack(commands).length === 0 || Boolean(untrack(error)))
+    setError(undefined)
+    try {
+      const result = await untrack(() => load(directory, authority))
+      if (owns()) setCommands(result)
+    } catch (cause) {
+      if (owns()) setError(cause instanceof Error && cause.message ? cause.message : String(cause))
+    } finally {
+      if (owns()) {
+        pending = false
+        setLoading(false)
+      }
+    }
+  }
+
+  return { commands, loading, error, sync, dispose: () => { ++slashLoadGeneration } }
+}
+
 export function createComposerCatalog(props: ChatComposerProps) {
   const elements: {
     textareaRef?: HTMLTextAreaElement
@@ -59,14 +111,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const [highlightedMentionKey, setHighlightedMentionKey] = createSignal("")
   const [dismissedSlashQueryKey, setDismissedSlashQueryKey] = createSignal("")
   const [highlightedSlashKey, setHighlightedSlashKey] = createSignal("")
-  const [serverSlashCommands, setServerSlashCommands] = createSignal<ServerSlashCommand[]>([])
-  const [slashCatalogLoading, setSlashCatalogLoading] = createSignal(false)
-  const [slashCatalogError, setSlashCatalogError] = createSignal<string | undefined>(undefined)
   const [slashReloadRevision, setSlashReloadRevision] = createSignal(0)
-  let loadedSlashCatalogKey = ""
-  let inFlightSlashCatalogKey = ""
-  let slashLoadGeneration = 0
-  let wasSlashMenuOpen = false
 
   const [savingRunControl, setSavingRunControl] = createSignal<"parallelism" | "unattended" | null>(null)
   const [parallelismFailure, setParallelismFailure] = createSignal<{ cause: unknown }>()
@@ -205,64 +250,10 @@ export function createComposerCatalog(props: ChatComposerProps) {
     return true
   })
 
-  function refreshSlashCommands(force = false): void {
-    const directory = slashCatalogDirectory()
-    const authority = captureApiAuthority()
-    const key = `${authority.revision}:${projectDirectoryKey(directory)}`
-    if (!directory) {
-      loadedSlashCatalogKey = ""
-      inFlightSlashCatalogKey = ""
-      setServerSlashCommands([])
-      setSlashCatalogLoading(false)
-      setSlashCatalogError(undefined)
-      return
-    }
-    if (!force && loadedSlashCatalogKey === key && !slashCatalogError()) return
-    if (inFlightSlashCatalogKey === key) return
-    const generation = ++slashLoadGeneration
-    const backgroundRevalidate = loadedSlashCatalogKey === key && serverSlashCommands().length > 0 && !slashCatalogError()
-    inFlightSlashCatalogKey = key
-    if (!backgroundRevalidate) setSlashCatalogLoading(true)
-    setSlashCatalogError(undefined)
-    void loadServerSlashCommands(directory, authority)
-      .then((commands) => {
-        if (generation !== slashLoadGeneration || !isApiAuthorityCurrent(authority)) return
-        loadedSlashCatalogKey = key
-        setServerSlashCommands(commands)
-        setSlashCatalogError(undefined)
-      })
-      .catch((error) => {
-        if (generation !== slashLoadGeneration || !isApiAuthorityCurrent(authority)) return
-        setSlashCatalogError(error instanceof Error && error.message ? error.message : String(error))
-      })
-      .finally(() => {
-        if (inFlightSlashCatalogKey === key) inFlightSlashCatalogKey = ""
-        if (generation === slashLoadGeneration) setSlashCatalogLoading(false)
-      })
-  }
-
-  createEffect(
-    on(
-      () => [captureApiAuthority().revision, slashCatalogDirectory(), slashReloadRevision(), composerSlashCatalogRevision()] as const,
-      ([, directory]) => {
-        loadedSlashCatalogKey = ""
-        inFlightSlashCatalogKey = ""
-        if (!directory) {
-          setServerSlashCommands([])
-          setSlashCatalogError(undefined)
-          return
-        }
-        if (activeSlashQuery()) refreshSlashCommands(true)
-      },
-    ),
-  )
-
-  createEffect(() => {
-    const open = Boolean(activeSlashQuery())
-    const justOpened = open && !wasSlashMenuOpen
-    wasSlashMenuOpen = open
-    if (open) refreshSlashCommands(justOpened)
-  })
+  const slash = createServerSlashCatalog(slashCatalogDirectory)
+  const { commands: serverSlashCommands, loading: slashCatalogLoading, error: slashCatalogError } = slash
+  createEffect(() => { void slash.sync(Boolean(activeSlashQuery()), slashReloadRevision()) })
+  onCleanup(slash.dispose)
 
   const localSlashOptions = createMemo(() => {
     const items: Array<{ name: "goal" | "side" | "fork" | "compact"; description: string; argumentHint?: string }> = []
@@ -302,7 +293,6 @@ export function createComposerCatalog(props: ChatComposerProps) {
 
   function retrySlashCommands(): void {
     setSlashReloadRevision((value) => value + 1)
-    refreshSlashCommands(true)
   }
 
   function selectSlashOption(option: ComposerSlashOption): void {

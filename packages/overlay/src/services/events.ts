@@ -372,12 +372,6 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     return true
   }
 
-  if (type === "mcp.tools.changed" || type === "mcp.prompts.changed") {
-    invalidateComposerSlashCatalog()
-    commitSelectedEvent(event)
-    return true
-  }
-
   // Explicitly consumed protocol events that do not project into either
   // messageStore or cardTreeStore. tree-writer whitelists them as no-ops so
   // they remain auditable and don't surface as unknown-event crashes.

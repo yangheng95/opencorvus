@@ -168,8 +168,18 @@ export function workLedgerProjects(): WorkLedgerProjectRow[] {
   return [...currentRows().values()].filter((row): row is WorkLedgerProjectRow => row.kind === "project")
 }
 
+/** Keep the first display spelling, including the active project's path when supplied first. */
+export function distinctProjectDirectories(directories: readonly string[]): string[] {
+  const byKey = new Map<string, string>()
+  for (const directory of directories) {
+    const key = projectDirectoryKey(directory)
+    if (!byKey.has(key)) byKey.set(key, directory)
+  }
+  return [...byKey.values()]
+}
+
 export function workLedgerProjectDirectories(): string[] {
-  return [...new Set(workLedgerProjects().map((row) => row.directory))].sort((left, right) => left.localeCompare(right))
+  return distinctProjectDirectories(workLedgerProjects().map((row) => row.directory)).sort((a, b) => a.localeCompare(b))
 }
 
 export function workLedgerProject(directory: string): WorkLedgerProjectRow | undefined {

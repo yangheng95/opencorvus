@@ -1,6 +1,6 @@
 import { createStore, reconcile } from "solid-js/store"
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../services/api-state"
-import type { InteractionData, InteractionReplyEndpoint, InteractionReplyTarget } from "../services/interaction-reply"
+import type { InteractionData, InteractionReplyEndpoint, InteractionReplyTarget } from "../services/interaction-contract"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 const [notes, setNotes] = createStore<Record<string, string | undefined>>({})

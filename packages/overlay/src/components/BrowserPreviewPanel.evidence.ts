@@ -17,35 +17,9 @@ import {
   type BrowserPreviewPanelProps,
 } from "./BrowserPreviewPanel.contract"
 import { browserPreviewErrorMessage } from "./BrowserPreviewPanel.format"
+import { isSameOriginBrowserEmbedTarget } from "../utils/browser-viewport"
 
-function isLoopbackHostName(hostname: string): boolean {
-  const normalized = hostname.replace(/^\[|\]$/g, "").toLowerCase()
-  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1" || normalized.endsWith(".localhost")
-}
-
-function effectiveUrlPort(url: URL): string {
-  if (url.port) return url.port
-  return url.protocol === "https:" ? "443" : url.protocol === "http:" ? "80" : ""
-}
-
-export function isSameOriginBrowserEmbedTarget(targetUrl: string, viewerOrigin?: string): boolean {
-  if (!viewerOrigin) return false
-  let target: URL
-  let selfUrl: URL
-  try {
-    target = new URL(targetUrl)
-    selfUrl = new URL(viewerOrigin)
-  } catch {
-    return false
-  }
-  if (target.origin === selfUrl.origin) return true
-  return (
-    isLoopbackHostName(target.hostname) &&
-    isLoopbackHostName(selfUrl.hostname) &&
-    target.protocol === selfUrl.protocol &&
-    effectiveUrlPort(target) === effectiveUrlPort(selfUrl)
-  )
-}
+export { isSameOriginBrowserEmbedTarget }
 
 function isSelfOriginProbeError(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status !== 400) return false

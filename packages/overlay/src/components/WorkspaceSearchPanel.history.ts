@@ -1,4 +1,4 @@
-export const SEARCH_HISTORY_LIMIT = 15
+const SEARCH_HISTORY_LIMIT = 15
 
 export interface WorkspaceSearchHistoryEntry {
   pattern: string
@@ -7,7 +7,7 @@ export interface WorkspaceSearchHistoryEntry {
   regex: boolean
 }
 
-export function sameWorkspaceSearchHistoryEntry(
+function sameWorkspaceSearchHistoryEntry(
   left: Readonly<WorkspaceSearchHistoryEntry>,
   right: Readonly<WorkspaceSearchHistoryEntry>,
 ): boolean {
@@ -23,8 +23,8 @@ export function recordSearchHistoryEntry(
   entries: readonly WorkspaceSearchHistoryEntry[],
   next: Readonly<WorkspaceSearchHistoryEntry>,
 ): WorkspaceSearchHistoryEntry[] {
-  const pattern = next.pattern.trim()
-  if (!pattern) return [...entries].slice(0, SEARCH_HISTORY_LIMIT)
+  const pattern = next.pattern
+  if (!pattern.trim()) return [...entries].slice(0, SEARCH_HISTORY_LIMIT)
   const normalized: WorkspaceSearchHistoryEntry = {
     pattern,
     caseSensitive: Boolean(next.caseSensitive),
@@ -45,7 +45,7 @@ export function searchHistoryModeBadges(entry: Readonly<WorkspaceSearchHistoryEn
   return badges
 }
 
-export function searchHistoryModeLabelKeys(entry: Readonly<WorkspaceSearchHistoryEntry>): string[] {
+function searchHistoryModeLabelKeys(entry: Readonly<WorkspaceSearchHistoryEntry>): string[] {
   const keys: string[] = []
   if (entry.caseSensitive) keys.push("workspace_search.case_sensitive")
   if (entry.wholeWord) keys.push("workspace_search.whole_word")
@@ -67,14 +67,13 @@ export function searchHistoryAccessibleLabel(
 
 function normalizeStoredEntry(item: unknown): WorkspaceSearchHistoryEntry | null {
   if (typeof item === "string") {
-    const pattern = item.trim()
-    return pattern ? { pattern, caseSensitive: false, wholeWord: false, regex: false } : null
+    return item.trim() ? { pattern: item, caseSensitive: false, wholeWord: false, regex: false } : null
   }
   if (!item || typeof item !== "object" || Array.isArray(item)) return null
   const candidate = item as Record<string, unknown>
   if (typeof candidate.pattern !== "string") return null
-  const pattern = candidate.pattern.trim()
-  if (!pattern) return null
+  const pattern = candidate.pattern
+  if (!pattern.trim()) return null
   return {
     pattern,
     caseSensitive: candidate.caseSensitive === true,

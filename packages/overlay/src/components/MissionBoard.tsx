@@ -1,29 +1,15 @@
-import {
-  createComputed,
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createComputed, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js"
 import { captureMissionDeletion, confirmMissionDeletion, type MissionDeletion } from "../services/mission-deletion"
 import type { ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome } from "../services/expert-squad"
-import {
-  MISSION_BOARD_LANES,
-  type MissionBoardLane,
-  type MissionDraftEditInput,
-  type MissionRecord,
-} from "../services/mission"
+import type { MissionBoardLane, MissionDraftEditInput, MissionRecord } from "../services/mission"
 import { missionBoardStore, reloadMissionBoard, resolvePendingMissionDraftReceipt } from "../services/mission-board"
 import { formatErrorDetails } from "../services/diagnostics"
-import { projectDirectoryHints, projectDirectoryLabel, projectNameWithDirectoryHint } from "../utils/project-directory"
-import { localeTag, t } from "../utils/i18n"
+import { distinctProjectDirectories } from "../services/work-ledger"
+import { projectDirectoryKey, projectDirectoryHints, projectDirectoryLabel, projectNameWithDirectoryHint } from "../utils/project-directory"
+import { t } from "../utils/i18n"
 import { MissionCreateDialog, type MissionCreateRequest, type MissionManualCreateRequest } from "./MissionCreateDialog"
-import { Badge } from "./ui/Badge"
+import { MissionBoardLanes } from "./MissionBoard.lanes"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { ComboboxControl } from "./ui/ComboboxControl"
@@ -33,15 +19,10 @@ import { Feedback } from "./ui/Feedback"
 import { appStore } from "../store/app"
 import { MissionDraftEditDialog, type MissionDraftEditTarget } from "./MissionDraftEditDialog"
 import { SegmentedControl } from "./ui/SegmentedControl"
-import {
-  captureApiAuthority,
-  assertApiAuthorityCurrent,
-  isApiAuthorityCurrent,
-  type ApiAuthority,
-} from "../services/api"
+import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import {
   type MissionTask, type MissionOpenTarget, type SavedDraftReceipt, type ProjectOption, missionDirectoryLabel,
-  missionSearchParts, MissionBoardCard,
+  missionSearchParts,
 } from "./mission-card"
 
 export interface MissionBoardProps {
@@ -69,7 +50,7 @@ export interface MissionBoardProps {
 export function MissionBoard(props: MissionBoardProps) {
   const [search, setSearch] = createSignal("")
   const [layout, setLayout] = createSignal<"list" | "board">("list")
-  const [projectDirectory, setProjectDirectory] = createSignal("")
+  const [selectedProjectKey, setSelectedProjectKey] = createSignal("")
   const [createOpen, setCreateOpen] = createSignal(false)
   let receiptSequence = 0
   const [savedDraftReceipt, setSavedDraftReceipt] = createSignal<
@@ -107,9 +88,9 @@ export function MissionBoard(props: MissionBoardProps) {
     if (savedDraftReceipt() && !currentSavedDraftReceipt()) setSavedDraftReceipt(null)
   })
   const projectContexts = createMemo(() => {
-    const directories = new Set([
-      ...missionBoardStore.records.map((mission) => mission.directory),
+    const directories = distinctProjectDirectories([
       ...props.projectDirectories,
+      ...missionBoardStore.records.map((mission) => mission.directory),
     ])
     const projects = Array.from(directories, (directory) => ({
       directory,
@@ -119,7 +100,7 @@ export function MissionBoard(props: MissionBoardProps) {
     return new Map<string, ProjectOption>(
       projects.map(({ directory, name }) => {
         const distinct = hints.get(directory)
-        return [directory, {
+        return [projectDirectoryKey(directory), {
           value: directory,
           label: name,
           parent: distinct ?? projectDirectoryLabel(directory, "", t("work_ledger.implicit_project")).parent,
@@ -131,9 +112,9 @@ export function MissionBoard(props: MissionBoardProps) {
   const editingDraftProjectLabel = createMemo(() => {
     const target = editingDraft()
     if (!target) return ""
-    const project = projectContexts().get(target.directory)
+    const project = projectContexts().get(projectDirectoryKey(target.directory))
     return projectNameWithDirectoryHint(
-      missionDirectoryLabel(target.directory),
+      project?.label ?? missionDirectoryLabel(target.directory),
       project?.distinctPath ? project.parent : undefined,
     )
   })
@@ -141,21 +122,21 @@ export function MissionBoard(props: MissionBoardProps) {
     { value: "", label: t("mission_board.all_projects") },
     ...[...projectContexts().values()].sort((left, right) => left.label.localeCompare(right.label)),
   ])
-  const selectedProject = createMemo(
-    () => projectOptions().find((option) => option.value === projectDirectory()) ?? projectOptions()[0] ?? null,
-  )
+  const selectedProject = createMemo(() => projectContexts().get(selectedProjectKey()) ?? projectOptions()[0])
+  const projectDirectory = () => selectedProject().value
   createEffect(() => {
-    const directory = projectDirectory()
-    if (directory && !projectOptions().some((option) => option.value === directory)) setProjectDirectory("")
+    const key = selectedProjectKey()
+    if (key && !projectContexts().has(key)) setSelectedProjectKey("")
   })
   const visibleMissions = createMemo(() => {
     const query = search().trim()
-    const directory = projectDirectory()
+    const selectedKey = selectedProjectKey()
     const projects = projectContexts()
     return missionBoardStore.records.filter((mission) => {
-      if (directory && mission.directory !== directory) return false
+      const key = projectDirectoryKey(mission.directory)
+      if (selectedKey && key !== selectedKey) return false
       return matchesSearchTerms(query, [
-        ...missionSearchParts(mission, projects.get(mission.directory)?.label),
+        ...missionSearchParts(mission, projects.get(key)?.label),
         ...mission.tasks.flatMap((task) => [task.title, task.description]),
       ])
     })
@@ -203,7 +184,7 @@ export function MissionBoard(props: MissionBoardProps) {
   const filtersActive = createMemo(() => Boolean(search().trim() || projectDirectory()))
   const resetFilters = (): void => {
     setSearch("")
-    setProjectDirectory("")
+    setSelectedProjectKey("")
     queueMicrotask(() => {
       if (mounted && searchInput?.isConnected) searchInput.focus()
     })
@@ -382,7 +363,7 @@ export function MissionBoard(props: MissionBoardProps) {
           options={projectOptions()}
           value={selectedProject()}
           onChange={(option) => {
-            if (option) setProjectDirectory(option.value)
+            if (option) setSelectedProjectKey(option.value ? projectDirectoryKey(option.value) : "")
           }}
           optionValue="value"
           optionTextValue={(option) => `${option.label} ${option.parent ?? ""}`}
@@ -530,148 +511,18 @@ export function MissionBoard(props: MissionBoardProps) {
         </Feedback>
       </Show>
 
-      <Show
-        when={hasAcceptedBoard()}
-        fallback={
-          <Show when={!showReadIssue()}>
-            <div class="mission-board__state" role="status" aria-live="polite">
-              <Icon name="loading" size="large" />
-              <span>{t("mission_board.loading")}</span>
-            </div>
-          </Show>
-        }
-      >
-        <Show
-          when={visibleMissions().length > 0}
-          fallback={
-            <div class="mission-board__state">
-              <div class="mission-board__empty-card">
-                <div class="mission-board__empty-mark" aria-hidden="true">
-                  <Icon name="tasks" size="large" />
-                </div>
-                <Show
-                  when={missionBoardStore.records.length > 0 && filtersActive()}
-                  fallback={
-                    <>
-                      <strong>{t("mission_board.empty_true")}</strong>
-                      <span>{t("mission_board.empty_true_description")}</span>
-                      <Button
-                        type="button"
-                        variant="solid"
-                        size="md"
-                        tone="accent"
-                        disabled={Boolean(pendingAction())}
-                        onClick={(event) => openCreateDialog(event.currentTarget)}
-                      >
-                        <Icon name="plus" size="compact" />
-                        {t("mission_board.create.action")}
-                      </Button>
-                    </>
-                  }
-                >
-                  <strong>{t("mission_board.empty_filtered")}</strong>
-                  <span>
-                    {t("mission_board.empty_filtered_description", {
-                      search: search().trim() || t("mission_board.filter_none"),
-                      project: selectedProject()?.label ?? t("mission_board.all_projects"),
-                    })}
-                  </span>
-                  <Button type="button" variant="outline" size="sm" tone="neutral" onClick={resetFilters}>
-                    {t("mission_board.reset_filters")}
-                  </Button>
-                </Show>
-              </div>
-            </div>
-          }
-        >
-          <Show when={layout() === "list"}>
-            <nav class="mission-board__status-navigation" aria-label={t("mission_board.status_navigation")}>
-              <For each={MISSION_BOARD_LANES}>
-                {(lane) => (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    tone="neutral"
-                    aria-label={t("mission_board.jump_to_status", {
-                      status: t(`mission_board.lane.${lane}`),
-                      count: laneMissions(lane).length.toLocaleString(localeTag()),
-                    })}
-                    disabled={laneMissions(lane).length === 0}
-                    onClick={() => jumpToLane(lane)}
-                  >
-                    {t(`mission_board.lane.${lane}`)}
-                    <Badge size="sm" tone="muted">{laneMissions(lane).length.toLocaleString(localeTag())}</Badge>
-                  </Button>
-                )}
-              </For>
-            </nav>
-          </Show>
-          <div
-            ref={lanesElement}
-            class="mission-board__lanes"
-            data-ui="mission-board-lanes"
-            onKeyDown={searchNavigation.handleResultKeyDown}
-          >
-            <For each={MISSION_BOARD_LANES}>
-              {(lane) => (
-                <section
-                  class="mission-board-lane"
-                  data-lane={lane}
-                  data-empty={laneMissions(lane).length === 0 ? "true" : undefined}
-                  aria-labelledby={`missionBoardLane-${lane}`}
-                >
-                  <header class="mission-board-lane__header">
-                    <span class="mission-board-lane__indicator" aria-hidden="true" />
-                    <h2 ref={(element) => { laneHeadings[lane] = element }} id={`missionBoardLane-${lane}`} tabIndex={-1}>
-                      {t(`mission_board.lane.${lane}`)}
-                    </h2>
-                    <Badge size="sm" tone="muted">
-                      {laneMissions(lane).length.toLocaleString(localeTag())}
-                    </Badge>
-                  </header>
-                  <div class="mission-board-lane__cards">
-                    <For
-                      each={laneMissions(lane)}
-                      fallback={<div class="mission-board-lane__empty" aria-label={t("mission_board.lane_empty")} />}
-                    >
-                      {(mission) => (
-                        <MissionBoardCard
-                          mission={mission}
-                          project={projectContexts().get(mission.directory)}
-                          searchQuery={search()}
-                          searchResult={canBrowseSearchResults()}
-                          dispatching={
-                            pendingAction()?.kind === "dispatch" && pendingAction()?.missionID === mission.missionID
-                          }
-                          deleting={
-                            pendingAction()?.kind === "delete" && pendingAction()?.missionID === mission.missionID
-                          }
-                          actionBusy={Boolean(pendingAction())}
-                          onOpen={() => void props.onOpenMission(mission)}
-                          onOpenTask={(task) => void props.onOpenTask(task)}
-                          onDispatch={() => void dispatchMission(mission)}
-                          onEdit={() =>
-                            setEditingDraft({
-                              missionID: mission.missionID,
-                              sessionID: mission.sessionID,
-                              directory: mission.directory,
-                              productPillar: mission.productPillar,
-                              title: mission.title,
-                              expectedRequest: mission.pendingPrompt!.text,
-                            })
-                          }
-                          onDelete={(opener) => void deleteMission(mission, opener)}
-                        />
-                      )}
-                    </For>
-                  </div>
-                </section>
-              )}
-            </For>
-          </div>
-        </Show>
-      </Show>
+      <MissionBoardLanes
+        accepted={hasAcceptedBoard()} readIssue={showReadIssue()} visible={visibleMissions().length > 0}
+        filtered={missionBoardStore.records.length > 0 && filtersActive()}
+        layout={layout()} search={search()} projectLabel={selectedProject()?.label}
+        canBrowse={canBrowseSearchResults()} projects={projectContexts()} pendingAction={pendingAction}
+        laneMissions={laneMissions} laneHeadings={laneHeadings} jumpToLane={jumpToLane}
+        viewportRef={(element) => { lanesElement = element }}
+        onKeyDown={searchNavigation.handleResultKeyDown}
+        resetFilters={resetFilters} openCreateDialog={openCreateDialog}
+        onOpenMission={props.onOpenMission} onOpenTask={props.onOpenTask}
+        onDispatch={dispatchMission} onEdit={setEditingDraft} onDelete={deleteMission}
+      />
       <MissionDraftEditDialog
         target={editingDraft()}
         projectLabel={editingDraftProjectLabel()}

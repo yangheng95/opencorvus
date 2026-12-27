@@ -1,9 +1,6 @@
 import { Feedback } from "../ui/Feedback"
 import { For, Show, batch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
-import {
-  ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, mergeAbortSignals,
-  type ApiAuthority,
-} from "../../services/api"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, mergeAbortSignals, type ApiAuthority } from "../../services/api"
 import {
   WORK_LEDGER_SEARCH_DELAY_MS, archiveDeletionChanged, normalizeWorkLedgerSearch,
   requireCurrentArchiveDeletionTarget, type WorkLedgerCursor, type WorkLedgerItemRow,
@@ -17,19 +14,18 @@ import { deleteTask } from "../../services/task"
 import { deleteConversationSession } from "../../services/conversation-session"
 import { subscribeWorkLedgerChanges, type WorkLedgerStreamEvent } from "../../services/sse"
 import { formatErrorDetails, reportSuccess, runPostCommitUiEffect } from "../../services/diagnostics"
-import { detailStamp } from "../../utils/time"
-import { localeTag, t } from "../../utils/i18n"
+import { t } from "../../utils/i18n"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
-import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
-import { SettingsDetailSection, SettingsEmpty, SettingsPanel, SettingsRow } from "./layout"
+import { SettingsPanel } from "./layout"
+import { ArchiveResults } from "./ArchivePanel.results"
 import {
   ARCHIVE_ROW_SELECTOR, ARCHIVE_OPEN_ACTION_SELECTOR, ARCHIVE_CHANGE_SOURCES, type ArchiveRead,
   type ArchiveReadPhase, type ArchiveFailure, type UnconfirmedDeletion, archiveFailureSummary,
-  ArchiveFailureFeedback, kindIcon, kindLabel, archiveProjectName, archiveProjectContext, archiveDisplayTitle,
-  archiveActionText, archivedAt, reportArchiveError, createArchiveRows,
+  ArchiveFailureFeedback, archiveProjectContext, archiveDisplayTitle, reportArchiveError, createArchiveRows,
+  archivedAt, kindLabel, archiveProjectName,
 } from "./ArchivePanel.rows"
 
 export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => Promise<void> }) {
@@ -556,127 +552,14 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         resultFocusTarget={archiveNavigation.resultFocusTarget}
         disabled={!!busyID()}
       />
-      <SettingsDetailSection
-        title={
-          <span ref={headingElement} tabIndex={-1} data-ui="archive-heading-focus">
-            {t("archive.heading")}
-          </span>
-        }
-        description={
-          <>
-            {t("archive.description")}
-            <Show when={canBrowseRows()}>
-              <div id="archive-search-keyboard-hint">{t("archive.search_page_navigation")}</div>
-            </Show>
-          </>
-        }
-        actions={
-          <Show when={rows().length > 0 || (!loading() && !panelFailure())}>
-            <Badge tone={rows().length > 0 ? "accent" : "neutral"}>{rows().length.toLocaleString(localeTag())}</Badge>
-          </Show>
-        }
-      >
-        <Show when={rows().length > 0} fallback={
-          <Show when={panelFailure()} fallback={
-            <SettingsEmpty>
-              {loading() ? t("common.loading") : query() ? t("archive.no_results") : t("archive.empty")}
-            </SettingsEmpty>
-          }>
-            {(current) => (
-              <ArchiveFailureFeedback
-                failure={current()}
-                actions={retryRead()}
-              />
-            )}
-          </Show>
-        }>
-          <For each={rows()}>
-            {(row) => (
-              <SettingsRow
-                class="archive-row"
-                align="center"
-                data-ui="archive-row"
-                data-kind={row.kind}
-                data-experience={row.kind === "chat" ? row.experience : undefined}
-                data-row-id={row.id}
-                data-archive-row-key={archiveRowKey(row)}
-                nativeTitle={archiveDisplayTitle(row)}
-                title={
-                  <span class="archive-row-title">
-                    <span class="archive-row-title__icon" aria-hidden="true">
-                      <Icon name={kindIcon(row)} size="medium" />
-                    </span>
-                    <span class="archive-row-title__text">{archiveDisplayTitle(row)}</span>
-                  </span>
-                }
-                desc={row.kind === "mission" && row.pendingPromptText ? (
-                  <span class="archive-row-request">
-                    {t("mission.conversation.saved_request")} · <bdi>{row.pendingPromptText}</bdi>
-                  </span>
-                ) : undefined}
-                meta={
-                  <>
-                    <span class="archive-row-kind">{kindLabel(row)}</span>
-                    <span class="archive-row-project">{archiveProjectName(row)}</span>
-                    <span>{t("archive.archived_at", { time: detailStamp(archivedAt(row)) })}</span>
-                    <Show when={deletionUnconfirmed(row)}>
-                      <span>{t("archive.delete_unconfirmed")}</span>
-                    </Show>
-                    <span class="archive-row-directory">{row.directory}</span>
-                  </>
-                }
-                actions={
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      tone="neutral"
-                      aria-label={archiveActionText("archive.open_item", row)}
-                      aria-keyshortcuts={canOpenRow(row) ? "ArrowUp ArrowDown PageUp PageDown Escape" : undefined}
-                      data-archive-action="open"
-                      disabled={!canOpenRow(row)}
-                      onKeyDown={archiveNavigation.handleResultKeyDown}
-                      onClick={(event) => void props.onOpenItem(row, event.currentTarget)}
-                    >
-                      {t("archive.open")}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      tone="neutral"
-                      data-chrome="icon-action"
-                      data-ui="archive-restore"
-                      data-archive-action="restore"
-                      title={archiveActionText("archive.restore", row)}
-                      aria-label={archiveActionText("archive.restore", row)}
-                      disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
-                      onClick={(event) => void runRowAction(row, "restore", { trigger: event.currentTarget })}
-                    >
-                      <Icon name="archive-restore" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      tone="danger"
-                      data-ui="archive-delete"
-                      data-archive-action="delete"
-                      disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
-                      title={archiveActionText("archive.delete_permanently", row)}
-                      aria-label={archiveActionText("archive.delete_permanently", row)}
-                      onClick={(event) => void confirmRowDeletion(row, event.currentTarget)}
-                    >
-                      <Icon name="delete" />
-                    </Button>
-                  </>
-                }
-              />
-            )}
-          </For>
-        </Show>
-      </SettingsDetailSection>
+      <ArchiveResults rows={rows} query={query} loading={loading} busyID={busyID} panelFailure={panelFailure}
+        canBrowseRows={canBrowseRows} canOpenRow={canOpenRow} deletionUnconfirmed={deletionUnconfirmed}
+        retryRead={retryRead} headingRef={(element) => { headingElement = element }}
+        onKeyDown={archiveNavigation.handleResultKeyDown}
+        onOpenItem={(row, trigger) => props.onOpenItem(row, trigger)}
+        onRestore={(row, trigger) => void runRowAction(row, "restore", { trigger })}
+        onDelete={confirmRowDeletion}
+      />
       <Show when={nextCursor()}>
         <div ref={continuationElement} class="dialog-actions compact archive-page-footer">
           <Show when={continuationFailure()}>

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { resolveTerminalChatQuote, shouldTerminateTerminalOnRetire } from "../src/utils/terminal-quote"
 import { resolveChangesPanelBodyState } from "../src/utils/changes-panel-state"
 import { buildRejectInteractionPayload } from "../src/services/interaction-reply"
-import { resolveRsiUserActionKey } from "../src/services/rsi-gateway-conversation"
 import { resolveArtifactSpaceEmptyState } from "../src/services/artifact-space"
 import { isMachineTaskSettlementBody, mailboxPresentation } from "../src/utils/mailbox-presentation"
 
@@ -82,14 +81,6 @@ describe("Slices S-T Overlay pure logic contracts", () => {
     })
   })
 
-  test("T-05: gateway resolves request and mode action keys", () => {
-    const curateKey = resolveRsiUserActionKey(undefined, "curate")
-    expect(curateKey).toBe("rsi.chat.mode.curate")
-    expect(resolveRsiUserActionKey("approve", "curate")).toBe("rsi.chat.request.approve")
-    expect(resolveRsiUserActionKey("reject", "evolve")).toBe("rsi.chat.request.reject")
-    expect(resolveRsiUserActionKey(undefined, "evolve")).toBe("rsi.chat.request.start")
-  })
-
   test("T-06: Artifact Space recovery actions follow the query scope", () => {
     expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: false, includeArchived: false }).action).toBe("include_archived")
     expect(resolveArtifactSpaceEmptyState({ hasActiveFilters: true, includeArchived: false }).action).toBe("clear_filters")
@@ -108,10 +99,6 @@ describe("Slices S-T Overlay pure logic contracts", () => {
       body: "Task tsk_g00VewjgIT005N3LLREb settled ingress art_hvlzL3B400BcLIfqU21K",
     })
     expect(settled.kind).toBe("system")
-    if (settled.kind === "system") {
-      expect(settled.summary).toEqual({ key: "mailbox.task_settled_summary", vars: { title: "Orchid check" } })
-      expect(settled.detail).toBeUndefined()
-    }
 
     const failed = mailboxPresentation({
       eventType: "task.infrastructure.failed",

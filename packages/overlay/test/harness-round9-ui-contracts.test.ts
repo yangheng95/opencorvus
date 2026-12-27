@@ -3,10 +3,6 @@ import type { Terminal } from "@xterm/xterm"
 import { artifactExports, artifactFilename } from "../src/services/artifact-export"
 import { readRecentTerminalBufferText } from "../src/components/terminal/model"
 import { isSameOriginBrowserEmbedTarget } from "../src/components/BrowserPreviewPanel.evidence"
-import { formatMcpConnectionError } from "../src/components/settings/skill-market/presentation"
-import { setLocale, setLocaleData, t } from "../src/utils/i18n"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
 
 describe("Round 9 Astra overlay non-UI contract remediation", () => {
   test("AE-01: artifactExports avoids duplicate extension suffixes and preserves portable JSON filenames", () => {
@@ -61,25 +57,5 @@ describe("Round 9 Astra overlay non-UI contract remediation", () => {
     expect(isSameOriginBrowserEmbedTarget("http://[::1]:18135/", "http://127.0.0.1:18135")).toBe(true)
     expect(isSameOriginBrowserEmbedTarget("http://127.0.0.1:18140/", "http://127.0.0.1:18135")).toBe(false)
     expect(isSameOriginBrowserEmbedTarget("https://example.com/", "http://127.0.0.1:18135")).toBe(false)
-  })
-
-  test("AF-09: formatMcpConnectionError maps Streamable HTTP/SSE transport failures to localized summary while preserving HTTP status codes", async () => {
-    setLocaleData("zh-CN", zhCN)
-    setLocaleData("en-US", enUS)
-    await setLocale("zh-CN")
-    expect(formatMcpConnectionError("Streamable HTTP error: Failed to open SSE stream: Bad Gateway")).toBe(
-      t("mcp.error.remote_transport_failed"),
-    )
-    expect(formatMcpConnectionError("Error POSTing to endpoint (HTTP 502): Bad Gateway")).toBe(
-      t("mcp.error.remote_http_status", { status: "502" }),
-    )
-
-    await setLocale("en-US")
-    expect(formatMcpConnectionError("Streamable HTTP error: Failed to open SSE stream: Bad Gateway")).toBe(
-      t("mcp.error.remote_transport_failed"),
-    )
-    expect(formatMcpConnectionError("Error POSTing to endpoint (HTTP 502): Bad Gateway")).toBe(
-      t("mcp.error.remote_http_status", { status: "502" }),
-    )
   })
 })

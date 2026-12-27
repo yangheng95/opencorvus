@@ -1,5 +1,5 @@
 import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js"
-import { localizedSlashCommandDescription, type ComposerSlashOption, type ComposerSlashOptionSource } from "../services/composer-command"
+import type { ComposerSlashOption, ComposerSlashOptionSource } from "../services/composer-command"
 import { t } from "../utils/i18n"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { Button } from "./ui/Button"
@@ -194,7 +194,6 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
             )}
             renderItem={(node) => {
               const option = node.rawValue as ComposerSlashOption
-              const description = () => localizedSlashCommandDescription(option)
               return (
                 <ListboxItem
                   item={node}
@@ -218,7 +217,7 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
                         {(hint) => <span class="composer-slash-option-args">{hint()}</span>}
                       </Show>
                     </span>
-                    <Show when={description()}>
+                    <Show when={option.description}>
                       {(text) => <span class="composer-mention-option-description">{text()}</span>}
                     </Show>
                   </span>

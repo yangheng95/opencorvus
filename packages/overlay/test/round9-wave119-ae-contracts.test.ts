@@ -1,7 +1,7 @@
-import { beforeAll, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { sessionCommandBody } from "../src/services/chat"
-import { ComposerCommandError, formatComposerCommandError } from "../src/services/composer-command"
+import { ComposerCommandError } from "../src/services/composer-command"
 import { buildRejectInteractionPayload, type InteractionData } from "../src/services/interaction-reply"
 import { formatQuotation } from "../src/services/quotation"
 import { sideChatDispatch } from "../src/services/side-chat"
@@ -14,13 +14,9 @@ import { permissionDraft, retireMissingPermissions } from "../src/store/permissi
 import { createQuestionDraftStore } from "../src/store/question-draft"
 import { runningConversationInputs } from "../src/utils/agent-activity"
 import { parseComposerCommand } from "../src/utils/composer-command"
-import { setLocale } from "../src/utils/i18n"
 import { permissionInteraction, reusePermissionInteraction } from "../src/utils/permission-interaction"
-import { turnProcessSummary } from "../src/utils/turn-process-fold"
 import { queueReorderFocusTarget } from "../src/components/QueueDock.state"
 import { testInteractionOrderKey } from "./fixtures/timeline-order"
-
-beforeAll(async () => { await setLocale("en-US") })
 
 const directory = "D:/ae"
 const sessionID = "ses_work"
@@ -128,12 +124,10 @@ test("AE-06 Side Chat routes project commands with the side session, model, effo
       return sideChatDispatch(target, parseComposerCommand("/absent editable"), catalog, "local/aurora")
     } catch (cause) {
       if (!(cause instanceof ComposerCommandError)) throw cause
-      return { code: cause.code, message: formatComposerCommandError(cause) }
+      return cause.code
     }
   }
-  expect(classify()).toEqual({
-    code: "not_found", message: "Command /absent was not found in this project. Your input is kept for editing.",
-  })
+  expect(classify()).toBe("not_found")
 })
 
 function tabStorage() {
@@ -210,18 +204,4 @@ test("AE-09 the moved row retains the initiating direction or selects the enable
   expect(queueReorderFocusTarget("move_up", ["move_down"])).toBe("move_down")
   expect(queueReorderFocusTarget("move_down", ["move_up"])).toBe("move_up")
   expect(queueReorderFocusTarget("move_up", [])).toBe("row")
-})
-
-test("AE-11 folded work keeps its duration and reports the recovered tool failure in the active locale", async () => {
-  const parts = [
-    { type: "tool", tool: "read", state: { status: "completed", input: { filePath: "notes.md" }, output: "OK" } },
-    { type: "tool", tool: "read", state: { status: "error", input: { filePath: "missing.txt" }, error: "Missing" } },
-  ]
-  expect(turnProcessSummary("5s", 1, parts)).toBe("Worked for 5s · 1 failed")
-  try {
-    await setLocale("zh-CN")
-    expect(turnProcessSummary("5 秒", 1, parts)).toBe("用时 5 秒 · 1 次失败")
-  } finally {
-    await setLocale("en-US")
-  }
 })

@@ -1,8 +1,8 @@
 import type { FileChange } from "./file-change"
-import type { ReviewedFile } from "../services/meta"
+import type { VcsFileStatusEntry } from "@opencorvus-ai/sdk/client"
 
 /** Combined diffs describe the content as modified. Only the index knows it is unmerged. */
-export function reviewedGitChanges(changes: readonly FileChange[], entries: ReadonlyMap<string, Pick<ReviewedFile, "conflicted">>) {
+export function reviewedGitChanges(changes: readonly FileChange[], entries: ReadonlyMap<string, Pick<VcsFileStatusEntry, "conflicted">>) {
   const reviewed: FileChange[] = []
   const seen = new Set<string>()
   for (const change of changes) {

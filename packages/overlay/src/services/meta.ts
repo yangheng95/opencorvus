@@ -340,7 +340,7 @@ function fetchVcsInfo(directory: string, authority: ApiAuthority, signal?: Abort
   return apiJson<VcsInfo>(projectScopedPath("vcs", directory), { authority, signal })
 }
 
-export async function reconcileInterruptedBranchSwitch(branch: string, directory: string, authority: ApiAuthority) {
+async function reconcileInterruptedBranchSwitch(branch: string, directory: string, authority: ApiAuthority) {
   const info = await fetchVcsInfo(directory, authority)
   return info.branch === branch
 }

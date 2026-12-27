@@ -13,13 +13,13 @@ import { nativeOpen } from "../utils/native"
 import {
   isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark,
 } from "../utils/browser-bookmarks"
-import { resolveLiveDockStage, type BrowserDockMode } from "../utils/browser-dock"
+import { resolveLiveDockStage } from "../utils/browser-dock"
 import {
-  clampCustomBrowserViewport, clampWebEmbedZoom, isSameOriginBrowserUrl, mergeBrowserQuickUrls, readRecentBrowserUrls,
-  recordRecentBrowserUrl, resolveWebEmbedViewportSize, type WebEmbedViewportPresetID,
+  clampWebEmbedZoom, isSameOriginBrowserEmbedTarget, mergeBrowserQuickUrls, readRecentBrowserUrls, resolveEmbeddedNavigation,
+  recordRecentBrowserUrl,
 } from "../utils/browser-viewport"
 import {
-  canGoBack, canGoForward, currentBrowserHistoryUrl, pushBrowserHistory, resolveEmbeddedFrameLoad, stepBrowserHistory,
+  canGoBack, canGoForward, currentBrowserHistoryUrl, pushBrowserHistory, stepBrowserHistory,
 } from "../utils/browser-history"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import {
@@ -30,6 +30,7 @@ import { browserPreviewErrorMessage, browserPreviewNativeOwner } from "./Browser
 import type { createBrowserEvidence } from "./BrowserPreviewPanel.evidence"
 import type { createBrowserNativeLease } from "./BrowserPreviewPanel.native-lease"
 import { createDockState, createBrowserNavigationState } from "./BrowserPreviewPanel.dock"
+import { createBrowserControls } from "./BrowserPreviewPanel.controls"
 
 export { createBrowserNavigationState } from "./BrowserPreviewPanel.dock"
 
@@ -44,14 +45,14 @@ export function createBrowserCore(
   const {
     setBrowserMenuError, setWebHistory, setWebPreviewNonce, setBrowserTabRequested, browserTabRequested,
     settleNavigation, addressSubmitting, beginNavigation, dispatchNavigation, setViewportID, viewportID, webHistory,
-    manualNavigationRequest, modeMenuOpen, isLive, panelActive, setBrowserEngine, setChosenEngine, acceptedWebProbe,
+    manualNavigationRequest, modeMenuOpen, isLive, panelActive, acceptedWebProbe,
     activeWebPreviewUrl, taskMount, webEmbedHostMode, canRetryTarget, targetLoading, currentLatestEvidenceLoading,
     currentLatestEvidenceError, currentTarget, webPreviewUrl, targetUrl, setNativeCurrentPage, nativePreviewError,
     nativePreviewScope, viewports, nativePreviewNavigationReady, navigateNativePreview, currentNativeLease,
     runNativePreviewNavigation, nativeCurrentPage, clearNodeSelection, setNativePreviewError, viewportScopeKey,
     setViewportScopeKey, addressDraft, setAddressDraft, addressDirty, setAddressDirty, addressExternalOpening,
-    setAddressExternalOpening, addressFeedback, setAddressFeedback, setChosenBucket, setPreferredRealTransport,
-    realSetupMethod, setRealSetupMethod, viewportBarOpen, setViewportBarOpen, lastLiveUrl, setLastLiveUrl,
+    setAddressExternalOpening, addressFeedback, setAddressFeedback,
+    realSetupMethod, viewportBarOpen, setViewportBarOpen, setLastLiveUrl,
     targetBucket, dockMode, extension, nativeBrowserName, live, targetMode, extensionReady, isRealBrowser, realTabs,
     liveEnabled,
   } = dock
@@ -81,17 +82,18 @@ export function createBrowserCore(
     } catch {
       readableHref = null
     }
-    const next = resolveEmbeddedFrameLoad({
+    const next = resolveEmbeddedNavigation({
       previousLoadCount: embedFrameLoadCount,
       expectedUrl,
       readableHref,
-    })
+    }, addressDirty())
     embedFrameLoadCount = next.loadCount
     setEmbedFrameDiverged(next.diverged)
-    if (next.syncedUrl) {
-      setWebHistory((current) => pushBrowserHistory(current, next.syncedUrl!))
-      setAddressDraft(next.syncedUrl)
-      setAddressDirty(false)
+    const url = next.syncedUrl
+    if (!url) return
+    setWebHistory((current) => pushBrowserHistory(current, url))
+    if (next.address === "sync") {
+      setAddressDraft(url)
       setAddressFeedback(undefined)
     }
   }
@@ -105,183 +107,20 @@ export function createBrowserCore(
       setBrowserMenuError({ key: "browser_preview.bookmark.failed", vars: { error: browserPreviewErrorMessage(cause) } })
     }
   }
-  const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID | "custom">("responsive")
-  const [customViewport, setCustomViewport] = createSignal<{ width: number; height: number } | undefined>()
-  const [viewportRotated, setViewportRotated] = createSignal(false)
-  const resolvedSize = createMemo(() => resolveWebEmbedViewportSize(viewportPreset(), viewportRotated(), customViewport()))
-  let stageElement: HTMLDivElement | undefined
-  function requestedViewport() {
-    const { widthPx, heightPx } = resolvedSize()
-    return clampCustomBrowserViewport(widthPx ?? stageElement?.clientWidth ?? 1280, heightPx ?? stageElement?.clientHeight ?? 800)
-  }
-  // Fit the canvas after the live tabs, control strip and optional capture
-  // have taken their space. Observing another owner's browser is read-only.
-  const fitTab = createMemo(() => isLive() && targetMode() === "isolated" && panelActive() && live.owned() &&
-    viewportPreset() === "responsive" && live.state()?.ownership === "human" && live.state()?.tabId)
-  createEffect(() => {
-    if (!fitTab() || !stageElement) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const observer = new ResizeObserver(() => {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (!stageElement?.clientWidth || !stageElement.clientHeight) return
-        const size = requestedViewport()
-        const viewport = live.state()?.viewport
-        if (viewport && (viewport.width !== size.width || viewport.height !== size.height)) void live.resize(size)
-      }, 100)
-    })
-    observer.observe(stageElement)
-    onCleanup(() => {
-      clearTimeout(timer)
-      observer.disconnect()
-    })
+  const { requestedViewport, resolvedSize, ...controls } = createBrowserControls(dock, {
+    displayedAddress: () => displayedAddress(),
+    requestAddressNavigation,
+    readAddressInput,
+    focus: () => {
+      if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
+    },
   })
-  const shownViewport = () => {
-    const custom = viewportPreset() === "custom" ? customViewport() : undefined
-    if (custom) return custom
-    return isLive() && live.state() ? live.state()!.viewport : requestedViewport()
-  }
-  function applySize(width: number, height: number) {
-    const size = clampCustomBrowserViewport(width, height)
-    setCustomViewport(size)
-    setViewportPreset("custom")
-    setViewportRotated(false)
-    if (isLive()) void live.resize(size)
-    return size
-  }
-  function commitDimension(input: HTMLInputElement, dimension: "width" | "height") {
-    const current = shownViewport()
-    const next = input.value === "" ? current[dimension] : input.valueAsNumber
-    const size = next === current[dimension] ? current : applySize(
-      dimension === "width" ? next : current.width, dimension === "height" ? next : current.height,
-    )
-    input.value = String(size[dimension])
-  }
-  function rotateViewport() {
-    const { width, height } = shownViewport()
-    if (viewportPreset() === "custom" || isLive()) {
-      applySize(height, width)
-      return
-    }
-    setViewportRotated((value) => !value)
-  }
-  function switchEngine(next: "live" | "embed", explicitUrl?: string) {
-    const url = explicitUrl || displayedAddress()
-    setAddressFeedback(undefined)
-    setAddressDirty(false)
-    setBrowserEngine(next)
-    if (next === "embed") live.disconnect()
-    else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
-    else if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
-  }
-  function selectDockMode(next: BrowserDockMode) {
-    const currentUrl = displayedAddress()
-    setAddressFeedback(undefined)
-    setAddressDirty(false)
-    setRealSetupMethod(undefined)
-    setPreferredRealTransport(undefined)
-    if (next === "embed") {
-      setBrowserEngine("embed")
-      live.disconnect()
-      return
-    }
-    const switchingBucket = targetBucket() !== next
-    if (switchingBucket && (live.state() || live.opening() || live.error())) live.disconnect()
-    setChosenBucket(next)
-    setBrowserEngine("live")
-    if (next === "isolated") {
-      if (currentUrl) requestAddressNavigation(currentUrl)
-      else if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
-    }
-  }
-  function attachAgent(agent: { sessionId: string; mode?: string }) {
-    setAddressDirty(false)
-    setAddressFeedback(undefined)
-    setRealSetupMethod(undefined)
-    if (agent.mode === "extension" || agent.mode === "remote_debugging") {
-      setChosenBucket("real")
-      setPreferredRealTransport(agent.mode)
-    } else {
-      setChosenBucket("isolated")
-      setPreferredRealTransport(undefined)
-    }
-    setBrowserEngine("live")
-    setCustomViewport(undefined)
-    setViewportPreset("custom")
-    live.attach(agent.sessionId, agent.mode === "extension" || agent.mode === "remote_debugging" ? agent.mode : "isolated")
-  }
-  function connectRealBrowser(browserTabId?: number) {
-    const agent = live.agent()
-    if (browserTabId === undefined && agent?.mode === "extension") return attachAgent(agent)
-    if (live.activeMode() && live.activeMode() !== "extension") live.disconnect()
-    setChosenEngine("live")
-    setChosenBucket("real")
-    setPreferredRealTransport("extension")
-    setRealSetupMethod(undefined)
-    setAddressDirty(false)
-    setAddressFeedback(undefined)
-    setCustomViewport(undefined)
-    setViewportPreset("responsive")
-    setViewportRotated(false)
-    void live.openRealBrowser({ browserTabId })
-  }
-  function connectNativeRemoteBrowser(url?: string) {
-    if (url) {
-      url = readAddressInput(url)
-      if (!url) return
-    }
-    const agent = live.agent()
-    if (!url && agent?.mode === "remote_debugging") return attachAgent(agent)
-    if (live.activeMode() && live.activeMode() !== "remote_debugging") live.disconnect()
-    setChosenEngine("live")
-    setChosenBucket("real")
-    setPreferredRealTransport("remote_debugging")
-    setRealSetupMethod(undefined)
-    setAddressDirty(false)
-    setAddressFeedback(undefined)
-    setCustomViewport(undefined)
-    setViewportPreset("responsive")
-    setViewportRotated(false)
-    if (url) setLastLiveUrl(url)
-    void live.openRealBrowser(url ? { url } : {})
-  }
-  function cancelLiveConnection() {
-    live.disconnect()
-  }
-  function retryLiveConnection() {
-    if (targetBucket() === "real") {
-      if (targetMode() === "extension") connectRealBrowser()
-      else connectNativeRemoteBrowser(lastLiveUrl())
-      return
-    }
-    requestAddressNavigation(lastLiveUrl() || displayedAddress() || "about:blank")
-  }
-  function fallbackToIsolated() {
-    const url = lastLiveUrl() || displayedAddress() || undefined
-    live.disconnect()
-    setPreferredRealTransport(undefined)
-    setRealSetupMethod(undefined)
-    setChosenBucket("isolated")
-    setBrowserEngine("live")
-    if (url) requestAddressNavigation(url)
-    else if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
-  }
-  function fallbackToExtensionSetup() {
-    live.disconnect()
-    setPreferredRealTransport("extension")
-    setRealSetupMethod("extension")
-    setChosenBucket("real")
-    setBrowserEngine("live")
-  }
-  function dismissLiveError() {
-    live.disconnect()
-  }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
   const activePorts = createMemo(() => detectedPortsForDirectory(props.directory()))
   const quickUrlEntries = createMemo(() => {
     const selfOrigin = typeof window !== "undefined" ? window.location.origin : undefined
-    const livePorts = activePorts().filter(entry => !isSameOriginBrowserUrl(entry.url, selfOrigin))
+    const livePorts = activePorts().filter(entry => !isSameOriginBrowserEmbedTarget(entry.url, selfOrigin))
     const urls = new Set(livePorts.map(entry => entry.url))
     const saved = mergeBrowserQuickUrls(recentUrls(), selfOrigin)
     return [
@@ -289,14 +128,6 @@ export function createBrowserCore(
       ...saved.filter(entry => !urls.has(entry.url)).map(entry => ({ ...entry, live: false })),
     ]
   })
-  const selectViewportPreset = (next: WebEmbedViewportPresetID) => {
-    setCustomViewport(undefined)
-    setViewportPreset(next)
-    if (next === "responsive") setViewportRotated(false)
-    if (!isLive()) return
-    if (next === "responsive" && (targetMode() === "extension" || targetMode() === "remote_debugging")) void live.resetViewport()
-    else if (next !== "responsive" || !live.owned()) void live.resize(requestedViewport())
-  }
   const adjustWebZoom = (delta: number) => {
     setWebZoomFactor((value) => clampWebEmbedZoom(value + delta))
   }
@@ -718,25 +549,17 @@ export function createBrowserCore(
     return key
   })
 
-  const refs = {
-    get stageElement() { return stageElement },
-    set stageElement(value: typeof stageElement) { stageElement = value },
-  }
-
   return {
     addressDraft, setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening,
     setAddressFeedback, addressFeedback, targetMode, dockMode, modeMenuOpen, nativeBrowserName, extension,
     extensionReady, isRealBrowser, realTabs, realSetupMethod, viewportBarOpen, setViewportBarOpen,
-    live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
-    shownViewport, commitDimension, rotateViewport, switchEngine, selectDockMode, attachAgent,
-    connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection,
-    fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts,
-    quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
+    live, bookmarks, bookmarked, updateBookmarks, resolvedSize, ...controls, webZoomFactor, activePorts,
+    quickUrlEntries, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
     stageKind, canNavigateBack, canNavigateForward, navigatePreview, embedFrameDiverged, handleWebEmbedIframeLoad,
     pageTitle, displayedAddress,
     chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
     addressInputSupported, addressNavigationReady, addressInputAvailable,
     addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation: submitAddress,
-    openExternalUrl, openAddressInDefaultBrowser, refs,
+    openExternalUrl, openAddressInDefaultBrowser,
   }
 }

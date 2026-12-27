@@ -40,7 +40,7 @@
 .diff-text-comparison__toolbar {
   position: sticky;
   top: 0;
-  z-index: var(--ui-z-raised);
+  z-index: var(--ui-z-sticky);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

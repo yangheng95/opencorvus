@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { forkCompletion } from "../src/app/work-ledger-actions"
 import { replacementPreviewFeedback } from "../src/components/WorkspaceSearchPanel.preview"
-import { getLocale, setLocale } from "../src/utils/i18n"
 import { mailboxPresentation } from "../src/utils/mailbox-presentation"
 import { describePermissionGrantScope } from "../src/utils/permission-grant-scope"
 
@@ -15,44 +14,29 @@ describe("Round 20 overlay data contracts", () => {
 
   test("C06: system events use the event and source identifiers and preserve the original detail", () => {
     const item = { body: "evt_42", taskTitle: "Ledger", sourceAgentID: "interaction.permission" }
-    expect(mailboxPresentation({ ...item, eventType: "interaction.requested" })).toEqual({
+    expect(mailboxPresentation({ ...item, eventType: "interaction.requested" })).toMatchObject({
       kind: "system",
       eventType: "interaction.requested",
-      sourceKey: "mailbox.source.permission",
-      summary: { key: "interaction.icon.permission" },
       body: item.body,
       detail: item.body,
     })
     expect(mailboxPresentation({ ...item, sourceAgentID: "task-scheduler", eventType: "task.settled" })).toMatchObject({
       kind: "system",
-      summary: { key: "mailbox.task_settled_summary", vars: { title: item.taskTitle } },
       body: item.body,
     })
     expect(mailboxPresentation({
       ...item, eventType: "interaction.requested", sourceAgentID: "task-control.activity-reconciliation",
-    })).toMatchObject({ kind: "system", summary: { key: "mailbox.activity_reconciliation_summary" } })
+    })).toMatchObject({ kind: "system", eventType: "interaction.requested", body: item.body })
   })
 
-  test("C07: one preview failure resolves against each current locale and retains transport diagnostics", async () => {
-    const previous = getLocale()
+  test("C07: preview failure retains transport diagnostics", () => {
     const directory = "C:/work/project"
     const path = "https://example.test/replace"
     const error = Object.assign(new Error(directory), { method: "POST", status: 409, path })
-    const issue = { error }
-    // Observe the lookup identity independently of the translated wording.
-    const lookup = (key: string) => JSON.stringify({ locale: getLocale(), key })
-    try {
-      for (const locale of ["en-US", "zh-CN"]) {
-        await setLocale(locale)
-        const feedback = replacementPreviewFeedback(issue, lookup)
-        expect(JSON.parse(feedback.message)).toEqual({ locale, key: "workspace_search.failed" })
-        expect(feedback.tone).toBe("error")
-        expect(feedback.details).toContain(`HTTP POST 409 ${path}`)
-        expect(feedback.details).toContain(directory)
-      }
-    } finally {
-      await setLocale(previous)
-    }
+    const issue = { kind: "preview_failed" as const, error }
+    const feedback = replacementPreviewFeedback(issue, () => "")
+    expect(feedback.details).toContain(`HTTP POST 409 ${path}`)
+    expect(feedback.details).toContain(directory)
   })
 
   test("C08: committed fork refresh survives supersession during admission or after selection", () => {

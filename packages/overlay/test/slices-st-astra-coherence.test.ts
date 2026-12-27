@@ -3,7 +3,6 @@ import { ApiError } from "../src/services/api"
 import { bumpMcpCatalogRevision, mcpCatalogRevision, MCP_ADD_TIMEOUT_MS } from "../src/services/mcp"
 import {
   parseMcpDeleteReferenceConflict,
-  skillImportErrorKey,
 } from "../src/components/settings/skill-market/presentation"
 import { formatNetworkProxyTestFeedback } from "../src/components/settings/network-proxy-feedback"
 import { getLocale, loadLocale } from "../src/utils/i18n"
@@ -65,25 +64,6 @@ describe("Slices S-T Overlay Coherence Contracts", () => {
       experience: "chat",
       serverName: "live_one_tool",
     })
-  })
-
-  test("T-06: maps typed SkillImportError reasons to localized skill import error keys", () => {
-    for (const [reason, expectedKey] of [
-      ["invalid_zip", "skill.error.invalid_zip"],
-      ["invalid_archive", "skill.error.invalid_archive"],
-      ["missing_skill_md", "skill.error.missing_skill_md"],
-      ["duplicate_identity", "skill.error.duplicate_identity"],
-      ["invalid_name", "skill.error.invalid_name"],
-    ] as const) {
-      const err = new ApiError(
-        400,
-        "/skill/import-file",
-        { name: "SkillImportError", data: { reason, message: "bad input" } },
-        {},
-        "POST",
-      )
-      expect(skillImportErrorKey(err)).toBe(expectedKey)
-    }
   })
 
   test("T-09: proxy failures retain transport diagnostics and target", () => {

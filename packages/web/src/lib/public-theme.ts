@@ -46,7 +46,7 @@ export function createPublicThemeController(
     if (value === "light" || value === "dark") {
       explicit = undefined
       stored = value
-    } else if (value === null) {
+    } else {
       stored = undefined
     }
     apply(explicit ?? stored ?? system())

@@ -19,49 +19,15 @@
 import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { directoryScopedPath } from "./task-path"
+import type { InteractionReplyEndpoint, InteractionReplyTarget, PermissionDecision } from "./interaction-contract"
+
+export type {
+  InteractionQuestion, InteractionData, InteractionReplyEndpoint, InteractionReplyTarget, PermissionDecision,
+} from "./interaction-contract"
 
 const REPLY_TIMEOUT_MS = 30_000
 
 const inflight = new Map<string, Promise<void>>()
-
-export interface InteractionQuestion {
-  header?: string
-  question?: string
-  multiple?: boolean
-  custom?: boolean
-  options?: Array<{ value: string; label: string; description?: string; disabled?: boolean }>
-}
-
-export interface InteractionData {
-  id: string
-  type: string
-  title?: string
-  body?: string
-  status: string
-  response?: Record<string, unknown>
-  sessionID?: string
-  payload?: {
-    mode?: string
-    toolName?: string
-    effectClass?: string
-    scope?: Record<string, unknown>
-    tool?: { messageID: string; callID: string }
-    choices?: Array<PermissionDecision | "deny">
-    questions?: InteractionQuestion[]
-    expiry?: { timeExpires: number }
-    automatic?: {
-      answers?: string[][]
-      timeoutMs?: number
-      timeExpires?: number
-    }
-  }
-  replyEndpoint?: InteractionReplyEndpoint
-  directory?: string
-}
-
-export type InteractionReplyEndpoint = "interaction" | "question" | "permission"
-export type InteractionReplyTarget = { id: string; directory: string }
-export type PermissionDecision = "allow_once" | "allow_task" | "allow_project"
 
 function interactionPath(target: InteractionReplyTarget, path: string, label: string): string {
   const id = String(target.id || "").trim()

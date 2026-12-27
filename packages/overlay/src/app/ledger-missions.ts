@@ -1,4 +1,4 @@
-import { type WorkLedgerMissionRow, workLedgerProjectDirectories } from "../services/work-ledger"
+import { type WorkLedgerMissionRow, distinctProjectDirectories, workLedgerProjectDirectories } from "../services/work-ledger"
 import {
   type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
 } from "./navigation"
@@ -64,7 +64,8 @@ export function openMissionBoard(): void {
 
 export function missionBoardProjectDirectories(): string[] {
   const currentDirectory = activeDirectory().trim()
-  return [...new Set([...(currentDirectory ? [currentDirectory] : []), ...workLedgerProjectDirectories()])]
+  const projects = workLedgerProjectDirectories()
+  return currentDirectory ? distinctProjectDirectories([currentDirectory, ...projects]) : projects
 }
 
 export async function createMissionBoardDraft(input: MissionManualCreateRequest): Promise<MissionRecord> {

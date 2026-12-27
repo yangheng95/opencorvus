@@ -1,3 +1,5 @@
+import { resolveEmbeddedFrameLoad } from "./browser-history"
+
 export type WebEmbedViewportPresetID = "responsive" | "desktop" | "tablet" | "mobile"
 
 export interface WebEmbedViewportPreset {
@@ -178,13 +180,43 @@ export interface BrowserQuickUrlEntry {
   recent: boolean
 }
 
-export function isSameOriginBrowserUrl(rawUrl: string, origin?: string): boolean {
-  if (!origin) return false
+function isLoopbackHostName(hostname: string): boolean {
+  const normalized = hostname.replace(/^\[|\]$/g, "").toLowerCase()
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1" || normalized.endsWith(".localhost")
+}
+
+function effectiveUrlPort(url: URL): string {
+  if (url.port) return url.port
+  return url.protocol === "https:" ? "443" : url.protocol === "http:" ? "80" : ""
+}
+
+export function isSameOriginBrowserEmbedTarget(targetUrl: string, viewerOrigin?: string): boolean {
+  if (!viewerOrigin) return false
+  let target: URL
+  let selfUrl: URL
   try {
-    return new URL(rawUrl).origin.toLowerCase() === new URL(origin).origin.toLowerCase()
+    target = new URL(targetUrl)
+    selfUrl = new URL(viewerOrigin)
   } catch {
     return false
   }
+  if (target.origin === selfUrl.origin) return true
+  return (
+    isLoopbackHostName(target.hostname) &&
+    isLoopbackHostName(selfUrl.hostname) &&
+    target.protocol === selfUrl.protocol &&
+    effectiveUrlPort(target) === effectiveUrlPort(selfUrl)
+  )
+}
+
+export { isSameOriginBrowserEmbedTarget as isSameOriginBrowserUrl }
+
+export function resolveEmbeddedNavigation(
+  frame: Parameters<typeof resolveEmbeddedFrameLoad>[0],
+  addressDirty: boolean,
+) {
+  const load = resolveEmbeddedFrameLoad(frame)
+  return { ...load, address: load.syncedUrl && !addressDirty ? "sync" : "preserve" } as const
 }
 
 export function mergeBrowserQuickUrls(
@@ -195,7 +227,7 @@ export function mergeBrowserQuickUrls(
   const seen = new Set<string>()
   const push = (raw: string, recent: boolean) => {
     const normalized = normalizeRecentBrowserUrl(raw)
-    if (!normalized || seen.has(normalized) || isSameOriginBrowserUrl(normalized, excludedOrigin)) return
+    if (!normalized || seen.has(normalized) || isSameOriginBrowserEmbedTarget(normalized, excludedOrigin)) return
     seen.add(normalized)
     entries.push({ url: normalized, recent })
   }

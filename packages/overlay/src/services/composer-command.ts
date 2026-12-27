@@ -3,7 +3,7 @@ import { directoryScopedPath } from "./task-path"
 import { t } from "../utils/i18n"
 import type { ComposerLocalCommandKind } from "../utils/composer-command"
 
-export interface ServerSlashCommandArgument {
+interface ServerSlashCommandArgument {
   name: string
   description?: string
   required?: boolean
@@ -109,7 +109,7 @@ export function composerSlashQueryKey(query: ComposerSlashQuery): string {
   return `${query.start}:${query.end}:${query.query}`
 }
 
-export function localizedSlashCommandDescription(
+function localizedSlashCommandDescription(
   option: Pick<ComposerSlashOption, "name" | "source" | "builtin" | "description">,
   translate: typeof t = t,
 ): string | undefined {
@@ -123,6 +123,7 @@ export function localizedSlashCommandDescription(
 export function buildComposerSlashOptions(input: {
   local: ReadonlyArray<{ name: ComposerLocalCommandKind; description: string; argumentHint?: string }>
   server: readonly ServerSlashCommand[]
+  translate?: typeof t
 }): ComposerSlashOption[] {
   const seen = new Set<string>()
   const options: ComposerSlashOption[] = []
@@ -133,8 +134,10 @@ export function buildComposerSlashOptions(input: {
     seen.add(name)
     const source: ComposerSlashOptionSource = command.arguments !== undefined ? "mcp" : "command"
     const argMeta = formatServerArgumentHint(command)
-    const description = command.description?.trim() || undefined
     const builtin = source === "command" && command.builtin === true ? true : undefined
+    const description = localizedSlashCommandDescription({
+      name, source, builtin, description: command.description?.trim() || undefined,
+    }, input.translate)
     options.push({
       key: `${source}:${name}`,
       name,
