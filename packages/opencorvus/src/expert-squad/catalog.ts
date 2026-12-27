@@ -224,43 +224,50 @@ export const ExpertSquadCatalogSearchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(20).default(20),
 })
 
+const EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION =
+  'Installation scope selector. Use "project" or "global" together with `namespace` to address a physical installation, "built_in" without `namespace` for a built-in squad, or omit both (on inspect) for the active effective resolution.'
+const EXPERT_SQUAD_NAMESPACE_DESCRIPTION =
+  'Physical package namespace. Required when `installationScope` is "project" or "global"; must be omitted when `installationScope` is "built_in" or omitted.'
+
+function validatePhysicalInstallationNamespace(
+  query: { installationScope?: "built_in" | "project" | "global"; namespace?: string },
+  context: z.RefinementCtx,
+) {
+  const installed = query.installationScope === "project" || query.installationScope === "global"
+  if (installed === Boolean(query.namespace)) return
+  context.addIssue({
+    code: "custom",
+    message: "namespace is required exactly when installationScope selects a physical installation",
+    path: ["namespace"],
+  })
+}
+
 export const ExpertSquadCatalogInspectionQuerySchema = z
   .object({
     directory: z.string().min(1).optional(),
     id: z.string().min(1).max(160),
-    installationScope: z.enum(["built_in", "project", "global"]).optional(),
-    namespace: z.string().min(1).max(160).optional(),
+    installationScope: z
+      .enum(["built_in", "project", "global"])
+      .optional()
+      .describe(EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION),
+    namespace: z.string().min(1).max(160).optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
     workflowCursor: z.string().min(1).optional(),
     agentCursor: z.string().min(1).optional(),
   })
   .strict()
-  .superRefine((query, context) => {
-    const installed = query.installationScope === "project" || query.installationScope === "global"
-    if (installed === Boolean(query.namespace)) return
-    context.addIssue({
-      code: "custom",
-      message: "namespace is required exactly when installationScope selects a physical installation",
-      path: ["namespace"],
-    })
-  })
+  .superRefine(validatePhysicalInstallationNamespace)
 
 export const ExpertSquadSettingsDetailQuerySchema = z
   .object({
     directory: z.string().min(1).optional(),
     id: z.string().min(1).max(160),
-    installationScope: z.enum(["built_in", "project", "global"]),
-    namespace: z.string().min(1).max(160).optional(),
+    installationScope: z
+      .enum(["built_in", "project", "global"])
+      .describe(EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION),
+    namespace: z.string().min(1).max(160).optional().describe(EXPERT_SQUAD_NAMESPACE_DESCRIPTION),
   })
   .strict()
-  .superRefine((query, context) => {
-    const installed = query.installationScope === "project" || query.installationScope === "global"
-    if (installed === Boolean(query.namespace)) return
-    context.addIssue({
-      code: "custom",
-      message: "namespace is required exactly when installationScope selects a physical installation",
-      path: ["namespace"],
-    })
-  })
+  .superRefine(validatePhysicalInstallationNamespace)
 
 const ExpertSquadCatalogActiveSchema = z
   .object({

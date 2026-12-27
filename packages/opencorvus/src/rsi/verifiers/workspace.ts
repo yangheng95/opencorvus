@@ -19,16 +19,30 @@ const artifact = z.union([
 
 export function workspaceArtifacts(spec: WorkspaceVerifier) {
   if (spec.checkerID !== "artifact-content" || spec.checkerRevision !== "1" || !spec.expectedArtifactRefs.length)
-    throw new RsiDomainError("invalid_oracle")
-  return spec.expectedArtifactRefs.map((ref) => {
+    throw new RsiDomainError(
+      "invalid_oracle",
+      {},
+      'Workspace verifier requires checkerID "artifact-content", checkerRevision "1", and at least one expectedArtifactRefs entry.',
+    )
+  return spec.expectedArtifactRefs.map((ref, index) => {
     let value: unknown
     try {
       value = JSON.parse(ref)
     } catch {
-      throw new RsiDomainError("invalid_oracle")
+      throw new RsiDomainError(
+        "invalid_oracle",
+        {},
+        `expectedArtifactRefs[${index}] must be a JSON string of {"path":"<relative-path>","format":"text"|"json","content":...}.`,
+      )
     }
     const parsed = artifact.safeParse(value)
-    if (!parsed.success) throw new RsiDomainError("invalid_oracle")
+    if (!parsed.success) {
+      throw new RsiDomainError(
+        "invalid_oracle",
+        {},
+        `expectedArtifactRefs[${index}] failed workspace artifact schema validation: expected workspace-relative "path", optional "format" ("text" or "json"), and matching "content".`,
+      )
+    }
     return parsed.data
   })
 }
@@ -38,7 +52,8 @@ export async function verifyWorkspace(root: string, spec: WorkspaceVerifier) {
   const checks: { path: string; pass: boolean }[] = []
   for (const expected of workspaceArtifacts(spec)) {
     const file = path.resolve(root, expected.path)
-    if (!file.startsWith(root + path.sep)) throw new RsiDomainError("invalid_oracle")
+    if (!file.startsWith(root + path.sep))
+      throw new RsiDomainError("invalid_oracle", {}, `expectedArtifactRefs path "${expected.path}" escapes the workspace root.`)
     try {
       if ((await fs.realpath(file)) !== file) throw new RsiDomainError("workspace_unreproducible")
       const raw = await fs.readFile(file, "utf8")

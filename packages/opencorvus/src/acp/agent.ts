@@ -30,6 +30,8 @@ type PromptOccurrence = {
   cancellation?: Promise<CancellationDisposition>
 }
 
+export const ACP_SUPPORTED_PROMPT_BLOCK_TYPES = ["text", "image", "resource", "resource_link"] as const
+
 export namespace ACP {
 
   export async function init({ sdk: _sdk }: { sdk: OpenCorvusClient }) {
@@ -665,7 +667,7 @@ export namespace ACP {
       const parts: Array<
         { type: "text"; text: string } | { type: "file"; url: string; filename: string; mime: string }
       > = []
-      for (const part of params.prompt) {
+      for (const [index, part] of params.prompt.entries()) {
         signal.throwIfAborted()
         switch (part.type) {
           case "text":
@@ -696,7 +698,10 @@ export namespace ACP {
                 mime: part.mimeType,
               })
             } else {
-              throw new Error(`Unsupported ACP image URI: ${part.uri ?? "<missing>"}`)
+              throw RequestError.invalidParams(
+                { sessionID, index, type: part.type, uri: part.uri ?? null },
+                `Unsupported ACP image URI at prompt index ${index}: ${part.uri ?? "<missing>"}`,
+              )
             }
             break
           }
@@ -733,12 +738,27 @@ export namespace ACP {
                 filename,
                 mime,
               })
+            } else {
+              throw RequestError.invalidParams(
+                { sessionID, index, type: part.type },
+                `Unsupported ACP embedded resource at prompt index ${index}: expected text or blob content`,
+              )
             }
             break
           }
 
-          default:
-            break
+          default: {
+            const unsupportedType = String((part as { type?: unknown }).type ?? "<unknown>")
+            throw RequestError.invalidParams(
+              {
+                sessionID,
+                index,
+                type: unsupportedType,
+                supportedTypes: ACP_SUPPORTED_PROMPT_BLOCK_TYPES,
+              },
+              `Unsupported ACP prompt content block type "${unsupportedType}" at index ${index}`,
+            )
+          }
         }
       }
 

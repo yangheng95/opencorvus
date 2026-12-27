@@ -7,7 +7,7 @@ import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable } from "@/session/session.sql"
 import { Database, NotFoundError, and, eq, or, sql } from "@/storage/db"
-import { EngineTaskTable } from "@/engine"
+import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "./message-schema"
 import { ControlPromptContext, withControlPromptContext } from "./prompt"
 import { Bus } from "@/bus"
@@ -125,6 +125,7 @@ export namespace ControlMessage {
 
   export async function assertPublicSessionAuthority(raw: z.input<typeof ControlMessageInput>): Promise<void> {
     const input = ControlMessageInput.parse(raw)
+    assertTaskBindingAuthority(input)
     await resolveReusableSession(input)
   }
 
@@ -165,6 +166,7 @@ async function run(
 
   try {
     signal?.throwIfAborted()
+    assertTaskBindingAuthority(input)
     const reusableControl = await resolveReusableSession(input)
     signal?.throwIfAborted()
     control = await resolveSession(input, reusableControl, signal)
@@ -339,6 +341,11 @@ function serverChannelBinding(input: z.infer<typeof ControlMessageInput>) {
   }
 }
 
+function assertTaskBindingAuthority(input: z.infer<typeof ControlMessageInput>): void {
+  if (!input.taskID) return
+  requireTaskInCurrentProject(input.taskID, Instance.project.id)
+}
+
 async function resolveReusableSession(input: z.infer<typeof ControlMessageInput>): Promise<ControlSession | undefined> {
   const reusable = input.surface === "panel" && !input.taskID
   if (reusable && input.sessionID) {
@@ -357,13 +364,14 @@ async function resolveSession(
   signal?: AbortSignal,
 ): Promise<ControlSession> {
   if (reusable) return reusable
-  const parentID = input.taskID ? taskScope(input.taskID)?.sessionID : undefined
+  // Control Agent turns run with conversation execution authority and pass any
+  // validated taskID through ControlPromptContext rather than attaching the
+  // control Session underneath a Task's durable worker lineage.
   const info = await Session.createNext({
     kind: "assistant",
     directory: Instance.directory,
     signal,
     title: `Panel control (${input.surface})`,
-    ...(parentID ? { parentID } : {}),
   })
   return {
     info,
@@ -419,18 +427,6 @@ function buildResult(finalMessage: Message.WithParts, turnMessages: Message.With
     ...(observation?.local_action ? { local_action: observation.local_action } : {}),
     ...(observation?.attachments ? { attachments: observation.attachments } : {}),
   })
-}
-
-function taskScope(taskID?: string) {
-  if (!taskID) return
-  const row = Database.use((db) =>
-    db
-      .select({ taskID: EngineTaskTable.id, sessionID: EngineTaskTable.session_id })
-      .from(EngineTaskTable)
-      .where(and(eq(EngineTaskTable.id, taskID), eq(EngineTaskTable.project_id, Instance.project.id)))
-      .get(),
-  )
-  return row
 }
 
 function loggedInput(input: z.infer<typeof ControlMessageInput>) {

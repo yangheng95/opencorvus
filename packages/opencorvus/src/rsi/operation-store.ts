@@ -377,6 +377,8 @@ export namespace RsiOperationStore {
           activationID: state === "activated" ? op.id : null,
           title: options.audit?.title ?? null,
           versionNotes: options.audit?.summary ?? null,
+          notesSource: options.details?.notesSource ?? null,
+          hypothesis: options.details?.hypothesis ?? null,
           tier: options.details?.tier ?? null,
           changedAssets: options.details?.changedAssets ?? null,
           requestedOperationID: options.details?.requestedOperationID ?? null,

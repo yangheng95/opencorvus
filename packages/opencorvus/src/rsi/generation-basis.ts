@@ -214,6 +214,7 @@ export function prepareCandidate(input: {
       parent_commits: gitParent ? [gitParent] : [],
       created_at: Date.now(),
       version_notes: buildDefaultVersionNotes({ ...proposal, changedAssets: physical.changed }),
+      version_notes_source: "generated",
     }
     tree.set("genome.json", JSON.stringify(manifest, null, 2) + "\n")
     const { policy } = verifyGenomeSmokeBoot({

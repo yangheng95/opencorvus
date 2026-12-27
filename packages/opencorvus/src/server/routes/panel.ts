@@ -17,6 +17,11 @@ const MissionSessionAuthorityConflict = namedErrorResponse(
   "Mission execution is owned by the canonical Mission API",
   "MissionSessionAuthorityError",
 )
+const PanelMessagePreAdmissionErrors = {
+  ...errors(400),
+  404: namedErrorResponse("Session or Task not found in the current project", "NotFoundError"),
+  409: MissionSessionAuthorityConflict,
+} as const
 
 function projectId() {
   return Instance.project.id
@@ -67,12 +72,11 @@ export function PanelRoutes() {
           description: "Route a desktop panel chat or button intent through the control message service.",
           operationId: "panel.message",
           responses: {
-            409: MissionSessionAuthorityConflict,
+            ...PanelMessagePreAdmissionErrors,
             200: {
               description: "Panel message handled",
               content: { "application/json": { schema: resolver(ControlMessageResult) } },
             },
-            ...errors(400),
           },
         }),
         validator("json", ControlMessageInput),
@@ -84,16 +88,16 @@ export function PanelRoutes() {
         "/message/stream",
         describeRoute({
           summary: "Handle desktop panel message with streaming",
-          description: "Route a desktop panel message through the control message service, streaming deltas via SSE.",
+          description:
+            "Route a desktop panel message through the control message service, streaming lifecycle and tool progress events (start, tool, done) via SSE. Subscribe to GET /event for incremental assistant text deltas.",
           operationId: "panel.message.stream",
           responses: {
             ...sseEncodingResponses,
-            409: MissionSessionAuthorityConflict,
+            ...PanelMessagePreAdmissionErrors,
             200: {
-              description: "Streaming panel message events",
+              description: "Streaming panel message lifecycle events (start, tool, done)",
               content: { "text/event-stream": { schema: resolver(PanelMessageStreamEvent) } },
             },
-            ...errors(400),
           },
         }),
         validator("json", ControlMessageInput),

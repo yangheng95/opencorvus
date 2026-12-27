@@ -828,7 +828,13 @@ export namespace RsiPublicationAuthority {
           commit: sha,
           event: stage ? "stage" : "audit",
           audit: { title: manifest.title, summary: manifest.version_notes, modules: basis.effectiveModules },
-          details: { evaluation, tier: manifest.tier, changedAssets: manifest.changed_assets },
+          details: {
+            evaluation,
+            tier: manifest.tier,
+            changedAssets: manifest.changed_assets,
+            notesSource: manifest.version_notes_source ?? "generated",
+            hypothesis: manifest.hypothesis,
+          },
         },
       )
     })

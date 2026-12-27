@@ -170,6 +170,7 @@ export function GatewayRoutes() {
             content: { "application/json": { schema: resolver(ControlMessageResult) } },
           },
           ...errors(400),
+          404: namedErrorResponse("Task not found in the current project", "NotFoundError"),
         },
       }),
       validator("json", GatewayControlMessageInput),

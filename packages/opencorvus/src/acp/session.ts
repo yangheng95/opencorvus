@@ -5,22 +5,52 @@ import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 
 const log = Log.create({ service: "acp-session-manager" })
 
-export function mapAcpInvalidParamsError(error: unknown, context?: Record<string, unknown>): RequestError | undefined {
+function structuredValidationIssueMessage(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue
+    const issue = item as { message?: unknown; path?: unknown }
+    if (typeof issue.message !== "string" || !issue.message.trim()) continue
+    const pathText =
+      Array.isArray(issue.path) && issue.path.length > 0
+        ? issue.path.map((segment) => String(segment)).join(".")
+        : undefined
+    return pathText ? `${pathText}: ${issue.message}` : issue.message
+  }
+  return undefined
+}
+
+export function mapAcpInvalidParamsError(
+  error: unknown,
+  context?: Record<string, unknown>,
+  httpStatus?: number,
+): RequestError | undefined {
   if (error instanceof RequestError) return error
   const rec = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined
   const data = rec?.data && typeof rec.data === "object" ? (rec.data as Record<string, unknown>) : undefined
   const name = typeof rec?.name === "string" ? rec.name : undefined
   const reason = typeof data?.reason === "string" ? data.reason : undefined
-  const status = typeof rec?.status === "number" ? rec.status : typeof data?.statusCode === "number" ? data.statusCode : undefined
+  const status =
+    httpStatus ??
+    (typeof rec?.status === "number"
+      ? rec.status
+      : typeof data?.statusCode === "number"
+        ? data.statusCode
+        : undefined)
+  const validationIssue = rec?.success === false ? structuredValidationIssueMessage(rec.error) : undefined
+  const isStructuredValidationFailure = rec?.success === false && Array.isArray(rec.error)
   const message =
-    typeof data?.message === "string"
+    validationIssue ??
+    (typeof data?.message === "string"
       ? data.message
       : typeof rec?.message === "string"
         ? rec.message
-        : undefined
+        : undefined)
   if (
+    isStructuredValidationFailure ||
     name === "ProjectDirectoryIntegrityError" ||
     name === "BadRequestError" ||
+    name === "CommandArgumentsError" ||
     name === "ValidationError" ||
     name === "ZodError" ||
     status === 400

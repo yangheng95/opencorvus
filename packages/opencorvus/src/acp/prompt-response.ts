@@ -3,6 +3,7 @@ import type { SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { buildHardErrorFromFinalMessage } from "@/runtime/run-error"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
+import { mapAcpInvalidParamsError } from "./session"
 
 export type CancellationDisposition = "cancelled" | "pending" | "already_settled"
 
@@ -12,13 +13,19 @@ export function cancellationDisposition(accepted: boolean, settled: boolean): Ca
 
 export function acpCompactionResponse(input: {
   sessionID: string
-  response: { data?: boolean; error?: unknown }
+  response: { data?: boolean; error?: unknown; response?: { status?: number } }
   cancellation?: CancellationDisposition
 }): PromptResponse {
   if (input.cancellation === "cancelled" && input.response.data !== true) {
     return { stopReason: "cancelled", _meta: {} }
   }
   if (input.response.error !== undefined) {
+    const mappedInvalid = mapAcpInvalidParamsError(
+      input.response.error,
+      { sessionID: input.sessionID, error: input.response.error },
+      input.response.response?.status,
+    )
+    if (mappedInvalid) throw mappedInvalid
     throw RequestError.internalError(
       { sessionID: input.sessionID, error: input.response.error },
       "OpenCorvus session compaction request failed",
@@ -33,10 +40,16 @@ export function acpCompactionResponse(input: {
 export function acpPromptResponse(input: {
   sessionID: string
   inputMessageID: string
-  response: { data?: SessionMessageResponse; error?: unknown }
+  response: { data?: SessionMessageResponse; error?: unknown; response?: { status?: number } }
 }): PromptResponse {
   const identity = { sessionID: input.sessionID, inputMessageID: input.inputMessageID }
   if (input.response.error !== undefined) {
+    const mappedInvalid = mapAcpInvalidParamsError(
+      input.response.error,
+      { ...identity, error: input.response.error },
+      input.response.response?.status,
+    )
+    if (mappedInvalid) throw mappedInvalid
     throw RequestError.internalError({ ...identity, error: input.response.error }, "OpenCorvus prompt request failed")
   }
   const parsed = Message.WithParts.safeParse(input.response.data)

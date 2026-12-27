@@ -102,7 +102,20 @@ export namespace EvalBank {
     )
     const before: FrozenWorkspace | undefined = source?.workspace ? JSON.parse(source.workspace) : undefined
     const after: FrozenWorkspace | undefined = source?.finalWorkspace ? JSON.parse(source.finalWorkspace) : undefined
-    if (!source || !before || before.snapshotTreeOID !== spec.failureRef) throw new RsiDomainError("invalid_oracle")
+    if (!source) {
+      throw new RsiDomainError(
+        "invalid_oracle",
+        {},
+        `successRef "${spec.successRef}" did not match the terminal assistant delivery message (replaySources.delivery) for sourceOccurrenceIDs.`,
+      )
+    }
+    if (!before || before.snapshotTreeOID !== spec.failureRef) {
+      throw new RsiDomainError(
+        "invalid_oracle",
+        {},
+        `failureRef "${spec.failureRef}" did not match the frozen initial workspace snapshot tree OID (replaySources.initialTree).`,
+      )
+    }
     if (!after || after.projectID !== before.projectID) throw new RsiDomainError("workspace_unreproducible")
     const [{ Snapshot }, { runWithIndependentProjectIdentity }] = await Promise.all([
       import("@/snapshot"),
@@ -122,7 +135,20 @@ export namespace EvalBank {
         }
         const failure = await check(before, "before")
         const success = await check(after, "after")
-        if (failure.pass || !success.pass) throw new RsiDomainError("invalid_oracle")
+        if (failure.pass) {
+          throw new RsiDomainError(
+            "invalid_oracle",
+            {},
+            `expectedArtifactRefs already passed on failureRef snapshot "${spec.failureRef}"; expected failure before the transition.`,
+          )
+        }
+        if (!success.pass) {
+          throw new RsiDomainError(
+            "invalid_oracle",
+            {},
+            `expectedArtifactRefs did not pass on successRef delivery "${spec.successRef}".`,
+          )
+        }
         return { before: spec.failureRef, after, failure, success }
       },
     })

@@ -166,13 +166,19 @@ export function activate(
         .from(Generation)
         .where(sql`scope_key=${scopeKey} AND commit_sha=${sha}`)
         .get()
-  const versionNotes =
-    generation?.version_notes ??
-    buildDefaultVersionNotes({
-      title,
-      hypothesis: String(op.request.reason ?? title),
-      changedAssets: changed.changed,
-    })
+  const generatedNotes = generation
+    ? buildDefaultVersionNotes({
+        title: generation.title,
+        hypothesis: generation.hypothesis,
+        changedAssets: generation.changed_assets,
+      })
+    : buildDefaultVersionNotes({
+        title,
+        hypothesis: String(op.request.reason ?? title),
+        changedAssets: changed.changed,
+      })
+  const versionNotes = generation?.version_notes?.trim() ? generation.version_notes : generatedNotes
+  const notesSource = versionNotes === generatedNotes ? "generated" : "explicit"
   Store.finish(db, op, "activated", title, {
     event: breaker ? "breaker" : rollback ? "rollback" : "activate",
     commit: sha,
@@ -180,6 +186,8 @@ export function activate(
     details: {
       prior: prior.id,
       changedAssets: changed.changed,
+      notesSource,
+      hypothesis: generation?.hypothesis ?? null,
       tier: risk,
       healthOccurrenceIDs: op.request.healthOccurrenceIDs,
     },

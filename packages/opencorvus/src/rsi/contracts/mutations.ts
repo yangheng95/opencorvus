@@ -15,16 +15,40 @@ export const RsiMutationSchema = z.strictObject({
   idempotencyKey: z.string().trim().min(1).max(200),
 })
 const evidenceRef = z.string().min(1)
+const workspaceExpectedArtifactRef = z
+  .string()
+  .min(1)
+  .describe(
+    'JSON-encoded workspace artifact expectation: {"path":"relative/file.txt","format":"text","content":"..."} or {"path":"relative/data.json","format":"json","content":{...}}. `path` must be a workspace-relative path without traversal.',
+  )
 export const VerifierSpecSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("workspace"),
-    checkerID: z.literal("artifact-content"),
-    checkerRevision: z.literal("1"),
-    expectedArtifactRefs: z.array(evidenceRef).nonempty(),
-    proof: z.literal("snapshot_transition").optional(),
-    failureRef: evidenceRef,
-    successRef: evidenceRef,
-  }),
+  z
+    .strictObject({
+      kind: z.literal("workspace"),
+      checkerID: z.literal("artifact-content"),
+      checkerRevision: z.literal("1"),
+      expectedArtifactRefs: z
+        .array(workspaceExpectedArtifactRef)
+        .nonempty()
+        .describe(
+          'Non-empty list of JSON-serialized workspace artifact expectations, e.g. \'{"path":"out.txt","format":"text","content":"ok\\n"}\'. Each entry must fail on `failureRef` and pass on `successRef`.',
+        ),
+      proof: z
+        .literal("snapshot_transition")
+        .optional()
+        .describe(
+          'When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).',
+        ),
+      failureRef: evidenceRef.describe(
+        "Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).",
+      ),
+      successRef: evidenceRef.describe(
+        "Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).",
+      ),
+    })
+    .describe(
+      "Deterministic workspace artifact-content verifier comparing `failureRef` (snapshot tree OID from `replaySources.initialTree`) against `successRef` (terminal assistant message ID from `replaySources.delivery`) using JSON-serialized `expectedArtifactRefs`.",
+    ),
   z.strictObject({
     kind: z.literal("micro_tool"),
     toolID: evidenceRef,

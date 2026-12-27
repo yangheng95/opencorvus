@@ -74,6 +74,7 @@ export const GenomeManifestSchema = z
     title: z.string().min(1).max(240),
     hypothesis: z.string().min(1).max(4000),
     version_notes: z.string().max(4000).optional(),
+    version_notes_source: z.enum(["explicit", "generated"]).optional(),
     parent_commits: z.array(z.string()),
     changed_assets: z.array(RsiChangedAssetSchema),
     created_at: z.number().int().nonnegative(),

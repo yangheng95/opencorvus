@@ -110,7 +110,7 @@ export function squadReads() {
       describeRoute({
         summary: "Inspect one expert-squad declaration",
         description:
-          "Returns bounded selector and workflow guidance for one exact effective or physical installation identity.",
+          'Returns bounded selector and workflow guidance for one exact effective or physical installation identity. Supply `namespace` if and only if `installationScope` is "project" or "global"; omit `namespace` when `installationScope` is "built_in" or omitted.',
         operationId: "expertSquad.inspect",
         responses: {
           200: {
@@ -172,7 +172,7 @@ export function squadReads() {
       describeRoute({
         summary: "Load one full expert-squad settings declaration",
         description:
-          "Loads README, selector instructions, digest, and runtime declaration only for one exact selected identity.",
+          'Loads README, selector instructions, digest, and runtime declaration only for one exact selected identity. Supply `namespace` if and only if `installationScope` is "project" or "global"; omit `namespace` for "built_in".',
         operationId: "expertSquad.settingsDetail",
         responses: {
           200: {
