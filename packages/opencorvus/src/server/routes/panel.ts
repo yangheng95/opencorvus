@@ -11,7 +11,7 @@ import { MemoryFileSchema, MemorySearchResultSchema } from "@/memory/types"
 import { Instance } from "@/project/instance"
 import { Log } from "@/util/log"
 import { NotFoundError } from "@/storage/db"
-import { errors, namedErrorResponse } from "../error"
+import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 
 const log = Log.create({ service: "server.routes.panel" })
 const MissionSessionAuthorityConflict = namedErrorResponse(
@@ -19,7 +19,12 @@ const MissionSessionAuthorityConflict = namedErrorResponse(
   "MissionSessionAuthorityError",
 )
 const PanelMessagePreAdmissionErrors = {
-  ...errors(400),
+  400: badRequestOrNamedErrorResponse(
+    "Invalid panel message request, model configuration, or unavailable provider model",
+    "ProviderModelNotFoundError",
+    "ConfigCandidateValidationError",
+    "MissingModelConfigError",
+  ),
   404: namedErrorResponse("Session or Task not found in the current project", "NotFoundError"),
   409: namedErrorResponse(
     "Mission execution authority or control request_id conflict",

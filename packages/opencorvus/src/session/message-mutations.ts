@@ -68,13 +68,27 @@ function assertPromptIdle(db: Database.TxOrDb, sessionID: string, observed?: Ses
   if (local.status === "busy") throw new BusyError(sessionID)
   const owner = SessionPromptOwner.currentInTransaction(db, sessionID)
   if (!owner) return
-  if (local.status === "unowned" && SessionPromptOwner.releaseDeadStandbyInTransaction(db, owner, observed)) return
+  if (local.status === "unowned" && SessionPromptOwner.releaseDeadStandbyOrSettledInTransaction(db, owner, observed)) {
+    return
+  }
   if (
     local.status === "idle_standby" &&
     owner.generation === local.generation &&
     owner.active_input_message_id === null
   ) {
     return
+  }
+  if (
+    local.status === "unowned" &&
+    observed &&
+    observed.observation !== "dead_or_reused" &&
+    SessionPromptOwner.sameAuthority(owner, observed.authority) &&
+    SessionPromptOwner.isIdleStandbyInTransaction(db, owner)
+  ) {
+    throw new BusyError(sessionID, {
+      reason: "live_peer_standby",
+      ownerPid: owner.owner_pid,
+    })
   }
   throw new BusyError(sessionID)
 }
@@ -97,8 +111,27 @@ export function assertMutationOwner(
   if (external || execution?.sessionID === sessionID) assertPromptIdle(db, sessionID, observed)
 }
 
+export type BusyErrorReason = "active" | "live_peer_standby"
+
 export class BusyError extends Error {
-  constructor(public readonly sessionID: string) {
-    super(`Session ${sessionID} is busy`)
+  readonly reason: BusyErrorReason
+  readonly ownerPid?: number
+
+  constructor(
+    public readonly sessionID: string,
+    options?: {
+      reason?: BusyErrorReason
+      ownerPid?: number
+    },
+  ) {
+    const reason = options?.reason ?? "active"
+    const ownerPid = options?.ownerPid
+    super(
+      reason === "live_peer_standby"
+        ? `Session ${sessionID} is held in idle standby by another live OpenCorvus process${ownerPid ? ` (PID ${ownerPid})` : ""}`
+        : `Session ${sessionID} is busy`,
+    )
+    this.reason = reason
+    this.ownerPid = ownerPid
   }
 }

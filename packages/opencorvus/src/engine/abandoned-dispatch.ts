@@ -189,6 +189,14 @@ export function createDispatchRecovery(dependencies: {
       const childSessionID = lineage.payload.child_session_id
       try {
         if (findDispatchSettlementByDispatchID({ taskID, dispatchID: lineage.dispatchID })) {
+          const settledDescriptor = WorkerTurnDescriptor.findForDispatch({
+            sessionID: childSessionID,
+            dispatchID: lineage.dispatchID,
+          })
+          SessionPromptOwner.releaseDeadSettledExecution({
+            sessionID: childSessionID,
+            expectedInputMessageID: settledDescriptor?.payload.messageAuthority.user_message_id,
+          })
           recovered += await recoverSettledUndeliveredDispatch({ taskID, lineage })
           continue
         }
@@ -387,6 +395,10 @@ export function createDispatchRecovery(dependencies: {
       inputMessageID: candidate.inputMessageID,
       status: candidate.status,
     })
+    SessionPromptOwner.releaseDeadSettledExecution({
+      sessionID: candidate.session.id,
+      expectedInputMessageID: candidate.inputMessageID,
+    })
   }
 
   async function recordAbandonedDispatchSettlement(input: {
@@ -425,6 +437,10 @@ export function createDispatchRecovery(dependencies: {
         ids.map((messageID) => ({ messageID, completedAt })),
       )
     }
+    SessionPromptOwner.releaseDeadSettledExecution({
+      sessionID: childSessionID,
+      expectedInputMessageID: descriptor.payload.messageAuthority.user_message_id,
+    })
     const reason =
       `Worker Session ${childSessionID} for dispatch ${input.lineage.dispatchID} lost its delivery owner ` +
       `before any terminal lifecycle was recorded`

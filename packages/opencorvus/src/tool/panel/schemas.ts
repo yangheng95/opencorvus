@@ -21,7 +21,7 @@ export const PanelUIRequestContext = z
   .object({
     protocol: z.literal("panel-ui-request"),
     surface: PanelSurface,
-    requestID: z.string().uuid(),
+    requestID: z.string().trim().min(1),
   })
   .strict()
 

@@ -70,6 +70,9 @@ export function progress(sessionID: string, opts: OutputOptions) {
     if (!opts.thinking && (event.type === "reasoning" || event.type === "reasoning_delta")) return
     if (opts.stream === false && ["text_delta", "reasoning_delta", "tool_start", "tool_update"].includes(event.type))
       return
+    const isTerminalOrInteraction =
+      event.type === "result" || event.type === "permission_requested" || event.type === "question_requested"
+    if ((opts.quiet || opts.stream === false) && !isTerminalOrInteraction) return
     if (json) return writeEvent(sessionID, event, ++sequence)
     if (opts.quiet || opts.stream === false) return
     if (event.type === "text_delta" || event.type === "reasoning_delta") {

@@ -22,7 +22,7 @@ import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation
 import { ProjectMemory } from "@/memory/project-memory"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
-import { assistantAcceptsInputSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { assistantAcceptsInputSql, isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/session/completed-reply"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
 
 const log = Log.create({ service: "control-message" })
@@ -131,6 +131,7 @@ export namespace ControlMessage {
     const input = ControlMessageInput.parse(raw)
     assertTaskBindingAuthority(input)
     await resolveReusableSession(input)
+    await validateRequestedModel(input)
   }
 
   export async function handle(raw: z.input<typeof ControlMessageInput>) {
@@ -293,11 +294,10 @@ async function runOwned(
           })
         }
         const turnMessages = controlReplies(existing.sessionID, existing.messageID)
-        const settled = turnMessages.findLast((message) => isCompletedReplyToUserMessage(message, existing.messageID))
+        const settled = turnMessages.findLast((message) => isSettledReplyToUserMessage(message, existing.messageID))
         if (settled) {
           if (onEvent) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
-          const providerError = assistantErrorText(settled)
-          if (providerError) throw new Error(providerError)
+          rethrowAssistantError(settled)
           return { type: "completed", result: buildResult(settled, turnMessages) } satisfies RunResult
         }
         const existingSession = await Session.getInProject({
@@ -308,6 +308,7 @@ async function runOwned(
         inputID = existing.messageID
       }
     }
+    const requestedModel = await validateRequestedModel(input)
     if (!control) {
       const reusableControl = await resolveReusableSession(input)
       signal?.throwIfAborted()
@@ -381,7 +382,7 @@ async function runOwned(
           messageID: inputID,
           author: "user",
           agent,
-          ...(input.model ? { model: Provider.parseModel(input.model) } : {}),
+          ...(requestedModel ? { model: requestedModel } : {}),
           byteMaterializationProjectID: controlSession.info.projectID,
           extra: {
             ...ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
@@ -405,8 +406,7 @@ async function runOwned(
     if (result.info.role !== "assistant") {
       throw new Error(`Control message ended with unexpected ${result.info.role} message ${result.info.id}`)
     }
-    const providerError = assistantErrorText(result)
-    if (providerError) throw new Error(providerError)
+    rethrowAssistantError(result)
     const output = buildResult(result, controlReplies(controlSession.info.id, inputID))
     log.info("panel request completed", {
       input: payload,
@@ -461,6 +461,25 @@ function buildUserParts(input: z.infer<typeof ControlMessageInput>) {
     }
   }
   return parts
+}
+
+async function validateRequestedModel(
+  input: z.infer<typeof ControlMessageInput>,
+): Promise<{ providerID: string; modelID: string } | undefined> {
+  if (!input.model) return undefined
+  const parsed = Provider.parseModel(input.model)
+  await Provider.getModel(parsed.providerID, parsed.modelID)
+  return parsed
+}
+
+function rethrowAssistantError(message: Message.WithParts): void {
+  if (message.info.role !== "assistant" || !message.info.error) return
+  const error: unknown = message.info.error
+  if (Provider.ModelNotFoundError.isInstance(error)) {
+    throw new Provider.ModelNotFoundError(error.data)
+  }
+  const providerError = assistantErrorText(message)
+  if (providerError) throw new Error(providerError)
 }
 
 function assistantErrorText(message: Message.WithParts) {

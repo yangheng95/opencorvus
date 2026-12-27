@@ -6,7 +6,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { positionsForUpdate, reclaimInTransaction } from "../inbox-replay"
-import { assistantAcceptsInputSql } from "../completed-reply"
+import { assistantAcceptsInputSql, completedReplyPredicateSql } from "../completed-reply"
 import { compactionControlKinds, MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import { assertSessionDeletionAdmissionInTransaction, assertSessionDeletionPromptOwnersSettledInTransaction } from "../deletion-cleanup"
@@ -347,6 +347,36 @@ export namespace SessionPromptOwner {
     )))
   }
 
+  export function isIdleStandbyInTransaction(db: Database.TxOrDb, current: Authority): boolean {
+    return (
+      current.active_input_message_id === null &&
+      !current.inbox_closing &&
+      current.inbox_wake_seq === 0 &&
+      !pendingHandoffInTransaction(db, current.session_id) &&
+      !unfinishedAssistants(db, current.session_id).get()
+    )
+  }
+
+  function hasSettledReplyInTransaction(db: Database.TxOrDb, sessionID: string, inputMessageID: string): boolean {
+    return (
+      db
+        .select({ id: MessageTable.id })
+        .from(MessageTable)
+        .where(
+          and(
+            eq(MessageTable.session_id, sessionID),
+            completedReplyPredicateSql({
+              data: sql`${MessageTable.data}`,
+              messageID: sql`${MessageTable.id}`,
+              userMessageID: sql`${inputMessageID}`,
+              includeFailedReply: true,
+            }),
+          ),
+        )
+        .get() !== undefined
+    )
+  }
+
   export function releaseDeadStandbyInTransaction(
     db: Database.TxOrDb,
     current: Authority,
@@ -359,6 +389,72 @@ export namespace SessionPromptOwner {
         unfinishedAssistants(db, current.session_id).get()) return false
     releaseDeadInTransaction(db, { observed })
     return true
+  }
+
+  /**
+   * Release a proven-dead prompt owner when either (a) it was an idle standby
+   * handle or (b) its recorded active input already has a terminal settled
+   * assistant reply and no unfinished assistants or pending wakes remain.
+   */
+  export function releaseDeadStandbyOrSettledInTransaction(
+    db: Database.TxOrDb,
+    current: Authority,
+    observed: ObservedAuthority | undefined,
+  ): boolean {
+    if (releaseDeadStandbyInTransaction(db, current, observed)) return true
+    if (
+      observed?.observation !== "dead_or_reused" ||
+      !sameAuthority(current, observed.authority) ||
+      current.active_input_message_id === null ||
+      current.inbox_closing ||
+      current.inbox_wake_seq !== 0 ||
+      pendingHandoffInTransaction(db, current.session_id) ||
+      unfinishedAssistants(db, current.session_id).get() ||
+      !hasSettledReplyInTransaction(db, current.session_id, current.active_input_message_id)
+    ) {
+      return false
+    }
+    releaseDeadInTransaction(db, { observed })
+    return true
+  }
+
+  /**
+   * Release a proven-dead prompt owner after abandoned-dispatch settlement has
+   * terminalized its worker turn. Physical process observation runs outside the
+   * SQLite writer lock and is re-verified inside the transaction so newer live
+   * turns, pending handoffs, or remaining unfinished assistants are untouched.
+   */
+  export function releaseDeadSettledExecution(input: {
+    sessionID: string
+    expectedInputMessageID?: string | null
+  }): boolean {
+    while (true) {
+      const observed = observeCurrent(input.sessionID)
+      if (observed?.observation !== "dead_or_reused") return false
+      const result = Database.immediateTransaction((db) => {
+        const current = currentInTransaction(db, input.sessionID)
+        if (!current) return false
+        if (!sameAuthority(current, observed.authority)) return undefined
+        if (
+          input.expectedInputMessageID !== undefined &&
+          current.active_input_message_id !== null &&
+          current.active_input_message_id !== input.expectedInputMessageID
+        ) {
+          return false
+        }
+        if (
+          current.inbox_closing ||
+          current.inbox_wake_seq !== 0 ||
+          pendingHandoffInTransaction(db, input.sessionID) ||
+          unfinishedAssistants(db, input.sessionID).get()
+        ) {
+          return false
+        }
+        releaseDeadInTransaction(db, { observed })
+        return true
+      })
+      if (result !== undefined) return result
+    }
   }
 
   export function unfinishedAssistantMessageIDs(sessionID: string, inputMessageID?: string): string[] {

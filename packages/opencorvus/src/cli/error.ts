@@ -6,6 +6,7 @@ import type { Provider } from "../provider/provider"
 import type { UI } from "./ui"
 import type { AttachError } from "./cmd/attach"
 import type { ImportFileInvalidJsonError, ImportFileMissingError } from "./cmd/import"
+import { BusyError } from "@/session/message-mutations"
 
 type CliError = InstanceType<
   | typeof AttachError
@@ -25,6 +26,26 @@ type CliError = InstanceType<
 export function FormatError(input: unknown) {
   // yargs wraps option errors before logging starts and does not export YError.
   if (input instanceof Error && input.name === "YError") return input.message
+  if (input instanceof BusyError) {
+    if (input.reason === "live_peer_standby") {
+      const pidSuffixEn = input.ownerPid ? ` (PID ${input.ownerPid})` : ""
+      const pidSuffixZh = input.ownerPid ? `（PID ${input.ownerPid}）` : ""
+      return [
+        local(
+          `Session ${input.sessionID} is held in idle standby by another running OpenCorvus process${pidSuffixEn}.`,
+          `会话 ${input.sessionID} 正由另一个运行中的 OpenCorvus 进程${pidSuffixZh}保持空闲待机句柄。`,
+        ),
+        local(
+          "Stop that OpenCorvus server before mutating or importing over this session, or wait for its standby handle to close.",
+          "请先停止该 OpenCorvus 服务再修改或导入覆盖此会话，或等待该待机句柄释放。",
+        ),
+      ].join("\n")
+    }
+    return [
+      local(`Session ${input.sessionID} is currently running an active turn.`, `会话 ${input.sessionID} 正在执行活跃轮次。`),
+      local("Wait for the turn to finish or cancel it before retrying.", "请等待该轮次完成或取消后重试。"),
+    ].join("\n")
+  }
   if (input instanceof Error && "code" in input && input.code === "SQLITE_BUSY") {
     return [
       `${input.message} (SQLITE_BUSY)`,

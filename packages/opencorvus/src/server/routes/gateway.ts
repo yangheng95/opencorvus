@@ -12,6 +12,7 @@ import { EngineService } from "@/task-api"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { NotFoundError } from "@/storage/db"
+import { PANEL_ACTIONS } from "@/panel/action-ids"
 import {
   GatewayActionForbiddenError,
   GatewayActionSchema,
@@ -20,13 +21,67 @@ import {
 } from "@/panel/capability"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID } from "@/server/error-handler"
-import { errors, namedErrorResponse, SessionForkConflict } from "../error"
+import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { httpQueryLimit } from "../query-schema"
 import { createRsiRoutes } from "./rsi"
 
 const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true }).extend({
   surface: z.literal("gateway").optional(),
 })
+
+const KNOWN_PANEL_ACTIONS = new Set<string>(PANEL_ACTIONS.map((item) => item.action))
+
+const GatewayControlMessageBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid gateway control message request, model configuration, or unavailable provider model",
+  "ProviderModelNotFoundError",
+  "ConfigCandidateValidationError",
+  "MissingModelConfigError",
+)
+
+const GatewayActionBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid gateway action request or domain validation failure",
+  "PromptProfileNotFoundError",
+  "PromptProfilePackageCorruptError",
+  "ProviderModelNotFoundError",
+  "ConfigCandidateValidationError",
+  "MissingModelConfigError",
+  "DirectoryRequiredError",
+  "InvalidInitGitParameterError",
+  "ExternalChildTaskLineageError",
+  "TaskCreatorAuthorityError",
+  "TaskCreatorSessionError",
+  "TaskEmptyMessageError",
+  "TaskArtifactImportAuthorityError",
+  "OperatorSteerTargetError",
+  "SessionInboxEditUnsupportedError",
+)
+
+const GatewayActionConflict = namedErrorResponse(
+  "Gateway action state, authority, or request identity conflict",
+  "MissionSessionAuthorityError",
+  "TaskBoundSessionForkError",
+  "IncompleteSessionForkError",
+  "SessionForkReplayConflictError",
+  "TaskCreationIdentityConflictError",
+  "TaskCreationContractConflictError",
+  "TaskPackageRevisionBindingError",
+  "TaskExpectedPackageDigestConflictError",
+  "TaskChannelBindingProjectConflictError",
+  "TaskChannelBindingGlobalCreationConflictError",
+  "TaskGlobalProjectBindingError",
+  "TaskCancellationIncompleteError",
+  "TaskOperatorMessageRequestConflictError",
+  "OperatorSteerRequestConflictError",
+  "ContinuousGoalError",
+  "GoalRevisionConflictError",
+  "TaskBoundSessionDeletionError",
+  "OwnedPromptControllersError",
+  "MissionExecutionClosingError",
+  "MissionExecutionWakeClosedError",
+  "MissionExecutionWakeInputConflictError",
+  "PublicSessionExecutionBusyError",
+  "PublicSessionPromptIdentityConflictError",
+)
 
 const statsLimit = httpQueryLimit(500)
 const GatewayStatsQuery = z.object({
@@ -175,7 +230,7 @@ export function GatewayRoutes() {
             description: "Control message handled",
             content: { "application/json": { schema: resolver(ControlMessageResult) } },
           },
-          ...errors(400),
+          400: GatewayControlMessageBadRequest,
           404: namedErrorResponse("Task not found in the current project", "NotFoundError"),
           409: namedErrorResponse(
             "Control message request_id conflict with different payload",
@@ -202,15 +257,36 @@ export function GatewayRoutes() {
         description: "Execute a structured gateway capability action without LLM interpretation.",
         operationId: "gateway.control.action",
         responses: {
-          409: SessionForkConflict,
           200: {
             description: "Action result",
             content: { "application/json": { schema: resolver(GatewayActionResult) } },
           },
-          ...errors(400),
+          400: GatewayActionBadRequest,
           403: namedErrorResponse("Gateway action is not allowed on the gateway surface", "GatewayActionForbiddenError"),
+          404: namedErrorResponse("Task, Session, Artifact, or Goal not found in the current project", "NotFoundError"),
+          409: GatewayActionConflict,
         },
       }),
+      async (c, next) => {
+        const body = await c.req.raw.clone().json().catch(() => undefined)
+        const actionName =
+          body &&
+          typeof body === "object" &&
+          !Array.isArray(body) &&
+          typeof (body as { action?: unknown }).action === "string"
+            ? (body as { action: string }).action
+            : undefined
+        if (actionName && KNOWN_PANEL_ACTIONS.has(actionName)) {
+          const allowed = new Set(panelCapabilities("gateway").actions.map((item) => item.action))
+          if (!allowed.has(actionName)) {
+            throw new GatewayActionForbiddenError({
+              action: actionName,
+              message: `Gateway action is not allowed: ${actionName}`,
+            })
+          }
+        }
+        await next()
+      },
       validator("json", GatewayActionSchema),
       async (c) => {
         const action = c.req.valid("json")
@@ -221,14 +297,18 @@ export function GatewayRoutes() {
             message: `Gateway action is not allowed: ${action.action}`,
           })
         }
-        const requestID = resolveRequestID(c)
-        c.header("x-opencorvus-request-id", requestID)
+        const traceRequestID = resolveRequestID(c)
+        c.header("x-opencorvus-request-id", traceRequestID)
+        const actionRequestID =
+          "request_id" in action && typeof action.request_id === "string" && action.request_id.trim()
+            ? action.request_id.trim()
+            : traceRequestID
         const tool = await PanelTool.init({ agentID: "panel_ui" })
         const result = await tool.execute(
           action,
           createPanelUIRequestToolContext({
             surface: "gateway",
-            requestID,
+            requestID: actionRequestID,
           }),
         )
         return c.json(
