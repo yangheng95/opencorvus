@@ -106,4 +106,46 @@
 
 ## Delivery Ledger
 
-_To be backfilled upon completion of implementation, automated verification, visible GUI Chromium visual review, and `origin/main` push._
+### 1. Isolated Commit Sequence
+1. **`93d7ca0a3`** — `docs(specs): record Slices AO-AP Astra audit and remediation plan` (3 files, +111 lines; surgical +1 index lines in `specs/README.md` & `specs/records/2026-12/README.md`).
+2. **`201d72e1c`** — `fix(opencorvus): resolve Slices AO-AP panel task binding, ACP prompt block/validation mapping, panel/gateway 404 & stream contracts, squad namespace schema, RSI workspace verifier diagnostics, and outcome notes provenance (AO-01..AO-07, AP-07)` (17 files, +702/-79 lines).
+3. **`39e5c1abe`** — `fix(overlay): resolve Slices AO-AP TracePanel reveal & Escape focus, explicit worktree Copy path cue & cancel focus restore, Project Memory rollout delete focus, Git History Escape, localized RSI gateway outcomes, and singular document find counts (AP-01..AP-03, AP-05..AP-08)` (19 files, +512/-75 lines; surgical +1 `artifact.file.find_count_one` lines in `en-US.json`/`zh-CN.json`).
+4. **`d6ff37951`** — OpenAPI (`packages/sdk/openapi.json`) & bilingual `packages/web/src/content/docs/{reference,zh-cn/reference}/api.mdx` synced from committed `HEAD` covering all `AO-04`–`AO-07` route/schema updates (483 ops, 29 groups).
+5. **Delivery Ledger backfill commit** — this commit updating the Delivery Ledger below.
+
+### 2. Remediation Matrix (14/15 Clean Root-Cause Fixes + 1/15 Parallel-Isolated)
+
+| ID | Severity | Status | Verified Files |
+|---|---|---|---|
+| `AO-01` | P1 | Fixed (`201d72e1c`) | `packages/opencorvus/src/control/message.ts` (`requireTaskInCurrentProject` pre-admission + standalone control session without Task-lineage `parentID`) |
+| `AO-02` | P2 | Fixed (`201d72e1c`) | `packages/opencorvus/src/acp/agent.ts` (`ACP_SUPPORTED_PROMPT_BLOCK_TYPES`, `-32602` for unsupported block & image URI) |
+| `AO-03` | P2 | Fixed (`201d72e1c`) | `packages/opencorvus/src/acp/{session,prompt-response}.ts` (structured HTTP 400 validation -> `-32602`, 409/5xx -> `-32603`) |
+| `AO-04` | P2 | Fixed (`201d72e1c`, `d6ff37951`) | `packages/opencorvus/src/server/routes/panel.ts` (`start, tool, done` + `GET /event` text delta description) |
+| `AO-05` | P3 | Fixed (`201d72e1c`, `d6ff37951`) | `packages/opencorvus/src/server/routes/{panel,gateway}.ts` (shared `404 NotFoundError` response contract) |
+| `AO-06` | P3 | Fixed (`201d72e1c`, `d6ff37951`) | `packages/opencorvus/src/expert-squad/catalog.ts`, `server/routes/squad-reads.ts` (shared conditional `namespace` OpenAPI contract & validator) |
+| `AO-07` | P3 | Fixed (`201d72e1c`, `d6ff37951`) | `packages/opencorvus/src/rsi/{contracts/mutations,verifiers/workspace,eval-bank}.ts` (typed OpenAPI descriptions + index/ref-specific `422 invalid_oracle` diagnostics) |
+| `AP-01` | P2 | Fixed (`39e5c1abe`) | `packages/overlay/src/components/{ChatBubble,TracePanel,ui/Panel}.tsx` (bottom-mounted TracePanel, centered scroll reveal on open & `onContentLoaded`, `Escape` focus return) |
+| `AP-02` | P2 | Fixed (`39e5c1abe`) | `packages/overlay/src/components/project-runtime/runtime-shell.tsx`, `styles/surfaces/conversation.06-project-runtime.css` (visible `pathRevealLabelKey()` cue + `aria-label` + `title`) |
+| `AP-03` | P2 | Fixed (`39e5c1abe`) | `packages/overlay/src/components/project-runtime/{worktree-removal,runtime-operations,runtime-shell}.*` (`restoreWorktreeFocus` reopens popover & restores exact row/trigger focus on cancel) |
+| `AP-04` | P3 | Parallel-Isolated | `packages/overlay/src/components/SideChatPanel{.session,}.tsx` concurrently refactored by sibling worktree task; preserved untouched per `AGENTS.md` Section 6 |
+| `AP-05` | P3 | Fixed (`39e5c1abe`) | `packages/overlay/src/components/settings/memory-context/ProjectMemorySection.controller.ts` (adjacent row / `rolloutSearchField` focus handoff on rollout delete) |
+| `AP-06` | P3 | Fixed (`39e5c1abe`) | `packages/overlay/src/components/GitDrawers.tsx` (outer `.git-drawers` plain-`Escape` handler preserving Stash draft clear) |
+| `AP-07` | P3 | Fixed (`201d72e1c`, `39e5c1abe`) | `packages/opencorvus/src/rsi/{contracts/genome,generation-basis,publication-commit,publication-authority,operation-store}.ts`, `packages/overlay/src/components/{settings/rsi-presentation,gateway-messages}.*` (`notesSource` provenance + deduplicated localized asset summary) |
+| `AP-08` | P3 | Fixed (`39e5c1abe`) | `packages/overlay/src/utils/document-find.ts`, `components/{DocumentFind,PdfPreview.reading,OfficePreview,MarkdownPreviewFind}.tsx`, `i18n/{en-US,zh-CN}.json` (`artifact.file.find_count_one` shared across PDF, Office & Markdown) |
+
+### 3. Automated Verification & Visible GUI Chromium Visual Audit
+- **Backend & ACP Positive Contract Tests**: `bun test --cwd packages/opencorvus test/harness-slices-ao-ap-backend-remediation.test.ts test/acp-prompt-response.test.ts` — **18/18 PASS** (4/4 new + 14/14 ACP regression, 76 expects).
+- **Overlay Pure-Logic Positive Contract Tests**: `bun run --cwd packages/overlay test:unit -- test/harness-slices-ao-ap-ui-contracts.test.ts` — **2/2 PASS** (11 expects).
+- **Static & Build Gates**: `packages/overlay` `check:i18n` (**PASS**, 2 locales / 5,949 keys), `check:css-tokens` (**PASS**, 15,109 refs / 0 errors), `tsc --noEmit` (**PASS**, 0 errors), `build:vite` (**PASS**, freshly built twice including `AP-01` visual refinement).
+- **Visible GUI Chromium Visual Verification (`headless: false`, Node.js Playwright, isolated port `18505`, `pageErrors: []`, `consoleErrors: []`)**:
+  - All 11 full-viewport PNG screenshots manually inspected via `read_file`:
+    - `aoap01-zh-ap02-worktree-label.png` (`zh-CN` Light): worktree row displays `复制路径`.
+    - `aoap02-en-ap02-worktree-label.png` (`en-US` Dark): worktree row displays `Copy path`.
+    - `aoap03-en-ap03-worktree-cancel-focus.png` (`en-US` Dark): `Escape` on destructive delete confirm keeps popover open with focus ring directly on the exact delete button.
+    - `aoap04-en-ap06-git-history-open.png` & `aoap05-en-ap06-git-history-escaped.png` (`en-US` Dark): `Escape` immediately collapses `History` while focus stays on `[data-ui="git-log-section"]`.
+    - `aoap06-en-ap08-pdf-single-match.png` & `aoap07-en-ap08-office-single-match.png` (`en-US` Dark): `Atlas.pdf` (`Winter`) and `Brief.docx` (`Orchid`) both display singular `1 of 1 match`.
+    - `aoap08-en-ap01-trace-visible.png` & `aoap09-en-ap01-trace-closed-focus.png` (`1280×720`): initial visual inspection caught `scrollIntoView({ block: "nearest" })` aligning behind the floating composer; updated to centered reveal on open + `onContentLoaded`, rebuilt, and re-verified full `Session trace` header + all 3 rows clear above composer, with `Escape` closing and restoring focus ring directly to `[data-ui="conversation-turn-trace"]`.
+    - `aoap10-zh-ap07-gateway-outcome.png` (`zh-CN` Light): `Refine meta/policy.json` rendered once with localized `[元策略] 新增 meta/policy.json`.
+    - `aoap11-zh-ap05-rollout-focus.png` (`zh-CN` Light): deleting last rollout shows `0 份会话摘要` and hands focus directly to the rollout search field.
+  - Live HTTP verification on `18505`: confirmed `AO-01` (`404 NotFoundError` for missing & cross-project `taskID`), `AO-04` (`start, tool, done` + `GET /event`), `AO-05` (404 on `/panel/message`, `/panel/message/stream`, `/gateway/control/message`), and `AO-06` (conditional `namespace` parameter description).
+- **Cleanup**: `SCRATCH_AO_AP_AUTH_LEFT=0`, `ALL_AO_AP_PORTS_FREE=YES` (`18501`, `18502`, `18503`, `18505`).
