@@ -43,7 +43,7 @@ type Declaration = {
 }
 
 const DECLARED_OWNERS: Record<string, Declaration> = {
-  "bus/index.ts": {
+  "bus/bus-durable-runtime.ts": {
     targets: ["bus_delivery"],
     sites: 1,
     release:
@@ -149,7 +149,7 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     release:
       "SessionControl.settle releases with the terminal event or an existing settlement. Renewal failure hands ownership back. SessionPromptOwner.releaseDeadInTransaction retires leases of the exact dead Prompt generation.",
   },
-  "session/deletion-cleanup.ts": {
+  "session/deletion-authority.ts": {
     targets: ["session_deletion"],
     sites: 1,
     release:
