@@ -355,10 +355,29 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   if (sourceFeedback.length && BLOCKABLE_HOOK_EVENTS.has(event)) {
     throw new DeclarativeHookBlockedError(event, "configuration", sourceFeedback.join("\n"), "configuration")
   }
+  const out =
+    input.output && typeof input.output === "object" && !Array.isArray(input.output)
+      ? (input.output as Record<string, unknown>)
+      : {}
+  const collectedFeedback: string[] = []
+  const projectFeedback = (formatted: string) => {
+    collectedFeedback.push(formatted)
+    if ((event === "PostToolUse" || event === "PostToolUseFailure") && typeof out.output === "string") {
+      out.output = `${out.output}\n\n${formatted}`
+    } else if (event === "PreCompact" && Array.isArray(out.context)) {
+      ;(out.context as string[]).push(formatted)
+    } else if (Array.isArray(out.feedback)) {
+      ;(out.feedback as string[]).push(formatted)
+    }
+  }
+  for (const diagnostic of sourceFeedback) {
+    projectFeedback(diagnostic)
+  }
+
   const hooks = loaded.entries
   if (hooks.length === 0) {
     return {
-      feedback: sourceFeedback,
+      feedback: collectedFeedback,
       ...(loaded.skippedUntrustedSources.length > 0 ? { skippedUntrustedSources: loaded.skippedUntrustedSources } : {}),
     }
   }
@@ -366,10 +385,6 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   const meta =
     input.input && typeof input.input === "object" && !Array.isArray(input.input)
       ? (input.input as Record<string, unknown>)
-      : {}
-  const out =
-    input.output && typeof input.output === "object" && !Array.isArray(input.output)
-      ? (input.output as Record<string, unknown>)
       : {}
 
   const textField = (value: unknown) => typeof value === "string" ? value : undefined
@@ -379,7 +394,6 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   const callID = textField(meta.callID) ?? textField(meta.toolCallID)
   const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
 
-  const collectedFeedback = sourceFeedback
   let mergedUpdatedInput: Record<string, unknown> | undefined
 
   for (const { source, entry } of hooks) {
@@ -435,15 +449,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         ? (out.stopControl as StopHookControlOutput)
         : undefined
     const appendFeedback = (text: string) => {
-      const formatted = `<hook-feedback hook="${escapeHtml(hookName)}">\n${text}\n</hook-feedback>`
-      collectedFeedback.push(formatted)
-      if ((event === "PostToolUse" || event === "PostToolUseFailure") && typeof out.output === "string") {
-        out.output = `${out.output}\n\n${formatted}`
-      } else if (event === "PreCompact" && Array.isArray(out.context)) {
-        ;(out.context as string[]).push(formatted)
-      } else if (Array.isArray(out.feedback)) {
-        ;(out.feedback as string[]).push(formatted)
-      }
+      projectFeedback(`<hook-feedback hook="${escapeHtml(hookName)}">\n${text}\n</hook-feedback>`)
     }
 
     const handleHookBlock = (reason: string, causeClass: DeclarativeHookBlockCauseClass = "policy"): "recorded" | "observed" => {

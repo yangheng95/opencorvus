@@ -22,10 +22,7 @@ const AuthSetProviderIDParam = z.object({
 })
 
 const AuthRemoveProviderIDParam = z.object({
-  providerID: z
-    .string()
-    .min(1)
-    .regex(/\S/, "providerID must contain non-whitespace characters"),
+  providerID: Auth.RemovalProviderKeySchema,
 })
 
 export const AuthRoutes = lazy(() =>

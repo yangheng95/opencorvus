@@ -699,7 +699,7 @@ export namespace ProviderAuth {
 
   /** Best-effort remote token revocation before local credential removal. */
   export async function disconnect(providerID: string, scope: Scope = "global"): Promise<"removed" | "absent"> {
-    const observed = await Auth.observe(providerID)
+    const observed = await Auth.observeForRemoval(providerID)
     if (observed.info) await revoke(providerID, scope, observed.info)
     if (!await Auth.remove(providerID, observed.generation)) {
       throw new Error("Provider credential changed during disconnect. The newer credential was retained.")

@@ -2,7 +2,7 @@ import { readPluginManifest } from "@/plugin/host/contracts"
 import { PackageInstallReceipt } from "@/bun/install-receipt"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import path from "path"
-import { pathToFileURL } from "url"
+import { fileURLToPath, pathToFileURL } from "url"
 import z from "zod"
 import { unique } from "remeda"
 import fs from "fs/promises"
@@ -322,10 +322,21 @@ export async function loadPlugin(dir: string) {
  * getPluginName("oh-my-opencorvus@2.4.3") // "oh-my-opencorvus"
  * getPluginName("@scope/pkg@1.0.0") // "@scope/pkg"
  */
+function fileModuleStem(specifier: string): string {
+  try {
+    const filePath = fileURLToPath(specifier)
+    const canonical = process.platform === "win32" ? Filesystem.normalizeForCompare(filePath) : filePath
+    return path.parse(canonical).name
+  } catch {
+    const stem = path.parse(decodeURIComponent(new URL(specifier).pathname)).name
+    return process.platform === "win32" ? stem.toLowerCase() : stem
+  }
+}
+
 export function getPluginName(plugin: string): string {
   if (plugin.startsWith("file://")) {
-    if (/\.jsonc?$/.test(plugin)) return "service:" + readPluginManifest(plugin).manifest.serviceID
-    return path.parse(new URL(plugin).pathname).name
+    if (/\.jsonc?$/i.test(plugin)) return "service:" + readPluginManifest(plugin).manifest.serviceID
+    return fileModuleStem(plugin)
   }
   const lastAt = plugin.lastIndexOf("@")
   if (lastAt > 0) {

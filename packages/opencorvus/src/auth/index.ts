@@ -140,6 +140,15 @@ export namespace Auth {
       message: "providerID must not use a reserved JavaScript object key",
     })
 
+  /** Exact-key contract for removing stored credentials, including historical padded keys. */
+  export const RemovalProviderKeySchema = z
+    .string()
+    .min(1)
+    .regex(/\S/, "providerID must contain non-whitespace characters")
+    .refine((value) => !UNSAFE_PROVIDER_KEYS.has(value), {
+      message: "providerID must not use a reserved JavaScript object key",
+    })
+
   type ParsedAuthStore = {
     readonly entries: Record<string, Entry>
     readonly rawInvalid: Record<string, unknown>
@@ -164,6 +173,13 @@ export namespace Auth {
 
   function assertValidWriteProviderKey(key: string): void {
     const parsed = ProviderKeySchema.safeParse(key)
+    if (!parsed.success) {
+      throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`)
+    }
+  }
+
+  function assertValidRemovalProviderKey(key: string): void {
+    const parsed = RemovalProviderKeySchema.safeParse(key)
     if (!parsed.success) {
       throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`)
     }
@@ -432,13 +448,7 @@ export namespace Auth {
     })
   }
 
-  /**
-   * Establish a durable generation before starting an external credential
-   * exchange. Missing credentials become generation-bearing tombstones so an
-   * absent -> value -> absent ABA cannot make a stale exchange look current.
-   */
-  export async function observe(key: string): Promise<Observation> {
-    assertValidWriteProviderKey(key)
+  async function observeExactKey(key: string): Promise<Observation> {
     return mutate(async () => {
       const store = await readStore({ bypassCache: true })
       let entry = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined
@@ -450,6 +460,25 @@ export namespace Auth {
       if (!entry.info) await writeStore(store.entries, store.rawInvalid)
       return observation(entry)
     })
+  }
+
+  /**
+   * Establish a durable generation before starting an external credential
+   * exchange. Missing credentials become generation-bearing tombstones so an
+   * absent -> value -> absent ABA cannot make a stale exchange look current.
+   */
+  export async function observe(key: string): Promise<Observation> {
+    assertValidWriteProviderKey(key)
+    return observeExactKey(key)
+  }
+
+  /**
+   * Establish a durable generation for exact-key credential removal, including
+   * historically persisted keys that predate stricter write-key whitespace rules.
+   */
+  export async function observeForRemoval(key: string): Promise<Observation> {
+    assertValidRemovalProviderKey(key)
+    return observeExactKey(key)
   }
 
   /** Read the current durable generation without creating one. */
