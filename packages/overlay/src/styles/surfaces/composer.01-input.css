@@ -477,10 +477,12 @@
 
 .composer-mention-menu-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   min-width: 0;
-  gap: var(--ui-gap-lg);
+  row-gap: var(--ui-gap-xs);
+  column-gap: var(--ui-gap-md);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   color: var(--text-soft);
   font-weight: var(--ui-font-weight-medium);
@@ -493,12 +495,11 @@
 
 .composer-mention-menu-hint {
   min-width: 0;
-  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-body);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--ui-line-height-normal);
+  white-space: normal;
 }
 
 .composer-slash-menu-feedback {

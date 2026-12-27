@@ -84,6 +84,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             <Popover.Content
               class="oc-stat-dialog"
               data-ui="floating-status-hud-activity-popover"
+              aria-label={t("floating_hud.activity_title")}
               onOpenAutoFocus={focusPopoverContainer}
             >
               <div class="oc-stat-dialog__title">

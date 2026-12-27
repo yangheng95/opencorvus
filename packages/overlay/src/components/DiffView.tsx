@@ -319,7 +319,12 @@ export function TextDiffView(props: {
     if (rendered()) return
     queueMicrotask(() => {
       const target = diffContainerEl?.querySelector<HTMLElement>(`[data-hunk="${next}"]`)
-      target?.scrollIntoView({ block: "center", behavior: allowsMotion() ? "smooth" : "instant" })
+      if (!target) return
+      const toolbarHeight = diffContainerEl?.querySelector<HTMLElement>(".diff-text-comparison__toolbar")?.getBoundingClientRect().height ?? 0
+      if (toolbarHeight > 0) {
+        target.style.scrollMarginTop = `${Math.ceil(toolbarHeight) + 8}px`
+      }
+      target.scrollIntoView({ block: "center", behavior: allowsMotion() ? "smooth" : "instant" })
     })
   }
 

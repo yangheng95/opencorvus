@@ -333,7 +333,8 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 class="file-editor-toolbar-toggle"
                 data-active={markdownOutlineOpen() ? "true" : undefined}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
-                aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
+                aria-expanded={Boolean(markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation())}
+                aria-controls={markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation() ? markdownOutlineID : undefined}
                 onClick={() => {
                   const next = !markdownOutlineOpen()
                   if (next) setOutlineOpen(false)

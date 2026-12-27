@@ -364,7 +364,10 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
         </Tooltip.Root>
       </div>
       <Popover.Portal>
-        <Popover.Content class="model-selector-popover composer-model-selector-popover">
+        <Popover.Content
+          class="model-selector-popover composer-model-selector-popover"
+          aria-label={t("model_selector.group")}
+        >
           <div class="model-selector-search">
             <SearchField
               clearable

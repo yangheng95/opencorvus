@@ -349,6 +349,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 ref={(element) => { refs.dialog = element }}
                 class="oc-goal-popover"
                 data-ui="floating-status-hud-goal-popover"
+                aria-label={modalTitle()}
                 onOpenAutoFocus={(event) => {
                   const currentMode = untrack(mode)
                   const target =

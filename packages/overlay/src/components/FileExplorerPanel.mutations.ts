@@ -337,7 +337,7 @@ export function createExplorerMutations(
       return
     }
     const targetDir = normalizeExplorerPath(targetDirInput ?? contextTargetDirectory(selectedItemList()[0] ?? null))
-    const focus = type === "directory" ? capturePathMutationFocus(scope) : undefined
+    const focus = capturePathMutationFocus(scope)
     const operation = type === "file" ? "create-file" : "create-directory"
     await runMutation(operation, scope, async (ownsOperation, outcome) => {
       let node: FileNode | undefined
@@ -372,7 +372,9 @@ export function createExplorerMutations(
       setSingleSelection(selectionFromNode(node))
       outcome.refresh = await refreshFileViews([parent], scope)
       if (!ownsOperation()) return
-      focus?.restore(node.path, outcome.refresh, ownsOperation)
+      if (type === "directory") {
+        focus?.restore(node.path, outcome.refresh, ownsOperation)
+      }
       if (type === "file") {
         try {
           const opened = await openFileEditor(node.path, scope)

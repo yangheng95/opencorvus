@@ -654,6 +654,7 @@ export function ChatComposer(props: ChatComposerProps) {
                       refs.overflowContent = element
                     }}
                     class="composer-toolbar-popover"
+                    aria-label={t("chat.composer_more_controls")}
                   >
                     <strong class="composer-toolbar-popover-heading">{t("chat.composer_more_controls")}</strong>
                     {renderToolbarOptions()}

@@ -163,15 +163,51 @@ export function QuickOpenDialog() {
     }
   }
 
+  function isVisibleFocusable(element: HTMLElement): boolean {
+    if (!element.isConnected || element.getClientRects().length === 0) return false
+    if (element.hasAttribute("disabled") || element.hasAttribute("inert")) return false
+    if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return false
+    const style = getComputedStyle(element)
+    return style.display !== "none" && style.visibility !== "hidden"
+  }
+
   function focusActiveFileEditor(): boolean {
     const view = document.querySelector<HTMLElement>('.center-workbench-view[data-workbench-view="file"][data-active="true"]')
-    if (!view || !view.isConnected) return false
-    const target = view.querySelector<HTMLElement>(
-      '.cm-content[contenteditable="true"], textarea:not([disabled]), [tabindex="0"]',
-    )
-    if (!target || !target.isConnected || target.getClientRects().length === 0) return false
-    target.focus({ preventScroll: true })
-    return document.activeElement === target || target.contains(document.activeElement)
+    if (!view || !isVisibleFocusable(view)) return false
+    const selectors = [
+      '.cm-content[contenteditable="true"], textarea:not([disabled])',
+      '[tabindex="0"]',
+      'iframe:not([inert])',
+      'summary, button:not([disabled]), input:not([disabled]):not([type="hidden"])',
+    ]
+    for (const selector of selectors) {
+      for (const candidate of view.querySelectorAll<HTMLElement>(selector)) {
+        if (!isVisibleFocusable(candidate)) continue
+        candidate.focus({ preventScroll: true })
+        if (document.activeElement === candidate || candidate.contains(document.activeElement)) {
+          return true
+        }
+      }
+    }
+    if (!view.hasAttribute("tabindex")) view.setAttribute("tabindex", "-1")
+    view.focus({ preventScroll: true })
+    return document.activeElement === view || view.contains(document.activeElement)
+  }
+
+  function moveSelection(delta: number, options?: { wrap?: boolean; focusOption?: boolean }) {
+    const count = visibleItemCount()
+    if (count === 0) return
+    const next = options?.wrap
+      ? (selectedIndex() + delta + count) % count
+      : Math.max(0, Math.min(count - 1, selectedIndex() + delta))
+    setSelectedIndex(next)
+    scrollActiveIntoView(next)
+    if (options?.focusOption) {
+      const option = document.getElementById(quickOpenOptionID(next))
+      if (option instanceof HTMLElement && option.isConnected) {
+        option.focus({ preventScroll: true })
+      }
+    }
   }
 
   function scheduleEditorFocusHandoff(savedPrior: HTMLElement | null, openPromise: Promise<boolean>) {
@@ -357,27 +393,17 @@ export function QuickOpenDialog() {
             const plainNav = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
             if (plainNav && event.key === "ArrowDown") {
               event.preventDefault()
-              if (count === 0) return
-              const next = (selectedIndex() + 1) % count
-              setSelectedIndex(next)
-              scrollActiveIntoView(next)
+              moveSelection(1, { wrap: true })
               return
             }
             if (plainNav && event.key === "ArrowUp") {
               event.preventDefault()
-              if (count === 0) return
-              const next = (selectedIndex() - 1 + count) % count
-              setSelectedIndex(next)
-              scrollActiveIntoView(next)
+              moveSelection(-1, { wrap: true })
               return
             }
             if (plainNav && (event.key === "PageDown" || event.key === "PageUp")) {
               event.preventDefault()
-              if (count === 0) return
-              const delta = event.key === "PageDown" ? 8 : -8
-              const next = Math.max(0, Math.min(count - 1, selectedIndex() + delta))
-              setSelectedIndex(next)
-              scrollActiveIntoView(next)
+              moveSelection(event.key === "PageDown" ? 8 : -8)
               return
             }
             if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -430,6 +456,21 @@ export function QuickOpenDialog() {
           class="quick-open-list"
           role="listbox"
           aria-label={t("quick_open.title")}
+          onKeyDown={(event) => {
+            if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+            const plainNav = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+            if (!plainNav) return
+            if (event.key === "ArrowDown") {
+              event.preventDefault()
+              moveSelection(1, { wrap: true, focusOption: true })
+            } else if (event.key === "ArrowUp") {
+              event.preventDefault()
+              moveSelection(-1, { wrap: true, focusOption: true })
+            } else if (event.key === "PageDown" || event.key === "PageUp") {
+              event.preventDefault()
+              moveSelection(event.key === "PageDown" ? 8 : -8, { focusOption: true })
+            }
+          }}
         >
           <Show
             when={parsedQuery().mode === "line"}
@@ -472,6 +513,7 @@ export function QuickOpenDialog() {
                               data-quick-open-index={index()}
                               data-selected={isSelected() ? "true" : undefined}
                               title={item.path}
+                              onFocus={() => setSelectedIndex(index())}
                               onClick={(event) => selectCandidate(item, event.altKey)}
                             >
                               <Icon name={fileIconName(item.path)} size="compact" />
@@ -511,6 +553,7 @@ export function QuickOpenDialog() {
                               data-ui="quick-open-open-split"
                               title={t("right_dock.split.open_to_side_hint")}
                               aria-label={`${t("right_dock.split.open_to_side")}: ${item.fileName}`}
+                              onFocus={() => setSelectedIndex(index())}
                               onClick={(event) => {
                                 event.stopPropagation()
                                 selectCandidate(item, true)
@@ -555,6 +598,7 @@ export function QuickOpenDialog() {
                             data-quick-open-index={index()}
                             data-selected={isSelected() ? "true" : undefined}
                             onMouseEnter={() => setSelectedIndex(index())}
+                            onFocus={() => setSelectedIndex(index())}
                             onClick={() => jumpInActiveFile(sym.line)}
                           >
                             <span class="quick-open-symbol__kind">{sym.detail || sym.kind}</span>
