@@ -67,7 +67,17 @@ export async function exportSession(
     runRequest("session.get", session.get({ sessionID }, { signal })),
     runRequest("session.messages", session.messages({ sessionID }, { signal })),
   ]).catch((error) => {
-    if (error.data?.statusCode === 404) throw new Error(local("Session not found: ", "未找到会话 ") + sessionID)
+    if (error && typeof error === "object" && "data" in error && (error as { data?: { statusCode?: unknown } }).data?.statusCode === 404) {
+      const structured = error as { name?: unknown; data: Record<string, unknown> }
+      throw {
+        ...structured,
+        name: typeof structured.name === "string" && structured.name ? structured.name : "NotFoundError",
+        data: {
+          ...structured.data,
+          message: local("Session not found: ", "未找到会话 ") + sessionID,
+        },
+      }
+    }
     throw error
   })
   const md = format === "md"

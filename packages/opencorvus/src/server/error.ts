@@ -272,18 +272,20 @@ export const SessionForkConflict = {
 export function badRequestOrNamedErrorResponse(
   description: string,
   first: string | z.ZodType,
-  ...rest: string[]
+  ...rest: (string | z.ZodType)[]
 ) {
-  const branch = (name: string) =>
-    z.object({
-      name: z.literal(name),
-      data: z.record(z.string(), z.any()),
-    })
+  const branch = (entry: string | z.ZodType) =>
+    typeof entry === "string"
+      ? z.object({
+          name: z.literal(entry),
+          data: z.record(z.string(), z.any()),
+        })
+      : entry
   return {
     description,
     content: {
       "application/json": {
-        schema: resolver(z.union([BAD_REQUEST_SCHEMA, typeof first === "string" ? branch(first) : first, ...rest.map(branch)])),
+        schema: resolver(z.union([BAD_REQUEST_SCHEMA, branch(first), ...rest.map(branch)])),
       },
     },
   }

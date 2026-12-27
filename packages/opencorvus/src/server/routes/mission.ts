@@ -32,8 +32,11 @@ import {
 import { resolveMissionLaunchExpertSquadIDs } from "@/mission/expert-squad-authority"
 import { MissionRecord, missionRecord, missionStatusRecord } from "@/mission/projection"
 import { Config } from "@/config/config"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Auth } from "@/auth"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
+import { MissionVisibleExpertSquadCatalogError } from "@/expert-squad/prompt-profile-resolver/catalog"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { MissionStatusSnapshot } from "@/status/task-status-snapshot"
 import { Session } from "@/session"
 import { SessionWake } from "@/session/wake"
@@ -156,9 +159,14 @@ function missionRouteSession(missionID: string): Promise<MissionSessionRecord> {
 
 function missionWakeBadRequest(c: Context, error: unknown): never {
   if (Auth.findReadError(error)) throw error
-  const body = error instanceof MissionExpertSquadSnapshotMismatchError
-    ? error.toObject()
-    : badRequestBody(error instanceof Error ? error.message : String(error))
+  const body =
+    error instanceof MissionExpertSquadSnapshotMismatchError ||
+    error instanceof MissionVisibleExpertSquadCatalogError ||
+    Provider.ModelNotFoundError.isInstance(error) ||
+    MissingModelConfigError.isInstance(error) ||
+    (error instanceof NamedError && error.name === "ConfigCandidateValidationError")
+      ? error.toObject()
+      : badRequestBody(error instanceof Error ? error.message : String(error))
   throw new HTTPException(400, { res: c.json(body, 400), cause: error })
 }
 
@@ -215,7 +223,10 @@ export function MissionRoutes() {
             description: "Mission draft created",
             content: { "application/json": { schema: resolver(MissionRecord) } },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Mission draft request or Expert Squad selection rejected",
+            MissionVisibleExpertSquadCatalogError.Schema,
+          ),
           409: namedErrorResponse("The draft request is already bound or its Mission is being deleted", "MissionDraftCreationConflictError"),
           410: namedErrorResponse("The accepted Mission has been deleted", "MissionDraftCreationUnavailableError"),
         },
@@ -233,8 +244,7 @@ export function MissionRoutes() {
                 requestedExpertSquadIDs: input.expertSquadIDs,
               })
             } catch (error) {
-              const message = error instanceof Error ? error.message : String(error)
-              throw new HTTPException(400, { res: c.json(badRequestBody(message), 400), cause: error })
+              missionWakeBadRequest(c, error)
             }
           },
         })
@@ -624,7 +634,9 @@ export function MissionRoutes() {
           },
           400: badRequestOrNamedErrorResponse(
             "Mission dispatch request or model configuration rejected",
-            "MissingModelConfigError",
+            MissingModelConfigError.Schema,
+            Provider.ModelNotFoundError.Schema,
+            "ConfigCandidateValidationError",
           ),
           ...errors(404),
           409: namedErrorResponse(
@@ -676,8 +688,11 @@ export function MissionRoutes() {
           },
           400: badRequestOrNamedErrorResponse(
             "Mission wake request, model configuration, or immutable Expert Squad snapshot rejected",
-            "MissingModelConfigError",
+            MissingModelConfigError.Schema,
+            Provider.ModelNotFoundError.Schema,
+            "ConfigCandidateValidationError",
             "MissionExpertSquadSnapshotMismatchError",
+            MissionVisibleExpertSquadCatalogError.Schema,
           ),
           ...errors(404),
           409: namedErrorResponse(

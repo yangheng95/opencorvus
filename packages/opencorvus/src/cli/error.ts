@@ -5,9 +5,12 @@ import type { MCP } from "../mcp"
 import type { Provider } from "../provider/provider"
 import type { UI } from "./ui"
 import type { AttachError } from "./cmd/attach"
+import type { ImportFileInvalidJsonError, ImportFileMissingError } from "./cmd/import"
 
 type CliError = InstanceType<
   | typeof AttachError
+  | typeof ImportFileMissingError
+  | typeof ImportFileInvalidJsonError
   | typeof MCP.Failed
   | typeof Provider.ModelNotFoundError
   | typeof Provider.InitError
@@ -103,6 +106,9 @@ export function FormatError(input: unknown) {
       `Directory "${error.data.dir}" in ${error.data.path} is not valid. Rename the directory to "${error.data.suggestion}" or remove it. This is a common typo.`,
       "目录 " + error.data.dir + " 在 " + error.data.path + " 中无效，请改名为 " + error.data.suggestion + " 或移除。",
     )
+  }
+  if (error.name === "ImportFileMissingError" || error.name === "ImportFileInvalidJsonError") {
+    return error.data.message
   }
   if (error.name === "ConfigFrontmatterError") {
     return error.data.message

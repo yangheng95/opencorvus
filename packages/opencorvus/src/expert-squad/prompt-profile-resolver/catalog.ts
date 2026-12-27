@@ -281,8 +281,14 @@ export async function recommendationCatalogSnapshot(input: {
     const heldSnapshotHash = createHash("sha256")
       .update(JSON.stringify([...restrictedIDs].sort(compareCanonicalStrings)))
       .digest("hex")
+    const detail =
+      unknown.length > 0 && incompatible.length > 0
+        ? `${unknown.length} unknown and ${incompatible.length} incompatible with ${input.productPillar}`
+        : unknown.length > 0
+          ? `${unknown.length} unknown Expert Squad selection(s)`
+          : `${incompatible.length} Expert Squad selection(s) incompatible with ${input.productPillar}`
     throw new MissionVisibleExpertSquadCatalogError({
-      message: "The immutable Mission-visible Expert Squad catalog is unavailable.",
+      message: `Mission-visible Expert Squad selection rejected: ${detail}.`,
       code: "MISSION_VISIBLE_EXPERT_SQUAD_CATALOG_UNAVAILABLE",
       heldCount: restrictedIDs.length,
       unknownCount: unknown.length,

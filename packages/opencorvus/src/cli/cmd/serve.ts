@@ -10,8 +10,8 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
     .option("project-dir", {
       type: "string",
       describe: local(
-        "initial default workspace for discovery and startup recovery. Project-scoped HTTP requests require ?directory= or x-opencorvus-directory",
-        "指定初始默认工作区，用于工作区发现与启动恢复。项目级 HTTP 请求仍须提供 ?directory= 或 x-opencorvus-directory 请求头",
+        "initial default workspace for discovery; startup recovery covers all registered projects. Project-scoped HTTP requests require ?directory= or x-opencorvus-directory",
+        "指定工作区发现的初始默认工作区；启动恢复覆盖全部已注册项目。项目级 HTTP 请求仍须提供 ?directory= 或 x-opencorvus-directory 请求头",
       ),
     })
     .option("startup-receipt", {

@@ -1,23 +1,27 @@
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
 import { EOL } from "os"
 
-class ImportFileMissingError extends Error {
-  constructor(file: string) {
-    super(`Import file not found: ${file}`)
-    this.name = "ImportFileMissingError"
-  }
-}
+export const ImportFileMissingError = NamedError.create(
+  "ImportFileMissingError",
+  z.object({
+    file: z.string(),
+    message: z.string(),
+  }),
+)
 
-class ImportFileInvalidJsonError extends Error {
-  constructor(file: string, options?: ErrorOptions) {
-    super(`Import file is not valid JSON: ${file}`, options)
-    this.name = "ImportFileInvalidJsonError"
-  }
-}
+export const ImportFileInvalidJsonError = NamedError.create(
+  "ImportFileInvalidJsonError",
+  z.object({
+    file: z.string(),
+    message: z.string(),
+  }),
+)
 
-async function readSessionImportFile(file: string) {
+export async function readSessionImportFile(file: string) {
   const { Session } = await import("../../session")
   const { assertSupportedSnapshotSchemaVersion } = await import("../../session/snapshot-transfer")
   const { Filesystem } = await import("../../util/filesystem")
@@ -28,8 +32,12 @@ async function readSessionImportFile(file: string) {
     }
     return raw
   } catch (error) {
-    if (Filesystem.isEnoent(error)) throw new ImportFileMissingError(file)
-    if (error instanceof SyntaxError) throw new ImportFileInvalidJsonError(file, { cause: error })
+    if (Filesystem.isEnoent(error)) {
+      throw new ImportFileMissingError({ file, message: `Import file not found: ${file}` })
+    }
+    if (error instanceof SyntaxError) {
+      throw new ImportFileInvalidJsonError({ file, message: `Import file is not valid JSON: ${file}` }, { cause: error })
+    }
     throw error
   }
 }
