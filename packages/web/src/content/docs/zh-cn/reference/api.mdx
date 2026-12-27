@@ -68,25 +68,25 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/providers/{providerID}/test` | 测试全局服务商连接 请求体: `modelID`, `npm`, `protocol`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`, `UnauthorizedError`. | `global.providers.test` |
 | GET | `/global/publication` | 列出持久化发布记录 必填查询参数 `projectID`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.publication.list` |
 | GET | `/global/publication/source` | 读取持久化发布证据 必填查询参数 `projectID`, `occurrenceID`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `global.publication.read` |
-| GET | `/global/rsi/asset` | 读取指定作用域内的基因组资产 必填查询参数 `path`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.asset` |
+| GET | `/global/rsi/asset` | 读取指定作用域内的基因组资产 必填查询参数 `path`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.asset` |
 | POST | `/global/rsi/assets/edit` | 编辑基因组资产 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.editAsset` |
 | POST | `/global/rsi/budget/resolve` | 审计结算不确定费用或确认超报价冻结 请求体: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.resolveBudget` |
-| GET | `/global/rsi/conversations` | 列出网关演化对话 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.conversations` |
+| GET | `/global/rsi/conversations` | 列出网关演化对话 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.conversations` |
 | GET | `/global/rsi/conversations/{correlationID}` | 读取网关演化对话及当前部署操作 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.conversation` |
 | GET | `/global/rsi/conversations/{correlationID}/stream` | 流式读取网关演化对话 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`, `UnknownError`. | `global.rsi.conversationStream` |
-| GET | `/global/rsi/events` | 按顺序读取演化审计事件 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.events` |
+| GET | `/global/rsi/events` | 按顺序读取演化审计事件 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.events` |
 | POST | `/global/rsi/evolve` | 启动基因组演化 请求体: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `note`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.evolve` |
-| GET | `/global/rsi/generation/diff` | 读取指定代际的 Git 差异 必填查询参数 `commitSha`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.generationDiff` |
-| GET | `/global/rsi/generations` | 列出基因组代际 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.generations` |
-| GET | `/global/rsi/logs` | 列出持久化的演化操作审计日志 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.logs` |
+| GET | `/global/rsi/generation/diff` | 读取指定代际的 Git 差异 必填查询参数 `commitSha`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.generationDiff` |
+| GET | `/global/rsi/generations` | 列出基因组代际 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.generations` |
+| GET | `/global/rsi/logs` | 列出持久化的演化操作审计日志 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.logs` |
 | GET | `/global/rsi/operations/{id}` | 查看演化操作及用量 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.operation` |
 | POST | `/global/rsi/operations/{id}/cancel` | 取消演化操作 请求体: `expected`, `idempotencyKey`, `projectID`, `scope`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.cancelOperation` |
-| GET | `/global/rsi/overview` | 获取运行框架的基因组概览 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.overview` |
+| GET | `/global/rsi/overview` | 获取运行框架的基因组概览 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.overview` |
 | PATCH | `/global/rsi/policy` | 更新演化策略 请求体: `allowBuiltinToolEvolution`, `allowedModules`, `autoEvolveEnabled`, `cooldownHours`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `minEvidence`, `minTriggerOccurrences`, `minTriggerSignals`, `operationLimitUsd`, `planLimitUsd`, `projectAutoActivation`, `projectID`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.updatePolicy` |
 | POST | `/global/rsi/promote` | 提升候选版本 请求体: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.promote` |
 | POST | `/global/rsi/revert` | 撤销演化变更 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.revert` |
 | POST | `/global/rsi/rollback` | 回滚基因组版本 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.rollback` |
-| GET | `/global/rsi/skills` | 列出已提炼和演化的技能及遥测数据 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.skills` |
+| GET | `/global/rsi/skills` | 列出已提炼和演化的技能及遥测数据 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.skills` |
 | POST | `/global/rsi/skills/action` | 对演化技能执行操作 请求体: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.skillAction` |
 | POST | `/global/skill/install` | 从技能市场来源全局安装技能 请求体: `kind`, `policy`, `value`; 错误: `BadRequestError`, `SkillInvalidError`, `UnauthorizedError`. | `global.skill.install` |
 | GET | `/global/skill/market` | 列出全局技能市场条目 错误: `UnauthorizedError`. | `global.skill.market` |
@@ -130,7 +130,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/command` | 列出命令 错误: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `command.list` |
 | GET | `/config` | 读取配置 错误: `AuthReadError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
 | PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `config.update` |
-| GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
+| GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
 | GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
 | POST | `/config/proxy/test` | 测试网络代理 请求体: `proxy`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.proxy.test` |
 | GET | `/formatter` | 获取格式化工具状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `formatter.status` |
@@ -359,27 +359,27 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/gateway/channel/{platform}/message` | 处理网关渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | 执行网关控制操作 请求体: `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `channel`, `checks`, `directory`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `isolation`, `messageID`, `metadata`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `taskID`, `taskIDs`, `text`, `thread`, `throughMessageID`, `title`, `user_id`, `variant`, `workflowCursor`; 错误: `BadRequestError`, `DirectoryRequiredError`, `GatewayActionForbiddenError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SessionForkReplayConflictError`, `TaskBoundSessionForkError`, `UnauthorizedError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | 处理网关控制消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ControlMessageRequestConflictError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.control.message` |
-| GET | `/gateway/rsi/asset` | 读取指定作用域内的基因组资产 必填查询参数 `path`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.asset` |
+| GET | `/gateway/rsi/asset` | 读取指定作用域内的基因组资产 必填查询参数 `path`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | 编辑基因组资产 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.editAsset` |
 | POST | `/gateway/rsi/budget/resolve` | 审计结算不确定费用或确认超报价冻结 请求体: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.resolveBudget` |
-| GET | `/gateway/rsi/conversations` | 列出网关演化对话 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.conversations` |
+| GET | `/gateway/rsi/conversations` | 列出网关演化对话 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.conversations` |
 | GET | `/gateway/rsi/conversations/{correlationID}` | 读取网关演化对话及当前部署操作 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.conversation` |
 | GET | `/gateway/rsi/conversations/{correlationID}/stream` | 流式读取网关演化对话 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`, `UnknownError`. | `gateway.rsi.conversationStream` |
-| GET | `/gateway/rsi/events` | 按顺序读取演化审计事件 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.events` |
+| GET | `/gateway/rsi/events` | 按顺序读取演化审计事件 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.events` |
 | POST | `/gateway/rsi/evolve` | 启动基因组演化 请求体: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `note`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.evolve` |
-| GET | `/gateway/rsi/generation/diff` | 读取指定代际的 Git 差异 必填查询参数 `commitSha`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.generationDiff` |
-| GET | `/gateway/rsi/generations` | 列出基因组代际 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.generations` |
-| GET | `/gateway/rsi/logs` | 列出持久化的演化操作审计日志 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.logs` |
+| GET | `/gateway/rsi/generation/diff` | 读取指定代际的 Git 差异 必填查询参数 `commitSha`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.generationDiff` |
+| GET | `/gateway/rsi/generations` | 列出基因组代际 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.generations` |
+| GET | `/gateway/rsi/logs` | 列出持久化的演化操作审计日志 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.logs` |
 | GET | `/gateway/rsi/operations/{id}` | 查看演化操作及用量 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.operation` |
 | POST | `/gateway/rsi/operations/{id}/cancel` | 取消演化操作 请求体: `expected`, `idempotencyKey`, `projectID`, `scope`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.cancelOperation` |
-| GET | `/gateway/rsi/overview` | 获取运行框架的基因组概览 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.overview` |
+| GET | `/gateway/rsi/overview` | 获取运行框架的基因组概览 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.overview` |
 | PATCH | `/gateway/rsi/policy` | 更新演化策略 请求体: `allowBuiltinToolEvolution`, `allowedModules`, `autoEvolveEnabled`, `cooldownHours`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `minEvidence`, `minTriggerOccurrences`, `minTriggerSignals`, `operationLimitUsd`, `planLimitUsd`, `projectAutoActivation`, `projectID`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.updatePolicy` |
 | POST | `/gateway/rsi/promote` | 提升候选版本 请求体: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.promote` |
 | POST | `/gateway/rsi/revert` | 撤销演化变更 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.revert` |
 | POST | `/gateway/rsi/rollback` | 回滚基因组版本 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.rollback` |
-| GET | `/gateway/rsi/skills` | 列出已提炼和演化的技能及遥测数据 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.skills` |
+| GET | `/gateway/rsi/skills` | 列出已提炼和演化的技能及遥测数据 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.skills` |
 | POST | `/gateway/rsi/skills/action` | 对演化技能执行操作 请求体: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; 错误: `RsiDomainError`, `UnauthorizedError`. | `gateway.rsi.skillAction` |
-| GET | `/gateway/stats` | 获取网关统计数据 错误: `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.stats` |
+| GET | `/gateway/stats` | 获取网关统计数据 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.stats` |
 
 ### 附件
 
@@ -464,7 +464,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/skill/market/search` | 搜索技能市场 必填查询参数 `query`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.search` |
 | PATCH | `/skill/mount` | 设置符合条件的技能挂载覆盖项 请求体: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.setMountOverride` |
 | POST | `/skill/mount/batch` | 为兼容的专家团成员批量挂载或卸载默认技能 请求体: `defaultSkillRef`, `expertSquadID`, `override`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.batchMountOverride` |
-| GET | `/skill/mounts` | 列出助手挂载的技能 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.mounts` |
+| GET | `/skill/mounts` | 列出助手挂载的技能 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.mounts` |
 | POST | `/skill/policy` | 设置技能权限策略 请求体: `action`, `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.policy` |
 | POST | `/skill/remove` | 移除技能来源 请求体: `kind`, `source`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `UnauthorizedError`. | `skill.remove` |
 | POST | `/skill/update` | 更新已安装的技能 请求体: `name`, `source`; 错误: `BadRequestError`, `DirectoryRequiredError`, `PackageUpdateFetchError`, `PackageUpdateServerNotConfiguredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillSelectionError`, `UnauthorizedError`. | `skill.update` |
@@ -588,7 +588,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/pty` | 列出伪终端会话 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
-| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.create` |
+| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | 移除伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | 更新伪终端会话 请求体: `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.update` |

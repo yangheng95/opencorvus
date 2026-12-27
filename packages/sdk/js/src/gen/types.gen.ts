@@ -8288,6 +8288,13 @@ export type TerminalProfileConfig = {
   label: string
 }
 
+export type TerminalProfileConfigError = {
+  data: {
+    message: string
+  }
+  name: "TerminalProfileConfigError"
+}
+
 export type TerminalProfileList = {
   defaultProfileID: string
   profiles: Array<TerminalProfile>
@@ -13696,13 +13703,22 @@ export type ConfigPromptData = {
 
 export type ConfigPromptErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -20209,7 +20225,7 @@ export type GatewayRsiAssetErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20432,7 +20448,7 @@ export type GatewayRsiConversationsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20639,7 +20655,7 @@ export type GatewayRsiEventsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20843,7 +20859,7 @@ export type GatewayRsiGenerationDiffErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20948,7 +20964,7 @@ export type GatewayRsiGenerationsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -21064,7 +21080,7 @@ export type GatewayRsiLogsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -21298,7 +21314,7 @@ export type GatewayRsiOverviewErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -21891,7 +21907,7 @@ export type GatewayRsiSkillsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -22050,9 +22066,9 @@ export type GatewayStatsData = {
 
 export type GatewayStatsErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -24587,7 +24603,7 @@ export type GlobalRsiAssetErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -24810,7 +24826,7 @@ export type GlobalRsiConversationsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -25017,7 +25033,7 @@ export type GlobalRsiEventsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -25221,7 +25237,7 @@ export type GlobalRsiGenerationDiffErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -25325,7 +25341,7 @@ export type GlobalRsiGenerationsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -25441,7 +25457,7 @@ export type GlobalRsiLogsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -25675,7 +25691,7 @@ export type GlobalRsiOverviewErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -26268,7 +26284,7 @@ export type GlobalRsiSkillsErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34143,9 +34159,14 @@ export type PtyCreateData = {
 
 export type PtyCreateErrors = {
   /**
-   * Bad request
+   * Invalid PTY input, project directory mismatch, or unknown terminal profile
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | TerminalProfileConfigError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41038,9 +41059,9 @@ export type SkillMountsData = {
 
 export type SkillMountsErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
