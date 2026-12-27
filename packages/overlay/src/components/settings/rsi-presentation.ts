@@ -218,6 +218,13 @@ function windowReason(pointer: RsiPointerSummary, hasPruneCandidate: boolean, no
   return "ready"
 }
 
+export function isRsiEvaluationModelMissing(input: {
+  configLoaded: boolean
+  configuredModel?: unknown
+}): boolean {
+  return input.configLoaded && !(typeof input.configuredModel === "string" && input.configuredModel.trim().length > 0)
+}
+
 export function isManualWindowReady(pointer: RsiPointerSummary, hasPruneCandidate = false, now = Date.now()): boolean {
   if (pointer.factoryMode || pointer.stagedCommit || pointer.stagedOperationID) return false
   const tr = pointer.triggerReadiness

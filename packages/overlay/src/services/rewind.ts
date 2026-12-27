@@ -39,6 +39,45 @@ export interface SessionTurnRewindTarget {
   directory: string
 }
 
+export interface SessionRewindForkOpenRequest {
+  parentSessionID: string
+  forkedSession: NonNullable<SessionRewindResult["forkedSession"]>
+}
+
+interface SessionRewindForkOpenEventDetail extends SessionRewindForkOpenRequest {
+  handle: (result: void | Promise<void>) => void
+}
+
+const SESSION_REWIND_FORK_OPEN_EVENT = "opencorvus:session-rewind-fork-open"
+
+export function requestSessionRewindForkOpen(request: SessionRewindForkOpenRequest): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve()
+  return new Promise<void>((resolve, reject) => {
+    let handled = false
+    const detail: SessionRewindForkOpenEventDetail = {
+      ...request,
+      handle: (result) => {
+        handled = true
+        void Promise.resolve(result).then(resolve, reject)
+      },
+    }
+    window.dispatchEvent(new CustomEvent(SESSION_REWIND_FORK_OPEN_EVENT, { detail }))
+    if (!handled) resolve()
+  })
+}
+
+export function listenSessionRewindForkOpen(
+  handler: (request: SessionRewindForkOpenRequest) => void | Promise<void>,
+): () => void {
+  const listener = (event: Event) => {
+    const detail = (event as CustomEvent<SessionRewindForkOpenEventDetail>).detail
+    if (!detail?.parentSessionID || !detail?.forkedSession?.id || typeof detail.handle !== "function") return
+    detail.handle(handler({ parentSessionID: detail.parentSessionID, forkedSession: detail.forkedSession }))
+  }
+  window.addEventListener(SESSION_REWIND_FORK_OPEN_EVENT, listener)
+  return () => window.removeEventListener(SESSION_REWIND_FORK_OPEN_EVENT, listener)
+}
+
 export class RewindRequestError extends Error {
   readonly status: number
   readonly path: string

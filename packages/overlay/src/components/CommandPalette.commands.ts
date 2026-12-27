@@ -76,6 +76,8 @@ export type CommandPaletteProps = {
   goalReadOnly?: boolean
   onOpenFiles?: () => void
   onQuickOpenFile?: (returnFocusTarget?: HTMLElement | null) => void
+  onOpenConversations?: () => void
+  onOpenMissionBoard?: () => void
   onOpenSpace?: () => void
   onOpenRightDockPanel?: (panel: RightDockPanel) => void
   onOpenTerminal?: () => void
@@ -208,6 +210,32 @@ export function createPaletteCommands(
         runAfterClose: true,
         run: () => openDockPanel("deliveries"),
       })
+      if (props.onOpenConversations) {
+        const openConversations = props.onOpenConversations
+        cmds.push({
+          id: "workspace:conversations",
+          label: t("work_ledger.home"),
+          hint: t("work_ledger.navigation"),
+          group: t("cmdk.group.commands"),
+          keywords: "chats conversations home 对话 聊天 首页",
+          icon: "home",
+          runAfterClose: true,
+          run: openConversations,
+        })
+      }
+      if (props.onOpenMissionBoard) {
+        const openMissionBoard = props.onOpenMissionBoard
+        cmds.push({
+          id: "workspace:mission-board",
+          label: t("mission_board.navigation"),
+          hint: t("mission_board.navigation_description"),
+          group: t("cmdk.group.commands"),
+          keywords: "missions mission board tasks 多步任务 任务看板 看板",
+          icon: "tasks",
+          runAfterClose: true,
+          run: openMissionBoard,
+        })
+      }
       if (props.onOpenSpace) {
         const openSpace = props.onOpenSpace
         cmds.push({

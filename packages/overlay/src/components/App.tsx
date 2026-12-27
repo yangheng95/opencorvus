@@ -56,6 +56,8 @@ export interface AppProps extends AppSidebarProps {
   sideChatVisible: boolean
   missionBoard: JSX.Element
   artifactSpace: JSX.Element
+  onOpenConversations?: () => void
+  onOpenMissionBoard?: () => void
   onOpenSpace?: () => void
   conversation: (container: HTMLDivElement) => JSX.Element
   composer: (onGoal: () => (() => void) | undefined, goalHud: () => JSX.Element) => JSX.Element
@@ -548,6 +550,8 @@ export function App(props: AppProps) {
           goalReadOnly={goalReadOnly()}
           onOpenFiles={filesAvailable() ? openProjectFiles : undefined}
           onQuickOpenFile={filesAvailable() ? openQuickOpenDialog : undefined}
+          onOpenConversations={props.onOpenConversations}
+          onOpenMissionBoard={props.onOpenMissionBoard}
           onOpenSpace={props.onOpenSpace}
           onOpenRightDockPanel={props.onOpenRightDockPanel}
           onOpenTerminal={activeDirectory().trim() ? props.onOpenTerminal : undefined}

@@ -12,8 +12,8 @@ import {
   beginWorkspaceSelection,
 } from "../services/workspace"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
-import { refreshWorkLedgerViews, setPrimaryWorkspaceSurface } from "./composer-runtime"
-import { replaceWorkspaceLocation } from "../services/workspace-location"
+import { composerIntent, refreshWorkLedgerViews, setPrimaryWorkspaceSurface } from "./composer-runtime"
+import { initialSelectionWorkspaceLocation, replaceWorkspaceLocation } from "../services/workspace-location"
 import {
   wakeMission,
   type MissionRecord,
@@ -51,6 +51,18 @@ export async function openWorkLedgerMission(
     row.directory,
     dismissSettings,
   )
+}
+
+export function openConversationsSurface(): void {
+  setPrimaryWorkspaceSurface("conversation")
+  const selected = boardStore.selectedSource
+  const location =
+    (selected ? initialSelectionWorkspaceLocation(selected) : null) ?? {
+      kind: "launcher" as const,
+      productPillar: composerIntent().productPillar,
+      conversationTarget: composerIntent().conversationTarget,
+    }
+  replaceWorkspaceLocation(location)
 }
 
 export function openMissionBoard(): void {

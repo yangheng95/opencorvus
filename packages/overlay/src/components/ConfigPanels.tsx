@@ -319,6 +319,8 @@ export function createConfigPanels(props: {
                   <SettingsRow align="center" title={t("cmdk.suggested.settings")} actions={<kbd>{fileShortcuts.settings.display}</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_send")} actions={<kbd>Enter</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_newline")} actions={<kbd>Shift+Enter</kbd>} />
+                  <SettingsRow align="center" title={t("about.shortcut_toggle_dock")} actions={<kbd>Ctrl+Alt+B</kbd>} />
+                  <SettingsRow align="center" title={t("about.shortcut_expand_dock")} actions={<kbd>Ctrl+Alt+M</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_close")} actions={<kbd>Esc</kbd>} />
                 </SettingsSurface>
               </Disclosure.Content>

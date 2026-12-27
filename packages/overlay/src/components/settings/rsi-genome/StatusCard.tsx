@@ -1,6 +1,9 @@
 import { For, Show } from "solid-js"
 import { cancelRsiOperation } from "../../../services/rsi-genome"
+import { openConfigDialog } from "../../../services/config-dialog-control"
+import { appStore } from "../../../store/app"
 import { outcomeTitle, reasonLabel } from "../rsi-control"
+import { isRsiEvaluationModelMissing } from "../rsi-presentation"
 import { RsiInfoIcon } from "../RsiInfoIcon"
 import { t } from "../../../utils/i18n"
 import { Badge } from "../../ui/Badge"
@@ -23,6 +26,12 @@ export function StatusCard(input: { model: GenomeModel }) {
     operationEntries,
   } = input.model
   const readiness = () => currentReadiness()!
+  const evaluationModelMissing = () =>
+    (readiness().primaryAction === "check" || readiness().primaryAction === "evolve") &&
+    isRsiEvaluationModelMissing({
+      configLoaded: appStore.config !== null,
+      configuredModel: appStore.config?.model,
+    })
   return (
     <section
       class="rsi-status-card"
@@ -69,6 +78,11 @@ export function StatusCard(input: { model: GenomeModel }) {
             />
           </div>
         )}
+      </Show>
+      <Show when={evaluationModelMissing()}>
+        <p class="rsi-status-card__summary" data-ui="rsi-model-prerequisite">
+          {t("rsi.status.model_required_hint")}
+        </p>
       </Show>
       <Show when={readiness().primaryAction !== "none"}>
         <div class="rsi-status-card__actions">
@@ -158,6 +172,18 @@ export function StatusCard(input: { model: GenomeModel }) {
             )}
           </Show>
           <Show when={readiness().primaryAction === "evolve" || readiness().primaryAction === "check"}>
+            <Show when={evaluationModelMissing()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                tone="neutral"
+                data-ui="rsi-model-settings-action"
+                onClick={() => void openConfigDialog("providers")}
+              >
+                {t("rsi.chat.model_settings")}
+              </Button>
+            </Show>
             <Button
               type="button"
               size="sm"

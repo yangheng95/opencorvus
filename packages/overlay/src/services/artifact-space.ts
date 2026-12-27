@@ -60,6 +60,7 @@ export interface ArtifactSpaceNavigationIntent {
   directory?: string
   category?: ArtifactSpaceCategory
   entryID?: string
+  search?: string
   resetFilters?: boolean
 }
 

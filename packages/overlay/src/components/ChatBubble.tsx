@@ -35,7 +35,12 @@ import { ConversationTurnControl } from "./ConversationTurnControl"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { HabitGuardNotice } from "./HabitGuardNotice"
 import { requestTurnFork, resolveTurnForkBoundary } from "../services/session-fork"
-import { requestSessionTurnRewind, resolveSessionTurnRewindTarget, submitTaskRewind } from "../services/rewind"
+import {
+  requestSessionRewindForkOpen,
+  requestSessionTurnRewind,
+  resolveSessionTurnRewindTarget,
+  submitTaskRewind,
+} from "../services/rewind"
 
 function UnsupportedChatBubbleChild(props: { child: CardNode; parentID: string }): null {
   throw new Error(`ChatBubble: unsupported child kind "${props.child.kind}" for ${props.parentID}`)
@@ -516,7 +521,16 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             rewindLabel={canTaskRewind() ? t("card.rewind") : undefined}
             onRewindTurn={
               turnRewindTarget()
-                ? async () => { await requestSessionTurnRewind(turnRewindTarget()!) }
+                ? async () => {
+                    const target = turnRewindTarget()!
+                    const applied = await requestSessionTurnRewind(target)
+                    if (applied?.forkedSession) {
+                      await requestSessionRewindForkOpen({
+                        parentSessionID: target.sessionID,
+                        forkedSession: applied.forkedSession,
+                      })
+                    }
+                  }
                 : canTaskRewind()
                   ? requestTaskTurnRewind
                   : undefined

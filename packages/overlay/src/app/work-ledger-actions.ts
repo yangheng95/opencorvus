@@ -78,7 +78,7 @@ import { cardTreeStore } from "../store/card-tree"
 import { renameWorkLedgerMission, archiveWorkLedgerMission } from "./ledger-missions"
 
 export {
-  openWorkLedgerMission, openMissionBoard, missionBoardProjectDirectories, createMissionBoardDraft,
+  openWorkLedgerMission, openConversationsSurface, openMissionBoard, missionBoardProjectDirectories, createMissionBoardDraft,
   createMissionBoardWithAI, dispatchMissionBoardDraft, confirmDeleteMissionBoardMission, deleteMissionBoardMission,
   abortWorkLedgerMission, downloadWorkLedgerMission, renameWorkLedgerMission, archiveWorkLedgerMission,
 } from "./ledger-missions"
@@ -593,6 +593,48 @@ export async function forkWorkLedgerChat(
   if (completion.navigation === "keep-selection") return
 
   const selecting = selectConversationWithUILifecycle(forked.id, forked.directory, row.experience)
+  await focusForkedConversationAfterSelect({
+    authority,
+    forkedID: forked.id,
+    selecting,
+    focusOrigin,
+    initialDraft,
+  })
+}
+
+export async function openRewoundForkConversation(
+  request: {
+    parentSessionID: string
+    forkedSession: { id: string; directory: string }
+  },
+  experience: WorkLedgerChatRow["experience"],
+): Promise<void> {
+  const authority = captureApiAuthority()
+  const focusOrigin = document.activeElement
+  refreshWorkLedgerViews({ sessionID: request.forkedSession.id, conversationExperience: experience })
+  const current = boardStore.selectedSource
+  if (current?.kind !== "session" || current.id !== request.parentSessionID) return
+  const selecting = selectConversationWithUILifecycle(
+    request.forkedSession.id,
+    request.forkedSession.directory,
+    experience,
+  )
+  await focusForkedConversationAfterSelect({
+    authority,
+    forkedID: request.forkedSession.id,
+    selecting,
+    focusOrigin,
+  })
+}
+
+async function focusForkedConversationAfterSelect(input: {
+  authority: ReturnType<typeof captureApiAuthority>
+  forkedID: string
+  selecting: Promise<void>
+  focusOrigin: Element | null
+  initialDraft?: string
+}): Promise<void> {
+  const { authority, forkedID, selecting, focusOrigin, initialDraft } = input
   const admission = workspaceAdmissionSequence
   try {
     await selecting
@@ -602,7 +644,7 @@ export async function forkWorkLedgerChat(
   }
   const selected = boardStore.selectedSource
   if (!isApiAuthorityCurrent(authority) || admission !== workspaceAdmissionSequence ||
-    selected?.kind !== "session" || selected.id !== forked.id) return
+    selected?.kind !== "session" || selected.id !== forkedID) return
 
   const owner = forkSelection()
   const startedAt = Date.now()

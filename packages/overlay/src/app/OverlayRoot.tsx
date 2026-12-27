@@ -3,7 +3,7 @@ import { createOverlayState } from "./overlay-state"
 import { App } from "../components/App"
 import {
   primaryWorkspaceSurface, refreshWorkLedgerViews, panelComposerDraftKey, conversationSubmitActive,
-  composerIntent, missionSubmitActive, primaryCenterPanel, setPrimaryWorkspaceSurface,
+  composerIntent, missionSubmitActive, primaryCenterPanel,
   workLedgerListRefreshToken, missionBoardRefreshToken, quoteInMain, acceptedComposerSubmissionRevision,
   selectedSubagentSessionID, logOpen, setLogOpen,
 } from "./composer-runtime"
@@ -17,7 +17,7 @@ import {
   createMissionBoardWithAI, dispatchMissionBoardDraft, confirmDeleteMissionBoardMission,
   deleteMissionBoardMission, openWorkLedgerMission, selectWorkLedgerProject, copyActiveConversationDebug,
   setActiveWorkLedgerItemPinned, renameActiveWorkLedgerItem, archiveActiveWorkLedgerItem, forkWorkLedgerChat,
-  openMissionBoard, selectWorkLedgerTask, openWorkLedgerChat, abortWorkLedgerMission,
+  openConversationsSurface, openMissionBoard, selectWorkLedgerTask, openWorkLedgerChat, abortWorkLedgerMission,
   downloadWorkLedgerMission, renameWorkLedgerMission, archiveWorkLedgerMission, cancelWorkLedgerTask,
   downloadWorkLedgerTask, renameWorkLedgerTask, archiveWorkLedgerTask, openWorkLedgerProjectDirectory,
   renameWorkLedgerProject, promoteWorkLedgerAnonymousProject, startWorkLedgerMulticaImport,
@@ -127,6 +127,18 @@ export function OverlayRoot() {
             runUserNavigation("artifact-space.quote-in-chat", () => quoteArtifactSpaceItemInChat(item))
           }
         />
+      }
+      onOpenConversations={() =>
+        runMainAsync("work-ledger.open-conversations", async () => {
+          await closeConfigDialog()
+          openConversationsSurface()
+        })
+      }
+      onOpenMissionBoard={() =>
+        runMainAsync("work-ledger.open-mission-board", async () => {
+          await closeConfigDialog()
+          openMissionBoard()
+        })
       }
       onOpenSpace={() =>
         runMainAsync("artifact-space.open", async () => {
@@ -246,7 +258,7 @@ export function OverlayRoot() {
           onOpenConversations={() =>
             runMainAsync("work-ledger.open-conversations", async () => {
               await closeConfigDialog()
-              setPrimaryWorkspaceSurface("conversation")
+              openConversationsSurface()
             })
           }
           selectedTaskID={activeTaskID()}

@@ -26,10 +26,11 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { listenTurnFork } from "../services/session-fork"
+import { listenSessionRewindForkOpen } from "../services/rewind"
 import { dialogStore } from "../store/dialog"
 import { focusComposerInput } from "./navigation"
 import { runMainAsync } from "./diagnostics"
-import { forkWorkLedgerChat } from "./work-ledger-actions"
+import { forkWorkLedgerChat, openRewoundForkConversation } from "./work-ledger-actions"
 import { t, setLocale } from "../utils/i18n"
 import { restoreArchivedWork } from "../services/restore-archived-work"
 import {
@@ -201,6 +202,13 @@ export function createOverlayState() {
           throughMessageID: request.throughMessageID,
           initialDraft: request.initialDraft,
         })
+      }),
+    )
+    onCleanup(
+      listenSessionRewindForkOpen(async (request) => {
+        const item = readableSelectedItem()
+        const experience = item?.kind === "chat" ? item.experience : "work"
+        await openRewoundForkConversation(request, experience)
       }),
     )
   })

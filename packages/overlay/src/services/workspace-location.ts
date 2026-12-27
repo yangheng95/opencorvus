@@ -9,6 +9,7 @@ type SpaceWorkspaceLocation = {
   directory?: string
   category?: ArtifactSpaceCategory
   entryID?: string
+  search?: string
 }
 
 export type ClientWorkspaceLocation =
@@ -37,6 +38,7 @@ const LOCATION_PARAMS = [
   "surface",
   "category",
   "entryID",
+  "q",
 ] as const
 const UNSUPPORTED_TASK_PARAMS = ["task", "taskId", "task_id"]
 
@@ -64,9 +66,10 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
   const surface = canonicalValue(params, "surface")
   const category = canonicalValue(params, "category")
   const entryID = canonicalValue(params, "entryID")
-  if (surface || category || entryID) {
+  const q = canonicalValue(params, "q")
+  if (surface || category || entryID || q) {
     if (surface === "mission-board") {
-      if (taskID || sessionID || sessionKind || directory || experience || launcher || productPillar || category || entryID) {
+      if (taskID || sessionID || sessionKind || directory || experience || launcher || productPillar || category || entryID || q) {
         throw new WorkspaceLocationError("Mission board location cannot be combined with other workspace parameters")
       }
       return { kind: "mission-board" }
@@ -85,6 +88,7 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
       ...(directory ? { directory } : {}),
       ...(category ? { category: category as ArtifactSpaceCategory } : {}),
       ...(entryID ? { entryID } : {}),
+      ...(q ? { search: q } : {}),
     }
   }
   if (launcher || productPillar) {
@@ -144,6 +148,7 @@ export function replaceWorkspaceLocation(location: WorkspaceLocation | null): vo
     if (location.directory) url.searchParams.set("directory", location.directory)
     if (location.category) url.searchParams.set("category", location.category)
     if (location.entryID) url.searchParams.set("entryID", location.entryID)
+    if (location.search?.trim()) url.searchParams.set("q", location.search.trim())
   } else if (location?.kind === "launcher") {
     url.searchParams.set("launcher", location.conversationTarget)
     url.searchParams.set("productPillar", location.productPillar)

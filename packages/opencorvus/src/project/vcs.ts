@@ -1,5 +1,7 @@
 import * as statusRuntime from "./vcs-status"
-import { type StatusRow } from "./vcs-porcelain"
+import { zeroSeparatedRecords, type StatusRow } from "./vcs-porcelain"
+import { Bus } from "@/bus"
+import { FileWatcher } from "@/file/watcher"
 import z from "zod"
 import path from "path"
 import fs from "node:fs/promises"
@@ -67,6 +69,66 @@ async function currentStashTip(cwd: string): Promise<string | null> {
     timeoutProfile: "default",
   })
   return result.exitCode === 0 ? result.text().trim() || null : null
+}
+
+type WorktreeFileUpdate = {
+  readonly path: string
+  readonly event: "add" | "change" | "unlink"
+}
+
+export function mergeWorktreeFileUpdates(updates: readonly WorktreeFileUpdate[]): WorktreeFileUpdate[] {
+  const priority = { change: 1, add: 2, unlink: 3 } as const
+  const merged = new Map<string, WorktreeFileUpdate>()
+  for (const item of updates) {
+    const normalized = item.path.replace(/\\/g, "/").replace(/^\/+/, "").trim()
+    if (!normalized || normalized === "." || normalized.startsWith(".git/") || normalized === ".git") continue
+    const existing = merged.get(normalized)
+    if (!existing || priority[item.event] >= priority[existing.event]) {
+      merged.set(normalized, { path: normalized, event: item.event })
+    }
+  }
+  return [...merged.values()]
+}
+
+async function publishWorktreeFileUpdates(cwd: string, updates: readonly WorktreeFileUpdate[]): Promise<void> {
+  for (const item of mergeWorktreeFileUpdates(updates)) {
+    await Bus.publishAfterCommit(FileWatcher.Event.Updated, {
+      file: path.resolve(cwd, item.path),
+      event: item.event,
+    })
+  }
+}
+
+async function readStashCommitUpdates(cwd: string, oid: string): Promise<WorktreeFileUpdate[]> {
+  const updates: WorktreeFileUpdate[] = []
+  const tracked = await git(["diff-tree", "--no-commit-id", "--name-status", "-r", "-z", `${oid}^1`, oid], {
+    cwd,
+    timeoutProfile: "default",
+  })
+  if (tracked.exitCode === 0) {
+    const records = zeroSeparatedRecords(tracked.text(), "vcs stash diff-tree")
+    for (let index = 0; index + 1 < records.length; index += 2) {
+      const code = records[index] ?? ""
+      const file = records[index + 1] ?? ""
+      if (!file) continue
+      const event: WorktreeFileUpdate["event"] = code.startsWith("A")
+        ? "add"
+        : code.startsWith("D")
+          ? "unlink"
+          : "change"
+      updates.push({ path: file, event })
+    }
+  }
+  const untracked = await git(["ls-tree", "-r", "--name-only", "-z", `${oid}^3`], {
+    cwd,
+    timeoutProfile: "default",
+  })
+  if (untracked.exitCode === 0) {
+    for (const file of zeroSeparatedRecords(untracked.text(), "vcs stash untracked")) {
+      if (file) updates.push({ path: file, event: "add" })
+    }
+  }
+  return updates
 }
 
 function withGitWrite<T>(action: "branches" | "commit" | "push" | "stage" | "unstage" | "discard" | "stash", write: (directory: string) => Promise<T>): Promise<T> {
@@ -255,37 +317,43 @@ export namespace Vcs {
       // competitor to reconstruct discarded worktree bytes from the index.
       const plan = [...tracked, ...remove]
       const completed: string[] = []
-      for (const [index, { row, target, entry }] of plan.entries()) {
-        let current: FileStatusEntry | undefined
-        let admitted = false
-        try {
-          current = await observe(root, row)
-          if (current.revision !== entry.revision || current.entryIdentity !== entry.entryIdentity) {
+      const completedUpdates: WorktreeFileUpdate[] = []
+      try {
+        for (const [index, { row, target, entry }] of plan.entries()) {
+          let current: FileStatusEntry | undefined
+          let admitted = false
+          try {
+            current = await observe(root, row)
+            if (current.revision !== entry.revision || current.entryIdentity !== entry.entryIdentity) {
+              throw new ReviewConflict({
+                reason: "file_changed", target: row.path, expected: entry.revision, current: current.revision,
+                message: "File changed before discard",
+              })
+            }
+            admitted = true
+            if (entry.untracked) await fs.unlink(target)
+            else await runWrite(directory, ["restore", "--worktree", "--", row.path])
+            completed.push(row.path)
+            completedUpdates.push({ path: row.path, event: entry.untracked ? "unlink" : "change" })
+          } catch (cause) {
+            if (!completed.length && !admitted) throw cause
+            const conflict = ReviewConflict.isInstance(cause)
             throw new ReviewConflict({
-              reason: "file_changed", target: row.path, expected: entry.revision, current: current.revision,
-              message: "File changed before discard",
-            })
+              reason: "discard_partial", target: row.path, expected: entry.revision,
+              current: admitted ? null : current?.revision ?? null,
+              message: "Discard interrupted at " + row.path + ". Refresh Git status before retrying. " +
+                (cause instanceof Error ? cause.message : String(cause)),
+              recovery: {
+                completed, restored: [],
+                conflicted: conflict ? [row.path] : [],
+                uncertain: conflict ? [] : [row.path],
+                pending: plan.slice(index + 1).map(item => item.row.path),
+              },
+            }, { cause })
           }
-          admitted = true
-          if (entry.untracked) await fs.unlink(target)
-          else await runWrite(directory, ["restore", "--worktree", "--", row.path])
-          completed.push(row.path)
-        } catch (cause) {
-          if (!completed.length && !admitted) throw cause
-          const conflict = ReviewConflict.isInstance(cause)
-          throw new ReviewConflict({
-            reason: "discard_partial", target: row.path, expected: entry.revision,
-            current: admitted ? null : current?.revision ?? null,
-            message: "Discard interrupted at " + row.path + ". Refresh Git status before retrying. " +
-              (cause instanceof Error ? cause.message : String(cause)),
-            recovery: {
-              completed, restored: [],
-              conflicted: conflict ? [row.path] : [],
-              uncertain: conflict ? [] : [row.path],
-              pending: plan.slice(index + 1).map(item => item.row.path),
-            },
-          }, { cause })
         }
+      } finally {
+        if (completedUpdates.length > 0) await publishWorktreeFileUpdates(directory, completedUpdates)
       }
       return { ...await info(), discarded: input.entries }
     })
@@ -343,6 +411,13 @@ export namespace Vcs {
         }
         throw error
       }
+      await publishWorktreeFileUpdates(
+        cwd,
+        selected.map((entry) => ({
+          path: entry.path,
+          event: entry.untracked || (entry.indexStatus === "A" && entry.worktreeStatus === ".") ? "unlink" : "change",
+        })),
+      )
       return info()
     })
   }
@@ -350,10 +425,21 @@ export namespace Vcs {
   function stashWrite(action: "apply" | "pop" | "drop", review: ReviewedStash) {
     return withGitWrite("stash", async (cwd) => {
       await verifyStash(cwd, review)
+      const plannedUpdates = action === "drop" ? [] : await readStashCommitUpdates(cwd, review.expectedOid)
       if (action !== "drop") await runWrite(cwd, ["stash", "apply", review.expectedOid])
       // Applying can take time. Re-resolve the mutable selector before the removal half of pop.
       if (action === "pop") await verifyStash(cwd, review)
       if (action !== "apply") await runWrite(cwd, ["stash", "drop", review.ref])
+      if (action !== "drop") {
+        const postRows = await statusRows()
+        await publishWorktreeFileUpdates(cwd, [
+          ...plannedUpdates,
+          ...postRows.map((entry) => ({
+            path: entry.path,
+            event: entry.untracked ? ("add" as const) : ("change" as const),
+          })),
+        ])
+      }
       return { ...await info(), ref: review.ref, oid: review.expectedOid }
     })
   }

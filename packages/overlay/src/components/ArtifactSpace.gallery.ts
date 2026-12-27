@@ -105,6 +105,10 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     }
     if (intent.directory !== undefined) setDirectory(intent.directory)
     if (intent.category !== undefined) setCategory(intent.category)
+    if (intent.search !== undefined) {
+      setSearchInput(intent.search)
+      setDebouncedSearch(intent.search.trim())
+    }
     if (intent.entryID) setIncoming({ id: intent.entryID })
   })
 
@@ -114,11 +118,13 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const currentCategory = category()
     const currentDir = directory().trim()
     const currentEntry = selectedID()
+    const currentSearch = searchInput().trim()
     replaceWorkspaceLocation({
       kind: "space",
       ...(currentDir ? { directory: currentDir } : {}),
       ...(currentCategory !== "all" ? { category: currentCategory } : {}),
       ...(currentEntry ? { entryID: currentEntry } : {}),
+      ...(currentSearch ? { search: currentSearch } : {}),
     })
   })
 

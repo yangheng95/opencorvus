@@ -394,6 +394,7 @@ export async function restoreClientLocation(location: ClientWorkspaceLocation, a
         ...(location.directory ? { directory: location.directory } : {}),
         ...(location.category ? { category: location.category } : {}),
         ...(location.entryID ? { entryID: location.entryID } : {}),
+        ...(location.search ? { search: location.search } : {}),
       })
       setRightDockVisible(false)
       setPrimaryWorkspaceSurface("space")
