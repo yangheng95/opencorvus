@@ -132,7 +132,7 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
       verified: [{ claim: "Revenue grew 10%", evidence: [{ kind: "code", pointer: "p1", excerpt: "10%" }] }],
       corrected: [
         {
-          claim: "  revenue   grew 10% ",
+          claim: "  Revenue   grew 10% ",
           correction: "Revenue grew 12%",
           severity: "material",
           impact: "Changes reported revenue growth",
@@ -142,7 +142,9 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
       unresolved: [],
       overall_verdict: "needs_orchestrator_action",
     })
-    expect(validateFactCheckReviewSemantics(duplicateClaimReview)).toContain("duplicate")
+    const duplicateClaimError =
+      'duplicate claim "Revenue grew 10%" cannot be classified more than once across verified/corrected/unresolved.'
+    expect(validateFactCheckReviewSemantics(duplicateClaimReview)).toBe(duplicateClaimError)
 
     await using project = await memoryProject("ao01")
     await Instance.provide({
@@ -169,7 +171,7 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
               },
             },
           }),
-        ).toThrow("FactCheckReview failed semantic validation")
+        ).toThrow(`FactCheckReview failed semantic validation: ${duplicateClaimError}`)
       },
     })
   }, 30_000)
@@ -412,39 +414,66 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
       }).success,
     ).toBe(false)
 
-    // AO-06: duplicate option values rejected in both Question.AskInfo and IntentClarificationInputSchema
-    const duplicateOpts = [
-      { value: "fast", label: "Fast", description: "Option 1" },
-      { value: "fast", label: "Faster", description: "Option 2" },
-    ]
-    expect(
-      IntentClarificationInputSchema.safeParse({
-        header: "Speed",
-        question: "Which mode?",
-        options: duplicateOpts,
-        multiple: false,
-        custom: false,
-        why_needed: "Choose preset",
-        priority: "blocker",
-      }).success,
-    ).toBe(false)
-    expect(
-      Question.AskInfo.safeParse({
-        header: "Speed",
-        question: "Which mode?",
-        options: duplicateOpts,
-        multiple: false,
-        custom: false,
-      }).success,
-    ).toBe(false)
+    // AO-06: both question schemas identify the second occurrence of the duplicate value.
+    const fast = { value: "fast", label: "Fast", description: "Option 1" }
+    const faster = { value: "faster", label: "Faster", description: "Option 2" }
+    const question = { header: "Speed", question: "Which mode?", multiple: false, custom: false }
+    for (const [schema, fields] of [
+      [Question.AskInfo, question],
+      [IntentClarificationInputSchema, { ...question, why_needed: "Choose preset", priority: "blocker" }],
+    ] as const) {
+      expect(schema.parse({ ...fields, options: [fast, faster] }).options.map(option => option.value)).toEqual([
+        "fast",
+        "faster",
+      ])
+      const duplicate = schema.safeParse({ ...fields, options: [fast, { ...faster, value: "fast" }] })
+      expect(duplicate.error?.issues).toEqual([
+        { code: "custom", path: ["options", 1, "value"], message: 'Duplicate option value "fast" is not allowed.' },
+      ])
+    }
 
-    // AO-09: duplicate REQ IDs rejected by both RequirementSetSchema and RequirementSetArtifactPayloadSchema
-    const dupReqs = [
-      { id: "REQ-1", type: "explicit" as const, description: "First" },
-      { id: "REQ-1", type: "implicit" as const, description: "Second" },
-    ]
-    expect(RequirementSetSchema.safeParse({ requirements: dupReqs, decisions: [] }).success).toBe(false)
-    expect(RequirementSetArtifactPayloadSchema.safeParse({ requirements: dupReqs, decisions: [] }).success).toBe(false)
+    // AO-09: change only the second requirement identity in an otherwise valid set and artifact.
+    const first = {
+      id: "REQ-1",
+      type: "explicit",
+      description: "List projects",
+      acceptance: "Return the project names",
+      non_goals: "Creating projects",
+      evidence_refs: [],
+    }
+    const second = {
+      ...first,
+      id: "REQ-2",
+      type: "implicit",
+      description: "Sort projects",
+      acceptance: "Order names alphabetically",
+    }
+    const requirementSet = { requirements: [first, second], decisions: [] }
+    const declaration = {
+      status: "complete",
+      request_sha256: "a".repeat(64),
+      requirement_ids: ["REQ-1", "REQ-2"],
+      source_artifact_locators: [],
+      unresolved: [],
+    }
+    const artifact = {
+      ...requirementSet,
+      schema_version: 2,
+      producer: { session_id: Identifier.ascending("session"), final_message_id: Identifier.ascending("message") },
+      observed_artifact_locators: [],
+      source_artifact_locators: [],
+      coverage_receipt: { ...declaration, issues: [], declaration },
+    }
+    for (const [schema, payload] of [
+      [RequirementSetSchema, requirementSet],
+      [RequirementSetArtifactPayloadSchema, artifact],
+    ] as const) {
+      expect(schema.parse(payload).requirements.map(row => row.id)).toEqual(["REQ-1", "REQ-2"])
+      const duplicate = schema.safeParse({ ...payload, requirements: [first, { ...second, id: first.id }] })
+      expect(duplicate.error?.issues).toEqual([
+        { code: "custom", path: ["requirements", 1, "id"], message: "RequirementSet contains duplicate identity REQ-1" },
+      ])
+    }
 
     // AO-10: Architect register_acceptance_spec inherits trimmed non-empty validation from AcceptanceSpecSchema
     await using project = await memoryProject("ao10")

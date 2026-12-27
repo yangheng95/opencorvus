@@ -282,10 +282,19 @@ describe("Slices AC-AD Astra real-machine remediation contracts", () => {
     expect(shareDescription.toLowerCase()).toContain("compatibility")
     expect(shareDescription.toLowerCase()).toContain("no runtime effect")
 
-    // AC-11: Todo.WriteInfo enforces nonblank content while allowing [] to clear.
-    expect(Todo.WriteInfo.safeParse({ content: "", status: "in_progress", priority: "medium" }).success).toBe(false)
-    expect(Todo.WriteInfo.safeParse({ content: "   ", status: "pending", priority: "low" }).success).toBe(false)
-    expect(Todo.WriteInfo.safeParse({ content: "Verify fix", status: "in_progress", priority: "high" }).success).toBe(true)
+    // AC-11: normalize valid content and report blank writes at the content field.
+    const todo = { status: "in_progress", priority: "high" }
+    for (const content of ["", "   "]) {
+      const blank = Todo.WriteInfo.safeParse({ ...todo, content })
+      expect(blank.error?.issues).toMatchObject([
+        { code: "too_small", path: ["content"], message: "Todo content must not be empty" },
+      ])
+    }
+    expect(Todo.WriteInfo.parse({ ...todo, content: "  Verify fix  " })).toEqual({
+      content: "Verify fix",
+      status: "in_progress",
+      priority: "high",
+    })
 
     await using dir = await tmpdir({ git: false })
     try {

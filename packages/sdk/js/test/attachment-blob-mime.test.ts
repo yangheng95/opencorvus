@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createOpenCorvusClient } from "../src/client"
+import { createOpenCorvusClient } from "../src/client.js"
 
 test("BK-06: attachment.create preserves typed Blob media type instead of sending wildcard */*", async () => {
   const seenContentTypes: Array<string | null> = []

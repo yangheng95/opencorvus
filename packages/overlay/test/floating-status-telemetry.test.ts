@@ -3,7 +3,6 @@ import { emptyUsageAggregate } from "../src/utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot, computeKvCacheMetrics,
   resolveModelContextLimit, computeContextWindowMetrics,
-  disambiguateSubagentCompositionRows,
   latestPromptForSessionCards,
   resolveConversationContextSessionTarget,
   resolveHudConversationSource,
@@ -114,7 +113,7 @@ test("latestPromptForSessionCards isolates parent session prompt from newer chil
   expect(snapshot.context.occupancyPct).toBe(60)
 })
 
-test("deriveFloatingTelemetrySnapshot projects authoritative active context composition and disambiguates subagents", () => {
+test("deriveFloatingTelemetrySnapshot accounts for active context tokens and category shares", () => {
   const snapshot = deriveFloatingTelemetrySnapshot({
     preferredScope: "session",
     hasSelectedConversation: true,
@@ -228,7 +227,7 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
   expect(snapshot.context.usableRemainingTokens).toBe(134_000)
   expect(snapshot.context.occupancyPct).toBe(25)
 
-  // Proportional to the 200K context limit: 6 active categories (25% combined) + 1 trailing `free` segment (75%) = 100%.
+  // Six active categories and the unused portion account for the full context window.
   expect(snapshot.context.barSegments.map((seg) => seg.key)).toEqual([
     "system",
     "user",
@@ -241,34 +240,11 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
   const freeSegment = snapshot.context.barSegments.at(-1)!
   expect(freeSegment.key).toBe("free")
   expect(freeSegment.tokens).toBe(150_000)
-  expect(freeSegment.widthPct).toBe(75)
-
-  const usedWidthSum = snapshot.context.barSegments
-    .filter((seg) => seg.key !== "free")
-    .reduce((sum, seg) => sum + seg.widthPct, 0)
-  expect(Math.round(usedWidthSum)).toBe(25)
-
-  const barWidthSum = snapshot.context.barSegments.reduce((sum, seg) => sum + seg.widthPct, 0)
-  expect(Math.round(barWidthSum)).toBe(100)
 
   // Category `windowPct` scales against the 200K total context window (e.g., 22K tool / 200K = 11%).
   const toolCategory = snapshot.context.categories.find((cat) => cat.key === "tool")
   expect(toolCategory?.sharePct).toBe(44)
   expect(toolCategory?.windowPct).toBe(11)
-
-  // Same-role `build` sessions receive distinct suffixes; distinct-title delegated subagents show title + roleBadge.
-  expect(snapshot.context.subagents.map(row => row.displayLabel)).toEqual(["build · lpha", "build · beta"])
-
-  const delegated = disambiguateSubagentCompositionRows([
-    {
-      ...snapshot.context.subagents[0]!,
-      sessionID: "ses_del_1",
-      agentID: "coding (read-only)",
-      title: "Audit HUD accessibility",
-    },
-  ])
-  expect(delegated[0]!.displayLabel).toBe("Audit HUD accessibility")
-  expect(delegated[0]!.roleBadge).toBe("coding (read-only)")
 })
 
 test("deriveFloatingTelemetrySnapshot projects live streaming ~tok/s, instant SSE settlement, multi-step weighted averages, and omits throughput in global Today scope", () => {
@@ -503,7 +479,6 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
   expect(defaultBudgetSnapshot.context.barSegments.at(-1)).toMatchObject({
     key: "free",
     tokens: 230_400,
-    widthPct: 90,
   })
 
   // Session diagnostics own the usable prompt capacity, including output

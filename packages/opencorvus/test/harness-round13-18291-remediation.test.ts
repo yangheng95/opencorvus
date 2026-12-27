@@ -435,12 +435,27 @@ describe("Round 13 Slice AS browser/browser-use/browser-preview/computer-use rem
         expect(await Bun.file(path.join(completeDir, asset.path)).text()).toBe(compiled.assetContents[asset.id])
       }
 
+      // Rollback owns the files it wrote. Both parent directories predate the failed publication.
+      await fs.mkdir(path.dirname(path.join(archiveDir, compiled.assetGraph.assets[0]!.path)), { recursive: true })
       const failingAssetPath = path.join(archiveDir, compiled.assetGraph.assets[1]!.path)
       await fs.mkdir(failingAssetPath, { recursive: true })
-      await expect(writeCompiledWebpageEvidence(archiveDir, compiled, nodeToolFiles)).rejects.toThrow()
-      expect(await Bun.file(path.join(archiveDir, "page.ir.json")).exists()).toBe(false)
-      expect(await Bun.file(path.join(archiveDir, "assets", "manifest.json")).exists()).toBe(false)
-      expect(await Bun.file(path.join(archiveDir, compiled.assetGraph.assets[0]!.path)).exists()).toBe(false)
+      const blocker = path.join(failingAssetPath, "original.txt")
+      await fs.writeFile(blocker, "pre-existing content")
+      const inventory = async () => (await fs.readdir(archiveDir, { recursive: true })).sort()
+      const before = await inventory()
+      const writes: string[] = []
+      await expect(
+        writeCompiledWebpageEvidence(archiveDir, compiled, {
+          ...nodeToolFiles,
+          writeFile(file, data, options) {
+            writes.push(String(file))
+            return fs.writeFile(file, data, options)
+          },
+        }),
+      ).rejects.toMatchObject({ code: "EISDIR" })
+      expect(writes).toEqual(compiled.assetGraph.assets.map(asset => path.join(archiveDir, asset.path)))
+      expect(await inventory()).toEqual(before)
+      expect(await fs.readFile(blocker, "utf8")).toBe("pre-existing content")
 
       // AS-14 & AS-15: uppercase MIME gets .png extension, inline keys stay out of persisted imageMap, and all layered backgrounds materialize
       const extractDir = path.join(tmpDir, "extract-样本")

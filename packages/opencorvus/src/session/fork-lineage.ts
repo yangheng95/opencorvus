@@ -5,8 +5,8 @@ import { SessionTable } from "./session.sql"
 import { sessionNotDeletedSql } from "./retention-read"
 
 const MAX_FORK_ANCESTRY_DEPTH = 64
-export const SESSION_TITLE_MAX_LENGTH = 200
-export const SIDE_CHAT_TITLE_PREFIX = "Side chat · "
+const SESSION_TITLE_MAX_LENGTH = 200
+const SIDE_CHAT_TITLE_PREFIX = "Side chat · "
 
 export const ForkBoundaryMode = z.enum(["full", "settled", "through_message", "before_message"])
 export type ForkBoundaryMode = z.output<typeof ForkBoundaryMode>

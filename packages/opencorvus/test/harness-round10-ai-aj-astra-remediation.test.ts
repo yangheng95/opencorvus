@@ -104,13 +104,23 @@ describe("Round 10 Astra Slices AI & AJ positive contract suite", () => {
     expect(File.CreateRequest.safeParse({ type: "directory", path: "sub" }).success).toBe(true)
     expect(File.CreateRequest.safeParse({ type: "file", path: "a.txt", content: "ok" }).success).toBe(true)
 
-    const dupProjects = CreateAutomationBody.safeParse({
-      name: "dup",
+    const automation = {
+      name: "Two projects",
       recurrence: "DTSTART:20310203T090000Z\nRRULE:FREQ=DAILY;COUNT=1",
       prompt: "run",
-      target: { scope: "project", projectIds: ["prj_a", "prj_a"] },
+      target: { scope: "project", projectIds: ["prj_a", "prj_b"] },
+    }
+    expect(CreateAutomationBody.parse(automation).target).toEqual({
+      scope: "project",
+      projectIds: ["prj_a", "prj_b"],
     })
-    expect(dupProjects.success).toBe(false)
+    const dupProjects = CreateAutomationBody.safeParse({
+      ...automation,
+      target: { ...automation.target, projectIds: ["prj_a", "prj_a"] },
+    })
+    expect(dupProjects.error?.issues).toEqual([
+      { code: "custom", path: ["target", "projectIds"], message: "Project IDs must be unique" },
+    ])
 
     const toolDef = await MemoryTool.init()
     const badTags = toolDef.parameters.safeParse({

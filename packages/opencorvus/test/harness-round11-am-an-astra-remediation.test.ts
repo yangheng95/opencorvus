@@ -334,8 +334,16 @@ describe("Round 11 Astra Slices AM-AN backend remediation contracts", () => {
       character: 1,
       config: { servers: { astra: { command: [missingAbsolute], extensions: [".astra"] } } },
     })
-    expect(bareDiag).toEqual({ file: "sample.astra", diagnostics: [] })
-    expect(absDiag).toEqual({ file: "sample.astra", diagnostics: [] })
+    const unavailable = {
+      file: "sample.astra",
+      diagnostics: [],
+      status: "unavailable" as const,
+      totalErrors: 0,
+      totalWarnings: 0,
+      truncated: false,
+    }
+    expect(bareDiag).toEqual(unavailable)
+    expect(absDiag).toEqual(unavailable)
     expect(absHover).toEqual({ found: false })
 
     fs.writeFileSync(path.join(project.path, "issue.ts"), "const value: number = 'text'\n", "utf8")

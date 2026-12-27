@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import yargs from "yargs"
 import { TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
+import { executionOptions } from "../src/cli/cmd/run"
 import { assertValidCliBooleanFlags, executionInvocation } from "../src/cli/run-error"
 import { ConfigCandidateValidationError } from "../src/config/candidate-error"
 import { validateConfigCandidate } from "../src/config/candidate-validation"
@@ -157,7 +159,7 @@ describe("Round 15 Wave 148 — Astra Slices BI/BJ remediation contracts", () =>
     const cause = toolFailureCauseFromUnknown({
       error: new TextDecodingError("utf-8", new TypeError("invalid byte sequence")),
       originSite: "tool:edit",
-      classification: "tool_execution",
+      classification: "tool-execution",
       data: { toolName: "edit" },
     })
     expect(cause.name).toBe("TextDecodingError")
@@ -186,7 +188,10 @@ describe("Round 15 Wave 148 — Astra Slices BI/BJ remediation contracts", () =>
     expect(() => assertValidCliBooleanFlags(["run", "hi", "--worktree=yes"])).toThrow(
       'Invalid --worktree value "yes": must be true or false',
     )
-    expect(() => assertValidCliBooleanFlags(["run", "hi", "--fork", "--worktree=true"])).not.toThrow()
+    const args = ["run", "hi", "--continue", "--fork", "--worktree=true"]
+    assertValidCliBooleanFlags(args)
+    const parsed = executionOptions(yargs(args.slice(1)).exitProcess(false)).parseSync()
+    expect(parsed).toMatchObject({ continue: true, fork: true, worktree: true })
 
     expect(executionInvocation(["config", "get", "--dir", "B", "--json", "false"]).json).toBe(false)
     expect(executionInvocation(["config", "get", "--dir", "B", "--json=false"]).json).toBe(false)

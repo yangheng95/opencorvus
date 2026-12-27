@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createRoot, createSignal } from "solid-js"
 import { TextReader, TextWriter, Uint8ArrayReader, Uint8ArrayWriter, ZipReader, ZipWriter } from "@zip.js/zip.js"
-import { resolveResponsiveLegendLayout } from "../src/services/artifact-vega-layout"
 import { ensureXlsxStylesheetForPreview } from "../src/services/xlsx-ooxml-compat"
 import { openBrowserRecord } from "../src/services/browser-record-storage"
 import {
@@ -27,7 +26,7 @@ async function buildZipBuffer(files: Record<string, string>): Promise<ArrayBuffe
     await zip.add(name, new TextReader(content))
   }
   const bytes = await zip.close()
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  return new Uint8Array(bytes).buffer
 }
 
 async function readZipTextEntries(buffer: ArrayBuffer): Promise<Map<string, string>> {
@@ -80,112 +79,6 @@ afterEach(() => {
   resetUnsavedExitGuardForTest()
 })
 
-describe("Round 16 coherence: R16-01 responsive Vega legend wrapping", () => {
-  const budgetSpec = {
-    mark: "bar",
-    encoding: {
-      x: { field: "code", type: "nominal" },
-      y: { field: "allocatedUsd", type: "quantitative" },
-      color: {
-        field: "department",
-        type: "nominal",
-        scale: { domain: ["Engineering", "Infrastructure", "Design"] },
-      },
-    },
-  }
-
-  test("wraps narrow compact dock legends even when dashboard data is filtered to one row", () => {
-    const layout = resolveResponsiveLegendLayout({
-      spec: budgetSpec,
-      data: [{ code: "DESIGN-UX", department: "Design", allocatedUsd: 42000 }],
-      measuredWidth: 310,
-      containerSized: true,
-      compact: true,
-    })
-
-    expect(layout.legend).toBeDefined()
-    expect(layout.legend!.columns).toBeLessThan(3)
-    expect(layout.legend!.columns).toBeGreaterThanOrEqual(1)
-    expect(layout.legend!.labelLimit).toBeGreaterThanOrEqual(48)
-    expect(layout.key).toStartWith("wrap:")
-  })
-
-  test("wraps wide charts that explicitly place an overflowing horizontal legend at the bottom", () => {
-    const wideBottomSpec = {
-      mark: "bar",
-      encoding: {
-        x: { field: "code", type: "nominal" },
-        y: { field: "value", type: "quantitative" },
-        color: {
-          field: "department",
-          type: "nominal",
-          legend: { orient: "bottom" },
-        },
-      },
-    }
-    const layout = resolveResponsiveLegendLayout({
-      spec: wideBottomSpec,
-      data: [
-        { code: "A", department: "Global Engineering Platform", value: 1 },
-        { code: "B", department: "Cloud Infrastructure Operations", value: 2 },
-        { code: "C", department: "Enterprise Design Systems", value: 3 },
-        { code: "D", department: "Security Reliability Governance", value: 4 },
-      ],
-      measuredWidth: 520,
-      containerSized: true,
-      compact: false,
-    })
-
-    expect(layout.legend).toBeDefined()
-    expect(layout.legend!.columns).toBeLessThan(4)
-  })
-
-  test("preserves author-specified vertical or explicit-column legends and wide side legends", () => {
-    const wideSide = resolveResponsiveLegendLayout({
-      spec: budgetSpec,
-      data: [
-        { code: "ENG", department: "Engineering", allocatedUsd: 120000 },
-        { code: "INFRA", department: "Infrastructure", allocatedUsd: 85000 },
-        { code: "DES", department: "Design", allocatedUsd: 42000 },
-      ],
-      measuredWidth: 688,
-      containerSized: true,
-      compact: false,
-    })
-    expect(wideSide).toEqual({ key: "none" })
-
-    const explicitColumns = resolveResponsiveLegendLayout({
-      spec: {
-        ...budgetSpec,
-        encoding: {
-          ...budgetSpec.encoding,
-          color: { ...budgetSpec.encoding.color, legend: { columns: 3 } },
-        },
-      },
-      data: [{ code: "DES", department: "Design", allocatedUsd: 42000 }],
-      measuredWidth: 310,
-      containerSized: true,
-      compact: true,
-    })
-    expect(explicitColumns).toEqual({ key: "none" })
-
-    const explicitRight = resolveResponsiveLegendLayout({
-      spec: {
-        ...budgetSpec,
-        encoding: {
-          ...budgetSpec.encoding,
-          color: { ...budgetSpec.encoding.color, legend: { orient: "right" } },
-        },
-      },
-      data: [{ code: "DES", department: "Design", allocatedUsd: 42000 }],
-      measuredWidth: 310,
-      containerSized: true,
-      compact: true,
-    })
-    expect(explicitRight).toEqual({ key: "none" })
-  })
-})
-
 describe("Round 16 coherence: R16-02 styleless OOXML XLSX preview normalization", () => {
   test("synthesizes minimal ECMA-376 xl/styles.xml for valid styleless workbooks while preserving sheet bytes", async () => {
     const original = await buildZipBuffer(MINIMAL_STYLELESS_XLSX)
@@ -223,7 +116,7 @@ describe("Round 16 coherence: R16-02 styleless OOXML XLSX preview normalization"
     })
     expect(await ensureXlsxStylesheetForPreview(brokenStylesReference)).toBe(brokenStylesReference)
 
-    const malformed = new TextEncoder().encode("not a zip archive").buffer
+    const malformed = new Uint8Array(new TextEncoder().encode("not a zip archive")).buffer
     expect(await ensureXlsxStylesheetForPreview(malformed)).toBe(malformed)
   })
 })

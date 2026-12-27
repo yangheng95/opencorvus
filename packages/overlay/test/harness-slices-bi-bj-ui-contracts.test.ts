@@ -1,15 +1,11 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import { setLocale } from "../src/utils/i18n"
 import {
-  FileMutationUnconfirmedError,
   reconcileDeleteReceiptFromStat,
   reconcileMoveReceiptFromStat,
   type FileNode,
 } from "../src/services/file-workbench"
-import { fileErrorSummary } from "../src/components/FileExplorerPanel.error-summary"
 import { resolveBrowserPreviewViewport } from "../src/components/BrowserPreviewPanel.controls"
 import { classifyAutomationProviderLoad } from "../src/components/settings/scheduled-automations/model"
-import { createArtifactTimelinePresentation } from "../src/services/artifact-timeline"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { cardTreeStore } from "../src/store/card-tree"
 import {
@@ -21,21 +17,19 @@ import {
 import { resolveTurnForkBoundary, setTurnForkEnabled } from "../src/services/session-fork"
 import { collectCardAnswerText } from "../src/utils/card-tree"
 
-beforeAll(async () => {
+beforeAll(() => {
   if (typeof globalThis.requestAnimationFrame !== "function") {
     ;(globalThis as { requestAnimationFrame?: (cb: FrameRequestCallback) => number }).requestAnimationFrame = (cb) => {
       cb(0)
       return 0
     }
   }
-  await setLocale("en-US")
 })
 
-afterEach(async () => {
+afterEach(() => {
   resetWriter({ cause: "slices-bi-bj-cleanup" })
   setTurnForkEnabled(false)
   setBoardStore("selectedSource", null)
-  await setLocale("en-US")
 })
 
 function sampleNode(overrides: Partial<FileNode> & Pick<FileNode, "name" | "path" | "entryIdentity">): FileNode {
@@ -90,8 +84,8 @@ function userPromptMessage(sessionID: string, id: string, time: number, partID: 
   }
 }
 
-describe("Slices BI-BJ pure-logic UI contracts (BJ-01..BJ-05)", () => {
-  test("BJ-01: reconcileMoveReceiptFromStat and reconcileDeleteReceiptFromStat confirm physical-identity outcomes and FileMutationUnconfirmedError renders honest bilingual copy", async () => {
+describe("Slices BI-BJ file, viewport, provider and conversation contracts", () => {
+  test("BJ-01: move and delete receipts confirm physical entry identities", () => {
     const movedNode = sampleNode({
       name: "复核BJ.txt",
       path: "docs/中文目录/复核BJ.txt",
@@ -147,21 +141,6 @@ describe("Slices BI-BJ pure-logic UI contracts (BJ-01..BJ-05)", () => {
         entries: [],
       }),
     ).toEqual({ path: "docs/old.txt" })
-
-    // Unconfirmed create with observed disk entry produces honest bilingual warning summaries.
-    const createObservedErr = new FileMutationUnconfirmedError(
-      "create",
-      new DOMException("The operation timed out.", "TimeoutError"),
-      undefined,
-      "docs/中文目录/测试BJ.txt",
-    )
-    await setLocale("en-US")
-    expect(fileErrorSummary(createObservedErr, "create-file")).toContain("could not be confirmed")
-    expect(fileErrorSummary(createObservedErr, "create-file")).toContain("测试BJ.txt")
-
-    await setLocale("zh-CN")
-    expect(fileErrorSummary(createObservedErr, "create-file")).toContain("未能确认")
-    expect(fileErrorSummary(createObservedErr, "create-file")).toContain("测试BJ.txt")
   })
 
   test("BJ-02: resolveBrowserPreviewViewport tracks live measured stage dimensions in Fit mode and honors constrained presets", () => {
@@ -229,21 +208,6 @@ describe("Slices BI-BJ pure-logic UI contracts (BJ-01..BJ-05)", () => {
     expect(classifyAutomationProviderLoad({ ok: true, issues: [] })).toBeNull()
   })
 
-  test("BJ-04: createArtifactTimelinePresentation produces Chinese date ordering for zh-CN and English templates for en-US", () => {
-    const zh = createArtifactTimelinePresentation("zh-CN")
-    const sample = zh.moment("2026-01-01T08:00:00+08:00")
-    expect(sample.format(zh.format.minorLabels.weekday)).toBe("1月1日 周四")
-    expect(sample.format(zh.format.majorLabels.weekday)).toBe("2026年1月")
-    expect(sample.format(zh.format.minorLabels.day)).toBe("1日")
-    expect(sample.format(zh.format.minorLabels.month)).toBe("1月")
-    expect(sample.format(zh.format.majorLabels.month)).toBe("2026年")
-
-    const en = createArtifactTimelinePresentation("en-US")
-    const enSample = en.moment("2026-01-01T08:00:00Z")
-    expect(enSample.format(en.format.minorLabels.weekday)).toBe("Thu 1")
-    expect(enSample.format(en.format.majorLabels.weekday)).toBe("January 2026")
-  })
-
   test("BJ-05: consecutive user prompts after a stop-before-assistant keep separate cards, timestamps, aborted status, and independent fork drafts", () => {
     const sessionID = "ses_bj05_separate_users"
     const user1ID = "msg_bj05_user_1"
@@ -263,7 +227,7 @@ describe("Slices BI-BJ pure-logic UI contracts (BJ-01..BJ-05)", () => {
         role: "assistant" as const,
         cost: 0,
         path: { cwd: "/repo", root: "/repo" },
-        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         author: "work",
         agent: "work",
         channel: "work",
@@ -285,7 +249,6 @@ describe("Slices BI-BJ pure-logic UI contracts (BJ-01..BJ-05)", () => {
     hydrateConversationView(
       {
         topLevelSessionIDs: [sessionID],
-        topLevelExecutionIDs: [user1ID, user2ID],
         sessions: [
           {
             sessionID,

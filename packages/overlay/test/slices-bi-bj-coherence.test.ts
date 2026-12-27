@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import { resolveMissionDraftModelPatch, selectMissionDraftSavedModel } from "../src/services/composer-model"
-import { hasBlockingModalLayer } from "../src/utils/top-layer"
 import { resolveChatTitleUsage, type SessionUsageSummary } from "../src/services/usage"
 import {
   isApplyingWorkspaceHistoryNavigation,
@@ -48,48 +47,7 @@ describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
     ).toBeUndefined()
   })
 
-  test("BJ-02: hasBlockingModalLayer treats expanded artifact workspaces as blocking for global shortcuts while excluding self when requested", () => {
-    const workspaceA = { tagName: "SECTION", id: "ws-a" } as unknown as Element
-    const workspaceB = { tagName: "SECTION", id: "ws-b" } as unknown as Element
-    const dialog = { tagName: "DIV", id: "dialog" } as unknown as Element
-
-    const docWithSingleWorkspace = {
-      body: { style: { pointerEvents: "" } },
-      querySelector(selector: string) {
-        if (selector.includes("data-artifact-workspace")) return workspaceA
-        return null
-      },
-      querySelectorAll(selector: string) {
-        if (selector.includes("data-artifact-workspace")) return [workspaceA] as unknown as NodeListOf<Element>
-        return [] as unknown as NodeListOf<Element>
-      },
-    }
-
-    // Global shortcuts call hasBlockingModalLayer(doc) without excludeWorkspace -> blocked.
-    expect(hasBlockingModalLayer(docWithSingleWorkspace)).toBe(true)
-    // The expanded workspace's own Escape/Tab listener excludes itself -> allowed.
-    expect(hasBlockingModalLayer(docWithSingleWorkspace, workspaceA)).toBe(false)
-    // Another workspace is still treated as a blocking layer.
-    expect(hasBlockingModalLayer(docWithSingleWorkspace, workspaceB)).toBe(true)
-
-    const docWithNestedDialog = {
-      body: { style: { pointerEvents: "" } },
-      querySelector(selector: string) {
-        if (selector.includes(".dialog")) return dialog
-        if (selector.includes("data-artifact-workspace")) return workspaceA
-        return null
-      },
-      querySelectorAll(selector: string) {
-        if (selector.includes("data-artifact-workspace")) return [workspaceA] as unknown as NodeListOf<Element>
-        return [] as unknown as NodeListOf<Element>
-      },
-    }
-
-    // A dialog opened inside an expanded workspace blocks even when excluding workspaceA.
-    expect(hasBlockingModalLayer(docWithNestedDialog, workspaceA)).toBe(true)
-  })
-
-  test("BJ-03: resolveChatTitleUsage prefers server-authoritative session summary and marks card-only fallback explicitly", () => {
+  test("BJ-03: resolveChatTitleUsage uses server usage when available and card totals otherwise", () => {
     const cardAggregate = {
       tokens: 15_000,
       inputTokens: 12_000,
@@ -101,10 +59,10 @@ describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
     const authoritativeSummary: SessionUsageSummary = {
       averageTokensPerCall: 18_400,
       billing: {
-        costUSD: 0.48,
-        pricedCalls: 4,
-        totalCalls: 4,
-        unpricedCalls: 0,
+        percent: 100,
+        pricedTokens: 73_600,
+        unknownTokens: 0,
+        unpricedTokens: 0,
       },
       calls: 4,
       costUSD: 0.48,
@@ -123,7 +81,6 @@ describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
       cardAggregate,
       hasOlderHistory: false,
     })
-    expect(withServer.labelKey).toBe("chat.usage_aria")
     expect(withServer.usage).toEqual({
       tokens: 73_600,
       inputTokens: 61_000,
@@ -138,7 +95,6 @@ describe("Slices BI-BJ overlay pure-logic coherence contracts", () => {
       cardAggregate,
       hasOlderHistory: false,
     })
-    expect(withoutServer.labelKey).toBe("floating_hud.usage_title_loaded")
     expect(withoutServer.usage).toEqual(cardAggregate)
   })
 

@@ -68,8 +68,26 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
           model: { providerID: "mock", modelID: "m1" },
           time: { created: Date.now() },
         })
-        const disposeBg = spyOn(BackgroundProcessRegistry, "disposeSession").mockResolvedValue(undefined)
-        const disposeShell = spyOn(PersistentShellRegistry, "disposeSession").mockResolvedValue(undefined)
+        const queued = SessionInbox.enqueue(
+          {
+            sessionID: session.id,
+            requestID: "bi01-parked",
+            lane: "next_turn",
+            sourceKind: "user",
+            author: "user",
+            agent: "coding",
+            model: { providerID: "mock", modelID: "m1" },
+            parts: [{ type: "text", text: "Keep this follow-up" }],
+          },
+          { wakeup: false },
+        )
+        const trace: unknown[] = []
+        const disposeBg = spyOn(BackgroundProcessRegistry, "disposeSession").mockImplementation(async (...args) => {
+          trace.push(["background", ...args])
+        })
+        const disposeShell = spyOn(PersistentShellRegistry, "disposeSession").mockImplementation(async (...args) => {
+          trace.push(["shell", ...args])
+        })
         const ownsSpy = spyOn(SessionPromptState, "ownsExecutingInput").mockImplementation(
           (_sid, _dir, candidate) => candidate === inputID,
         )
@@ -88,9 +106,8 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
             expectedInputMessageID: otherID,
             stopBackground: true,
           })
-          expect(mismatched.aborted).toBe(false)
-          expect(disposeBg).toHaveBeenCalledTimes(0)
-          expect(disposeShell).toHaveBeenCalledTimes(0)
+          expect(mismatched).toEqual({ aborted: false, interrupted: false, view: queued.view })
+          trace.push(["retained", mismatched.view.nextTurn.map(item => item.id)])
 
           const matched = await SessionInboxRunner.abortSession({
             session,
@@ -99,8 +116,11 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
             stopBackground: true,
           })
           expect(matched.aborted).toBe(true)
-          expect(disposeBg).toHaveBeenCalledWith(session.id, session.directory)
-          expect(disposeShell).toHaveBeenCalledWith(session.id, "session aborted", session.directory)
+          expect(trace).toEqual([
+            ["retained", [queued.item.id]],
+            ["background", session.id, session.directory],
+            ["shell", session.id, "session aborted", session.directory],
+          ])
         } finally {
           ownsSpy.mockRestore()
           disposeBg.mockRestore()
@@ -415,7 +435,7 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
       directory: project.path,
       fn: async () => {
         let promptCalls = 0
-        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
+        const mockPrompt = async (input: SessionPrompt.PromptInput) => {
           promptCalls += 1
           const now = Date.now()
           const userInfo: Message.User = {
@@ -459,7 +479,10 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
           }
           await Session.updateMessage(assistantInfo)
           return { info: assistantInfo, parts: [textPart] }
-        })
+        }
+        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(
+          Object.assign(mockPrompt, { force: mockPrompt, schema: SessionPrompt.prompt.schema }),
+        )
         try {
           const first = await ControlMessage.handle({
             surface: "panel",
@@ -852,7 +875,7 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
             await updateProjectPatch(
               { local_environment: { name: "win-env", variables: { bk_demo: "stale-update" } } },
               undefined,
-              { variables: { BK_DEMO: "old-expected" } },
+              { name: "win-env", variables: { BK_DEMO: "old-expected" } },
             )
           } catch (error) {
             conflict = error

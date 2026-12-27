@@ -82,7 +82,7 @@ export interface ProjectLoadIssue {
   message: string
 }
 
-export type WorkspaceLocationFailure =
+type WorkspaceLocationFailure =
   | { kind: "link"; error: Error }
   | { kind: "restore"; error: Error; retry: () => Promise<void>; retrying?: boolean }
 

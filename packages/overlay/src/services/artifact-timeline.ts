@@ -156,7 +156,7 @@ const defaultLocale = moment.locale()
 await import("moment/dist/locale/zh-cn.js")
 moment.locale(defaultLocale)
 
-export function createArtifactTimelineAxisFormat(locale: string) {
+function createArtifactTimelineAxisFormat(locale: string) {
   if (locale === "zh-CN" || locale.toLowerCase().startsWith("zh")) {
     return {
       minorLabels: {

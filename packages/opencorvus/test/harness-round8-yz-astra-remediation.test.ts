@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
+import yargs from "yargs"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -15,7 +16,7 @@ import { Message } from "@/session/message"
 import { SessionTable, MessageTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
 import { timelineMessageOrderKey } from "@/timeline/order"
-import { assertSingleSqlStatement, encodeDbJsonCell, escapeDbTsvCell, formatDbQueryOutput } from "@/cli/cmd/db"
+import { assertSingleSqlStatement, DbCommand, encodeDbJsonCell, escapeDbTsvCell, formatDbQueryOutput } from "@/cli/cmd/db"
 import { parseJsoncText } from "@/expert-squad/registry/tree"
 import { parseStrictExpirationTimestamp } from "@/skill/definition"
 import { Skill } from "@/skill/skill"
@@ -527,7 +528,7 @@ describe("Round 8 Astra Slices Y & Z + U-08 backend positive contract suite", ()
     }
   }, 20_000)
 
-  test("Z-05, Z-06, Z-07, Z-12, Z-09: DB CLI precision/columns/single-statement/TSV and JSONC duplicate keys", () => {
+  test("Z-05, Z-06, Z-07, Z-12, Z-09: DB CLI precision/columns/single-statement/TSV and JSONC duplicate keys", async () => {
     // Z-05: safe integer boundary
     expect(encodeDbJsonCell(9007199254740991n)).toBe(9007199254740991)
     expect(encodeDbJsonCell(9007199254740993n)).toBe("9007199254740993")
@@ -538,7 +539,21 @@ describe("Round 8 Astra Slices Y & Z + U-08 backend positive contract suite", ()
     expect(() => formatDbQueryOutput(["n", "n"], [[1n, 2n]], "json")).toThrow("duplicate column names")
 
     // Z-07: single statement SQL enforcement
-    expect(() => assertSingleSqlStatement("SELECT ';' AS s; -- trailing comment")).not.toThrow()
+    Database.Client()
+    const output: string[] = []
+    const capture = spyOn(console, "log").mockImplementation(value => {
+      output.push(String(value))
+    })
+    try {
+      await yargs(["db", "SELECT ';' AS s; -- trailing comment", "--json"])
+        .command(DbCommand)
+        .exitProcess(false)
+        .strict()
+        .parseAsync()
+      expect(output.map(value => JSON.parse(value))).toEqual([[{ s: ";" }]])
+    } finally {
+      capture.mockRestore()
+    }
     expect(() => assertSingleSqlStatement("SELECT 1; SELECT 2")).toThrow("single read-only SQL statement")
     expect(() => assertSingleSqlStatement("SELECT 1; SELECT FROM")).toThrow("single read-only SQL statement")
 

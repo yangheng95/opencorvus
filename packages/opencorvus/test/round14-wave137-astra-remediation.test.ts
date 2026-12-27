@@ -177,6 +177,7 @@ describe("Round 14 Wave 137 — CLI pre-create model selection validation (BF-03
     const created: Array<{ id: string; directory: string; title: string }> = []
     const target: Target = {
       directory: "/tmp/demo",
+      remote: false,
       at(directory: string) {
         return { ...target, directory }
       },

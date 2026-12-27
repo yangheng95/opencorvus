@@ -10,10 +10,10 @@ import {
   normalizeArtifactExecutablePermissions,
 } from "../../script/runtime-executable-contract"
 import { artifactCompileDefines, artifactEmbeddedExecutableRelativePaths, artifactEntrypoints } from "../../script/build-artifact"
-import { isCompiledBinaryRuntime } from "../../src/runtime/compiled-binary"
+import { workerURL } from "../../src/runtime/compiled-binary"
 
-test("source runtime reports the non-compiled execution identity", () => {
-  expect(isCompiledBinaryRuntime()).toBe(false)
+test("source runtime resolves the script worker to its TypeScript module", () => {
+  expect(workerURL("script").href).toBe(new URL("../../src/tool/run-script-worker.ts", import.meta.url).href)
 })
 
 test("artifact builds project one shared compiled execution identity", async () => {

@@ -621,7 +621,7 @@ export function panelActionKind(action: string): Kind {
 const RegistryPanelActionSchema = z.discriminatedUnion("action", schemas(PanelCapabilityRegistry))
 type PanelActionInput = z.infer<typeof RegistryPanelActionSchema>
 type PanelActionParameterSchema = z.ZodType<PanelActionInput>
-export const PanelActionSchema = z.discriminatedUnion(
+const PanelActionSchema = z.discriminatedUnion(
   "action",
   actorSchemas(PanelCapabilityRegistry, "panel_ui"),
 ) as unknown as PanelActionParameterSchema

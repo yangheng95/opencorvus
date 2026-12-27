@@ -227,6 +227,8 @@ describe("Slices BI-BJ Astra real-machine remediation contracts", () => {
 
       // 3. /shell on archived Chat must fail cleanly with 400 SessionInboxEditUnsupportedError without executing the shell command.
       const shellMarker = path.join(tmp.path, "bi01-shell-marker.txt")
+      const sentinel = "saved before the archived shell request\n"
+      await fs.writeFile(shellMarker, sentinel)
       const archivedShellRes = await app.request(`/session/${session.id}/shell`, {
         method: "POST",
         headers,
@@ -241,11 +243,7 @@ describe("Slices BI-BJ Astra real-machine remediation contracts", () => {
       const archivedShellBody = (await archivedShellRes.json()) as { name: string; data: { sessionID: string } }
       expect(archivedShellBody.name).toBe("SessionInboxEditUnsupportedError")
       expect(archivedShellBody.data.sessionID).toBe(session.id)
-      const markerExists = await fs.access(shellMarker).then(
-        () => true,
-        () => false,
-      )
-      expect(markerExists).toBe(false)
+      expect(await fs.readFile(shellMarker, "utf8")).toBe(sentinel)
 
       // 4. Replaying the already-accepted pre-archive messageID converges cleanly to the original reply without invoking the provider again.
       const replayRes = await app.request(`/session/${session.id}/command`, {
@@ -477,20 +475,29 @@ describe("Slices BI-BJ Astra real-machine remediation contracts", () => {
           const allRoots = [...Session.list({ roots: true, archived: true })]
           const activeOnly = [...Session.list({ roots: true, archived: false })]
 
-          expect(allRoots.map((s) => s.id)).toContain(active.id)
-          expect(allRoots.map((s) => s.id)).toContain(archived.id)
-          expect(activeOnly.map((s) => s.id)).toContain(active.id)
-          expect(activeOnly.some((s) => s.id === archived.id)).toBe(false)
+          expect(allRoots.map((s) => s.id).sort()).toEqual([active.id, archived.id].sort())
+          expect(activeOnly.map((s) => s.id)).toEqual([active.id])
 
           const parsedJson = JSON.parse(formatSessionJSON(allRoots, Session.forkLineage)) as Array<{
             id: string
             title: string
+            updated: number
+            created: number
+            projectId: string
+            directory: string
             archived?: number
           }>
           const archivedJson = parsedJson.find((item) => item.id === archived.id)
           const activeJson = parsedJson.find((item) => item.id === active.id)
           expect(archivedJson?.archived).toBe(archivedAt)
-          expect(activeJson?.archived).toBeUndefined()
+          expect(activeJson).toEqual({
+            id: active.id,
+            title: active.title,
+            updated: active.time.updated,
+            created: active.time.created,
+            projectId: active.projectID,
+            directory: active.directory,
+          })
 
           const archivedInfo = allRoots.find((item) => item.id === archived.id)!
           const activeInfo = allRoots.find((item) => item.id === active.id)!

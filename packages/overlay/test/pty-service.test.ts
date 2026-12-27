@@ -14,7 +14,6 @@ import {
   resizePtySession,
   runningTerminalTabCount,
   setTerminalTabState,
-  terminalProfileIconName,
   terminalTabState,
   writePtyInput,
 } from "../src/services/pty"
@@ -76,12 +75,7 @@ describe("pty service", () => {
     expect(route(target, 1)).toBe("retired")
   })
 
-  test("maps terminal profile icons and tracks running terminal tab counts", () => {
-    expect(terminalProfileIconName("powershell")).toBe("terminal-powershell")
-    expect(terminalProfileIconName("bash")).toBe("terminal-bash")
-    expect(terminalProfileIconName("command-prompt")).toBe("terminal")
-    expect(terminalProfileIconName(undefined)).toBe("terminal")
-
+  test("tracks running terminal tab counts across lifecycle changes", () => {
     setTerminalTabState("terminal:1", { status: "running", title: "PowerShell" })
     setTerminalTabState("terminal:2", { status: "exited", title: "Git Bash", exitCode: 0 })
     expect(runningTerminalTabCount()).toBe(1)

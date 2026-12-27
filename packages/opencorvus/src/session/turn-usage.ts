@@ -1,6 +1,4 @@
-import type { Message } from "./message"
-
-export type TurnUsageTokens = {
+type TurnUsageTokens = {
   total: number
   input: number
   output: number
@@ -38,7 +36,7 @@ type MessageLike = {
   parts?: ReadonlyArray<{ type: string; id?: string; tokens?: AssistantLike["tokens"]; cost?: number; billing?: { status?: string } }>
 }
 
-export function assistantBelongsToInput(info: AssistantLike, inputMessageID: string): boolean {
+function assistantBelongsToInput(info: AssistantLike, inputMessageID: string): boolean {
   if (info.role !== "assistant") return false
   if (info.parentID === inputMessageID) return true
   return Array.isArray(info.acceptedInputMessageIDs) && info.acceptedInputMessageIDs.includes(inputMessageID)
@@ -126,5 +124,3 @@ export function summarizeSettledTurnUsage(
     billingCoveragePct: measured > 0 ? (priced * 100) / measured : null,
   }
 }
-
-export type TurnUsageMessage = Message.WithParts

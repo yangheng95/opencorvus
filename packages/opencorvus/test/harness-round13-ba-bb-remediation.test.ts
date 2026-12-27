@@ -22,6 +22,7 @@ import { FileCheckpoints } from "../src/snapshot/checkpoint"
 import { Snapshot } from "../src/snapshot"
 import * as TypeScriptService from "../src/lsp/typescript-service"
 import { DeclarativeHookEntrySchema } from "../src/hooks/matcher"
+import { MissionCommand } from "../src/cli/cmd/mission"
 import { parseQuestionAnswers, QuestionCommand } from "../src/cli/cmd/question"
 import { parseCliPositiveInt } from "../src/cli/cmd/attach-options"
 import { turnOptions } from "../src/cli/run-options"
@@ -443,8 +444,30 @@ describe("Round 13 Astra Slices BA–BB positive contract suite", () => {
     expect(() => assertValidCliBooleanFlags(["mission", "list", "--archived=garbage"])).toThrow(/Invalid --archived/)
     expect(() => assertValidCliBooleanFlags(["mission", "list", "--archived=1"])).toThrow(/Invalid --archived/)
     expect(() => assertValidCliBooleanFlags(["mission", "list", "--archived", "--no-archived"])).toThrow(/Conflicting --archived/)
-    expect(() => assertValidCliBooleanFlags(["mission", "list", "--archived=true"])).not.toThrow()
-    expect(() => assertValidCliBooleanFlags(["mission", "list", "--archived=false"])).not.toThrow()
+    const requests: Array<{ path: string; archived: string | null }> = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        requests.push({ path: url.pathname, archived: url.searchParams.get("archived") })
+        return Response.json([])
+      },
+    })
+    try {
+      for (const archived of [true, false]) {
+        const args = ["mission", "list", `--archived=${archived}`, "--url", server.url.origin, "--format", "json"]
+        assertValidCliBooleanFlags(args)
+        const parsed = await yargs(args).command(MissionCommand).exitProcess(false).strict().parseAsync()
+        expect(parsed.archived).toBe(archived)
+      }
+      expect(requests).toEqual([
+        { path: "/mission", archived: "true" },
+        { path: "/mission", archived: "false" },
+      ])
+    } finally {
+      await server.stop(true)
+    }
   })
 
   test("BB-02, BB-03, BB-07, BB-08: whitespace hook command rejected, blank Space selectors return 400, RSI events query is strict, Usage rejects numeric offsets", async () => {
