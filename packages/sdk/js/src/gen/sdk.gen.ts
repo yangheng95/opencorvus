@@ -323,6 +323,7 @@ import type {
   GatewayRsiUpdatePolicyResponses,
   GatewayStatsErrors,
   GatewayStatsResponses,
+  GlobalAgentsListErrors,
   GlobalAgentsListResponses,
   GlobalAutomationsCreateErrors,
   GlobalAutomationsCreateResponses,
@@ -369,6 +370,7 @@ import type {
   GlobalEventErrors,
   GlobalEventResponse,
   GlobalEventResponses,
+  GlobalHealthErrors,
   GlobalHealthResponses,
   GlobalMcpDiscoveryDismissErrors,
   GlobalMcpDiscoveryDismissResponses,
@@ -378,6 +380,7 @@ import type {
   GlobalMcpDiscoveryScanResponses,
   GlobalPrepareStreamErrors,
   GlobalPrepareStreamResponses,
+  GlobalProjectsAnonymousErrors,
   GlobalProjectsAnonymousResponses,
   GlobalProjectsCheckDirectoryErrors,
   GlobalProjectsCheckDirectoryResponses,
@@ -385,6 +388,7 @@ import type {
   GlobalProjectsDiscoverResponses,
   GlobalProvidersAccountUsageErrors,
   GlobalProvidersAccountUsageResponses,
+  GlobalProvidersAuthErrors,
   GlobalProvidersAuthExecuteErrors,
   GlobalProvidersAuthExecuteResponses,
   GlobalProvidersAuthPromptsErrors,
@@ -398,6 +402,7 @@ import type {
   GlobalProvidersDiscoveryDismissResponses,
   GlobalProvidersDiscoveryScanErrors,
   GlobalProvidersDiscoveryScanResponses,
+  GlobalProvidersListErrors,
   GlobalProvidersListResponses,
   GlobalProvidersModelsRefreshErrors,
   GlobalProvidersModelsRefreshResponses,
@@ -407,6 +412,7 @@ import type {
   GlobalProvidersOauthCallbackResponses,
   GlobalProvidersOauthCancelErrors,
   GlobalProvidersOauthCancelResponses,
+  GlobalProvidersRefreshErrors,
   GlobalProvidersRefreshResponses,
   GlobalProvidersRemoveErrors,
   GlobalProvidersRemoveResponses,
@@ -461,6 +467,7 @@ import type {
   GlobalSkillInstallResponses,
   GlobalSkillMarketDetailErrors,
   GlobalSkillMarketDetailResponses,
+  GlobalSkillMarketErrors,
   GlobalSkillMarketInstallErrors,
   GlobalSkillMarketInstallResponses,
   GlobalSkillMarketResponses,
@@ -472,7 +479,9 @@ import type {
   GlobalUserMemoryAddNoteResponses,
   GlobalUserMemoryDeleteNoteErrors,
   GlobalUserMemoryDeleteNoteResponses,
+  GlobalUserMemoryGetErrors,
   GlobalUserMemoryGetResponses,
+  GlobalUserMemoryOrganizeErrors,
   GlobalUserMemoryOrganizeResponses,
   GlobalUserMemoryUpdateErrors,
   GlobalUserMemoryUpdateResponses,
@@ -501,7 +510,9 @@ import type {
   InteractiveArtifactReadSessionArtifactResponses,
   InteractiveArtifactRequestMcpAppErrors,
   InteractiveArtifactRequestMcpAppResponses,
+  LogExportErrors,
   LogExportResponses,
+  LogFilesErrors,
   LogFilesResponses,
   LogReadErrors,
   LogReadResponses,
@@ -523,6 +534,7 @@ import type {
   MailboxDeleteResponses,
   MailboxListErrors,
   MailboxListResponses,
+  MailboxReadAllErrors,
   MailboxReadAllResponses,
   McpAddErrors,
   McpAddResponses,
@@ -1411,7 +1423,7 @@ export class Attachment extends HeyApiClient {
       projectID: string
       name: string
       download?: string
-      variant?: string
+      variant?: "image-display" | "image-preview" | "screenshot-browser-thumbnail"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2974,7 +2986,7 @@ export class Session extends HeyApiClient {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
-      title?: string
+      title: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -3407,7 +3419,7 @@ export class Session2 extends HeyApiClient {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
-      title?: string
+      title: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8947,7 +8959,7 @@ export class Agents extends HeyApiClient {
    * Resolve primary assistants from global configuration without requiring an active project.
    */
   public list<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<GlobalAgentsListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GlobalAgentsListResponses, GlobalAgentsListErrors, ThrowOnError>({
       url: "/global/agents",
       ...options,
     })
@@ -8975,48 +8987,112 @@ export class Automations extends HeyApiClient {
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
-      executionMode?: "local" | "worktree"
-      model?: {
-        modelID: string
-        providerID: string
+      body: (
+        | {
+            executionMode?: "local" | "worktree"
+            name: string
+            prompt: string
+            /**
+             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+             */
+            recurrence: string
+            requestID?: string
+            target: {
+              projectIds: Array<string>
+              scope: "project"
+            }
+          }
+        | {
+            executionMode?: "local" | "worktree"
+            model: {
+              modelID: string
+              providerID: string
+            }
+            name: string
+            prompt: string
+            reasoningEffort?: string
+            /**
+             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+             */
+            recurrence: string
+            requestID?: string
+            target: {
+              projectIds: Array<string>
+              scope: "project"
+            }
+          }
+        | {
+            executionMode?: "local"
+            name: string
+            prompt: string
+            /**
+             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+             */
+            recurrence: string
+            requestID?: string
+            target:
+              | {
+                  scope: "session"
+                  sessionId: string
+                }
+              | {
+                  scope: "global"
+                }
+          }
+        | {
+            executionMode?: "local"
+            model: {
+              modelID: string
+              providerID: string
+            }
+            name: string
+            prompt: string
+            reasoningEffort?: string
+            /**
+             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+             */
+            recurrence: string
+            requestID?: string
+            target:
+              | {
+                  scope: "session"
+                  sessionId: string
+                }
+              | {
+                  scope: "global"
+                }
+          }
+      ) & {
+        executionMode?: "local" | "worktree"
+        model?: {
+          modelID: string
+          providerID: string
+        }
+        name: string
+        prompt: string
+        reasoningEffort?: string
+        /**
+         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+         */
+        recurrence: string
+        requestID?: string
+        target:
+          | {
+              scope: "session"
+              sessionId: string
+            }
+          | {
+              projectIds: Array<string>
+              scope: "project"
+            }
+          | {
+              scope: "global"
+            }
       }
-      name: string
-      prompt: string
-      reasoningEffort?: string
-      recurrence: string
-      requestID?: string
-      target:
-        | {
-            scope: "session"
-            sessionId: string
-          }
-        | {
-            projectIds: Array<string>
-            scope: "project"
-          }
-        | {
-            scope: "global"
-          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "executionMode" },
-            { in: "body", key: "model" },
-            { in: "body", key: "name" },
-            { in: "body", key: "prompt" },
-            { in: "body", key: "reasoningEffort" },
-            { in: "body", key: "recurrence" },
-            { in: "body", key: "requestID" },
-            { in: "body", key: "target" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<
       GlobalAutomationsCreateResponses,
       GlobalAutomationsCreateErrors,
@@ -9597,10 +9673,11 @@ export class Projects extends HeyApiClient {
    * Create a dated anonymous Git project under the server-owned OpenCorvus application-data directory for a connected UI without an explicit project.
    */
   public anonymous<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).post<GlobalProjectsAnonymousResponses, unknown, ThrowOnError>({
-      url: "/global/projects/anonymous",
-      ...options,
-    })
+    return (options?.client ?? this.client).post<
+      GlobalProjectsAnonymousResponses,
+      GlobalProjectsAnonymousErrors,
+      ThrowOnError
+    >({ url: "/global/projects/anonymous", ...options })
   }
 
   /**
@@ -10063,7 +10140,7 @@ export class Providers extends HeyApiClient {
    * Resolve the provider/model catalog from global configuration without requiring an active project.
    */
   public list<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<GlobalProvidersListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GlobalProvidersListResponses, GlobalProvidersListErrors, ThrowOnError>({
       url: "/global/providers",
       ...options,
     })
@@ -10075,7 +10152,7 @@ export class Providers extends HeyApiClient {
    * Retrieve built-in Provider authentication methods without requiring an active project.
    */
   public auth<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<GlobalProvidersAuthResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GlobalProvidersAuthResponses, GlobalProvidersAuthErrors, ThrowOnError>({
       url: "/global/providers/auth",
       ...options,
     })
@@ -10087,10 +10164,11 @@ export class Providers extends HeyApiClient {
    * Refresh the canonical provider catalog declaration without requiring an active project. Configured live model identities use the separate models refresh route.
    */
   public refresh<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).post<GlobalProvidersRefreshResponses, unknown, ThrowOnError>({
-      url: "/global/providers/refresh",
-      ...options,
-    })
+    return (options?.client ?? this.client).post<
+      GlobalProvidersRefreshResponses,
+      GlobalProvidersRefreshErrors,
+      ThrowOnError
+    >({ url: "/global/providers/refresh", ...options })
   }
 
   /**
@@ -11262,7 +11340,7 @@ export class Skill extends HeyApiClient {
    * List the single current Skill Market provider without requiring an active project.
    */
   public market<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<GlobalSkillMarketResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GlobalSkillMarketResponses, GlobalSkillMarketErrors, ThrowOnError>({
       url: "/global/skill/market",
       ...options,
     })
@@ -11279,7 +11357,7 @@ export class UserMemory extends HeyApiClient {
    * Get personal preferences (Global USER_MEMORY.MD) and explicit preference notes
    */
   public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<GlobalUserMemoryGetResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GlobalUserMemoryGetResponses, GlobalUserMemoryGetErrors, ThrowOnError>({
       url: "/global/user-memory",
       ...options,
     })
@@ -11373,10 +11451,11 @@ export class UserMemory extends HeyApiClient {
    * Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes
    */
   public organize<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).post<GlobalUserMemoryOrganizeResponses, unknown, ThrowOnError>({
-      url: "/global/user-memory/organize",
-      ...options,
-    })
+    return (options?.client ?? this.client).post<
+      GlobalUserMemoryOrganizeResponses,
+      GlobalUserMemoryOrganizeErrors,
+      ThrowOnError
+    >({ url: "/global/user-memory/organize", ...options })
   }
 }
 
@@ -11580,7 +11659,7 @@ export class Global extends HeyApiClient {
    * Read database availability, server version and the runtime-resolved database, data and home paths without opening SQLite.
    */
   public health<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<GlobalHealthResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<GlobalHealthResponses, GlobalHealthErrors, ThrowOnError>({
       url: "/global/health",
       ...options,
     })
@@ -13193,7 +13272,6 @@ export class Task extends HeyApiClient {
         | {
             kind: "message"
             messageID: string
-            partID?: string
             sessionID: string
           }
       reason?: string
@@ -13766,7 +13844,7 @@ export class Log extends HeyApiClient {
    * Download every retained server log as a ZIP containing byte-exact raw files, formatted human-readable copies, and a structured diagnostic manifest.
    */
   public export<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<LogExportResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<LogExportResponses, LogExportErrors, ThrowOnError>({
       url: "/log/export",
       ...options,
     })
@@ -13778,7 +13856,7 @@ export class Log extends HeyApiClient {
    * List server log files from the unified log directory.
    */
   public files<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).get<LogFilesResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<LogFilesResponses, LogFilesErrors, ThrowOnError>({
       url: "/log/files",
       ...options,
     })
@@ -14037,7 +14115,7 @@ export class Mailbox extends HeyApiClient {
    * Append read acknowledgements for every active unread item across the registered-project Mailbox.
    */
   public readAll<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
-    return (options?.client ?? this.client).patch<MailboxReadAllResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).patch<MailboxReadAllResponses, MailboxReadAllErrors, ThrowOnError>({
       url: "/mailbox/read-all",
       ...options,
     })
@@ -17294,7 +17372,7 @@ export class Question extends HeyApiClient {
   /**
    * List pending questions
    *
-   * Get all pending question requests across all sessions in the current process. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.
+   * Get all pending question requests across sessions in the selected project directory. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.
    */
   public list<ThrowOnError extends boolean = false>(
     parameters?: {

@@ -34561,6 +34561,11 @@
             "in": "query",
             "name": "variant",
             "schema": {
+              "enum": [
+                "image-display",
+                "image-preview",
+                "screenshot-browser-thumbnail"
+              ],
               "type": "string"
             }
           },
@@ -34652,7 +34657,7 @@
                 }
               }
             },
-            "description": "Invalid filename or named download combined with an image variant"
+            "description": "Invalid download filename, image variant, or named download combined with an image variant"
           },
           "401": {
             "content": {
@@ -34683,7 +34688,7 @@
                 }
               }
             },
-            "description": "Unknown attachment or variant"
+            "description": "Unknown attachment"
           },
           "422": {
             "content": {
@@ -57638,6 +57643,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -76825,11 +76831,95 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthProviderNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthMethodNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthMethodExecutionTypeMismatch",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthExecuteFailed",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider auth execution request rejected"
           },
           "401": {
             "content": {
@@ -76920,11 +77010,55 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthProviderNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthMethodNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider auth prompt request rejected"
           },
           "401": {
             "content": {
@@ -93419,6 +93553,7 @@
             "in": "query",
             "name": "sessionID",
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -93613,6 +93748,7 @@
             "in": "query",
             "name": "sessionID",
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -93768,6 +93904,7 @@
             "in": "query",
             "name": "sessionID",
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -104075,6 +104212,86 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthProviderNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthMethodNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthMethodExecutionTypeMismatch",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthExecuteFailed",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -104087,7 +104304,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider auth execution request rejected"
           },
           "401": {
             "content": {
@@ -104204,6 +104421,46 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthProviderNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthMethodNotFound",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -104216,7 +104473,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider auth prompt request rejected"
           },
           "401": {
             "content": {
@@ -107542,6 +107799,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -107569,6 +107827,8 @@
                     "type": "object"
                   },
                   "title": {
+                    "maxLength": 200,
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -107713,6 +107973,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -108027,6 +108288,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -108990,6 +109252,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -109124,6 +109387,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -110198,6 +110462,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -111146,6 +111411,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -113779,7 +114045,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -117412,6 +117678,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -117424,7 +117710,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session inbox request or unsupported archived/lane operation"
           },
           "401": {
             "content": {
@@ -117624,6 +117910,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -117636,7 +117942,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session inbox request or unsupported archived/lane operation"
           },
           "401": {
             "content": {
@@ -117771,6 +118077,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -117783,7 +118109,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session inbox request or unsupported archived/lane operation"
           },
           "401": {
             "content": {
@@ -118016,6 +118342,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -118028,7 +118374,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session inbox request or unsupported archived/lane operation"
           },
           "401": {
             "content": {
@@ -118207,6 +118553,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -119300,6 +119647,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -119424,6 +119772,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -119942,6 +120291,26 @@
                       "type": "object"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -119954,7 +120323,7 @@
                 }
               }
             },
-            "description": "Invalid session request, model or configuration"
+            "description": "Invalid session request, model, configuration, or archived session state"
           },
           "401": {
             "content": {
@@ -120151,6 +120520,26 @@
             },
             "description": "Mission authority, execution, message identity or selected task project conflict"
           },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompactionSummaryInvalidError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CompactionContinuationMissingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/APIError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Upstream provider failure or invalid compaction summary during turn preparation"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -120207,6 +120596,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -120330,6 +120720,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -120455,6 +120846,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -120588,6 +120980,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -120722,6 +121115,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -121019,6 +121413,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -121277,6 +121672,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -121420,6 +121816,26 @@
                       "type": "object"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -121432,7 +121848,7 @@
                 }
               }
             },
-            "description": "Invalid session request, model or configuration"
+            "description": "Invalid session request, model, configuration, or archived session state"
           },
           "401": {
             "content": {
@@ -121859,6 +122275,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -122050,11 +122467,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompactionSummaryInvalidError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompactionSummaryInvalidError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CompactionContinuationMissingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/APIError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Model returned an incomplete or unusable compaction summary"
+            "description": "Upstream provider failure or incomplete compaction summary"
           }
         },
         "summary": "Summarize session",
@@ -122095,6 +122522,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -122392,6 +122820,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }

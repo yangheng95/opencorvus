@@ -8497,6 +8497,13 @@ export type TwitchChannelConfig = {
   username?: string
 }
 
+export type UnauthorizedError = {
+  data: {
+    message: string
+  }
+  name: "UnauthorizedError"
+}
+
 export type UnknownError = {
   data: {
     [key: string]: unknown
@@ -9378,6 +9385,10 @@ export type AppAgentsErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type AppAgentsError = AppAgentsErrors[keyof AppAgentsErrors]
@@ -9414,6 +9425,10 @@ export type QuicknoteListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type QuicknoteListError = QuicknoteListErrors[keyof QuicknoteListErrors]
@@ -9450,6 +9465,10 @@ export type QuicknoteCreateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type QuicknoteCreateError = QuicknoteCreateErrors[keyof QuicknoteCreateErrors]
@@ -9488,6 +9507,10 @@ export type QuicknoteDeleteErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -9536,6 +9559,10 @@ export type QuicknoteGetErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -9583,6 +9610,10 @@ export type QuicknoteUpdateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -9628,6 +9659,10 @@ export type AttachmentCreateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The canonical original is already published with another media type
    */
@@ -9685,6 +9720,10 @@ export type AttachmentCreateDirectoryReferenceErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * The canonical original is already published with another media type
    */
   409: AttachmentMediaTypeConflictError
@@ -9725,14 +9764,14 @@ export type AttachmentGetData = {
     /**
      * Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition.
      */
-    variant?: string
+    variant?: "image-display" | "image-preview" | "screenshot-browser-thumbnail"
   }
   url: "/attachment/{projectID}/{name}"
 }
 
 export type AttachmentGetErrors = {
   /**
-   * Invalid filename or named download combined with an image variant
+   * Invalid download filename, image variant, or named download combined with an image variant
    */
   400:
     | BadRequestError
@@ -9740,11 +9779,15 @@ export type AttachmentGetErrors = {
         message: string
       }
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Attachment belongs to another project
    */
   403: AttachmentProjectBoundaryError
   /**
-   * Unknown attachment or variant
+   * Unknown attachment
    */
   404: "Not found"
   /**
@@ -9783,6 +9826,10 @@ export type AttachmentReferenceErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Attachment belongs to another project
    */
@@ -9825,6 +9872,10 @@ export type AuthRemoveErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -9864,6 +9915,10 @@ export type AuthSetErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -9917,6 +9972,10 @@ export type BrowserSessionsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -9983,6 +10042,10 @@ export type BrowserOpenErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -10058,6 +10121,10 @@ export type BrowserCloseErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10109,6 +10176,10 @@ export type BrowserDevtoolsErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -10202,6 +10273,10 @@ export type BrowserDevtoolsClearErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10256,6 +10331,10 @@ export type BrowserEvalErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -10383,6 +10462,10 @@ export type BrowserInputErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10443,6 +10526,10 @@ export type BrowserInspectErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -10533,6 +10620,10 @@ export type BrowserReturnErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10591,6 +10682,10 @@ export type BrowserScreenshotErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -10654,6 +10749,10 @@ export type BrowserStreamErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -10732,6 +10831,10 @@ export type BrowserTabsErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10798,6 +10901,10 @@ export type BrowserNewTabErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -10866,6 +10973,10 @@ export type BrowserAttachTabErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10931,6 +11042,10 @@ export type BrowserCloseTabErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -11013,6 +11128,10 @@ export type BrowserSelectTabErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11081,6 +11200,10 @@ export type BrowserTakeoverErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11146,6 +11269,10 @@ export type BrowserViewportErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11195,6 +11322,10 @@ export type ChannelListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ChannelListError = ChannelListErrors[keyof ChannelListErrors]
@@ -11261,6 +11392,10 @@ export type ChannelAttachmentCreateErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ChannelAttachmentCreateError = ChannelAttachmentCreateErrors[keyof ChannelAttachmentCreateErrors]
@@ -11303,6 +11438,10 @@ export type ChannelAttachmentGetErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -11410,6 +11549,10 @@ export type ChannelDeliveryErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ChannelDeliveryError = ChannelDeliveryErrors[keyof ChannelDeliveryErrors]
@@ -11517,6 +11660,10 @@ export type ChannelMessageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
    */
@@ -11633,6 +11780,10 @@ export type ChannelMessageInspectErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -11709,6 +11860,10 @@ export type ChannelRuntimeErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ChannelRuntimeError = ChannelRuntimeErrors[keyof ChannelRuntimeErrors]
@@ -11745,6 +11900,10 @@ export type ChannelRuntimeRestartErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Channel runtime failed to reconcile against the committed project configuration
    */
@@ -11794,6 +11953,10 @@ export type ChatCapabilityGetErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11833,6 +11996,10 @@ export type ChatCapabilityUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -11894,6 +12061,10 @@ export type CodingChatSessionCreateErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
   409: ProjectConversationCreationConflictError
@@ -11946,6 +12117,10 @@ export type CodingChatSessionDeleteErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12017,6 +12192,10 @@ export type CodingChatSessionGetErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -12041,8 +12220,8 @@ export type CodingChatSessionGetResponses = {
 export type CodingChatSessionGetResponse = CodingChatSessionGetResponses[keyof CodingChatSessionGetResponses]
 
 export type CodingChatSessionUpdateData = {
-  body?: {
-    title?: string
+  body: {
+    title: string
   }
   headers?: {
     /**
@@ -12067,6 +12246,10 @@ export type CodingChatSessionUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12120,6 +12303,10 @@ export type CodingChatSessionAbortErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12178,6 +12365,10 @@ export type CodingChatSessionSetArchivedErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12240,6 +12431,10 @@ export type CodingChatSessionSelectionUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12306,6 +12501,10 @@ export type CodingChatSessionsListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type CodingChatSessionsListError = CodingChatSessionsListErrors[keyof CodingChatSessionsListErrors]
@@ -12352,6 +12551,10 @@ export type CodingCliOpenErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type CodingCliOpenError = CodingCliOpenErrors[keyof CodingCliOpenErrors]
@@ -12388,6 +12591,10 @@ export type CodingCliProfilesErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type CodingCliProfilesError = CodingCliProfilesErrors[keyof CodingCliProfilesErrors]
@@ -12445,6 +12652,10 @@ export type CodingWorkSessionCreateErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
   409: ProjectConversationCreationConflictError
@@ -12497,6 +12708,10 @@ export type CodingWorkSessionDeleteErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12568,6 +12783,10 @@ export type CodingWorkSessionGetErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -12592,8 +12811,8 @@ export type CodingWorkSessionGetResponses = {
 export type CodingWorkSessionGetResponse = CodingWorkSessionGetResponses[keyof CodingWorkSessionGetResponses]
 
 export type CodingWorkSessionUpdateData = {
-  body?: {
-    title?: string
+  body: {
+    title: string
   }
   headers?: {
     /**
@@ -12618,6 +12837,10 @@ export type CodingWorkSessionUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12671,6 +12894,10 @@ export type CodingWorkSessionAbortErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12729,6 +12956,10 @@ export type CodingWorkSessionSetArchivedErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12791,6 +13022,10 @@ export type CodingWorkSessionSelectionUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -12857,6 +13092,10 @@ export type CodingWorkSessionsListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type CodingWorkSessionsListError = CodingWorkSessionsListErrors[keyof CodingWorkSessionsListErrors]
@@ -12903,6 +13142,10 @@ export type CommandListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Command changed while its template was being read
    */
@@ -12970,6 +13213,10 @@ export type ComputerHealthErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -13013,6 +13260,10 @@ export type ComputerReturnErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -13076,6 +13327,10 @@ export type ComputerStatusErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -13138,6 +13393,10 @@ export type ComputerTakeoverErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -13195,6 +13454,10 @@ export type ConfigGetErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Non-canonical configuration file
    */
@@ -13260,6 +13523,10 @@ export type ConfigUpdateErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Configuration location, environment baseline or post-write reconciliation conflict
    */
   409:
@@ -13324,6 +13591,10 @@ export type ConfigPromptErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -13363,6 +13634,10 @@ export type ConfigProvidersErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -13413,6 +13688,10 @@ export type ConfigProxyTestErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ConfigProxyTestError = ConfigProxyTestErrors[keyof ConfigProxyTestErrors]
@@ -13452,6 +13731,10 @@ export type ContinuousGoalGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Goal owner or revision conflict.
    */
@@ -13537,6 +13820,10 @@ export type ContinuousGoalUpdateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Goal owner, state or revision conflict.
    */
   409: {
@@ -13618,6 +13905,10 @@ export type ContinuousGoalCreateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Goal owner or request conflict.
    */
   409: {
@@ -13691,6 +13982,10 @@ export type EventSubscribeErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
   406: {
@@ -13732,6 +14027,10 @@ export type ExperimentalEventscheduleListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalEventscheduleListError =
@@ -13794,6 +14093,10 @@ export type ExperimentalEventscheduleCreateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -13844,6 +14147,10 @@ export type ExperimentalEventscheduleDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -13893,6 +14200,10 @@ export type ExperimentalMemoryGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -13945,6 +14256,10 @@ export type ExperimentalProjectMemoryGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalProjectMemoryGetError =
@@ -14009,6 +14324,10 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalProjectMemoryAcknowledgeNoticeError =
@@ -14049,6 +14368,10 @@ export type ExperimentalProjectMemoryOrganizeErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalProjectMemoryOrganizeError =
@@ -14093,6 +14416,10 @@ export type ExperimentalProjectMemoryRolloutListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalProjectMemoryRolloutListError =
@@ -14156,6 +14483,10 @@ export type ExperimentalProjectMemoryRolloutDeleteErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalProjectMemoryRolloutDeleteError =
@@ -14201,6 +14532,10 @@ export type ExperimentalProjectMemoryRolloutGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -14272,6 +14607,10 @@ export type ExperimentalResourceListErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * MCP resources failed
    */
   500: {
@@ -14320,6 +14659,10 @@ export type ExperimentalTaskplanListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -14372,6 +14715,10 @@ export type ToolListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ToolListError = ToolListErrors[keyof ToolListErrors]
@@ -14408,6 +14755,10 @@ export type ToolIdsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ToolIdsError = ToolIdsErrors[keyof ToolIdsErrors]
@@ -14444,6 +14795,10 @@ export type ExperimentalWorkspaceListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExperimentalWorkspaceListError = ExperimentalWorkspaceListErrors[keyof ExperimentalWorkspaceListErrors]
@@ -14483,6 +14838,10 @@ export type ExperimentalWorkspaceRemoveErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -14561,6 +14920,10 @@ export type ExperimentalWorkspaceCreateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Workspace identity or lifecycle conflict
    */
   409:
@@ -14624,6 +14987,10 @@ export type WorktreeRemoveErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -14730,6 +15097,10 @@ export type WorktreeListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type WorktreeListError = WorktreeListErrors[keyof WorktreeListErrors]
@@ -14766,6 +15137,10 @@ export type WorktreeCreateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Workspace identity or lifecycle conflict
    */
@@ -14834,6 +15209,10 @@ export type WorktreeResetErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -14895,6 +15274,10 @@ export type ExpertSquadCatalogErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert Squad not found
    */
@@ -15038,6 +15421,10 @@ export type ExpertSquadConfigurationGetErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadConfigurationGetError =
@@ -15106,6 +15493,10 @@ export type ExpertSquadConfigurationUpdateErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadConfigurationUpdateError =
@@ -15166,6 +15557,10 @@ export type ExpertSquadDiagnosticsErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
@@ -15222,6 +15617,10 @@ export type ExpertSquadExportErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadExportError = ExpertSquadExportErrors[keyof ExpertSquadExportErrors]
@@ -15286,6 +15685,10 @@ export type ExpertSquadImportExactFileErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert squad package changed
    */
@@ -15466,6 +15869,10 @@ export type ExpertSquadImportFileErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Expert squad package changed
    */
   409: {
@@ -15643,6 +16050,10 @@ export type ExpertSquadImportFolderErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Expert squad package changed
    */
   409: {
@@ -15819,6 +16230,10 @@ export type ExpertSquadInspectErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Expert Squad not found
    */
   404: {
@@ -15884,6 +16299,10 @@ export type ExpertSquadInstallPayloadErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert squad package changed
    */
@@ -16049,6 +16468,10 @@ export type ExpertSquadInventoryStatusErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -16100,6 +16523,10 @@ export type ExpertSquadMarketErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The Expert Squad catalog changed; request the first page again
    */
@@ -16165,6 +16592,10 @@ export type ExpertSquadMarketDetailErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert Squad not found
    */
@@ -16294,6 +16725,10 @@ export type ExpertSquadMulticaPreviewErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadMulticaPreviewError = ExpertSquadMulticaPreviewErrors[keyof ExpertSquadMulticaPreviewErrors]
@@ -16398,6 +16833,10 @@ export type ExpertSquadMulticaSquadsErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadMulticaSquadsError = ExpertSquadMulticaSquadsErrors[keyof ExpertSquadMulticaSquadsErrors]
@@ -16463,6 +16902,10 @@ export type ExpertSquadMutationRecoveryErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -16538,6 +16981,10 @@ export type ExpertSquadReleasePayloadErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert squad package changed
    */
@@ -16835,6 +17282,10 @@ export type ExpertSquadRepairBundledErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadRepairBundledError = ExpertSquadRepairBundledErrors[keyof ExpertSquadRepairBundledErrors]
@@ -17009,6 +17460,10 @@ export type ExpertSquadSearchErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
@@ -17058,6 +17513,10 @@ export type ExpertSquadSettingsDetailErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert Squad not found
    */
@@ -17122,6 +17581,10 @@ export type ExpertSquadUninstallErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -17188,6 +17651,10 @@ export type ExpertSquadUpdateErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Expert squad package changed
    */
@@ -17366,6 +17833,10 @@ export type ExpertSquadValidateFolderErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ExpertSquadValidateFolderError = ExpertSquadValidateFolderErrors[keyof ExpertSquadValidateFolderErrors]
@@ -17475,6 +17946,10 @@ export type ExportSessionErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -17529,6 +18004,10 @@ export type FileListErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -17582,6 +18061,10 @@ export type FileReadErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * File entry not found
    */
@@ -17640,6 +18123,10 @@ export type FileWriteErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -17695,6 +18182,10 @@ export type FileDownloadErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -17746,6 +18237,10 @@ export type FileDeleteErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * File entry not found
    */
@@ -17806,6 +18301,10 @@ export type FileMoveErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * File entry not found
    */
@@ -17873,6 +18372,10 @@ export type FileCreateErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -17928,6 +18431,10 @@ export type FileCopyErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * File entry not found
    */
@@ -17987,6 +18494,10 @@ export type FileReplacePlanErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -18041,6 +18552,10 @@ export type FileReadSourceErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -18092,6 +18607,10 @@ export type FileStatErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File operation failed
    */
   500: UnknownError
@@ -18131,6 +18650,10 @@ export type FileStatusErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * File status failed
    */
@@ -18185,6 +18708,10 @@ export type FileUploadErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Upload destination already exists
    */
@@ -18246,6 +18773,10 @@ export type FindTextErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Search folder path not found
    */
@@ -18311,6 +18842,10 @@ export type FindFilesErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * File operation failed
    */
   500: UnknownError
@@ -18350,6 +18885,10 @@ export type FormatterStatusErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type FormatterStatusError = FormatterStatusErrors[keyof FormatterStatusErrors]
@@ -18386,6 +18925,10 @@ export type GatewayCapabilitiesErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GatewayCapabilitiesError = GatewayCapabilitiesErrors[keyof GatewayCapabilitiesErrors]
@@ -18574,6 +19117,10 @@ export type GatewayChannelMessageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
    */
@@ -19894,6 +20441,10 @@ export type GatewayControlActionErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
   409:
@@ -19960,6 +20511,10 @@ export type GatewayControlMessageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Task not found in the current project
    */
@@ -20031,6 +20586,10 @@ export type GatewayRsiAssetErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -20115,6 +20674,10 @@ export type GatewayRsiEditAssetErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -20181,6 +20744,10 @@ export type GatewayRsiResolveBudgetErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -20243,6 +20810,10 @@ export type GatewayRsiConversationsErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -20302,6 +20873,10 @@ export type GatewayRsiConversationErrors = {
    */
   400: RsiDomainError | BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -20360,6 +20935,10 @@ export type GatewayRsiConversationStreamErrors = {
    * RSI domain error
    */
   400: RsiDomainError | BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -20434,6 +21013,10 @@ export type GatewayRsiEventsErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -20568,6 +21151,10 @@ export type GatewayRsiEvolveErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -20630,6 +21217,10 @@ export type GatewayRsiGenerationDiffErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -20731,6 +21322,10 @@ export type GatewayRsiGenerationsErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -20844,6 +21439,10 @@ export type GatewayRsiLogsErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -20940,6 +21539,10 @@ export type GatewayRsiOperationErrors = {
    */
   400: RsiDomainError | BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -21004,6 +21607,10 @@ export type GatewayRsiCancelOperationErrors = {
    */
   400: RsiDomainError | BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -21065,6 +21672,10 @@ export type GatewayRsiOverviewErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -21385,6 +21996,10 @@ export type GatewayRsiUpdatePolicyErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -21448,6 +22063,10 @@ export type GatewayRsiPromoteErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -21513,6 +22132,10 @@ export type GatewayRsiRevertErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -21577,6 +22200,10 @@ export type GatewayRsiRollbackErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -21636,6 +22263,10 @@ export type GatewayRsiSkillsErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -21724,6 +22355,10 @@ export type GatewayRsiSkillActionErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -21790,6 +22425,10 @@ export type GatewayStatsErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Project not found
    */
   404: {
@@ -21852,6 +22491,15 @@ export type GlobalAgentsListData = {
   url: "/global/agents"
 }
 
+export type GlobalAgentsListErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalAgentsListError = GlobalAgentsListErrors[keyof GlobalAgentsListErrors]
+
 export type GlobalAgentsListResponses = {
   /**
    * Global primary assistant list
@@ -21873,6 +22521,10 @@ export type GlobalAutomationsListErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalAutomationsListError = GlobalAutomationsListErrors[keyof GlobalAutomationsListErrors]
@@ -21922,7 +22574,82 @@ export type GlobalAutomationsListResponses = {
 export type GlobalAutomationsListResponse = GlobalAutomationsListResponses[keyof GlobalAutomationsListResponses]
 
 export type GlobalAutomationsCreateData = {
-  body: {
+  body: (
+    | {
+        executionMode?: "local" | "worktree"
+        name: string
+        prompt: string
+        /**
+         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+         */
+        recurrence: string
+        requestID?: string
+        target: {
+          projectIds: Array<string>
+          scope: "project"
+        }
+      }
+    | {
+        executionMode?: "local" | "worktree"
+        model: {
+          modelID: string
+          providerID: string
+        }
+        name: string
+        prompt: string
+        reasoningEffort?: string
+        /**
+         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+         */
+        recurrence: string
+        requestID?: string
+        target: {
+          projectIds: Array<string>
+          scope: "project"
+        }
+      }
+    | {
+        executionMode?: "local"
+        name: string
+        prompt: string
+        /**
+         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+         */
+        recurrence: string
+        requestID?: string
+        target:
+          | {
+              scope: "session"
+              sessionId: string
+            }
+          | {
+              scope: "global"
+            }
+      }
+    | {
+        executionMode?: "local"
+        model: {
+          modelID: string
+          providerID: string
+        }
+        name: string
+        prompt: string
+        reasoningEffort?: string
+        /**
+         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+         */
+        recurrence: string
+        requestID?: string
+        target:
+          | {
+              scope: "session"
+              sessionId: string
+            }
+          | {
+              scope: "global"
+            }
+      }
+  ) & {
     executionMode?: "local" | "worktree"
     model?: {
       modelID: string
@@ -21959,6 +22686,10 @@ export type GlobalAutomationsCreateErrors = {
    * Invalid automation definition, recurrence or model
    */
   400: BadRequestError | InvalidAutomationRecurrenceError | ProviderModelNotFoundError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -22011,6 +22742,10 @@ export type GlobalAutomationsDeleteErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -22082,6 +22817,10 @@ export type GlobalAutomationsUpdateErrors = {
    * Invalid automation definition, recurrence or model
    */
   400: BadRequestError | InvalidAutomationRecurrenceError | ProviderModelNotFoundError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -22162,6 +22901,10 @@ export type GlobalAutomationsFiresErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -22225,6 +22968,10 @@ export type GlobalAutomationsRunErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -22286,6 +23033,10 @@ export type GlobalAutomationsRunsErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -22341,6 +23092,10 @@ export type GlobalBrowserExtensionDownloadErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -22375,6 +23130,10 @@ export type GlobalBrowserExtensionInstallErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -22407,6 +23166,10 @@ export type GlobalBrowserExtensionOpenBrowserErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -22444,6 +23207,10 @@ export type GlobalBrowserExtensionPairingTokenErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -22478,6 +23245,10 @@ export type GlobalBrowserExtensionRevealErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -22511,6 +23282,10 @@ export type GlobalBrowserExtensionStatusErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -22543,6 +23318,10 @@ export type GlobalBrowserExtensionUninstallErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -22591,6 +23370,10 @@ export type GlobalChatCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Chat creation identity conflicts with its accepted input or target
    */
@@ -22674,6 +23457,10 @@ export type GlobalChatStartErrors = {
         name: "ConfigCandidateValidationError"
       }
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Global Chat start request identity is already bound to another payload
    */
   409:
@@ -22738,6 +23525,10 @@ export type GlobalComposerExpertSquadsErrors = {
    */
   400: BadRequestError | ExpertSquadCatalogCursorInvalidError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
@@ -22767,6 +23558,10 @@ export type GlobalComposerReferencesData = {
 }
 
 export type GlobalComposerReferencesErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -22842,6 +23637,10 @@ export type GlobalConfigGetData = {
 
 export type GlobalConfigGetErrors = {
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Non-canonical configuration file
    */
   409: {
@@ -22885,6 +23684,10 @@ export type GlobalConfigUpdateErrors = {
         name: "ProviderModelNotFoundError"
       }
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Non-canonical configuration file or committed configuration with pending reconciliation
    */
   409:
@@ -22926,6 +23729,10 @@ export type GlobalDisposeData = {
 
 export type GlobalDisposeErrors = {
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Owned prompt controllers prevent this operation
    */
   409: {
@@ -22956,6 +23763,10 @@ export type GlobalEventData = {
 
 export type GlobalEventErrors = {
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
   406: {
@@ -22983,6 +23794,15 @@ export type GlobalHealthData = {
   query?: never
   url: "/global/health"
 }
+
+export type GlobalHealthErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalHealthError = GlobalHealthErrors[keyof GlobalHealthErrors]
 
 export type GlobalHealthResponses = {
   /**
@@ -23023,6 +23843,10 @@ export type GlobalMcpDiscoveryScanErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalMcpDiscoveryScanError = GlobalMcpDiscoveryScanErrors[keyof GlobalMcpDiscoveryScanErrors]
@@ -23048,6 +23872,10 @@ export type GlobalMcpDiscoveryDismissErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalMcpDiscoveryDismissError = GlobalMcpDiscoveryDismissErrors[keyof GlobalMcpDiscoveryDismissErrors]
@@ -23081,6 +23909,10 @@ export type GlobalMcpDiscoveryImportErrors = {
         }
         name: "McpDiscoveryTargetNotFoundError"
       }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalMcpDiscoveryImportError = GlobalMcpDiscoveryImportErrors[keyof GlobalMcpDiscoveryImportErrors]
@@ -23101,6 +23933,15 @@ export type GlobalProjectsAnonymousData = {
   query?: never
   url: "/global/projects/anonymous"
 }
+
+export type GlobalProjectsAnonymousErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalProjectsAnonymousError = GlobalProjectsAnonymousErrors[keyof GlobalProjectsAnonymousErrors]
 
 export type GlobalProjectsAnonymousResponses = {
   /**
@@ -23139,6 +23980,10 @@ export type GlobalProjectsCheckDirectoryErrors = {
         name: "InvalidDirectoryError"
       }
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -23172,6 +24017,10 @@ export type GlobalProjectsDiscoverErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -23194,6 +24043,15 @@ export type GlobalProvidersListData = {
   query?: never
   url: "/global/providers"
 }
+
+export type GlobalProvidersListErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalProvidersListError = GlobalProvidersListErrors[keyof GlobalProvidersListErrors]
 
 export type GlobalProvidersListResponses = {
   /**
@@ -23226,6 +24084,15 @@ export type GlobalProvidersAuthData = {
   query?: never
   url: "/global/providers/auth"
 }
+
+export type GlobalProvidersAuthErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalProvidersAuthError = GlobalProvidersAuthErrors[keyof GlobalProvidersAuthErrors]
 
 export type GlobalProvidersAuthResponses = {
   /**
@@ -23266,6 +24133,10 @@ export type GlobalProvidersDiscoverModelsErrors = {
    */
   400: BadRequestError | DiscoverProviderModelsResult
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -23298,6 +24169,10 @@ export type GlobalProvidersDiscoveryScanErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -23340,6 +24215,10 @@ export type GlobalProvidersDiscoveryActivateErrors = {
         name: "ProviderDiscoveryTargetNotFoundError"
       }
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Inspected provider candidate changed
    */
   409: ProviderDiscoveryStaleSelectionError
@@ -23377,6 +24256,10 @@ export type GlobalProvidersDiscoveryDismissErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalProvidersDiscoveryDismissError =
@@ -23400,6 +24283,10 @@ export type GlobalProvidersModelsRefreshData = {
 }
 
 export type GlobalProvidersModelsRefreshErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -23442,6 +24329,15 @@ export type GlobalProvidersRefreshData = {
   url: "/global/providers/refresh"
 }
 
+export type GlobalProvidersRefreshErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalProvidersRefreshError = GlobalProvidersRefreshErrors[keyof GlobalProvidersRefreshErrors]
+
 export type GlobalProvidersRefreshResponses = {
   /**
    * Refresh outcome
@@ -23477,6 +24373,10 @@ export type GlobalProvidersRemoveErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -23507,6 +24407,10 @@ export type GlobalProvidersAccountUsageErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -23542,9 +24446,38 @@ export type GlobalProvidersAuthExecuteData = {
 
 export type GlobalProvidersAuthExecuteErrors = {
   /**
-   * Bad request
+   * Provider auth execution request rejected
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthProviderNotFound"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthMethodNotFound"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthMethodExecutionTypeMismatch"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthExecuteFailed"
+      }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -23588,9 +24521,26 @@ export type GlobalProvidersAuthPromptsData = {
 
 export type GlobalProvidersAuthPromptsErrors = {
   /**
-   * Bad request
+   * Provider auth prompt request rejected
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthProviderNotFound"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthMethodNotFound"
+      }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalProvidersAuthPromptsError = GlobalProvidersAuthPromptsErrors[keyof GlobalProvidersAuthPromptsErrors]
@@ -23644,6 +24594,10 @@ export type GlobalProvidersOauthAuthorizeErrors = {
         name: "ProviderAuthMethodAuthorizationTypeMismatch"
       }
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -23691,6 +24645,10 @@ export type GlobalProvidersOauthCallbackErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Provider OAuth callback occurrence conflicts with the current credential or settlement
    */
@@ -23766,6 +24724,10 @@ export type GlobalProvidersOauthCancelErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -23822,6 +24784,10 @@ export type GlobalProvidersTestErrors = {
    */
   400: BadRequestError | ProviderConnectionTestResult
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -23854,6 +24820,10 @@ export type GlobalPublicationListErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalPublicationListError = GlobalPublicationListErrors[keyof GlobalPublicationListErrors]
@@ -23898,6 +24868,10 @@ export type GlobalPublicationReadErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -23960,6 +24934,10 @@ export type GlobalRsiAssetErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -24044,6 +25022,10 @@ export type GlobalRsiEditAssetErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24110,6 +25092,10 @@ export type GlobalRsiResolveBudgetErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24172,6 +25158,10 @@ export type GlobalRsiConversationsErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24231,6 +25221,10 @@ export type GlobalRsiConversationErrors = {
    */
   400: RsiDomainError | BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24289,6 +25283,10 @@ export type GlobalRsiConversationStreamErrors = {
    * RSI domain error
    */
   400: RsiDomainError | BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -24363,6 +25361,10 @@ export type GlobalRsiEventsErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -24497,6 +25499,10 @@ export type GlobalRsiEvolveErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24559,6 +25565,10 @@ export type GlobalRsiGenerationDiffErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -24659,6 +25669,10 @@ export type GlobalRsiGenerationsErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -24772,6 +25786,10 @@ export type GlobalRsiLogsErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24868,6 +25886,10 @@ export type GlobalRsiOperationErrors = {
    */
   400: RsiDomainError | BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24932,6 +25954,10 @@ export type GlobalRsiCancelOperationErrors = {
    */
   400: RsiDomainError | BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -24993,6 +26019,10 @@ export type GlobalRsiOverviewErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -25313,6 +26343,10 @@ export type GlobalRsiUpdatePolicyErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -25376,6 +26410,10 @@ export type GlobalRsiPromoteErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -25441,6 +26479,10 @@ export type GlobalRsiRevertErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -25505,6 +26547,10 @@ export type GlobalRsiRollbackErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -25564,6 +26610,10 @@ export type GlobalRsiSkillsErrors = {
    * RSI domain error
    */
   400: RsiDomainError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * RSI domain error
    */
@@ -25652,6 +26702,10 @@ export type GlobalRsiSkillActionErrors = {
    */
   400: RsiDomainError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * RSI domain error
    */
   403: RsiDomainError
@@ -25723,6 +26777,10 @@ export type GlobalSkillInstallErrors = {
         }
         name: "SkillInvalidError"
       }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalSkillInstallError = GlobalSkillInstallErrors[keyof GlobalSkillInstallErrors]
@@ -25746,6 +26804,15 @@ export type GlobalSkillMarketData = {
   query?: never
   url: "/global/skill/market"
 }
+
+export type GlobalSkillMarketErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalSkillMarketError = GlobalSkillMarketErrors[keyof GlobalSkillMarketErrors]
 
 export type GlobalSkillMarketResponses = {
   /**
@@ -25781,6 +26848,10 @@ export type GlobalSkillMarketDetailErrors = {
    * Invalid Skill Market input or unavailable source
    */
   400: BadRequestError | SkillMarketSourceUnavailableError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Upstream service failure
    */
@@ -25839,6 +26910,10 @@ export type GlobalSkillMarketInstallErrors = {
    */
   400: BadRequestError | SkillMarketSourceUnavailableError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
@@ -25879,6 +26954,10 @@ export type GlobalSkillMarketSearchErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Upstream service failure
    */
@@ -25938,6 +27017,10 @@ export type TaskGlobalListErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type TaskGlobalListError = TaskGlobalListErrors[keyof TaskGlobalListErrors]
@@ -26241,6 +27324,12 @@ export type TaskGlobalCreateErrors = {
         data: {
           [key: string]: unknown
         }
+        name: "PromptProfilePackageCorruptError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
         name: "ProviderModelNotFoundError"
       }
     | {
@@ -26249,6 +27338,10 @@ export type TaskGlobalCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -26377,7 +27470,7 @@ export type GlobalPrepareStreamErrors = {
   /**
    * Server authentication required
    */
-  401: unknown
+  401: UnauthorizedError
   /**
    * Stream request body exceeds size limit
    */
@@ -26432,6 +27525,10 @@ export type GlobalUsageErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalUsageError = GlobalUsageErrors[keyof GlobalUsageErrors]
@@ -26451,6 +27548,15 @@ export type GlobalUserMemoryGetData = {
   query?: never
   url: "/global/user-memory"
 }
+
+export type GlobalUserMemoryGetErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalUserMemoryGetError = GlobalUserMemoryGetErrors[keyof GlobalUserMemoryGetErrors]
 
 export type GlobalUserMemoryGetResponses = {
   /**
@@ -26495,6 +27601,10 @@ export type GlobalUserMemoryUpdateErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Personal preferences were modified concurrently
    */
@@ -26552,6 +27662,10 @@ export type GlobalUserMemoryAddNoteErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalUserMemoryAddNoteError = GlobalUserMemoryAddNoteErrors[keyof GlobalUserMemoryAddNoteErrors]
@@ -26612,6 +27726,10 @@ export type GlobalUserMemoryDeleteNoteErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalUserMemoryDeleteNoteError = GlobalUserMemoryDeleteNoteErrors[keyof GlobalUserMemoryDeleteNoteErrors]
@@ -26658,6 +27776,15 @@ export type GlobalUserMemoryOrganizeData = {
   query?: never
   url: "/global/user-memory/organize"
 }
+
+export type GlobalUserMemoryOrganizeErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type GlobalUserMemoryOrganizeError = GlobalUserMemoryOrganizeErrors[keyof GlobalUserMemoryOrganizeErrors]
 
 export type GlobalUserMemoryOrganizeResponses = {
   /**
@@ -26709,6 +27836,10 @@ export type GlobalWebEmbedProbeErrors = {
    * Invalid probe URL
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalWebEmbedProbeError = GlobalWebEmbedProbeErrors[keyof GlobalWebEmbedProbeErrors]
@@ -26748,6 +27879,10 @@ export type GlobalWelcomeSuggestionsGetErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalWelcomeSuggestionsGetError =
@@ -26807,6 +27942,10 @@ export type GlobalWelcomeSuggestionsRefreshErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type GlobalWelcomeSuggestionsRefreshError =
@@ -26878,6 +28017,10 @@ export type GlobalWorkCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Work creation identity conflicts with its accepted input or target
    */
@@ -26951,6 +28094,10 @@ export type GoalDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -27013,6 +28160,10 @@ export type GoalUpdateTitleErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -27070,6 +28221,10 @@ export type InstanceDisposeErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Owned prompt controllers prevent this operation
    */
@@ -27129,6 +28284,10 @@ export type InteractionRejectErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -27229,6 +28388,10 @@ export type InteractionReplyErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -27291,6 +28454,10 @@ export type ServerLifecycleErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Unknown lifecycle occurrence
    */
   404: {
@@ -27324,6 +28491,10 @@ export type LogReadErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The requested or current log file is unavailable
    */
@@ -27380,6 +28551,10 @@ export type AppLogErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -27408,6 +28583,15 @@ export type LogExportData = {
   url: "/log/export"
 }
 
+export type LogExportErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type LogExportError = LogExportErrors[keyof LogExportErrors]
+
 export type LogExportResponses = {
   /**
    * Log support bundle ZIP
@@ -27423,6 +28607,15 @@ export type LogFilesData = {
   query?: never
   url: "/log/files"
 }
+
+export type LogFilesErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type LogFilesError = LogFilesErrors[keyof LogFilesErrors]
 
 export type LogFilesResponses = {
   /**
@@ -27457,6 +28650,10 @@ export type LogTailErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The requested or current log file is unavailable
    */
@@ -27507,6 +28704,10 @@ export type LspDefinitionErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -27559,6 +28760,10 @@ export type LspDiagnosticsErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -27609,6 +28814,10 @@ export type LspHoverErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
@@ -27662,6 +28871,10 @@ export type LspProblemsErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -27692,6 +28905,10 @@ export type MailboxDeleteManyErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -27734,6 +28951,10 @@ export type MailboxListErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type MailboxListError = MailboxListErrors[keyof MailboxListErrors]
@@ -27839,6 +29060,15 @@ export type MailboxReadAllData = {
   url: "/mailbox/read-all"
 }
 
+export type MailboxReadAllErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+}
+
+export type MailboxReadAllError = MailboxReadAllErrors[keyof MailboxReadAllErrors]
+
 export type MailboxReadAllResponses = {
   /**
    * Mailbox read-all result
@@ -27864,6 +29094,10 @@ export type MailboxDeleteErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -27907,6 +29141,10 @@ export type MailboxAcknowledgeErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -27958,6 +29196,10 @@ export type McpRemoveErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -28006,6 +29248,10 @@ export type McpStatusErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpStatusError = McpStatusErrors[keyof McpStatusErrors]
@@ -28061,6 +29307,10 @@ export type McpAddErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpAddError = McpAddErrors[keyof McpAddErrors]
@@ -28104,6 +29354,10 @@ export type McpAuthRemoveErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -28160,6 +29414,10 @@ export type McpAuthStartErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -28228,6 +29486,10 @@ export type McpAuthAuthenticateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -28310,6 +29572,10 @@ export type McpAuthCallbackErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -28368,6 +29634,10 @@ export type McpConnectErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -28432,6 +29702,10 @@ export type McpDisconnectErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -28481,6 +29755,10 @@ export type McpDiscoveryScanErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpDiscoveryScanError = McpDiscoveryScanErrors[keyof McpDiscoveryScanErrors]
@@ -28517,6 +29795,10 @@ export type McpDiscoveryDismissErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpDiscoveryDismissError = McpDiscoveryDismissErrors[keyof McpDiscoveryDismissErrors]
@@ -28563,6 +29845,10 @@ export type McpDiscoveryImportErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpDiscoveryImportError = McpDiscoveryImportErrors[keyof McpDiscoveryImportErrors]
@@ -28599,6 +29885,10 @@ export type McpProjectStatusErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpProjectStatusError = McpProjectStatusErrors[keyof McpProjectStatusErrors]
@@ -28637,6 +29927,10 @@ export type McpToolsErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type McpToolsError = McpToolsErrors[keyof McpToolsErrors]
@@ -28692,6 +29986,10 @@ export type MissionListErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type MissionListError = MissionListErrors[keyof MissionListErrors]
@@ -28793,6 +30091,10 @@ export type MissionSkillCatalogErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -28860,6 +30162,10 @@ export type MissionSkillDirectoryErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -28914,6 +30220,10 @@ export type MissionSkillSettingsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -28992,6 +30302,10 @@ export type MissionCreateDraftErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * The draft request is already bound or its Mission is being deleted
    */
@@ -29146,6 +30460,10 @@ export type MissionWakeErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -29242,6 +30560,10 @@ export type MissionDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -29322,6 +30644,10 @@ export type MissionAbortErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -29384,6 +30710,10 @@ export type MissionActivityCursorErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -29459,6 +30789,10 @@ export type MissionSetArchivedErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -29612,6 +30946,10 @@ export type MissionDispatchErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -29698,6 +31036,10 @@ export type MissionEditDraftErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -29815,6 +31157,10 @@ export type MissionProjectArchiveErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -29867,6 +31213,10 @@ export type MissionStatusErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -30103,6 +31453,10 @@ export type MissionRenameErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -30238,6 +31592,10 @@ export type PanelCapabilitiesErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PanelCapabilitiesError = PanelCapabilitiesErrors[keyof PanelCapabilitiesErrors]
@@ -30380,6 +31738,10 @@ export type PanelKnowledgeMemoryListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PanelKnowledgeMemoryListError = PanelKnowledgeMemoryListErrors[keyof PanelKnowledgeMemoryListErrors]
@@ -30435,6 +31797,10 @@ export type PanelKnowledgeMemorySearchErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PanelKnowledgeMemorySearchError = PanelKnowledgeMemorySearchErrors[keyof PanelKnowledgeMemorySearchErrors]
@@ -30491,6 +31857,10 @@ export type PanelKnowledgeMemoryDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -30540,6 +31910,10 @@ export type PanelKnowledgeMemoryGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -30645,6 +32019,10 @@ export type PanelMessageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Session or Task not found in the current project
    */
@@ -30778,6 +32156,10 @@ export type PanelMessageStreamErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Session or Task not found in the current project
    */
   404: {
@@ -30883,6 +32265,10 @@ export type PathGetErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PathGetError = PathGetErrors[keyof PathGetErrors]
@@ -30919,6 +32305,10 @@ export type PermissionListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PermissionListError = PermissionListErrors[keyof PermissionListErrors]
@@ -30955,6 +32345,10 @@ export type PermissionGrantsErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PermissionGrantsError = PermissionGrantsErrors[keyof PermissionGrantsErrors]
@@ -31025,6 +32419,10 @@ export type PermissionRevokeErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31069,6 +32467,10 @@ export type PermissionHistoryErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PermissionHistoryError = PermissionHistoryErrors[keyof PermissionHistoryErrors]
@@ -31153,6 +32555,10 @@ export type PermissionReplyErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Permission request or harness service not found
    */
   404:
@@ -31210,6 +32616,10 @@ export type ProjectListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ProjectListError = ProjectListErrors[keyof ProjectListErrors]
@@ -31259,6 +32669,10 @@ export type ProjectCurrentDeleteErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -31321,6 +32735,10 @@ export type ProjectCurrentErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31368,6 +32786,10 @@ export type ProjectCurrentUpdateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31412,6 +32834,10 @@ export type ProjectCurrentCleanupCandidatesErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -31488,6 +32914,10 @@ export type ProjectCurrentInitGitErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31549,6 +32979,10 @@ export type ProjectCurrentPromoteAnonymousErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -31619,6 +33053,10 @@ export type ProjectCurrentWorktreesErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31676,6 +33114,10 @@ export type ProjectWorktreeRemoveErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -31780,6 +33222,10 @@ export type ProjectDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31856,6 +33302,10 @@ export type ProjectUpdateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -31900,6 +33350,10 @@ export type ProviderListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ProviderListError = ProviderListErrors[keyof ProviderListErrors]
@@ -31950,6 +33404,10 @@ export type ProviderAuthErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ProviderAuthError2 = ProviderAuthErrors[keyof ProviderAuthErrors]
@@ -32021,6 +33479,10 @@ export type ProviderDiscoverModelsErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -32061,6 +33523,10 @@ export type ProviderDiscoveryScanErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -32115,6 +33581,10 @@ export type ProviderDiscoveryActivateErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Inspected provider candidate changed
    */
   409: ProviderDiscoveryStaleSelectionError
@@ -32162,6 +33632,10 @@ export type ProviderDiscoveryDismissErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ProviderDiscoveryDismissError = ProviderDiscoveryDismissErrors[keyof ProviderDiscoveryDismissErrors]
@@ -32199,6 +33673,10 @@ export type ProviderModelsRefreshErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -32255,6 +33733,10 @@ export type ProviderRefreshErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ProviderRefreshError = ProviderRefreshErrors[keyof ProviderRefreshErrors]
@@ -32305,6 +33787,10 @@ export type ProviderRemoveErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -32346,6 +33832,10 @@ export type ProviderAccountUsageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -32399,9 +33889,41 @@ export type ProviderAuthExecuteData = {
 
 export type ProviderAuthExecuteErrors = {
   /**
-   * Bad request
+   * Provider auth execution request rejected
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthProviderNotFound"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthMethodNotFound"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthMethodExecutionTypeMismatch"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthExecuteFailed"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -32464,9 +33986,29 @@ export type ProviderAuthPromptsData = {
 
 export type ProviderAuthPromptsErrors = {
   /**
-   * Bad request
+   * Provider auth prompt request rejected
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthProviderNotFound"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthMethodNotFound"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type ProviderAuthPromptsError = ProviderAuthPromptsErrors[keyof ProviderAuthPromptsErrors]
@@ -32542,6 +34084,10 @@ export type ProviderOauthAuthorizeErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -32610,6 +34156,10 @@ export type ProviderOauthCallbackErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Provider OAuth callback occurrence conflicts with the current credential or settlement
    */
@@ -32694,6 +34244,10 @@ export type ProviderOauthCancelErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -32768,6 +34322,10 @@ export type ProviderTestErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -32807,6 +34365,10 @@ export type PtyListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PtyListError = PtyListErrors[keyof PtyListErrors]
@@ -32851,6 +34413,10 @@ export type PtyCreateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type PtyCreateError = PtyCreateErrors[keyof PtyCreateErrors]
@@ -32889,6 +34455,10 @@ export type PtyRemoveErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -32936,6 +34506,10 @@ export type PtyGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -32990,6 +34564,10 @@ export type PtyUpdateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -33039,6 +34617,10 @@ export type PtyInputErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -33086,6 +34668,10 @@ export type PtyOutputErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -33159,6 +34745,10 @@ export type QuestionListErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type QuestionListError = QuestionListErrors[keyof QuestionListErrors]
@@ -33202,6 +34792,10 @@ export type QuestionRejectErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -33264,6 +34858,10 @@ export type QuestionReplyErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -33297,6 +34895,10 @@ export type ServerRestartData = {
 }
 
 export type ServerRestartErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * A live lifecycle occurrence owns the process
    */
@@ -33380,6 +34982,10 @@ export type SessionListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SessionListError = SessionListErrors[keyof SessionListErrors]
@@ -33451,6 +35057,10 @@ export type SessionCreateErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -33527,6 +35137,10 @@ export type SessionListGlobalErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SessionListGlobalError = SessionListGlobalErrors[keyof SessionListGlobalErrors]
@@ -33566,6 +35180,10 @@ export type SessionProvisionErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Provisioned session was deleted
    */
@@ -33615,6 +35233,10 @@ export type SessionStatusErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SessionStatusError = SessionStatusErrors[keyof SessionStatusErrors]
@@ -33659,6 +35281,10 @@ export type SessionDeleteErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -33751,6 +35377,10 @@ export type SessionGetErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -33802,6 +35432,10 @@ export type SessionUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -33863,6 +35497,10 @@ export type SessionAbortErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -33926,6 +35564,10 @@ export type SessionChildrenErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -34012,6 +35654,10 @@ export type SessionCommandErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -34214,6 +35860,10 @@ export type SessionComposerPredictionErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -34284,6 +35934,10 @@ export type SessionConfigGetErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -34466,6 +36120,10 @@ export type SessionConfigUpdateErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -34541,6 +36199,10 @@ export type SessionContextErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -34742,6 +36404,10 @@ export type SessionConversationErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -35363,6 +37029,10 @@ export type SessionConversationHistoryErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -35884,6 +37554,10 @@ export type SessionDiffErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Session or message not found
    */
   404: {
@@ -35937,6 +37611,10 @@ export type SessionEventsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36040,6 +37718,10 @@ export type SessionForkErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -36108,6 +37790,10 @@ export type SessionForksErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -36160,6 +37846,10 @@ export type SessionHarnessStreamErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36217,6 +37907,10 @@ export type SessionInboxClearErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -36267,6 +37961,10 @@ export type SessionInboxGetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36322,9 +38020,23 @@ export type SessionInboxEnqueueData = {
 
 export type SessionInboxEnqueueErrors = {
   /**
-   * Bad request
+   * Invalid session inbox request or unsupported archived/lane operation
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36401,9 +38113,23 @@ export type SessionInboxResumeData = {
 
 export type SessionInboxResumeErrors = {
   /**
-   * Bad request
+   * Invalid session inbox request or unsupported archived/lane operation
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36457,9 +38183,23 @@ export type SessionInboxRemoveData = {
 
 export type SessionInboxRemoveErrors = {
   /**
-   * Bad request
+   * Invalid session inbox request or unsupported archived/lane operation
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36533,9 +38273,23 @@ export type SessionInboxUpdateData = {
 
 export type SessionInboxUpdateErrors = {
   /**
-   * Bad request
+   * Invalid session inbox request or unsupported archived/lane operation
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36649,6 +38403,10 @@ export type SessionInitErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * A declarative hook blocked the requested operation
    */
   403: {
@@ -36758,6 +38516,10 @@ export type SessionInstructionsErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -36805,6 +38567,10 @@ export type InteractiveArtifactReadSessionArtifactErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36864,6 +38630,10 @@ export type InteractiveArtifactEventsMcpAppErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -36932,6 +38702,10 @@ export type InteractiveArtifactRequestMcpAppErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * MCP App request is outside the bound authority
    */
@@ -37022,6 +38796,10 @@ export type SessionMessagesErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -37083,7 +38861,7 @@ export type SessionPromptData = {
 
 export type SessionPromptErrors = {
   /**
-   * Invalid session request, model or configuration
+   * Invalid session request, model, configuration, or archived session state
    */
   400:
     | BadRequestError
@@ -37105,9 +38883,19 @@ export type SessionPromptErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -37166,6 +38954,10 @@ export type SessionPromptErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+  /**
+   * Upstream provider failure or invalid compaction summary during turn preparation
+   */
+  502: CompactionSummaryInvalidError | CompactionContinuationMissingError | ApiError
   /**
    * The runtime is temporarily closed to new executions or saved Provider credentials could not be read
    */
@@ -37310,6 +39102,10 @@ export type SessionDeleteMessageErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -37363,6 +39159,10 @@ export type SessionMessageErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -37422,6 +39222,10 @@ export type PartDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -37479,6 +39283,10 @@ export type SessionMessagePartErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -37538,6 +39346,10 @@ export type PartUpdateErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -37584,6 +39396,10 @@ export type SessionNativeControlEventsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -37652,6 +39468,10 @@ export type SessionRewindErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -37736,7 +39556,7 @@ export type SessionShellData = {
 
 export type SessionShellErrors = {
   /**
-   * Invalid session request, model or configuration
+   * Invalid session request, model, configuration, or archived session state
    */
   400:
     | BadRequestError
@@ -37758,9 +39578,19 @@ export type SessionShellErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -37849,6 +39679,10 @@ export type SessionSideChatsErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -37900,6 +39734,10 @@ export type SessionCreateSideChatErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -37968,6 +39806,10 @@ export type SessionSummarizeErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -37993,9 +39835,9 @@ export type SessionSummarizeErrors = {
         name: "RootSessionExecutionAuthorityError"
       }
   /**
-   * Model returned an incomplete or unusable compaction summary
+   * Upstream provider failure or incomplete compaction summary
    */
-  502: CompactionSummaryInvalidError
+  502: CompactionSummaryInvalidError | CompactionContinuationMissingError | ApiError
 }
 
 export type SessionSummarizeError = SessionSummarizeErrors[keyof SessionSummarizeErrors]
@@ -38037,6 +39879,10 @@ export type SessionTodoErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -38084,6 +39930,10 @@ export type SessionTraceErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -38155,6 +40005,10 @@ export type SessionTurnArtifactsErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -38213,6 +40067,10 @@ export type SessionUsageErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -38242,6 +40100,10 @@ export type ServerShutdownData = {
 }
 
 export type ServerShutdownErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Supervisor identity mismatch, or a live lifecycle occurrence owns the process
    */
@@ -38294,6 +40156,10 @@ export type AppSkillsErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type AppSkillsError = AppSkillsErrors[keyof AppSkillsErrors]
@@ -38385,6 +40251,10 @@ export type SkillDirectoriesErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillDirectoriesError = SkillDirectoriesErrors[keyof SkillDirectoriesErrors]
@@ -38488,6 +40358,10 @@ export type SkillImportFileErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillImportFileError = SkillImportFileErrors[keyof SkillImportFileErrors]
@@ -38540,6 +40414,10 @@ export type SkillInstallErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillInstallError = SkillInstallErrors[keyof SkillInstallErrors]
@@ -38580,6 +40458,10 @@ export type SkillInstalledErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillInstalledError = SkillInstalledErrors[keyof SkillInstalledErrors]
@@ -38696,6 +40578,10 @@ export type SkillIssuesErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillIssuesError = SkillIssuesErrors[keyof SkillIssuesErrors]
@@ -38752,6 +40638,10 @@ export type SkillMarketErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillMarketError = SkillMarketErrors[keyof SkillMarketErrors]
@@ -38805,6 +40695,10 @@ export type SkillMarketDetailErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Upstream service failure
    */
@@ -38879,6 +40773,10 @@ export type SkillMarketInstallErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
@@ -38928,6 +40826,10 @@ export type SkillMarketSearchErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Upstream service failure
    */
@@ -39005,6 +40907,10 @@ export type SkillSetMountOverrideErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillSetMountOverrideError = SkillSetMountOverrideErrors[keyof SkillSetMountOverrideErrors]
@@ -39180,6 +41086,10 @@ export type SkillBatchMountOverrideErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillBatchMountOverrideError = SkillBatchMountOverrideErrors[keyof SkillBatchMountOverrideErrors]
@@ -39358,6 +41268,10 @@ export type SkillMountsErrors = {
    * Bad request or missing project directory
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillMountsError = SkillMountsErrors[keyof SkillMountsErrors]
@@ -39536,6 +41450,10 @@ export type SkillPolicyErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillPolicyError = SkillPolicyErrors[keyof SkillPolicyErrors]
@@ -39580,6 +41498,10 @@ export type SkillRemoveErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillRemoveError = SkillRemoveErrors[keyof SkillRemoveErrors]
@@ -39626,6 +41548,10 @@ export type SkillUpdateErrors = {
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SkillUpdateError = SkillUpdateErrors[keyof SkillUpdateErrors]
@@ -39697,6 +41623,10 @@ export type SpaceListArtifactsErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type SpaceListArtifactsError = SpaceListArtifactsErrors[keyof SpaceListArtifactsErrors]
@@ -39870,6 +41800,10 @@ export type SpaceGetArtifactErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -40030,6 +41964,10 @@ export type SpaceSetArtifactPinErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -40347,6 +42285,12 @@ export type TaskCreateErrors = {
         data: {
           [key: string]: unknown
         }
+        name: "PromptProfilePackageCorruptError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
         name: "ProviderModelNotFoundError"
       }
     | {
@@ -40357,6 +42301,10 @@ export type TaskCreateErrors = {
       }
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -40485,6 +42433,10 @@ export type TaskDeleteErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -40553,6 +42505,10 @@ export type TaskGetErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -40790,6 +42746,10 @@ export type TaskSetArchivedErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -40899,6 +42859,10 @@ export type TaskReadConversationArtifactErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -40944,6 +42908,10 @@ export type TaskBindingsErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -40995,6 +42963,10 @@ export type TaskBoardErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -41897,6 +43869,10 @@ export type TaskBriefErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -41953,6 +43929,10 @@ export type BrowserPreviewTaskTargetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -42047,6 +44027,10 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -42225,6 +44209,10 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -42429,6 +44417,10 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -42505,6 +44497,10 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -42563,6 +44559,10 @@ export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -42633,6 +44633,10 @@ export type BrowserPreviewSelectTaskTargetErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -42723,6 +44727,10 @@ export type TaskUpdateBudgetErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -42778,6 +44786,10 @@ export type TaskBuildObservationContentErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -42850,6 +44862,10 @@ export type TaskCancelErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -43030,6 +45046,10 @@ export type TaskConversationErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -44419,6 +46439,10 @@ export type TaskConversationBoardErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -45323,6 +47347,10 @@ export type TaskConversationEventsErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -45402,6 +47430,10 @@ export type TaskConversationHistoryErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -45943,6 +47975,10 @@ export type TaskConversationSessionErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -46251,6 +48287,10 @@ export type TaskDebugTaskRootIngressesErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -46301,7 +48341,7 @@ export type TaskDebugTaskRootIngressesResponses = {
                 state: "host_fault"
               }
             | {
-                reason: "semantic_limit" | "activation_limit" | "deadline"
+                reason: "semantic_limit" | "activation_limit" | "deadline" | "runtime_error"
                 state: "exhausted"
               }
             | {
@@ -46379,6 +48419,10 @@ export type TaskEventsErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -46427,6 +48471,10 @@ export type TaskInteractionsErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -46547,6 +48595,10 @@ export type TaskMessageErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -46625,6 +48677,10 @@ export type TaskOperatorModelContextErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -46674,6 +48730,10 @@ export type TaskProgressErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -47109,6 +49169,10 @@ export type TaskProjectArchiveErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -47151,7 +49215,6 @@ export type TaskRewindData = {
       | {
           kind: "message"
           messageID: string
-          partID?: string
           sessionID: string
         }
     reason?: string
@@ -47179,6 +49242,10 @@ export type TaskRewindErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -47236,6 +49303,10 @@ export type TaskClearRewindCursorErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -47287,6 +49358,10 @@ export type TaskSessionCancelErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -47378,6 +49453,10 @@ export type TaskSessionOperatorSteerErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -47435,6 +49514,10 @@ export type TaskStatusErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -47635,6 +49718,10 @@ export type TaskUpdateTitleErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -47685,6 +49772,10 @@ export type TaskTraceErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -47747,6 +49838,10 @@ export type TaskTranscriptErrors = {
    */
   400: BadRequestError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -47797,6 +49892,10 @@ export type TaskTurnArtifactsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -47861,6 +49960,10 @@ export type TaskTurnArtifactDetailsErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -48112,6 +50215,10 @@ export type TaskListErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type TaskListError = TaskListErrors[keyof TaskListErrors]
@@ -48226,6 +50333,10 @@ export type TerminalOpenErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type TerminalOpenError = TerminalOpenErrors[keyof TerminalOpenErrors]
@@ -48262,6 +50373,10 @@ export type TerminalProfilesErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type TerminalProfilesError = TerminalProfilesErrors[keyof TerminalProfilesErrors]
@@ -48307,6 +50422,10 @@ export type VcsGetErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -48348,6 +50467,10 @@ export type VcsSwitchBranchErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * VCS branch prerequisite is not satisfied
    */
@@ -48400,6 +50523,10 @@ export type VcsCreateBranchErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Git prerequisite is not satisfied
    */
@@ -48458,6 +50585,10 @@ export type VcsBranchesErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * VCS branch prerequisite is not satisfied
    */
   412: {
@@ -48511,6 +50642,10 @@ export type VcsCommitErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * VCS commit prerequisite is not satisfied
    */
   412: {
@@ -48562,6 +50697,10 @@ export type VcsCommitMessageStreamErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -48633,6 +50772,10 @@ export type VcsDiffErrors = {
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * VCS diff prerequisite is not satisfied
    */
   412: {
@@ -48689,6 +50832,10 @@ export type VcsDiscardErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Reviewed Git object changed
    */
   409: VcsReviewConflictError
@@ -48740,6 +50887,10 @@ export type VcsLogErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -48790,6 +50941,10 @@ export type VcsPushErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * VCS push prerequisite is not satisfied
    */
@@ -48847,6 +51002,10 @@ export type VcsReviewErrors = {
       }
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Cannot resolve the comparison
    */
@@ -48909,6 +51068,10 @@ export type VcsStageErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -48957,6 +51120,10 @@ export type VcsStashesErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Git prerequisite is not satisfied
    */
@@ -49010,6 +51177,10 @@ export type VcsStashPushErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -49062,6 +51233,10 @@ export type VcsStashApplyErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Reviewed Git object changed
    */
@@ -49119,6 +51294,10 @@ export type VcsStashDropErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Reviewed Git object changed
    */
   409: VcsReviewConflictError
@@ -49171,6 +51350,10 @@ export type VcsStatusErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Git prerequisite is not satisfied
    */
@@ -49227,6 +51410,10 @@ export type VcsUnstageErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -49274,6 +51461,10 @@ export type WorkLedgerListErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type WorkLedgerListError = WorkLedgerListErrors[keyof WorkLedgerListErrors]
@@ -49424,6 +51615,10 @@ export type WorkLedgerListArchivedErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
 }
 
 export type WorkLedgerListArchivedError = WorkLedgerListArchivedErrors[keyof WorkLedgerListArchivedErrors]
@@ -49551,6 +51746,10 @@ export type WorkLedgerEventsData = {
 }
 
 export type WorkLedgerEventsErrors = {
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -49694,6 +51893,10 @@ export type WorkLedgerSetItemPinnedErrors = {
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Not found
    */
   404: {
@@ -49737,6 +51940,10 @@ export type WorkLedgerSetProjectPinnedErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -49783,6 +51990,10 @@ export type WorkLedgerSelectionErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Not found
    */
@@ -49927,6 +52138,10 @@ export type WorkCapabilityGetErrors = {
    */
   400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -49966,6 +52181,10 @@ export type WorkCapabilityUpdateErrors = {
    * Bad request
    */
   400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
   /**
    * Internal server error
    */
