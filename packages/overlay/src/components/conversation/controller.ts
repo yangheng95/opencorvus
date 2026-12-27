@@ -35,7 +35,6 @@ import { showAppDialog } from "../../services/app-dialog"
 import {
   projectDirectoryHints,
   projectDirectoryKey,
-  projectDisplayName,
   projectLedgerDisplayName,
 } from "../../utils/project-directory"
 import { retrySelectedTaskSelection } from "../../services/task"
@@ -385,10 +384,13 @@ export function createConversationController(props: ConversationProps): Conversa
     return String(sessionBoard()?.directory || session?.directory || "").trim()
   }
   const homeProjectDirectory = () => selectedSessionDirectory() || settingsStore.directory.trim()
-  const homeProjectName = (directory: string, customName?: string) => {
-    const label = { directory, customName, unknownName: directory, implicitProjectName: t("work_ledger.implicit_project_row") }
-    return customName?.trim() ? projectDisplayName(label) : projectLedgerDisplayName(label)
-  }
+  const homeProjectName = (directory: string, customName?: string) =>
+    projectLedgerDisplayName({
+      directory,
+      customName,
+      unknownName: directory,
+      implicitProjectName: t("work_ledger.implicit_project_row"),
+    })
   const homeProjectLabel = createMemo(() => {
     if (!homeContentActive()) return ""
     const directory = homeProjectDirectory()

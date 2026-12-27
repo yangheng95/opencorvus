@@ -413,6 +413,12 @@ export function createPaletteCommands(
       },
     })
 
+    const restoreOriginFocus = (origin?: HTMLElement | null) => {
+      if (origin?.isConnected && origin.getClientRects().length > 0 && !origin.closest("[inert], [hidden]")) {
+        origin.focus({ preventScroll: true })
+      }
+    }
+
     for (const section of CONFIG_SECTIONS) {
       const general = section.id === "general"
       const settingKeywords = general ? "settings config preferences 设置 配置 偏好 通用" : "settings config 设置 配置"
@@ -425,7 +431,11 @@ export function createPaletteCommands(
         keywords: `${settingKeywords} ${configSectionSearchText(section, t)}`,
         icon: "config-general",
         visibleWhenEmpty: general,
-        run: () => openConfigDialog(section.id),
+        runAfterClose: true,
+        run: (context) => {
+          restoreOriginFocus(context?.returnFocusTarget)
+          return openConfigDialog(section.id)
+        },
       })
     }
 
@@ -466,10 +476,7 @@ export function createPaletteCommands(
       icon: "log-lines",
       runAfterClose: true,
       run: (context) => {
-        const origin = context?.returnFocusTarget
-        if (origin?.isConnected && origin.getClientRects().length > 0 && !origin.closest("[inert], [hidden]")) {
-          origin.focus({ preventScroll: true })
-        }
+        restoreOriginFocus(context?.returnFocusTarget)
         window.dispatchEvent(new CustomEvent("oc:open-logs"))
       },
     })

@@ -48,6 +48,8 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const empty = () => resolveArtifactSpaceEmptyState({
     hasActiveFilters: hasActiveFilters(), includeArchived: includeArchived(),
   })
+  let searchInputRef: HTMLInputElement | undefined
+  let includeArchivedRef: HTMLButtonElement | undefined
   type OwnerFilterOption = ReturnType<typeof ownerOptions>[number]
   type SortFilterOption = ReturnType<typeof sortOptions>[number]
 
@@ -118,6 +120,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
           class="artifact-space__search"
           inputDataUI="space-search-input"
           clearDataUI="space-search-clear"
+          inputRef={(element) => { searchInputRef = element }}
           value={searchInput()}
           placeholder={t("space.search_placeholder")}
           clearLabel={t("common.clear")}
@@ -190,6 +193,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             </span>
           </Button>
           <Button
+            ref={(element) => { includeArchivedRef = element }}
             type="button"
             variant={includeArchived() ? "solid" : "ghost"}
             size="sm"
@@ -301,7 +305,16 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                 <strong>{t(empty().titleKey)}</strong>
                 <p>{t(empty().descKey)}</p>
                 <Show when={empty().action === "clear_filters"}>
-                  <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearAllFilters}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    onClick={() => {
+                      if (searchInputRef?.isConnected) searchInputRef.focus({ preventScroll: true })
+                      clearAllFilters()
+                    }}
+                  >
                     {t("files.clear_filters")}
                   </Button>
                 </Show>
@@ -312,7 +325,10 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                     size="sm"
                     tone="neutral"
                     data-ui="space-empty-include-archived"
-                    onClick={() => setIncludeArchived(true)}
+                    onClick={() => {
+                      if (includeArchivedRef?.isConnected) includeArchivedRef.focus({ preventScroll: true })
+                      setIncludeArchived(true)
+                    }}
                   >
                     {t("space.empty.include_archived_action")}
                   </Button>

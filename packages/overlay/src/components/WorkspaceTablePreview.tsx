@@ -50,9 +50,53 @@ export function WorkspaceTablePreview(props: {
   const [editing, setEditing] = createSignal<TableCell & { owner: TableOwner; doc: DelimitedDocument }>()
   const [failure, setFailure] = createSignal<"" | "table_edit.conflict" | "table_edit.composing" | DelimitedEditError | DelimitedTableLimitError>("")
   const controller = new AbortController()
+  let previewRef: HTMLDivElement | undefined
   let input: HTMLTextAreaElement | undefined
   let buffer = ""
   let composing = false
+
+  function captureEditCellTarget(el: HTMLElement | null | undefined) {
+    const td = el?.closest("td")
+    const region =
+      td?.closest<HTMLElement>('[role="region"]') ??
+      previewRef?.querySelector<HTMLElement>('[role="region"]')
+    const committed = td
+      ? { sourceRecord: td.dataset.sourceRecord ?? "", column: td.dataset.column ?? "" }
+      : undefined
+    return { region, committed }
+  }
+
+  function focusPostEditTarget(
+    region: HTMLElement | null | undefined,
+    committed: { sourceRecord: string; column: string } | undefined,
+    action: TableCommitAction,
+  ) {
+    if (!committed || !region?.isConnected) return
+    const visibleCells = Array.from(
+      region.querySelectorAll<HTMLElement>("td[data-source-record][data-column][tabindex]"),
+    )
+    const targetKey = resolveTablePostCommitTarget(
+      visibleCells.map((cell) => ({
+        sourceRecord: cell.dataset.sourceRecord ?? "",
+        column: cell.dataset.column ?? "",
+      })),
+      committed,
+      action,
+    )
+    const targetCell = targetKey
+      ? visibleCells.find(
+          (cell) =>
+            cell.dataset.sourceRecord === targetKey.sourceRecord &&
+            cell.dataset.column === targetKey.column,
+        )
+      : undefined
+    if (targetCell && targetCell.isConnected) {
+      revealCell(region, targetCell)
+      targetCell.focus({ preventScroll: true })
+    } else if (region.isConnected) {
+      region.focus({ preventScroll: true })
+    }
+  }
   const message = (error: unknown) => {
     if (typeof error === "string") return t(error)
     if (error instanceof DelimitedTableLimitError) return t("file_editor.table_limit", {
@@ -148,6 +192,34 @@ export function WorkspaceTablePreview(props: {
       const owner = props.owner
       const original = doc.records[sourceRecord]
       const preview = original.map(value => JSON.stringify(value)).join(" · ")
+      const region = previewRef?.querySelector<HTMLElement>('[role="region"]') ?? undefined
+      const visibleDeleteButtons = () =>
+        Array.from(region?.querySelectorAll<HTMLButtonElement>('button[data-ui="table-delete-row"]:not(:disabled)') ?? [])
+      const visibleRows = Array.from(region?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])
+      const rowIndex = visibleRows.findIndex(
+        (tr) => tr.querySelector(`td[data-source-record="${sourceRecord}"]`) !== null,
+      )
+      const deletedRowIndex = rowIndex >= 0 ? rowIndex : 0
+      const activeEl = globalThis.document.activeElement
+      const triggerButton =
+        (rowIndex >= 0
+          ? visibleRows[rowIndex]?.querySelector<HTMLButtonElement>('button[data-ui="table-delete-row"]')
+          : null) ??
+        (activeEl instanceof HTMLButtonElement && region?.contains(activeEl)
+          ? activeEl
+          : null)
+      let deleted = false
+      const resolveDeleteReturnTarget = () => {
+        if (!region?.isConnected) return null
+        if (!deleted) return triggerButton?.isConnected ? triggerButton : null
+        const remaining = visibleDeleteButtons()
+        const target = remaining[Math.min(deletedRowIndex, remaining.length - 1)]
+        if (target?.isConnected) {
+          revealCell(region, target.closest("td") ?? target)
+          return target
+        }
+        return region
+      }
       const result = await showAppDialog({
         title: t("table_edit.delete"),
         message: t("table_edit.confirm_delete", {
@@ -156,10 +228,23 @@ export function WorkspaceTablePreview(props: {
         }),
         okLabel: t("common.delete"), okTone: "danger", cancel: true, signal: controller.signal,
         openingGuard: () => editor.ready && sameTableOwner(owner, props.owner),
+        returnFocusTarget: resolveDeleteReturnTarget,
       })
       if (result.confirmed && !controller.signal.aborted) {
-        if (editor.ready) apply(doc, owner, { kind: "delete", sourceRecord, original })
-        else setFailure("table_edit.conflict")
+        if (editor.ready) {
+          if (apply(doc, owner, { kind: "delete", sourceRecord, original })) {
+            deleted = true
+            const focusSurviving = () => {
+              if (controller.signal.aborted || !region?.isConnected) return
+              const target = resolveDeleteReturnTarget()
+              if (target?.isConnected) target.focus({ preventScroll: true })
+            }
+            focusSurviving()
+            queueMicrotask(() => {
+              if (globalThis.document.activeElement === globalThis.document.body) focusSurviving()
+            })
+          }
+        } else setFailure("table_edit.conflict")
       }
     },
     render() {
@@ -200,11 +285,7 @@ export function WorkspaceTablePreview(props: {
               syncPendingDirty()
               return
             }
-            const td = el.closest("td")
-            const region = td?.closest<HTMLElement>('[role="region"]')
-            const committed = td
-              ? { sourceRecord: td.dataset.sourceRecord ?? "", column: td.dataset.column ?? "" }
-              : undefined
+            const { region, committed } = captureEditCellTarget(el)
             const action: TableCommitAction = isEscape
               ? "escape"
               : isTab
@@ -214,41 +295,40 @@ export function WorkspaceTablePreview(props: {
                 : "enter"
             if (isEscape) cancel()
             else if (!commit()) return
-            if (committed && region?.isConnected) {
-              const visibleCells = Array.from(
-                region.querySelectorAll<HTMLElement>("td[data-source-record][data-column][tabindex]"),
-              )
-              const targetKey = resolveTablePostCommitTarget(
-                visibleCells.map((cell) => ({
-                  sourceRecord: cell.dataset.sourceRecord ?? "",
-                  column: cell.dataset.column ?? "",
-                })),
-                committed,
-                action,
-              )
-              const targetCell = targetKey
-                ? visibleCells.find(
-                    (cell) =>
-                      cell.dataset.sourceRecord === targetKey.sourceRecord &&
-                      cell.dataset.column === targetKey.column,
-                  )
-                : undefined
-              if (targetCell && targetCell.isConnected) {
-                revealCell(region, targetCell)
-                targetCell.focus({ preventScroll: true })
-              } else if (region.isConnected) {
-                region.focus({ preventScroll: true })
-              }
-            }
+            focusPostEditTarget(region, committed, action)
           }} />
-        <Button type="button" size="sm" variant="outline" tone="accent" onClick={commit}>{t("table_edit.apply")}</Button>
-        <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={cancel}>{t("common.cancel")}</Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          tone="accent"
+          onClick={(event) => {
+            const { region, committed } = captureEditCellTarget(input ?? event.currentTarget)
+            if (!commit()) return
+            focusPostEditTarget(region, committed, "enter")
+          }}
+        >
+          {t("table_edit.apply")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          tone="neutral"
+          onClick={(event) => {
+            const { region, committed } = captureEditCellTarget(input ?? event.currentTarget)
+            cancel()
+            focusPostEditTarget(region, committed, "escape")
+          }}
+        >
+          {t("common.cancel")}
+        </Button>
       </div>
     },
   }
 
   return (
-    <div class="file-editor-table-preview">
+    <div ref={previewRef} class="file-editor-table-preview">
       <Show when={table()} fallback={<Feedback tone="info" data-ui="table-edit-error">{message(document())}</Feedback>}>
         {payload => <>
           <Show when={stale() || failure()}>

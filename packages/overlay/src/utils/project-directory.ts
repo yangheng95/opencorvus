@@ -59,6 +59,16 @@ export function projectDisplayName(input: ProjectDisplayNameInput): string {
 
 export function projectLedgerDisplayName(input: ProjectDisplayNameInput & { implicitProjectName: string }): string {
   if (isImplicitProjectDirectory(input.directory)) {
+    const customName = String(input.customName || "").trim()
+    const folder =
+      pathWithForwardSeparators(input.directory, input.directory)
+        .replace(/\/+$/, "")
+        .split("/")
+        .filter(Boolean)
+        .at(-1) ?? ""
+    if (customName && customName.toLowerCase() !== folder.toLowerCase()) {
+      return customName
+    }
     return `${input.implicitProjectName} ${implicitProjectSuffix(input.directory)}`
   }
   return projectDisplayName(input)
