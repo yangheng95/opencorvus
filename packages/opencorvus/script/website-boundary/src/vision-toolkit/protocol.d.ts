@@ -272,18 +272,28 @@ export declare class VisionToolkitError extends VisionToolkitError_base {
     constructor(code: VisionErrorCode, message: string, options?: ErrorOptions);
     get code(): "VISION_INVALID_ARGUMENT" | "VISION_COMPARE_PATH_REQUIRED" | "VISION_UNSUPPORTED_MEDIA" | "VISION_IMAGE_TOO_LARGE" | "VISION_DECODE_FAILED";
 }
-export declare const VisionInspectParamsSchema: z.ZodObject<{
-    action: z.ZodEnum<{
-        inspect: "inspect";
-        diff: "diff";
-        grid: "grid";
-    }>;
+export declare const VisionInspectParamsSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     filePath: z.ZodString;
     comparePath: z.ZodOptional<z.ZodString>;
     maxColors: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
     gridDivisions: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
     threshold: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
-}, z.core.$strict>;
+    action: z.ZodLiteral<"inspect">;
+}, z.core.$strict>, z.ZodObject<{
+    filePath: z.ZodString;
+    comparePath: z.ZodOptional<z.ZodString>;
+    maxColors: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
+    gridDivisions: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
+    threshold: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
+    action: z.ZodLiteral<"grid">;
+}, z.core.$strict>, z.ZodObject<{
+    comparePath: z.ZodString;
+    filePath: z.ZodString;
+    maxColors: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
+    gridDivisions: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
+    threshold: z.ZodOptional<z.ZodPreprocess<z.ZodNumber, unknown>>;
+    action: z.ZodLiteral<"diff">;
+}, z.core.$strict>], "action">;
 export type VisionInspectParams = z.infer<typeof VisionInspectParamsSchema>;
 export interface NormalizedBox1000 {
     x1: number;
