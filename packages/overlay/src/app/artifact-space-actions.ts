@@ -198,7 +198,7 @@ export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem): Pro
   let attempts = 0
   const retry = () => {
     if (!receipt.owns() || sendContextToChat(formatted, receipt.target)) return
-    if (++attempts < 12) window.setTimeout(retry, 80)
+    if (++attempts < 60) window.setTimeout(retry, 100)
   }
   retry()
 }
