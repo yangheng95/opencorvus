@@ -195,6 +195,11 @@ function summarizeTools(messages: { info: Message.Info; parts: (Message.ToolPart
 
 export async function projectAgentMessageEvidence(taskID: string, rawInput: unknown) {
   const { sources, mode = "full", inventory_before, evidence_reads = [] } = ReadAgentMessageInputSchema.parse(rawInput)
+  if (mode !== "full" && (inventory_before?.length ?? 0) > 0) {
+    throw new TaskEvidenceSourceError(
+      `inventory_before pagination cursors are only supported when mode="full" (received mode="${mode}").`,
+    )
+  }
   for (const cursor of inventory_before ?? []) {
     if (!sources.some((source) => sourceKey(source) === sourceKey(cursor.source))) {
       throw new TaskEvidenceSourceError(`Inventory cursor does not name a selected source: ${sourceKey(cursor.source)}`)

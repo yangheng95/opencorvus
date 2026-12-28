@@ -46,8 +46,16 @@ function safeArchiveSegment(value: string): string {
   return cleaned
 }
 
+export function formatProjectArchiveZipPath(
+  parts: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const joined = parts.join("/")
+  return platform === "win32" ? joined.replace(/\\/g, "/") : joined
+}
+
 function zipPath(...parts: string[]): string {
-  return parts.join("/").replace(/\\/g, "/")
+  return formatProjectArchiveZipPath(parts)
 }
 
 function assertRelativeProjectFile(relativePath: string): void {

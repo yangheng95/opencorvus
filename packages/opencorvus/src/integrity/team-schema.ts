@@ -37,7 +37,20 @@ export const IntegrityCheckItemSchema = z
   })
   .strict()
 
-export const IntegrityFindingSchema = z
+export function enforceIntegrityFindingTraceability(
+  value: { requirementIDs: readonly string[]; specIDs: readonly string[]; userRequestQuotes: readonly string[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.requirementIDs.length > 0 || value.specIDs.length > 0 || value.userRequestQuotes.length > 0) return
+  ctx.addIssue({
+    code: "custom",
+    path: ["requirementIDs"],
+    message:
+      "Every finding must cite at least one REQ-N in requirementIDs, AcceptanceSpec ID in specIDs, or literal user-request substring in userRequestQuotes.",
+  })
+}
+
+export const IntegrityFindingObjectSchema = z
   .object({
     id: z.string().min(1),
     checkIDs: z
@@ -67,6 +80,8 @@ export const IntegrityFindingSchema = z
     consensus: z.enum(["agreed", "disputed", "unresolved"]),
   })
   .strict()
+
+export const IntegrityFindingSchema = IntegrityFindingObjectSchema.superRefine(enforceIntegrityFindingTraceability)
 
 export type IntegrityFinding = z.infer<typeof IntegrityFindingSchema>
 

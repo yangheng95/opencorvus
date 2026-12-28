@@ -24,6 +24,12 @@ export function isHostKillingCommand(command: string): boolean {
  * Operating on AST invocations prevents false positives on commit messages, grep
  * patterns, or echo text while still blocking direct or subshell-wrapped kills.
  */
+const KILL_COMMAND_QUERY_FLAGS = /^(?:-h|--help|-V|--version|-l|--list|-L|--list-signals)$/
+
+function isReadOnlyKillQuery(args: readonly string[]): boolean {
+  return args.length > 0 && args.every((arg) => KILL_COMMAND_QUERY_FLAGS.test(arg))
+}
+
 export function isHostKillingInvocations(
   invocations: ReadonlyArray<{ executable: string; arguments: readonly string[] }>,
 ): boolean {
@@ -31,7 +37,7 @@ export function isHostKillingInvocations(
     const rawBase = inv.executable.trim().split(/[\\/]/).at(-1) ?? ""
     const execName = rawBase.replace(/\.exe$/i, "").toLowerCase()
     const args = inv.arguments
-    if (execName === "killall" || execName === "pkill") return true
+    if ((execName === "killall" || execName === "pkill") && !isReadOnlyKillQuery(args)) return true
     if (execName === "taskkill" && args.some((arg) => /^\/im(?:$|:|=)/i.test(arg))) return true
     if ((execName === "stop-process" || execName === "spps") && args.some((arg) => /^-(?:process)?name$/i.test(arg))) {
       return true

@@ -555,11 +555,20 @@
 3. **架构既定决策项**：`F-194`（`specs/current/architecture/02-data.md:584` 与 `07-panel.md:8927` 已在 `0020-stateless-squad-task` 明确退役 `task_completion_decision` 并禁止从评审/会话状态合成验收结论，需产品层面决定是否下线看板遗留 `accepted` 展示块而非私自合成）。
 
 ### 5.6 Batch 2 实际执行与验证记录（交付账本）
+- **交付提交**：`821115589`（已推送至 `origin/main`，全量 pre-push 门禁通过）。
 - **实施范围**：完成全部 9 组干净文件 P1 根因整改包（`B2-01 ~ B2-09`，共 22 个精确文件：覆盖 `F-160`、`F-161`、`F-67` #1、`F-191` #2、`F-193`、`F-32` #3、`F-34`、`F-80`、`F-79` #1、`F-09` #2/#3、`F-35` #1、`F-07` #1/#3），并同步修复同链暴露的 `server.ts` 停止时未清理 `runtime-url` 与 `verified-window.ts`/`plugin-tool-files-host.ts` 非普通文件错误类型契约。
 - **类型检查与聚焦正向契约测试（178/178 全通过）**：
   - `bun run --cwd packages/opencorvus typecheck`：0 错误。
   - `test/harness-v0312-audit-batch2.test.ts`：**9 pass / 0 fail**。
   - 既有触及回归套件（`browser-use-contract` 50/50、`browser-extension-relay` 10/10、`mcp-discovery` 3/3、`auth-durable-revision` 10/10、`habit-guard` 9/9、`wave42-instance-habitguard-runtime` 12/12、`prompt-skill-load-contract` 2/2、`vision-toolkit` 53/53、`pinned-network` 3/3、`os-sandbox` 9/9、`round32-sandbox-rewind-hardening` 11/11）：**169 pass / 0 fail**。
 - **静态与架构门禁**：
+  - `check:architecture-index`、`check:module-topology`、`check:package-topology`、`check:dead-code`（Knip）、`api:routes-check`、`docs:check`、`turbo run typecheck`（9/9 包）、`check:database-migrations`、`secret-scan`：随 pre-push 全部退出码 0 通过。
+
+### 5.7 Batch 3 & 4 实际执行与验证记录（交付账本）
+- **实施范围**：完成全部 8 组干净文件后端 P2/P3 根因整改包（`B3-01 ~ B3-08`，共 14 个精确文件：覆盖 `F-258`、`F-256`、`F-238`、`F-218`、`F-262`、`F-259`、`F-223`、`F-269`）。
+- **类型检查与聚焦正向契约测试（49/49 全通过）**：
+  - `bun run --cwd packages/opencorvus typecheck`：0 错误。
+  - `test/harness-v0312-audit-batch3.test.ts`：**8 pass / 0 fail**。
+  - 既有触及回归套件（`tool/consolidated-tools` 7/7、`integrity/review-validation` 12/12、`read-agent-message-evidence-contract` 5/5、`opencode-auth-methods` 17/17）：**41 pass / 0 fail**。
+- **静态与架构门禁**：
   - `check:architecture-index`、`check:module-topology`、`check:package-topology`、`check:dead-code`（Knip）：全部退出码 0 通过。
-  - `api:routes-check` 与 `docs:check`：仅报告共享工作区并行脏文件 `server/routes/experimental.ts` 与 `server/routes/vcs.ts` 引入的未同步 OpenAPI/MDX 差异，本批次零路由/Schema 漂移。

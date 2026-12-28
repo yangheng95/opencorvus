@@ -62,6 +62,11 @@ export async function handleSessions(
     case "select_workspace": {
       if (!localOnly(ctx)) throw new Error("Workspace selection is only available in the desktop panel.")
       const { kind, id } = params.target
+      if (kind === "task") {
+        await EngineService.getTask(id)
+      } else {
+        await Session.getInProject({ sessionID: id, projectID: Instance.project.id })
+      }
       return {
         title: kind === "task" ? "Task selected" : "Session selected",
         output: JSON.stringify({

@@ -80,12 +80,15 @@ async function closeLoopbackServer(server: Server): Promise<void> {
   })
 }
 
+export const OAUTH_EXCHANGE_TIMEOUT_MS = 15_000
+
 interface LoopbackCodeFlowOptions {
   provider: string
   host?: string
   port?: number
   path?: string
   timeoutMs?: number
+  exchangeTimeoutMs?: number
   /** Ignore requests whose state doesn't match (e.g., stale tabs/prefetch) instead of failing the flow. */
   ignoreStateMismatch?: boolean
   error?: (params: URLSearchParams, state: string) => string | undefined
@@ -115,6 +118,7 @@ async function openLoopbackCodeFlow(options: LoopbackCodeFlowOptions): Promise<L
 
   let settled = false
   let pendingResponse: ServerResponse | undefined
+  let exchangeTimer: ReturnType<typeof setTimeout> | undefined
   let resolveCode!: (value: LoopbackCallbackReceived) => void
   let rejectCode!: (error: Error) => void
 
@@ -216,18 +220,38 @@ async function openLoopbackCodeFlow(options: LoopbackCodeFlowOptions): Promise<L
     },
     async runExchange<T>(exchange: (received: LoopbackCallbackReceived) => Promise<T>): Promise<T> {
       const received = await codePromise
+      const exchangeTimeoutMs = options.exchangeTimeoutMs ?? OAUTH_EXCHANGE_TIMEOUT_MS
+      let rejectTimeout!: (error: Error) => void
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        rejectTimeout = reject
+      })
+      void timeoutPromise.catch(() => undefined)
+      exchangeTimer = setTimeout(() => {
+        const timeoutError = new Error(`${options.provider} token exchange timed out`)
+        controller.abort(timeoutError)
+        rejectTimeout(timeoutError)
+      }, exchangeTimeoutMs)
+      exchangeTimer.unref?.()
       try {
-        const result = await exchange(received)
+        const result = await Promise.race([exchange(received), timeoutPromise])
         answerLoopbackResponse(received.response, options.provider)
         return result
       } catch (error) {
         const message = error instanceof Error ? error.message : `${options.provider} authorization failed`
         answerLoopbackResponse(received.response, options.provider, message)
         throw error
+      } finally {
+        clearTimeout(exchangeTimer)
+        exchangeTimer = undefined
       }
     },
     async dispose() {
       clearTimeout(timer)
+      if (exchangeTimer) {
+        clearTimeout(exchangeTimer)
+        exchangeTimer = undefined
+        controller.abort(new Error(`${options.provider} authorization cancelled`))
+      }
       if (!settled) {
         settleError(new Error(`${options.provider} authorization cancelled`))
       }

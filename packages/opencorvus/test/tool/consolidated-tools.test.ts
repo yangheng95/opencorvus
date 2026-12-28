@@ -206,16 +206,26 @@ describe("consolidated built-in tool effects", () => {
       directory: project.path,
       fn: async () => {
         const tool = await panel("panel_select_workspace")
-        for (const kind of ["task", "session"] as const) {
-          const id = `selected-${kind}`
+        const { taskID } = await taskFixture()
+        const session = await Session.createNext({ kind: "assistant", directory: Instance.directory })
+        for (const [kind, id] of [
+          ["task", taskID],
+          ["session", session.id],
+        ] as const) {
           const response = JSON.parse((await tool.execute({ target: { kind, id } }, panelContext())).output)
           expect(ControlLocalAction.parse(response.local_action)).toEqual(
             kind === "task" ? { type: "select_task", taskID: id } : { type: "select_session", sessionID: id },
           )
         }
         await expect(
+          tool.execute({ target: { kind: "task", id: Identifier.ascending("task") } }, panelContext()),
+        ).rejects.toThrow()
+        await expect(
+          tool.execute({ target: { kind: "session", id: Identifier.ascending("session") } }, panelContext()),
+        ).rejects.toThrow()
+        await expect(
           tool.execute(
-            { target: { kind: "session", id: "selected-session" } },
+            { target: { kind: "session", id: session.id } },
             createPanelUIRequestToolContext({ surface: "slack", requestID: crypto.randomUUID() }),
           ),
         ).rejects.toThrow("not permitted for actor panel_ui on surface slack")

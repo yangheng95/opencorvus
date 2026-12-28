@@ -277,14 +277,17 @@ export function browserExtract(args: {
       attrs[a.name] = a.value
     }
 
-    const visibleChildren = Array.from(el.children).filter((c) => !skipSet.has(c.tagName))
+    const candidateChildren = Array.from(el.children).filter((c) => !skipSet.has(c.tagName))
     let childElements: ExtractedElement[] | undefined
 
-    if (visibleChildren.length > 0) {
+    if (candidateChildren.length > 0) {
       const processed: ExtractedElement[] = []
-      const limit = Math.min(visibleChildren.length, maxChildren)
-      for (let i = 0; i < limit; i++) {
-        const child = extractElement(visibleChildren[i], depth + 1)
+      for (let i = 0; i < candidateChildren.length; i++) {
+        if (processed.length >= maxChildren) {
+          totalElements++
+          continue
+        }
+        const child = extractElement(candidateChildren[i], depth + 1)
         if (child) processed.push(child)
       }
       if (processed.length > 0) childElements = processed

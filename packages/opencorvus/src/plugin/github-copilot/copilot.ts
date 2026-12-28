@@ -283,6 +283,7 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
               dispose: () => lifetime.dispose(),
               callback: () =>
                 lifetime.run(async () => {
+                  let pollIntervalMs = Math.max(1, deviceData.interval || 5) * 1000
                   while (true) {
                     const response = await fetch(urls.ACCESS_TOKEN_URL, {
                       method: "POST",
@@ -354,29 +355,26 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
                     }
 
                     if (data.error === "authorization_pending") {
-                      await lifetime.wait(deviceData.interval * 1000 + OAUTH_POLLING_SAFETY_MARGIN_MS)
+                      await lifetime.wait(pollIntervalMs + OAUTH_POLLING_SAFETY_MARGIN_MS)
                       continue
                     }
 
                     if (data.error === "slow_down") {
-                      // Based on the RFC spec, we must add 5 seconds to our current polling interval.
-                      // (See https://www.rfc-editor.org/rfc/rfc8628#section-3.5)
-                      let newInterval = (deviceData.interval + 5) * 1000
-
-                      // GitHub OAuth API may return the new interval in seconds in the response.
-                      // We should try to use that if provided with safety margin.
+                      // Per RFC 8628 Section 3.5, increase the polling interval by 5 seconds
+                      // and retain the slowed cadence for all subsequent poll iterations.
                       const serverInterval = data.interval
-                      if (serverInterval && typeof serverInterval === "number" && serverInterval > 0) {
-                        newInterval = serverInterval * 1000
-                      }
+                      pollIntervalMs =
+                        serverInterval && typeof serverInterval === "number" && serverInterval > 0
+                          ? Math.max(pollIntervalMs + 5_000, serverInterval * 1000)
+                          : pollIntervalMs + 5_000
 
-                      await lifetime.wait(newInterval + OAUTH_POLLING_SAFETY_MARGIN_MS)
+                      await lifetime.wait(pollIntervalMs + OAUTH_POLLING_SAFETY_MARGIN_MS)
                       continue
                     }
 
                     if (data.error) return { type: "failed" as const }
 
-                    await lifetime.wait(deviceData.interval * 1000 + OAUTH_POLLING_SAFETY_MARGIN_MS)
+                    await lifetime.wait(pollIntervalMs + OAUTH_POLLING_SAFETY_MARGIN_MS)
                     continue
                   }
                 }),

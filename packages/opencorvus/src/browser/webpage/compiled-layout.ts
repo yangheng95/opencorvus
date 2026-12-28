@@ -67,6 +67,22 @@ export function mergeExtractedLayoutIntoCompiledWebpage(
   })
 }
 
+const MIN_SIGNIFICANT_MATCH_SCORE = 1.5
+const MIN_BARE_MATCH_SCORE = 0.5
+
+function hasIdentitySignals(element: CompiledWebpageExtractedLayoutElement): boolean {
+  return Boolean(
+    element.attrs?.id ||
+      selectorId(element.selector) ||
+      (element.classes?.length ?? 0) > 0 ||
+      selectorClasses(element.selector).length > 0 ||
+      element.href ||
+      element.imageSrc ||
+      element.imageAlt ||
+      normalizeText(element.text),
+  )
+}
+
 function bestMatch(
   extracted: ExtractedLayoutCandidate,
   cloneElements: CloneElementCandidate[],
@@ -80,6 +96,8 @@ function bestMatch(
     if (!best || score > best.score) best = { ...candidate, score }
   }
   if (!best) return undefined
+  const minScore = hasIdentitySignals(extracted.element) ? MIN_SIGNIFICANT_MATCH_SCORE : MIN_BARE_MATCH_SCORE
+  if (best.score < minScore) return undefined
   return { ...best, confidence: Math.min(1, best.score / 16) }
 }
 
@@ -125,43 +143,54 @@ function layoutFor(element: CompiledWebpageExtractedLayoutElement, confidence: n
 
 function flattenCloneElements(root: CompiledWebpageNode): CloneElementCandidate[] {
   const elements: CloneElementCandidate[] = []
-  walk(root, (node) => {
-    if (node.type !== "element") return
-    const tag = (node.tag ?? "").toLowerCase()
-    if (
-      tag === "html" ||
-      tag === "head" ||
-      tag === "script" ||
-      tag === "style" ||
-      tag === "meta" ||
-      tag === "link" ||
-      tag === "title"
-    ) {
-      return
-    }
-    const attrs = new Map<string, string>()
-    const classTokens = new Set<string>()
-    const isHtml = !node.namespace || node.namespace === "http://www.w3.org/1999/xhtml"
-    for (const attr of node.attrs ?? []) {
-      const semanticName = isHtml ? attr.name.toLowerCase() : attr.name
-      if (attr.value !== undefined) {
-        if (!attrs.has(semanticName)) attrs.set(semanticName, attr.value)
-        attrs.set(attr.name, attr.value)
+  const visitVisible = (node: CompiledWebpageNode) => {
+    if (node.type === "element") {
+      const tag = (node.tag ?? "").toLowerCase()
+      if (
+        tag === "head" ||
+        tag === "script" ||
+        tag === "style" ||
+        tag === "meta" ||
+        tag === "link" ||
+        tag === "title"
+      ) {
+        return
       }
-      if (attr.classTokens?.length) {
-        for (const token of attr.classTokens) classTokens.add(token)
-      } else if (semanticName === "class" && attr.value) {
-        for (const token of attr.value.trim().split(/\s+/).filter(Boolean)) classTokens.add(token)
+      const attrs = new Map<string, string>()
+      const classTokens = new Set<string>()
+      const isHtml = !node.namespace || node.namespace === "http://www.w3.org/1999/xhtml"
+      for (const attr of node.attrs ?? []) {
+        const semanticName = isHtml ? attr.name.toLowerCase() : attr.name
+        if (attr.value !== undefined) {
+          if (!attrs.has(semanticName)) attrs.set(semanticName, attr.value)
+          attrs.set(attr.name, attr.value)
+        }
+        if (attr.classTokens?.length) {
+          for (const token of attr.classTokens) classTokens.add(token)
+        } else if (semanticName === "class" && attr.value) {
+          for (const token of attr.value.trim().split(/\s+/).filter(Boolean)) classTokens.add(token)
+        }
+      }
+      if (
+        attrs.get("data-oc-visually-hidden") === "true" ||
+        attrs.has("hidden") ||
+        classTokens.has("sf-hidden")
+      ) {
+        return
+      }
+      if (tag !== "html") {
+        elements.push({
+          node,
+          order: elements.length,
+          attrs,
+          classTokens,
+          text: collectText(node),
+        })
       }
     }
-    elements.push({
-      node,
-      order: elements.length,
-      attrs,
-      classTokens,
-      text: collectText(node),
-    })
-  })
+    for (const child of node.children ?? []) visitVisible(child)
+  }
+  visitVisible(root)
   return elements
 }
 

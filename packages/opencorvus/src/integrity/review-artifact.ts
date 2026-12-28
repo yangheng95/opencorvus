@@ -1,6 +1,7 @@
 import z from "zod"
 import {
-  IntegrityFindingSchema,
+  enforceIntegrityFindingTraceability,
+  IntegrityFindingObjectSchema,
   IntegrityRequiredRepairSchema,
   IntegrityReviewSchema,
   type IntegrityReview,
@@ -24,11 +25,13 @@ const IntegrityReviewArtifactFingerprintSchema = z.string().refine(isIntegrityFi
   message: "fingerprint must match if_[a-f0-9]{16}",
 })
 
-const IntegrityReviewArtifactFindingPayloadSchema = IntegrityFindingSchema.safeExtend({
+const IntegrityReviewArtifactFindingPayloadSchema = IntegrityFindingObjectSchema.safeExtend({
   fingerprint: IntegrityReviewArtifactFingerprintSchema,
   canonicalSymptom: z.string().min(1),
   verify: z.array(z.string().min(1)).min(1),
-}).strict()
+})
+  .strict()
+  .superRefine(enforceIntegrityFindingTraceability)
 
 const IntegrityReviewArtifactRequiredRepairPayloadSchema = IntegrityRequiredRepairSchema.safeExtend({
   fingerprint: IntegrityReviewArtifactFingerprintSchema,

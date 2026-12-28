@@ -158,15 +158,22 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   let ptyCleanupPromise: Promise<number | null> | undefined
   const disposePty = (reason?: string) => {
     if (!ptyCleanupPromise) {
-      ptyCleanupPromise = (async () => {
-        await cleanupPty({
-          id: ptyID,
-          closeSandboxNetwork,
-          termination: termination ?? ptyBackgroundHandle?.termination,
-          cause: deadline.signal.reason ?? reason,
-        })
-        return ptyExitCode
+      let attempt: Promise<number | null> | undefined
+      attempt = (async () => {
+        try {
+          await cleanupPty({
+            id: ptyID,
+            closeSandboxNetwork,
+            termination: termination ?? ptyBackgroundHandle?.termination,
+            cause: deadline.signal.reason ?? reason,
+          })
+          return ptyExitCode
+        } catch (error) {
+          if (ptyCleanupPromise === attempt) ptyCleanupPromise = undefined
+          throw error
+        }
       })()
+      ptyCleanupPromise = attempt
     }
     return ptyCleanupPromise
   }
