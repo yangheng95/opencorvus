@@ -58,7 +58,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
   const {
     canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
     reads, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
-    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
+    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelEditable, channelDraftDirty, fieldValidationErrors,
     hasChannelValidationError, isStoredSecretField, openEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
@@ -297,7 +297,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                   tone="accent"
                   data-ui="channel-edit-save"
                   onClick={() => void handleSaveChannel()}
-                  disabled={!channelDraftDirty() || hasChannelValidationError()}
+                  disabled={!channelEditable() || !channelDraftDirty() || hasChannelValidationError()}
                   aria-disabled={savePending("channel", entry().id) || undefined}
                   aria-busy={savePending("channel", entry().id) || undefined}
                 >
@@ -342,16 +342,15 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                 </Show>
               </div>
 
-              <Show when={entry().runtime_status === "unavailable"}>
+              <Show when={!channelEditable()}>
                 <Feedback tone="warning" data-ui="channel-runtime-unavailable-notice">
-                  {t("channel.runtime.unavailable")}
+                  {t("channel.runtime_reason.planned")}
                 </Feedback>
               </Show>
               <For each={entry().fields}>
                 {(field) => {
                   const name = `channel_${entry().id}_${field.key}`
                   const currentVal = () => fieldValues()[field.key]
-                  const runtimeUnavailable = () => entry().runtime_status === "unavailable"
 
                   if (field.type === "boolean") {
                     return (
@@ -359,11 +358,11 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                         <Switch
                           name={name}
                           checked={
-                            runtimeUnavailable()
+                            !channelEditable()
                               ? configuredChannelBoolean(entry().id, field.key) === true
                               : currentVal() !== false
                           }
-                          disabled={savePending("channel", entry().id) || runtimeUnavailable()}
+                          disabled={savePending("channel", entry().id) || !channelEditable()}
                           onChange={(checked) => handleFieldChange(field.key, checked)}
                         >
                           {t(field.labelKey)}
@@ -396,7 +395,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                         spellcheck={false}
                         autocomplete="off"
                         autocapitalize="off"
-                        readOnly={savePending("channel", entry().id)}
+                        readOnly={!channelEditable() || savePending("channel", entry().id)}
                         value={String(currentVal() ?? "")}
                         placeholder={
                           storedSecret()
@@ -409,7 +408,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                         onKeyDown={(event) => {
                           if (!isFormSubmitShortcut(event, false)) return
                           event.preventDefault()
-                          if (channelDraftDirty() && !hasChannelValidationError() && !savePending("channel", entry().id)) {
+                          if (channelEditable() && channelDraftDirty() && !hasChannelValidationError() && !savePending("channel", entry().id)) {
                             void handleSaveChannel()
                           }
                         }}

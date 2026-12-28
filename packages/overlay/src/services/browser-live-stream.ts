@@ -54,6 +54,7 @@ export function readBrowserLiveStream(
   target: LiveTarget,
   current: () => LiveTarget | undefined,
   handlers: {
+    ready: (ownership: BrowserOwnership) => void
     frame: (value: BrowserScreencastFrame) => void
     error: (error: Error) => void
     close: (failed: boolean) => void
@@ -64,6 +65,9 @@ export function readBrowserLiveStream(
   const owns = () => !disposed && ownsBrowserTarget(target, current())
   if (!owns()) return () => {}
   const stream = openBrowserScreencastStream(target, {
+    onReady(ownership) {
+      if (owns()) handlers.ready(ownership)
+    },
     onFrame(frame) {
       if (!owns() || frame.sessionId !== target.browserSessionID) return
       failed = false
@@ -91,6 +95,7 @@ export const BROWSER_LIVE_FIRST_FRAME_TIMEOUT_MS = 15_000
 export function createBrowserLiveStream(
   source: () => LiveTarget | undefined,
   events: {
+    ready?: (ownership: BrowserOwnership) => void
     frame?: (frame: BrowserScreencastFrame, target: LiveTarget) => void
     error?: (cause: Error) => void
     timeout?: (target: LiveTarget) => void
@@ -98,10 +103,12 @@ export function createBrowserLiveStream(
   },
   options?: { firstFrameTimeoutMs?: number },
 ) {
+  const [ready, setReady] = createSignal<BrowserOwnership>()
   const [frame, setFrame] = createSignal<BrowserScreencastFrame>()
   const [error, setError] = createSignal<Error>()
   createEffect(() => {
     const target = source()
+    setReady(undefined)
     setFrame(undefined)
     setError(undefined)
     if (!target || !isApiAuthorityCurrent(target.authority)) return
@@ -119,10 +126,17 @@ export function createBrowserLiveStream(
         firstFrameTimer = undefined
         if (settled || !ownsBrowserTarget(target, source())) return
         settled = true
+        dispose()
+        setReady(undefined)
+        setError(new Error("Timed out waiting for the first browser frame"))
         events.timeout?.(target)
       }, timeoutMs)
     }
     const dispose = readBrowserLiveStream(target, source, {
+      ready(ownership) {
+        setReady(ownership)
+        events.ready?.(ownership)
+      },
       frame(next) {
         settled = true
         clearTimer()
@@ -133,6 +147,7 @@ export function createBrowserLiveStream(
       error(cause) {
         settled = true
         clearTimer()
+        setReady(undefined)
         setFrame(undefined)
         setError(cause)
         events.error?.(cause)
@@ -140,6 +155,7 @@ export function createBrowserLiveStream(
       close(failed) {
         settled = true
         clearTimer()
+        setReady(undefined)
         setFrame(undefined)
         events.close(target, failed)
       },
@@ -148,7 +164,9 @@ export function createBrowserLiveStream(
       settled = true
       clearTimer()
       dispose()
+      setReady(undefined)
+      setFrame(undefined)
     })
   })
-  return { frame, error }
+  return { ready, frame, error }
 }

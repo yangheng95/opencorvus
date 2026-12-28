@@ -86,21 +86,28 @@ export function summarizeComputerHealth(report: ComputerHealthReport): ComputerH
   }
 }
 
-async function request(path: string, identity: ComputerOwner): Promise<ComputerOwnership | null> {
+type OwnershipResult =
+  | { kind: "active"; ownership: ComputerOwnership }
+  | { kind: "ended"; code: "COMPUTER_SESSION_NOT_FOUND" }
+  | { kind: "mismatch"; code: "COMPUTER_SESSION_IDENTITY_MISMATCH" }
+
+async function request(path: string, identity: ComputerOwner): Promise<OwnershipResult> {
   try {
     const { directory, authority, ...target } = identity
-    return await apiJson<ComputerOwnership>(directoryScopedPath(`computer/${path}`, directory), {
+    const ownership = await apiJson<ComputerOwnership>(directoryScopedPath(`computer/${path}`, directory), {
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(target),
     })
+    return { kind: "active", ownership }
   } catch (error) {
     if (error instanceof ApiError && error.status === 400) {
       const body = error.body
       if (body && typeof body === "object" && "error" in body && Array.isArray(body.error)) {
         const code = body.error[0]?.code
-        if (code === "COMPUTER_SESSION_NOT_FOUND" || code === "COMPUTER_SESSION_IDENTITY_MISMATCH") return null
+        if (code === "COMPUTER_SESSION_NOT_FOUND") return { kind: "ended", code }
+        if (code === "COMPUTER_SESSION_IDENTITY_MISMATCH") return { kind: "mismatch", code }
       }
     }
     throw error

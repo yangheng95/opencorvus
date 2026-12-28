@@ -7,7 +7,7 @@ import {
   type ApiAuthority,
 } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
-import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
+import { isMissingSessionStream, STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { AppLog } from "../utils/log"
 import { formatErrorDetails } from "../utils/error-details"
 import { sessionCommandBody } from "./chat"
@@ -176,6 +176,12 @@ export function connectSideChat(
       else retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
       handlers.connection(false)
     }
+    function retireMissingSession() {
+      if (!current()) return
+      retire("consumer-dispose", true)
+      handlers.activity(false)
+      handlers.interactions([])
+    }
     releaseReader = () => retire("consumer-dispose")
     handle = getHostTransport().openStream(
       {
@@ -190,6 +196,7 @@ export function connectSideChat(
             const event = JSON.parse(data)
             if (!event || typeof event.type !== "string" || !event.type.trim())
               throw new TypeError("Missing stream event type")
+            if (event.type === "session.deleted") return retireMissingSession()
             if (event.type === "session.snapshot.overflow") {
               const { bytes, maxBytes } = event
               retire("consumer-error", true)
@@ -338,6 +345,11 @@ export function connectSideChat(
         },
         onError(error) {
           if (!current()) return
+          if (isMissingSessionStream(error)) {
+            retireMissingSession()
+            handlers.error(error)
+            return
+          }
           retire("transport-error")
           AppLog.warn("side-chat", "Conversation stream interrupted", {
             sessionID: target.sessionID,

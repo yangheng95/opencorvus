@@ -1,6 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit"
-import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
-import { Terminal, type IDisposable } from "@xterm/xterm"
+import { SearchAddon } from "@xterm/addon-search"
+import { Terminal } from "@xterm/xterm"
 import stripAnsi from "strip-ansi"
 import "@xterm/xterm/css/xterm.css"
 import { Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
@@ -34,12 +34,11 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   let terminal: Terminal | undefined
   let fit: FitAddon | undefined
   let search: SearchAddon | undefined
-  let searchResultsSubscription: IDisposable | undefined
   let resizeObserver: ResizeObserver | undefined
   let stopThemeObserver: (() => void) | undefined
   let stopWheelGuard: (() => void) | undefined
   const query = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
-  const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
+  const [results, setResults] = createSignal({ resultIndex: -1, resultCount: 0 })
   let activeMatchIndex =
     initialPosition?.searchQuery !== undefined &&
     initialPosition.searchQuery === query() &&
@@ -47,9 +46,11 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     initialPosition.searchMatchIndex >= 0
       ? initialPosition.searchMatchIndex
       : -1
-  let latestSearchResult: ISearchResultChangeEvent = { resultIndex: -1, resultCount: 0 }
-  let restoringSearch = false
   const plain = stripAnsi(props.payload.output)
+  let offsets: number[] = []
+  let renderGeneration = 0
+  let showingMatch = false
+  let transcriptPosition = initialPosition
 
   const applyLocale = () => localizeTerminal(terminal, props.payload.title)
   createEffect(applyLocale)
@@ -64,51 +65,78 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
       : t("artifact.terminal.highlighted_matches", { count })
   }
 
-  const searchOptions = (incremental = false) => {
-    if (!host) return { incremental }
-    return { incremental, decorations: terminalSearchDecorations(host) }
+  // Index source offsets, not terminal rows. Wrapped lines and scrollback
+  // eviction cannot change the identity or ordinal of a match.
+  function indexMatches(value: string) {
+    offsets = []
+    if (!value) return
+    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    for (const match of plain.matchAll(new RegExp(literal, "giu"))) offsets.push(match.index)
   }
 
-  const findNext = () => {
-    if (!query()) return
-    search?.findNext(query(), searchOptions())
+  function restoreTranscript() {
+    if (!terminal || !showingMatch) return
+    showingMatch = false
+    const generation = ++renderGeneration
+    terminal.write("\x1bc" + props.payload.output, () => {
+      if (!terminal || generation !== renderGeneration) return
+      if (transcriptPosition && !transcriptPosition.following) terminal.scrollToLine(transcriptPosition.line)
+      else terminal.scrollToBottom()
+    })
   }
 
-  const findPrevious = () => {
-    if (!query()) return
-    search?.findPrevious(query(), searchOptions())
-  }
-
-  const refreshSearch = () => {
-    const currentQuery = query()
-    if (!transcriptWritten || !currentQuery || !search || !terminal) return
-    const targetIndex = activeMatchIndex
-    restoringSearch = true
-    try {
-      search.clearDecorations()
-      terminal.clearSelection()
-      const options = searchOptions(false)
-      const found = search.findNext(currentQuery, options)
-      if (found && targetIndex > 0 && latestSearchResult.resultCount > 0) {
-        const clampedTarget = Math.min(targetIndex, latestSearchResult.resultCount - 1)
-        const startIndex = latestSearchResult.resultIndex >= 0 ? latestSearchResult.resultIndex : 0
-        const steps =
-          clampedTarget >= startIndex
-            ? clampedTarget - startIndex
-            : latestSearchResult.resultCount - startIndex + clampedTarget
-        for (let step = 0; step < steps; step += 1) {
-          search.findNext(currentQuery, options)
-        }
-      }
-      activeMatchIndex = latestSearchResult.resultIndex
-      const selection = terminal.getSelectionPosition()
-      if (selection) {
-        terminal.scrollToLine(Math.max(0, selection.start.y - Math.floor(terminal.rows / 2)))
-      }
-    } finally {
-      restoringSearch = false
+  function refreshSearch() {
+    if (!terminal || !host || !search || !transcriptWritten) return
+    const value = query()
+    search.clearDecorations()
+    terminal.clearSelection()
+    if (!offsets.length) {
+      activeMatchIndex = -1
+      setResults({ resultIndex: -1, resultCount: 0 })
+      restoreTranscript()
+      return
     }
+    if (!showingMatch) transcriptPosition = readingPosition(terminal)
+    showingMatch = true
+    activeMatchIndex = Math.min(Math.max(0, activeMatchIndex), offsets.length - 1)
+    setResults({ resultIndex: activeMatchIndex, resultCount: offsets.length })
+    const offset = offsets[activeMatchIndex]
+    const end = offset + value.length
+    // Keep complete neighbouring lines where possible, bounding even a
+    // single extremely long line. Let xterm measure tabs and wide glyphs.
+    const context = 4096
+    const before = plain.slice(Math.max(0, offset - context), offset)
+    const after = plain.slice(end, end + context)
+    const prefix = offset > context ? before.slice(before.indexOf("\n") + 1) : before
+    const suffix = end + context < plain.length && after.includes("\n") ? after.slice(0, after.lastIndexOf("\n")) : after
+    const generation = ++renderGeneration
+    let row = 0
+    let column = 0
+    // Queue the terminal reset with the write, so rapid navigation cannot
+    // append a retired window to the next one.
+    terminal.write("\x1bc" + prefix, () => {
+      if (!terminal || generation !== renderGeneration) return
+      const buffer = terminal.buffer.active
+      row = buffer.baseY + buffer.cursorY
+      column = buffer.cursorX
+    })
+    terminal.write(plain.slice(offset, end) + suffix, () => {
+      if (!terminal || !host || !search || generation !== renderGeneration) return
+      terminal.select(column, row, 1)
+      search.findNext(value, { decorations: terminalSearchDecorations(host) })
+      const position = terminal.getSelectionPosition()
+      terminal.scrollToLine(Math.max(0, (position?.start.y ?? row) - Math.floor(terminal.rows / 2)))
+    })
   }
+
+  function moveMatch(direction: number) {
+    if (!offsets.length) return
+    activeMatchIndex = (activeMatchIndex + direction + offsets.length) % offsets.length
+    refreshSearch()
+  }
+
+  const findNext = () => moveMatch(1)
+  const findPrevious = () => moveMatch(-1)
 
   const hasUsableViewport = () => {
     if (!host) return false
@@ -164,11 +192,6 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     search = new SearchAddon()
     terminal.loadAddon(fit)
     terminal.loadAddon(search)
-    searchResultsSubscription = search.onDidChangeResults((result) => {
-      latestSearchResult = result
-      setResults(result)
-      if (!restoringSearch) activeMatchIndex = result.resultIndex
-    })
     stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
     terminal.open(host)
     applyLocale()
@@ -181,6 +204,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
         if (initialPosition.following) terminal.scrollToBottom()
         else terminal.scrollToLine(initialPosition.line)
       }
+      indexMatches(query())
       if (!fitTerminal()) refreshSearch()
       host.dataset.ready = "true"
     })
@@ -195,8 +219,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     stopThemeObserver = undefined
     resizeObserver?.disconnect()
     resizeObserver = undefined
-    searchResultsSubscription?.dispose()
-    searchResultsSubscription = undefined
+    renderGeneration++
     const activeTerminal = terminal
     terminal = undefined
     search = undefined
@@ -208,7 +231,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
         setArtifactTerminalPosition(
           owner.id,
           {
-            ...readingPosition(activeTerminal),
+            ...(showingMatch && transcriptPosition ? transcriptPosition : readingPosition(activeTerminal)),
             ...(currentQuery && activeMatchIndex >= 0
               ? { searchQuery: currentQuery, searchMatchIndex: activeMatchIndex }
               : {}),
@@ -256,14 +279,8 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
           onValueChange={(value) => {
             activeMatchIndex = -1
             setConversationArtifactDisplayState(props.stateKey, { query: value })
-            if (!value) {
-              search?.clearDecorations()
-              terminal?.clearSelection()
-              latestSearchResult = { resultIndex: -1, resultCount: 0 }
-              setResults(latestSearchResult)
-              return
-            }
-            search?.findNext(value, searchOptions(true))
+            indexMatches(value)
+            refreshSearch()
           }}
         />
         <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findPrevious} aria-label={`${t("artifact.terminal.previous_match")} (Shift+Enter)`}>

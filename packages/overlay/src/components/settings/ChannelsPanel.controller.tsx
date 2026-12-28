@@ -104,6 +104,10 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       ? channels().find((c) => c.id === editingID()) ?? null
       : null,
   )
+  const channelEditable = () => {
+    const entry = editingEntry()
+    return !!entry && entry.runtime_reason !== "planned"
+  }
   const channelDraftDirty = createMemo(() => {
     const entry = editingEntry()
     return entry ? isChannelFieldsDraftDirty(entry.fields, fieldValues(), initialFieldValues()) : false
@@ -288,7 +292,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       closeEdit()
       return
     }
-    if (savePending("channel", entry.id) || !channelDraftDirty() || hasChannelValidationError()) return
+    if (!channelEditable() || savePending("channel", entry.id) || !channelDraftDirty() || hasChannelValidationError()) return
     const values: ChannelFields = {}
     const preservedSecretKeys = new Set<string>()
     const currentValues = fieldValues()
@@ -522,6 +526,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   }
 
   function handleFieldChange(key: string, value: string | boolean) {
+    if (!channelEditable()) return
     channelEdits.advance()
     setServerFieldErrors((prev) => {
       if (!Object.hasOwn(prev, key)) return prev
@@ -552,7 +557,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   return {
     canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
     reads, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
-    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
+    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelEditable, channelDraftDirty, fieldValidationErrors,
     hasChannelValidationError, isStoredSecretField, openEdit, closeEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,

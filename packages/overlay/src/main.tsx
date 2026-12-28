@@ -16,7 +16,7 @@ import { setSettingsHydrated } from "./app/composer-runtime"
 import { createRoot } from "solid-js"
 import { settingsStore, loadSettings } from "./store/settings"
 import { type StartupLifecycle } from "./services/startup-copy"
-import { loadAllLocales, setLocale } from "./utils/i18n"
+import { setLocale } from "./utils/i18n"
 import { applyTheme, applyZoom } from "./services/theme"
 import { startComposerDraftStorage } from "./services/composer-draft"
 import { OverlayRoot } from "./app/OverlayRoot"
@@ -50,8 +50,6 @@ await loadSettings()
 startup.localize(settingsStore.locale)
 
 // Prepare the saved presentation before constructing any Solid surface.
-await loadAllLocales()
-
 await setLocale(settingsStore.locale)
 
 applyTheme(settingsStore.theme)

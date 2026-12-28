@@ -449,7 +449,7 @@ export function createSquadActions(scope: SquadCatalog) {
   }
 
   function syncRetainedConfigurationDraft(
-    nextValues: Record<string, string | boolean>,
+    nextValues: Record<string, string | boolean | undefined>,
     nextClears: Record<string, boolean>,
   ): void {
     const current = configuration()
@@ -528,10 +528,11 @@ export function createSquadActions(scope: SquadCatalog) {
     }
   }
 
-  function updateConfigurationValue(key: string, value: string | boolean): void {
+  function updateConfigurationValue(key: string, value: string | boolean | undefined): void {
     if (configurationFeedback()?.kind === "saved") setConfigurationFeedback(undefined)
     const nextValues = { ...configurationValues(), [key]: value }
-    const nextClears = { ...configurationClears(), [key]: false }
+    const clear = value === undefined && configuration()?.fields.some((field) => field.key === key && field.configured)
+    const nextClears = { ...configurationClears(), [key]: clear }
     batch(() => {
       setConfigurationValues(nextValues)
       setConfigurationClears(nextClears)

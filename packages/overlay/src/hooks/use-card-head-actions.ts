@@ -1,7 +1,8 @@
 import { activeTaskID, boardStore } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api-state"
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 
+import { sessions } from "../services/tree/indexes"
 import type { CardNode } from "../store/card-tree"
 import { collectCardText } from "../utils/card-tree"
 import { t } from "../utils/i18n"
@@ -70,14 +71,23 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
     diagnosticID: "card-head",
   })
   const [rewinding, setRewinding] = createSignal(false)
-  const [cancelling, setCancelling] = createSignal(false)
+  let disposed = false
+  onCleanup(() => { disposed = true })
+  const [pendingCancel, setPendingCancel] = createSignal<() => boolean>()
+  const cancelling = () => pendingCancel()?.() === true
 
   const canCopy = () => !!collectCardText(input.node())
   const canRewind = () => {
     const node = input.node()
     return !!activeTaskID() && !!input.onRewind && isStageCard(node) && typeof node.time === "number" && node.time > 0
   }
-  const canCancel = () => input.node().status === "running" && !!input.onAgentCancel && !!input.agentSessionID?.()
+  const canCancel = () => {
+    const sessionID = input.agentSessionID?.()
+    if (!activeTaskID() || !sessionID || !input.onAgentCancel || input.node().status !== "running") return false
+    const inputMessageID = sessions.get(sessionID)?.activeOccurrenceInputMessageID
+    return !boardStore.board?.executionProjection?.occurrences.some((entry) =>
+      entry.sessionID === sessionID && entry.inputMessageID === inputMessageID && entry.latest?.status.type === "terminal")
+  }
 
   const onCopy = (event?: Event) => {
     event?.stopPropagation()
@@ -119,13 +129,28 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
   const onAgentCancel = (event?: Event) => {
     event?.stopPropagation()
     const sessionID = input.agentSessionID?.()
-    if (!sessionID || !input.onAgentCancel || cancelling()) return
-    runCardHeadAction("agent-cancel", input.node().id, async () => {
-      setCancelling(true)
+    if (!sessionID || !input.onAgentCancel || !canCancel() || cancelling()) return
+    const authority = captureApiAuthority()
+    const epoch = boardStore.selectEpoch
+    const id = input.node().id
+    const inputMessageID = sessions.get(sessionID)?.activeOccurrenceInputMessageID
+    const current = () => !disposed && isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch &&
+      input.node().id === id && input.agentSessionID?.() === sessionID && canCancel() &&
+      sessions.get(sessionID)?.activeOccurrenceInputMessageID === inputMessageID
+    if (!current()) return
+    runCardHeadAction("agent-cancel", id, async () => {
+      setPendingCancel(() => current)
       try {
         await input.onAgentCancel!(sessionID)
-      } finally {
-        setTimeout(() => setCancelling(false), 800)
+      } catch (error) {
+        if (pendingCancel() !== current || !current()) return
+        setPendingCancel(undefined)
+        reportError({
+          id: `card-agent-cancel:${id}`,
+          title: t("work_ledger.action_failed_title"),
+          message: t("work_ledger.action_failed_message", { title: t("card.agent_cancel") }),
+          details: formatErrorDetails(error),
+        })
       }
     })
   }
@@ -148,7 +173,7 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
       copy: () => t("common.copy"),
       copied: () => t("common.copied"),
       rewind: () => t("card.rewind"),
-      cancel: () => t("card.agent_cancel"),
+      cancel: () => t(cancelling() ? "task.cancelling_button_title" : "card.agent_cancel"),
     },
   }
 }

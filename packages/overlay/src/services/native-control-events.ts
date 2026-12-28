@@ -1,7 +1,7 @@
 import { isWindowsPath, normalizeServerPath } from "../utils/server-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { type ApiAuthority, isApiAuthorityCurrent } from "./api-state"
-import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
+import { isMissingSessionStream, STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 
 type Subscriber = { kind: "browser" | "computer"; refresh: () => void }
@@ -41,6 +41,11 @@ export function listenNativeControlChanges(
           },
           onClose(_reason, info) {
             if (current() && info?.current !== false) {
+              if (isMissingSessionStream(info?.rejection)) {
+                channels.delete(key)
+                for (const refresh of new Set([...channel.listeners].map((listener) => listener.refresh))) refresh()
+                return
+              }
               clearTimeout(channel.retry)
               channel.retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
             }

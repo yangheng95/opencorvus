@@ -30,6 +30,8 @@ import {
   type InteractionReplyTarget,
   type PermissionDecision,
   canResumeInteractionSelection,
+  InteractionSubmissionConflict,
+  interactionSubmissionPending,
   replyInteraction,
   rejectInteraction,
 } from "../services/interaction-reply"
@@ -50,7 +52,7 @@ export interface InteractionCardProps {
 }
 
 export function InteractionCard(props: InteractionCardProps) {
-  const [busy, setBusy] = createSignal(false)
+  const [submitting, setSubmitting] = createSignal(false)
   const [error, setError] = createSignal("")
   const [countdownNow, setCountdownNow] = createSignal(Date.now())
   const instanceID = createUniqueId()
@@ -113,10 +115,11 @@ export function InteractionCard(props: InteractionCardProps) {
   })
 
   const requestKey = createMemo(() => interactionReplyKey(replyTarget(), replyEndpoint()))
+  const busy = () => submitting() || interactionSubmissionPending(requestKey())
   createEffect(() => {
     requestKey()
     actionGeneration++
-    setBusy(false)
+    setSubmitting(false)
     setError("")
   })
   const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint()) : undefined)
@@ -141,7 +144,10 @@ export function InteractionCard(props: InteractionCardProps) {
           ? current.filter((candidate) => candidate !== value)
           : [...current, value]
         : [value]
-      return { ...prev, selected: next }
+      if (multiple) return { ...prev, selected: next }
+      const customText = [...prev.customText]
+      customText[qIdx] = ""
+      return { ...prev, selected: next, customText }
     })
   }
 
@@ -149,7 +155,10 @@ export function InteractionCard(props: InteractionCardProps) {
     draftOwner()?.write((prev) => {
       const next = [...prev.customText]
       next[qIdx] = value
-      return { ...prev, customText: next }
+      if (!value.trim() || questions()[qIdx]?.multiple) return { ...prev, customText: next }
+      const selected = [...prev.selected]
+      selected[qIdx] = []
+      return { ...prev, customText: next, selected }
     })
   }
 
@@ -187,7 +196,7 @@ export function InteractionCard(props: InteractionCardProps) {
       cardElement.focus({ preventScroll: true })
       if (!isDialogSurface()) followReply = captureTranscriptActionFollow(cardElement)
     }
-    setBusy(true)
+    setSubmitting(true)
     setError("")
     try {
       await fn(target, endpoint)
@@ -243,7 +252,7 @@ export function InteractionCard(props: InteractionCardProps) {
       }
     } catch (err: unknown) {
       if (!owns()) return
-      setError(formatErrorSummary(err) || String(err))
+      setError(err instanceof InteractionSubmissionConflict ? t("interaction.submitting") : formatErrorSummary(err) || String(err))
       queueMicrotask(() => {
         if (!owns()) return
         const target = errorElement?.isConnected
@@ -254,7 +263,7 @@ export function InteractionCard(props: InteractionCardProps) {
         target?.focus()
       })
     } finally {
-      if (owns()) setBusy(false)
+      if (owns()) setSubmitting(false)
     }
   }
 
@@ -266,28 +275,21 @@ export function InteractionCard(props: InteractionCardProps) {
 
   const resolvePermission = (action: PermissionDecision) => {
     if (!operationReady()) return
-    return runAction((target, endpoint) => replyInteraction(target, action, false, {}, endpoint))
+    return runAction((target, endpoint) => replyInteraction(target, action, {}, endpoint))
   }
   const reject = () =>
     runAction((target, endpoint) =>
-      rejectInteraction(target, false, endpoint, note()?.read()),
+      rejectInteraction(target, endpoint, note()?.read()),
     )
   const submitAnswers = () =>
     runAction((target, endpoint) => {
-      const answers = questions().map((_, idx) => {
+      const answers = questions().map((question, idx) => {
         const picked = getSelected(idx)
         const custom = customText()[idx] ?? ""
+        if (!question.multiple) return custom.trim() ? [custom] : picked.slice(0, 1)
         return custom.trim() && !picked.includes(custom) ? [...picked, custom] : picked
       })
-      return replyInteraction(
-        target,
-        "answer",
-        false,
-        {
-          answers,
-        },
-        endpoint,
-      )
+      return replyInteraction(target, "answer", { answers }, endpoint)
     })
 
   return (

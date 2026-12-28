@@ -47,8 +47,10 @@ export interface WorkspaceSearchPanelProps {
 
 const SEARCH_RESULT_LIMIT = 200
 
+type ReplaceOutcomes = Awaited<ReturnType<typeof executeWorkspaceReplacePlan>>["outcomes"]
+
 type ReplaceFeedbackState =
-  | { kind: "done"; pattern: string; count: number; files: number }
+  | { kind: "done"; pattern: string; count: number; files: number; outcomes: ReplaceOutcomes }
   | {
       kind: "partial"
       tone: "warning" | "error"
@@ -56,7 +58,7 @@ type ReplaceFeedbackState =
       replaced: number
       files: number
       failed: number
-      outcomes: Awaited<ReturnType<typeof executeWorkspaceReplacePlan>>["outcomes"]
+      outcomes: ReplaceOutcomes
     }
   | { kind: "error"; pattern: string; details?: string }
 
@@ -90,13 +92,19 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const [errorDetails, setErrorDetails] = createSignal("")
   const [replaceFeedbackState, setReplaceFeedbackState] = createSignal<ReplaceFeedbackState | null>(null)
   const errorSummary = createMemo(() => (hasSearchError() ? t("workspace_search.failed") : ""))
+  const formatWarnings = createMemo(() => {
+    const state = replaceFeedbackState()
+    if (!state || state.kind === "error") return []
+    return state.outcomes.flatMap((item) => item.status === "replaced" && item.warning
+      ? [{ path: item.path, ...item.warning }] : [])
+  })
   const replaceFeedback = createMemo<ReplaceSummaryFeedback | null>(() => {
     const state = replaceFeedbackState()
     if (!state) return null
     const num = new Intl.NumberFormat(localeTag())
     if (state.kind === "done") {
       return {
-        tone: "success",
+        tone: formatWarnings().length ? "warning" : "success",
         details: state.pattern,
         message: t("workspace_search.replace_done", {
           count: tc("workspace_search.match_count", state.count, { count: num.format(state.count) }),
@@ -588,6 +596,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       } else {
         setReplaceFeedbackState({
           kind: "done",
+          outcomes,
           pattern,
           count: totalReplacements,
           files: written,
@@ -638,7 +647,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
     folderPath, setFolderPath, includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen,
     loading, replacing,
-    errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
+    errorSummary, errorDetails, regexError, replaceFeedback, formatWarnings, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
     stepSearchHistory, applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending,

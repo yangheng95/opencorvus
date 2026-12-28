@@ -477,8 +477,12 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
 .artifact-space-card__cover-image {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
+}
+
+:is([data-category="media"], [data-category="screenshot"]) > .artifact-space-card__cover-image {
+  object-fit: cover;
 }
 
 .artifact-space-card__cover-fallback {

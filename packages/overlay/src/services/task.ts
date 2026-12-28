@@ -8,6 +8,8 @@ import { t } from "../utils/i18n"
 // driving UI updates through reactive Solid stores.
 
 import { batch } from "solid-js"
+import type { TaskSessionCancelResponse } from "@opencorvus-ai/sdk"
+import { refreshWorkLedgerViews } from "../app/composer-runtime"
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
@@ -25,6 +27,8 @@ import {
   loadTasks,
   applyTasks,
   loadBoard,
+  waitForTaskStop,
+  selectedTaskDirectory,
   clearBoard,
   boardStore,
   setBoardStore,
@@ -115,13 +119,6 @@ export function currentOpenCorvusPromptModel():
  * start SSE for the new task.
  * Pass an empty string to deselect all tasks.
  */
-// Task IDs are opencorvus identifiers: a lowercase prefix, an underscore, and
-// a ULID/base32 body, optionally with hyphens (requestIDs). Anything outside
-// [A-Za-z0-9_-] (path separators, whitespace, colons, etc.) indicates the
-// caller passed a corrupted value — for example a mission message metadata
-// field polluted with a filesystem path. Fail loudly so the call stack points
-// directly at the source instead of triggering silent 400-request floods.
-const TASK_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 const TASK_SELECTION_INITIAL_TAIL_LIMIT = 8
 
 function isAbortError(error: unknown): boolean {
@@ -145,10 +142,6 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   if (!ownsWorkspaceSelection(options.selectionEpoch)) return
   const nextTaskID = taskID || ""
   const explicitDirectory = options.directory?.trim() ?? ""
-
-  if (nextTaskID && !TASK_ID_PATTERN.test(nextTaskID)) {
-    throw new Error(`selectTask: invalid taskID ${JSON.stringify(nextTaskID)} — expected [A-Za-z0-9_-]{1,128}`)
-  }
 
   // User admission handles the in-flight no-op before advancing the epoch.
   // An explicit new epoch must take over a pending hydrate, or its old owner
@@ -548,10 +541,21 @@ export async function sendOperatorSteer(
  * Running tool chips call this too because tools execute inside the session.
  */
 export async function cancelAgentSession(taskID: string, sessionID: string): Promise<void> {
-  if (!taskID || !sessionID) return
-  await apiJson(taskPath(taskID, `/session/${encodeURIComponent(sessionID)}/cancel`), {
-    method: "POST",
-  })
+  if (!taskID || !sessionID || activeTaskID() !== taskID) return
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
+  const owns = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && activeTaskID() === taskID
+  const receipt = await apiJson<TaskSessionCancelResponse>(
+    taskPath(taskID, `/session/${encodeURIComponent(sessionID)}/cancel`),
+    { method: "POST", authority },
+  )
+  if (!owns()) return
+  if (receipt.task_id !== taskID || receipt.session_id !== sessionID) {
+    throw new Error("Child cancellation receipt identity mismatch")
+  }
+  await loadBoard({ authority, requireFresh: true })
+  // The originating card decides whether this occurrence is still running.
+  if (owns() && receipt.cancelled !== true) throw new Error(t("chat.stop_unconfirmed"))
 }
 
 // ── Public: cancelTask ──
@@ -566,12 +570,22 @@ export async function cancelTask(
   const { taskID, directory } = target
   const authority = target.authority ?? captureApiAuthority()
   if (!taskID) return
-  await requestTaskCancellation({
+  const epoch = boardStore.selectEpoch
+  const owns = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch &&
+    taskID === activeTaskID() && projectDirectoryKey(directory) === projectDirectoryKey(selectedTaskDirectory())
+  const selected = owns()
+  const receipt = await requestTaskCancellation({
     authority,
     taskID,
     directory,
     surface: input.surface,
     reason: input.reason,
   })
-  if (isApiAuthorityCurrent(authority)) await loadBoard({ authority })
+  if (!selected || !owns()) return
+  refreshWorkLedgerViews({ taskID })
+  await loadBoard({ authority, requireFresh: true })
+  if (receipt.status === "cancelling" && owns()) {
+    await waitForTaskStop(receipt, owns)
+    if (owns()) refreshWorkLedgerViews({ taskID })
+  }
 }

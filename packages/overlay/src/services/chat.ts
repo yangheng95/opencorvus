@@ -22,13 +22,12 @@ import {
 import { type TaskRow, boardStore, loadBoard, loadTasks, activeTaskID, activeSessionID } from "../store/board"
 import { appStore, setConnectionStatus } from "../store/app"
 import { workspaceMode, beginWorkspaceSelection } from "./workspace"
-import { currentOpenCorvusModel, currentOpenCorvusPromptModel, currentOpenCorvusVariant, selectTask } from "./task"
+import { currentOpenCorvusModel, currentOpenCorvusPromptModel, currentOpenCorvusVariant, selectTask, cancelTask } from "./task"
 import { ingestPersistedConversationMessage } from "./tree-writer"
 import { composerSubmission } from "./composer-draft"
 import { conversationSourceDirectory } from "./conversation"
 import { taskOwningDirectory } from "./task-directory"
 import { directoryScopedPath, taskScopedPath } from "./task-path"
-import { requestTaskCancellation } from "./task-cancellation"
 import { abortMission } from "./mission"
 import { workLedgerSessionExecution } from "./work-ledger"
 import { randomUUID } from "../utils/random-id"
@@ -119,13 +118,10 @@ export function canComposeChat(): boolean {
 async function abortChatTargetRemote(target: ChatAbortTarget, authority: ApiAuthority, messageID?: string): Promise<void> {
   assertApiAuthorityCurrent(authority)
   if (target.kind === "task") {
-    await requestTaskCancellation({
-      authority,
-      taskID: target.taskID,
-      directory: target.directory,
-      surface: "overlay.chat_request_stop",
-      reason: "Operator stopped the active task chat request",
-    })
+    await cancelTask(
+      { authority, taskID: target.taskID, directory: target.directory },
+      { surface: "overlay.chat_request_stop", reason: "Operator stopped the active task chat request" },
+    )
     return
   }
   if (target.kind === "mission") {

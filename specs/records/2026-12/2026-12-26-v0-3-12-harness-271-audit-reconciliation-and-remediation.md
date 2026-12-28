@@ -587,3 +587,47 @@
   - **`B2-UI-04`（`F-235`）**：人工核查截图 `03_light_timeline_25yr.png`，25 年跨度时间轴（2000–2025）执行 `Fit all` 后完整呈现 `2000..2035` 坐标轴与全部 3 个节点，无 10 年硬帽截断。
   - **`B2-UI-02`（`F-271`）**：人工核查浅色截图 `04_light_terminal_ime.png`（`rgb(241, 241, 243)` / `rgb(39, 39, 42)`）与深色截图 `05_dark_terminal_ime.png`（`rgb(30, 30, 34)` / `rgb(222, 222, 226)`），`.xterm .composition-view` 输入法浮层在双主题均与终端底色和前景色一致。
   - **`B2-UI-01`（`F-211`）**：人工核查弹窗截图 `06_multica_dialog.png` 与提交后截图 `07_multica_after.png`，`More → Multica Import` 发出 `POST /mission/wake` 时不再包含 `expertSquadIDs: []`，实机服务端返回 `HTTP 200 OK` 并成功创建并进入 Mission 会话（`created: true`）。
+
+---
+
+## 六、Astra 全量源码对账（202 项剩余条目）与 Wave 4A / 4B / 4C-1 交付账本
+
+### 6.1 Astra（`gpt-6.3-astra`, `xhigh`）全量逐行对账结论（相对 `c8a8b7e82` 基线）
+- 对 Batch 1 / 2 / 3 / 2B 之后剩余全部 202 项开展三轨只读逐行核查：
+  - **已在 `HEAD` 完整关闭（22 项）**：`F-06`、`F-22`、`F-31`、`F-39`、`F-59`、`F-84`、`F-92`、`F-95`、`F-97`、`F-102`、`F-119`、`F-120`、`F-126`、`F-129`、`F-132`、`F-140`、`F-150`、`F-155`、`F-158`、`F-178`、`F-243`、`F-264`。
+  - **100% 干净文件可立即整改（70 项）**：其中 **60 项**为零 OpenAPI / 零国际化目录（i18n）冲突项，按文件互斥波次拆分实施（Wave 4A-1、4A-2、4B-1、4B-2、4C-1 覆盖 **52 项**，余 **8 项**归 Wave 4D）；另 **10 项**（`F-151`、`F-164`、`F-168`、`F-170`、`F-172`、`F-173`、`F-179`、`F-205`、`F-213`、`F-247`）需随 `packages/sdk/openapi.json` 解锁后统一同步。
+  - **共享工作区脏文件阻塞（48 项）**：目标源码或 `openapi.json` / `i18n/{en-US,zh-CN}.json` 正由并行任务修改。
+  - **环境 / macOS 原生签名与 TCC / 架构既定决策项（62 项）**：如 `F-04`、`F-32` #1/#2、`F-89`、`F-91`、`F-194` 等。
+
+### 6.2 Wave 4A（Backend P1 核心与 Expert Squad 整改，32 个精确文件）
+- **Wave 4A-1（5 项 P1：`F-05`、`F-11`、`F-79`、`F-83` 后端、`F-117`，19 个精确文件）**：
+  - `F-05`（`session/summary.ts`、`session/processor-tool-batch.ts`、`session/rewind.ts`、`snapshot/checkpoint.ts`）：统一检查点与 Git 对比归属，保留历史字节并支持纯检查点会话差异发布。
+  - `F-11`（`skill/{installed-inventory,manager,manager-replacement,eligibility,skill-catalog-loader}.ts`、`tool/capability-runtime-catalog.ts`）：统一外部 Skill 准入策略，排除嵌套 `references/`/`workflows/` 目录污染命名空间，修正 Coding 角色不支持能力的目标导航。
+  - `F-79`（`mcp/{discovery,discovery-candidate}.ts`）：禁止将明文静态凭据写入全局配置，保留项目凭据存储与 `{env:...}` 占位符引用。
+  - `F-83` 后端（`engine/{task-root-fact-store,cancellation-projection}.ts`、`session/loop.ts`）：在已结算停止、租约续期与重启恢复链路保持原始取消溯源并发布 `aborted` 终态。
+  - `F-117`（`skill/manager.ts`、`skill/manager-replacement.ts`）：独立 Skill 导入改为仅新建（归属冲突返回 HTTP 409），完整包替换保留全资源树原子接管。
+- **Wave 4A-2（3 项 P1：`F-08`、`F-70`、`F-71`，13 个精确文件）**：
+  - `F-08`（`prompt/core/mission-core.txt`）：精简 Mission 核心提示词 **66.1%**（`57,391 → 19,467` 字节），移除违背用户禁令强制发布交互 Artifact 的硬性要求。
+  - `F-70` / `F-71`（`advanced`、`squad-sdk`、`research-studio` 11 份提示词/Skill/Schema 参考）：消除硬编码与冲突角色工具引用、对齐 Schema 与模板契约。
+- **独立验证**：
+  - `test/harness-v0312-audit-batch4a-p1-core.test.ts` + `conversation/capability-and-live-skills.test.ts` + `mcp/mcp-discovery.test.ts` + `task-root-cancellation-fence.test.ts` + `task-control-cancellation-convergence.test.ts` + `saved-session-snapshot-comparison.test.ts` + `skill/external-skill-discovery.test.ts`：**42 pass / 0 fail**。
+  - `test/harness-v0312-audit-batch4a-p1-squads.test.ts` + `expert-squad/prompt-skill-load-contract.test.ts`：**11 pass / 0 fail（123 expect）**。
+
+### 6.3 Wave 4B（Backend P2 / P3 运行时与能力整改，45 个精确文件）
+- **Wave 4B-1（10 项 P2/P3：`F-135`、`F-145`、`F-147`、`F-148`、`F-166`、`F-169`、`F-184`、`F-188`、`F-200`、`F-201`，20 个精确文件）**：
+  - 覆盖 `compaction.auto=false` 遵守、WebFetch UTF-8 前缀与完整落盘恢复、消息级 Rewind 边界统一、项目调度目标规范化、歧义选择器拒绝、活跃轮次 `send_now` 409 冲突保护、浏览器扩展卸载监听归属防护、RSI 确认幂等与金额保留、前后台中止目标规范化与无提交仓库 `unborn_head` 前置错误。
+  - 独立验证：`test/harness-v0312-audit-batch4b1-runtime.test.ts` + `tool/webfetch-output.test.ts` + `tool/webfetch-text-fidelity.test.ts`：**33 pass / 0 fail**。
+- **Wave 4B-2（16 项 P2/P3：`F-16`、`F-26`、`F-103`、`F-110`、`F-131`、`F-137`、`F-215`、`F-216`、`F-219`、`F-233`、`F-237`、`F-252`、`F-257`、`F-260`、`F-267`、`F-270`，25 个精确文件）**：
+  - 覆盖 Chat/Work 能力引导与实际暴露工具对齐、原生 Agent 权限去重、Workspace 持久创建恢复、Fact-Check 证据失败裁决、Formatter 并发刷新、项目 `/init` 强依赖可读 `AGENTS.md`、Artifact 派生文件名有界与缓存身份、MCP 资源清单失败容错、内置 TypeScript LSP 多子包 `tsconfig.json` 隔离、Frontend Design PNG 校验与匹配证据要求、Azure Token 并发合并。
+  - 独立验证：`test/harness-v0312-audit-batch4b2-capabilities.test.ts` + `prompt/interactive-artifact-guidance.test.ts`：**18 pass / 0 fail（186 expect）**。
+- **全量后端静态与架构门禁**：`packages/opencorvus` `typecheck`（0 错误）、`check:architecture-index`、`check:module-topology`（0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）全部退出码 0 通过。
+
+### 6.4 Wave 4C-1（Overlay UI 19 项零 i18n 冲突整改，48 个精确文件 + 真实可见浏览器视觉复核）
+- **实施范围**：覆盖 `F-45`、`F-83` UI、`F-177`、`F-56`、`F-73`、`F-77`、`F-100`、`F-101`、`F-121`、`F-128`（不含 `BrowserDockLive.tsx`，该项归 Wave 4D）、`F-156`、`F-171`、`F-174`、`F-204`（保留脏文件 `ArtifactSpaceCard.tsx` 原样）、`F-208`、`F-217`、`F-225`、`F-244`、`F-246`。
+- **类型检查与构建**：`packages/overlay` `typecheck`、`build`（Vite 生产构建）、`check:renderer-surface` 全部退出码 0 通过。
+- **真机可见浏览器视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17892/ui/`）**：
+  - **`F-45`**（`01_f45_html_source_first.png`、`02_f45_html_after_preview.png`）：`code@1` HTML 卡片默认进入 `Code` 源码视图且 `iframeCount = 0`，显式点击 `Preview` 后再挂载并渲染 `Explicit HTML Preview Activated` 沙箱预览。
+  - **`F-244`**（`03_f244_chart_height.png`、`03b_f244_timeline_metadata.png`）：内联 `chart@1` 严格按 `presentation.height = 220` 渲染柱状图无裁切；`timeline@1` 正确呈现分组、区间与颜色并在导出保留 `kind`/`color`/`group`/`groupLabel`。
+  - **`F-225`**（`04_f225_terminal_match1.png`、`05_f225_terminal_match2.png`）：1,500 行 `terminal@1` 全文搜索 `AUDIT_PROBE_NEEDLE_` 准确高亮第 5 行（`1 of 2 highlighted`）并按回车精准跳转至第 1,495 行（`2 of 2 highlighted`）。
+  - **`F-177`**（`06_f177_boolean_three_state.png`）：首次截屏发现 `.expert-squad-configuration-boolean > div` 误命中 `.oc-segmented` 导致三态选项纵向堆叠；收窄规则为 `> div:not(.oc-segmented)`（`settings.08.02-configuration-access.css`）、重建并重启隔离服务复拍，确认横向紧凑 `None | Yes | No` 胶囊控件、显式保存 `false`（`No`）并在重载后禁用 Save、切回 `None` 可清除保存。
+  - **`F-101`**（`07_f101_channels_catalog.png`、`08_f101_planned_channel_readonly.png`）：打开计划中渠道 `ClickClack` 对话框，确认顶部计划提示横幅、启用开关 `disabled: true`、全部输入域 `readOnly: true`、`Save` 按钮 `disabled: true`。

@@ -17,7 +17,11 @@ import { Feedback } from "./ui/Feedback"
 
 function createControl(identity: ComputerOwner) {
   const [status, { mutate, refetch }] = createResource(() => getComputerOwnership(identity))
-  const ownership = () => (status.error ? undefined : status())
+  const result = () => status.error ? undefined : status()
+  const ownership = () => {
+    const current = result()
+    return current?.kind === "active" ? current.ownership : undefined
+  }
   const [operation, setOperation] = createSignal<"takeover" | "return">()
   const [operationError, setOperationError] = createSignal<{ kind: "takeover" | "return"; error: unknown }>()
   let refreshPending = false
@@ -29,7 +33,7 @@ function createControl(identity: ComputerOwner) {
   function invalidate() {
     if (disposed) return
     if (operation()) refreshPending = true
-    else if (ownership() !== null) void refetch()
+    else if (result()?.kind !== "ended") void refetch()
   }
   const active = createMemo(() => Boolean(ownership()))
   createEffect(() => {
@@ -45,7 +49,7 @@ function createControl(identity: ComputerOwner) {
     setOperationError()
     try {
       const result = await (kind === "takeover" ? takeOverComputer(identity) : returnComputerControl(identity))
-      if (!disposed) mutate(result)
+      if (!disposed && !refreshPending) mutate(result)
     } catch (error) {
       if (!disposed) setOperationError({ kind, error })
     } finally {
@@ -63,7 +67,7 @@ function createControl(identity: ComputerOwner) {
     setOperationError()
     void refetch()
   }
-  return { ownership, status, operation, operationError, run, refresh }
+  return { result, ownership, status, operation, operationError, run, refresh }
 }
 
 // Attach, status and escalation can all have visible cards for the same native
@@ -113,10 +117,17 @@ export function ComputerControlSurface(props: ComputerIdentity) {
   return (
     <section class="computer-control-surface" data-ui="computer-control-surface">
       <Show
-        when={ownership() !== null}
+        when={control().result()?.kind !== "ended" && control().result()?.kind !== "mismatch"}
         fallback={
           <div class="computer-control-surface__status" role="status">
-            <span>{t("computer.control.closed")}</span>
+            <Show when={control().result()?.kind === "mismatch"} fallback={<span>{t("computer.control.closed")}</span>}>
+              <Feedback tone="warning" title={t("tool.native.wrong_session")}>
+                {t("tool.native.wrong_session_hint")}
+              </Feedback>
+              <Button variant="outline" size="sm" tone="neutral" disabled={control().status.loading} onClick={() => control().refresh()}>
+                {t("common.refresh")}
+              </Button>
+            </Show>
             <span class="computer-control-surface__driver">{props.computerID}</span>
           </div>
         }

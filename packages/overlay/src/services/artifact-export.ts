@@ -338,11 +338,16 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
           },
         }
       })
-    case "timeline@1":
+    case "timeline@1": {
+      const labels = new Map(payload.groups.map((group) => [group.id, group.label]))
       return csv([
-        ["id", "content", "start", "end", "group"],
-        ...payload.items.map((item) => [item.id, item.content, item.start, "end" in item ? item.end : "", item.group]),
+        ["id", "content", "start", "end", "group", "groupLabel", "kind", "color"],
+        ...payload.items.map((item) => [
+          item.id, item.content, item.start, "end" in item ? item.end : "",
+          item.group, labels.get(item.group), item.kind, item.color,
+        ]),
       ])
+    }
     case "network@1":
       return json({ nodes: payload.nodes, edges: payload.edges })
     case "tree@1":

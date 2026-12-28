@@ -61,6 +61,7 @@ type ConversationHistoryPathInput = {
   limit?: number
   scope?: "session"
   member?: string
+  afterEventSequence?: number
 } & (ConversationCursor | { before?: undefined })
 
 /** Select the canonical persisted-history route for the exact active source.
@@ -73,6 +74,10 @@ export function conversationHistoryPath(source: BoardSource, input: Conversation
     params.set("before", String(input.before))
     params.set("before_order_key", input.beforeOrderKey)
     if (input.beforeID) params.set("before_id", input.beforeID)
+  }
+  if (input.afterEventSequence !== undefined) {
+    if (source.kind !== "task") throw new Error("Event history requires a Task source")
+    params.set("after_event_sequence", String(requireNonnegativeInteger(input.afterEventSequence, "after_event_sequence")))
   }
   if (input.scope) params.set("scope", input.scope)
   if (input.limit !== undefined) params.set("limit", String(input.limit))

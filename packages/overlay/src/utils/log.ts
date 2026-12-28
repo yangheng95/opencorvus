@@ -2,6 +2,7 @@
 // Integrates with store/app.ts appendLog for reactive log display,
 // and flushes entries to the server via services/api.ts.
 
+import { randomUUID } from "./random-id"
 import { untrack } from "solid-js"
 import { appStore, setAppStore, appendLog, type LogEntry, type LogLevel } from "../store/app"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "../services/api"
@@ -11,6 +12,7 @@ import { matchesSearchParts } from "../services/text-search"
 // ── Types ──
 
 export interface AppLogEntry {
+  readonly eventID: string
   readonly authority: ApiAuthority
   ts: string
   level: LogLevel
@@ -37,8 +39,7 @@ let filterLevel: LogLevel = "debug"
 const _flushQueue: AppLogEntry[] = []
 let _flushTimer: ReturnType<typeof setTimeout> | null = null
 let _flushInFlight: AbortController | null = null
-let _flushFailCount = 0
-let _flushFailureReported = false
+let retryBatch: { entries: AppLogEntry[]; failures: number } | undefined
 let _flushActivityRevision = 0
 
 // ── Helpers ──
@@ -52,15 +53,15 @@ function recordFlushActivity(): void {
 }
 
 function flushPending(): boolean {
-  return _flushTimer !== null || _flushQueue.length > 0 || _flushInFlight !== null
+  return _flushTimer !== null || !!retryBatch || _flushQueue.length > 0 || _flushInFlight !== null
 }
 
 function flushSnapshot(): string {
-  return `timer=${_flushTimer !== null} queue=${_flushQueue.length} inFlight=${Number(!!_flushInFlight)} failures=${_flushFailCount}`
+  return `timer=${_flushTimer !== null} queue=${_flushQueue.length} inFlight=${Number(!!_flushInFlight)} failures=${retryBatch?.failures ?? 0}`
 }
 
 function add(level: LogLevel, service: string, message: string, extra: unknown): AppLogEntry {
-  const entry: AppLogEntry = { authority: untrack(captureApiAuthority), ts: now(), level, service, message, extra }
+  const entry: AppLogEntry = { eventID: randomUUID(), authority: untrack(captureApiAuthority), ts: now(), level, service, message, extra }
   entries.push(entry)
   if (entries.length > MAX_ENTRIES) {
     entries.splice(0, entries.length - MAX_ENTRIES)
@@ -78,6 +79,11 @@ function scheduleFlush(): void {
   }
 }
 
+function logFields(entry: AppLogEntry): Record<string, unknown> {
+  const fields = entry.extra && typeof entry.extra === "object" ? entry.extra : {}
+  return { ...fields, overlayEventID: entry.eventID }
+}
+
 function appendStoreEntry(entry: AppLogEntry): void {
   const storeEntry: LogEntry = {
     authority: entry.authority,
@@ -86,7 +92,7 @@ function appendStoreEntry(entry: AppLogEntry): void {
     service: entry.service,
     delta: "",
     message: entry.message,
-    fields: entry.extra && typeof entry.extra === "object" ? (entry.extra as Record<string, unknown>) : {},
+    fields: logFields(entry),
     raw: "",
     source: "overlay",
   }
@@ -94,8 +100,6 @@ function appendStoreEntry(entry: AppLogEntry): void {
 }
 
 function reportFlushFailure(entry: AppLogEntry, error: unknown): void {
-  if (_flushFailureReported) return
-  _flushFailureReported = true
   const diagnostic = add("error", "system", "Overlay log upload failed", {
     failedEntry: entry,
     diagnosticID: "system:overlay-log-upload-failed",
@@ -110,20 +114,23 @@ function flush(): void {
   recordFlushActivity()
   if (!appStore.connected) {
     _flushQueue.length = 0
+    retryBatch = undefined
     recordFlushActivity()
     return
   }
   if (_flushInFlight !== null) return
-  const batch = _flushQueue.splice(0, LOG_UPLOAD_BATCH_LIMIT).filter(entry => isApiAuthorityCurrent(entry.authority))
-  if (batch.length === 0) return
+  const batch = retryBatch ?? { entries: _flushQueue.splice(0, LOG_UPLOAD_BATCH_LIMIT), failures: 0 }
+  retryBatch = undefined
+  const pending = batch.entries.filter(entry => isApiAuthorityCurrent(entry.authority))
+  if (pending.length === 0) return
   recordFlushActivity()
-  const payload = batch.map((entry) => {
+  const payload = pending.map((entry) => {
     const extraObj =
       entry.extra && typeof entry.extra === "object" ? (entry.extra as Record<string, unknown>) : undefined
     const msg = entry.extra && !extraObj ? `${entry.message} ${entry.extra}` : entry.message
-    return { service: `overlay:${entry.service}`, level: entry.level, message: msg, extra: extraObj }
+    return { service: `overlay:${entry.service}`, level: entry.level, message: msg, extra: logFields(entry) }
   })
-  const authority = batch[0]!.authority
+  const authority = pending[0]!.authority
   const controller = new AbortController()
   _flushInFlight = controller
   const owns = () => _flushInFlight === controller && isApiAuthorityCurrent(authority)
@@ -135,23 +142,17 @@ function flush(): void {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ entries: payload }),
   })
-    .then(() => {
-      if (!owns()) return
-      _flushFailCount = 0
-      recordFlushActivity()
-    })
     .catch((error) => {
       if (!owns()) return
-      _flushFailCount++
-      if (_flushFailCount <= MAX_FLUSH_FAILURES) _flushQueue.unshift(...batch)
-      reportFlushFailure(batch[0]!, error)
+      batch.failures++
+      if (batch.failures <= MAX_FLUSH_FAILURES) retryBatch = batch
+      if (batch.failures === 1) reportFlushFailure(pending[0]!, error)
       recordFlushActivity()
     })
     .finally(() => {
       if (!owns()) return
       _flushInFlight = null
-      if (_flushFailCount === 0 && _flushQueue.length === 0) _flushFailureReported = false
-      if (_flushQueue.length > 0) scheduleFlush()
+      if (retryBatch || _flushQueue.length > 0) scheduleFlush()
       recordFlushActivity()
     })
 }
@@ -163,8 +164,7 @@ export function retireClientLogs(): void {
   _flushInFlight = null
   controller?.abort()
   _flushQueue.length = 0
-  _flushFailCount = 0
-  _flushFailureReported = false
+  retryBatch = undefined
   entries.length = 0
   setAppStore("logEntries", [])
   recordFlushActivity()
@@ -375,5 +375,5 @@ export function parseServerLogLine(raw: string): ServerLogEntry {
 
 export function logDetailFields(fields: unknown): Record<string, unknown> {
   if (!fields || typeof fields !== "object" || Array.isArray(fields)) return {}
-  return Object.fromEntries(Object.entries(fields as Record<string, unknown>).filter(([key]) => key !== "service"))
+  return Object.fromEntries(Object.entries(fields as Record<string, unknown>).filter(([key]) => key !== "service" && key !== "overlayEventID"))
 }

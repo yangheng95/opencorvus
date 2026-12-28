@@ -175,7 +175,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       search: debouncedSearch() || undefined,
     }
   })
-  const queryParams = () => ({ ...filters(), sort: sort(), limit: 40 })
+  const queryParams = createMemo(() => ({ ...filters(), sort: sort(), limit: 40 }))
 
   async function reload(preserveItems = false): Promise<void> {
     if (!props.active()) return
@@ -314,12 +314,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   }
 
   // Each query owns all list, detail and mutation work, including a same-ID deep link.
-  createEffect(on([props.active, filters, incoming, sort], ([active, scope, intent], previous) => {
-    if (active && previous?.[0] && previous[1] === scope && previous[2] === intent) {
-      // Reordering the same scope can displace the selection just like a background refresh.
-      if (owns(queryOwner)) void reload(true)
-      return
-    }
+  createEffect(on([props.active, queryParams, incoming], ([active, , intent]) => {
     queryOwner.abort()
     queryOwner = new AbortController()
     activeFetchController?.abort()

@@ -6,6 +6,7 @@ import type {
   FindTextData,
   FindTextResponse,
 } from "@opencorvus-ai/sdk"
+import { committedFileWarning } from "./file-workbench"
 import { apiPrincipal } from "./api-state"
 import { boardStore } from "../store/board"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -369,7 +370,7 @@ export type WorkspaceReplacePlan = ReplaceScope &
   >
 
 type WorkspaceFileReplaceResult =
-  | { path: string; status: "replaced"; replacementCount: number }
+  | { path: string; status: "replaced"; replacementCount: number; warning?: ReturnType<typeof committedFileWarning> }
   | { path: string; status: "conflict" | "error"; error: unknown }
 
 function currentOwner(scope: ReplaceScope, ownsPlan: OwnsPlan) {
@@ -427,8 +428,9 @@ export async function executeWorkspaceReplacePlan(plan: WorkspaceReplacePlan, ow
   let totalReplacements = 0
   for (const { path, expectedRevision, expectedEntryIdentity, nextContent, replacementCount } of plan.files) {
     if (!currentOwner(plan, ownsPlan)) break
+    let receipt: unknown
     try {
-      await apiJson<FileWriteResponse>(projectScopedPath("file/content", plan.directory), {
+      receipt = await apiJson<FileWriteResponse>(projectScopedPath("file/content", plan.directory), {
         authority: plan.authority,
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -450,9 +452,11 @@ export async function executeWorkspaceReplacePlan(plan: WorkspaceReplacePlan, ow
         outcomes.push({ path, status: conflict ? "conflict" : "error", error })
         continue
       }
+      receipt = retired.response.body
     }
+    const warning = receipt && typeof receipt === "object" ? committedFileWarning(receipt) : undefined
     totalReplacements += replacementCount
-    outcomes.push({ path, status: "replaced", replacementCount })
+    outcomes.push({ path, status: "replaced", replacementCount, ...(warning && { warning }) })
   }
   const remaining = plan.files.length - outcomes.length
   return { outcomes, totalReplacements, remaining, stopped: remaining > 0 }

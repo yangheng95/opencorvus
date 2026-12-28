@@ -376,11 +376,15 @@ export function createDockBrowser(props: {
   })
 
   let refreshing: Connection | undefined
-  const { frame } = createBrowserLiveStream(() => {
+  const { frame, ready } = createBrowserLiveStream(() => {
     retry()
     const target = connection()
     return props.active() && target && inProject(target) ? target : undefined
   }, {
+    ready(ownership) {
+      if (failure()?.kind === "connection") setFailure(undefined)
+      sessions.update(ownership)
+    },
     frame(next) {
       const target = connection()
       if (!target || refreshing === target) return
@@ -450,7 +454,7 @@ export function createDockBrowser(props: {
   }
 
   return {
-    activeMode, state, current, frame, frameDocument, agent, opening, switchingOwnership, error, failureSummary,
+    activeMode, state, current, ready, frame, frameDocument, agent, opening, switchingOwnership, error, failureSummary,
     failureDetail, failureKind, capture, attach, navigate, retryOpen, openRealBrowser, attachRealTab,
     disconnect, input, ownership, screenshot, devtools,
     refreshRealTabs: props.onExtensionActivity,

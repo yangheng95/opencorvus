@@ -15,7 +15,7 @@ import {
   conversationHistoryPath, parseHistoryState, type HistoryState,
   CONVERSATION_HISTORY_PAGE_LIMIT,
 } from "./conversation-history-path"
-import { ConversationHistoryPageReader } from "./conversation-history-page-reader"
+import { ConversationHistoryPageReader, readTaskHistoryWindow } from "./conversation-history-page-reader"
 import { requireArray, requireObject, parseConversationTurnArtifacts } from "./conversation-decode"
 import {
   logConversationAsyncError, rollbackConversationProjection, commitConversationEvents, sourceKey,
@@ -152,18 +152,27 @@ async function loadOlderConversationHistoryPage(
   historyAbort = controller
   const epoch = historyEpoch
   try {
-    assertActiveHistory(source, epoch, controller.signal, authority)
-    const page = await apiJson<TaskConversationHistoryResponse>(
+    const selectionEpoch = boardStore.selectEpoch
+    const assertActive = () => {
+      assertActiveHistory(source, epoch, controller.signal, authority)
+      if (selectionEpoch !== boardStore.selectEpoch) throw new DOMException("History selection superseded", "AbortError")
+    }
+    assertActive()
+    const readPage = (afterEventSequence?: number) => apiJson<TaskConversationHistoryResponse>(
       conversationHistoryPath(source, {
         directory,
         before,
         beforeOrderKey,
         beforeID,
+        afterEventSequence,
         limit: read.kind === "scroll" ? CONVERSATION_HISTORY_PAGE_LIMIT : undefined,
       }),
       { signal: controller.signal, authority },
     )
-    assertActiveHistory(source, epoch, controller.signal, authority)
+    const page = source.kind === "task"
+      ? await readTaskHistoryWindow(source.id, readPage, assertActive)
+      : await readPage()
+    assertActive()
     const transcript = requireArray<VisibleMessageWithParts>(page?.transcript, "transcript")
     const events = requireArray<ConversationEvent>(page?.events, "events")
     const view = requireObject(page?.view, "view")
@@ -180,7 +189,7 @@ async function loadOlderConversationHistoryPage(
     const retained = Object.values(cardTreeStore.cards).flatMap(card =>
       card.turnArtifacts?.filter(receipt => !replaced.has(receipt.messageID)) ?? [])
     const turnArtifacts = [...retained, ...incoming]
-    assertActiveHistory(source, epoch, controller.signal, authority)
+    assertActive()
     if (read.kind === "scroll") read.beforeCommit()
     batch(() => {
       try {
@@ -189,7 +198,7 @@ async function loadOlderConversationHistoryPage(
           commitConversationEvents({
             events,
             cause: "older-conversation-history-events",
-            assertActive: () => assertActiveHistory(source, epoch, controller.signal, authority),
+            assertActive,
           })
         })
         // Reachability is defined by the committed hierarchy. A deferred
@@ -202,7 +211,7 @@ async function loadOlderConversationHistoryPage(
         throw error
       }
     })
-    assertActiveHistory(source, epoch, controller.signal, authority)
+    assertActive()
     setHistoryState(nextHistory)
     return true
   } catch (error) {

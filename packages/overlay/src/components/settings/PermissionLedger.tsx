@@ -158,31 +158,28 @@ export async function permissionRecords(
   return { grants, history }
 }
 export function operationStatus(events: PermissionLedgerEvent[]): { label: string; tone: BadgeTone } {
-  // History is newest first. Retirement closes the request, not its execution outcome.
-  const execution = events.find((event) =>
-    [
-      "execution_started",
-      "execution_succeeded",
-      "execution_failed",
-      "outcome_unknown",
-      "execution_reconciled",
-    ].includes(event.event_type),
-  )
+  // Each request has one execution attempt. Reconciliation settles an unknown outcome.
+  const facts = new Map<string, PermissionLedgerEvent>()
+  for (const event of events) {
+    const prior = facts.get(event.event_type)
+    if (!prior || event.time_created > prior.time_created ||
+      (event.time_created === prior.time_created && event.id > prior.id)) facts.set(event.event_type, event)
+  }
+  const execution = facts.get("execution_reconciled") ?? facts.get("execution_failed") ??
+    facts.get("execution_succeeded") ?? facts.get("outcome_unknown") ?? facts.get("execution_started")
   if (execution) {
     const outcome = execution.event_type === "execution_reconciled" ? execution.metadata?.outcome : execution.event_type
     if (outcome === "execution_succeeded") return { label: t("permissions.event.execution_succeeded"), tone: "ok" }
     if (outcome === "execution_failed") return { label: t("permissions.event.execution_failed"), tone: "bad" }
     return { label: eventLabel(execution), tone: outcome === "outcome_unknown" ? "warn" : "accent" }
   }
-  const event =
-    events.find((entry) => entry.event_type !== "requested" && entry.event_type !== "grant_decision_indexed") ??
-    events.find((entry) => entry.event_type === "requested")
+  const event = facts.get("denied") ?? facts.get("cancelled") ?? facts.get("revoked") ??
+    facts.get("expired") ?? facts.get("stale") ?? facts.get("allowed_once") ??
+    facts.get("grant_used") ?? facts.get("grant_created") ?? facts.get("requested")
   if (!event) throw new Error("Permission operation has no business or requested history")
-  // Inline admission retires the continuation in the same transaction. Its
-  // source is the exact decision, not a Tool completion or an operator close.
-  if (event.event_type === "stale" && event.source_event_id) {
-    const admission = events.find((row) => row.id === event.source_event_id && row.event_type === "allowed_once")
-    if (admission) return { label: eventLabel(admission), tone: "ok" }
+  const admission = facts.get("allowed_once")
+  if (admission && (event === admission || (event.event_type === "stale" && event.source_event_id === admission.id))) {
+    return { label: eventLabel(admission), tone: "muted" }
   }
   return { label: eventLabel(event), tone: event.event_type === "denied" ? "bad" : "muted" }
 }

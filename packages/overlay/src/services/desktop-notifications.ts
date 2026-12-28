@@ -49,12 +49,12 @@ async function requestHostPermission(): Promise<HostPermission> {
 }
 
 type ProjectionOwnership = () => boolean
-type NotificationDelivery = "delivered" | "deferred"
+type NotificationDelivery = "delivered" | "deferred" | "disabled"
 
 async function sendHostNotification(item: MailboxItem): Promise<NotificationDelivery> {
+  if (!settingsStore.desktopNotifications) return "disabled"
   const transport = getHostTransport()
   if (!transport.capabilities.nativeCommands["notification.send"]) return "deferred"
-  if (!settingsStore.desktopNotifications) return "deferred"
   try {
     const message = mailboxPresentation(item)
     const accepted = await transport.native({
@@ -98,7 +98,7 @@ function isMailboxNotification(item: MailboxItem): boolean {
 
 interface MailboxNotificationProjectionDependencies {
   sendNotification: (item: MailboxItem) => Promise<NotificationDelivery>
-  canSendNotification: () => Promise<boolean>
+  canSendNotification: () => Promise<"ready" | "disabled" | "deferred">
 }
 
 export class MailboxNotificationProjector {
@@ -149,9 +149,12 @@ export class MailboxNotificationProjector {
       if (!ownsProjection()) return
       if (!this.afterWatermark(item)) continue
       if (this.initialized && isMailboxNotification(item)) {
-        if (!(await this.dependencies.canSendNotification()) || !ownsProjection()) return
-        const delivery = await this.dependencies.sendNotification(item)
-        if (delivery === "deferred") return
+        const availability = await this.dependencies.canSendNotification()
+        if (availability === "deferred" || !ownsProjection()) return
+        if (availability === "ready") {
+          const delivery = await this.dependencies.sendNotification(item)
+          if (delivery === "deferred" || !ownsProjection()) return
+        }
       }
       this.watermark = { createdAt: item.createdAt, id: item.id }
     }
@@ -159,13 +162,14 @@ export class MailboxNotificationProjector {
   }
 }
 
-async function canSendDesktopNotification(): Promise<boolean> {
-  if (!settingsStore.desktopNotifications) return false
+async function canSendDesktopNotification(): Promise<"ready" | "disabled" | "deferred"> {
+  if (!settingsStore.desktopNotifications) return "disabled"
   const transport = getHostTransport()
-  if (!transport.capabilities.nativeCommands["notification.send"]) return false
-  if (!transport.capabilities.ui.desktopNotificationsRequirePermission) return true
+  if (!transport.capabilities.nativeCommands["notification.send"]) return "deferred"
+  if (!transport.capabilities.ui.desktopNotificationsRequirePermission) return "ready"
   const permission = await ensureDesktopNotificationPermission()
-  return settingsStore.desktopNotifications && permission === "granted"
+  if (!settingsStore.desktopNotifications) return "disabled"
+  return permission === "granted" ? "ready" : "deferred"
 }
 
 function createDesktopMailboxNotificationProjector(): MailboxNotificationProjector {

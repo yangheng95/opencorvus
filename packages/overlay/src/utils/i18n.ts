@@ -214,15 +214,26 @@ async function fetchLocaleData(locale: string): Promise<LocaleCatalog> {
   return data
 }
 
+const loading = new Map<SupportedLocale, Promise<void>>()
+let selection = 0
+
 export async function loadLocale(locale: string): Promise<void> {
   const normalized = sanitizeLocale(locale)
   if (messages[normalized]) return // already loaded
-  messages[normalized] = await fetchLocaleData(normalized)
+  const pending = loading.get(normalized)
+  if (pending) return pending
+  const request = fetchLocaleData(normalized)
+    .then((catalog) => { messages[normalized] = catalog })
+    .finally(() => loading.delete(normalized))
+  loading.set(normalized, request)
+  return request
 }
 
 export async function setLocale(locale: string): Promise<void> {
   const normalized = sanitizeLocale(locale)
+  const revision = ++selection
   await loadLocale(normalized)
+  if (selection !== revision) return
   currentLocale = normalized
   setI18nReady(true)
   if (typeof document !== "undefined") {
@@ -231,25 +242,7 @@ export async function setLocale(locale: string): Promise<void> {
   setLocaleState(normalized)
 }
 
-/** Pre-load all supported locales (mirrors app.js loadI18n). */
-export async function loadAllLocales(): Promise<void> {
-  if (SUPPORTED_LOCALES.every((locale) => messages[locale])) {
-    setI18nReady(true)
-    return
-  }
-  const entries = await Promise.all(
-    SUPPORTED_LOCALES.map(async (locale) => {
-      const data = await fetchLocaleData(locale)
-      return [locale, data] as const
-    }),
-  )
-  for (const [locale, data] of entries) {
-    messages[locale] = data
-  }
-  setI18nReady(true)
-}
-
-/** The page has loaded these catalogs before mounting text owners. */
+/** Workers receive the selected catalog after the page has loaded it. */
 export function loadedLocaleCatalog(locale: string): Readonly<Record<string, unknown>> {
   const normalized = sanitizeLocale(locale)
   const catalog = messages[normalized]

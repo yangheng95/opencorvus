@@ -105,6 +105,7 @@ function DashboardFilterControl(props: {
 export function DashboardArtifact(props: { payload: DashboardPayload; stateKey: string }) {
   const numbers = createMemo(() => new Intl.NumberFormat(localeTag(), { maximumSignificantDigits: 21 }))
   const percentages = createMemo(() => new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 1 }))
+  const [expanded, setExpanded] = createSignal(false)
   const filters = createMemo(() => ({ ...conversationArtifactDisplayState(props.stateKey)?.dashboardFilters }))
   const selectedFilter = (id: string) => Object.hasOwn(filters(), id) ? filters()[id] : undefined
   const setFilters = (dashboardFilters: Record<string, DashboardRow[string] | undefined>) =>
@@ -122,8 +123,18 @@ export function DashboardArtifact(props: { payload: DashboardPayload; stateKey: 
   )
 
   return (
-    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Dashboard">
-      <div class="msg-artifact-dashboard">
+    <ArtifactFrame
+      payload={props.payload}
+      title={props.payload.title}
+      kind="Dashboard"
+      elementRef={(frame) => frame.addEventListener("toggle", () => setExpanded(frame.matches(":popover-open")))}
+    >
+      <div
+        class="msg-artifact-dashboard"
+        style={expanded() || props.payload.presentation?.height === undefined ? undefined : {
+          height: `${props.payload.presentation.height}px`, overflow: "auto",
+        }}
+      >
         <Show when={props.payload.metrics.length}>
           <Show when={props.payload.filters.length > 0 && hasActiveFilters()}>
             <p class="msg-artifact-dashboard__metrics-scope" role="note" data-ui="dashboard-metrics-scope">

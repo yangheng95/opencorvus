@@ -7,9 +7,9 @@ import { Button } from "../../ui/Button"
 import { Badge } from "../../ui/Badge"
 import { SettingsEmpty } from "../layout"
 import { TextField } from "../../ui/TextField"
-import { Switch } from "../../ui/Switch"
-import { type ExpertSquadModel } from "./actions"
+import { SegmentedControl } from "../../ui/SegmentedControl"
 import { canSaveSquadConfiguration } from "./configuration-draft"
+import { type ExpertSquadModel } from "./actions"
 
 export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
   const {
@@ -83,11 +83,17 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                               <TextField.Description>{field.description}</TextField.Description>
                             </Show>
                           </div>
-                          <Switch
-                            aria-label={field.label}
-                            checked={value() === true}
-                            disabled={configurationBusy()}
-                            onChange={(checked) => updateConfigurationValue(field.key, checked)}
+                          <SegmentedControl
+                            ariaLabel={field.label}
+                            size="sm"
+                            value={clearing() || value() === undefined ? "none" : value() ? "yes" : "no"}
+                            options={[
+                              { value: "none", label: t("expert_squad.access_none") },
+                              { value: "yes", label: t("artifact.table.yes") },
+                              { value: "no", label: t("artifact.table.no") },
+                            ]}
+                            readOnly={configurationBusy()}
+                            onChange={(next) => updateConfigurationValue(field.key, next === "none" ? undefined : next === "yes")}
                           />
                         </div>
                       )

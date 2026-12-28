@@ -24,7 +24,8 @@ import { boardStore, activeTaskID, type BoardSource } from "../store/board"
 import { routeSSEEvent, handleEventStreamEvent, handleTaskListNotification } from "./events"
 import { createSelectedTaskRecoveryScheduler } from "./selected-task-recovery"
 import { formatErrorDetails } from "./diagnostics"
-import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
+import { refreshWorkLedgerViews } from "../app/composer-runtime"
+import { isMissingSessionStream, STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 import {
   recordConversationRecoveryAborted,
@@ -285,6 +286,11 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
       ;(sseWatchdogTimer as { unref?: () => void }).unref!()
     }
   }
+  const retireMissingSession = () => {
+    if (source.kind !== "session" || !owns() || handle !== sseHandle) return
+    stopSSE()
+    refreshWorkLedgerViews({ sessionID: source.id })
+  }
   const handleClosed = (_reason: string) => {
     // Permanent close: re-open from the current selected task sequence.
     // Same-task full hydrate is intentionally forbidden here because it
@@ -388,8 +394,8 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
             return
           }
           if (event.type === "task.heartbeat" || event.type === "session.heartbeat") return
-          if (event.type === "session.deleted") {
-            stopSSE()
+          if (source.kind === "session" && event.type === "session.deleted") {
+            retireMissingSession()
             return
           }
           observeContinuousGoalRefresh({
@@ -440,6 +446,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
         }
       },
       onError: (error) => {
+        if (source.kind === "session" && isMissingSessionStream(error)) return retireMissingSession()
         // Malformed binary or control frames can fail inside the decoder
         // before onEvent sees a payload. Rebuild the tail for these as well.
         if (opened && (error instanceof TypeError || error instanceof RangeError)) return recoverDispatch()

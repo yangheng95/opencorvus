@@ -71,6 +71,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
     }
   })
   const live = createBrowserLiveStream(() => liveEnabled() && sessionActive() ? target() : undefined, {
+    ready: (value) => sessions().update(value),
     close(_, failed) {
       if (!failed) {
         setLiveEnabled(false)
@@ -79,7 +80,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
     },
   })
   const latestFrame = live.frame
-  const streamState = () => live.error() ? "error" : latestFrame() ? "streaming" : "connecting"
+  const streamState = () => live.error() ? "error" : latestFrame() ? "streaming" : live.ready() ? "connected" : "connecting"
   let operationID = 0
   function retireOperation() {
     operationID++
@@ -241,7 +242,11 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
             fallback={
               <Show
                 when={live.error()}
-                fallback={<div class="browser-live-surface__placeholder">{t("browser.live.connecting")}</div>}
+                fallback={
+                  <div class="browser-live-surface__placeholder" role="status">
+                    {t(live.ready() ? "browser_preview.live.connected" : "browser.live.connecting")}
+                  </div>
+                }
               >
                 {(error) => (
                   <Feedback tone="error" details={formatErrorDetails(error())}>

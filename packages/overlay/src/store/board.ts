@@ -1,6 +1,6 @@
-import type { TaskGlobalListResponse } from "@opencorvus-ai/sdk"
+import type { TaskCancelResponse, TaskGlobalListResponse } from "@opencorvus-ai/sdk"
 import { reconcile, unwrap } from "solid-js/store"
-import { batch } from "solid-js"
+import { batch, createEffect, createRoot } from "solid-js"
 import { ApiError, apiJson, apiRequest } from "../services/api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { directoryScopedPath } from "../services/task-path"
@@ -12,7 +12,7 @@ import type {
 } from "./board.types"
 import { validateBoardData } from "./board.snapshot"
 import { reconcileTaskItems, taskUpdatedAt, taskIDForGlobalOrder, sortedTasks } from "./board.items"
-import { boardStore, setBoardStore, activeTaskID, agreedTaskDirectory } from "./board.selection"
+import { boardStore, setBoardStore, activeTaskID, agreedTaskDirectory, cancelledTaskExecutionEndedAt } from "./board.selection"
 
 export type { Board, TaskRow, TaskBoard, LoadBoardOptions, LoadTasksOptions } from "./board.types"
 export { validateBoardData } from "./board.snapshot"
@@ -394,6 +394,29 @@ export function clearBoard(): void {
     changes: [],
   })
   notifyBoardProjection()
+}
+
+/** A pending receipt keeps its caller busy until the selected board settles that stop.
+ * A later ingress can replace the latest cancellation but keeps the settled boundary. */
+export function waitForTaskStop(
+  receipt: Extract<TaskCancelResponse, { status: "cancelling" }>,
+  owns: () => boolean,
+): Promise<void> {
+  return new Promise((resolve) => {
+    createRoot((dispose) => {
+      createEffect(() => {
+        if (owns()) {
+          const cancellation = boardStore.board?.task?.cancellation
+          const settled = cancellation?.requestEventID === receipt.requestEventID
+            ? cancellation.status === "stopped"
+            : cancelledTaskExecutionEndedAt(boardStore.selectedSource, receipt.requestedAt) !== undefined
+          if (!settled) return
+        }
+        dispose()
+        resolve()
+      })
+    })
+  })
 }
 
 // ── Direct setters (used by / SSE handlers) ──

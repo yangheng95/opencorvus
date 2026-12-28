@@ -442,13 +442,7 @@ export function createNetworkPanel() {
         return
       }
       if (ownsCurrentDraft(owner)) {
-        setTestResult({
-          ok: false,
-          status: "error",
-          targetUrl: "",
-          durationMs: 0,
-          message: formatErrorSummary(err),
-        })
+        setError({ key: "network.proxy.test_error_generic", details: formatErrorDetails(err) })
       }
     } finally {
       if (testController === controller) testController = undefined

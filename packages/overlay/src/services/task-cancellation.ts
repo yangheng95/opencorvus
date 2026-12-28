@@ -1,3 +1,4 @@
+import type { TaskCancelResponse } from "@opencorvus-ai/sdk"
 import { apiJson, type ApiAuthority } from "./api"
 import { taskScopedPath } from "./task-path"
 import {
@@ -18,7 +19,7 @@ export type TaskCancellationRequest = {
  * actor/source from the authenticated route and correlates the durable request
  * event with this transport request identifier.
  */
-export async function requestTaskCancellation(input: TaskCancellationRequest): Promise<void> {
+export async function requestTaskCancellation(input: TaskCancellationRequest): Promise<TaskCancelResponse> {
   const taskID = input.taskID.trim()
   const directory = input.directory.trim()
   if (!taskID) throw new Error("Task cancellation requires a task identifier.")
@@ -27,7 +28,7 @@ export async function requestTaskCancellation(input: TaskCancellationRequest): P
     surface: input.surface,
     reason: input.reason,
   })
-  await apiJson(taskScopedPath(taskID, directory, "/cancel"), {
+  return apiJson<TaskCancelResponse>(taskScopedPath(taskID, directory, "/cancel"), {
     authority: input.authority,
     method: "POST",
     headers: {

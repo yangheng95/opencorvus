@@ -77,17 +77,38 @@ export function buildLogEntries(
   }
   const threshold = levelOrder[filterLevel] ?? 0
 
+  // Local rows retain the original clock. Uploaded copies (including retries)
+  // carry their identity under the server logger's nested data key.
+  const seen = new Set(overlayEntries.map((entry) => entry.fields.overlayEventID))
   // Server log lines (parsed from raw strings)
   const serverLines: LogEntry[] = serverLogLines
     .map((line): LogEntry => {
       const entry = parseServerLogLine(line)
+      const data = entry.fields.data
+      if (entry.service.startsWith("overlay:") && data && typeof data === "object" &&
+          "overlayEventID" in data && typeof data.overlayEventID === "string") {
+        return {
+          ...entry,
+          level: entry.level as LogLevel,
+          service: entry.service.slice("overlay:".length),
+          fields: { ...data },
+          source: "overlay",
+        }
+      }
       return {
         ...entry,
         level: entry.level as LogLevel,
         source: "server",
       }
     })
-    .filter((e) => (levelOrder[e.level] ?? 0) >= threshold)
+    .filter((entry) => {
+      if ((levelOrder[entry.level] ?? 0) < threshold) return false
+      if (entry.source === "server") return true
+      const id = entry.fields.overlayEventID
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
 
   return orderLogEntries([...serverLines, ...overlayEntries])
 }

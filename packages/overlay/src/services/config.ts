@@ -292,6 +292,13 @@ export async function getProviderAccountUsage(input: {
   return response
 }
 
+function isProxyDiagnostic(value: unknown): value is NetworkProxyTestResult {
+  return isRecord(value) && value.ok === false && value.status === "error" &&
+    typeof value.targetUrl === "string" && typeof value.message === "string" &&
+    typeof value.durationMs === "number" && Number.isFinite(value.durationMs) && value.durationMs >= 0 &&
+    (value.statusCode === undefined || Number.isInteger(value.statusCode))
+}
+
 export async function testNetworkProxy(
   proxy: NetworkProxyDraft,
   authority = captureApiAuthority(),
@@ -301,13 +308,18 @@ export async function testNetworkProxy(
   if (!appStore.connected) {
     throw new Error("Cannot test network proxy while disconnected")
   }
-  return await apiJson("config/proxy/test", {
-    authority,
-    signal,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ proxy }),
-  })
+  try {
+    return await apiJson("config/proxy/test", {
+      authority,
+      signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proxy }),
+    })
+  } catch (error) {
+    if (error instanceof ApiError && isProxyDiagnostic(error.body)) return error.body
+    throw error
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

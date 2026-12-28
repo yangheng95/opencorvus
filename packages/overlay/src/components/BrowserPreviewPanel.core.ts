@@ -379,7 +379,8 @@ export function createBrowserCore(
 
   createEffect(() => {
     if (isLive()) {
-      props.onPageTitleChange?.(pageTitle() || browserPreviewTabTitle(undefined, displayedAddress()))
+      const title = pageTitle() || browserPreviewTabTitle(undefined, displayedAddress())
+      props.onPageTitleChange?.(live.ready() && !live.frame() ? `${t("browser_preview.live.connected")} · ${title}` : title)
       return
     }
     const page = nativeCurrentPage()

@@ -1,22 +1,6 @@
-// ── Interaction reply/reject helper ──
-// Shared low-level API wrappers used by InteractionCard (the unified
-// permission / question card rendered inline in the conversation and in
-// the task-scope panel).
-//
-// `autoReply` is required on every call: `false` for direct user actions
-// (permission card buttons, question submissions), `true` for server-side
-// timeout resolution. This flag propagates all the way through to
-// the durable permission ledger so the transcript can render "[auto-reply]".
-//
-// Per-interaction mutex: the same interaction id can surface in multiple UI
-// surfaces simultaneously (inline conversation card + task-scope card),
-// and a timeout may race with a fast user click. The first request wins —
-// concurrent calls for the same scoped endpoint share the in-flight promise so we never
-// fire two HTTP requests against the same resolution. The server is the final
-// arbiter of conflicting actions; this layer guarantees we don't generate the
-// conflict ourselves.
-
-import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
+// Drafts are scoped to the destination. Only identical wire decisions share a submission.
+import { createStore } from "solid-js/store"
+import { apiJson, captureApiAuthority } from "./api"
 import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { directoryScopedPath } from "./task-path"
 import type { InteractionReplyEndpoint, InteractionReplyTarget, PermissionDecision } from "./interaction-contract"
@@ -27,7 +11,19 @@ export type {
 
 const REPLY_TIMEOUT_MS = 30_000
 
-const inflight = new Map<string, Promise<void>>()
+export class InteractionSubmissionConflict extends Error {
+  constructor() {
+    super("A different response is being submitted for this interaction")
+    this.name = "InteractionSubmissionConflict"
+  }
+}
+
+type Submission = { decision: string; result: Promise<void> }
+const [inflight, setInflight] = createStore<Record<string, Submission | undefined>>({})
+
+export function interactionSubmissionPending(key: string): boolean {
+  return inflight[key] !== undefined
+}
 
 function interactionPath(target: InteractionReplyTarget, path: string, label: string): string {
   const id = String(target.id || "").trim()
@@ -35,80 +31,50 @@ function interactionPath(target: InteractionReplyTarget, path: string, label: st
   return directoryScopedPath(path.replace(":id", encodeURIComponent(id)), target.directory, label)
 }
 
-function lockedRequest(
+function submit(
   target: InteractionReplyTarget,
   endpoint: InteractionReplyEndpoint,
-  fn: (authority: ApiAuthority) => Promise<void>,
+  operation: "reply" | "reject",
+  payload?: Record<string, unknown>,
 ): Promise<void> {
   const authority = captureApiAuthority()
   const id = interactionReplyKey(target, endpoint)
-  const prev = inflight.get(id)
-  if (prev) return prev
+  const body = JSON.stringify(payload)
+  const decision = JSON.stringify([operation, body])
+  const pending = inflight[id]
+  if (pending) {
+    return pending.decision === decision ? pending.result : Promise.reject(new InteractionSubmissionConflict())
+  }
   const note = endpoint !== "question" ? permissionDraft(target, endpoint) : undefined
-  const p = fn(authority).then(() => note?.clear()).finally(() => {
-    if (inflight.get(id) === p) inflight.delete(id)
+  const path = interactionPath(target, `${endpoint}/:id/${operation}`, `${endpoint} ${operation}`)
+  const result = apiJson(path, {
+    method: "POST",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body }),
+    authority,
+    timeoutMilliseconds: REPLY_TIMEOUT_MS,
+  }).then(() => note?.clear()).finally(() => {
+    if (inflight[id]?.result === result) setInflight(id, undefined)
   })
-  inflight.set(id, p)
-  return p
+  setInflight(id, { decision, result })
+  return result
 }
 
 export function replyInteraction(
   target: InteractionReplyTarget,
   action: PermissionDecision | "answer",
-  autoReply: boolean,
-  input: { answers?: unknown[]; message?: string } = {},
+  input: { answers?: string[][]; message?: string } = {},
   endpoint: InteractionReplyEndpoint = "interaction",
 ): Promise<void> {
-  return lockedRequest(target, endpoint, async (authority) => {
-    if (endpoint === "permission") {
-      if (action === "answer") throw new Error("permission reply requires a permission decision")
-      await apiJson(interactionPath(target, "permission/:id/reply", "permission reply"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: action }),
-        authority,
-        timeoutMilliseconds: REPLY_TIMEOUT_MS,
-      })
-      return
-    }
-    if (endpoint === "question") {
-      if (action !== "answer") throw new Error(`question reply endpoint does not support ${action}`)
-      const answers = Array.isArray(input.answers) ? input.answers : []
-      await apiJson(interactionPath(target, "question/:id/reply", "question reply"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers }),
-        authority,
-        timeoutMilliseconds: REPLY_TIMEOUT_MS,
-      })
-      return
-    }
-
-    if (action !== "answer") {
-      await apiJson(interactionPath(target, "interaction/:id/reply", "interaction reply"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: action, autoReply }),
-        authority,
-        timeoutMilliseconds: REPLY_TIMEOUT_MS,
-      })
-      return
-    }
-
-    const answers = Array.isArray(input.answers) ? input.answers : undefined
-    const message = typeof input.message === "string" && input.message.trim() ? input.message.trim() : undefined
-
-    await apiJson(interactionPath(target, "interaction/:id/reply", "interaction reply"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        autoReply,
-        ...(answers ? { answers } : {}),
-        ...(message ? { message } : {}),
-      }),
-      authority,
-      timeoutMilliseconds: REPLY_TIMEOUT_MS,
-    })
+  if (action !== "answer") {
+    if (endpoint === "question") return Promise.reject(new Error("Question reply requires answers"))
+    return submit(target, endpoint, "reply", { decision: action })
+  }
+  if (endpoint === "permission") return Promise.reject(new Error("Permission reply requires a decision"))
+  if (endpoint === "question") return submit(target, endpoint, "reply", { answers: input.answers ?? [] })
+  const message = input.message?.trim()
+  return submit(target, endpoint, "reply", {
+    ...(input.answers ? { answers: input.answers } : {}),
+    ...(message ? { message } : {}),
   })
 }
 
@@ -127,50 +93,15 @@ export function canResumeInteractionSelection(input: {
   )
 }
 
-export function buildRejectInteractionPayload(
-  endpoint: Exclude<InteractionReplyEndpoint, "question">,
-  autoReply: boolean,
-  message?: string,
-): Record<string, unknown> {
-  const trimmed = typeof message === "string" && message.trim() ? message.trim() : undefined
-  if (endpoint === "permission") {
-    return { decision: "deny", ...(trimmed ? { message: trimmed } : {}) }
-  }
-  return { autoReply, ...(trimmed ? { message: trimmed } : {}) }
-}
-
 export function rejectInteraction(
   target: InteractionReplyTarget,
-  autoReply: boolean,
   endpoint: InteractionReplyEndpoint = "interaction",
   message?: string,
 ): Promise<void> {
-  return lockedRequest(target, endpoint, async (authority) => {
-    if (endpoint === "permission") {
-      await apiJson(interactionPath(target, "permission/:id/reply", "permission reject"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildRejectInteractionPayload("permission", autoReply, message)),
-        authority,
-        timeoutMilliseconds: REPLY_TIMEOUT_MS,
-      })
-      return
-    }
-    if (endpoint === "question") {
-      await apiJson(interactionPath(target, "question/:id/reject", "question reject"), {
-        method: "POST",
-        authority,
-        timeoutMilliseconds: REPLY_TIMEOUT_MS,
-      })
-      return
-    }
-
-    await apiJson(interactionPath(target, "interaction/:id/reject", "interaction reject"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildRejectInteractionPayload("interaction", autoReply, message)),
-      authority,
-      timeoutMilliseconds: REPLY_TIMEOUT_MS,
-    })
-  })
+  if (endpoint === "question") return submit(target, endpoint, "reject")
+  const trimmed = message?.trim()
+  const note = trimmed ? { message: trimmed } : {}
+  return endpoint === "permission"
+    ? submit(target, endpoint, "reply", { decision: "deny", ...note })
+    : submit(target, endpoint, "reject", note)
 }

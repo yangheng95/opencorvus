@@ -67,7 +67,7 @@ export function createCatalogState() {
   const [catalogIdentity, setCatalogIdentity] = createSignal("")
   const [actionError, setActionError] = createSignal("")
   const [configuration, setConfiguration] = createSignal<ExpertSquadConfiguration | null>(null)
-  const [configurationValues, setConfigurationValues] = createSignal<Record<string, string | boolean>>({})
+  const [configurationValues, setConfigurationValues] = createSignal<Record<string, string | boolean | undefined>>({})
   const [configurationClears, setConfigurationClears] = createSignal<Record<string, boolean>>({})
   const [configurationLoading, setConfigurationLoading] = createSignal(false)
   const [configurationSaving, setConfigurationSaving] = createSignal(false)
@@ -211,7 +211,7 @@ export function createCatalogState() {
               },
               () => {
                 const draftField = refs.installedLayout?.querySelector<HTMLElement>(
-                  '[data-ui="expert-squad-configuration-fields"] input:not(:disabled), [data-ui="expert-squad-configuration-fields"] button[role="switch"]:not(:disabled)',
+                  '[data-ui="expert-squad-configuration-fields"] input:not(:disabled)',
                 )
                 return draftField?.isConnected ? draftField : refs.installedBackButton
               },

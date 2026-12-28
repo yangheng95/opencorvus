@@ -99,7 +99,31 @@ export interface StreamOpenRequest {
   signal?: AbortSignal
 }
 
+export class StreamRejection extends Error {
+  constructor(
+    readonly phase: "admission" | "response",
+    readonly status: number,
+    readonly statusText: string,
+    readonly responseMessage: string,
+  ) {
+    super(`Stream ${phase} ${status} ${statusText}: ${responseMessage}`)
+    this.name = "StreamRejection"
+  }
+}
+
+/** Only a Session route's own missing-resource response retires its reader. */
+export function isMissingSessionStream(error: unknown): boolean {
+  if (!(error instanceof StreamRejection) || error.phase !== "response" || error.status !== 404) return false
+  try {
+    const body: unknown = JSON.parse(error.responseMessage)
+    return !!body && typeof body === "object" && "name" in body && body.name === "NotFoundError"
+  } catch {
+    return false
+  }
+}
+
 export interface StreamCloseInfo {
+  readonly rejection?: StreamRejection
   readonly authority: ApiAuthority
   readonly current: boolean
 }

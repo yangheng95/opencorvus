@@ -29,7 +29,7 @@
 }
 
 .expert-squad-configuration-field > .oc-text-field,
-.expert-squad-configuration-boolean > div {
+.expert-squad-configuration-boolean > div:not(.oc-segmented) {
   flex: 1;
   min-width: 0;
 }
@@ -42,9 +42,13 @@
   align-items: center;
 }
 
-.expert-squad-configuration-boolean > div {
+.expert-squad-configuration-boolean > div:not(.oc-segmented) {
   display: grid;
   gap: var(--ui-gap-xs);
+}
+
+.expert-squad-configuration-boolean > .oc-segmented {
+  flex: 0 0 auto;
 }
 
 .expert-squad-configuration-label {

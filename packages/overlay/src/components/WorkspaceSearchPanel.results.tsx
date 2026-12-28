@@ -12,7 +12,7 @@ import type { createWorkspaceSearchModel } from "./workspace-search-model"
 export function WorkspaceSearchResults(props: { model: ReturnType<typeof createWorkspaceSearchModel> }) {
   const {
     refs, replaceOpen, searchHistory, loading, replacing, errorSummary,
-    errorDetails, regexError, replaceFeedback, collapsedFiles, currentDirectory, hasQuery, visibleGroups,
+    errorDetails, regexError, replaceFeedback, formatWarnings, collapsedFiles, currentDirectory, hasQuery, visibleGroups,
     resultsCopy, runSearch, toggleFileGroup, dismissFileGroup, dismissSingleMatch, openMatch, quoteMatch,
     applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending, retryPreview,
     executeReplaceForPaths, focusSearchInput,
@@ -72,6 +72,13 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
             <Feedback tone={feedback().tone} details={feedback().details}>
               {feedback().message}
             </Feedback>
+            <For each={formatWarnings()}>
+              {(warning) => (
+                <Feedback tone="warning" title={warning.path} details={warning.diagnostic}>
+                  {t(warning.key)}
+                </Feedback>
+              )}
+            </For>
           </div>
         )}
       </Show>

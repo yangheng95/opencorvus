@@ -16,9 +16,7 @@ export function collectSquadConfigurationUpdates(
     } else if (field.type === "secret") {
       if (typeof value === "string" && value.trim().length > 0) updates[field.key] = value
     } else if (field.type === "boolean") {
-      const next = Boolean(value)
-      const saved = field.value === true
-      if (next !== saved) updates[field.key] = next
+      if (typeof value === "boolean" && value !== field.value) updates[field.key] = value
     } else {
       const next = typeof value === "string" ? value : ""
       const saved = typeof field.value === "string" ? field.value : ""
@@ -59,12 +57,12 @@ export function canSaveSquadConfiguration(
 
 export interface RetainedSquadConfigDraft {
   revision: number
-  edits: Record<string, { type: ConfigurationField["type"]; value: string | boolean; clear: boolean }>
+  edits: Record<string, { type: ConfigurationField["type"]; value: string | boolean | undefined; clear: boolean }>
 }
 
 export function retainSquadConfigurationEdits(
   fields: readonly ConfigurationField[],
-  values: Record<string, string | boolean>,
+  values: Record<string, string | boolean | undefined>,
   clears: Record<string, boolean>,
   revision: number,
 ): RetainedSquadConfigDraft | undefined {
@@ -78,11 +76,11 @@ export function mergeSquadConfigurationDraft(
   fields: readonly ConfigurationField[],
   retained?: RetainedSquadConfigDraft,
 ) {
-  const values: Record<string, string | boolean> = {}
+  const values: Record<string, string | boolean | undefined> = {}
   const clears: Record<string, boolean> = {}
   for (const field of fields) {
     const edit = retained?.edits[field.key]
-    const saved = field.value ?? (field.type === "boolean" ? false : "")
+    const saved = field.value ?? (field.type === "boolean" ? undefined : "")
     values[field.key] = edit?.type === field.type ? edit.value : saved
     if (edit?.type === field.type && edit.clear) clears[field.key] = true
   }

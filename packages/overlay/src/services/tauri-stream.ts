@@ -20,7 +20,7 @@ import {
   getServerUrl,
   onAuthChange,
 } from "./api-state"
-import type { RequestBody, StreamHandle, StreamHandlers, StreamOpenRequest, TransportRequest } from "./host-transport"
+import { StreamRejection, type RequestBody, type StreamHandle, type StreamHandlers, type StreamOpenRequest, type TransportRequest } from "./host-transport"
 import { randomUUID } from "../utils/random-id"
 
 export function buildUrl(path: string, query?: TransportRequest["query"], baseUrl?: string): URL {
@@ -71,6 +71,7 @@ export function openSocketStream(input: StreamOpenRequest, handlers: StreamHandl
   let socket: WebSocket | undefined
   let closed = false
   let opened = false
+  let rejected: { status: number; statusText: string } | undefined
   const decodeFrame = createStreamSocketDecoder((data, parsed) => {
     if (!closed) handlers.onEvent(data, parsed)
   })
@@ -98,7 +99,10 @@ export function openSocketStream(input: StreamOpenRequest, handlers: StreamHandl
   }
   const fail = (error: unknown) => {
     if (closed) return
-    const cause = error instanceof Error ? error : new Error(String(error))
+    const failure = error instanceof Error ? error : new Error(String(error))
+    const cause = rejected
+      ? new StreamRejection("response", rejected.status, rejected.statusText, failure.message)
+      : failure
     lifecycle({ phase: "failed", failureProvenance: STREAM_FAILURE_PROVENANCE, reason: cause.message })
     try {
       handlers.onError?.(cause)
@@ -132,7 +136,7 @@ export function openSocketStream(input: StreamOpenRequest, handlers: StreamHandl
         await response.body?.cancel()
         return
       }
-      if (!response.ok) throw new Error("Stream admission " + response.status + ": " + (await response.text()))
+      if (!response.ok) throw new StreamRejection("admission", response.status, response.statusText, await response.text())
       const { ticket } = decodeStreamSocketAdmission(await response.json())
       if (closed) return
       const endpoint = new URL(admissionUrl)
@@ -144,7 +148,10 @@ export function openSocketStream(input: StreamOpenRequest, handlers: StreamHandl
         try {
           const control = decodeFrame(event.data)
           if (control.type === "response") {
-            if (!control.streaming) return
+            if (!control.streaming) {
+              rejected = control
+              return
+            }
             opened = true
             clearTimeout(timer)
             lifecycle({ phase: "opened" })
@@ -153,7 +160,8 @@ export function openSocketStream(input: StreamOpenRequest, handlers: StreamHandl
             } catch {}
           } else if (control.type === "error") fail(new Error(control.message))
           else if (control.type === "end") {
-            close("stream-done")
+            if (rejected) fail(new Error(rejected.statusText))
+            else close("stream-done")
           }
         } catch (error) {
           fail(error)

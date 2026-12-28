@@ -30,7 +30,7 @@ import type {
   TransportRequest,
   TransportResponse,
 } from "./host-transport"
-import { HOST_CAPABILITIES, nativeUnsupported, transportRequestSignal } from "./host-transport"
+import { HOST_CAPABILITIES, nativeUnsupported, StreamRejection, transportRequestSignal } from "./host-transport"
 import type { HostKind } from "./host-transport"
 import { externalUrl } from "../utils/external-url"
 import { secureContextFailure } from "../utils/secure-context"
@@ -269,6 +269,7 @@ export function createTauriTransport(
       const authority = input.authority ?? captureApiAuthority()
       assertApiAuthorityCurrent(authority)
       const consumer = handlers
+      let rejection: StreamRejection | undefined
       handlers = {
         onOpen: () => {
           if (isApiAuthorityCurrent(authority)) consumer.onOpen?.()
@@ -277,10 +278,11 @@ export function createTauriTransport(
           if (isApiAuthorityCurrent(authority)) consumer.onEvent(data, parsed)
         },
         onError: (error) => {
+          if (error instanceof StreamRejection) rejection = error
           if (isApiAuthorityCurrent(authority)) consumer.onError?.(error)
         },
         // Close settles the original owner even when its UI/retry authority retired.
-        onClose: (reason) => consumer.onClose?.(reason, { authority, current: isApiAuthorityCurrent(authority) }),
+        onClose: (reason) => consumer.onClose?.(reason, { authority, current: isApiAuthorityCurrent(authority), rejection }),
       }
       return openSocketStream(input, handlers)
     },

@@ -1,9 +1,10 @@
-import type { Part } from "@opencorvus-ai/sdk"
+import type { Part, TaskConversationSessionResponse } from "@opencorvus-ai/sdk"
 import { isRecord } from "./tree/event-identity"
 import {
   conversationHistoryPath, CONVERSATION_HISTORY_PAGE_LIMIT, olderCursor, type ConversationCursor,
 } from "./conversation-history-path"
-import type { BoardSource } from "../store/board"
+import { boardStore, type BoardSource } from "../store/board"
+import { readTaskHistoryWindow } from "./conversation-history-page-reader"
 import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord } from "../utils/agent-activity"
 import { messageContextKind } from "../utils/message-origin"
@@ -15,15 +16,17 @@ import { isGoalControllerMessage, orderedMessageParts, roleLabel } from "../util
 import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain } from "../utils/timeline-order"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 import {
-  type SubagentTranscriptMessage, type SubagentConversationTranscript, liveMessageFromInfo,
+  type SubagentTranscriptMessage, type SubagentConversationTranscript as Transcript, liveMessageFromInfo,
 } from "./subagent-conversation-live"
 export {
-  type SubagentTranscriptMessage, type SubagentConversationTranscript,
+  type SubagentTranscriptMessage,
   type SubagentConversationLiveProjection, type SubagentConversationUpdate,
   publishSubagentConversationUpdate, listenSubagentConversationUpdates, listenCompletedConversationTools,
   createSubagentConversationLiveProjection, observeSubagentConversationLiveEvent,
   reconcileSubagentConversationLive, projectSubagentConversationLive,
 } from "./subagent-conversation-live"
+
+export type SubagentConversationTranscript = Transcript & { events?: TaskConversationSessionResponse["events"] }
 
 export interface SubagentConversationTarget {
   cursor?: ConversationCursor
@@ -240,15 +243,17 @@ function subagentConversationPath(input: {
   cursor?: ConversationCursor
   afterSequence?: number
   afterLiveEpoch?: number
+  afterEventSequence?: number
 }): string {
   const task = input.source.kind === "task"
   const path = conversationHistoryPath(task ? input.source : { kind: "session", id: input.sessionID }, {
     directory: input.directory,
+    afterEventSequence: input.afterEventSequence,
     limit: CONVERSATION_HISTORY_PAGE_LIMIT,
     ...(task ? { member: input.sessionID } : { scope: "session" as const }),
     ...(input.cursor ?? { before: undefined }),
   })
-  if (!task || input.cursor || input.afterSequence === undefined) return path
+  if (!task || input.cursor || input.afterEventSequence !== undefined || input.afterSequence === undefined) return path
   const resume = new URLSearchParams({
     after_live_sequence: String(Math.max(0, input.afterSequence)),
     after_live_epoch: String(Math.max(0, Number(input.afterLiveEpoch || 0))),
@@ -272,11 +277,25 @@ export async function loadSubagentConversation(input: {
   const directory = String(input.directory || "").trim()
   if (!sessionID) throw new Error("subagent conversation requires a sessionID")
   if (!directory) throw new Error(`subagent conversation ${sessionID} requires a project directory`)
-  const payload = requireObject(
-    await apiJson(subagentConversationPath({ ...input, sessionID, directory }), { signal: input.signal, authority }),
-    `subagent conversation ${sessionID}`,
-  )
-  return parseSubagentConversation({ ...input, sessionID, directory, authority }, payload)
+  const epoch = boardStore.selectEpoch
+  const assertActive = () => {
+    assertApiAuthorityCurrent(authority)
+    input.signal?.throwIfAborted()
+    if (boardStore.selectEpoch !== epoch) throw new DOMException("Member selection superseded", "AbortError")
+  }
+  const target = { ...input, sessionID, directory, authority }
+  const options = { signal: input.signal, authority }
+  if (input.source.kind === "task") {
+    const page = await readTaskHistoryWindow(input.source.id, (afterEventSequence) =>
+      apiJson<TaskConversationSessionResponse>(subagentConversationPath({ ...target, afterEventSequence }), options),
+      assertActive,
+    )
+    assertActive()
+    return { ...parseSubagentConversation(target, page), events: page.events }
+  }
+  const payload = requireObject(await apiJson(subagentConversationPath(target), options), `subagent conversation ${sessionID}`)
+  assertActive()
+  return parseSubagentConversation(target, payload)
 }
 
 /** Shared hydration parser for HTTP reads and the ordered Session connection snapshot. */
@@ -444,6 +463,7 @@ export function mergeSubagentConversation(
   const exclusionLimit = CONVERSATION_HISTORY_PAGE_LIMIT
   return {
     targetKey: current.targetKey,
+    events: replacesMembership ? delta.events : current.events,
     older: overflow > 0 && first
       ? { before: first.time, beforeOrderKey: first.orderKey, beforeID: first.messageID }
       : replacesMembership ? delta.older : current.older,

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { CodeEditor, type CodeEditorNavigation } from "../ui/CodeEditor"
 import { Button } from "../ui/Button"
@@ -25,25 +25,21 @@ export function CodeArtifact(props: {
   lineRange?: SourceFileRange
   revealRevision?: number
 }) {
-  const owner = { id: props.stateKey, authority: captureApiAuthority() }
-  const source = () => props.payload.editable
-    ? artifactCodeSource(owner.id, props.payload.source, owner.authority)
-    : props.payload.source
+  const owner = createMemo(() => ({ id: props.stateKey, authority: captureApiAuthority() }))
+  const source = createMemo(() => props.payload.editable
+    ? artifactCodeSource(owner().id, props.payload.source, owner().authority)
+    : props.payload.source)
   const setSource = (value: string) => {
     if (props.payload.editable) {
-      setArtifactCodeSource(owner.id, props.payload.source, value, owner.authority, props.payload.language)
+      setArtifactCodeSource(owner().id, props.payload.source, value, owner().authority, props.payload.language)
     }
   }
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
-  const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
-  createEffect(() => {
-    props.stateKey
-    props.payload.language
-    setViewMode("preview")
-  })
   const isHtmlPreviewable = () => props.payload.language === "html" && !props.lineRange
-  const showingPreview = () => isHtmlPreviewable() && viewMode() === "preview"
+  const revision = createMemo(() => isHtmlPreviewable() ? { owner: owner(), source: source() } : undefined)
+  const [preview, setPreview] = createSignal<ReturnType<typeof revision>>()
+  const showingPreview = () => !!preview() && preview() === revision()
 
   return (
     <ArtifactFrame
@@ -61,8 +57,8 @@ export function CodeArtifact(props: {
           <Show when={isHtmlPreviewable()}>
             <SegmentedControl
               size="sm"
-              value={viewMode()}
-              onChange={setViewMode}
+              value={showingPreview() ? "preview" : "source"}
+              onChange={(mode) => setPreview(mode === "preview" ? revision() : undefined)}
               options={[
                 { value: "preview", label: t("artifact.actions.preview") },
                 { value: "source", label: t("artifact.kind.code@1") },
@@ -84,13 +80,8 @@ export function CodeArtifact(props: {
         </>
       }
     >
-      <Show when={isHtmlPreviewable()}>
-        <HtmlPreviewFrame
-          stateKey={props.stateKey}
-          title={props.payload.title}
-          html={source()}
-          hidden={!showingPreview()}
-        />
+      <Show when={showingPreview() && preview()} keyed>
+        {(selected) => <HtmlPreviewFrame stateKey={selected.owner.id} title={props.payload.title} html={selected.source} />}
       </Show>
       <Show when={!showingPreview()}>
         <div class="msg-artifact-code__toolbar">
@@ -101,22 +92,26 @@ export function CodeArtifact(props: {
             </Show>
           </div>
         </div>
-        <CodeEditor
-          class="msg-artifact-code"
-          data-read-only={!props.payload.editable ? "true" : undefined}
-          value={source()}
-          path={artifactCodeFilename(props.payload.language)}
-          ariaLabel={props.payload.title}
-          readOnly={!props.payload.editable}
-          lineRange={props.lineRange}
-          revealRevision={props.revealRevision}
-          onValueChange={setSource}
-          onNavigationReady={setNavigation}
-          initialReadingPosition={artifactCodeReadingPosition(owner.id, owner.authority)}
-          onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(owner.id, position, owner.authority)}
-          initialSearchQuery={conversationArtifactDisplayState(props.stateKey)?.codeSearch}
-          onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(props.stateKey, { codeSearch })}
-        />
+        <Show when={owner()} keyed>
+          {(reader) => (
+            <CodeEditor
+              class="msg-artifact-code"
+              data-read-only={!props.payload.editable ? "true" : undefined}
+              value={source()}
+              path={artifactCodeFilename(props.payload.language)}
+              ariaLabel={props.payload.title}
+              readOnly={!props.payload.editable}
+              lineRange={props.lineRange}
+              revealRevision={props.revealRevision}
+              onValueChange={setSource}
+              onNavigationReady={setNavigation}
+              initialReadingPosition={artifactCodeReadingPosition(reader.id, reader.authority)}
+              onRetireReadingPosition={(position) => setArtifactCodeReadingPosition(reader.id, position, reader.authority)}
+              initialSearchQuery={conversationArtifactDisplayState(reader.id)?.codeSearch}
+              onSearchQueryChange={(codeSearch) => setConversationArtifactDisplayState(reader.id, { codeSearch })}
+            />
+          )}
+        </Show>
       </Show>
     </ArtifactFrame>
   )
