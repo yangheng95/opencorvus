@@ -18625,7 +18625,8 @@
                   "mission.createDraft",
                   "mission.abort",
                   "mission.delete",
-                  "mission.setArchived"
+                  "mission.setArchived",
+                  "mission.rename"
                 ],
                 "type": "string"
               },
@@ -18648,6 +18649,7 @@
                   "session.abort",
                   "session.delete",
                   "session.archive",
+                  "session.update",
                   "task_queue.prompt",
                   "task_queue.compaction"
                 ],
@@ -22621,6 +22623,7 @@
                   "session.abort",
                   "session.delete",
                   "session.archive",
+                  "session.update",
                   "task_queue.prompt",
                   "task_queue.compaction"
                 ],
@@ -28982,7 +28985,9 @@
             "type": "string"
           },
           "expertSquadID": {
+            "maxLength": 64,
             "minLength": 1,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
             "type": "string"
           },
           "override": {
@@ -99016,6 +99021,33 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ArchivedSessionMutationError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Archived Mission cannot be renamed"
           }
         },
         "summary": "Rename a Mission",
@@ -109016,6 +109048,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "RootSessionExecutionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskCancellationIncompleteError",
                           "type": "string"
                         }
@@ -109030,7 +109082,7 @@
                 }
               }
             },
-            "description": "Session update conflicts with Mission lifecycle authority or incomplete archive cancellation"
+            "description": "Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation"
           }
         },
         "summary": "Update session",
@@ -109191,6 +109243,26 @@
                         },
                         "name": {
                           "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RootSessionExecutionAuthorityError",
                           "type": "string"
                         }
                       },
@@ -117991,7 +118063,7 @@
                 }
               }
             },
-            "description": "Invalid copy request or archived/nested side conversation source"
+            "description": "Invalid copy request, or archived/nested source when purpose is side-chat"
           },
           "401": {
             "content": {
@@ -123410,7 +123482,7 @@
                 }
               }
             },
-            "description": "Invalid copy request or archived/nested side conversation source"
+            "description": "Invalid copy request, or archived/nested source when purpose is side-chat"
           },
           "401": {
             "content": {
@@ -126493,7 +126565,9 @@
                         "type": "string"
                       },
                       "expertSquadID": {
+                        "maxLength": 64,
                         "minLength": 1,
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                         "type": "string"
                       },
                       "override": {
@@ -126535,7 +126609,9 @@
                         "type": "string"
                       },
                       "expertSquadID": {
+                        "maxLength": 64,
                         "minLength": 1,
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                         "type": "string"
                       },
                       "override": {
@@ -128083,8 +128159,9 @@
             "in": "query",
             "name": "expertSquadID",
             "schema": {
+              "maxLength": 64,
               "minLength": 1,
-              "pattern": "\\S",
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
               "type": "string"
             }
           },
@@ -133247,6 +133324,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskCancellationIncompleteError",
                           "type": "string"
                         }
@@ -133261,7 +133358,7 @@
                 }
               }
             },
-            "description": "Task project binding or cancellation conflict"
+            "description": "Task project binding, execution eligibility, or cancellation conflict"
           }
         },
         "summary": "Archive or restore task",
@@ -140107,11 +140204,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project binding or archive eligibility conflict"
           }
         },
         "summary": "Update task budget",
@@ -140771,6 +140909,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskCancellationIncompleteError",
                           "type": "string"
                         }
@@ -140785,7 +140943,7 @@
                 }
               }
             },
-            "description": "Task project binding or cancellation conflict"
+            "description": "Task project binding, execution eligibility, or cancellation conflict"
           }
         },
         "summary": "Cancel task",
@@ -156850,11 +157008,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project binding or archive eligibility conflict"
           }
         },
         "summary": "Rewind the visible Task conversation timeline",
@@ -156973,11 +157172,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project binding or archive eligibility conflict"
           }
         },
         "summary": "Clear the Task conversation visibility cursor",
@@ -157155,6 +157395,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskCancellationIncompleteError",
                           "type": "string"
                         }
@@ -157169,7 +157429,7 @@
                 }
               }
             },
-            "description": "Task project binding or cancellation conflict"
+            "description": "Task project binding, execution eligibility, or cancellation conflict"
           }
         },
         "summary": "Cancel a task agent session",
@@ -158245,11 +158505,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project binding or archive eligibility conflict"
           }
         },
         "summary": "Update task title",
@@ -165145,11 +165446,72 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ArchivedSessionMutationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The historical task has no concrete project binding"
+            "description": "Task project binding or archived item pin conflict"
           }
         },
         "summary": "Pin or unpin a Work Ledger item",

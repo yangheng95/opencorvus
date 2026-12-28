@@ -74,13 +74,19 @@ function normalizedServerRouteMethod(method?: string): RequestMethod {
   return (REQUEST_METHODS as readonly string[]).includes(upper) ? (upper as RequestMethod) : "GET"
 }
 
+export function isTaskRecordReadRoute(routePath: string, method?: string): boolean {
+  const pathOnly = normalizedServerRoutePath(routePath)
+  const routeMethod = normalizedServerRouteMethod(method)
+  return routeMethod === "GET" && TASK_RECORD_READ_ROUTE.test(pathOnly)
+}
+
 export function routeRequiresProjectDirectory(routePath: string, method?: string): boolean {
   const pathOnly = normalizedServerRoutePath(routePath)
   const routeMethod = normalizedServerRouteMethod(method)
   if ((PROJECT_DIRECTORY_BYPASS_PATHS as readonly string[]).includes(pathOnly)) return false
   if (pathOnly === "/" && routeMethod === "GET") return false
   if (pathOnly === "/global" || pathOnly === "/auth" || pathOnly === "/ui") return false
-  if (routeMethod === "GET" && TASK_RECORD_READ_ROUTE.test(pathOnly)) return false
+  if (isTaskRecordReadRoute(pathOnly, routeMethod)) return false
   if (routeMethod === "GET" && CHANNEL_ATTACHMENT_PUBLIC_ROUTE.test(pathOnly)) return false
   const routeKey = `${routeMethod} ${pathOnly}`
   if (GLOBAL_MIXED_ROUTER_ROUTES.some((route) => route.test(routeKey))) return false

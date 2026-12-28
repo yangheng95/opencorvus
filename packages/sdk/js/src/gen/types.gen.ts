@@ -5111,6 +5111,7 @@ export type MissionSessionAuthorityError = {
       | "mission.abort"
       | "mission.delete"
       | "mission.setArchived"
+      | "mission.rename"
     message: string
     missionID?: string
     operation:
@@ -5125,6 +5126,7 @@ export type MissionSessionAuthorityError = {
       | "session.abort"
       | "session.delete"
       | "session.archive"
+      | "session.update"
       | "task_queue.prompt"
       | "task_queue.compaction"
     sessionID?: string
@@ -6258,6 +6260,7 @@ export type PublicSessionKindAuthorityError = {
       | "session.abort"
       | "session.delete"
       | "session.archive"
+      | "session.update"
       | "task_queue.prompt"
       | "task_queue.compaction"
   }
@@ -31646,6 +31649,15 @@ export type MissionRenameErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Archived Mission cannot be renamed
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "ArchivedSessionMutationError"
+  }
 }
 
 export type MissionRenameError = MissionRenameErrors[keyof MissionRenameErrors]
@@ -35744,7 +35756,7 @@ export type SessionUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session update conflicts with Mission lifecycle authority or incomplete archive cancellation
+   * Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation
    */
   409:
     | {
@@ -35752,6 +35764,12 @@ export type SessionUpdateErrors = {
           [key: string]: unknown
         }
         name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
       }
     | {
         data: {
@@ -35824,6 +35842,12 @@ export type SessionAbortErrors = {
           [key: string]: unknown
         }
         name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
       }
     | {
         data: {
@@ -38019,7 +38043,7 @@ export type SessionForkData = {
 
 export type SessionForkErrors = {
   /**
-   * Invalid copy request or archived/nested side conversation source
+   * Invalid copy request, or archived/nested source when purpose is side-chat
    */
   400:
     | BadRequestError
@@ -40061,7 +40085,7 @@ export type SessionCreateSideChatData = {
 
 export type SessionCreateSideChatErrors = {
   /**
-   * Invalid copy request or archived/nested side conversation source
+   * Invalid copy request, or archived/nested source when purpose is side-chat
    */
   400:
     | BadRequestError
@@ -43124,7 +43148,7 @@ export type TaskSetArchivedErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project binding or cancellation conflict
+   * Task project binding, execution eligibility, or cancellation conflict
    */
   409:
     | {
@@ -43132,6 +43156,12 @@ export type TaskSetArchivedErrors = {
           [key: string]: unknown
         }
         name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
       }
     | {
         data: {
@@ -45111,9 +45141,21 @@ export type TaskUpdateBudgetErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or archive eligibility conflict
    */
-  409: TaskGlobalProjectBindingError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
+      }
 }
 
 export type TaskUpdateBudgetError = TaskUpdateBudgetErrors[keyof TaskUpdateBudgetErrors]
@@ -45247,7 +45289,7 @@ export type TaskCancelErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project binding or cancellation conflict
+   * Task project binding, execution eligibility, or cancellation conflict
    */
   409:
     | {
@@ -45255,6 +45297,12 @@ export type TaskCancelErrors = {
           [key: string]: unknown
         }
         name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
       }
     | {
         data: {
@@ -49655,9 +49703,21 @@ export type TaskRewindErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or archive eligibility conflict
    */
-  409: TaskGlobalProjectBindingError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
+      }
 }
 
 export type TaskRewindError = TaskRewindErrors[keyof TaskRewindErrors]
@@ -49715,9 +49775,21 @@ export type TaskClearRewindCursorErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or archive eligibility conflict
    */
-  409: TaskGlobalProjectBindingError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
+      }
 }
 
 export type TaskClearRewindCursorError = TaskClearRewindCursorErrors[keyof TaskClearRewindCursorErrors]
@@ -49771,7 +49843,7 @@ export type TaskSessionCancelErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project binding or cancellation conflict
+   * Task project binding, execution eligibility, or cancellation conflict
    */
   409:
     | {
@@ -49779,6 +49851,12 @@ export type TaskSessionCancelErrors = {
           [key: string]: unknown
         }
         name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
       }
     | {
         data: {
@@ -50130,9 +50208,21 @@ export type TaskUpdateTitleErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or archive eligibility conflict
    */
-  409: TaskGlobalProjectBindingError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
+      }
 }
 
 export type TaskUpdateTitleError = TaskUpdateTitleErrors[keyof TaskUpdateTitleErrors]
@@ -52327,9 +52417,27 @@ export type WorkLedgerSetItemPinnedErrors = {
     name: "NotFoundError"
   }
   /**
-   * The historical task has no concrete project binding
+   * Task project binding or archived item pin conflict
    */
-  409: TaskGlobalProjectBindingError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ArchivedSessionMutationError"
+      }
 }
 
 export type WorkLedgerSetItemPinnedError = WorkLedgerSetItemPinnedErrors[keyof WorkLedgerSetItemPinnedErrors]
