@@ -39752,6 +39752,10 @@ export type SessionRewindResponses = {
    * Session rewind result
    */
   200: {
+    affectedFileOperations?: Array<{
+      operation: "delete" | "restore" | "recreate"
+      path: string
+    }>
     affectedFiles: Array<string>
     checkpointCount?: number
     completeness: "complete" | "partial"
@@ -41149,10 +41153,11 @@ export type SkillSetMountOverrideData = {
 
 export type SkillSetMountOverrideErrors = {
   /**
-   * Invalid skill mount query or unknown expert squad prompt profile
+   * Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference
    */
   400:
     | BadRequestError
+    | SkillSelectionError
     | {
         data: {
           [key: string]: unknown
@@ -41353,9 +41358,26 @@ export type SkillBatchMountOverrideData = {
 
 export type SkillBatchMountOverrideErrors = {
   /**
-   * Bad request
+   * Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | SkillSelectionError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PromptProfileNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SkillMountReferenceError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
