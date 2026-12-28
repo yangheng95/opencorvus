@@ -74,20 +74,24 @@ const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
   .superRefine((value, ctx) => checkPublicPromptParts(value.parts, ctx))
 type SessionPromptRouteBody = z.infer<typeof PublicSessionPromptInput>
 
-const PublicSessionCommandInput = SessionPrompt.CommandInput.omit({ sessionID: true, extra: true }).extend({
-  ...turnOptions,
-  messageID: PublicCanonicalMessageID.meta({
-    description:
-      "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
-  }),
-})
+const PublicSessionCommandInput = SessionPrompt.CommandInput.omit({ sessionID: true, extra: true })
+  .extend({
+    ...turnOptions,
+    messageID: PublicCanonicalMessageID.meta({
+      description:
+        "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
+    }),
+  })
+  .strict()
 
-const PublicSessionShellInput = SessionPrompt.ShellInput.omit({ sessionID: true, extra: true }).extend({
-  messageID: PublicCanonicalMessageID.meta({
-    description:
-      "Caller-minted stable identity of the input Message; a retry with the same identity returns the durable occurrence instead of running the command again",
-  }),
-})
+const PublicSessionShellInput = SessionPrompt.ShellInput.omit({ sessionID: true, extra: true })
+  .extend({
+    messageID: PublicCanonicalMessageID.meta({
+      description:
+        "Caller-minted stable identity of the input Message; a retry with the same identity returns the durable occurrence instead of running the command again",
+    }),
+  })
+  .strict()
 
 // SessionInitializer runs the same command execution path as session.command.
 const commandExecutionErrors = {
@@ -190,7 +194,7 @@ export function SessionExecutionRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
-      validator("json", SessionInitializer.initialize.schema.omit({ sessionID: true, extra: true })),
+      validator("json", SessionInitializer.initialize.schema.omit({ sessionID: true, extra: true }).strict()),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")

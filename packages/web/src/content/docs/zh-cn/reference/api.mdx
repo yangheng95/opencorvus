@@ -39,7 +39,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/chat/start` | 启动全局对话 请求体: `attachments`, `model`, `requestID`, `text`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `GlobalChatStartIdentityConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.chat.start` |
 | GET | `/global/composer-expert-squads` | 搜索全局输入框可选的专家团 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnauthorizedError`, `UnknownError`. | `global.composerExpertSquads` |
 | GET | `/global/composer-references` | 列出全局输入框可用的引用 错误: `UnauthorizedError`, `UnknownError`. | `global.composerReferences` |
-| GET | `/global/config` | 读取全局配置 错误: `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `UnauthorizedError`. | `global.config.get` |
+| GET | `/global/config` | 读取全局配置 错误: `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `UnauthorizedError`. | `global.config.get` |
 | PATCH | `/global/config` | 更新全局配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.config.update` |
 | POST | `/global/dispose` | 释放全局实例 错误: `OwnedPromptControllersError`, `UnauthorizedError`. | `global.dispose` |
 | GET | `/global/event` | 获取全局事件 错误: `UnauthorizedError`, `UnknownError`. | `global.event` |
@@ -56,8 +56,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/providers/discovery` | 扫描全局服务商凭据、命令行工具和本地模型运行时 错误: `AuthReadError`, `BadRequestError`, `UnauthorizedError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | 在全局启用发现的本地凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`, `UnauthorizedError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | 按指纹忽略全局服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.providers.discovery.dismiss` |
-| POST | `/global/providers/models/refresh` | 刷新全局内置 opencorvus 服务商的模型列表 错误: `AuthReadError`, `UnauthorizedError`. | `global.providers.models.refresh` |
-| POST | `/global/providers/refresh` | 刷新全局服务商目录 错误: `UnauthorizedError`. | `global.providers.refresh` |
+| POST | `/global/providers/models/refresh` | 刷新全局内置 opencorvus 服务商的模型列表 错误: `AuthReadError`, `BadRequestError`, `UnauthorizedError`. | `global.providers.models.refresh` |
+| POST | `/global/providers/refresh` | 刷新全局服务商目录 错误: `BadRequestError`, `UnauthorizedError`. | `global.providers.refresh` |
 | DELETE | `/global/providers/{providerID}` | 删除全局服务商 错误: `AuthReadError`, `BadRequestError`, `UnauthorizedError`. | `global.providers.remove` |
 | GET | `/global/providers/{providerID}/account-usage` | 查询全局服务商账户用量 错误: `AuthReadError`, `BadRequestError`, `UnauthorizedError`. | `global.providers.account.usage` |
 | POST | `/global/providers/{providerID}/auth/execute` | 使用凭据完成全局服务商认证 请求体: `inputs`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthExecuteFailed`, `ProviderAuthMethodExecutionTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthProviderNotFound`, `UnauthorizedError`. | `global.providers.auth.execute` |
@@ -128,10 +128,10 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/command` | 列出命令 错误: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `command.list` |
-| GET | `/config` | 读取配置 错误: `AuthReadError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
+| GET | `/config` | 读取配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
 | PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `config.update` |
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
-| GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
+| GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
 | POST | `/config/proxy/test` | 测试网络代理 请求体: `proxy`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.proxy.test` |
 | GET | `/formatter` | 获取格式化工具状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `formatter.status` |
 | GET | `/path` | 读取路径 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `path.get` |
@@ -140,9 +140,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/project` | 列出所有项目 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.list` |
+| GET | `/project` | 列出所有项目 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.list` |
 | DELETE | `/project/current` | 删除当前项目 请求体: `forceDirtyWorktrees`, `reason`, `surface`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskCancellationIncompleteError`, `UnauthorizedError`, `WorktreeDirtyError`. | `project.current.delete` |
-| GET | `/project/current` | 读取当前项目 错误: `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.current` |
+| GET | `/project/current` | 读取当前项目 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.current` |
 | PATCH | `/project/current` | 更新当前项目 请求体: `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.current.update` |
 | GET | `/project/current/cleanup-candidates` | 检查当前项目可清理的内容 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
 | POST | `/project/current/init-git` | 在当前目录初始化 Git 仓库 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.current.initGit` |
@@ -556,8 +556,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/provider/discovery` | 扫描本地服务商凭据、命令行工具和模型运行时 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | 启用发现的本地服务商凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`, `UnauthorizedError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | 按指纹忽略服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.discovery.dismiss` |
-| POST | `/provider/models/refresh` | 刷新内置 opencorvus 服务商的模型列表 错误: `AuthReadError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.models.refresh` |
-| POST | `/provider/refresh` | 刷新服务商目录 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.refresh` |
+| POST | `/provider/models/refresh` | 刷新内置 opencorvus 服务商的模型列表 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.models.refresh` |
+| POST | `/provider/refresh` | 刷新服务商目录 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.refresh` |
 | DELETE | `/provider/{providerID}` | 删除项目服务商 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.remove` |
 | GET | `/provider/{providerID}/account-usage` | 获取服务商账户用量 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.account.usage` |
 | POST | `/provider/{providerID}/auth/execute` | 执行服务商凭据认证 请求体: `inputs`, `method`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderAuthExecuteFailed`, `ProviderAuthMethodExecutionTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthProviderNotFound`, `UnauthorizedError`. | `provider.auth.execute` |
@@ -587,7 +587,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/pty` | 列出伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
+| GET | `/pty` | 列出伪终端会话 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
 | POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | 移除伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |

@@ -94,6 +94,7 @@ export const ConfigRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           409: namedErrorResponse(
             "Non-canonical or syntactically invalid configuration file",
             "NonCanonicalConfigFileError",
@@ -102,6 +103,7 @@ export const ConfigRoutes = lazy(() =>
           503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(configResponse(await Config.get()))
       },
@@ -239,12 +241,14 @@ export const ConfigRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          sessionID: z
-            .string()
-            .optional()
-            .meta({ description: "Optional root or child session id for session-effective prompt catalog view" }),
-        }),
+        z
+          .object({
+            sessionID: z
+              .string()
+              .optional()
+              .meta({ description: "Optional root or child session id for session-effective prompt catalog view" }),
+          })
+          .strict(),
       ),
       async (c) => {
         const query = c.req.valid("query")
@@ -276,9 +280,11 @@ export const ConfigRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         using _ = log.time("providers")
         const providers = await Provider.list().then((x) => mapValues(x, (item) => Provider.publicProvider(item)))

@@ -11,6 +11,7 @@ import {
   errors,
   namedErrorResponse,
 } from "../error"
+import { resolveIdempotentRequestID } from "@/server/error-handler"
 import { GlobalConversationService } from "@/chat/global-chat-service"
 import { RightSidebarConversationSessionResponse } from "@/chat/session"
 import { GlobalChatStartInput, GlobalChatStartResponse, startGlobalChat } from "@/chat/global-chat-start"
@@ -141,16 +142,18 @@ export function globalConversationRoutes() {
         },
       }),
       validator("json", GlobalConversationCreateRequest.optional()),
-      async (c) =>
-        c.json(
+      async (c) => {
+        const body = c.req.valid("json")
+        return c.json(
           await GlobalConversationService.createEmpty({
             experience: "chat",
-            requestID: c.req.valid("json")?.requestID,
-            model: c.req.valid("json")?.model,
-            variant: c.req.valid("json")?.variant,
+            requestID: resolveIdempotentRequestID(c, body?.requestID),
+            model: body?.model,
+            variant: body?.variant,
           }),
           201,
-        ),
+        )
+      },
     )
     .post(
       "/chat/start",
@@ -178,7 +181,11 @@ export function globalConversationRoutes() {
         },
       }),
       validator("json", GlobalChatStartInput),
-      async (c) => c.json(await startGlobalChat(c.req.valid("json")), 202),
+      async (c) => {
+        const body = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, body.requestID)
+        return c.json(await startGlobalChat({ ...body, ...(requestID ? { requestID } : {}) }), 202)
+      },
     )
     .post(
       "/work",
@@ -198,16 +205,18 @@ export function globalConversationRoutes() {
         },
       }),
       validator("json", GlobalConversationCreateRequest.optional()),
-      async (c) =>
-        c.json(
+      async (c) => {
+        const body = c.req.valid("json")
+        return c.json(
           await GlobalConversationService.createEmpty({
             experience: "work",
-            requestID: c.req.valid("json")?.requestID,
-            model: c.req.valid("json")?.model,
-            variant: c.req.valid("json")?.variant,
+            requestID: resolveIdempotentRequestID(c, body?.requestID),
+            model: body?.model,
+            variant: body?.variant,
           }),
           201,
-        ),
+        )
+      },
     )
     .get(
       "/composer-references",

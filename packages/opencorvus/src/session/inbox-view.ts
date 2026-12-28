@@ -385,9 +385,10 @@ export function createInboxView<
         const queue = positionsForUpdate(db, sessionID)
         assertSessionNotArchivedInTransaction(db, sessionID, "resume")
         const state = materialize(db, queue)
-        const resumed = !!resumeEntry(db, state)
+        const currentView = buildViewInTransaction(db, state, active, { queue, observed })
+        const resumed = currentView.capabilities.resume && !!resumeEntry(db, state)
         if (resumed) requestWake(db, queue, observed)
-        return { resumed, view: buildViewInTransaction(db, state, resumed || active, { queue, observed }) }
+        return { resumed, view: resumed ? buildViewInTransaction(db, state, true, { queue, observed }) : currentView }
       })
       if (attempt) return attempt
     }

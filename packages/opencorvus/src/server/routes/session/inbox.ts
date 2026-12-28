@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
@@ -20,6 +20,7 @@ import {
 import { ProjectMemory } from "@/memory/project-memory"
 import { conversationExecutionPrompt } from "@/chat/identity"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
+import { resolveIdempotentRequestID } from "@/server/error-handler"
 import { getActiveProjectSession } from "@/server/active-project-session"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { Identifier } from "@/id/id"
@@ -43,6 +44,7 @@ export function SessionInboxRoutes() {
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", z.strictObject({})),
       async (c) => {
         const { sessionID } = c.req.valid("param")
         await getActiveProjectSession(sessionID)
@@ -103,6 +105,7 @@ export function SessionInboxRoutes() {
       async (c) => {
         const { sessionID } = c.req.valid("param")
         const body = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, body.requestID)
         const session = await getActiveProjectSession(sessionID)
         const fileError = promptFileRejection(body.parts, "session.inbox file part")
         if (fileError) return c.json(badRequestBody(fileError), 400)
@@ -111,11 +114,11 @@ export function SessionInboxRoutes() {
         }
         if (
           session.time.archived !== undefined &&
-          !(body.requestID && SessionInbox.hasRequest(sessionID, body.requestID))
+          !(requestID && SessionInbox.hasRequest(sessionID, requestID))
         ) {
           throw new SessionInbox.EditUnsupportedError({
             sessionID,
-            itemID: body.requestID ?? "new",
+            itemID: requestID ?? "new",
             message: `Session ${sessionID} is archived and cannot accept or execute inbox turns until restored`,
           })
         }
@@ -129,7 +132,7 @@ export function SessionInboxRoutes() {
               if (SessionInbox.canEnqueueMissionSessionInTransaction(db, inbox)) return
               assertPublicSessionOperationAuthority(session, "session.prompt_async")
             },
-            requestID: body.requestID,
+            requestID,
             lane: body.lane,
             wakeup: body.wakeup,
             sourceKind: "mission",
@@ -169,7 +172,7 @@ export function SessionInboxRoutes() {
         const port = await Plugin.openHarnessPort(sessionID)
         const receipt = await port.submit({
           type: "steer",
-          ...(body.requestID ? { submissionID: body.requestID, requestID: body.requestID } : {}),
+          ...(requestID ? { submissionID: requestID, requestID } : {}),
           lane: body.lane,
           wakeup: body.wakeup,
           sourceKind: "user",
@@ -222,6 +225,7 @@ export function SessionInboxRoutes() {
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const { sessionID } = c.req.valid("param")
         const session = await getActiveProjectSession(sessionID)
@@ -341,6 +345,7 @@ export function SessionInboxRoutes() {
           itemID: Identifier.schema("session_inbox_item"),
         }),
       ),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const { sessionID, itemID } = c.req.valid("param")
         await getActiveProjectSession(sessionID)
@@ -373,6 +378,7 @@ export function SessionInboxRoutes() {
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const { sessionID } = c.req.valid("param")
         await getActiveProjectSession(sessionID)

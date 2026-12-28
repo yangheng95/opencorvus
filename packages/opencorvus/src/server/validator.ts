@@ -6,7 +6,7 @@ import {
   routeRequiresProjectDirectory,
   STREAM_INSTANCE_QUERY_KEY,
 } from "@opencorvus-ai/transport-protocol"
-import type z from "zod"
+import z from "zod"
 import { badRequestBody } from "./error"
 import { findDuplicateJsonObjectKey } from "./json-duplicate-key"
 
@@ -151,6 +151,13 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
     })
   }
   return parsed.data
+}
+
+const EmptyOptionalJsonBody = z.object({}).strict()
+
+export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) => {
+  await validateOptionalJsonRequestBody(c.req.raw, EmptyOptionalJsonBody)
+  return next()
 }
 
 export function validator<

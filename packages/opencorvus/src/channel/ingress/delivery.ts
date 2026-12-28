@@ -14,28 +14,34 @@ import { ChannelId } from "../catalog"
 
 const identity = { id: z.number().int().positive() }
 const attempted = { ...identity, attempt: z.string().min(1) }
-export const DeliveryCommand = z.object({
-  platform: ChannelId,
-  command: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("pending"), after: z.number().int().nonnegative() }),
-    z.object({ kind: z.literal("ambiguous"), after: z.number().int().nonnegative() }),
-    z.object({
-      kind: z.literal("mirror"),
-      sessionID: z.string().min(1),
-      messageID: z.string().min(1),
-      channel: z.string().min(1),
-      thread: z.string(),
-    }),
-    z.object({ kind: z.literal("begin"), ...identity }),
-    z.object({ kind: z.literal("rejected"), ...attempted, evidence: z.string().trim().min(1) }),
-    z.object({
-      kind: z.literal("confirmed"),
-      ...attempted,
-      receipt: z.string().trim().min(1),
-      providerID: z.string().min(1).optional(),
-    }),
-  ]),
-})
+export const DeliveryCommand = z
+  .object({
+    platform: ChannelId,
+    command: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("pending"), after: z.number().int().nonnegative() }).strict(),
+      z.object({ kind: z.literal("ambiguous"), after: z.number().int().nonnegative() }).strict(),
+      z
+        .object({
+          kind: z.literal("mirror"),
+          sessionID: z.string().min(1),
+          messageID: z.string().min(1),
+          channel: z.string().min(1),
+          thread: z.string(),
+        })
+        .strict(),
+      z.object({ kind: z.literal("begin"), ...identity }).strict(),
+      z.object({ kind: z.literal("rejected"), ...attempted, evidence: z.string().trim().min(1) }).strict(),
+      z
+        .object({
+          kind: z.literal("confirmed"),
+          ...attempted,
+          receipt: z.string().trim().min(1),
+          providerID: z.string().min(1).optional(),
+        })
+        .strict(),
+    ]),
+  })
+  .strict()
 export const DeliveryResponse = z.object({
   status: z.enum(["page", "claimed", "conflict", "pending", "confirmed", "queued", "duplicate", "incomplete"]),
   attempt: z.string().optional(),

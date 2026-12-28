@@ -88,7 +88,12 @@ const controlFields = z
     channel: z.string().optional(),
     thread: z.string().optional(),
     user_id: z.string().optional(),
-    request_id: z.string().optional(),
+    request_id: z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/\S/, "request_id must contain non-whitespace characters")
+      .optional(),
     source: z.string().optional(),
     allow_create: z.boolean().default(true),
     attachments: ControlAttachment.array().optional(),

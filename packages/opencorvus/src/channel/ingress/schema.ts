@@ -52,13 +52,15 @@ export const ChannelDirectResult = z
 
 export const ChannelIngressResult = z.union([ControlMessageResult, ChannelDirectResult])
 
-export const ChannelIngressInspectionQuery = z.object({
-  projectID: z.string().min(1).optional(),
-  field: z.enum(["input", "effect", "outcome"]).default("input"),
-  byteOffset: z.coerce.number().int().min(0).default(0),
-  afterSource: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(32).default(16),
-})
+export const ChannelIngressInspectionQuery = z
+  .object({
+    projectID: z.string().min(1).optional(),
+    field: z.enum(["input", "effect", "outcome"]).default("input"),
+    byteOffset: z.coerce.number().int().min(0).default(0),
+    afterSource: z.string().optional(),
+    limit: z.coerce.number().int().min(1).max(32).default(16),
+  })
+  .strict()
 
 export const ChannelIngressInspection = z.object({
   acceptedID: z.string(),

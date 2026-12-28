@@ -20,7 +20,7 @@ import {
   panelCapabilities,
 } from "@/panel/capability"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
-import { requestID as resolveRequestID } from "@/server/error-handler"
+import { requestID as resolveRequestID, resolveIdempotentRequestID } from "@/server/error-handler"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { httpQueryLimit } from "../query-schema"
 import { createRsiRoutes } from "./rsi"
@@ -243,9 +243,11 @@ export function GatewayRoutes() {
       validator("json", GatewayControlMessageInput),
       async (c) => {
         const input = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, input.request_id)
         return c.json(
           await ControlMessage.handle({
             ...input,
+            ...(requestID !== undefined ? { request_id: requestID } : {}),
             surface: "gateway",
             source: input.source ?? "gateway",
           }),
@@ -301,10 +303,8 @@ export function GatewayRoutes() {
         }
         const traceRequestID = resolveRequestID(c)
         c.header("x-opencorvus-request-id", traceRequestID)
-        const actionRequestID =
-          "request_id" in action && typeof action.request_id === "string" && action.request_id.trim()
-            ? action.request_id.trim()
-            : traceRequestID
+        const bodyRequestID = "request_id" in action && typeof action.request_id === "string" ? action.request_id : undefined
+        const actionRequestID = resolveIdempotentRequestID(c, bodyRequestID) ?? traceRequestID
         const tool = await PanelTool.init({ agentID: "panel_ui" })
         const result = await tool.execute(
           action,

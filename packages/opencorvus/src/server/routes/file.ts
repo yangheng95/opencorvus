@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { createMiddleware } from "hono/factory"
 import { Readable } from "node:stream"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { File } from "../../file"
 import { ReplacePlan, ReplaceRequest, planReplace, resolveScopedSearchPath } from "../../file/replace-plan"
@@ -523,6 +523,7 @@ export const FileRoutes = lazy(() =>
         },
       }),
       validator("query", File.DeleteRequest),
+      validateEmptyOptionalJsonBody,
       initializeFileMutationPlugins,
       async (c) => {
         const result = await File.remove(c.req.valid("query"))

@@ -29,13 +29,38 @@ function operationSignal(signal: AbortSignal | undefined, timeout: number) {
   return signal ? AbortSignal.any([signal, deadline]) : deadline
 }
 
-export type DiscoverProviderModelsInput = {
-  api: string
-  apiKey?: string
-  providerID?: string
-  npm?: string
-  protocol?: LanguageProtocol
-}
+export const DiscoverProviderModelsInput = z
+  .object({
+    api: z.string().min(1).meta({ description: "Provider API base URL, usually ending in /v1" }),
+    apiKey: z.string().optional().meta({ description: "Optional API key used for model discovery" }),
+    providerID: z
+      .string()
+      .optional()
+      .meta({ description: "Optional provider ID whose saved auth key may be used" }),
+    protocol: LanguageProtocol.optional(),
+    npm: z
+      .string()
+      .optional()
+      .meta({
+        description: "Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)",
+      }),
+  })
+  .strict()
+
+export type DiscoverProviderModelsInput = z.infer<typeof DiscoverProviderModelsInput>
+
+export const ProviderAuthMethodIndex = z
+  .number()
+  .int()
+  .nonnegative()
+  .meta({ description: "Auth method index" })
+
+export const ProviderAuthMethodInput = z
+  .object({
+    method: ProviderAuthMethodIndex,
+    inputs: z.record(z.string(), z.string()).optional().meta({ description: "Collected inputs" }),
+  })
+  .strict()
 
 const DiscoveredProviderModelLimit = z
   .object({

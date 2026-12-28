@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validator, validateEmptyOptionalJsonBody } from "@/server/validator"
 import { createNote, deleteNote, getNote, listNotes, updateNote } from "./service"
 import { QuickNoteContent } from "./text-processor"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -72,6 +72,12 @@ const NoteParam = z.object({
   noteID: z.string().trim().min(1),
 })
 
+const QuickNoteItemQuery = z
+  .object({
+    directory: HttpOptionalDirectoryQuery,
+  })
+  .strict()
+
 const ListQuickNotesQuery = z
   .object({
     query: z
@@ -135,6 +141,7 @@ export const QuickNoteRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", QuickNoteItemQuery),
       validator("json", CreateQuickNoteRequest),
       async (c) => {
         const { content } = c.req.valid("json")
@@ -162,6 +169,7 @@ export const QuickNoteRoutes = lazy(() =>
         },
       }),
       validator("param", NoteParam),
+      validator("query", QuickNoteItemQuery),
       (c) => c.json({ code: 200, data: getNote({ noteID: c.req.valid("param").noteID }) }),
     )
     .patch(
@@ -183,6 +191,7 @@ export const QuickNoteRoutes = lazy(() =>
         },
       }),
       validator("param", NoteParam),
+      validator("query", QuickNoteItemQuery),
       validator("json", UpdateQuickNoteRequest),
       (c) =>
         c.json({
@@ -212,6 +221,8 @@ export const QuickNoteRoutes = lazy(() =>
         },
       }),
       validator("param", NoteParam),
+      validator("query", QuickNoteItemQuery),
+      validateEmptyOptionalJsonBody,
       (c) => c.json({ code: 200, data: deleteNote({ noteID: c.req.valid("param").noteID }) }),
     ),
 )

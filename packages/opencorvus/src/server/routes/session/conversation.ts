@@ -62,6 +62,7 @@ export function SessionConversationRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      validator("query", z.strictObject({})),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const session = await getActiveProjectSession(sessionID)

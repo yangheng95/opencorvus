@@ -1,7 +1,6 @@
-import { LanguageProtocol } from "../../provider/protocol"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { Config } from "../../config/config"
 import { publicProviderCatalog } from "../provider-catalog"
@@ -9,7 +8,10 @@ import { Provider } from "../../provider/provider"
 import { ProviderDiscovery } from "../../provider/discovery"
 import {
   discoverProviderModels,
+  DiscoverProviderModelsInput,
   DiscoverProviderModelsResult,
+  ProviderAuthMethodIndex,
+  ProviderAuthMethodInput,
   ProviderConnectionTestInput,
   ProviderConnectionTestResult,
   testProviderConnection,
@@ -205,6 +207,7 @@ export const ProviderRoutes = lazy(() =>
           providerID: z.string().min(1).regex(/\S/, "providerID must contain non-whitespace characters"),
         }),
       ),
+      validateEmptyOptionalJsonBody,
       async (c) =>
         c.json(
           await removeProvider({
@@ -229,8 +232,10 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(await providerRefreshResponse(await Provider.refreshCatalog()))
       },
@@ -251,9 +256,11 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           503: AuthReadUnavailableResponse,
         },
       }),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(await providerRefreshResponse(await Provider.refreshModels()))
       },
@@ -312,22 +319,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator(
-        "json",
-        z.object({
-          api: z.string().min(1).meta({ description: "Provider API base URL, usually ending in /v1" }),
-          apiKey: z.string().optional().meta({ description: "Optional API key used for model discovery" }),
-          providerID: z
-            .string()
-            .optional()
-            .meta({ description: "Optional provider ID whose saved auth key may be used" }),
-          protocol: LanguageProtocol.optional(),
-          npm: z
-            .string()
-            .optional()
-            .meta({ description: "Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)" }),
-        }),
-      ),
+      validator("json", DiscoverProviderModelsInput),
       async (c) => {
         const result = await discoverProviderModels(c.req.valid("json"), {
           signal: c.req.raw.signal,
@@ -409,13 +401,7 @@ export const ProviderRoutes = lazy(() =>
           providerID: z.string().meta({ description: "Provider ID" }),
         }),
       ),
-      validator(
-        "json",
-        z.object({
-          method: z.number().meta({ description: "Auth method index" }),
-          inputs: z.record(z.string(), z.string()).optional().meta({ description: "Already collected inputs" }),
-        }),
-      ),
+      validator("json", ProviderAuthMethodInput),
       async (c) => {
         const providerID = c.req.valid("param").providerID
         const { method, inputs } = c.req.valid("json")
@@ -454,13 +440,7 @@ export const ProviderRoutes = lazy(() =>
           providerID: z.string().meta({ description: "Provider ID" }),
         }),
       ),
-      validator(
-        "json",
-        z.object({
-          method: z.number().meta({ description: "Auth method index" }),
-          inputs: z.record(z.string(), z.string()).optional().meta({ description: "Collected inputs" }),
-        }),
-      ),
+      validator("json", ProviderAuthMethodInput),
       async (c) => {
         const providerID = c.req.valid("param").providerID
         const { method, inputs } = c.req.valid("json")
@@ -503,13 +483,7 @@ export const ProviderRoutes = lazy(() =>
           providerID: z.string().meta({ description: "Provider ID" }),
         }),
       ),
-      validator(
-        "json",
-        z.object({
-          method: z.number().meta({ description: "Auth method index" }),
-          inputs: z.record(z.string(), z.string()).optional().meta({ description: "Collected inputs" }),
-        }),
-      ),
+      validator("json", ProviderAuthMethodInput),
       async (c) => {
         const providerID = c.req.valid("param").providerID
         const { method, inputs } = c.req.valid("json")
@@ -541,7 +515,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ providerID: z.string() })),
-      validator("json", z.object({ method: z.number(), flowID: ProviderOAuthFlowStore.FlowID })),
+      validator("json", z.object({ method: ProviderAuthMethodIndex, flowID: ProviderOAuthFlowStore.FlowID }).strict()),
       async (c) => {
         const { providerID } = c.req.valid("param")
         const { method, flowID } = c.req.valid("json")
@@ -582,11 +556,13 @@ export const ProviderRoutes = lazy(() =>
       ),
       validator(
         "json",
-        z.object({
-          method: z.number().meta({ description: "Auth method index" }),
-          code: z.string().optional().meta({ description: "OAuth authorization code" }),
-          flowID: ProviderOAuthFlowStore.FlowID.meta({ description: "Exact authorization flow occurrence to finish" }),
-        }),
+        z
+          .object({
+            method: ProviderAuthMethodIndex,
+            code: z.string().optional().meta({ description: "OAuth authorization code" }),
+            flowID: ProviderOAuthFlowStore.FlowID.meta({ description: "Exact authorization flow occurrence to finish" }),
+          })
+          .strict(),
       ),
       async (c) => {
         const providerID = c.req.valid("param").providerID

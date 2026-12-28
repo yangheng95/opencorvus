@@ -9093,10 +9093,6 @@
                 "pattern": "^msg.*",
                 "type": "string"
               },
-              "assistantSessionID": {
-                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
-                "type": "string"
-              },
               "dispositionID": {
                 "format": "starts_with",
                 "pattern": "^art.*",
@@ -34555,19 +34551,17 @@
         "operationId": "quicknote.create",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
-            "in": "header",
-            "name": "x-opencorvus-directory",
-            "required": false,
+            "in": "query",
+            "name": "directory",
             "schema": {
               "type": "string"
             }
@@ -34643,15 +34637,6 @@
         "operationId": "quicknote.delete",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -34666,6 +34651,13 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -34755,15 +34747,6 @@
         "operationId": "quicknote.get",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -34778,6 +34761,13 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -34867,15 +34857,6 @@
         "operationId": "quicknote.update",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -34890,6 +34871,13 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -40246,10 +40234,12 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "command": {
                     "oneOf": [
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "after": {
                             "maximum": 9007199254740991,
@@ -40268,6 +40258,7 @@
                         "type": "object"
                       },
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "after": {
                             "maximum": 9007199254740991,
@@ -40286,6 +40277,7 @@
                         "type": "object"
                       },
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "channel": {
                             "minLength": 1,
@@ -40317,6 +40309,7 @@
                         "type": "object"
                       },
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "id": {
                             "exclusiveMinimum": 0,
@@ -40335,6 +40328,7 @@
                         "type": "object"
                       },
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "attempt": {
                             "minLength": 1,
@@ -40363,6 +40357,7 @@
                         "type": "object"
                       },
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "attempt": {
                             "minLength": 1,
@@ -45361,6 +45356,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -45373,7 +45371,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -45877,6 +45875,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -45889,7 +45890,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -64620,6 +64621,9 @@
                     "type": "string"
                   },
                   "request_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "sessionID": {
@@ -75249,6 +75253,7 @@
       "get": {
         "description": "Retrieve the current global OpenCorvus configuration settings and preferences.",
         "operationId": "global.config.get",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -75259,6 +75264,16 @@
               }
             },
             "description": "Get global config info"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -76300,15 +76315,19 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "api": {
+                    "description": "Provider API base URL, usually ending in /v1",
                     "minLength": 1,
                     "type": "string"
                   },
                   "apiKey": {
+                    "description": "Optional API key used for model discovery",
                     "type": "string"
                   },
                   "npm": {
+                    "description": "Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)",
                     "type": "string"
                   },
                   "protocol": {
@@ -76326,6 +76345,7 @@
                     "type": "string"
                   },
                   "providerID": {
+                    "description": "Optional provider ID whose saved auth key may be used",
                     "type": "string"
                   }
                 },
@@ -76735,6 +76755,16 @@
             },
             "description": "Refresh result"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -76825,6 +76855,16 @@
               }
             },
             "description": "Refresh outcome"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -76998,18 +77038,23 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "inputs": {
                     "additionalProperties": {
                       "type": "string"
                     },
+                    "description": "Collected inputs",
                     "propertyNames": {
                       "type": "string"
                     },
                     "type": "object"
                   },
                   "method": {
-                    "type": "number"
+                    "description": "Auth method index",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -77217,18 +77262,23 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "inputs": {
                     "additionalProperties": {
                       "type": "string"
                     },
+                    "description": "Collected inputs",
                     "propertyNames": {
                       "type": "string"
                     },
                     "type": "object"
                   },
                   "method": {
-                    "type": "number"
+                    "description": "Auth method index",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -77346,18 +77396,23 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "inputs": {
                     "additionalProperties": {
                       "type": "string"
                     },
+                    "description": "Collected inputs",
                     "propertyNames": {
                       "type": "string"
                     },
                     "type": "object"
                   },
                   "method": {
-                    "type": "number"
+                    "description": "Auth method index",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -77536,6 +77591,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "code": {
                     "type": "string"
@@ -77545,7 +77601,10 @@
                     "type": "string"
                   },
                   "method": {
-                    "type": "number"
+                    "description": "Auth method index",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -77764,13 +77823,17 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "flowID": {
                     "minLength": 1,
                     "type": "string"
                   },
                   "method": {
-                    "type": "number"
+                    "description": "Auth method index",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -87717,6 +87780,7 @@
     "/global/user-memory/notes": {
       "post": {
         "operationId": "global.userMemory.addNote",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -88189,6 +88253,7 @@
     "/global/user-memory/organize": {
       "post": {
         "operationId": "global.userMemory.organize",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -102242,6 +102307,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -102254,7 +102322,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -102517,6 +102585,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -102529,7 +102600,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -104344,6 +104415,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "api": {
                     "description": "Provider API base URL, usually ending in /v1",
@@ -104911,6 +104983,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -104923,7 +104998,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -105042,6 +105117,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -105054,7 +105132,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -105309,6 +105387,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "inputs": {
                     "additionalProperties": {
@@ -105322,7 +105401,9 @@
                   },
                   "method": {
                     "description": "Auth method index",
-                    "type": "number"
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -105558,12 +105639,13 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "inputs": {
                     "additionalProperties": {
                       "type": "string"
                     },
-                    "description": "Already collected inputs",
+                    "description": "Collected inputs",
                     "propertyNames": {
                       "type": "string"
                     },
@@ -105571,7 +105653,9 @@
                   },
                   "method": {
                     "description": "Auth method index",
-                    "type": "number"
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -105717,6 +105801,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "inputs": {
                     "additionalProperties": {
@@ -105730,7 +105815,9 @@
                   },
                   "method": {
                     "description": "Auth method index",
-                    "type": "number"
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -105937,6 +106024,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "code": {
                     "description": "OAuth authorization code",
@@ -105949,7 +106037,9 @@
                   },
                   "method": {
                     "description": "Auth method index",
-                    "type": "number"
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -106199,13 +106289,17 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "flowID": {
                     "minLength": 1,
                     "type": "string"
                   },
                   "method": {
-                    "type": "number"
+                    "description": "Auth method index",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -106494,9 +106588,6 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/BadRequestError"
-                    },
-                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -106509,7 +106600,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Bad request or missing project directory"
           },
           "401": {
             "content": {
@@ -106588,7 +106679,6 @@
                   },
                   "title": {
                     "minLength": 1,
-                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -106979,7 +107069,6 @@
                   },
                   "title": {
                     "minLength": 1,
-                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -108107,6 +108196,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "kind": {
                     "enum": [
@@ -109783,6 +109873,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "agent": {
                     "type": "string"
@@ -120159,6 +120250,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "messageID": {
                     "format": "starts_with",
@@ -123303,6 +123395,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "agent": {
                     "type": "string"
@@ -129303,6 +129396,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "action": {
                     "enum": [

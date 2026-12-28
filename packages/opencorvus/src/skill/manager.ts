@@ -149,10 +149,12 @@ export namespace SkillManager {
   export const { refineInstallSource, remove } = sources
   const { installedMarketIDs, configuredGlobalSkillDefinition, installDefinitions, configuredUrl } = sources
 
-  export const PolicyInput = z.object({
-    name: SkillNameSchema,
-    action: Policy,
-  })
+  export const PolicyInput = z
+    .object({
+      name: SkillNameSchema,
+      action: Policy,
+    })
+    .strict()
 
   export const UpdateInput = z
     .object({

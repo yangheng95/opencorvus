@@ -114,7 +114,7 @@ function compactionControlErrorText(error: unknown): string {
 
 type CompactionFailurePayload = NonNullable<Parameters<typeof SessionControl.fail>[0]["payload"]>
 
-function compactionControlFailurePayload(
+export function compactionControlFailurePayload(
   error: unknown,
   fallback?: { sessionID: string; controlID?: string },
 ): CompactionFailurePayload | undefined {
@@ -215,6 +215,15 @@ export function isCompactionNotSmallerError(error: unknown): boolean {
     break
   }
   return false
+}
+
+export function isPersistedCompactionNotSmaller(payload: Record<string, unknown> | undefined): boolean {
+  if (!payload) return false
+  if (payload.error_name === "CompactionNotSmallerError") return true
+  if (payload.error_name !== "CompactionSummaryInvalidError") return false
+  if (payload.error_reason === "not_smaller") return true
+  const data = payload.error_data
+  return Boolean(data && typeof data === "object" && (data as { reason?: unknown }).reason === "not_smaller")
 }
 
 function compactionControlSettlementConflict(input: {

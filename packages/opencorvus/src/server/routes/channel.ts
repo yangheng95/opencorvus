@@ -140,13 +140,15 @@ export const ChannelRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          e: z
-            .string()
-            .optional()
-            .meta({ description: "Expiry the signature covers; the URL is unauthorized once it passes." }),
-          s: z.string().optional().meta({ description: "Signature authorizing this attachment read." }),
-        }),
+        z
+          .object({
+            e: z
+              .string()
+              .optional()
+              .meta({ description: "Expiry the signature covers; the URL is unauthorized once it passes." }),
+            s: z.string().optional().meta({ description: "Signature authorizing this attachment read." }),
+          })
+          .strict(),
       ),
       async (c) => {
         const id = c.req.param("id")

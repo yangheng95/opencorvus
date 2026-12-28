@@ -172,6 +172,7 @@ export function SessionEventRoutes() {
           // after subscribing, then only for committed ownership changes.
           let browser = true
           let computer = true
+          let keepalive = false
           let cursor = SessionEventLog.latestSeq(sessionID)
           const finish = (error?: unknown) => {
             closed = true
@@ -181,12 +182,21 @@ export function SessionEventRoutes() {
           async function flush() {
             if (writing) return
             writing = true
-            while (!closed && (browser || computer)) {
-              const data = JSON.stringify({ browser, computer })
-              browser = computer = false
-              await stream.writeSSE({ data })
+            try {
+              while (!closed && (browser || computer || keepalive)) {
+                if (browser || computer) {
+                  const data = JSON.stringify({ browser, computer })
+                  browser = computer = false
+                  keepalive = false
+                  await stream.writeSSE({ data })
+                } else if (keepalive) {
+                  keepalive = false
+                  await stream.write(": keepalive\n\n")
+                }
+              }
+            } finally {
+              writing = false
             }
-            writing = false
           }
           const check = bind(() => {
             if (closed) return
@@ -205,12 +215,22 @@ export function SessionEventRoutes() {
             }
           })
           const unsubscribe = SessionWakeHub.subscribe({ sessionID, sources: ["event_log", "external_db"], onWake: check })
+          const heartbeat = setInterval(
+            bind(() => {
+              if (closed) return
+              keepalive = true
+              void flush().catch(finish)
+            }),
+            10_000,
+          )
+          heartbeat.unref?.()
           try {
             stream.onAbort(() => finish())
             check()
             void flush().catch(finish)
             await done.promise
           } finally {
+            clearInterval(heartbeat)
             unsubscribe()
           }
         })

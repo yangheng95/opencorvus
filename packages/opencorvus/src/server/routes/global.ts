@@ -303,6 +303,7 @@ const globalRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           409: namedErrorResponse(
             "Non-canonical or syntactically invalid configuration file",
             "NonCanonicalConfigFileError",
@@ -311,6 +312,7 @@ const globalRoutes = lazy(() =>
           503: ConfigReadUnavailableResponse,
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(redactConfigForDiagnostics(await Config.getGlobal()))
       },

@@ -24,7 +24,13 @@ import { SessionRewindApplyError } from "@/session/fork-errors"
 import { SessionControl } from "@/session/control"
 import { SessionPrompt } from "@/session/prompt"
 import { CompactionHandoff } from "@/session/compaction-handoff"
-import { CompactionCancelledError, findCompactionCancelledError, isCompactionNotSmallerError } from "@/session/loop-compaction-control"
+import {
+  CompactionCancelledError,
+  compactionControlFailurePayload,
+  findCompactionCancelledError,
+  isCompactionNotSmallerError,
+  isPersistedCompactionNotSmaller,
+} from "@/session/loop-compaction-control"
 import { Provider } from "@/provider/provider"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import {
@@ -102,9 +108,11 @@ export function SessionMessageRoutes() {
       ),
       validator(
         "query",
-        z.object({
-          messageID: SessionSummary.diff.schema.shape.messageID,
-        }),
+        z
+          .object({
+            messageID: SessionSummary.diff.schema.shape.messageID,
+          })
+          .strict(),
       ),
       async (c) => {
         const query = c.req.valid("query")
@@ -247,7 +255,7 @@ export function SessionMessageRoutes() {
               return c.json(false, 200)
             }
             if (persisted.status === "failed") {
-              if (persisted.payload.error_name === "CompactionNotSmallerError") {
+              if (isPersistedCompactionNotSmaller(persisted.payload)) {
                 return c.json(false, 200)
               }
               if (persisted.payload.error_name === "CompactionCancelledError") {
@@ -318,11 +326,18 @@ export function SessionMessageRoutes() {
                   } catch (error) {
                     if (isCompactionNotSmallerError(error)) {
                       if (activeControlID && SessionControl.get(activeControlID)?.status === "pending") {
+                        const failurePayload = compactionControlFailurePayload(error, {
+                          sessionID,
+                          controlID: activeControlID,
+                        }) ?? {
+                          error_name: "CompactionSummaryInvalidError",
+                          error_reason: "not_smaller",
+                        }
                         SessionControl.fail({
                           id: activeControlID,
                           sessionID,
-                          error: "CompactionNotSmallerError",
-                          payload: { error_name: "CompactionNotSmallerError" },
+                          error: error instanceof Error ? `${error.name}: ${error.message}` : "CompactionSummaryInvalidError: not_smaller",
+                          payload: failurePayload,
                         })
                       }
                       return false

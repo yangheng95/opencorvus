@@ -1,8 +1,9 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { badRequestBody, errors, BAD_REQUEST_SCHEMA, WorktreeNotGitResponse } from "../error"
+import { resolveIdempotentRequestID } from "@/server/error-handler"
 import { httpQueryLimit } from "../query-schema"
 import {
   AutomationCreationConflictError,
@@ -189,7 +190,8 @@ export function GlobalAutomationRoutes() {
       validator("query", z.object({}).strict()),
       validator("json", CreateAutomationBody),
       async (c) => {
-        const { requestID, ...input } = c.req.valid("json")
+        const { requestID: bodyRequestID, ...input } = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, bodyRequestID)
         try {
           return c.json(await AutomationService.create(input, requestID), 201)
         } catch (error) {
@@ -233,7 +235,8 @@ export function GlobalAutomationRoutes() {
       validator("query", z.object({}).strict()),
       validator("json", UpdateAutomationBody),
       async (c) => {
-        const { requestID, ...input } = c.req.valid("json")
+        const { requestID: bodyRequestID, ...input } = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, bodyRequestID)
         try {
           return c.json(await AutomationService.update({ ...input, id: c.req.param("id") }, requestID))
         } catch (error) {
@@ -266,7 +269,14 @@ export function GlobalAutomationRoutes() {
       }),
       validator("query", z.object({}).strict()),
       validator("json", RunAutomationBody),
-      async (c) => c.json(await AutomationService.runNow(c.req.param("id"), c.req.valid("json")?.requestID, c.req.raw.signal)),
+      async (c) =>
+        c.json(
+          await AutomationService.runNow(
+            c.req.param("id"),
+            resolveIdempotentRequestID(c, c.req.valid("json")?.requestID),
+            c.req.raw.signal,
+          ),
+        ),
     )
     .get(
       "/automations/:id/fires",
@@ -381,8 +391,10 @@ export function GlobalAutomationRoutes() {
           })
           .strict(),
       ),
+      validateEmptyOptionalJsonBody,
       (c) => {
-        const { expectedRevisionId, requestID } = c.req.valid("query")
+        const { expectedRevisionId, requestID: queryRequestID } = c.req.valid("query")
+        const requestID = resolveIdempotentRequestID(c, queryRequestID)
         return c.json(AutomationService.remove(c.req.param("id"), expectedRevisionId, requestID))
       },
     )

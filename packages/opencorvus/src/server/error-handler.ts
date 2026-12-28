@@ -40,6 +40,11 @@ export function readExplicitRequestIDHeader(
   if (!trimmed) {
     throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
   }
+  if (trimmed.includes(",")) {
+    throw new HTTPException(400, {
+      message: "x-opencorvus-request-id header must be a single identifier without commas",
+    })
+  }
   if (trimmed.length > maxLength) {
     throw new HTTPException(400, {
       message: `x-opencorvus-request-id header must be at most ${maxLength} characters`,
@@ -139,6 +144,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["SessionInboxSteerUnavailableError", 409],
   ["SessionInboxRequestConflictError", 409],
   ["SessionDeletionFenceError", 409],
+  ["SessionDeletionInProgressError", 409],
   ["SessionDeletionRuntimeNotSettledError", 409],
   ["ProjectConversationCreationConflictError", 409],
   ["ProjectConversationCreationUnavailableError", 410],

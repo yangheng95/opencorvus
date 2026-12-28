@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { describeRoute, resolver } from "hono-openapi"
-import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { Session } from "@/session"
 import { Plugin } from "@/plugin"
@@ -265,7 +265,7 @@ export function SessionLifecycleRoutes() {
           },
         },
       }),
-      validator("json", Session.create.schema),
+      validator("json", Session.create.schema.strict()),
       async (c) => {
         const input = c.req.valid("json")
         assertPublicSessionCreateAuthority(input.kind)
@@ -330,6 +330,7 @@ export function SessionLifecycleRoutes() {
           deleteTasks: HttpQueryBoolean.optional(),
         }).strict(),
       ),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const query = c.req.valid("query")

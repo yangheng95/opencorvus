@@ -3,13 +3,35 @@ import { isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { CompactionHandoff } from "./compaction-handoff"
 
+function compactionSummarizedSpan(
+  msgs: readonly Message.WithParts[],
+  summaryIndex: number,
+  marker: Message.CompactionPart,
+): readonly Message.WithParts[] | undefined {
+  let startIndex = 0
+  if (marker.anchor_id !== undefined) {
+    const anchorIndex = msgs.findIndex((candidate) => candidate.info.id === marker.anchor_id)
+    if (anchorIndex === -1 || anchorIndex >= summaryIndex) return undefined
+    startIndex = anchorIndex + 1
+  }
+  let endIndex = summaryIndex
+  if (marker.tail_start_id !== undefined) {
+    const tailIndex = msgs.findIndex((candidate) => candidate.info.id === marker.tail_start_id)
+    if (tailIndex === -1 || tailIndex < startIndex || tailIndex > summaryIndex) return undefined
+    endIndex = tailIndex
+  }
+  return msgs.slice(startIndex, endIndex)
+}
+
 function closeSettledHelperDependencies(
   msgs: readonly Message.WithParts[],
   selectedIDs: Set<string>,
 ): Message.WithParts[] {
   // A checkpoint can be created after the owner Message that later completes.
-  // Keep its original representation only when all local dependencies are already completed history.
-  for (const message of msgs) {
+  // Keep its original representation only when all local dependencies and every
+  // summarized source message in its folded span are already inside the cut.
+  for (let index = 0; index < msgs.length; index++) {
+    const message = msgs[index]!
     if (
       selectedIDs.has(message.info.id) ||
       message.info.role !== "assistant" ||
@@ -18,11 +40,18 @@ function closeSettledHelperDependencies(
     )
       continue
     const markers = message.parts.filter((part): part is Message.CompactionPart => part.type === "compaction")
-    const settled =
-      message.info.summary === true
-        ? CompactionHandoff.isValidSummaryMessage(message.info) && markers.length > 0
-        : isSettledReplyToUserMessage(message, message.info.parentID)
+    const isSummary = message.info.summary === true
+    const settled = isSummary
+      ? CompactionHandoff.isValidSummaryMessage(message.info) && markers.length > 0
+      : isSettledReplyToUserMessage(message, message.info.parentID)
     if (!settled) continue
+    if (isSummary) {
+      const spansCovered = markers.every((marker) => {
+        const span = compactionSummarizedSpan(msgs, index, marker)
+        return span !== undefined && span.every((entry) => selectedIDs.has(entry.info.id))
+      })
+      if (!spansCovered) continue
+    }
     const dependencies = [
       message.info.parentID,
       ...Message.acceptedInputMessageIDs(message.info),

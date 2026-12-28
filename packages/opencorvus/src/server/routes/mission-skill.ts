@@ -9,11 +9,13 @@ import { assertActiveProjectSession } from "../active-project-session"
 import { Identifier } from "@/id/id"
 
 export function MissionSkillRoutes() {
-  const scopeQuery = z.object({
-    sessionID: Identifier.schema("session")
-      .optional()
-      .meta({ description: "Optional active-project session id used to preserve project scope identity" }),
-  })
+  const scopeQuery = z
+    .object({
+      sessionID: Identifier.schema("session")
+        .optional()
+        .meta({ description: "Optional active-project session id used to preserve project scope identity" }),
+    })
+    .strict()
 
   return new Hono()
     .get(
