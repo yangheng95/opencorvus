@@ -1,8 +1,8 @@
 import { Instance } from "@/project/instance"
-import { NotFoundError } from "@/storage/db"
+import { Database, NotFoundError } from "@/storage/db"
 import { Context } from "@/util/context"
 import { TaskGlobalProjectBindingError } from "./task-project-error"
-import { requireTask, type TaskRow } from "./store"
+import { requireTask, taskDeletedInTransaction, type TaskRow } from "./store"
 
 const taskProjectScope = Context.create<string>("task-project-scope")
 
@@ -14,6 +14,10 @@ export function requireTaskInCurrentProject(taskID: string, projectID?: string):
   const task = requireTask(taskID)
   assertTaskProjectBinding(task, projectID)
   return task
+}
+
+export function isTaskDeleted(taskID: string): boolean {
+  return Database.use((db) => taskDeletedInTransaction(db, taskID))
 }
 
 export function assertTaskProjectBinding(task: Pick<TaskRow, "id" | "project_id">, projectID?: string): void {

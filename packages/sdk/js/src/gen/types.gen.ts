@@ -12706,7 +12706,7 @@ export type CodingChatSessionsListData = {
      */
     cursorSessionID?: string
     /**
-     * Case-insensitive text search
+     * Case-insensitive text search across title, ID, or directory
      */
     search?: string
     limit?: number
@@ -13297,7 +13297,7 @@ export type CodingWorkSessionsListData = {
      */
     cursorSessionID?: string
     /**
-     * Case-insensitive text search
+     * Case-insensitive text search across title, ID, or directory
      */
     search?: string
     limit?: number
@@ -30143,7 +30143,7 @@ export type MissionListData = {
      */
     cursorSessionID?: string
     /**
-     * Case-insensitive text search
+     * Case-insensitive text search across title, ID, or directory
      */
     search?: string
     /**
@@ -35402,7 +35402,7 @@ export type SessionListGlobalData = {
      */
     cursorSessionID?: string
     /**
-     * Case-insensitive text search
+     * Case-insensitive text search across title, ID, or directory
      */
     search?: string
     /**

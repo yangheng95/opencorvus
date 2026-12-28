@@ -6,9 +6,7 @@ import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
 import { TaskEvent, Task } from "@/engine/model"
-import { requireTaskInCurrentProject } from "@/engine/task-project-read"
-import { taskDeletedInTransaction } from "@/engine/store"
-import { Database } from "@/storage/db"
+import { isTaskDeleted, requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { ProtocolStore } from "@/protocol/store"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { errors, TaskProjectConflict } from "../error"
@@ -277,7 +275,7 @@ export function TaskEventStreamRoutes() {
           ready = true
           catchUp()
           replay.drain()
-          if (replay.terminated || Database.use((db) => taskDeletedInTransaction(db, taskID))) {
+          if (replay.terminated || isTaskDeleted(taskID)) {
             catchUp()
             await writer.idle()
             cleanup({ closeStream: true })
