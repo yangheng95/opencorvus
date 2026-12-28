@@ -350,11 +350,11 @@ export declare const ComputerSessionParamsSchema: z.ZodObject<{
     }>>;
     agent_cursor: z.ZodOptional<z.ZodBoolean>;
     reason: z.ZodOptional<z.ZodEnum<{
-        other: "other";
         ax_tree_pixel_mismatch: "ax_tree_pixel_mismatch";
         background_delivery_failed: "background_delivery_failed";
         foreground_ineffective: "foreground_ineffective";
         no_window_target: "no_window_target";
+        other: "other";
     }>>;
     detail: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
