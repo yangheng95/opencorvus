@@ -6266,6 +6266,16 @@ export type Pty = {
   title: string
 }
 
+export type PtyCreateFailedError = {
+  data: {
+    args?: Array<string>
+    command?: string
+    cwd: string
+    message: string
+  }
+  name: "PtyCreateFailedError"
+}
+
 export type PublicSessionKindAuthorityError = {
   data: {
     kind: string
@@ -11591,6 +11601,28 @@ export type ChannelListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
 }
 
 export type ChannelListError = ChannelListErrors[keyof ChannelListErrors]
@@ -11638,6 +11670,9 @@ export type ChannelListResponse = ChannelListResponses[keyof ChannelListResponse
 
 export type ChannelAttachmentCreateData = {
   body: {
+    /**
+     * Canonical raw base64 payload (standard alphabet, optional canonical '=' or '==' padding, and zeroed trailing bits).
+     */
     data: string
     filename: string
     mime: string
@@ -12173,25 +12208,44 @@ export type ChannelRuntimeRestartData = {
 
 export type ChannelRuntimeRestartErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
   /**
-   * Channel runtime failed to reconcile against the committed project configuration
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or channel runtime failed to reconcile against the committed project configuration
    */
-  409: {
-    data: {
-      committed: true
-      config: Config
-      failures: Array<string>
-      message: string
-    }
-    name: "ProjectConfigCommittedReconcileError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
+        }
+        name: "ProjectConfigCommittedReconcileError"
+      }
 }
 
 export type ChannelRuntimeRestartError = ChannelRuntimeRestartErrors[keyof ChannelRuntimeRestartErrors]
@@ -13735,7 +13789,7 @@ export type ConfigGetErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical or syntactically invalid configuration file
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
   409:
     | {
@@ -13749,6 +13803,12 @@ export type ConfigGetErrors = {
           [key: string]: unknown
         }
         name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
       }
   /**
    * Configuration file or saved Provider credentials could not be read safely
@@ -23773,7 +23833,7 @@ export type GlobalConfigGetErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical or syntactically invalid configuration file
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
   409:
     | {
@@ -23787,6 +23847,12 @@ export type GlobalConfigGetErrors = {
           [key: string]: unknown
         }
         name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
       }
   /**
    * Configuration file could not be read from disk
@@ -34840,11 +34906,12 @@ export type PtyCreateData = {
 
 export type PtyCreateErrors = {
   /**
-   * Invalid PTY input, project directory mismatch, or unknown terminal profile
+   * Invalid PTY input, project directory mismatch, unknown terminal profile, or PTY launch failure
    */
   400:
     | BadRequestError
     | TerminalProfileConfigError
+    | PtyCreateFailedError
     | DirectoryRequiredError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -34853,14 +34920,27 @@ export type PtyCreateErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical configuration file
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NonCanonicalConfigFileError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
 }
 
 export type PtyCreateError = PtyCreateErrors[keyof PtyCreateErrors]
@@ -41121,6 +41201,28 @@ export type SkillIssuesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
 }
 
 export type SkillIssuesError = SkillIssuesErrors[keyof SkillIssuesErrors]
@@ -51059,14 +51161,27 @@ export type TerminalProfilesErrors = {
    */
   401: UnauthorizedError
   /**
-   * Non-canonical configuration file
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NonCanonicalConfigFileError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
 }
 
 export type TerminalProfilesError = TerminalProfilesErrors[keyof TerminalProfilesErrors]

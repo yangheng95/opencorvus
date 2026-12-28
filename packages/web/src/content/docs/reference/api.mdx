@@ -39,7 +39,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/chat/start` | Start a global Chat Body: `attachments`, `model`, `requestID`, `text`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `GlobalChatStartIdentityConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.chat.start` |
 | GET | `/global/composer-expert-squads` | Search global Composer expert squads Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnauthorizedError`, `UnknownError`. | `global.composerExpertSquads` |
 | GET | `/global/composer-references` | List global Composer references Errors: `UnauthorizedError`, `UnknownError`. | `global.composerReferences` |
-| GET | `/global/config` | Get global configuration Errors: `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `UnauthorizedError`. | `global.config.get` |
+| GET | `/global/config` | Get global configuration Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `UnauthorizedError`. | `global.config.get` |
 | PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.config.update` |
 | POST | `/global/dispose` | Dispose instance Errors: `OwnedPromptControllersError`, `UnauthorizedError`. | `global.dispose` |
 | GET | `/global/event` | Get global events Errors: `UnauthorizedError`, `UnknownError`. | `global.event` |
@@ -128,7 +128,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/command` | List commands Errors: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `command.list` |
-| GET | `/config` | Get configuration Errors: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
+| GET | `/config` | Get configuration Errors: `AuthReadError`, `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
 | PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `config.update` |
 | GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
 | GET | `/config/providers` | List config providers Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
@@ -342,14 +342,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/channel` | List channels Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.list` |
+| GET | `/channel` | List channels Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.list` |
 | POST | `/channel/attachment` | Create a temporary channel attachment URL Body: `data`, `filename`, `mime`; Errors: `BadRequestError`, `ChannelAttachmentConfigError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.attachment.create` |
 | GET | `/channel/attachment/{id}` | Read a temporary channel attachment Errors: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `channel.attachment.get` |
 | POST | `/channel/delivery` | Reconcile channel delivery parts Body: `command`, `platform`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.delivery` |
 | POST | `/channel/message` | Handle channel message Body: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.message` |
 | GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | Get managed channel runtime Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime` |
-| POST | `/channel/runtime/restart` | Restart managed channel runtime Errors: `DirectoryRequiredError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime.restart` |
+| POST | `/channel/runtime/restart` | Restart managed channel runtime Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime.restart` |
 
 ### Gateway
 
@@ -457,7 +457,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/skill/import-file` | Import a dropped skill source Body: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillImportError`, `SkillInvalidError`, `SkillOwnershipError`, `UnauthorizedError`. | `skill.importFile` |
 | POST | `/skill/install` | Install or import a skill source Body: `kind`, `policy`, `value`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillInvalidError`, `SkillLocalSourceError`, `UnauthorizedError`. | `skill.install` |
 | GET | `/skill/installed` | List installed skills Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.installed` |
-| GET | `/skill/issues` | List Skill catalog issues Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.issues` |
+| GET | `/skill/issues` | List Skill catalog issues Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.issues` |
 | GET | `/skill/market` | List skill markets Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.market` |
 | GET | `/skill/market/detail` | Inspect a Skill Market candidate Required query parameters `id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.detail` |
 | POST | `/skill/market/install` | Install an inspected Skill Market candidate Body: `expected_hash`, `id`, `policy`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.install` |
@@ -588,14 +588,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/pty` | List PTY sessions Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
-| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
+| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `PtyCreateFailedError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | Remove PTY session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | Get PTY session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | Update PTY session Body: `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | Write PTY input Body: `data`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.input` |
 | GET | `/pty/{ptyID}/output` | Stream PTY output Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | Open system terminal Body: `cwd`, `profileID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.open` |
-| GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
+| GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
 
 ### File / Search
 

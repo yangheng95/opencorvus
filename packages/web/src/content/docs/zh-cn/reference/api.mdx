@@ -39,7 +39,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/chat/start` | 启动全局对话 请求体: `attachments`, `model`, `requestID`, `text`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `GlobalChatStartIdentityConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.chat.start` |
 | GET | `/global/composer-expert-squads` | 搜索全局输入框可选的专家团 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnauthorizedError`, `UnknownError`. | `global.composerExpertSquads` |
 | GET | `/global/composer-references` | 列出全局输入框可用的引用 错误: `UnauthorizedError`, `UnknownError`. | `global.composerReferences` |
-| GET | `/global/config` | 读取全局配置 错误: `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `UnauthorizedError`. | `global.config.get` |
+| GET | `/global/config` | 读取全局配置 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `UnauthorizedError`. | `global.config.get` |
 | PATCH | `/global/config` | 更新全局配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.config.update` |
 | POST | `/global/dispose` | 释放全局实例 错误: `OwnedPromptControllersError`, `UnauthorizedError`. | `global.dispose` |
 | GET | `/global/event` | 获取全局事件 错误: `UnauthorizedError`, `UnknownError`. | `global.event` |
@@ -128,7 +128,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/command` | 列出命令 错误: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `command.list` |
-| GET | `/config` | 读取配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
+| GET | `/config` | 读取配置 错误: `AuthReadError`, `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.get` |
 | PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectEnvironmentConflictError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `config.update` |
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
 | GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
@@ -342,14 +342,14 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/channel` | 列出渠道 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.list` |
+| GET | `/channel` | 列出渠道 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.list` |
 | POST | `/channel/attachment` | 创建临时渠道附件链接 请求体: `data`, `filename`, `mime`; 错误: `BadRequestError`, `ChannelAttachmentConfigError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.attachment.create` |
 | GET | `/channel/attachment/{id}` | 读取临时渠道附件 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `channel.attachment.get` |
 | POST | `/channel/delivery` | 核对渠道出站分片并记录提供方回执 请求体: `command`, `platform`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.delivery` |
 | POST | `/channel/message` | 处理渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.message` |
 | GET | `/channel/message/{platform}/{requestID}` | 读取渠道原始接收证据 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | 获取受管渠道运行时 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime` |
-| POST | `/channel/runtime/restart` | 重启受管渠道运行时 错误: `DirectoryRequiredError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime.restart` |
+| POST | `/channel/runtime/restart` | 重启受管渠道运行时 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime.restart` |
 
 ### 网关
 
@@ -457,7 +457,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/skill/import-file` | 导入拖放的技能来源 请求体: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillImportError`, `SkillInvalidError`, `SkillOwnershipError`, `UnauthorizedError`. | `skill.importFile` |
 | POST | `/skill/install` | 安装或导入技能来源 请求体: `kind`, `policy`, `value`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillInvalidError`, `SkillLocalSourceError`, `UnauthorizedError`. | `skill.install` |
 | GET | `/skill/installed` | 列出已安装技能 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.installed` |
-| GET | `/skill/issues` | 列出技能目录问题 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.issues` |
+| GET | `/skill/issues` | 列出技能目录问题 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.issues` |
 | GET | `/skill/market` | 列出技能市场 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.market` |
 | GET | `/skill/market/detail` | 检查技能市场候选项 必填查询参数 `id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.detail` |
 | POST | `/skill/market/install` | 安装已检查的技能市场候选项 请求体: `expected_hash`, `id`, `policy`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.install` |
@@ -588,14 +588,14 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/pty` | 列出伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
-| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
+| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `PtyCreateFailedError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | 移除伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | 更新伪终端会话 请求体: `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | 写入伪终端输入 请求体: `data`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.input` |
 | GET | `/pty/{ptyID}/output` | 流式读取伪终端输出 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | 打开系统终端 请求体: `cwd`, `profileID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.open` |
-| GET | `/terminal/profiles` | 列出系统终端配置 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
+| GET | `/terminal/profiles` | 列出系统终端配置 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `terminal.profiles` |
 
 ### 文件与搜索
 
