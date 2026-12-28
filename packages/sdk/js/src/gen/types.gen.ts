@@ -11652,7 +11652,7 @@ export type ChannelAttachmentGetError = ChannelAttachmentGetErrors[keyof Channel
 
 export type ChannelAttachmentGetResponses = {
   /**
-   * Attachment content
+   * Raw attachment bytes served with the original attachment media type.
    */
   200: globalThis.Blob | globalThis.File
 }
@@ -27614,11 +27614,32 @@ export type GlobalUsageResponse = GlobalUsageResponses[keyof GlobalUsageResponse
 export type GlobalUserMemoryGetData = {
   body?: never
   path?: never
-  query?: never
+  query?: {
+    /**
+     * Maximum number of preference notes to return (1-200, default 100).
+     */
+    limit?: number
+    /**
+     * Compound cursor note creation timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorTimeCreated, cursorNoteID.
+     */
+    cursorTimeCreated?: number
+    /**
+     * Compound cursor note ID. Must be supplied together with all compound cursor fields: cursorTimeCreated, cursorNoteID.
+     */
+    cursorNoteID?: string
+    /**
+     * Optional case-insensitive substring filter over note content.
+     */
+    search?: string
+  }
   url: "/global/user-memory"
 }
 
 export type GlobalUserMemoryGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -27629,7 +27650,7 @@ export type GlobalUserMemoryGetError = GlobalUserMemoryGetErrors[keyof GlobalUse
 
 export type GlobalUserMemoryGetResponses = {
   /**
-   * Personal preferences document and explicit notes
+   * Personal preferences document and paginated explicit notes
    */
   200: {
     content: string
@@ -27642,6 +27663,11 @@ export type GlobalUserMemoryGetResponses = {
       timeCreated: number
       timeUpdated: number
     }>
+    notesNextCursor: {
+      noteID: string
+      timeCreated: number
+    } | null
+    notesTotal: number
     pendingChanges: number
     revision: number
     scope: "global"
@@ -27703,6 +27729,11 @@ export type GlobalUserMemoryUpdateResponses = {
         timeCreated: number
         timeUpdated: number
       }>
+      notesNextCursor: {
+        noteID: string
+        timeCreated: number
+      } | null
+      notesTotal: number
       pendingChanges: number
       revision: number
       scope: "global"
@@ -27755,6 +27786,11 @@ export type GlobalUserMemoryAddNoteResponses = {
         timeCreated: number
         timeUpdated: number
       }>
+      notesNextCursor: {
+        noteID: string
+        timeCreated: number
+      } | null
+      notesTotal: number
       pendingChanges: number
       revision: number
       scope: "global"
@@ -27820,6 +27856,11 @@ export type GlobalUserMemoryDeleteNoteResponses = {
         timeCreated: number
         timeUpdated: number
       }>
+      notesNextCursor: {
+        noteID: string
+        timeCreated: number
+      } | null
+      notesTotal: number
       pendingChanges: number
       revision: number
       scope: "global"
@@ -27871,6 +27912,11 @@ export type GlobalUserMemoryOrganizeResponses = {
         timeCreated: number
         timeUpdated: number
       }>
+      notesNextCursor: {
+        noteID: string
+        timeCreated: number
+      } | null
+      notesTotal: number
       pendingChanges: number
       revision: number
       scope: "global"
@@ -29377,7 +29423,12 @@ export type McpStatusResponses = {
 export type McpStatusResponse = McpStatusResponses[keyof McpStatusResponses]
 
 export type McpAddData = {
-  body: {
+  body: (
+    | unknown
+    | {
+        config?: unknown
+      }
+  ) & {
     config: McpLocalConfig | McpRemoteConfig
     credentialSecret?: string
     /**

@@ -1449,6 +1449,7 @@ export class Attachment extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<AttachmentGetResponses, AttachmentGetErrors, ThrowOnError>({
       url: "/attachment/{projectID}/{name}",
+      parseAs: "blob",
       ...options,
       ...params,
     })
@@ -2364,6 +2365,7 @@ export class Attachment2 extends HeyApiClient {
       ThrowOnError
     >({
       url: "/channel/attachment/{id}",
+      parseAs: "blob",
       ...options,
       ...params,
     })
@@ -6128,6 +6130,7 @@ export class File_ extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<FileDownloadResponses, FileDownloadErrors, ThrowOnError>({
       url: "/file/download",
+      parseAs: "blob",
       ...options,
       ...params,
     })
@@ -10855,10 +10858,32 @@ export class UserMemory extends HeyApiClient {
   /**
    * Get personal preferences (Global USER_MEMORY.MD) and explicit preference notes
    */
-  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+  public get<ThrowOnError extends boolean = false>(
+    parameters?: {
+      limit?: number
+      cursorTimeCreated?: number
+      cursorNoteID?: string
+      search?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "limit" },
+            { in: "query", key: "cursorTimeCreated" },
+            { in: "query", key: "cursorNoteID" },
+            { in: "query", key: "search" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<GlobalUserMemoryGetResponses, GlobalUserMemoryGetErrors, ThrowOnError>({
       url: "/global/user-memory",
       ...options,
+      ...params,
     })
   }
 
@@ -14011,9 +14036,19 @@ export class Mcp2 extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       directory?: string
-      config: McpLocalConfig | McpRemoteConfig
-      credentialSecret?: string
-      name: string
+      body: (
+        | unknown
+        | {
+            config?: unknown
+          }
+      ) & {
+        config: McpLocalConfig | McpRemoteConfig
+        credentialSecret?: string
+        /**
+         * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
+         */
+        name: string
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -14024,9 +14059,7 @@ export class Mcp2 extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
-            { in: "body", key: "config" },
-            { in: "body", key: "credentialSecret" },
-            { in: "body", key: "name" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -20052,6 +20085,7 @@ export class BrowserPreview extends HeyApiClient {
       ThrowOnError
     >({
       url: "/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}",
+      parseAs: "blob",
       ...options,
       ...params,
     })
@@ -20090,6 +20124,7 @@ export class BrowserPreview extends HeyApiClient {
       ThrowOnError
     >({
       url: "/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png",
+      parseAs: "blob",
       ...options,
       ...params,
     })

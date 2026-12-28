@@ -18040,6 +18040,7 @@
             "items": {
               "type": "string"
             },
+            "minItems": 1,
             "type": "array"
           },
           "enabled": {
@@ -18052,6 +18053,9 @@
             },
             "description": "Environment variables to set when running the MCP server",
             "propertyNames": {
+              "description": "Environment variable name (non-empty, without '=' or NUL bytes)",
+              "minLength": 1,
+              "pattern": "^[^\\u0000=]+$",
               "type": "string"
             },
             "type": "object"
@@ -18143,6 +18147,7 @@
                   "name": {
                     "description": "HTTP header name",
                     "minLength": 1,
+                    "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$",
                     "type": "string"
                   },
                   "type": {
@@ -18165,10 +18170,14 @@
           },
           "headers": {
             "additionalProperties": {
+              "pattern": "^[^\\r\\n\\u0000]*$",
               "type": "string"
             },
             "description": "Headers to send with the request",
             "propertyNames": {
+              "description": "HTTP header name (RFC 7230 token)",
+              "minLength": 1,
+              "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$",
               "type": "string"
             },
             "type": "object"
@@ -18206,6 +18215,7 @@
           },
           "url": {
             "description": "URL of the remote MCP server",
+            "pattern": "^https?:\\/\\/\\S+",
             "type": "string"
           }
         },
@@ -40039,13 +40049,22 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {
+                "schema": {
+                  "description": "Raw attachment bytes served with the original attachment media type.",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/octet-stream": {
                 "schema": {
+                  "description": "Raw attachment bytes when served as binary octet-stream.",
+                  "format": "binary",
                   "type": "string"
                 }
               }
             },
-            "description": "Attachment content"
+            "description": "Attachment bytes. Responses retain the original uploaded media type in Content-Type and stream raw bytes."
           },
           "400": {
             "content": {
@@ -50042,6 +50061,7 @@
             "in": "query",
             "name": "sessionID",
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -87018,6 +87038,46 @@
     "/global/user-memory": {
       "get": {
         "operationId": "global.userMemory.get",
+        "parameters": [
+          {
+            "description": "Maximum number of preference notes to return (1-200, default 100).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Compound cursor note creation timestamp (milliseconds since epoch). Must be supplied together with all compound cursor fields: cursorTimeCreated, cursorNoteID.",
+            "in": "query",
+            "name": "cursorTimeCreated",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Compound cursor note ID. Must be supplied together with all compound cursor fields: cursorTimeCreated, cursorNoteID.",
+            "in": "query",
+            "name": "cursorNoteID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional case-insensitive substring filter over note content.",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -87073,6 +87133,34 @@
                       },
                       "type": "array"
                     },
+                    "notesNextCursor": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "noteID": {
+                              "type": "string"
+                            },
+                            "timeCreated": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "timeCreated",
+                            "noteID"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "notesTotal": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "pendingChanges": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -87117,6 +87205,8 @@
                     "status",
                     "pendingChanges",
                     "notes",
+                    "notesTotal",
+                    "notesNextCursor",
                     "timeCreated",
                     "timeUpdated"
                   ],
@@ -87124,7 +87214,17 @@
                 }
               }
             },
-            "description": "Personal preferences document and explicit notes"
+            "description": "Personal preferences document and paginated explicit notes"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -87231,6 +87331,34 @@
                           },
                           "type": "array"
                         },
+                        "notesNextCursor": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "noteID": {
+                                  "type": "string"
+                                },
+                                "timeCreated": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "timeCreated",
+                                "noteID"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notesTotal": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "pendingChanges": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -87275,6 +87403,8 @@
                         "status",
                         "pendingChanges",
                         "notes",
+                        "notesTotal",
+                        "notesNextCursor",
                         "timeCreated",
                         "timeUpdated"
                       ],
@@ -87359,6 +87489,7 @@
                   "content": {
                     "maxLength": 4000,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -87429,6 +87560,34 @@
                           },
                           "type": "array"
                         },
+                        "notesNextCursor": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "noteID": {
+                                  "type": "string"
+                                },
+                                "timeCreated": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "timeCreated",
+                                "noteID"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notesTotal": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "pendingChanges": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -87473,6 +87632,8 @@
                         "status",
                         "pendingChanges",
                         "notes",
+                        "notesTotal",
+                        "notesNextCursor",
                         "timeCreated",
                         "timeUpdated"
                       ],
@@ -87650,6 +87811,34 @@
                           },
                           "type": "array"
                         },
+                        "notesNextCursor": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "noteID": {
+                                  "type": "string"
+                                },
+                                "timeCreated": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "timeCreated",
+                                "noteID"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notesTotal": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "pendingChanges": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -87694,6 +87883,8 @@
                         "status",
                         "pendingChanges",
                         "notes",
+                        "notesTotal",
+                        "notesNextCursor",
                         "timeCreated",
                         "timeUpdated"
                       ],
@@ -87819,6 +88010,34 @@
                           },
                           "type": "array"
                         },
+                        "notesNextCursor": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "noteID": {
+                                  "type": "string"
+                                },
+                                "timeCreated": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "timeCreated",
+                                "noteID"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notesTotal": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "pendingChanges": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -87863,6 +88082,8 @@
                         "status",
                         "pendingChanges",
                         "notes",
+                        "notesTotal",
+                        "notesNextCursor",
                         "timeCreated",
                         "timeUpdated"
                       ],
@@ -91937,6 +92158,24 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "credentialSecret"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "config": {
+                        "not": {
+                          "required": [
+                            "credential"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                ],
                 "properties": {
                   "config": {
                     "oneOf": [
@@ -101483,6 +101722,7 @@
                   "actorID": {
                     "default": "local-operator",
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "decision": {
@@ -104557,6 +104797,7 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -104654,6 +104895,7 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
