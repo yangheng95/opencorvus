@@ -38,8 +38,7 @@ import { Question } from "@/question"
 import { bridgePeerMessage, bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
 import { CONVERSATION_TAIL_MESSAGE_LIMIT } from "@/conversation/history-window"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
-import { Database } from "@/storage/db"
-import { sessionDeletionEventIDInTransaction } from "@/session/retention-read"
+import { sessionDeletionEventID } from "@/session/retention-read"
 import { conversationTransportEventDisposition, projectConversationTransportTranscript } from "@/conversation/transport"
 import { log } from "./shared"
 import { sessionConversationTailProjection, protocolSessionEvent, pendingPermissionsForConversation } from "./projection"
@@ -457,7 +456,7 @@ export function SessionEventRoutes() {
             stream.onAbort(() => cleanup())
             if (!closed) await refresh(true)
             if (!closed) {
-              const deletedEventID = Database.use((db) => sessionDeletionEventIDInTransaction(db, sessionID))
+              const deletedEventID = sessionDeletionEventID(sessionID)
               if (deletedEventID) {
                 const now = Date.now()
                 await writeData(

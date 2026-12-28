@@ -8,6 +8,10 @@ export function sessionDeletionEventIDInTransaction(db: Database.TxOrDb, session
     .where(sessionDeletionCondition(sessionID)).get()?.id
 }
 
+export function sessionDeletionEventID(sessionID: string) {
+  return Database.use((db) => sessionDeletionEventIDInTransaction(db, sessionID))
+}
+
 export function sessionDeletedInTransaction(db: Database.TxOrDb, sessionID: string): boolean {
   return sessionDeletionEventIDInTransaction(db, sessionID) !== undefined
 }
