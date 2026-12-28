@@ -774,11 +774,33 @@
     - **`F-182` 越页专家团精确成员校验**（`08_f182_launcher_page2_squad_valid.png`、`09_f182_launcher_unknown_squad_banner.png`）：隔离项目共安装 27 个专家团（首页 `limit=20` 不含 `zz-audit-squad-22`）；在项目启动器输入 `@squad("zz-audit-squad-22")` 后发起 `/expert-squad/search?...&query=zz-audit-squad-22` 且**零误报横幅**，而输入 `@squad("nonexistent-wave9-squad-xyz")` 立即弹出 `"Draft references uninstalled Expert Squad: nonexistent-wave9-squad-xyz [Remove]"` 并完整保留草稿。
     - **`F-182` 侧聊 `/goal` 中英文斜杠补全**（`05_f182_sidechat_slash_goal_en.png`、`06_f182_sidechat_goal_selected_en.png`、`07_f182_sidechat_slash_goal_zh.png`）：英文下弹出 `Slash commands -> Conversation actions -> /goal Open continuous goal controls [Built-in]` 且回车填入 `/goal `；简体中文下弹出 `斜杠命令 -> 当前对话操作 -> /goal 打开持续目标控制面板 [内置]`。
 
-### 6.11 271 项最终收口与遗留阻塞总览
+### 6.11 Wave 10（Astra Audit 8 契约同步方案、交付与验证 — 隔离 `HEAD` 快照 OpenAPI / SDK / 文档重生成，30 个精确文件）
+- **Recall**：
+  - **用户要求**：继续用 Astra（`gpt-6.3-astra`, `xhigh`）完成全部剩余可落地根因修复。
+  - **基线现状**：`6beebbc6c` 上 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/*`、`packages/web/src/content/docs/**/api.mdx` 及 7 项 OpenAPI 契约缺陷涉及的全部 25 个源码/测试文件均已恢复干净；仅余 5 个并行脏文件（`matrix.ts`、`experimental.ts`、`vcs.ts`、`en-US.json`、`zh-CN.json`）严格只读保留。
+  - **核查结论（Astra Audit 8 · 12 项）**：
+    - **7 项交付 Wave 10（零保护文件触碰、零 Overlay 破坏性变更）**：`F-224`、`F-130`（仅类型化 `/config/prompt`，保留 `/skill/mounts` 内容契约）、`F-170`、`F-36`、`F-62`（仅透出 `time.archived`，保留 `PredictionSourceChanged` 409 既有契约）、`F-42`（任务与 Mission 附件直收上传回执）、`F-122`（`POST /panel/message/stream` 终态脱敏 `error` SSE 事件与失败归因）。
+    - **5 项明确跳过**：`F-98`（依赖脏文件 `routes/experimental.ts` 独立 `EventJobView`）、`F-66`（创建标题需不可变重放身份与版本化迁移设计）、`F-43`（Inbox/预测严格入参为架构既定所有权契约）、`F-74`（Session trace 为 Task 绑定语义，独立会话 404 符合架构）、`F-268`（`share` 退役需跨配置/持久化/SDK 架构决策）。
+- **Wave 10A（`bb73a1767`，12 个精确文件）**：
+  - `F-130`（`config/prompt-catalog.ts`、`server/routes/config.ts`）：以规范 Zod Schema `PromptCatalog.EntrySchema` 取代手写接口与 `z.array(z.unknown())`，复用 RSI 权威来源枚举并校验项目级与会话级提示词目录。
+  - `F-170`（`server/error.ts`、`server/routes/{global,config,channel}.ts`）：扩展 `namedErrorResponse` 支持类型化 Zod 分支并抽象共享 `committedConfigReceiptSchema`，为 `GlobalConfigCommittedReconcileError` 409 响应声明完整 `{ committed: true, message, config, failures }` 字段，同时统一项目配置与渠道重启既有 409 回执定义。
+  - `F-36`（`server/routes/session/query.ts`）：修正 `GET /session/status` OpenAPI 描述与真实 `idle | retry | streaming | terminal` 枚举及终态原因一致。
+  - `F-62`（`status/task-status-snapshot.ts`、`server/routes/orchestrator-reads.ts`）：`TaskStatusDetail.time` 直接复用 `TaskBoard.shape.task.shape.time`，透出 `time.archived` 而不改变执行活性与 Mission 归档过滤契约。
+- **Wave 10B（`b6c3a5cd4`，13 个精确文件）**：
+  - `F-224`（`server/routes/attachment.ts`）：抽取并复用 `attachmentStorageFailure` HTTP 500 `NamedError.Unknown.Schema` 声明至 `GET /attachment/{projectID}/{name}/reference`。
+  - `F-42`（`engine/{upload-schema,user-upload-parts}.ts`、`server/routes/attachment.ts`、`server/error-handler.ts`）：在 `upload-schema.ts` 定义单一权威 `AttachmentUploadReceipt` 并派生支持可选 `sha`/`size` 的项目引用入参，核验落盘字节与回执一致（失配映射为 HTTP 400 `BadRequestError`），且保持任务/Mission 重放身份与最小入参一致。
+  - `F-122`（`transport-protocol/src/stream-contracts.ts`、`server/routes/panel.ts`、`server/sse.ts`）：扩展 `PanelMessageStreamEvent` 增设严格 `{ type: "error", message: string }` 终态事件；为 SSE 生产者提供显式 `markFailed()` 失败归因而不触发 Hono 原生裸异常帧，确保 `POST /panel/message/stream` 发生模型/执行失败时仅发出一条脱敏终态 `error` 事件并准确记为 `"failed"`。
+- **Wave 10C（隔离 `HEAD` 快照 OpenAPI / SDK / 双语 API 文档重生成，5 个生成文件 + 本账本）**：
+  - 通过 `withSourceSnapshot(["--treeish", "HEAD"])` 在隔离快照内运行 `bun ./packages/sdk/js/script/build.ts`、`bun run docs:api`、`bun run api:routes-check` 与 `bun run docs:check`（全部 0 错误，零脏文件渗入），仅回拷 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/{sdk,types}.gen.ts`、`packages/web/src/content/docs/{reference,zh-cn/reference}/api.mdx`。
+- **独立验证**：
+  - 全量 10 套 Wave 10A+10B 后端契约测试（`harness-slices-bk-bl-astra-remediation`、`wave31-provider-config-squad-skill-artifact`、`server/side-chat`、`task-execution-activity`、`server/attachment-reference`、`server/attachment-upload`、`task-message-atomic-acceptance`、`server/mission-attachment-ingress`、`round30-di-coherence`、`server/sse-compression`）：**97 pass / 0 fail（671 assertions）**。
+  - `packages/transport-protocol`、`packages/sdk/js`、`packages/opencorvus` `typecheck` 及隔离 `HEAD` 快照 `api:routes-check`（73 文件 14 流）、`docs:check`（483 操作 29 分组）、`.husky/pre-push`（全工作区 9/9 包 `HEAD` 快照 `typecheck`、OCV2 `v38` 迁移校验、拓扑与密钥扫描）全部通过。
+
+### 6.12 271 项最终收口与遗留阻塞总览
 - **已验证关闭 / 核心根治累计**：
-  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** + Audit 7 核销：**3 项** = **42 项**（其中 `F-61`/`F-68`/`F-138` 由初始部分修复确认完整收口）。
-  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）+ Wave 9A/9B/9C（6 完整 + `F-199` 后端闭环）**，全仓全部零冲突、零 OpenAPI / 零 i18n 漂移且非 macOS 专属、非架构锁定的可执行缺陷已 **100% 清零**。
+  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** + Audit 7 核销：**3 项** = **42 项**。
+  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）+ Wave 9A/9B/9C（6 完整 + `F-199` 后端）+ Wave 10A/10B/10C（7 项 OpenAPI/SDK/文档同步闭环：`F-224`、`F-130`、`F-170`、`F-36`、`F-62` 归档、`F-42` 回执、`F-122` 流式终态错误）**。
 - **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件与公开契约阻塞**：并行任务仍保留 `packages/channel-runtime/src/adapters/matrix.ts`、`packages/opencorvus/src/server/routes/{experimental,vcs}.ts` 与 `packages/overlay/src/i18n/{en-US,zh-CN}.json` 等 5 处未提交改动，客观阻塞依赖重生成 OpenAPI 路由契约或新增双语翻译键的剩余项（`F-36`、`F-42`、`F-43`、`F-55`、`F-62`、`F-66`、`F-67` UI、`F-74`、`F-98`、`F-122`、`F-130`、`F-170`、`F-224`、`F-242`、`F-268` 及各专项剩余的公开 Schema 扩展）。
+  1. **共享工作区并行脏文件阻塞（仅余 5 项直接依赖脏文件）**：并行任务未提交改动 `packages/opencorvus/src/server/routes/experimental.ts`（阻塞 `F-55`、`F-66` 资源过滤、`F-98`、`F-242` 路由契约）及 `packages/overlay/src/i18n/{en-US,zh-CN}.json`（阻塞 `F-67` UI 权限/安全预设新双语文案）。
   2. **macOS 原生宿主与签名 / 打包环境阻塞（2 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`（macOS App Bundle / Mach-O 部署目标与 Hardened Runtime 签名及 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
-  3. **架构既定契约与需跨子系统架构决策项（35 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-163`、`F-165`、`F-192`（历史已完成助手消息上再次发起 MCP App 变更调用需新增合法所有权设计）、`F-194`、`F-207`、`F-209`、`F-230`、`F-255` 等受 `specs/current/architecture/**` 显式契约约束，调整需架构层决策。
+  3. **架构既定契约与需跨子系统架构/数据迁移决策项（39 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-43`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-66`（会话创建标题不可变重放身份与版本化迁移）、`F-74`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-163`、`F-165`、`F-192`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255`、`F-268` 等受 `specs/current/architecture/**` 显式契约或持久化迁移约束，调整需架构层决策。

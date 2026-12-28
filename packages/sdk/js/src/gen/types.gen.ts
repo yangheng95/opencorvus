@@ -5818,6 +5818,26 @@ export type PromptBudgetOverflowError = {
   name: "PromptBudgetOverflowError"
 }
 
+export type PromptCatalogEntry = {
+  active_profile: string
+  configured_prompt: string | null
+  default_prompt: string
+  description?: string
+  editable_prompt: string
+  effective_prompt: string
+  genome_prompt: string
+  genome_source: "factory" | "global" | "model_slice" | "project"
+  group: string
+  inherits_core: boolean
+  key: string
+  label: string
+  profile_prompt: string | null
+  prompt: string
+  prompt_mode: "override" | "append"
+  scope: "system" | "agent"
+  source: "factory" | "global" | "model_slice" | "project" | "config"
+}
+
 export type Provider = {
   /**
    * Observed non-empty API-key configuration; omitted when unknown. Does not indicate credential validity or runnable models.
@@ -7911,6 +7931,51 @@ export type SessionStatus =
       type: "streaming"
     }
   | {
+      cancellation_origin?: {
+        actor:
+          | "user"
+          | "mission"
+          | "control_agent"
+          | "right_sidebar_conversation"
+          | "orchestrator"
+          | "scheduler"
+          | "runtime"
+        causationEventID?: string
+        messageID?: string
+        missionID?: string
+        reason: string
+        requestID: string
+        source:
+          | "control.message_stream_disconnect"
+          | "mission.abort"
+          | "mission.archive"
+          | "mission.delete"
+          | "session.abort"
+          | "session.delete"
+          | "right_sidebar.abort"
+          | "right_sidebar.archive"
+          | "project.delete"
+          | "task.cancel"
+          | "task.delete"
+          | "task.archive"
+          | "panel.cancel_task"
+          | "task.stop"
+          | "process.shutdown"
+          | "agent.parent_signal"
+          | "agent.coordination_signal"
+          | "orchestrator.abort_cascade"
+          | "orchestrator.inactivity"
+          | "delegate_agent.parent_signal"
+          | "engine.child_execution_abort"
+          | "dispatch.preparation"
+          | "runtime.prompt_owner"
+        surface: string
+        targetSessionID?: string
+        taskID?: string
+        toolCallID?: string
+        toolPartID?: string
+        wakeID?: string
+      }
       error?: string
       final_message_id?: string
       reason: "completed" | "coordinated" | "error" | "aborted"
@@ -9575,9 +9640,9 @@ export type AppAgentsData = {
 
 export type AppAgentsErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10046,6 +10111,10 @@ export type AttachmentReferenceErrors = {
    * Unknown attachment
    */
   404: "Not found"
+  /**
+   * Attachment storage failure
+   */
+  500: UnknownError
 }
 
 export type AttachmentReferenceError = AttachmentReferenceErrors[keyof AttachmentReferenceErrors]
@@ -13836,7 +13905,7 @@ export type ConfigPromptResponses = {
   /**
    * Prompt catalog entries
    */
-  200: Array<unknown>
+  200: Array<PromptCatalogEntry>
 }
 
 export type ConfigPromptResponse = ConfigPromptResponses[keyof ConfigPromptResponses]
@@ -19135,9 +19204,9 @@ export type FormatterStatusData = {
 
 export type FormatterStatusErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -23779,7 +23848,10 @@ export type GlobalConfigUpdateErrors = {
       }
     | {
         data: {
-          [key: string]: unknown
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
         }
         name: "GlobalConfigCommittedReconcileError"
       }
@@ -28446,9 +28518,9 @@ export type InstanceDisposeData = {
 
 export type InstanceDisposeErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30658,6 +30730,8 @@ export type MissionWakeData = {
       | {
           filename?: string
           mime: string
+          sha?: string
+          size?: number
           url: string
         }
       | {
@@ -31164,7 +31238,7 @@ export type MissionDispatchData = {
   body?: {
     model?: string
     requestID?: string
-    variant?: string | null
+    variant?: string
   }
   headers?: {
     /**
@@ -31670,6 +31744,7 @@ export type MissionStatusResponses = {
       status: "running" | "inactive"
       taskID: string
       time: {
+        archived?: number
         created: number
         started: number
         updated: number
@@ -32525,7 +32600,7 @@ export type PanelMessageStreamError = PanelMessageStreamErrors[keyof PanelMessag
 
 export type PanelMessageStreamResponses = {
   /**
-   * Streaming panel message lifecycle events (start, tool, done)
+   * Each stream sends start, zero or more tool events, and one terminal done or error event.
    */
   200:
     | {
@@ -32570,6 +32645,10 @@ export type PanelMessageStreamResponses = {
           }>
         }
         type: "done"
+      }
+    | {
+        message: string
+        type: "error"
       }
 }
 
@@ -33372,6 +33451,7 @@ export type ProjectCurrentWorktreesErrors = {
    * Project directory or Git registry read rejected
    */
   400:
+    | BadRequestError
     | {
         data: {
           [key: string]: unknown
@@ -42527,6 +42607,8 @@ export type TaskCreateData = {
       | {
           filename?: string
           mime: string
+          sha?: string
+          size?: number
           url: string
         }
       | {
@@ -44272,7 +44354,7 @@ export type TaskBoardResponses = {
         ownedPaths: Array<string>
         responsibility: string
         sessionID: string
-        status: "running" | "completed" | "blocked" | "partial" | "failed"
+        status: "running" | "completed" | "blocked" | "partial" | "failed" | "cancelled"
         targetAgentID: string
         updatedAt: number
       }>
@@ -46595,7 +46677,7 @@ export type TaskConversationResponses = {
           ownedPaths: Array<string>
           responsibility: string
           sessionID: string
-          status: "running" | "completed" | "blocked" | "partial" | "failed"
+          status: "running" | "completed" | "blocked" | "partial" | "failed" | "cancelled"
           targetAgentID: string
           updatedAt: number
         }>
@@ -47770,7 +47852,7 @@ export type TaskConversationBoardResponses = {
         ownedPaths: Array<string>
         responsibility: string
         sessionID: string
-        status: "running" | "completed" | "blocked" | "partial" | "failed"
+        status: "running" | "completed" | "blocked" | "partial" | "failed" | "cancelled"
         targetAgentID: string
         updatedAt: number
       }>
@@ -49057,6 +49139,8 @@ export type TaskMessageData = {
       | {
           filename?: string
           mime: string
+          sha?: string
+          size?: number
           url: string
         }
       | {
@@ -50263,6 +50347,7 @@ export type TaskStatusResponses = {
     status: "running" | "inactive"
     taskID: string
     time: {
+      archived?: number
       created: number
       started: number
       updated: number

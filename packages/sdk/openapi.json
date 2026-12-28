@@ -21068,6 +21068,107 @@
         ],
         "type": "object"
       },
+      "PromptCatalogEntry": {
+        "properties": {
+          "active_profile": {
+            "type": "string"
+          },
+          "configured_prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_prompt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "editable_prompt": {
+            "type": "string"
+          },
+          "effective_prompt": {
+            "type": "string"
+          },
+          "genome_prompt": {
+            "type": "string"
+          },
+          "genome_source": {
+            "enum": [
+              "factory",
+              "global",
+              "model_slice",
+              "project"
+            ],
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "inherits_core": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "profile_prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "prompt_mode": {
+            "enum": [
+              "override",
+              "append"
+            ],
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "system",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "factory",
+              "global",
+              "model_slice",
+              "project",
+              "config"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "key",
+          "label",
+          "group",
+          "prompt",
+          "editable_prompt",
+          "effective_prompt",
+          "active_profile",
+          "profile_prompt",
+          "configured_prompt",
+          "default_prompt",
+          "genome_prompt",
+          "genome_source",
+          "source",
+          "inherits_core",
+          "prompt_mode"
+        ],
+        "type": "object"
+      },
       "Provider": {
         "properties": {
           "apiKeyConfigured": {
@@ -28902,6 +29003,103 @@
           },
           {
             "properties": {
+              "cancellation_origin": {
+                "additionalProperties": false,
+                "properties": {
+                  "actor": {
+                    "enum": [
+                      "user",
+                      "mission",
+                      "control_agent",
+                      "right_sidebar_conversation",
+                      "orchestrator",
+                      "scheduler",
+                      "runtime"
+                    ],
+                    "type": "string"
+                  },
+                  "causationEventID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "messageID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "missionID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reason": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "requestID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "control.message_stream_disconnect",
+                      "mission.abort",
+                      "mission.archive",
+                      "mission.delete",
+                      "session.abort",
+                      "session.delete",
+                      "right_sidebar.abort",
+                      "right_sidebar.archive",
+                      "project.delete",
+                      "task.cancel",
+                      "task.delete",
+                      "task.archive",
+                      "panel.cancel_task",
+                      "task.stop",
+                      "process.shutdown",
+                      "agent.parent_signal",
+                      "agent.coordination_signal",
+                      "orchestrator.abort_cascade",
+                      "orchestrator.inactivity",
+                      "delegate_agent.parent_signal",
+                      "engine.child_execution_abort",
+                      "dispatch.preparation",
+                      "runtime.prompt_owner"
+                    ],
+                    "type": "string"
+                  },
+                  "surface": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "targetSessionID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "taskID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "toolCallID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "toolPartID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "wakeID": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "actor",
+                  "source",
+                  "surface",
+                  "requestID",
+                  "reason"
+                ],
+                "type": "object"
+              },
               "error": {
                 "type": "string"
               },
@@ -34440,6 +34638,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -34452,7 +34653,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -35625,6 +35826,16 @@
               }
             },
             "description": "Unknown attachment"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Attachment storage failure"
           }
         },
         "summary": "Read a verified attachment reference",
@@ -45737,7 +45948,9 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {},
+                  "items": {
+                    "$ref": "#/components/schemas/PromptCatalogEntry"
+                  },
                   "type": "array"
                 }
               }
@@ -60948,6 +61161,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -60960,7 +61176,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -65247,6 +65463,7 @@
     "/gateway/rsi/assets/edit": {
       "post": {
         "operationId": "gateway.rsi.editAsset",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -65474,6 +65691,7 @@
     "/gateway/rsi/budget/resolve": {
       "post": {
         "operationId": "gateway.rsi.resolveBudget",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -66391,6 +66609,7 @@
     "/gateway/rsi/evolve": {
       "post": {
         "operationId": "gateway.rsi.evolve",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -69894,6 +70113,7 @@
     "/gateway/rsi/policy": {
       "patch": {
         "operationId": "gateway.rsi.updatePolicy",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -70211,6 +70431,7 @@
     "/gateway/rsi/promote": {
       "post": {
         "operationId": "gateway.rsi.promote",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -70392,6 +70613,7 @@
     "/gateway/rsi/revert": {
       "post": {
         "operationId": "gateway.rsi.revert",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -70575,6 +70797,7 @@
       "post": {
         "description": "Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.",
         "operationId": "gateway.rsi.rollback",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -71060,6 +71283,7 @@
     "/gateway/rsi/skills/action": {
       "post": {
         "operationId": "gateway.rsi.skillAction",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -75485,10 +75709,30 @@
                     {
                       "properties": {
                         "data": {
-                          "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
+                          "properties": {
+                            "committed": {
+                              "const": true,
+                              "type": "boolean"
+                            },
+                            "config": {
+                              "$ref": "#/components/schemas/Config"
+                            },
+                            "failures": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
                           },
+                          "required": [
+                            "committed",
+                            "config",
+                            "message",
+                            "failures"
+                          ],
                           "type": "object"
                         },
                         "name": {
@@ -78700,6 +78944,7 @@
     "/global/rsi/assets/edit": {
       "post": {
         "operationId": "global.rsi.editAsset",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -78927,6 +79172,7 @@
     "/global/rsi/budget/resolve": {
       "post": {
         "operationId": "global.rsi.resolveBudget",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -79844,6 +80090,7 @@
     "/global/rsi/evolve": {
       "post": {
         "operationId": "global.rsi.evolve",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -83347,6 +83594,7 @@
     "/global/rsi/policy": {
       "patch": {
         "operationId": "global.rsi.updatePolicy",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -83664,6 +83912,7 @@
     "/global/rsi/promote": {
       "post": {
         "operationId": "global.rsi.promote",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -83845,6 +84094,7 @@
     "/global/rsi/revert": {
       "post": {
         "operationId": "global.rsi.revert",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -84028,6 +84278,7 @@
       "post": {
         "description": "Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.",
         "operationId": "global.rsi.rollback",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -84513,6 +84764,7 @@
     "/global/rsi/skills/action": {
       "post": {
         "operationId": "global.rsi.skillAction",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -87558,6 +87810,7 @@
       },
       "put": {
         "operationId": "global.userMemory.update",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -89647,6 +89900,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -89659,7 +89915,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -95537,13 +95793,26 @@
                           "additionalProperties": false,
                           "properties": {
                             "filename": {
+                              "minLength": 1,
                               "type": "string"
                             },
                             "mime": {
                               "minLength": 1,
                               "type": "string"
                             },
+                            "sha": {
+                              "maxLength": 64,
+                              "minLength": 64,
+                              "pattern": "^[0-9a-f]+$",
+                              "type": "string"
+                            },
+                            "size": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
                             "url": {
+                              "minLength": 1,
                               "pattern": "^\\/attachment\\/[^/\\\\?#]+\\/[^/\\\\?#]+$",
                               "type": "string"
                             }
@@ -97133,21 +97402,16 @@
                     "type": "string"
                   },
                   "variant": {
-                    "anyOf": [
-                      {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "minLength": 1,
+                    "nullable": true,
+                    "type": "string"
                   }
                 },
                 "type": "object"
               }
             }
-          }
+          },
+          "required": false
         },
         "responses": {
           "200": {
@@ -98741,6 +99005,9 @@
                           },
                           "time": {
                             "properties": {
+                              "archived": {
+                                "type": "number"
+                              },
                               "created": {
                                 "type": "number"
                               },
@@ -100683,7 +100950,7 @@
     },
     "/panel/message/stream": {
       "post": {
-        "description": "Route a desktop panel message through the control message service, streaming lifecycle and tool progress events (start, tool, done) via SSE. Subscribe to GET /event for incremental assistant text deltas.",
+        "description": "Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. Each stream sends start, zero or more tool events, and one terminal done or error event. Subscribe to GET /event for incremental assistant text.",
         "operationId": "panel.message.stream",
         "parameters": [
           {
@@ -101010,12 +101277,29 @@
                         "result"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "error",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "message"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Streaming panel message lifecycle events (start, tool, done)"
+            "description": "Each stream sends start, zero or more tool events, and one terminal done or error event."
           },
           "400": {
             "content": {
@@ -103354,6 +103638,9 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
                     {
                       "properties": {
                         "data": {
@@ -108775,7 +109062,7 @@
     },
     "/session/status": {
       "get": {
-        "description": "Retrieve the current status of sessions in the selected Project, including active, idle, and completed states.",
+        "description": "Retrieve current session statuses in the selected Project, keyed by session ID. Status types are idle, retry, streaming, and terminal. Terminal observations include the settlement reason.",
         "operationId": "session.status",
         "parameters": [
           {
@@ -131618,13 +131905,26 @@
                           "additionalProperties": false,
                           "properties": {
                             "filename": {
+                              "minLength": 1,
                               "type": "string"
                             },
                             "mime": {
                               "minLength": 1,
                               "type": "string"
                             },
+                            "sha": {
+                              "maxLength": 64,
+                              "minLength": 64,
+                              "pattern": "^[0-9a-f]+$",
+                              "type": "string"
+                            },
+                            "size": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
                             "url": {
+                              "minLength": 1,
                               "pattern": "^\\/attachment\\/[^/\\\\?#]+\\/[^/\\\\?#]+$",
                               "type": "string"
                             }
@@ -137199,7 +137499,8 @@
                                   "completed",
                                   "blocked",
                                   "partial",
-                                  "failed"
+                                  "failed",
+                                  "cancelled"
                                 ],
                                 "type": "string"
                               },
@@ -140585,6 +140886,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "budget": {
                     "anyOf": [
@@ -145300,7 +145602,8 @@
                                       "completed",
                                       "blocked",
                                       "partial",
-                                      "failed"
+                                      "failed",
+                                      "cancelled"
                                     ],
                                     "type": "string"
                                   },
@@ -149898,7 +150201,8 @@
                                   "completed",
                                   "blocked",
                                   "partial",
-                                  "failed"
+                                  "failed",
+                                  "cancelled"
                                 ],
                                 "type": "string"
                               },
@@ -155209,13 +155513,26 @@
                           "additionalProperties": false,
                           "properties": {
                             "filename": {
+                              "minLength": 1,
                               "type": "string"
                             },
                             "mime": {
                               "minLength": 1,
                               "type": "string"
                             },
+                            "sha": {
+                              "maxLength": 64,
+                              "minLength": 64,
+                              "pattern": "^[0-9a-f]+$",
+                              "type": "string"
+                            },
+                            "size": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
                             "url": {
+                              "minLength": 1,
                               "pattern": "^\\/attachment\\/[^/\\\\?#]+\\/[^/\\\\?#]+$",
                               "type": "string"
                             }
@@ -157334,6 +157651,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "anchor": {
                     "oneOf": [
@@ -158180,7 +158498,7 @@
     },
     "/task/{taskID}/status": {
       "get": {
-        "description": "Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. The Task `status` field is normalized to \"running\" or \"inactive\"; each Goal detail independently exposes exact activity and review associations.",
+        "description": "Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. Task `status` reports execution activity as \"running\" or \"inactive\". Archived Tasks expose the archive timestamp in `time.archived` independently of execution activity. Each Goal detail exposes exact activity and review associations.",
         "operationId": "task.status",
         "parameters": [
           {
@@ -158759,6 +159077,9 @@
                     },
                     "time": {
                       "properties": {
+                        "archived": {
+                          "type": "number"
+                        },
                         "created": {
                           "type": "number"
                         },

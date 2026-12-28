@@ -106,7 +106,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/welcome-suggestions` | 读取首页缓存的个性化入门建议 错误: `BadRequestError`, `UnauthorizedError`. | `global.welcomeSuggestions.get` |
 | POST | `/global/welcome-suggestions/refresh` | 生成或刷新首页个性化入门建议 请求体: `directory`, `force`, `launchMode`, `locale`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.welcomeSuggestions.refresh` |
 | POST | `/global/work` | 在临时项目中创建工作 请求体: `model`, `requestID`, `variant`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.work.create` |
-| POST | `/instance/dispose` | 释放实例 错误: `DirectoryRequiredError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `instance.dispose` |
+| POST | `/instance/dispose` | 释放实例 错误: `BadRequestError`, `DirectoryRequiredError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | 读取一次服务生命周期记录 错误: `BadRequestError`, `UnauthorizedError`. | `server.lifecycle` |
 | GET | `/log` | 读取日志 错误: `BadRequestError`, `LogFileNotFoundError`, `UnauthorizedError`. | `log.read` |
 | POST | `/log` | 批量写入日志 请求体: `entries`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `app.log` |
@@ -133,7 +133,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
 | GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
 | POST | `/config/proxy/test` | 测试网络代理 请求体: `proxy`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.proxy.test` |
-| GET | `/formatter` | 获取格式化工具状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `formatter.status` |
+| GET | `/formatter` | 获取格式化工具状态 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `formatter.status` |
 | GET | `/path` | 读取路径 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `path.get` |
 
 ### 项目与版本控制
@@ -147,7 +147,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/project/current/cleanup-candidates` | 检查当前项目可清理的内容 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
 | POST | `/project/current/init-git` | 在当前目录初始化 Git 仓库 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.current.initGit` |
 | POST | `/project/current/promote-anonymous` | 将当前匿名项目转为命名项目 请求体: `destinationParent`, `name`; 错误: `AnonymousProjectPromotionError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDirectoryIntegrityError`, `ProjectDurableAdmissionClosedError`, `ProjectGitDiscoveryError`, `ProjectRegisteredDirectoryConflictError`, `UnauthorizedError`, `UnknownError`. | `project.current.promoteAnonymous` |
-| GET | `/project/current/worktrees` | 列出当前项目的工作树 错误: `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
+| GET | `/project/current/worktrees` | 列出当前项目的工作树 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
 | POST | `/project/worktree/remove` | 按目录和 occurrenceID 移除登记的工作树并报告保留的清理项 请求体: `directory`, `forceDirtyDigest`, `occurrenceID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `WorkspaceLifecycleIdentityConflictError`, `WorktreeDirtyError`, `WorktreeNotGitError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
 | DELETE | `/project/{projectID}` | 按项目标识删除已登记项目 请求体: `forceDirtyWorktrees`, `reason`, `surface`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskCancellationIncompleteError`, `UnauthorizedError`, `WorktreeDirtyError`. | `project.delete` |
 | PATCH | `/project/{projectID}` | 更新项目 请求体: `commands`, `icon`, `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.update` |
@@ -388,7 +388,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/attachment` | 上传对话附件 必填查询参数 `filename`; 错误: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `attachment.create` |
 | POST | `/attachment/directory-reference` | 引用本地目录 请求体: `path`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | 获取任务附件 错误: `AttachmentImageRenditionError`, `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `attachment.get` |
-| GET | `/attachment/{projectID}/{name}/reference` | 读取已验证的附件引用 错误: `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`. | `attachment.reference` |
+| GET | `/attachment/{projectID}/{name}/reference` | 读取已验证的附件引用 错误: `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `attachment.reference` |
 
 ### 面板
 
@@ -451,7 +451,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/agent` | 列出主助手 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.agents` |
+| GET | `/agent` | 列出主助手 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.agents` |
 | GET | `/skill` | 列出技能 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.skills` |
 | GET | `/skill/directories` | 获取技能目录 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.directories` |
 | POST | `/skill/import-file` | 导入拖放的技能来源 请求体: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillImportError`, `SkillInvalidError`, `SkillOwnershipError`, `UnauthorizedError`. | `skill.importFile` |

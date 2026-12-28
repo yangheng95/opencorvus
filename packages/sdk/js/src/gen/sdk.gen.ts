@@ -11898,6 +11898,8 @@ export class Task extends HeyApiClient {
         | {
             filename?: string
             mime: string
+            sha?: string
+            size?: number
             url: string
           }
         | {
@@ -12612,6 +12614,8 @@ export class Task extends HeyApiClient {
         | {
             filename?: string
             mime: string
+            sha?: string
+            size?: number
             url: string
           }
         | {
@@ -12826,7 +12830,7 @@ export class Task extends HeyApiClient {
   /**
    * Get task status
    *
-   * Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. The Task `status` field is normalized to "running" or "inactive"; each Goal detail independently exposes exact activity and review associations.
+   * Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. Task `status` reports execution activity as "running" or "inactive". Archived Tasks expose the archive timestamp in `time.archived` independently of execution activity. Each Goal detail exposes exact activity and review associations.
    */
   public status<ThrowOnError extends boolean = false>(
     parameters: {
@@ -14289,6 +14293,8 @@ export class Mission extends HeyApiClient {
         | {
             filename?: string
             mime: string
+            sha?: string
+            size?: number
             url: string
           }
         | {
@@ -14548,7 +14554,7 @@ export class Mission extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
-      variant?: string | null
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -14999,7 +15005,7 @@ export class Message extends HeyApiClient {
   /**
    * Handle desktop panel message with streaming
    *
-   * Route a desktop panel message through the control message service, streaming lifecycle and tool progress events (start, tool, done) via SSE. Subscribe to GET /event for incremental assistant text deltas.
+   * Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. Each stream sends start, zero or more tool events, and one terminal done or error event. Subscribe to GET /event for incremental assistant text.
    */
   public stream<ThrowOnError extends boolean = false>(
     parameters: {
@@ -17667,7 +17673,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Get session status
    *
-   * Retrieve the current status of sessions in the selected Project, including active, idle, and completed states.
+   * Retrieve current session statuses in the selected Project, keyed by session ID. Status types are idle, retry, streaming, and terminal. Terminal observations include the settlement reason.
    */
   public status<ThrowOnError extends boolean = false>(
     parameters?: {

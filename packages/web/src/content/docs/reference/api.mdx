@@ -106,7 +106,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/welcome-suggestions` | Read cached personalized quick-start suggestions for the Welcome Page Errors: `BadRequestError`, `UnauthorizedError`. | `global.welcomeSuggestions.get` |
 | POST | `/global/welcome-suggestions/refresh` | Synthesize or refresh personalized quick-start suggestions for the Welcome Page Body: `directory`, `force`, `launchMode`, `locale`; Errors: `BadRequestError`, `UnauthorizedError`. | `global.welcomeSuggestions.refresh` |
 | POST | `/global/work` | Create Work in a temporary project Body: `model`, `requestID`, `variant`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `global.work.create` |
-| POST | `/instance/dispose` | Dispose instance Errors: `DirectoryRequiredError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `instance.dispose` |
+| POST | `/instance/dispose` | Dispose instance Errors: `BadRequestError`, `DirectoryRequiredError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | Get a server lifecycle occurrence Errors: `BadRequestError`, `UnauthorizedError`. | `server.lifecycle` |
 | GET | `/log` | Read logs Errors: `BadRequestError`, `LogFileNotFoundError`, `UnauthorizedError`. | `log.read` |
 | POST | `/log` | Write log batch Body: `entries`; Errors: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `app.log` |
@@ -133,7 +133,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.prompt` |
 | GET | `/config/providers` | List config providers Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.providers` |
 | POST | `/config/proxy/test` | Test network proxy Body: `proxy`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NetworkProxyTestResponse`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `config.proxy.test` |
-| GET | `/formatter` | Get formatter status Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `formatter.status` |
+| GET | `/formatter` | Get formatter status Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `formatter.status` |
 | GET | `/path` | Get paths Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `path.get` |
 
 ### Project
@@ -147,7 +147,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/project/current/cleanup-candidates` | Inspect current project cleanup candidates Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
 | POST | `/project/current/init-git` | Initialize git in current directory Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.current.initGit` |
 | POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project Body: `destinationParent`, `name`; Errors: `AnonymousProjectPromotionError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDirectoryIntegrityError`, `ProjectDurableAdmissionClosedError`, `ProjectGitDiscoveryError`, `ProjectRegisteredDirectoryConflictError`, `UnauthorizedError`, `UnknownError`. | `project.current.promoteAnonymous` |
-| GET | `/project/current/worktrees` | List current project worktrees Errors: `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
+| GET | `/project/current/worktrees` | List current project worktrees Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
 | POST | `/project/worktree/remove` | Remove a registered worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `forceDirtyDigest`, `occurrenceID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `WorkspaceLifecycleIdentityConflictError`, `WorktreeDirtyError`, `WorktreeNotGitError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
 | DELETE | `/project/{projectID}` | Delete the selected project by its registered identity Body: `forceDirtyWorktrees`, `reason`, `surface`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskCancellationIncompleteError`, `UnauthorizedError`, `WorktreeDirtyError`. | `project.delete` |
 | PATCH | `/project/{projectID}` | Update project Body: `commands`, `icon`, `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `project.update` |
@@ -388,7 +388,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `attachment.create` |
 | POST | `/attachment/directory-reference` | Reference a local directory Body: `path`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | Fetch a task attachment Errors: `AttachmentImageRenditionError`, `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `attachment.get` |
-| GET | `/attachment/{projectID}/{name}/reference` | Read a verified attachment reference Errors: `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`. | `attachment.reference` |
+| GET | `/attachment/{projectID}/{name}/reference` | Read a verified attachment reference Errors: `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `attachment.reference` |
 
 ### Panel
 
@@ -451,7 +451,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/agent` | List primary assistants Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.agents` |
+| GET | `/agent` | List primary assistants Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.agents` |
 | GET | `/skill` | List skills Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.skills` |
 | GET | `/skill/directories` | Get skill directories Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.directories` |
 | POST | `/skill/import-file` | Import a dropped skill source Body: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillImportError`, `SkillInvalidError`, `SkillOwnershipError`, `UnauthorizedError`. | `skill.importFile` |
