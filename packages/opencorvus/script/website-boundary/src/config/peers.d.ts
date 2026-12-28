@@ -144,7 +144,7 @@ export declare const state: typeof currentProjectState & {
                 } | undefined;
                 plugin?: string[] | undefined;
                 snapshot?: boolean | undefined;
-                share?: "manual" | "auto" | "disabled" | undefined;
+                share?: "auto" | "manual" | "disabled" | undefined;
                 disabled_providers?: string[] | undefined;
                 enabled_providers?: string[] | undefined;
                 model?: string | undefined;
@@ -940,7 +940,7 @@ export declare const state: typeof currentProjectState & {
                 } | undefined;
                 plugin?: string[] | undefined;
                 snapshot?: boolean | undefined;
-                share?: "manual" | "auto" | "disabled" | undefined;
+                share?: "auto" | "manual" | "disabled" | undefined;
                 disabled_providers?: string[] | undefined;
                 enabled_providers?: string[] | undefined;
                 model?: string | undefined;
@@ -2329,7 +2329,7 @@ export declare function runtimeIdentity(config: Info): {
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -2839,7 +2839,7 @@ export declare function getGlobal(): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -3636,7 +3636,7 @@ export declare function getGlobalState(): Promise<{
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;

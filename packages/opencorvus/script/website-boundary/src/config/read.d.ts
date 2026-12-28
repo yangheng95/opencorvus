@@ -136,7 +136,7 @@ export declare function get(): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -932,7 +932,7 @@ export declare function snapshotForProject(directory: string, globalConfigOverri
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -1729,7 +1729,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -2525,7 +2525,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -3589,7 +3589,7 @@ export declare function getProject(): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -4619,7 +4619,7 @@ export declare function resolveProjectCandidate(projectConfig: Source): Promise<
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -5415,7 +5415,7 @@ export declare function resolveGlobalCandidate(globalConfig: Source): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;

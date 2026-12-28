@@ -513,8 +513,8 @@ export declare const Info: z.ZodObject<{
     plugin: z.ZodOptional<z.ZodArray<z.ZodString>>;
     snapshot: z.ZodOptional<z.ZodBoolean>;
     share: z.ZodOptional<z.ZodEnum<{
-        manual: "manual";
         auto: "auto";
+        manual: "manual";
         disabled: "disabled";
     }>>;
     disabled_providers: z.ZodOptional<z.ZodArray<z.ZodString>>;

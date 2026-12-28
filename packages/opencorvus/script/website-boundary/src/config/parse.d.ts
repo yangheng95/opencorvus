@@ -149,8 +149,8 @@ export declare const Event: {
             plugin: z.ZodOptional<z.ZodArray<z.ZodString>>;
             snapshot: z.ZodOptional<z.ZodBoolean>;
             share: z.ZodOptional<z.ZodEnum<{
-                manual: "manual";
                 auto: "auto";
+                manual: "manual";
                 disabled: "disabled";
             }>>;
             disabled_providers: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -1430,8 +1430,8 @@ export declare const Event: {
             plugin: z.ZodOptional<z.ZodArray<z.ZodString>>;
             snapshot: z.ZodOptional<z.ZodBoolean>;
             share: z.ZodOptional<z.ZodEnum<{
-                manual: "manual";
                 auto: "auto";
+                manual: "manual";
                 disabled: "disabled";
             }>>;
             disabled_providers: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -2704,7 +2704,7 @@ export declare const Event: {
             } | undefined;
             plugin?: string[] | undefined;
             snapshot?: boolean | undefined;
-            share?: "manual" | "auto" | "disabled" | undefined;
+            share?: "auto" | "manual" | "disabled" | undefined;
             disabled_providers?: string[] | undefined;
             enabled_providers?: string[] | undefined;
             model?: string | undefined;
@@ -3504,7 +3504,7 @@ export declare function parseStoredLayer(value: unknown, source: string, base?: 
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -4534,7 +4534,7 @@ export declare function load(text: string, options: ConfigPaths.ParseSource, loa
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -5564,7 +5564,7 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;

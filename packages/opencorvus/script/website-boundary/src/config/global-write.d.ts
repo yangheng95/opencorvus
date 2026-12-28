@@ -137,7 +137,7 @@ export declare function writeGlobalMutation(patch: unknown | ((existing: Source)
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -934,7 +934,7 @@ export declare function writeGlobal(config: Info): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -1730,7 +1730,7 @@ export declare function updateGlobalPatch(patch: ProjectMergePatch): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -2526,7 +2526,7 @@ export declare function updateGlobalPatchAtomic(resolve: (currentGlobal: Info, c
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;

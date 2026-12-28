@@ -139,7 +139,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -935,7 +935,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -2002,7 +2002,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -2798,7 +2798,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;

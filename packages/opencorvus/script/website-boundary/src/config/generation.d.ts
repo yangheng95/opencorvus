@@ -166,7 +166,7 @@ export declare function loadSourceSnapshot({ text, revision }: SourceSnapshot, o
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;

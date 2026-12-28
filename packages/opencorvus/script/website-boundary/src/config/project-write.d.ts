@@ -145,7 +145,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -1175,7 +1175,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -2210,7 +2210,7 @@ export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: 
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -3009,7 +3009,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -4039,7 +4039,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
         } | undefined;
         plugin?: string[] | undefined;
         snapshot?: boolean | undefined;
-        share?: "manual" | "auto" | "disabled" | undefined;
+        share?: "auto" | "manual" | "disabled" | undefined;
         disabled_providers?: string[] | undefined;
         enabled_providers?: string[] | undefined;
         model?: string | undefined;
@@ -4836,7 +4836,7 @@ export declare function update(config: Info): Promise<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;

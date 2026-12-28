@@ -184,7 +184,7 @@ export declare const managedSecurity: WeakMap<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -979,7 +979,7 @@ export declare const managedSecurity: WeakMap<{
     } | undefined;
     plugin?: string[] | undefined;
     snapshot?: boolean | undefined;
-    share?: "manual" | "auto" | "disabled" | undefined;
+    share?: "auto" | "manual" | "disabled" | undefined;
     disabled_providers?: string[] | undefined;
     enabled_providers?: string[] | undefined;
     model?: string | undefined;
@@ -2281,7 +2281,7 @@ export declare function committedMutationReceipt(error: GlobalConfigCommittedRec
             } | undefined;
             plugin?: string[] | undefined;
             snapshot?: boolean | undefined;
-            share?: "manual" | "auto" | "disabled" | undefined;
+            share?: "auto" | "manual" | "disabled" | undefined;
             disabled_providers?: string[] | undefined;
             enabled_providers?: string[] | undefined;
             model?: string | undefined;
