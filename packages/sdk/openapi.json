@@ -20483,6 +20483,13 @@
               "message": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "phase": {
+                "enum": [
+                  "provider_stream",
+                  "post_provider_finalization"
+                ],
+                "type": "string"
               }
             },
             "required": [
@@ -71484,6 +71491,7 @@
       "get": {
         "description": "The bound conversation’s live title and directory are included in targetSession when available. The target retains the exact scheduled identity.",
         "operationId": "global.automations.list",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -108311,6 +108319,33 @@
               }
             },
             "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "SessionProvisionReplayConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Provision requestID was already used with different creation input"
           },
           "410": {
             "content": {
@@ -164116,6 +164151,23 @@
                                 "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
                               },
+                              "sideChat": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "sourceAvailable": {
+                                    "type": "boolean"
+                                  },
+                                  "sourceSessionID": {
+                                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sourceSessionID",
+                                  "sourceAvailable"
+                                ],
+                                "type": "object"
+                              },
                               "started": {
                                 "type": "number"
                               },
@@ -164742,6 +164794,23 @@
                               "sessionID": {
                                 "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                                 "type": "string"
+                              },
+                              "sideChat": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "sourceAvailable": {
+                                    "type": "boolean"
+                                  },
+                                  "sourceSessionID": {
+                                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sourceSessionID",
+                                  "sourceAvailable"
+                                ],
+                                "type": "object"
                               },
                               "started": {
                                 "type": "number"
@@ -166127,6 +166196,23 @@
                         "sessionID": {
                           "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                           "type": "string"
+                        },
+                        "sideChat": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "sourceAvailable": {
+                              "type": "boolean"
+                            },
+                            "sourceSessionID": {
+                              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sourceSessionID",
+                            "sourceAvailable"
+                          ],
+                          "type": "object"
                         },
                         "started": {
                           "type": "number"

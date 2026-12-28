@@ -5666,6 +5666,7 @@ export type PermissionRuleConfig = PermissionActionConfig | PermissionObjectConf
 export type ProcessExecutionInterruptedError = {
   data: {
     message: string
+    phase?: "provider_stream" | "post_provider_finalization"
   }
   name: "ProcessExecutionInterruptedError"
 }
@@ -35481,6 +35482,15 @@ export type SessionProvisionErrors = {
    */
   401: UnauthorizedError
   /**
+   * Provision requestID was already used with different creation input
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "SessionProvisionReplayConflictError"
+  }
+  /**
    * Provisioned session was deleted
    */
   410: ProjectConversationCreationUnavailableError
@@ -52087,6 +52097,10 @@ export type WorkLedgerListResponses = {
           pinned: boolean
           projectDirectory?: string
           sessionID: string
+          sideChat?: {
+            sourceAvailable: boolean
+            sourceSessionID: string
+          }
           started: number
           status: "active" | "idle" | "terminal"
           title: string
@@ -52238,6 +52252,10 @@ export type WorkLedgerListArchivedResponses = {
           pinned: boolean
           projectDirectory?: string
           sessionID: string
+          sideChat?: {
+            sourceAvailable: boolean
+            sourceSessionID: string
+          }
           started: number
           status: "active" | "idle" | "terminal"
           title: string
@@ -52637,6 +52655,10 @@ export type WorkLedgerSelectionResponses = {
         pinned: boolean
         projectDirectory?: string
         sessionID: string
+        sideChat?: {
+          sourceAvailable: boolean
+          sourceSessionID: string
+        }
         started: number
         status: "active" | "idle" | "terminal"
         title: string
