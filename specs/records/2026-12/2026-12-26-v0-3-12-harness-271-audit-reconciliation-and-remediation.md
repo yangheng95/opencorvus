@@ -731,11 +731,29 @@
     - **`F-247`**（`05_f247_permissions_independent_load.png`）：展开 `Approvals & history` 时 `Saved approvals` 与 `Operation history` 保持独立折叠且不触发预加载网络请求（`0` 次提前请求）。
     - **`F-46`**（`07_f46_archive_panel.png`）：Archive 面板渲染干净，零控制台错误。
 
-### 6.9 271 项最终收口与遗留阻塞总览
+### 6.9 Wave 8（Round 24 解锁 `F-30` P1 + `F-152` / `F-214` 补完 + `F-236` 离线 3D 解码器，16 个精确文件 + 真机可见浏览器离线视觉复核）
+- **Wave 8A（`F-30` P1 破坏性 Rewind 预览令牌强校验，9 个精确文件）**：
+  - `packages/opencorvus/src/session/rewind.ts`：`verifyPreview` 改为破坏性操作（`applyFiles: true` 或 `forkConversation: true`）的强制前置校验，要求非空且匹配 `plan.previewToken` 的 `expectedPreviewToken`，缺失或过期时返回既有 HTTP 409 `RewindPreviewStaleError`；在 `applyRewindPlan` 的文件锁内无条件复验该预览令牌；纯预览调用（`applyFiles: false, forkConversation: false`）继续免令牌并返回当前 `previewToken`。
+  - 同步更新 7 个直接调用破坏性 `SessionRewind.rewind` 的既有测试文件先获取事实预览令牌，并新增正向契约测试 `packages/opencorvus/test/harness-v0312-audit-batch8a-rewind-preview-token.test.ts`（3 pass / 25 expect）。
+- **Wave 8B（`F-152` 卷级 `dev` 大小写缓存 + `F-214` `harness-driver.ts` 子代理分页补完，4 个精确文件）**：
+  - `packages/opencorvus/src/worktree/{git-operations,lifecycle-hooks}.ts`：Darwin 大小写敏感性探测不再折叠至 POSIX 根目录 `/`，改为以 `fs.stat(..., { bigint: true }).dev` 设备标识（不可用时退回物理目录路径）分卷缓存；直接检查目录内真实条目且校验硬链接与设备/inode 归属，不创建探测文件、不缓存失败或无结论观测；移除不再使用的全局 `caseInsensitiveCache`。
+  - `packages/opencorvus/src/session/harness-driver.ts`：子代理 `list` 改由 `SubagentRuntime.listManagedRunPage()` 提供权威作用域总数、返回数与分页游标（兼容既有 `count`/`runs` 字段且零 OpenAPI 变更）。
+  - 新增正向契约测试 `packages/opencorvus/test/harness-v0312-audit-batch8b-worktree-harness.test.ts`（5 pass）。注：Darwin 混合卷物理行为已在测试中通过注入设备 ID 与真实宿主机文件系统探测验证，物理 macOS 混合大小写卷实机复测留待 macOS 宿主环境补充。
+- **Wave 8C（`F-236` 自托管离线 `<model-viewer>` Draco / Basis 解码器，2 个前端精确文件 + 本交付账本）**：
+  - `packages/overlay/vite.config.ts`：通过 Node `createRequire` 经 `@google/model-viewer/package.json` 解析已安装 `three` 根目录，将 `draco/gltf/{draco_decoder.js,draco_decoder.wasm,draco_wasm_wrapper.js}`、`basis/{basis_transcoder.js,basis_transcoder.wasm}` 与 `LICENSE` 打包至 `dist-vite/model-viewer-decoders/` 及 `dist-vite/licenses/three/LICENSE`，并在 `configureServer` 中为开发模式同步提供正确 `Content-Type`（`application/javascript` / `application/wasm`）的本地服务。
+  - `packages/overlay/src/components/interactive-artifact/model-viewer-adapter.js`：在 `document.createElement("model-viewer")` 构造之后、赋值 `src` 之前同步重写 `ModelViewerElement.dracoDecoderLocation` 与 `ModelViewerElement.ktx2TranscoderLocation` 为本地基准相对 URL（规避 `@google/model-viewer` 构造函数每次重置共享加载器回 `gstatic.com` 的缺陷）。
+- **独立验证与全仓门禁**：
+  - `harness-v0312-audit-batch8a-rewind-preview-token.test.ts`（3 pass）+ `harness-v0312-audit-batch8b-worktree-harness.test.ts`（5 pass）+ `round19-wave156-astra-remediation.test.ts`（6 pass）+ `round32-sandbox-rewind-hardening.test.ts`（11 pass）= **25 pass / 0 fail（160 expect）**。
+  - `packages/opencorvus` `typecheck`、`packages/overlay` `typecheck` + Vite 生产构建 + `check:renderer-surface`、`generate-website-boundary.ts --check`、`check:architecture-index`、`check:module-topology --working-tree`（0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）全部退出码 0 通过。
+  - **真机可见浏览器完全离线 3D 视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17897/ui/`，拦截并中止全部非本机外网请求，零控制台错误）**：
+    - 全部 6 份本地解码器与许可证资源（`/ui/model-viewer-decoders/draco/gltf/*`、`/ui/model-viewer-decoders/basis/*`、`/ui/licenses/three/LICENSE`）均由本机返回 `HTTP 200` 及精确 MIME 类型（`application/javascript; charset=utf-8` / `application/wasm`）。
+    - 人工核查截图 `01_f236_artifact_space_initial.png`、`02_f236_artifact_space_3d.png`、`03_f236_model_viewer_closeup.png`：已落库的 `model-3d@1` 实体（`Wave 8 Offline 3D Octahedron`，896 B `.glb`）在全外网断开状态下流畅加载并清晰渲染青色金属 3D 八面体（`elementReady: "true"`、`hasShadowCanvas: true`、`554×460`）；运行时实测 `ModelViewerElement.dracoDecoderLocation = "http://127.0.0.1:17897/ui/model-viewer-decoders/draco/gltf/"`、`ktx2TranscoderLocation = "http://127.0.0.1:17897/ui/model-viewer-decoders/basis/"`，`blockedExternalRequests = []`、`consoleErrors = []`，零 `gstatic.com` 请求。
+
+### 6.10 271 项最终收口与遗留阻塞总览
 - **已验证关闭 / 核心根治累计**：
   - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** = **39 项**。
-  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）**，全仓全部零冲突、零 OpenAPI / 零 i18n 漂移且非 macOS 专属、非架构锁定的可执行缺陷已 **100% 清零**。
+  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）**，全仓全部零冲突、零 OpenAPI / 零 i18n 漂移且非 macOS 专属、非架构锁定的可执行缺陷已 **100% 清零**。
 - **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件阻塞（含 Round 24 `Slices CS-CT` 及 5 个长期脏文件）**：并行任务正在修改 `packages/opencorvus/src/server/routes/{experimental,vcs}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts`、`packages/opencorvus/src/session/rewind.ts`（阻塞 `F-30`）、`packages/sdk/openapi.json` 等文件，客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项（如 `F-30`、`F-42`、`F-43`、`F-55`、`F-62`、`F-66`、`F-67` UI、`F-74`、`F-98`、`F-242`、`F-268` 及各专项剩余的公开 Schema 扩展）。
-  2. **macOS 原生宿主与签名 / 打包环境阻塞（5 项）**：`F-04`、`F-89`、`F-91`、`F-152`（Darwin 混合卷大小写缓存实测）、`F-236`（离线解码器分发打包验证）。
+  1. **共享工作区并行脏文件阻塞（含并行任务的路由 / OpenAPI / i18n 改动）**：并行任务正在修改 `packages/opencorvus/src/server/routes/{experimental,vcs,session/messages}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts`、`packages/sdk/openapi.json` 等文件，客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项（如 `F-42`、`F-43`、`F-55`、`F-62`、`F-66`、`F-67` UI、`F-74`、`F-98`、`F-242`、`F-268` 及各专项剩余的公开 Schema 扩展）。
+  2. **macOS 原生宿主与签名 / 打包环境阻塞（3 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`、`F-91`（macOS App Bundle / Mach-O 签名与 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复并通过注入卷 ID 单测，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
   3. **架构既定契约项（33 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-165`、`F-180`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255` 等受 `specs/current/architecture/**` 显式契约约束，调整需架构层决策。

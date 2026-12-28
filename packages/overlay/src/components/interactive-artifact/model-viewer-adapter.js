@@ -1,7 +1,11 @@
-import "@google/model-viewer"
+import { ModelViewerElement } from "@google/model-viewer"
 
 export function createModelViewer() {
-  return document.createElement("model-viewer")
+  const element = document.createElement("model-viewer")
+  // Each constructor resets the shared loaders, so set both paths before assigning src.
+  ModelViewerElement.dracoDecoderLocation = new URL("./model-viewer-decoders/draco/gltf/", document.baseURI).href
+  ModelViewerElement.ktx2TranscoderLocation = new URL("./model-viewer-decoders/basis/", document.baseURI).href
+  return element
 }
 
 export function configureModelViewer(element, options) {

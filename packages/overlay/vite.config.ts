@@ -1,5 +1,6 @@
 import { defaultClientConditions, defineConfig, type Plugin } from "vite"
 import solidPlugin from "vite-plugin-solid"
+import { createRequire } from "node:module"
 import path from "path"
 import fs from "fs"
 import { INITIAL_STARTUP_LOCALE, startupCopyFromCatalog } from "./src/services/startup-copy"
@@ -19,6 +20,19 @@ const codeMirrorDedupePackages = [
 ]
 
 function copyStaticAssets(entries: string[]): Plugin {
+  const modelViewerPackage = createRequire(import.meta.url).resolve("@google/model-viewer/package.json")
+  // Three exports its entry point in build/ but does not export package.json.
+  const threeRoot = path.resolve(path.dirname(createRequire(modelViewerPackage).resolve("three")), "..")
+  const decoderFiles = new Map(
+    [
+      "draco/gltf/draco_decoder.js",
+      "draco/gltf/draco_decoder.wasm",
+      "draco/gltf/draco_wasm_wrapper.js",
+      "basis/basis_transcoder.js",
+      "basis/basis_transcoder.wasm",
+    ].map((file) => [`/model-viewer-decoders/${file}`, path.join(threeRoot, "examples/jsm/libs", file)]),
+  )
+
   function copyRecursive(src: string, dest: string) {
     if (fs.statSync(src).isDirectory()) {
       fs.mkdirSync(dest, { recursive: true })
@@ -32,6 +46,15 @@ function copyStaticAssets(entries: string[]): Plugin {
 
   return {
     name: "copy-static-assets",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== "GET" && req.method !== "HEAD") return next()
+        const file = decoderFiles.get(req.url?.split("?", 1)[0] ?? "")
+        if (!file) return next()
+        res.setHeader("Content-Type", file.endsWith(".wasm") ? "application/wasm" : "application/javascript")
+        fs.createReadStream(file).on("error", next).pipe(res)
+      })
+    },
     writeBundle(options) {
       const outDir = options.dir ?? path.resolve(__dirname, "dist-vite")
       for (const entry of entries) {
@@ -41,6 +64,10 @@ function copyStaticAssets(entries: string[]): Plugin {
           copyRecursive(src, dest)
         }
       }
+      for (const [url, file] of decoderFiles) {
+        fs.cpSync(file, path.join(outDir, url))
+      }
+      fs.cpSync(path.join(threeRoot, "LICENSE"), path.join(outDir, "licenses/three/LICENSE"))
       const notices = path.resolve(outDir, "licenses", "silurus-ooxml")
       fs.mkdirSync(notices, { recursive: true })
       for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
