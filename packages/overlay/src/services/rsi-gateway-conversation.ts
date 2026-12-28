@@ -62,14 +62,14 @@ export function closeRsiGatewayConversation() {
  * Single-source return-focus resolver for the Evolution gateway modal.
  * Returns the original invoking control while connected, visible and enabled;
  * otherwise falls back to a neutral focusable Evolution heading rather than
- * an unrelated action button.
+ * an unrelated action button. Must remain idempotent because Dialog calls
+ * `returnFocusTarget()` both during Kobalte close handoff and close autofocus.
  */
-export function resolveRsiGatewayReturnFocus(options: { consume?: boolean } = {}): HTMLElement | null {
+export function resolveRsiGatewayReturnFocus(): HTMLElement | null {
   const current = rsiGatewayConversationTarget()
-  const state: PendingRsiReturnFocus | null = pendingReturnFocus ?? (current
-    ? { opener: current.opener ?? null, panelRoot: current.panelRoot ?? null, returnFocus: current.returnFocus }
-    : null)
-  if (options.consume !== false) pendingReturnFocus = null
+  const state: PendingRsiReturnFocus | null =
+    pendingReturnFocus ??
+    (current ? { opener: current.opener ?? null, panelRoot: current.panelRoot ?? null, returnFocus: current.returnFocus } : null)
   if (isFocusableReturnTarget(state?.opener)) return state.opener
   const explicit = state?.returnFocus?.()
   if (isFocusableReturnTarget(explicit)) return explicit

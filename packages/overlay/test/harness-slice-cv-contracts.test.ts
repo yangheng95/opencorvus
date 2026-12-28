@@ -4,6 +4,11 @@ import { providerProjectionIssues } from "../src/services/config-load"
 import { classifyAutomationProviderLoad } from "../src/components/settings/scheduled-automations/model"
 import { classifySpaceGalleryTransition } from "../src/components/ArtifactSpace.gallery"
 import { categoricalChartPalette, isDarkSurfaceColor } from "../src/components/interactive-artifact/theme-color"
+import {
+  closeRsiGatewayConversation,
+  openRsiGatewayConversation,
+  resolveRsiGatewayReturnFocus,
+} from "../src/services/rsi-gateway-conversation"
 
 describe("CV-01 · AutoGrowTextareaMetrics maxHeight cap", () => {
   test("clamps natural line growth to the pane CSS max-height ceiling when tighter than maxLines", () => {
@@ -125,5 +130,44 @@ describe("CV-05 · Theme-aware 12-color categorical chart palette", () => {
     expect(new Set(dark).size).toBe(12)
     expect(new Set(light).size).toBe(12)
     expect(dark).not.toEqual(light)
+  })
+})
+
+describe("CV-03 · Evolution gateway modal idempotent return-focus resolution", () => {
+  test("returns the captured opener across repeated calls (Kobalte close handoff + close autofocus) and falls back to neutral heading when disconnected", () => {
+    const opener = {
+      isConnected: true,
+      hasAttribute: () => false,
+      getAttribute: () => null,
+      closest: () => null,
+      getClientRects: () => [{ width: 26, height: 26 }],
+    } as unknown as HTMLElement
+    const heading = {
+      isConnected: true,
+      hasAttribute: () => false,
+      getAttribute: () => null,
+      closest: () => null,
+      getClientRects: () => [{ width: 400, height: 32 }],
+    } as unknown as HTMLElement
+    const panelRoot = {
+      isConnected: true,
+      querySelector: (selector: string) => (selector === '[data-ui="rsi-panel-heading"]' ? heading : null),
+    } as unknown as HTMLElement
+
+    openRsiGatewayConversation({
+      scope: "project",
+      projectID: "prj_1",
+      opener,
+      panelRoot,
+    })
+    closeRsiGatewayConversation()
+
+    // Dialog calls returnFocusTarget() twice on Escape: closeFromKobalte + handleCloseAutoFocus
+    expect(resolveRsiGatewayReturnFocus()).toBe(opener)
+    expect(resolveRsiGatewayReturnFocus()).toBe(opener)
+
+    // When the original opener is unmounted, fall back to neutral heading rather than an action button
+    ;(opener as unknown as { isConnected: boolean }).isConnected = false
+    expect(resolveRsiGatewayReturnFocus()).toBe(heading)
   })
 })
