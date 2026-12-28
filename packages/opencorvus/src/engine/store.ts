@@ -2,6 +2,7 @@ import { type ArtifactRow, type ContractGraphArtifactRow, type GoalGraphProjecti
 export * from "./store-artifacts"
 import { findInteraction, interactionRowsInTransaction, projectInteractionRowInTransaction } from "./interaction-reader"
 import { ProjectTable, belongsToRegisteredProject } from "@/project/project.sql"
+import type { GlobalTaskListFilter } from "./model-task"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { isDeepStrictEqual } from "node:util"
@@ -643,13 +644,8 @@ export function listTaskRows(rows: TaskRow[]) {
   })
 }
 
-type TaskListFilter = { query?: string; status?: string; limit?: number }
-type GlobalTaskListFilter = TaskListFilter & {
-  taskID?: string
-  directory?: string
-  cursor?: number
-  cursorTaskID?: string
-}
+type TaskListFilter = Pick<GlobalTaskListFilter, "query" | "status" | "limit">
+export const DEFAULT_GLOBAL_TASK_LIMIT = 100
 
 const taskBatchSize = 128
 
@@ -710,7 +706,7 @@ export function listProjectTasks(projectID: string, filter: TaskListFilter = {})
 }
 
 export function listGlobalTasks(filter: GlobalTaskListFilter = {}) {
-  return listTaskRows(readTaskPage(filter, filter.limit ?? 100))
+  return listTaskRows(readTaskPage(filter, filter.limit ?? DEFAULT_GLOBAL_TASK_LIMIT))
 }
 
 function summarizeTasksInScope(

@@ -27,6 +27,7 @@ import {
 } from "./routes/global-automations"
 import { OverlayUI, type FrozenOverlayUiSource } from "./overlay-ui"
 import { requestID, serverErrorResponse } from "./error-handler"
+import { sseCompletion } from "./sse"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { isAllowedCorsOrigin, isAllowedRequestOrigin } from "./cors"
 import { selectProjectDirectory } from "./directory"
@@ -120,33 +121,28 @@ export function createHttpApp(
         const id = requestID(c)
         c.header("x-opencorvus-request-id", id)
         const started = Date.now()
+        const request = { requestID: id, method: c.req.method, path: c.req.path }
         if (!skipLogging) {
-          log.info("request", {
-            requestID: id,
-            method: c.req.method,
-            path: c.req.path,
-            status: "started",
-          })
+          log.info("request", { ...request, status: "started" })
         }
         try {
           if (skipLogging) await next()
           else await SkillReadDiagnostics.request(id, next)
           if (!skipLogging) {
-            log.info("request", {
-              requestID: id,
-              method: c.req.method,
-              path: c.req.path,
-              status: "completed",
-              statusCode: c.res.status,
-              duration: Date.now() - started,
-            })
+            const statusCode = c.res.status
+            const finish = (status: "completed" | "cancelled" | "failed") => {
+              const record = { ...request, status, statusCode, duration: Date.now() - started }
+              if (status === "failed") log.error("request", record)
+              else log.info("request", record)
+            }
+            const completion = sseCompletion(c.res)
+            if (completion) void completion.then(finish)
+            else finish("completed")
           }
         } catch (error) {
           if (!skipLogging) {
             log.error("request", {
-              requestID: id,
-              method: c.req.method,
-              path: c.req.path,
+              ...request,
               status: "failed",
               duration: Date.now() - started,
               error,

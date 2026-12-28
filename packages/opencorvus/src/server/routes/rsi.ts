@@ -541,11 +541,11 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         },
       }),
       validator("query", AssetContentQuerySchema),
-      async (c) => {
+      (c) => {
         const query = c.req.valid("query")
         try {
           const projectID = resolveAssetProjectID(query)
-          await GenomeRepository.ensureInitialized({ scope: query.scope, projectID })
+          // readAssetContent resolves the active deployment and reports a missing scope.
           return c.json(
             EffectiveGenome.readAssetContent({
               scope: query.scope,

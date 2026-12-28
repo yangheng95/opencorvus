@@ -459,6 +459,10 @@ export namespace RsiConversation {
     GROUP BY correlation_id ORDER BY updatedAt DESC,max(seq) DESC LIMIT ${filter.limit}`)
   }
 
+  function missingConversation(correlationID: string) {
+    return new RsiDomainError("operation_not_found", { correlationID }, "RSI conversation not found")
+  }
+
   function describe(db: Database.TxOrDb, correlationID: string, activity?: Activity) {
     const chain = db
       .select()
@@ -467,7 +471,7 @@ export namespace RsiConversation {
       .orderBy(sql`rowid`)
       .all()
     const first = chain[0]
-    if (!first && !activity) throw new RsiDomainError("operation_not_found")
+    if (!first && !activity) throw missingConversation(correlationID)
     const scopeKey = first?.scope_key ?? activity!.scopeKey
     const lifecycleChain = chain.filter((op) => op.kind !== "cancel")
     const active = lifecycleChain.findLast((op) => ["queued", "running", "cancelling", "reconciling"].includes(op.state))
@@ -572,7 +576,7 @@ export namespace RsiConversation {
         !hasMessages(db, correlationID) &&
         !db.get(sql`SELECT 1 FROM rsi_operation WHERE correlation_id=${correlationID} LIMIT 1`)
       )
-        throw new RsiDomainError("operation_not_found")
+        throw missingConversation(correlationID)
     })
   }
 

@@ -20,6 +20,7 @@ import {
   conversationExecutionWindow,
   conversationHistoryState,
   conversationHistoryBoundary,
+  conversationHistoryEventWindow,
 } from "@/conversation/history-window"
 import {
   TaskConversationBoard,
@@ -56,6 +57,23 @@ import {
   conversationEventPage,
   requireTaskEventCursor,
 } from "./task-history"
+
+function taskHistoryPage(
+  taskID: string,
+  transcript: ReturnType<typeof projectPersistedTaskTranscript>,
+  hasMore: boolean,
+  query: z.output<typeof HttpTaskHistoryQuery>,
+  rewindCursor: number | null,
+  sessionID?: string,
+) {
+  const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
+  const window = conversationHistoryEventWindow(history, query.before)
+  if (!window) return { history, events: [], nextEventSequence: null }
+  const page = ProtocolStore.taskExecutionEvents(taskID, {
+    ...window, sessionID, after: query.after_event_sequence,
+  }, rewindCursor)
+  return { history, events: page.events.map(protocolTaskEvent), nextEventSequence: page.nextEventSequence }
+}
 
 export function TaskConversationRoutes() {
   return new Hono()
@@ -269,23 +287,14 @@ export function TaskConversationRoutes() {
           transcript = page.transcript
           hasMore = page.hasMore
         }
-        const history = conversationHistoryBoundary(delta ? null : transcript[0], hasMore, cursors.limit)
-        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(taskID, {
-          sessionID, after:cursors.after_event_sequence,
-          from: hasMore ? history.oldestTimestamp : 0,
-          before: cursors.before?.timeCreated ?? Number.MAX_SAFE_INTEGER,
-        }, rewindCursor)
-        const events = eventPage.events.map(protocolTaskEvent)
         return c.json({
+          ...taskHistoryPage(taskID, delta ? [] : transcript, hasMore, cursors, rewindCursor, sessionID),
           transcript: projectConversationTransportTranscript(transcript),
           removedMessageIDs,
           lastLiveSequence,
           liveEpoch,
-          nextEventSequence: eventPage.nextEventSequence,
           transcriptMode: delta ? "delta" : "snapshot",
-          events,
           view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
-          history,
         })
       },
     )
@@ -318,21 +327,15 @@ export function TaskConversationRoutes() {
         const rewindCursor = taskRewindCursor(taskID)
         requireTaskEventCursor(taskID, query.after_event_sequence)
         const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
-        const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
-        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(
-          taskID, { after:query.after_event_sequence, from: history.oldestTimestamp, before: query.before?.timeCreated ?? Number.MAX_SAFE_INTEGER }, rewindCursor,
-        )
-        const events = eventPage.events.map(protocolTaskEvent)
+        const page = taskHistoryPage(taskID, transcript, hasMore, query, rewindCursor)
         const agentSessions = listTaskConversationAgentSessions(taskID)
         const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
         return c.json({
           turnArtifacts: projectTaskTurnArtifacts({ taskID, view }),
           transcript: projectConversationTransportTranscript(transcript),
-          events,
-          nextEventSequence: eventPage.nextEventSequence,
-          agentView: projectHistoryAgentView(transcript, events, agentSessions),
+          ...page,
+          agentView: projectHistoryAgentView(transcript, page.events, agentSessions),
           view,
-          history,
         })
       },
     )

@@ -679,6 +679,16 @@ export const GlobalTaskBoard = z.object({
   tasks: ProjectTaskSummary.array(),
 })
 
+/** Internal continuation uses the same pair as the global task query. */
+export type GlobalTaskCursor = { cursor: number; cursorTaskID: string }
+export type GlobalTaskListFilter = Partial<GlobalTaskCursor> & {
+  taskID?: string
+  limit?: number
+  query?: string
+  status?: TaskActivityStatus
+  directory?: string
+}
+
 export const TaskEvent = z.object({
   event_id: Identifier.schema("protocol_event"),
   task_id: Identifier.schema("task"),

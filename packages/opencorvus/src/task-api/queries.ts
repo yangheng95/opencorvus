@@ -8,10 +8,12 @@ import { NotFoundError } from "@/storage/db"
 import { compileBoard } from "@/workbench/board"
 import { compileBrief } from "@/workbench/brief"
 import { TaskBrief, type TaskActivityStatus } from "@/engine/model"
+import type { GlobalTaskCursor, GlobalTaskListFilter } from "@/engine/model-task"
 import { taskRootIngressDebugProjection } from "@/engine/task-root-ingress-delivery"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
+  DEFAULT_GLOBAL_TASK_LIMIT,
   listGlobalTasks,
   listProjectTasks,
   listTaskRows,
@@ -207,22 +209,24 @@ export async function getProjectBoard(opts?: { limit?: number; query?: string; s
   })
 }
 
-export async function getGlobalTaskBoard(opts?: {
-  taskID?: string
-  limit?: number
-  query?: string
-  status?: TaskActivityStatus
-  directory?: string
-  cursor?: number
-  cursorTaskID?: string
-}) {
+export function getGlobalTaskBoardPage(opts: GlobalTaskListFilter = {}) {
   return Database.readSnapshot(() => {
-    const rows = listGlobalTasks(opts)
+    const limit = opts.limit ?? DEFAULT_GLOBAL_TASK_LIMIT
+    // The store counts eligible rows across batches. Only project the returned page.
+    const rows = listGlobalTasks({ ...opts, limit: limit + 1 })
+    const last = rows.length > limit ? rows[limit - 1]?.task : undefined
+    const nextCursor: GlobalTaskCursor | null = last ? { cursor: last.time_updated, cursorTaskID: last.id } : null
     return {
       summary: summarizeGlobalTasks(opts),
-      tasks: taskItems(rows),
+      tasks: taskItems(rows.slice(0, limit)),
+      nextCursor,
     }
   })
+}
+
+export async function getGlobalTaskBoard(opts?: GlobalTaskListFilter) {
+  const { summary, tasks } = getGlobalTaskBoardPage(opts)
+  return { summary, tasks }
 }
 
 /** Surface the per-session AgentTrace event stream so the overlay's debug

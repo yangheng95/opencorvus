@@ -529,22 +529,25 @@ export namespace ProtocolStore {
 
   export function taskExecutionEvents(
     taskID: string,
-    scope: { sessionID?: string; from: number; before: number; after?: number },
+    scope: { sessionID?: string; from: number; before?: number; after?: number },
     rewindCursor: number | null,
   ) {
     const events = ProtocolEventTable
     // At equal time a Session key follows every Message key. Lifecycle events
     // sit at their input, errors at Session creation. Only rewind uses emission.
     // Leave missing identities for readEventWindow to diagnose.
-    const selected = sql`(
+    const position = sql`(
       case when ${events.type} = 'agent.execution.lifecycle' then
         (select ${MessageTable.time_created} from ${MessageTable}
           where ${MessageTable.id} = json_extract(${events.payload}, '$.inputMessageID')
             and ${MessageTable.session_id} = ${events.session_id})
       else
         (select ${SessionTable.time_created} from ${SessionTable} where ${SessionTable.id} = ${events.session_id})
-      end between ${scope.from} and ${scope.before - 1}
-    ) is not false`
+      end
+    )`
+    const selected = scope.before === undefined
+      ? sql`(${position} >= ${scope.from}) is not false`
+      : sql`(${position} between ${scope.from} and ${scope.before - 1}) is not false`
     const rows = taskEventsWhere(
       taskID,
       [

@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpTaskEventQuery } from "../query-schema"
-import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, sseDataFrameBytes, type SSEMetadata } from "../sse"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
 import { TaskEvent, Task } from "@/engine/model"
@@ -27,13 +27,20 @@ function errorMessage(error: unknown): string {
 }
 
 type TaskEvent = ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]
-type TaskFrame = { sequence: number; liveSequence: number; liveEpoch?: number; terminal: boolean; data?: string }
+type TaskFrame = {
+  sequence: number
+  liveSequence: number
+  liveEpoch?: number
+  terminal: boolean
+  data?: string
+  metadata?: SSEMetadata
+}
 
 /** Omitted frames are ordered markers. They must wait behind visible frames. */
 export function taskEventReplay(
   cursor: number,
   liveCursor: number,
-  write: (data: string) => Promise<void>,
+  write: (data: string, metadata?: SSEMetadata) => Promise<void>,
   liveEpoch?: number,
   onTerminal?: (delivery?: Promise<void>) => void,
 ) {
@@ -43,6 +50,7 @@ export function taskEventReplay(
   function project(event: TaskEvent): TaskFrame {
     return {
       sequence: event.sequence,
+      metadata: event.sequence > 0 ? { id: String(event.sequence) } : undefined,
       liveSequence: event.liveSequence ?? 0,
       liveEpoch: event.liveEpoch,
       terminal: event.type === "task.deleted",
@@ -64,7 +72,7 @@ export function taskEventReplay(
       if (frame.liveSequence <= liveCursor) return
       liveCursor = frame.liveSequence
     }
-    const delivery = frame.data !== undefined ? write(frame.data) : undefined
+    const delivery = frame.data !== undefined ? write(frame.data, frame.metadata) : undefined
     if (frame.terminal) {
       terminated = true
       onTerminal?.(delivery)
@@ -77,7 +85,7 @@ export function taskEventReplay(
     deliver(event: TaskEvent) { return deliver(project(event)) },
     buffer(event: TaskEvent, withinCapacity: (count: number, bytes: number) => boolean) {
       const frame = project(event)
-      bytes += Buffer.byteLength(frame.data ?? "")
+      if (frame.data !== undefined) bytes += sseDataFrameBytes(frame.data, frame.metadata)
       if (withinCapacity(buffered.length + 1, bytes)) buffered.push(frame)
     },
     drain() {
@@ -183,7 +191,8 @@ export function TaskEventStreamRoutes() {
             finishStream = resolve
           })
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
-          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
+          const writeData = (data: string, metadata?: SSEMetadata) =>
+            closed ? writer.idle() : writer.write(data, metadata)
           let closingAfterTerminal = false
           const closeAfterTerminal = (delivery?: Promise<void>) => {
             if (closingAfterTerminal || closed) return

@@ -1,4 +1,5 @@
 import { local } from "../interactive/i18n"
+import { coerceSingleString, parseCliPositiveInt } from "./attach-options"
 import { ExitCode } from "../exit"
 import { Server } from "../../server/server"
 import * as fsp from "node:fs/promises"
@@ -62,17 +63,32 @@ export type ServeOptions = NetworkOptions & {
 }
 const SERVE_STOP_TIMEOUT_MILLISECONDS = 5000
 
-function managedLifecycleInput(args: ArgumentsCamelCase<ServeOptions>) {
+function startupReceipt(args: ServeOptions) {
+  const target = coerceSingleString("--startup-receipt")(args["startup-receipt"])
+  const occurrenceID = coerceSingleString("--startup-occurrence")(args["startup-occurrence"])
+  if (target === undefined && occurrenceID === undefined) return
+  if (!target || !occurrenceID) {
+    throw new TypeError(local(
+      "--startup-receipt and --startup-occurrence must be provided together",
+      "--startup-receipt 和 --startup-occurrence 必须同时提供",
+    ))
+  }
+  return { target, occurrenceID }
+}
+
+function managedLifecycleInput(args: ServeOptions) {
   const parent = ManagedServerLifecycle.parentInput({
     pid: args["parent-pid"],
-    processInstanceID: args["parent-process-instance-id"],
+    processInstanceID: coerceSingleString("--parent-process-instance-id")(args["parent-process-instance-id"]),
   })
-  return (
-    parent && {
-      ...parent,
-      watchdogIntervalMilliseconds: args["watchdog-interval-ms"],
-    }
-  )
+  const watchdogIntervalMilliseconds = parseCliPositiveInt(args["watchdog-interval-ms"], "--watchdog-interval-ms")
+  if (!parent && watchdogIntervalMilliseconds !== undefined) {
+    throw new TypeError(local(
+      "--watchdog-interval-ms requires --parent-pid and --parent-process-instance-id",
+      "--watchdog-interval-ms 需要同时提供 --parent-pid 和 --parent-process-instance-id",
+    ))
+  }
+  return parent && { ...parent, watchdogIntervalMilliseconds }
 }
 
 const STARTUP_RECEIPT_TRANSIENT_REPLACE_CODES = new Set(["EPERM", "EACCES", "EBUSY"])
@@ -133,13 +149,12 @@ export function startupFailureDiagnostics(error: unknown, databasePath = Databas
 const terminalOccurrences = new Set<string>()
 
 export function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, progress: ServerStartupProgress) {
-  const target = args["startup-receipt"]
-  const occurrenceID = args["startup-occurrence"]
+  const receipt = startupReceipt(args)
+  if (!receipt) return
+  const { target, occurrenceID } = receipt
   // Only the supervisor's occurrence receipt carries intermediate facts.
   // Other launchers (including the SDK) settle on the first published fact.
   if (
-    !target ||
-    !occurrenceID ||
     terminalOccurrences.has(occurrenceID) ||
     path.basename(target) !== `${occurrenceID}.startup.json`
   )
@@ -172,9 +187,9 @@ export async function publishStartupReceipt(
     | { outcome: "listening"; url: string; pid: number }
     | ({ outcome: "failed"; error: string } & ReturnType<typeof extractDatabaseFailureDiagnostics>),
 ) {
-  const target = args["startup-receipt"]
-  const occurrenceID = args["startup-occurrence"]
-  if (!target || !occurrenceID || terminalOccurrences.has(occurrenceID)) return
+  const receipt = startupReceipt(args)
+  if (!receipt || terminalOccurrences.has(receipt.occurrenceID)) return
+  const { target, occurrenceID } = receipt
   const body = JSON.stringify({ schemaVersion: 1, occurrenceID, ...fact })
   const temporary = `${target}.${process.pid}.tmp`
   terminalOccurrences.add(occurrenceID)
@@ -244,6 +259,8 @@ export function initialWorkspaceMessage(directory: string) {
 }
 
 export async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>) {
+  // Only a complete receipt destination can report subsequent admission failures.
+  startupReceipt(args)
   // A launcher waiting on the receipt must learn about EVERY terminal
   // outcome, including the ones that happen before a listener is attempted:
   // an invalid managed argument, network option resolution, the restart
@@ -261,13 +278,13 @@ export async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>)
 }
 
 async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, disposeDiagnostics: () => void) {
+  const managed = managedLifecycleInput(args)
   // When launched as default entry (double-click), hide console window
   const isDefaultMode = !process.argv.slice(2).some((a) => a === "serve")
   if (isDefaultMode) {
     hideConsoleWindow()
   }
 
-  const managed = managedLifecycleInput(args)
   const resolvedOptions = await resolveNetworkOptions(args)
   if (!Flag.OPENCORVUS_SERVER_PASSWORD) {
     console.log(

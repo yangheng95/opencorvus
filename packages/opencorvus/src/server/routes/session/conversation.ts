@@ -165,21 +165,18 @@ export function SessionConversationRoutes() {
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("query", HttpSessionHistoryQuery),
       async (c) => {
-        const sessionID = c.req.valid("param").sessionID
+        const { id: sessionID, projectID, kind } = await getActiveProjectSession(c.req.valid("param").sessionID)
         const query = c.req.valid("query")
-        const session = await getActiveProjectSession(sessionID)
         const sessionIDs = query.scope === "session"
           ? [sessionID]
-          : await Session.treeInProject({ sessionID, projectID: Instance.project.id })
+          : await Session.treeInProject({ sessionID, projectID })
         const { transcript, history } = await sessionConversationPage(sessionIDs, query.limit, query.before)
-        const agentSessions = listConversationAgentSessionsForSessionTree({
-          sessionID,
-          projectID: Instance.project.id,
-        })
+        const agentSessions = listConversationAgentSessionsForSessionTree({ sessionID, projectID })
         const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
+        // Standalone pages own the input occurrences projected from their messages.
         const events = sessionConversationExecutionEvents(view).map(protocolSessionEvent)
         return c.json({
-          turnArtifacts: session.kind === "mission"
+          turnArtifacts: kind === "mission"
             ? projectMissionTurnArtifacts({ sessionIDs, messageIDs: transcript.map(row => row.info.id) })
             : [],
           transcript: projectConversationTransportTranscript(transcript),

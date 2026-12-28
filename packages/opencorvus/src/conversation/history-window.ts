@@ -84,6 +84,19 @@ export function conversationHistoryBoundary(oldestItem: HistoryItem | null | und
   }
 }
 
+/** Session keys follow all Message keys at the same millisecond. The oldest
+ * page also owns errors anchored before the first Message was created. */
+export function conversationHistoryEventWindow(
+  history: ReturnType<typeof conversationHistoryBoundary>,
+  before?: { timeCreated: number },
+) {
+  if (history.oldestTimestamp === null) return null
+  return {
+    from: history.hasMore ? history.oldestTimestamp : 0,
+    before: before?.timeCreated,
+  }
+}
+
 /** Descriptor rows and lifecycle-only rows arrive in different orders. */
 export function conversationExecutionWindow(
   occurrences: readonly AgentExecutionOccurrence[],

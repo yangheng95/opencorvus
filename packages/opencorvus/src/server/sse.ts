@@ -17,6 +17,7 @@ type StreamSSEBind = <Args extends unknown[], Result>(
 ) => (...args: Args) => Result
 
 export type SerializedSSEStream = Pick<SSEStreamingApi, "writeSSE" | "abort" | "aborted">
+export type SSEMetadata = { id?: string; retry?: number }
 
 export const sseEncodingResponses = {
   406: namedErrorResponse("No acceptable gzip or identity encoding for Server-Sent Events", "UnknownError"),
@@ -25,9 +26,11 @@ export const sseEncodingResponses = {
 const MAX_PENDING_FRAMES = 1024
 
 // Hono prefixes every logical data line and normalizes its line ending to LF.
-export function sseDataFrameBytes(data: string): number {
+export function sseDataFrameBytes(data: string, metadata?: SSEMetadata): number {
   let bytes = Buffer.byteLength(data) + "data: \n\n".length
   for (const match of data.matchAll(/\r\n?|\n/g)) bytes += "data: \n".length - match[0].length
+  if (metadata?.id !== undefined) bytes += Buffer.byteLength(`id: ${metadata.id}\n`)
+  if (metadata?.retry !== undefined) bytes += Buffer.byteLength(`retry: ${metadata.retry}\n`)
   return bytes
 }
 
@@ -64,9 +67,18 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
 
   return {
     withinCapacity,
-    write(data: string) {
+    write(data: string, metadata?: SSEMetadata) {
       if (!accepting || stream.aborted) return tail
-      const bytes = sseDataFrameBytes(data)
+      const frame = { data, id: metadata?.id, retry: metadata?.retry }
+      if (frame.id !== undefined && /[\r\n\0]/.test(frame.id)) {
+        fail(new TypeError("Invalid Server-Sent Events id"))
+        return tail
+      }
+      if (frame.retry !== undefined && (!Number.isSafeInteger(frame.retry) || frame.retry < 0)) {
+        fail(new RangeError("Invalid Server-Sent Events retry interval"))
+        return tail
+      }
+      const bytes = sseDataFrameBytes(data, frame)
       if (bytes > STREAM_EVENT_MAX_BYTES) {
         fail(new StreamEventOverflowError())
         return tail
@@ -77,7 +89,7 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
       // A normal stop drains accepted frames. A failed connection retires the whole queue.
       tail = tail.then(async () => {
         try {
-          if (!stream.aborted) await stream.writeSSE({ data })
+          if (!stream.aborted) await stream.writeSSE(frame)
         } finally {
           pendingBytes -= bytes
           pendingFrames--
@@ -155,6 +167,17 @@ export function streamAbortSignal(stream: SSEStreamingApi, reason?: DOMException
   return controller.signal
 }
 
+type SSEOutcome = "completed" | "cancelled" | "failed"
+
+// Middleware can replace the Response while preserving its body. Observe the
+// final encoded reader so gzip flush, downstream cancellation and codec errors
+// all settle the same request, without teeing or buffering a second copy.
+const completions = new WeakMap<ReadableStream, Promise<SSEOutcome>>()
+
+export function sseCompletion(response: Response) {
+  return response.body && completions.get(response.body)
+}
+
 function createSSEStream(
   c: Context,
   runInScope: (run: () => Promise<void>) => Promise<void>,
@@ -163,6 +186,9 @@ function createSSEStream(
 ): Response {
   // Negotiate before the callback can acquire subscriptions or other owners.
   const encoding = responseEncoding(c)
+  const completion = Promise.withResolvers<SSEOutcome>()
+  let producerFailed = false
+  const signal = c.req.raw.signal
   const response = honoStreamSSE(
     c,
     async (stream) => {
@@ -178,29 +204,53 @@ function createSSEStream(
           if (Buffer.byteLength(frame) > STREAM_EVENT_MAX_BYTES) throw new StreamEventOverflowError()
           return write(frame)
         }
-        const detach = attachRequestAbort(c, stream)
-        try {
-          await cb(stream, bind)
-        } finally {
-          detach()
-        }
+        await cb(stream, bind)
       }
-      return runInScope(run)
+      stream.onAbort(() => completion.resolve(signal.aborted ? "cancelled" : "failed"))
+      const detach = attachRequestAbort(c, stream)
+      void completion.promise.then(detach)
+      try {
+        await runInScope(run)
+      } catch (error) {
+        // Hono may turn this failure into an error frame followed by clean EOF.
+        producerFailed = true
+        throw error
+      }
     },
     onError,
   )
   const vary = response.headers.get("Vary")
   if (vary !== "*" && !vary?.split(",").some((value) => value.trim().toLowerCase() === "accept-encoding"))
     response.headers.set("Vary", vary ? `${vary}, Accept-Encoding` : "Accept-Encoding")
-  if (encoding === "identity" || !response.body) return response
-
-  // Flush each original SSE frame while retaining the connection's dictionary.
-  // Web-stream cancellation propagates through the codec to Hono's onAbort.
-  const gzip = createGzip({ flush: constants.Z_SYNC_FLUSH })
-  const codec = Duplex.toWeb(gzip) as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
-  const body = response.body.pipeThrough(codec)
-  response.headers.delete("Content-Length")
-  response.headers.set("Content-Encoding", "gzip")
+  if (!response.body) return response
+  let encoded = response.body
+  if (encoding === "gzip") {
+    // Flush each original SSE frame while retaining the connection's dictionary.
+    const gzip = createGzip({ flush: constants.Z_SYNC_FLUSH })
+    const codec = Duplex.toWeb(gzip) as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
+    encoded = encoded.pipeThrough(codec)
+    response.headers.delete("Content-Length")
+    response.headers.set("Content-Encoding", "gzip")
+  }
+  const reader = encoded.getReader()
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (!done) return controller.enqueue(value)
+        controller.close()
+        completion.resolve(producerFailed ? "failed" : "completed")
+      } catch (error) {
+        completion.resolve("failed")
+        controller.error(error)
+      }
+    },
+    cancel(reason) {
+      completion.resolve("cancelled")
+      return reader.cancel(reason)
+    },
+  })
+  completions.set(body, completion.promise)
   return new Response(body, response)
 }
 

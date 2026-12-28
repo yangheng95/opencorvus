@@ -8,6 +8,7 @@ import { provideInitializedProjectExecution } from "@/project/independent-projec
 import { SessionSummary } from "@/session/summary"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { editExistingPart } from "@/session/message-row-writers"
 import { Snapshot } from "@/snapshot"
 import { badRequestBody, BAD_REQUEST_SCHEMA, errors, namedErrorResponse, SessionRewindConflict } from "@/server/error"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
@@ -594,7 +595,11 @@ export function SessionMessageRoutes() {
           return c.json(badRequestBody(message, [{ code: "part_identity_mismatch", path: [key], message }]), 400)
         }
         await assertActiveProjectSession(params.sessionID)
-        return mutateContent(params.sessionID, () => Session.editPart(body)).then((part) => c.json(part), (error) => mutationError(c, error))
+        try {
+          return c.json(editExistingPart(body))
+        } catch (error) {
+          return mutationError(c, error)
+        }
       },
     )
 

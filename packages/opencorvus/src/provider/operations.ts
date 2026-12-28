@@ -7,6 +7,7 @@ import { mergeProviderHeaders, providerCredential, resolveFetchProxy, providerFe
 import { ProviderTransform } from "./transform"
 import { streamText } from "../llm/api"
 import { Auth } from "../auth"
+import { isIPv4 } from "node:net"
 import type { Config } from "../config/config"
 import { ProviderLLM } from "./llm"
 import { Provider } from "./provider"
@@ -112,7 +113,11 @@ function normalizeApiBaseURL(raw: string | undefined): string | undefined {
   try {
     const url = new URL(raw.trim())
     if (url.username || url.password || url.search || url.hash) return undefined
-    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
+    // Only native loopback destinations may receive plaintext discovery requests.
+    // URL canonicalizes numeric address spellings before this check.
+    const host = url.hostname
+    const loopback = host === "localhost" || host === "[::1]" || (isIPv4(host) && host.startsWith("127."))
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return undefined
     url.pathname = url.pathname.replace(/\/+$/, "") || "/"
     return url.toString()
   } catch {
@@ -206,7 +211,7 @@ export async function discoverProviderModels(
         ok: false,
         models: [],
         count: 0,
-        error: "API URL must be an absolute http:// or https:// base URL without credentials, query string, or fragment.",
+        error: "API URL must use HTTPS or loopback HTTP without credentials, query string, or fragment.",
       },
     }
   }

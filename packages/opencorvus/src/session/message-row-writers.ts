@@ -400,13 +400,21 @@ export function assertSideChatInheritedMutable(
   }
 }
 
+/** The external mutation fence is also used for ordinary creation. Only a
+ * targeted edit requires an existing fact and publishes under the same lock. */
+export function editExistingPart(part: Message.Part) {
+  return mutations.withExternalMutationTransaction(part.sessionID, (db) =>
+    updatePartRow(part, { publish: true, external: true, operation: "edit" }, db).outputPart,
+  )
+}
+
 export function updatePartRow(
   part: Message.Part,
   options: TransactionPartWriteOptions & {
     completedCompactionCheckpoint?: boolean
     mcpAppResult?: unknown
     settledToolPartID?: string
-    operation?: "appendContext"
+    operation?: "appendContext" | "edit"
     external?: boolean
     snapshot?: boolean
     copiedPartTime?: number
@@ -439,6 +447,26 @@ export function updatePartRow(
       .where(and(eq(MessageTable.id, messageID), eq(MessageTable.session_id, sessionID)))
       .get()
     if (!message) throw new NotFoundError({ message: `Message not found: ${messageID}` })
+    const existingPart = db
+      .select({
+        data: PartTable.data,
+        messageID: PartTable.message_id,
+        timeCreated: PartTable.time_created,
+      })
+      .from(PartTable)
+      .where(eq(PartTable.id, id))
+      .get()
+    const existingToolRequest = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, id)).get()
+    if (options.operation === "appendContext" && (existingPart || existingToolRequest)) {
+      throw new HostProcessingFaultError(`Part ${id} already exists`)
+    }
+    if (
+      (options.operation === "edit" && !existingPart && !existingToolRequest) ||
+      (existingPart && existingPart.messageID !== messageID) ||
+      (existingToolRequest && existingToolRequest.message_id !== messageID)
+    ) {
+      throw new NotFoundError({ message: `Part not found: ${id}` })
+    }
     if (part.type === "compaction" && !options.completedCompactionCheckpoint) {
       throw new ImmutableContentError(`Compaction Part ${id} requires validated checkpoint publication`)
     }
@@ -474,26 +502,8 @@ export function updatePartRow(
         time: { created: message.timeCreated },
       },
     })
-    const existingPart = db
-      .select({
-        data: PartTable.data,
-        messageID: PartTable.message_id,
-        timeCreated: PartTable.time_created,
-      })
-      .from(PartTable)
-      .where(eq(PartTable.id, id))
-      .get()
-    const existingToolRequest = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, id)).get()
-    if (options.operation === "appendContext" && (existingPart || existingToolRequest)) {
-      throw new HostProcessingFaultError(`Part ${id} already exists`)
-    }
-    if (existingPart && existingPart.messageID !== messageID) {
-      throw new NotFoundError({ message: `Part not found: ${id}` })
-    }
-    if (existingToolRequest && existingToolRequest.message_id !== messageID) {
-      throw new NotFoundError({ message: `Part not found: ${id}` })
-    }
     if (part.type === "tool") {
+      if (existingPart) throw new ImmutableContentError(`Tool request Part identity ${id} is occupied by a non-Tool fact`)
       // A pending provider input draft is stream transport, not evidence that
       // an external operation may have started. Persist only the complete
       // write-ahead request and its separate terminal outcome fact.
@@ -511,7 +521,6 @@ export function updatePartRow(
       if (!existingToolRequest && parent.role === "assistant" && parent.time?.completed !== undefined) {
         throw new ImmutableContentError(`Tool request Part ${id} cannot be appended after assistant completion`)
       }
-      if (existingPart) throw new ImmutableContentError(`Tool request Part identity ${id} is occupied by a non-Tool fact`)
       if (!existingToolRequest) {
         assertTaskRootAssistantActivationFenceInTransaction(db, {
           assistantMessageID: messageID,
@@ -678,7 +687,9 @@ export function updatePartRow(
     if (options.snapshot && existingPart && parent.role === "user") {
       throw new ImmutableContentError(`Snapshot conflicts with user Part ${id}`)
     }
-    if (parent.role === "user") assertTaskRootMessageMutable(db, messageID, options.operation)
+    if (parent.role === "user") {
+      assertTaskRootMessageMutable(db, messageID, options.operation === "appendContext" ? options.operation : undefined)
+    }
     if (parent.role === "assistant" && parent.time?.completed !== undefined) {
       const isCheckpointAppend =
         options.completedCompactionCheckpoint === true &&
