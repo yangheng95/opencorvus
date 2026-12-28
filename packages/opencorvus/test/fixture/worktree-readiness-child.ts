@@ -7,11 +7,12 @@ import { Global } from "../../src/global"
 import { GlobalBus } from "../../src/bus/global"
 import { Worktree } from "../../src/worktree"
 import { WorktreeReadiness } from "../../src/worktree/readiness"
+import { parseResetOperationID } from "../../src/worktree/reset-recovery"
 import { Project } from "../../src/project/project"
 import { Database } from "../../src/storage/db"
 import { ProjectDirectoryAdmission } from "../../src/project/directory-admission"
 
-const [action, directory, name] = process.argv.slice(2)
+const [action, directory, name, baseRef] = process.argv.slice(2)
 if (!action || !directory || !name) throw new Error("usage: worktree-readiness-child <action> <directory> <name>")
 const target = path.join(Worktree.worktreesRoot(directory), name)
 let phase = 0
@@ -102,6 +103,8 @@ try {
           })
           await Worktree.create({ name })
         } else {
+          if (action === "reset-clean-populated-cut")
+            Worktree.TestHooks.installAfterResetStartup(async () => process.exit(23))
           if (action === "reset-populated-cut" || action === "reset-hold")
             Worktree.TestHooks.installAfterResetStartup(async () => {
               await fs.writeFile(path.join(target, "tracked.txt"), "retained reset operator bytes\n")
@@ -171,23 +174,28 @@ try {
               await Worktree.resetProjectWorktree({
                 directory: target,
                 operationID: `${action === "reset-new" ? "new" : "reset"}-${name}`,
+                baseRef,
               })
             } catch (caught) {
               error = caught
             }
           }
         }
+        const readiness = await WorktreeReadiness.inspect({
+          directory: target,
+          projectID: Instance.project.id,
+          projectGeneration: Instance.projectGeneration,
+        })
         return {
           projectID: Instance.project.id,
           generation: Instance.projectGeneration,
           directory: target,
           tracked: await fs.readFile(path.join(target, "tracked.txt"), "utf8"),
           effects: (await fs.readFile(path.join(directory, "reset-effects.txt"), "utf8")).trim().split(/\r?\n/).length,
-          readiness: await WorktreeReadiness.inspect({
-            directory: target,
-            projectID: Instance.project.id,
-            projectGeneration: Instance.projectGeneration,
-          }),
+          readiness,
+          resetIntent: readiness?.resetOperationID
+            ? parseResetOperationID(ProjectDirectoryAdmission.domainOperationID(Instance.project.id, readiness.resetOperationID) ?? "")
+            : undefined,
           error: error instanceof Error ? { name: error.name, data: (error as Error & { data?: unknown }).data } : null,
           admissions: Database.allFinalized("SELECT * FROM project_directory_admission"),
           occurrences: await WorktreeReadiness.history(target),

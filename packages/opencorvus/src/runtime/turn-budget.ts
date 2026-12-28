@@ -1,3 +1,5 @@
+import Ajv from "ajv"
+import Ajv2019 from "ajv/dist/2019"
 import Ajv2020 from "ajv/dist/2020"
 import type { AnySchema, ErrorObject } from "ajv"
 import { tool, jsonSchema, type Tool as AITool, type ModelMessage } from "ai"
@@ -5,6 +7,7 @@ import type z from "zod"
 import { CanonicalCache } from "@/util/canonical-cache"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import type { Provider } from "@/provider/provider"
+import { ProviderSchema } from "@/provider/schema"
 import { ProviderTransform } from "@/provider/transform"
 import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
@@ -40,19 +43,8 @@ const structuredOutputValidatorCache = new CanonicalCache<StructuredOutputPayloa
 )
 
 export type StructuredOutputPayloadValidator = (
-  value: Record<string, unknown>,
+  value: unknown,
 ) => { success: true } | { success: false; error: string }
-
-function isStructuredOutputPayload(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
-function structuredOutputPayloadType(value: unknown): string {
-  if (value === undefined) return "undefined"
-  if (value === null) return "null"
-  if (Array.isArray(value)) return "array"
-  return typeof value
-}
 
 function formatJsonSchemaErrors(errors: ErrorObject[] | null | undefined): string {
   if (!errors?.length) return "schema validator rejected the payload"
@@ -60,7 +52,14 @@ function formatJsonSchemaErrors(errors: ErrorObject[] | null | undefined): strin
 }
 
 function compileUncachedStructuredOutputValidator(schema: unknown): StructuredOutputPayloadValidator {
-  const ajv = new Ajv2020({ allErrors: true, strict: false })
+  const dialect = schema && typeof schema === "object" && "$schema" in schema ? schema.$schema : undefined
+  const Validator =
+    dialect === "http://json-schema.org/draft-07/schema#"
+      ? Ajv
+      : dialect === "https://json-schema.org/draft/2019-09/schema"
+        ? Ajv2019
+        : Ajv2020
+  const ajv = new Validator({ allErrors: true, strict: false })
   const validate = ajv.compile(schema as AnySchema)
   return (value) => {
     if (validate(value)) return { success: true }
@@ -85,13 +84,9 @@ export function compileStructuredOutputPayloadValidator(schema: unknown): Struct
 export function validateStructuredOutputPayload(
   payload: unknown,
   validator: StructuredOutputPayloadValidator,
-): { ok: true; value: Record<string, unknown> } | { ok: false; reason: string } {
-  if (!isStructuredOutputPayload(payload)) {
-    return {
-      ok: false,
-      reason: `StructuredOutput payload must be a JSON object; received ${structuredOutputPayloadType(payload)}`,
-    }
-  }
+): { ok: true; value: unknown } | { ok: false; reason: string } {
+  if (payload === undefined)
+    return { ok: false, reason: "StructuredOutput requires a JSON value matching the declared arguments" }
 
   const validation = validator(payload)
   if (!validation.success) {
@@ -126,15 +121,14 @@ export function createStructuredOutputTool(input: {
   schema: Record<string, unknown>
   onSuccess: (output: unknown) => void
 }): AITool {
-  const { $schema, ...toolSchema } = input.schema
-  const inputSchema = jsonSchema(toolSchema as import("@ai-sdk/provider").JSONSchema7)
-  const payloadValidator = compileStructuredOutputPayloadValidator(toolSchema)
+  const plan = ProviderSchema.structuredResponse(input.schema)
+  const payloadValidator = compileStructuredOutputPayloadValidator(input.schema)
   return strictTool(
     tool({
       description: STRUCTURED_OUTPUT_DESCRIPTION,
-      inputSchema,
+      inputSchema: jsonSchema(plan.inputSchema),
       async execute(args) {
-        const payload = validateStructuredOutputPayload(args, payloadValidator)
+        const payload = validateStructuredOutputPayload(plan.decode(args), payloadValidator)
         if (!payload.ok) {
           throw new Message.StructuredOutputPayloadError({
             message: payload.reason,

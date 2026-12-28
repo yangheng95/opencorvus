@@ -5,10 +5,60 @@ import { ProviderTransform } from "./transform"
 import { canonicalToolInputSchema, materializeToolExecutionInput } from "./tool-execution-input"
 
 const STRICT_ROOT_UNION_ENVELOPE_KEY = "operation"
+const RESPONSE_VALUE_KEY = "value"
 
 export namespace ProviderSchema {
   // Different declarations may share JSON while enforcing different validation rules.
   const bindings = new WeakMap<Schema<unknown>, Map<string, Schema<unknown>>>()
+
+  function isObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+  }
+
+  function objectEnvelope(key: string, payload: JSONSchema7): JSONSchema7 {
+    return {
+      type: "object",
+      properties: { [key]: payload },
+      required: [key],
+      additionalProperties: false,
+    }
+  }
+
+  /** The provider always submits an argument object. Only the declared plan
+   * decides whether its "value" property is transport or caller-owned data. */
+  export function structuredResponse(schema: JSONSchema7) {
+    const { $schema, ...result } = schema
+    if (
+      result.type === "object" ||
+      (Array.isArray(result.type) && result.type.length === 1 && result.type[0] === "object") ||
+      isObject(result.const) ||
+      (result.enum?.length && result.enum.every(isObject))
+    ) {
+      return { inputSchema: { ...result, type: "object" as const }, decode: (args: unknown) => args }
+    }
+
+    // Definitions remain at the document root. All other local pointers,
+    // including recursive "#" and branch references, move with the result.
+    const { $id, ...body } = result
+    const { $defs, definitions, ...payload } = rewriteRootRef(body, (ref) => {
+      if (ref !== "#" && !ref.startsWith("#/")) return ref
+      if (/^#\/(?:\$defs|definitions)(?:\/|$)/.test(ref)) return ref
+      return `#/properties/${RESPONSE_VALUE_KEY}${ref.slice(1)}`
+    })
+    return {
+      inputSchema: {
+        ...($id !== undefined ? { $id } : {}),
+        ...($defs ? { $defs } : {}),
+        ...(definitions ? { definitions } : {}),
+        ...objectEnvelope(RESPONSE_VALUE_KEY, payload),
+      },
+      decode(args: unknown) {
+        if (!isObject(args) || !Object.hasOwn(args, RESPONSE_VALUE_KEY) || Object.keys(args).length !== 1)
+          return undefined
+        return args[RESPONSE_VALUE_KEY]
+      },
+    }
+  }
 
   export function input(model: Provider.Model, inputSchema: unknown): Schema<unknown> {
     const canonical = canonicalToolInputSchema(inputSchema)
@@ -125,22 +175,18 @@ export namespace ProviderSchema {
     return false
   }
 
-  function rewriteRootRef<T>(node: T, replacement: string): T {
+  function rewriteRootRef<T>(node: T, rewrite: (ref: string) => string): T {
     if (!node || typeof node !== "object") return node
-    if (Array.isArray(node)) return node.map((item) => rewriteRootRef(item, replacement)) as T
+    if (Array.isArray(node)) return node.map((item) => rewriteRootRef(item, rewrite)) as T
     const record = node as Record<string, unknown>
+    if (typeof record.$id === "string") return node
     const out: Record<string, unknown> = { ...record }
-    if (out.$ref === "#") {
-      out.$ref = replacement
-    } else if (typeof out.$ref === "string" && /^#\/(?:anyOf|oneOf)(?:\/|$)/.test(out.$ref)) {
-      const suffix = out.$ref.replace(/^#\/(?:anyOf|oneOf)/, "")
-      out.$ref = `${replacement}/anyOf${suffix}`
-    }
+    if (typeof out.$ref === "string") out.$ref = rewrite(out.$ref)
     for (const key of SCHEMA_MAP_KEYS) {
       const map = record[key]
       if (map && typeof map === "object" && !Array.isArray(map)) {
         out[key] = Object.fromEntries(
-          Object.entries(map).map(([entryKey, child]) => [entryKey, rewriteRootRef(child, replacement)]),
+          Object.entries(map).map(([entryKey, child]) => [entryKey, rewriteRootRef(child, rewrite)]),
         )
       }
     }
@@ -148,19 +194,19 @@ export namespace ProviderSchema {
       out.dependencies = Object.fromEntries(
         Object.entries(record.dependencies).map(([entryKey, child]) => [
           entryKey,
-          child && typeof child === "object" && !Array.isArray(child) ? rewriteRootRef(child, replacement) : child,
+          child && typeof child === "object" && !Array.isArray(child) ? rewriteRootRef(child, rewrite) : child,
         ]),
       )
     }
     if (record.items !== undefined) {
-      out.items = rewriteRootRef(record.items, replacement)
+      out.items = rewriteRootRef(record.items, rewrite)
     }
     for (const key of SCHEMA_SINGLE_KEYS) {
-      if (record[key] !== undefined) out[key] = rewriteRootRef(record[key], replacement)
+      if (record[key] !== undefined) out[key] = rewriteRootRef(record[key], rewrite)
     }
     for (const key of SCHEMA_LIST_KEYS) {
       if (Array.isArray(record[key])) {
-        out[key] = (record[key] as unknown[]).map((child) => rewriteRootRef(child, replacement))
+        out[key] = (record[key] as unknown[]).map((child) => rewriteRootRef(child, rewrite))
       }
     }
     return out as T
@@ -193,13 +239,15 @@ export namespace ProviderSchema {
         rootDefKey = `__opencorvus_root_union_${suffix++}`
       }
       const rootRef = `#/$defs/${rootDefKey}`
+      const rebase = (ref: string) =>
+        ref === "#" ? rootRef : ref.replace(/^#\/(?:anyOf|oneOf)(?=\/|$)/, `${rootRef}/anyOf`)
       const rewrittenDefs: Record<string, JSONSchema7Definition> = Object.fromEntries(
-        Object.entries(existingDefs).map(([key, def]) => [key, rewriteRootRef(def, rootRef)]),
+        Object.entries(existingDefs).map(([key, def]) => [key, rewriteRootRef(def, rebase)]),
       )
       const rewrittenDefinitions: Record<string, JSONSchema7Definition> | undefined =
         schema.definitions && typeof schema.definitions === "object" && !Array.isArray(schema.definitions)
           ? Object.fromEntries(
-              Object.entries(schema.definitions).map(([key, def]) => [key, rewriteRootRef(def, rootRef)]),
+              Object.entries(schema.definitions).map(([key, def]) => [key, rewriteRootRef(def, rebase)]),
             )
           : undefined
       return {
@@ -208,35 +256,19 @@ export namespace ProviderSchema {
           ...rewrittenDefs,
           [rootDefKey]: {
             ...annotations,
-            anyOf: rewriteRootRef(variants, rootRef),
+            anyOf: rewriteRootRef(variants, rebase),
             description: annotations.description ?? description,
           },
         },
         ...(rewrittenDefinitions ? { definitions: rewrittenDefinitions } : {}),
-        type: "object" as const,
-        properties: {
-          [STRICT_ROOT_UNION_ENVELOPE_KEY]: {
-            $ref: rootRef,
-          },
-        },
-        required: [STRICT_ROOT_UNION_ENVELOPE_KEY],
-        additionalProperties: false,
+        ...objectEnvelope(STRICT_ROOT_UNION_ENVELOPE_KEY, { $ref: rootRef }),
       }
     }
     return {
       ...(schema.$schema ? { $schema: schema.$schema } : {}),
       ...(schema.$defs ? { $defs: schema.$defs } : {}),
       ...(schema.definitions ? { definitions: schema.definitions } : {}),
-      type: "object" as const,
-      properties: {
-        [STRICT_ROOT_UNION_ENVELOPE_KEY]: {
-          ...annotations,
-          anyOf: variants,
-          description,
-        },
-      },
-      required: [STRICT_ROOT_UNION_ENVELOPE_KEY],
-      additionalProperties: false,
+      ...objectEnvelope(STRICT_ROOT_UNION_ENVELOPE_KEY, { ...annotations, anyOf: variants, description }),
     }
   }
 }

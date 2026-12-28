@@ -1,4 +1,5 @@
 import "@/application/composition"
+import { heapStats } from "bun:jsc"
 import * as http from "./http-app"
 import { Log } from "../util/log"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
@@ -28,6 +29,11 @@ import * as handoff from "./runtime-handoff"
 muteAISdkWarnings()
 
 export namespace Server {
+  export function sampleHeap() {
+    const { heapSize, heapCapacity } = heapStats()
+    return { heapUsed: heapSize, heapTotal: heapCapacity }
+  }
+
   const log = Log.create({ service: "server" })
   export const managedShutdownBudgetMilliseconds = handoff.managedShutdownBudgetMilliseconds
   export import RuntimeRollbackRecoveryInactivityError = handoff.RuntimeRollbackRecoveryInactivityError
@@ -251,7 +257,7 @@ export namespace Server {
         id: "supervised-processes",
         snapshot: () => ProcessSupervisor.metricsSnapshot(),
       })
-      const runtimeMemoryMetrics = ServeRuntimeMemoryMetrics.start()
+      const runtimeMemoryMetrics = ServeRuntimeMemoryMetrics.start({ sampleHeap })
       // Recover queued work even when no project or settings page has been opened.
       const gatewayDaemon = import("@/rsi/gateway-daemon").then(({ GatewayRsiDaemon }) => {
         GatewayRsiDaemon.ensureStarted()

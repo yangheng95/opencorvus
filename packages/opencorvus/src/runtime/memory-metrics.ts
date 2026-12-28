@@ -6,20 +6,37 @@ const DEFAULT_INTERVAL_MS = 60_000
 const MAX_TIMER_INTERVAL_MS = 2_147_483_647
 const DISABLED_VALUES = new Set(["0", "false", "no", "off"])
 
+type HeapObservation = { heapUsed: number; heapTotal: number }
+type HeapMeasurement = HeapObservation | { heapUsed: null; heapTotal: null; heapError: "invalid" | "unavailable" }
+
 type RuntimeMemorySnapshot = {
   pid: number
   uptimeMs: number
   process: {
     rss: number
-    heapUsed: number
-    heapTotal: number
     external: number
     arrayBuffers: number
-  }
+  } & HeapMeasurement
   providers: Record<string, unknown>
 }
 
 export namespace ServeRuntimeMemoryMetrics {
+  export type HeapSampler = () => HeapObservation | undefined
+
+  function measureHeap(sample: HeapSampler): HeapMeasurement {
+    let observation: HeapObservation | undefined
+    try {
+      observation = sample()
+    } catch {
+      return { heapUsed: null, heapTotal: null, heapError: "unavailable" }
+    }
+    if (!observation) return { heapUsed: null, heapTotal: null, heapError: "unavailable" }
+    const { heapUsed, heapTotal } = observation
+    if (!Number.isSafeInteger(heapUsed) || !Number.isSafeInteger(heapTotal) || heapUsed < 0 || heapUsed > heapTotal)
+      return { heapUsed: null, heapTotal: null, heapError: "invalid" }
+    return { heapUsed, heapTotal }
+  }
+
   export type Provider = {
     id: string
     snapshot: () => unknown | Promise<unknown>
@@ -76,17 +93,17 @@ export namespace ServeRuntimeMemoryMetrics {
     return validateIntervalMs(Number(raw), "OPENCORVUS_RUNTIME_MEMORY_METRICS_INTERVAL_MS")
   }
 
-  export async function collect(
-    input: { providers?: () => Record<string, unknown> | Promise<Record<string, unknown>> } = {},
-  ): Promise<RuntimeMemorySnapshot> {
+  export async function collect(input: {
+    sampleHeap: HeapSampler
+    providers?: () => Record<string, unknown> | Promise<Record<string, unknown>>
+  }): Promise<RuntimeMemorySnapshot> {
     const mem = process.memoryUsage()
     return {
       pid: process.pid,
       uptimeMs: Math.round(process.uptime() * 1000),
       process: {
         rss: mem.rss,
-        heapUsed: mem.heapUsed,
-        heapTotal: mem.heapTotal,
+        ...measureHeap(input.sampleHeap),
         external: mem.external,
         arrayBuffers: mem.arrayBuffers,
       },
@@ -94,7 +111,11 @@ export namespace ServeRuntimeMemoryMetrics {
     }
   }
 
-  export function start(input: { intervalMs?: number; logger?: Pick<Log.Logger, "info" | "warn"> } = {}) {
+  export function start(input: {
+    sampleHeap: HeapSampler
+    intervalMs?: number
+    logger?: Pick<Log.Logger, "info" | "warn">
+  }) {
     const intervalMs =
       input.intervalMs !== undefined
         ? validateIntervalMs(input.intervalMs, "ServeRuntimeMemoryMetrics.start intervalMs")
@@ -112,7 +133,7 @@ export namespace ServeRuntimeMemoryMetrics {
     let active: Promise<void> | undefined
     const emit = async () => {
       try {
-        logger.info("runtime.memory.metrics", await collect())
+        logger.info("runtime.memory.metrics", await collect({ sampleHeap: input.sampleHeap }))
       } catch (error) {
         try {
           logger.warn("runtime.memory.metrics.failed", {

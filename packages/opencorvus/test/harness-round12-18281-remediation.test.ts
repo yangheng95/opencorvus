@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import * as jsc from "bun:jsc"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -34,6 +35,7 @@ import { Bus } from "@/bus"
 import { GlobalBus } from "@/bus/global"
 import { ExtensionHost, ExtensionHostError } from "@/runtime/extension-host"
 import { ServeRuntimeMemoryMetrics } from "@/runtime/memory-metrics"
+import { Server } from "@/server/server"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { DefaultLLMActivityPolicy, LLMActivityError, parseRetryAfterMs, withLLMActivity } from "@/llm/activity"
 import { Database, eq } from "@/storage/db"
@@ -722,6 +724,65 @@ describe("Round 12 Phase 2 — Slice AP remediation contracts", () => {
     expect(err).toBeInstanceOf(LLMActivityError)
     expect(elapsed).toBeLessThan(1_000)
     expect(events).toEqual(["started", "terminal"])
+  })
+
+  test("runtime memory publishes the exact paired heap sample with process and registered provider data", async () => {
+    const heap = { heapUsed: 5_891_803, heapTotal: 6_784_155 }
+    const unregister = ServeRuntimeMemoryMetrics.register({ id: "heap-probe", snapshot: () => ({ active: 3 }) })
+    const events: unknown[] = []
+    const timer = ServeRuntimeMemoryMetrics.start({
+      intervalMs: 1_000,
+      sampleHeap: () => heap,
+      logger: {
+        info(message, snapshot) { events.push({ message, snapshot }) },
+        warn(message, error) { events.push({ message, error }) },
+      },
+    })
+    try {
+      await timer.stop()
+      expect(events).toMatchObject([{
+        message: "runtime.memory.metrics",
+        snapshot: {
+          pid: process.pid,
+          process: { ...heap, rss: expect.any(Number), external: expect.any(Number), arrayBuffers: expect.any(Number) },
+          providers: { "heap-probe": { active: 3 } },
+        },
+      }])
+    } finally {
+      unregister()
+    }
+  })
+
+  test("the server samples one JavaScriptCore heap pair across allocation and garbage collection", async () => {
+    using native = spyOn(jsc, "heapStats")
+    const retained: { index: number }[][] = []
+    for (let step = 0; step < 6; step++) {
+      retained.push(Array.from({ length: 16_384 }, (_, index) => ({ index })))
+      if (step % 2) Bun.gc(true)
+      const snapshot = await ServeRuntimeMemoryMetrics.collect({ sampleHeap: Server.sampleHeap })
+      expect(native.mock.results).toHaveLength(step + 1)
+      const observation = native.mock.results[step]
+      if (observation?.type !== "return") throw new Error("Expected the native heap observation")
+      const { heapSize, heapCapacity } = observation.value
+      expect(heapSize).toBeGreaterThan(0)
+      expect(heapCapacity).toBeGreaterThanOrEqual(heapSize)
+      expect(snapshot.process).toMatchObject({ heapUsed: heapSize, heapTotal: heapCapacity })
+    }
+    expect(retained[5]?.at(-1)?.index).toBe(16_383)
+  })
+
+  test("invalid or unavailable heap samples have explicit status alongside usable process metrics", async () => {
+    const samples: [ServeRuntimeMemoryMetrics.HeapSampler, string][] = [
+      [() => ({ heapUsed: 5_891_803, heapTotal: 4_883_456 }), "invalid"],
+      [() => ({ heapUsed: -1, heapTotal: 10 }), "invalid"],
+      [() => ({ heapUsed: 1, heapTotal: NaN }), "invalid"],
+      [() => undefined, "unavailable"],
+      [() => { throw new Error("heap unavailable") }, "unavailable"],
+    ]
+    for (const [sampleHeap, heapError] of samples) {
+      const snapshot = await ServeRuntimeMemoryMetrics.collect({ sampleHeap })
+      expect(snapshot.process).toMatchObject({ heapUsed: null, heapTotal: null, heapError, rss: expect.any(Number) })
+    }
   })
 
   test("AP-08, AP-11, AP-12: ServeRuntimeMemoryMetrics validates integer timer bounds, preserves per-registration unbind identity, and handles __proto__ provider IDs", async () => {

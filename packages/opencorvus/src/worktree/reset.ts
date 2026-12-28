@@ -14,7 +14,7 @@ import { WorktreeReadiness } from "./readiness"
 import path from "path"
 import { fn } from "@opencorvus-ai/util/fn"
 import { Instance } from "../project/instance"
-import { primaryWorktreeInfo } from "./registry"
+import { readRegistry } from "./registry"
 import { Ownership } from "@/engine/ownership"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { proveManagedWorktreeOwnerless } from "./owners"
@@ -86,30 +86,29 @@ export const reset = fn(ResetInput, async (input) => {
       throw new NotGitError({ message: "Worktrees are only supported for git projects" })
     }
 
-    const primaryInfo = await primaryWorktreeInfo().catch((err) => {
-      throw new ResetFailedError({ message: err instanceof Error ? err.message : String(err) })
-    })
-    const directory = await canonical(input.directory)
-    const primary = await canonical(primaryInfo.directory)
-    if (directory === primary) {
-      throw new ResetFailedError({ message: "Cannot reset the primary workspace" })
-    }
     const projectID = Instance.project.id
+    const projectGeneration = Instance.projectGeneration
+    const databaseInstanceID = Database.Identity()
     const directoryIdentity = await Ownership.Worktree.observeIdentity(input.directory, "resolve-reset-worktree")
     const occurrence = await ProjectDirectoryAdmission.observeDirectory(input.directory)
     if (directoryIdentity.key !== resourceOwner.directoryKey || occurrence.directoryKey !== resourceOwner.directoryKey)
       throw new ResetFailedError({
         message: "Worktree canonical resource changed after owner admission; the replacement is preserved",
       })
-    const requestedRef = input.baseRef ?? primaryInfo.branch
-    const historical = await WorktreeReadiness.history(input.directory)
-    const matchingRequests = historical.filter((item) => {
-      if (item.intent.payload.requestedDirectory !== WorktreeReadiness.requestedDirectoryKey(input.directory))
-        return false
-      const operation = item.intent.payload.resetOperationID
-      if (typeof operation !== "string") return false
+    const requestedDirectory = WorktreeReadiness.requestedDirectoryKey(input.directory)
+    const historical = await WorktreeReadiness.history(
+      input.directory,
+      { projectID, projectGeneration },
+      resourceOwner.directoryKey,
+    )
+    const matchingRequests = historical.flatMap(({ intent }) => {
+      if (intent.payload.requestedDirectory !== requestedDirectory) return []
+      const operation = intent.payload.resetOperationID
+      if (typeof operation !== "string") return []
       const parsed = parseResetOperationID(ProjectDirectoryAdmission.domainOperationID(projectID, operation) ?? "")
       return parsed?.version === 3 && parsed.requestOperationID === input.operationID
+        ? [{ intent, original: parsed }]
+        : []
     })
     const supersededRequests = new Set(
       matchingRequests.flatMap((item) => (item.intent.payload.historicalOccurrenceIDs as string[]) ?? []),
@@ -117,19 +116,23 @@ export const reset = fn(ResetInput, async (input) => {
     const previousRequests = matchingRequests.filter((item) => !supersededRequests.has(item.intent.occurrenceID))
     if (previousRequests.length > 1)
       throw new ResetFailedError({ message: "Reset operationID has multiple immutable recovery owners" })
+    // The primary path remains excluded even when its checkout is detached.
+    const [primary] = await readRegistry(Instance.worktree).catch((err) => {
+      throw new ResetFailedError({ message: err instanceof Error ? err.message : String(err) })
+    })
+    if (!primary) throw new ResetFailedError({ message: "Primary worktree not found" })
+    if ((await canonical(resourceOwner.physicalPath)) === (await canonical(primary.path))) {
+      throw new ResetFailedError({ message: "Cannot reset the primary workspace" })
+    }
     const previousRequest = previousRequests[0]
     if (previousRequest) {
-      const original = parseResetOperationID(
-        ProjectDirectoryAdmission.domainOperationID(
-          projectID,
-          String(previousRequest.intent.payload.resetOperationID),
-        ) ?? "",
-      )!
+      const { original } = previousRequest
       if (
-        original.requestedRef !== requestedRef ||
+        (input.baseRef !== undefined && input.baseRef !== original.requestedRef) ||
+        original.projectID !== projectID ||
         !ProjectDirectoryAdmission.sameOccurrence(original, occurrence) ||
-        previousRequest.intent.payload.projectGeneration !== Instance.projectGeneration ||
-        previousRequest.intent.payload.databaseInstanceID !== Database.Identity()
+        previousRequest.intent.payload.projectGeneration !== projectGeneration ||
+        previousRequest.intent.payload.databaseInstanceID !== databaseInstanceID
       )
         throw new ResetFailedError({
           message: "Reset operationID belongs to a different immutable reset intent; the current resource is preserved",
@@ -150,9 +153,11 @@ export const reset = fn(ResetInput, async (input) => {
       const recovery = previous.recovery ?? (await WorktreeReadiness.preserve(previous.id))
       throw new StartupOutcomeUnknownError({ directory: input.directory, recovery })
     }
+    if (!primary.branch) throw new ResetFailedError({ message: `Primary worktree is detached: ${primary.path}` })
+    const requestedRef = input.baseRef ?? primary.branch
     const resetPlan = await resolveResetPlan({
       resource: resourceOwner,
-      primaryDirectory: primaryInfo.directory,
+      primaryDirectory: primary.path,
       targetRef: requestedRef,
     })
     const operationIdentity: ResetOperationIdentity = {
@@ -189,11 +194,11 @@ export const reset = fn(ResetInput, async (input) => {
       const readinessID = (publicationID = await WorktreeReadiness.begin(
         {
           projectID,
-          projectGeneration: Instance.projectGeneration,
+          projectGeneration,
           directory: input.directory,
           branch: resetPlan.branch.replace(/^refs\/heads\//, ""),
           name: path.basename(input.directory),
-          primaryBranch: primaryInfo.branch,
+          primaryBranch: primary.branch,
           startup: { project: Project.get(projectID)?.commands?.start ?? "", extra: "" },
           resetOperationID: operationID,
           resetAdmission: {
@@ -219,7 +224,7 @@ export const reset = fn(ResetInput, async (input) => {
           }
           const ownerProof = await proveManagedWorktreeOwnerless({
             projectID,
-            primaryWorktreeDir: primaryInfo.directory,
+            primaryWorktreeDir: primary.path,
             directoryIdentity,
             operations: {
               session: "compare-reset-session-owner",
@@ -239,7 +244,7 @@ export const reset = fn(ResetInput, async (input) => {
           return withGitLock(async (lease) => {
             const currentPlan = await resolveResetPlanUnderGitLock({
               resource: resourceOwner,
-              primaryDirectory: primaryInfo.directory,
+              primaryDirectory: primary.path,
               targetRef: resetPlan.targetCommit,
             })
             if (
@@ -275,7 +280,7 @@ export const reset = fn(ResetInput, async (input) => {
             }
 
             await materializeGitlinks({
-              sourceRoot: primaryInfo.directory,
+              sourceRoot: primary.path,
               targetRoot: resetPlan.worktreePath,
               force: true,
             }).catch((error) => {

@@ -23,11 +23,14 @@ async function prepare() {
   const env = { ...process.env, OPENCORVUS_HOME: path.join(root, "runtime") }
   async function git(args: string[]) {
     const child = Bun.spawn(["git", ...args], { cwd: directory, env, stdout: "pipe", stderr: "pipe" })
-    const [exit, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+    const [exit, stderr, stdout] = await Promise.all([
+      child.exited, new Response(child.stderr).text(), new Response(child.stdout).text(),
+    ])
     if (exit !== 0) throw new Error(`owned git ${args[0]} failed: ${stderr}`)
+    return stdout.trim()
   }
   for (const args of [
-    ["init"],
+    ["init", "--initial-branch=main"],
     ["config", "user.name", "Readiness Test"],
     ["config", "user.email", "readiness@example.invalid"],
     ["config", "core.autocrlf", "false"],
@@ -35,7 +38,7 @@ async function prepare() {
     ["commit", "-m", "owned baseline"],
   ])
     await git(args)
-  function spawn(action: string, name: string, projectDirectory = directory) {
+  function spawn(action: string, name: string, projectDirectory = directory, baseRef?: string) {
     return Bun.spawn(
       [
         process.execPath,
@@ -43,6 +46,7 @@ async function prepare() {
         action,
         projectDirectory,
         name,
+        ...(baseRef === undefined ? [] : [baseRef]),
       ],
       { cwd: path.join(import.meta.dir, ".."), env, stdout: "pipe", stderr: "pipe" },
     )
@@ -69,16 +73,27 @@ async function prepare() {
   return { root, directory, env, git, spawn, output, wait }
 }
 
-test("a successor opens a completed reset and retries the same operation with retained files and one reset effect", async () => {
+test("a successor recovers the populated reset across a primary branch change and detached checkout", async () => {
   const p = await prepare()
   try {
     const setup = await p.output(p.spawn("reset-setup", "reset-completed"))
     expect({ exit: setup.exit, effects: setup.result.effects }).toEqual({ exit: 0, effects: 1 })
     expect((await p.output(p.spawn("reset-populated-cut", "reset-completed"))).exit).toBe(23)
+    const original = await p.git(["rev-parse", "HEAD"])
+    await p.git(["switch", "-c", "release"])
+    await fs.writeFile(path.join(p.directory, "tracked.txt"), "release tracked bytes\n")
+    await p.git(["commit", "-am", "release target"])
+    const release = await p.git(["rev-parse", "HEAD"])
     const [recovered, peer] = await Promise.all([
-      p.output(p.spawn("reset-read", "reset-completed")),
-      p.output(p.spawn("reset-read", "reset-completed")),
+      p.output(p.spawn("reset-retry", "reset-completed")),
+      p.output(p.spawn("reset-retry", "reset-completed")),
     ])
+    for (const child of [recovered, peer]) {
+      expect(child.result).toMatchObject({
+        error: null,
+        resetIntent: { requestOperationID: "reset-reset-completed", requestedRef: "main", targetCommit: original },
+      })
+    }
     expect({
       exit: peer.exit,
       id: peer.result.readiness.id,
@@ -91,6 +106,12 @@ test("a successor opens a completed reset and retries the same operation with re
       tracked: recovered.result.tracked,
       ready: recovered.result.readiness.ready,
     }).toEqual({ exit: 0, effects: 2, tracked: "retained reset operator bytes\n", ready: true })
+    const conflict = await p.output(p.spawn("reset-retry", "reset-completed", p.directory, "release"))
+    expect(conflict.result).toMatchObject({
+      error: { name: "WorktreeResetFailedError", data: { message: expect.stringContaining("immutable reset intent") } },
+      readiness: { id: recovered.result.readiness.id }, effects: 2, tracked: "retained reset operator bytes\n",
+    })
+    await p.git(["switch", "--detach", "HEAD"])
     const repeated = await p.output(p.spawn("reset-retry", "reset-completed"))
     expect({
       error: repeated.result.error,
@@ -103,13 +124,20 @@ test("a successor opens a completed reset and retries the same operation with re
       tracked: "retained reset operator bytes\n",
       id: recovered.result.readiness.id,
     })
+    expect(repeated.result.resetIntent).toEqual(recovered.result.resetIntent)
+    expect(await p.git(["-C", repeated.result.directory, "rev-parse", "HEAD"])).toBe(original)
+    await p.git(["switch", "release"])
     const newReset = await p.output(p.spawn("reset-new", "reset-completed"))
     expect({
       error: newReset.result.error,
       effects: newReset.result.effects,
       tracked: newReset.result.tracked,
       ready: newReset.result.readiness.ready,
-    }).toEqual({ error: null, effects: 3, tracked: "original tracked bytes\n", ready: true })
+    }).toEqual({ error: null, effects: 3, tracked: "release tracked bytes\n", ready: true })
+    expect(newReset.result.resetIntent).toMatchObject({
+      requestOperationID: "new-reset-completed", requestedRef: "release", targetCommit: release,
+    })
+    expect(await p.git(["-C", newReset.result.directory, "rev-parse", "HEAD"])).toBe(release)
     const originalRetry = await p.output(p.spawn("reset-retry", "reset-completed"))
     expect({
       error: originalRetry.result.error,
@@ -128,6 +156,7 @@ for (const cut of ["reset-hard-cut", "reset-startup-cut"]) {
       const name = cut
       expect((await p.output(p.spawn("reset-setup", name))).exit).toBe(0)
       expect((await p.output(p.spawn(cut, name))).exit).toBe(23)
+      await p.git(["switch", "--detach", "HEAD"])
       const recovered = await p.output(p.spawn("reset-read", name))
       expect({
         exit: recovered.exit,
@@ -413,8 +442,12 @@ test("formal Project deletion and recreation retain the old reset request genera
   try {
     const name = "reset-generation"
     const original = await p.output(p.spawn("reset-setup", name))
-    expect((await p.output(p.spawn("reset-populated-cut", name))).exit).toBe(23)
-    expect((await p.output(p.spawn("reset-read", name))).result.readiness.ready).toBe(true)
+    // The generation change requires a real project deletion, so crash at
+    // the populated checkpoint without injecting an unapproved local edit.
+    expect((await p.output(p.spawn("reset-clean-populated-cut", name))).exit).toBe(23)
+    expect((await p.output(p.spawn("reset-read", name))).result).toMatchObject({
+      readiness: { ready: true }, tracked: original.result.tracked, effects: 2,
+    })
     const deletion = await p.output(p.spawn("reset-delete", name))
     expect(deletion.result.deletion.status).toBe("committed")
     const current = await p.output(p.spawn("reset-setup", name))

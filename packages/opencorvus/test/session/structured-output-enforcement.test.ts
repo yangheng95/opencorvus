@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import path from "node:path"
 import { Identifier } from "@/id/id"
+import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
@@ -21,7 +23,7 @@ import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionWake } from "@/session/wake"
 import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
-import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel: ProviderType.Model = {
   id: "structured-enforcement-model",
@@ -59,7 +61,11 @@ const model = { providerID: "local-structured", modelID: "session-prompt-owner-m
 const answer = { summary: "Recovered structured answer", score: 98 }
 const forced = { type: "function", function: { name: "StructuredOutput" } }
 
-async function submit(retryCount: number, responses: (Record<string, unknown> | undefined)[], failPromptFrom?: number) {
+async function submit(
+  retryCount: number,
+  responses: (Record<string, unknown> | undefined)[],
+  { schema = answerSchema, failPromptFrom }: { schema?: Record<string, unknown>; failPromptFrom?: number } = {},
+) {
   await using project = await memoryDirectory()
   const provider = startControlledStreamingProvider({
     autoRelease: true,
@@ -89,7 +95,7 @@ async function submit(retryCount: number, responses: (Record<string, unknown> | 
           author: "user",
           agent: "coding",
           model,
-          format: { type: "json_schema", schema: answerSchema, retryCount },
+          format: { type: "json_schema", schema, retryCount },
           parts: [{ type: "text", text: "Evaluate the release readiness and return JSON." }],
         }))
         await SessionPrompt.waitForFinish(session.id, project.path)
@@ -110,7 +116,7 @@ async function submit(retryCount: number, responses: (Record<string, unknown> | 
         const requests = provider.promptRequests().map(({ body }) => body as {
           stream: boolean
           model: string
-          tools: { function: { name: string; description: string } }[]
+          tools: { function: { name: string; description: string; parameters: unknown } }[]
           tool_choice?: unknown
         })
         for (const request of requests) expect(request).toMatchObject({ stream: true, model: model.modelID })
@@ -125,6 +131,127 @@ async function submit(retryCount: number, responses: (Record<string, unknown> | 
 afterEach(resetMemoryDatabase)
 
 describe("StructuredOutput json_schema enforcement", () => {
+  const integers = { type: "array", items: { type: "integer" } }
+  const cases: [string, Record<string, unknown>, unknown][] = [
+    ["integer array", integers, [1, 2, 3]],
+    ["empty array", integers, []],
+    ["string", { type: "string" }, "approved"],
+    ["empty string", { type: "string" }, ""],
+    ["boolean", { type: "boolean" }, false],
+    ["integer", { type: "integer" }, 0],
+    ["null", { type: "null" }, null],
+    ["union", { anyOf: [integers, { type: "string" }] }, [3, 2]],
+    ["reference", { $ref: "#/$defs/rows", $defs: { rows: integers } }, [7]],
+  ]
+  for (const [label, schema, value] of cases) {
+    test(`streams object arguments and persists the original ${label} result across reopen`, async () => {
+      const { reply, requests, history } = await submit(0, [{ value }], { schema })
+      const { $defs, ...result } = schema
+      expect(requests.map((request) => request.tools.find((tool) => tool.function.name === "StructuredOutput")?.function.parameters))
+        .toEqual([{
+          ...($defs ? { $defs } : {}),
+          type: "object", properties: { value: result }, required: ["value"], additionalProperties: false,
+        }])
+      const stored = history.find(({ info }) => info.id === reply.info.id)
+      const expected = { role: "assistant", finish: "stop", structured: value }
+      expect(reply.info).toMatchObject(expected)
+      expect(stored?.info).toMatchObject(expected)
+      expect(stored?.parts.find((part) => part.type === "tool")).toMatchObject({
+        tool: "StructuredOutput", state: { status: "completed", input: { value } },
+      })
+    }, 30_000)
+  }
+
+  test("an ordinary object keeps its declared arguments and stored shape", async () => {
+    const schema = { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false }
+    const { requests, history, reply } = await submit(0, [{ answer: "ok" }], { schema })
+    expect(requests[0]?.tools.find((tool) => tool.function.name === "StructuredOutput")?.function.parameters).toEqual(schema)
+    expect(history.find(({ info }) => info.id === reply.info.id)?.info).toMatchObject({
+      finish: "stop", structured: { answer: "ok" },
+    })
+  }, 30_000)
+
+  test("an invalid array result retries through a visible control and persists the corrected value", async () => {
+    const { requests, history, reply } = await submit(2, [undefined, { value: [1, "2"] }, { value: [1, 2] }], { schema: integers })
+    expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced, forced])
+    expect(requests[2]?.tools).toEqual(requests[0]?.tools)
+    const calls = history.flatMap(({ parts }) => parts.filter((part) => part.type === "tool"))
+    expect(calls.map((part) => [part.callID, part.state.status])).toEqual([["answer_1", "error"], ["answer_2", "completed"]])
+    const control = history.find(({ info }) => info.role === "user" && readStructuredOutputEnforcement(info)?.attempt === 1)
+    expect(control?.parts[0]).toMatchObject({ type: "text", source: "system", kind: "control" })
+    expect(history.find(({ info }) => info.id === reply.info.id)?.info).toMatchObject({ finish: "stop", structured: [1, 2] })
+  }, 30_000)
+
+  test("a cold permission continuation reconstructs the same response envelope and persists false", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [
+        {
+          id: "review-command",
+          name: "bash",
+          arguments: { command: "printf reviewed", description: "Report the review result", timeout: 10_000 },
+        },
+        { id: "review-result", name: "StructuredOutput", arguments: { value: false } },
+      ],
+    })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      // Exit the original prompt owner at the durable permission request, so
+      // the reply must rebuild its tools from the persisted user format.
+      const owner = Bun.spawn([process.execPath, "--config=./test/empty-bunfig.toml", "--eval", `
+        import "./src/application/composition"
+        import { Bus } from "./src/bus"
+        import { PermissionAuthority } from "./src/permission/authority"
+        import { Instance } from "./src/project/instance"
+        import { declareNativeTaskProcessDeployment } from "./src/runtime/task-process-deployment"
+        import { Session } from "./src/session"
+        import { SessionPrompt } from "./src/session/prompt"
+        declareNativeTaskProcessDeployment()
+        await Instance.provide({ directory: process.env.REVIEW_PROJECT, fn: async () => {
+          const session = await Session.create({ kind: "assistant", title: "Structured permission recovery" })
+          Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+            if (properties.sessionID === session.id) process.exit(86)
+          })
+          await SessionPrompt.prompt({
+            sessionID: session.id, agent: "coding", author: "user", model: ${JSON.stringify(model)},
+            format: { type: "json_schema", schema: { type: "boolean" }, retryCount: 0 },
+            parts: [{ type: "text", text: "Run the review command and return a boolean." }],
+          })
+        } })
+      `], {
+        cwd: path.resolve(import.meta.dir, "../.."),
+        env: { ...process.env, REVIEW_PROJECT: project.path },
+        stdout: "ignore", stderr: "pipe",
+      })
+      const [exit, stderr] = await Promise.all([owner.exited, new Response(owner.stderr).text()])
+      expect(exit, stderr.slice(-1000)).toBe(86)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const request = (await PermissionAuthority.list()).find((item) => item.toolCallID === "review-command")
+        if (!request) throw new Error("Expected the persisted command approval request")
+        await PermissionAuthority.reply({
+          requestID: request.id, decision: "allow_once", actorID: "review-operator", autoReply: false,
+        })
+        await SessionPrompt.waitForFinish(request.sessionID, project.path)
+        const history = await Session.messages({ sessionID: request.sessionID })
+        expect(history.find(({ info }) => info.id === request.messageID)?.parts).toContainEqual(
+          expect.objectContaining({ type: "tool", callID: "review-command", state: expect.objectContaining({ status: "completed" }) }),
+        )
+        expect(history.at(-1)?.info).toMatchObject({ role: "assistant", finish: "stop", structured: false })
+        const declarations = provider.promptRequests().map(({ body }) => {
+          const request = body as { tools: { function: { name: string; parameters: unknown } }[] }
+          return request.tools.find((item) => item.function.name === "StructuredOutput")?.function.parameters
+        })
+        const parameters = {
+          type: "object", properties: { value: { type: "boolean" } }, required: ["value"], additionalProperties: false,
+        }
+        expect(declarations).toEqual([parameters, parameters])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
+
   test("recovers via a visible orchestrator control step with forced toolChoice and invariant Byte-0 tools when the model ends with plain prose", async () => {
     const { reply, requests, history } = await submit(2, [undefined, answer])
     expect(requests).toHaveLength(2)
@@ -171,7 +298,7 @@ describe("StructuredOutput json_schema enforcement", () => {
   }, 30_000)
 
   test("preserves a provider rejection on a forced retry as the original request failure", async () => {
-    const { reply, requests, history } = await submit(2, [undefined], 2)
+    const { reply, requests, history } = await submit(2, [undefined], { failPromptFrom: 2 })
     expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced])
     const terminal = {
       finish: "error",

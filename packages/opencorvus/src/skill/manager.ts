@@ -2,6 +2,8 @@ import { createSkillSources } from "./manager-sources"
 import * as Bundles from "./manager-bundles"
 import { type ParsedSkillRoot, replaceSkillDirectories, replaceSkillDirectory } from "./manager-replacement"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { HTTPException } from "hono/http-exception"
+import { badRequestBody } from "@/server/error"
 import { isDeepStrictEqual } from "node:util"
 import path from "path"
 import z from "zod"
@@ -209,9 +211,9 @@ export namespace SkillManager {
       withSkillSourceMutation(`market:${identity.id}`, async () => {
         const inspected = await Bundles.inspectMarketBundle(identity.id, trustForSource, recommendedPolicy)
         if (inspected.detail.hash !== input.expected_hash) {
-          throw new Error(
-            `Skill Market bundle changed after inspection: expected ${input.expected_hash}, received ${inspected.detail.hash}`,
-          )
+          const message = `Skill Market bundle changed after inspection: expected ${input.expected_hash}, received ${inspected.detail.hash}`
+          const body = badRequestBody(message, [{ code: "skill_market_hash_mismatch", path: ["expected_hash"], message }])
+          throw new HTTPException(400, { message, res: Response.json(body, { status: 400 }) })
         }
         await assertMarketTargetOwnership(target, identity.id)
         const policy = input.policy ?? inspected.detail.recommended_policy

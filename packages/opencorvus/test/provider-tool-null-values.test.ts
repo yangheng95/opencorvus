@@ -36,6 +36,62 @@ async function captureStructured(schema: Record<string, unknown>, value: Record<
   return captured
 }
 
+test("strict structured arguments decode scalar, array and union values exactly once", async () => {
+  const rows = { type: "array", items: { type: "integer" } }
+  const union = { anyOf: [rows, { type: "string" }, { type: "object", properties: { value: { type: "integer" } }, required: ["value"] }] }
+  const cases: [Record<string, unknown>, unknown][] = [
+    [rows, [1, 2, 3]], [rows, []], [{ type: "string" }, "approved"], [{ type: "string" }, ""],
+    [{ type: "boolean" }, false], [{ type: "integer" }, 0], [{ type: "number" }, 1.25],
+    [{ type: "null" }, null], [{ type: ["null", "object"] }, null],
+    [union, [2, 3]], [union, "ok"], [union, { value: 0 }],
+    [{ enum: [false, null, "approved"] }, false], [{}, null],
+  ]
+  for (const [schema, value] of cases) expect(await captureStructured(schema, { value })).toEqual(value)
+  const direct = { type: "object", properties: { value: { type: "boolean" } }, required: ["value"] }
+  expect(await captureStructured(direct, { value: false })).toEqual({ value: false })
+  expect(await captureStructured({ ...direct, type: ["object"] }, { value: true })).toEqual({ value: true })
+  expect(await captureStructured({
+    $schema: "http://json-schema.org/draft-07/schema#",
+    type: "array",
+    items: [{ type: "integer" }, { type: "boolean" }],
+    additionalItems: false,
+  }, { value: [0, false] })).toEqual([0, false])
+})
+
+test("strict response envelopes retain both definition maps and rebase recursive and branch references", async () => {
+  const schema = {
+    $ref: "#/$defs/list",
+    $defs: { list: { type: "array", items: { $ref: "#/definitions/count" } } },
+    definitions: { count: { type: "integer", minimum: 0 } },
+  }
+  expect(await captureStructured(schema, { value: [0, 1, 2] })).toEqual([0, 1, 2])
+  const recursive = {
+    oneOf: [
+      { type: "integer" },
+      { type: "array", items: { $ref: "#" } },
+      { type: "object", properties: { value: { $ref: "#/oneOf/0" } }, required: ["value"] },
+    ],
+  }
+  const tree = [0, [1, { value: 2 }]]
+  expect(await captureStructured(recursive, { value: tree })).toEqual(tree)
+})
+
+test("structured validation reports a typed error for invalid referenced values or malformed envelopes", async () => {
+  const schema = { $ref: "#/$defs/count", $defs: { count: { type: "integer", minimum: 0 } } }
+  const captured: unknown[] = []
+  const prepared = SessionLoop.prepareProviderTool({
+    name: "StructuredOutput",
+    source: "structured",
+    model,
+    tool: SessionLoop.createStructuredOutputTool({ schema, onSuccess: (value) => captured.push(value) }),
+  })
+  for (const input of [{ value: -1 }, { value: "0" }, {}, { value: 0, extra: true }, 0]) {
+    await expect(prepared.execute!(input, options)).rejects.toBeInstanceOf(Message.StructuredOutputPayloadError)
+  }
+  await prepared.execute!({ value: 0 }, options)
+  expect(captured).toEqual([0])
+})
+
 test("captures real null values accepted by const, enum, unrestricted and boolean schemas", async () => {
   expect(
     await captureStructured(
