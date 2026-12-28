@@ -128,18 +128,18 @@
 }
 
 .changes-file-pane .change-row .oc-file-row__name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .changes-file-pane .change-row .oc-file-row__copy:not(:has(.oc-file-row__prefix)) .oc-file-row__name {
-  flex-shrink: 0;
-  max-inline-size: 100%;
+  flex: 0 1 auto;
+  max-inline-size: 62%;
 }
 
 .changes-file-pane .change-row .oc-file-row__detail {
   flex: 1 1 0;
   min-width: 0;
-  max-width: 56%;
+  max-width: none;
 }
 
 .change-status {

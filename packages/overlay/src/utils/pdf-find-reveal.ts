@@ -62,11 +62,11 @@ export function computePdfFindRevealPlan(input: PdfFindRevealInput): PdfFindReve
   ) {
     const stickyBottom = outerRectTop + Math.max(0, stickyFindHeight)
     const remainingOuterScroll = Math.max(0, outerMaxScrollTop - outerScrollTop)
-    // When a short split pane has a scrollable outer preview container and the
-    // non-sticky toolbar pushes the PDF viewport below the sticky Find bar,
-    // scroll the outer container past the toolbar so the PDF opens directly
-    // beneath the sticky Find bar.
-    if (remainingOuterScroll > 0 && innerRectTop > stickyBottom) {
+    const unscrolledVisibleHeight = Math.max(0, Math.min(innerRectBottom, outerRectBottom) - Math.max(innerRectTop, stickyBottom))
+    // Only scroll the outer preview container past its non-sticky toolbar when
+    // the visible PDF window beneath the Find bar is cramped (< 140px, e.g. a
+    // short split pane). Medium/tall panes keep the toolbar completely intact.
+    if (remainingOuterScroll > 0 && innerRectTop > stickyBottom && unscrolledVisibleHeight < 140) {
       outerScrollTopDelta = Math.min(innerRectTop - stickyBottom, remainingOuterScroll)
     }
     const shiftedInnerTop = innerRectTop - outerScrollTopDelta

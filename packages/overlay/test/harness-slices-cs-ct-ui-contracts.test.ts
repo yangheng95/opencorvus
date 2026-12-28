@@ -71,6 +71,22 @@ describe("Slice CT pure UI contract helpers", () => {
     const resultingMatchBottom = resultingMatchTop + 18
     expect(resultingMatchTop).toBeGreaterThanOrEqual(538 + 8)
     expect(resultingMatchBottom).toBeLessThanOrEqual(701 - 8)
+
+    // Medium pane with >=140px reading height below Find bar keeps outer toolbar unclipped
+    const mediumPlan = computePdfFindRevealPlan({
+      matchTop: 320,
+      matchBottom: 336,
+      matchLeft: 64,
+      innerRectTop: 266,
+      innerRectBottom: 446,
+      innerRectLeft: 20,
+      outerRectTop: 113,
+      outerRectBottom: 446,
+      outerScrollTop: 0,
+      outerMaxScrollTop: 15,
+      stickyFindHeight: 69,
+    })
+    expect(mediumPlan.outerScrollTopDelta).toBe(0)
   })
 
   test("CT-05: disambiguateChangeRowPaths preserves unique basenames and computes shortest unique parent suffix for colliding files", () => {
