@@ -114,8 +114,36 @@
 
 ---
 
-## 五、实施与实机复验结果（待实施完成后回填）
+## 五、实施与实机复验结果
 
-- 提交记录：待回填
-- 测试与检查记录：待回填
-- 端口 `18697` 实机与可见 GUI Chromium 高分辨率视觉复核记录：待回填
+1. **交付提交集合（基线 `75343b662` 之上的 5 个精确作用域提交，零混入并发兄弟脏文件）**
+   - `1918515c9` — `docs(specs): add Slices CS-CT real-machine audit and remediation plan`
+   - `e93ea6fa4` — `fix(opencorvus): remediate Slices CS & CS-2 worktree preflight, strict query/rrule/model/CLI/PTY parity, rewind ownership, task session anchor, delay continuation, and habit guard coverage`（18 文件，覆盖 `CS-01`–`CS-07` 与 `CS2-01`–`CS2-05` 全部 12 项后端/协议/CLI 修复 + 9 项正向契约测试）
+   - `106f3069d` — `fix(overlay): remediate Slice CT split terminal focus, stacked diff views, tree chevron rail, short split PDF find reveal, and git review filename disambiguation`（20 文件，覆盖 `CT-01`–`CT-05` 全部 5 项桌面端工作台界面修复 + 4 项纯 TypeScript 单元契约）
+   - `b9e2672ce` — `chore(sdk): regenerate OpenAPI, JS SDK, and API docs for Slices CS-CT`（4 文件，基于隔离纯净 `HEAD` 快照同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/types.gen.ts` 与中英文 API 文档）
+   - `ca769002c` — `fix(overlay): preserve medium split PDF toolbar and reclaim Git Review disambiguation width`（3 文件，基于首轮高分辨率视觉审图补强 `CT-04` 中高分栏工具栏保全阈值与 `CT-05` 行内区分路径完整展示宽度）
+   - 本提交 — 回填实机复验数据与视觉复核结果。
+
+2. **自动化测试、静态拓扑与构建校验**
+   - 后端正向契约测试 `packages/opencorvus/test/harness-slices-cs-ct-backend-remediation.test.ts`：**9 pass / 0 fail / 65 expect()**；叠加既有回归 `harness-round13-ba-bb-remediation.test.ts`（8/8）、`harness-round15-bi-bj-bk-remediation.test.ts`（7/7）、`test/session/habit-guard.test.ts`（9/9）、`test/scheduling-occurrence-ddl-lineage.test.ts`（9/9）、`test/mission-task-duplex-snapshot.test.ts`（8/8）、`test/orchestrator-mission-resume-provenance.test.ts`（2/2）全部通过。
+   - `bun run check:module-topology`：**通过**（2,148 模块，0 静态环，0 服务环，11 clean imports passed）。
+   - `bun run --cwd packages/opencorvus typecheck`：**通过**（0 errors）。
+   - 前端纯逻辑契约 `packages/overlay/test/harness-slices-cs-ct-ui-contracts.test.ts`：**4 pass / 0 fail / 22 expect()**；`check:i18n`（2 locales, 6,052 top-level keys）与 `packages/overlay typecheck` **通过**。
+   - 隔离 `HEAD` 快照构建与接口检查：`packages/sdk/js build`、`docs:api`、`api:routes-check`（73 files, 14 streams clean）、`docs:check`（483 ops, 29 groups）、`packages/sdk/js typecheck`、`packages/overlay build`（`main-CupSLcni.js` + `PdfPreview-BthmNjlY.js`、`renderer public surface check passed`）**全部通过**。
+   - `bun run check:architecture-index`：**通过**。
+
+3. **端口 `18697` 实机服务与可见有头 GUI Chromium 高分辨率视觉复核**
+   - **HTTP & CLI 实机校验（`127.0.0.1:18697`，隔离 `verify-home-ct` + `work-ct/harbor-studio`，零 LLM 调用，`AUTH_FILES=0`，`pageerror=0`）**：
+     - `CS-01`：非 Git 项目创建 `executionMode: "worktree"` 定时自动化返回 HTTP `412 WorktreeNotGitError`（已杜绝入库与 5× 跨重启重试）。
+     - `CS-02`：`POST /global/automations?validateOnly=true`、`POST /file/item?dryRun=true`、`POST /pty?validateOnly=true`、`POST /expert-squad/import-file?validateOnly=true` 全部返回 HTTP `400`。
+     - `CS-03`：`EXRULE;TZID=UTC:FREQ=WEEKLY` 与 `EXDATE;VALUE=DATE:20300102T080000Z` 均返回 HTTP `400`。
+     - `CS-05`：`model.extra` 返回 HTTP `400`。
+     - `CS-06`：CLI `config path --global=false --project=true --json` 退出码 `0` 输出项目 `opencorvus.jsonc` 路径；`--global=true --project=true` 退出码 `1` 报错互斥。
+     - `CS-07`：`POST /pty` 空白标题返回 HTTP `400`，实时 `GET /doc` 返回 `{"type":"string","minLength":1,"pattern":"\\S"}`。
+   - **可见有头 GUI Chromium（`headless: false`, `deviceScaleFactor: 1`, `0 pageerror`）高分辨率人工审图清单（6 张全视口 PNG 均已高分辨率逐图确认通过）**：
+     - `verify-ct01-pty-split.png`（`CT-01` P1）：`Ctrl+Shift+5` 拆分后 `activePaneIndex="1"`，键盘直接键入 `echo CT01_TYPED_OK` 与工具栏已存片段 `Greeting`（`echo CT01_SNIPPET_OK`）均命中底部窗格 2（`p0Typed=false, p1Typed=true, p0Snippet=false, p1Snippet=true`），关闭分栏后光标干净归还窗格 1。
+     - `verify-ct02-diff-stacked.png`（`CT-02` P2）：`1280×720` 深色 `110%` 窄右栏（`viewportWidth=378`）开启自动换行与双侧 Find，`layout="stacked"`、`spacerCount=0`、`scrollHeight=388`（原 55,000px 空白膨胀彻底消除），`v1.0`（175px 红线/行内删改高亮）与 `v1.1`（213px 绿线/行内增改高亮）紧凑可读。
+     - `verify-ct03-tree-align.png`（`CT-03` P3）：`Harbor Teams Hierarchy` 展开全量节点后，同级分支与叶子节点 `Crane Operations Team` / `Dock Crew Team` / `Night Patrol Unit` / `Beacon Crew` / `Safety Inspector Team` 均精确对齐 `left=1125.0px`（0.0px 错位），子节点 `Beacon Technician` 清晰缩进至 `1145.0px`（+20.0px）。
+     - `verify-ct04-pdf-split-find.png` 与 `verify-ct04-pdf-short-split.png`（`CT-04` P2）：在 `1280×720` `110%` 极矮 `197px` 分栏中，搜索 `Beacon` 步进至 `5 of 20 matches` / `6 of 20 matches` 时，粘性 Find 栏平齐置顶无半截工具栏裁切，橙色高亮匹配词 `Beacon`（`y=221..230`）居中完整可见（`findVisiblyInside=true, matchVisiblyInside=true`）。
+     - `verify-ct05-git-disambiguate.png`（`CT-05` P3）：`Review -> Git` 19 项变更中的 10 个同名 `system.md` 全部显示完整唯一尾部父目录（`…/close-integrity-reviewer`、`…/close-workload-planner` 等，`uniqueDetails=10/10`），且 10 个 `Mark reviewed` 按钮具备唯一无障碍标签（`Mark reviewed: <parent>/system.md`，`uniqueArias=10/10`）。
+
