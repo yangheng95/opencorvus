@@ -3,7 +3,10 @@ import { storageDir, withAttachmentPairLock } from "./attachment-store-sweep"
 import { SAFE_EXTENSION_RE, mimeFromPath, parseValidMimeType as parseValidAttachmentMimeType, sameMimeIdentity, extensionFor } from "./attachment-names"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
-import { renameSync } from "node:fs"
+import fileSystem, { lstatSync, renameSync, type Stats } from "node:fs"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
+import { admitAttachmentBinding, hasAttachmentBinding } from "./attachment-retention"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
 import { ATTACHMENT_IMAGE_DISPLAY_VARIANT } from "@opencorvus-ai/transport-protocol"
@@ -21,6 +24,22 @@ export namespace AttachmentStore {
   export const listOnDisk = sweepOwner.listOnDisk
   export const collectReferencedShas = sweepOwner.collectReferencedShas
   export const sweep = sweepOwner.sweep
+
+  export const ReferencedError = NamedError.create(
+    "AttachmentReferencedError",
+    z.object({ message: z.string(), url: z.string(), reason: z.enum(["referenced", "binding"]) }),
+  )
+  export const DeletionReceipt = z.discriminatedUnion("status", [
+    z.object({ status: z.literal("deleted"), url: z.string(), bytesFreed: z.number().int().nonnegative() }),
+    z.object({
+      status: z.literal("retry"),
+      url: z.string(),
+      phase: z.enum(["blob", "metadata"]),
+      code: z.enum(["EBUSY", "EPERM", "EACCES"]),
+      bytesFreed: z.number().int().nonnegative(),
+    }),
+  ]).meta({ ref: "AttachmentDeletionReceipt" })
+  export type DeletionReceipt = z.infer<typeof DeletionReceipt>
 
   export import prepareContent = content.prepareContent
   export import describe = content.describe
@@ -242,6 +261,7 @@ export namespace AttachmentStore {
             message: `Attachment ${reference.url} is already published as ${published.reference.mime}; requested ${mime}.`,
           })
         }
+        await admitAttachmentBinding(abs)
         if (published.intact) {
           if (published.reference) item.reference = published.reference
           return stage(index + 1)
@@ -343,6 +363,81 @@ export namespace AttachmentStore {
     return parseReferenceMetadata(text, { projectID, name })
   }
 
+  function sameFile(before: Stats | undefined, after: Stats | undefined) {
+    if (!before || !after) return before === after
+    return before.dev === after.dev && before.ino === after.ino && before.size === after.size &&
+      before.ctimeMs === after.ctimeMs && before.mtimeMs === after.mtimeMs
+  }
+
+  /** Only an explicit operator request may retire a publication. The SQLite
+   * writer spans the live-set read and both unlinks, with no asynchronous gap.
+   * Remove the blob first so a failed cleanup retains its canonical receipt. */
+  export async function deletePublished(input: {
+    projectID: string
+    generation: string
+    worktree: string
+    name: string
+    signal?: AbortSignal
+  }): Promise<DeletionReceipt> {
+    const { projectID, name } = input
+    const url = `${ROUTE_PREFIX}/${projectID}/${name}`
+    const missing = () => new NotFoundError({ message: "Attachment not found" })
+    if (!ATTACHMENT_WRITE_URL_PATTERN.test(url)) throw missing()
+    const abs = resolveAbsolute(projectID, name)
+    if (!abs || abs !== path.resolve(storageDir(input.worktree), name)) throw missing()
+    const metadata = metadataPath(abs)
+    try {
+      return await withAttachmentPairLock(abs, async () => {
+        const sidecar = await fs.lstat(metadata)
+        if (!sidecar.isFile()) throw missing()
+        const reference = await readReferenceUnlocked(projectID, name, abs)
+        const blob = lstatSync(abs, { throwIfNoEntry: false })
+        if (blob) {
+          if (!blob.isFile() || blob.size !== reference.size) throw missing()
+          const verifier = createContentVerifier(reference)
+          for await (const chunk of fileSystem.createReadStream(abs, { signal: input.signal })) verifier.update(chunk)
+          verifier.finish()
+        }
+        const binding = await hasAttachmentBinding(abs)
+        input.signal?.throwIfAborted()
+        return Database.immediateTransaction((db): DeletionReceipt => {
+          const owner = Project.occurrence(projectID)
+          if (owner?.generation !== input.generation || owner.project.worktree !== input.worktree ||
+              resolveAbsolute(projectID, name) !== abs || reference.url !== url) throw missing()
+          Project.assertDurableAdmissionOpen(db, projectID)
+          const referenced = collectReferencedShas(projectID).get(projectID)?.has(reference.sha)
+          if (referenced || binding) {
+            throw new ReferencedError({
+              url,
+              reason: referenced ? "referenced" : "binding",
+              message: "The attachment is retained by a durable reference or an active binding.",
+            })
+          }
+          if (!sameFile(blob, lstatSync(abs, { throwIfNoEntry: false })) ||
+              !sameFile(sidecar, lstatSync(metadata, { throwIfNoEntry: false }))) throw missing()
+          let bytesFreed = 0
+          for (const phase of ["blob", "metadata"] as const) {
+            try {
+              fileSystem.unlinkSync(phase === "blob" ? abs : metadata)
+              if (phase === "blob") bytesFreed = reference.size
+            } catch (error) {
+              const code = (error as NodeJS.ErrnoException).code
+              if (code === "ENOENT") continue
+              if (code === "EBUSY" || code === "EPERM" || code === "EACCES") {
+                return { status: "retry", phase, url, code, bytesFreed }
+              }
+              throw error
+            }
+          }
+          return { status: "deleted", url, bytesFreed }
+        })
+      }, input.signal)
+    } catch (error) {
+      if (hasNodeErrorCode(error, "ENOENT") || hasNodeErrorCode(error, "ENOTDIR")) throw missing()
+      throw error
+    }
+  }
+
   /** Read the canonical metadata sidecar for a stored attachment reference. */
   export async function readReference(projectID: string, name: string, signal?: AbortSignal): Promise<Reference> {
     const abs = resolveAbsolute(projectID, name)
@@ -423,6 +518,7 @@ export namespace AttachmentStore {
           message: `Attachment ${reference.url} is already published as ${reference.mime}; requested ${input.mime}.`,
         })
       }
+      await admitAttachmentBinding(abs)
       return { reference, bytes }
     }
     // A file already locked by a writer must not consume a read slot.

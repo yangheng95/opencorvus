@@ -22,6 +22,7 @@ import { StreamTransportRoutes } from "./routes/transport"
 import z from "zod"
 import { AuthRoutes } from "./routes/auth"
 import { GlobalRoutes } from "./routes/global"
+import { operatorAccess } from "./routes/global-conversations"
 import {
   AUTOMATION_HAS_MORE_HEADER,
   AUTOMATION_NEXT_CURSOR_HEADER,
@@ -35,6 +36,7 @@ import { selectProjectDirectory } from "./directory"
 import { Filesystem } from "@/util/filesystem"
 import { projectRouteAllowsRegistration, projectRouteContextKind } from "./project-route-context"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
+import { withAttachmentAdmissions } from "@/storage/attachment-retention"
 
 async function enterBoundedProjectRuntime<R>(run: () => Promise<R>): Promise<R> {
   try {
@@ -110,6 +112,7 @@ export function createHttpApp(
         return basicAuth({
           username,
           password,
+          onAuthSuccess: operatorAccess.grant,
           invalidUserMessage: {
             name: "UnauthorizedError",
             data: { message: "Unauthorized" },
@@ -176,6 +179,7 @@ export function createHttpApp(
           ],
         }),
       )
+      .use((c, next) => c.req.method === "GET" || c.req.method === "HEAD" ? next() : withAttachmentAdmissions(next))
       .route("/global/transport", StreamTransportRoutes())
       .route("/global", GlobalRoutes())
       .route("/auth", AuthRoutes())

@@ -1,5 +1,5 @@
 import { NamedError } from "@opencorvus-ai/util/error"
-import { NodeProcess } from "@opencorvus-ai/util/process-node"
+import { launchDetached, LaunchReceipt, type CommandSpec } from "./launch"
 import z from "zod"
 import { Plugin } from "@/plugin"
 import { TerminalProfile } from "@/system-terminal/profile"
@@ -20,15 +20,8 @@ export namespace SystemTerminal {
   })
   export type OpenInput = z.infer<typeof OpenInput>
 
-  export const OpenResponse = z.object({ ok: z.boolean() }).meta({ ref: "SystemTerminalOpenResponse" })
-  export type OpenResponse = z.infer<typeof OpenResponse>
-
-  export interface CommandSpec {
-    command: string
-    args: string[]
-    detached?: boolean
-    windowsVerbatimArguments?: boolean
-  }
+  export const OpenResponse = LaunchReceipt
+  export type OpenResponse = LaunchReceipt
 
   export interface BuildOptions {
     platform: NodeJS.Platform
@@ -130,15 +123,17 @@ export namespace SystemTerminal {
     return argv.map(cmdQuote).join(" ")
   }
 
-  function windowsStartCommandLine(options: BuildOptions, argv: string[]): string {
-    if (argv.length === 0) {
-      throw new ConfigError({ message: "System terminal launcher target is required" })
+  function windowsConsoleLauncher(options: BuildOptions, target: CommandSpec): CommandSpec {
+    // cmd /k already has a verbatim, double-quoted command line.
+    const args = target.windowsVerbatimArguments
+      ? [...target.args.slice(0, -1).map(cmdQuote), target.args.at(-1)!]
+      : target.args.map(cmdQuote)
+    const line = [cmdQuote(target.command), ...args].join(" ")
+    return {
+      command: unwrapCommandQuotes(options.terminalApp),
+      args: ["/d", "/s", "/c", `"start "" /D ${cmdQuote(options.cwd)} ${line}"`],
+      windowsVerbatimArguments: true,
     }
-    return `start "" /D ${cmdQuote(options.cwd)} ${cmdCommandLine(argv)}`
-  }
-
-  function windowsConsoleLauncherArgs(options: BuildOptions, argv: string[]): string[] {
-    return [unwrapCommandQuotes(options.terminalApp), "/d", "/s", "/c", `"${windowsStartCommandLine(options, argv)}"`]
   }
 
   function shellLine(options: BuildOptions): string {
@@ -158,8 +153,6 @@ export namespace SystemTerminal {
     }
     const profileCommand = unwrapCommandQuotes(options.profile.command)
     if (options.profile.icon === "powershell") {
-      // Launch the coding CLI as PowerShell's foreground command so the CLI
-      // owns the session instead of relying on a brittle wrapper shell.
       const command = `& ${argv.map(powerShellQuote).join(" ")}`
       return {
         command: profileCommand,
@@ -185,9 +178,8 @@ export namespace SystemTerminal {
       if (options.command) {
         return windowsExternalCommandSpec(options, argv)
       }
-      const command = windowsInteractiveArgv(options)
-      const launcher = windowsConsoleLauncherArgs(options, command)
-      return { command: launcher[0], args: launcher.slice(1), detached: true, windowsVerbatimArguments: true }
+      const [command, ...args] = windowsInteractiveArgv(options)
+      return windowsConsoleLauncher(options, { command, args })
     }
 
     if (options.platform === "darwin") {
@@ -206,61 +198,49 @@ export namespace SystemTerminal {
     }
   }
 
-  async function launch(spec: CommandSpec, cwd: string, profile?: TerminalProfile.Resolved): Promise<OpenResponse> {
+  async function launch(options: BuildOptions & { profile?: TerminalProfile.Resolved }): Promise<OpenResponse> {
+    const { cwd, profile, platform } = options
     const { env } = await Plugin.trigger("shell.env", { cwd }, { env: {} })
-    let child: Awaited<ReturnType<typeof NodeProcess.spawn>>
-    try {
-      child = await NodeProcess.spawn({
-        command: { executable: spec.command, args: spec.args },
-        cwd,
-        ownership: "detached",
-        env: TerminalProfile.environment(profile, env),
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-        windowsHide: false,
-        windowsVerbatimArguments: spec.windowsVerbatimArguments ?? false,
-      })
-    } catch (error) {
-      throw new ConfigError({ message: error instanceof Error ? error.message : String(error) })
-    }
-
-    let earlyExit: number | undefined
-    try {
-      earlyExit = await new Promise<number | undefined>((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          cleanup()
-          resolve(undefined)
-        }, 300)
-        timeout.unref?.()
-        const cleanup = () => {
-          clearTimeout(timeout)
+    const windows = platform === "win32"
+    const [command, ...args] = options.command ? commandArgv(options)
+      : windows ? windowsInteractiveArgv(options) : interactiveShellArgv(options)
+    const environment = TerminalProfile.environment(profile, env)
+    if (windows) environment.BUN_BE_BUN = "1"
+    // Windows batch programs are executed by their command interpreter.
+    // Keep the resolved program and its arguments in the existing cmd encoder.
+    const target = windows && /\.(?:cmd|bat)$/i.test(command)
+      ? {
+          command: resolveExecutable(process.env.ComSpec?.trim() || "cmd.exe"),
+          args: ["/d", "/s", "/c", `"${cmdCommandLine([command, ...args])}"`],
+          windowsVerbatimArguments: true,
         }
-        void child.terminal.then(
-          (receipt) => {
-            cleanup()
-            resolve(receipt.exitCode ?? 1)
-          },
-          (error) => {
-            cleanup()
-            reject(error)
-          },
-        )
-      })
-    } catch (error) {
-      throw new ConfigError({ message: error instanceof Error ? error.message : String(error) })
-    }
-    if (typeof earlyExit === "number" && earlyExit !== 0) {
-      throw new ConfigError({ message: `System terminal launcher exited with code ${earlyExit}: ${spec.command}` })
-    }
-    if (earlyExit === undefined) child.unref()
-    return { ok: true }
+      : { command, args }
+    return launchDetached({
+      cwd,
+      env: environment,
+      target,
+      waitForLauncherExit: platform === "darwin" || windows,
+      launcher(adapter) {
+        // Terminal.app does not inherit the environment of osascript.
+        const runtime = windows ? adapter : {
+          command: "/usr/bin/env",
+          args: ["BUN_BE_BUN=1", adapter.command, ...adapter.args],
+        }
+        if (options.command) {
+          const spec = buildCommand({ ...options, ...runtime })
+          if (!windows) return spec
+          // Give the selected profile a real console before starting its foreground command.
+          return windowsConsoleLauncher(options, spec)
+        }
+        return buildCommand({ ...options, profile: { ...runtime, icon: "terminal" } })
+      },
+    })
   }
 
   export async function open(input: OpenInput): Promise<OpenResponse> {
     const cwd = await validateCwd(input.cwd)
     const profile = input.profileID ? await resolveProfile(input.profileID) : undefined
-    const spec = buildCommand({
+    return launch({
       platform: process.platform,
       cwd,
       terminalApp: terminalApp(),
@@ -269,7 +249,6 @@ export namespace SystemTerminal {
         process.platform === "win32" ? process.env.ComSpec?.trim() || "cmd.exe" : process.env.SHELL?.trim() || "sh",
       ),
     })
-    return await launch(spec, cwd, profile)
   }
 
   export async function openCommand(input: {
@@ -280,7 +259,7 @@ export namespace SystemTerminal {
   }): Promise<OpenResponse> {
     const cwd = await validateCwd(input.cwd)
     const profile = await resolveProfile(input.terminalProfileID)
-    const spec = buildCommand({
+    return launch({
       platform: process.platform,
       cwd,
       terminalApp: terminalApp(),
@@ -289,6 +268,5 @@ export namespace SystemTerminal {
       args: input.args ?? [],
       keepOpen: true,
     })
-    return await launch(spec, cwd, profile)
   }
 }

@@ -9,10 +9,15 @@ import { BusPublicationDeliveryReceiptTable, BusPublicationOwnerTable } from "@/
 import { Database, eq } from "@/storage/db"
 import { Project } from "@/project/project"
 import { deleteProject } from "@/project/delete"
+import { createInProcessRequest } from "@/server/in-process-client"
+import { Server } from "@/server/server"
 
 const Source = BusEvent.define("test.bus.original-owner", z.object({ value: z.string() }))
+const originalPassword = process.env.OPENCORVUS_SERVER_PASSWORD
 
 afterEach(async () => {
+  if (originalPassword === undefined) delete process.env.OPENCORVUS_SERVER_PASSWORD
+  else process.env.OPENCORVUS_SERVER_PASSWORD = originalPassword
   await Instance.disposeAll()
   await Bus.TestHooks.disposeOwnedState()
   await resetMemoryDatabase()
@@ -87,18 +92,29 @@ test("retired original generation receives an actual host disposition and retain
     },
   ])
   const bytes: Buffer[] = []
+  process.env.OPENCORVUS_SERVER_PASSWORD = crypto.randomUUID()
+  const read = async (path: string, query: Record<string, string>) => {
+    const url = new URL(path, "http://localhost")
+    url.search = new URLSearchParams({ projectID: registered.project.id, ...query }).toString()
+    const response = await Server.App().fetch(createInProcessRequest(url))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toBe("private, no-store")
+    return response.json()
+  }
+  const list = PublicationRead.ListResult.parse(await read("/global/publication", {}))
+  expect(list.sources.find(row => row.occurrenceID === publication.occurrenceID)?.generation).toBe(original.project_generation)
   let offset = 0
   for (;;) {
-    const page = PublicationRead.read({
-      projectID: registered.project.id,
+    const page = PublicationRead.Result.parse(await read("/global/publication/source", {
       occurrenceID: publication.occurrenceID,
-      byteOffset: offset,
-    })
+      byteOffset: String(offset),
+    }))
+    expect(page.source.generation).toBe(original.project_generation)
     bytes.push(Buffer.from(page.body.data, "base64"))
     if (page.body.nextByteOffset === null) break
     offset = page.body.nextByteOffset
   }
-  expect(JSON.parse(Buffer.concat(bytes).toString("utf8"))).toEqual({ value })
+  expect(Buffer.concat(bytes)).toEqual(Buffer.from(JSON.stringify({ value })))
   expect(
     PublicationRead.list({ projectID: registered.project.id }).sources.find(
       (row) => row.occurrenceID === publication.occurrenceID,

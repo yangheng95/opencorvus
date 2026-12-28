@@ -45,10 +45,10 @@ export function CodingRoutes() {
         operationId: "coding.cli.open",
         responses: {
           200: {
-            description: "Coding CLI launch result",
+            description: "Detached launcher disposition and independently observed coding command startup. A timeout leaves ownership with the terminal.",
             content: {
               "application/json": {
-                schema: resolver(CodingCli.OpenResponse),
+                schema: resolver(SystemTerminal.OpenResponse),
               },
             },
           },

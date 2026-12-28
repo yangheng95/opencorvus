@@ -38,9 +38,6 @@ export namespace CodingCli {
   })
   export type OpenInput = z.infer<typeof OpenInput>
 
-  export const OpenResponse = z.object({ ok: z.boolean() }).meta({ ref: "CodingCliOpenResponse" })
-  export type OpenResponse = z.infer<typeof OpenResponse>
-
   interface Definition {
     id: string
     label: string
@@ -178,14 +175,13 @@ export namespace CodingCli {
     return profile
   }
 
-  export async function open(input: OpenInput): Promise<OpenResponse> {
+  export async function open(input: OpenInput): Promise<SystemTerminal.OpenResponse> {
     const cli = resolve(input.cliID)
-    await SystemTerminal.openCommand({
+    return SystemTerminal.openCommand({
       cwd: input.cwd,
       terminalProfileID: input.terminalProfileID,
       command: cli.command,
       args: cli.args,
     })
-    return { ok: true }
   }
 }

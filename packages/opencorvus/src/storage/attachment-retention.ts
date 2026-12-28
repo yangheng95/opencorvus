@@ -1,4 +1,11 @@
 import { Database, eq, sql } from "@/storage/db"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { leaseContext } from "@/project/instance-leases"
+import { Context } from "@/util/context"
+import { acquireProcessLock } from "@/util/process-lock"
+import { Log } from "@/util/log"
 import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
 import {
   InteractiveArtifactTable,
@@ -20,6 +27,101 @@ import { DecisionLogTable } from "@/decision-log/schema"
 import { interactionRowsInTransaction, projectInteractionRowInTransaction } from "@/engine/interaction-reader"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { REFERENCE_RE } from "./attachment-names"
+
+// Verification and the eventual database writer can be separated by several
+// awaits (including verification of other files). Keep a shared admission for
+// that interval, without retaining the exclusive pair lock across files.
+class Admissions {
+  private readonly locks = new Map<string, ReturnType<typeof acquireProcessLock>>()
+  private readonly serving = new Set<Promise<void>>()
+  closed = false
+
+  async admit(abs: string) {
+    const existing = this.locks.get(abs)
+    if (existing) {
+      await existing
+      return
+    }
+    const lock = acquireProcessLock(`${abs}.binding-${randomUUID()}`, { realpath: false })
+    this.locks.set(abs, lock)
+    try {
+      await lock
+    } catch (error) {
+      this.locks.delete(abs)
+      throw error
+    }
+  }
+
+  retainUntil(settled: Promise<void>) {
+    if (this.serving.has(settled)) return
+    this.serving.add(settled)
+    void settled.then(() => this.serving.delete(settled))
+  }
+
+  private async release() {
+    const releases = Array.from(this.locks.values(), lock => lock.then(release => release()))
+    this.locks.clear()
+    await Promise.all(releases)
+  }
+
+  async close() {
+    this.closed = true
+    if (!this.serving.size) return this.release()
+    // A response may finish before the serving activity that admitted the
+    // reference. Do not block the response on its own enclosing instance.
+    void Promise.all(this.serving).then(() => this.release())
+      .catch(error => Log.Default.error("Attachment admission release failed", { error }))
+  }
+}
+
+const requestAdmissions = Context.create<Admissions>("attachment admissions")
+const instanceAdmissions = new WeakMap<Promise<void>, Admissions>()
+
+export async function withAttachmentAdmissions<T>(run: () => Promise<T>) {
+  const admissions = new Admissions()
+  try {
+    return await requestAdmissions.provide(admissions, run)
+  } finally {
+    await admissions.close()
+  }
+}
+
+// Called under the pair lock. A live process lock is only a writer interlock,
+// never a retention fact. Each concurrent owner can finish independently.
+export async function admitAttachmentBinding(abs: string) {
+  const request = requestAdmissions.tryUse()
+  const lease = leaseContext.tryUse()
+  if (request && !request.closed) {
+    if (lease && !lease.closed) request.retainUntil(lease.closedSignal)
+    return request.admit(abs)
+  }
+  if (!lease || lease.closed) return
+  const existing = instanceAdmissions.get(lease.closedSignal)
+  if (existing) return existing.admit(abs)
+  const admissions = new Admissions()
+  instanceAdmissions.set(lease.closedSignal, admissions)
+  void lease.closedSignal.then(() => admissions.close())
+    .catch(error => Log.Default.error("Attachment admission release failed", { error }))
+  return admissions.admit(abs)
+}
+
+/** Probe only this pair while new admissions are excluded. Reacquiring a
+ * stale process lock also retires it after an interrupted writer. */
+export async function hasAttachmentBinding(abs: string) {
+  const prefix = path.basename(abs) + ".binding-"
+  const directory = path.dirname(abs)
+  for (const name of await fs.readdir(directory)) {
+    if (!name.startsWith(prefix) || !/^[0-9a-f-]{36}\.lock$/.test(name.slice(prefix.length))) continue
+    try {
+      const release = await acquireProcessLock(path.join(directory, name.slice(0, -5)), { realpath: false })
+      await release()
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ELOCKED") return true
+      throw error
+    }
+  }
+  return false
+}
 
 function harvestReferences(payload: unknown, byProject: Map<string, Set<string>>) {
   if (payload === null || payload === undefined) return

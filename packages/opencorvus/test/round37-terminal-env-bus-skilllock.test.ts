@@ -5,6 +5,9 @@ import { Env } from "@/env"
 import { Instance } from "@/project/instance"
 import { withSkillSourceMutation, withSkillSourceMutations } from "@/skill/reference-lock"
 import { SystemTerminal } from "@/system-terminal"
+import { launchDetached } from "@/system-terminal/launch"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const Round37UpperNotify = BusEvent.define("round37.B.notify", z.object({ id: z.string() }), { tier: 2 })
@@ -108,6 +111,79 @@ describe("SystemTerminal.buildCommand quoting and fallback hardening", () => {
       if (originalShell === undefined) delete process.env.SHELL
       else process.env.SHELL = originalShell
     }
+  })
+})
+
+describe("detached launcher and terminal-side command acknowledgements", () => {
+  test("reports actual command startup independently from a completed launcher", async () => {
+    await using project = await memoryProject()
+    const receipt = await launchDetached({
+      cwd: project.path,
+      env: process.env,
+      target: {
+        command: process.execPath,
+        args: ["-e", "require('node:fs').writeFileSync('start.txt', process.argv[1])", "执行 'quoted'"],
+      },
+      launcher: adapter => adapter,
+      waitForLauncherExit: true,
+    })
+    expect(SystemTerminal.OpenResponse.parse(receipt)).toEqual({
+      processOccurrenceID: expect.stringMatching(/\S/), launcher: "launched", exitCode: 0, signal: null, commandStart: "started",
+    })
+    expect(await fs.readFile(path.join(project.path, "start.txt"), "utf8")).toBe("执行 'quoted'")
+  })
+
+  test("a failed command spawn is observed in the terminal adapter", async () => {
+    await using project = await memoryProject()
+    const receipt = await launchDetached({
+      cwd: project.path, env: process.env,
+      target: { command: path.join(project.path, "unavailable-command"), args: [] },
+      launcher: adapter => adapter,
+      waitForLauncherExit: true,
+    })
+    expect(receipt).toMatchObject({ launcher: "failed", commandStart: "failed", exitCode: 126 })
+  })
+
+  test("an exit after 450 ms carries the actual launcher failure and occurrence", async () => {
+    const receipt = await launchDetached({
+      cwd: process.cwd(), env: process.env,
+      target: { command: process.execPath, args: ["--version"] },
+      launcher: () => ({ command: process.execPath, args: ["-e", "setTimeout(() => process.exit(23), 450)"] }),
+      waitForLauncherExit: true,
+    })
+    expect(receipt).toMatchObject({
+      processOccurrenceID: expect.stringMatching(/\S/), launcher: "failed", commandStart: "unobserved", exitCode: 23,
+    })
+  })
+
+  test("a silent launcher times out and retains its detached process", async () => {
+    await using project = await memoryProject()
+    const receipt = await launchDetached({
+      cwd: project.path, env: process.env,
+      target: { command: process.execPath, args: ["--version"] },
+      launcher: () => ({
+        command: process.execPath,
+        args: ["-e", "setTimeout(() => require('node:fs').writeFileSync('late.txt', 'alive'), 350)"],
+      }),
+      waitForLauncherExit: false,
+      acknowledgementMs: 100,
+    })
+    expect(receipt).toMatchObject({ launcher: "timed_out", commandStart: "timed_out", exitCode: null })
+    const proof = path.join(project.path, "late.txt")
+    const deadline = Date.now() + 5_000
+    while (Date.now() < deadline && !(await fs.stat(proof).catch(() => undefined))) await Bun.sleep(25)
+    expect(await fs.readFile(proof, "utf8")).toBe("alive")
+  })
+
+  test("a successful handoff without the terminal-side acknowledgement records a command timeout", async () => {
+    const receipt = await launchDetached({
+      cwd: process.cwd(), env: process.env,
+      target: { command: process.execPath, args: ["--version"] },
+      launcher: () => ({ command: process.execPath, args: ["-e", "process.exit(0)"] }),
+      waitForLauncherExit: true,
+      acknowledgementMs: 1_000,
+    })
+    expect(receipt).toMatchObject({ launcher: "launched", commandStart: "timed_out", exitCode: 0 })
   })
 })
 

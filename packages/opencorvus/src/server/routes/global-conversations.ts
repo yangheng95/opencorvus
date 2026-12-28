@@ -1,4 +1,4 @@
-import { Hono } from "hono"
+import { Hono, type Context, type MiddlewareHandler } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
@@ -22,6 +22,34 @@ import { Skill } from "@/skill"
 import { UsageStats } from "@/usage"
 import { decimalCursor, httpQueryLimitWithDefault } from "../query-schema"
 import { GlobalAutomationRoutes } from "./global-automations"
+
+// Only the outer Basic auth verifier grants this request-local capability.
+// The project router receives the same bindings when the HTTP app delegates.
+const operator = Symbol("authenticated operator")
+export const operatorAccess = {
+  grant(c: Context) {
+    c.env = { ...c.env, [operator]: true }
+  },
+  require: (async (c, next) => {
+    if (!c.env?.[operator]) {
+      return c.json({
+        name: "OperatorAccessForbiddenError",
+        data: { message: "This operation requires server operator authentication to be enabled." },
+      }, 403)
+    }
+    c.header("Cache-Control", "private, no-store")
+    await next()
+  }) satisfies MiddlewareHandler,
+  security: [{ basicAuth: [] }],
+  responses: {
+    401: { description: "Missing or invalid server operator HTTP Basic credentials" },
+    403: namedErrorResponse(
+      "Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden",
+      "OperatorAccessForbiddenError",
+      "RequestOriginForbiddenError",
+    ),
+  },
+}
 
 const GlobalConversationCreateRequest = z
   .object({
@@ -77,32 +105,40 @@ export function globalConversationRoutes() {
       "/publication",
       describeRoute({
         summary: "List durable publication history",
+        description: "Requires authenticated server operator access, including for retired project generations.",
         operationId: "global.publication.list",
+        security: operatorAccess.security,
         responses: {
           200: {
             description: "Retained source identities, including settled and retired history",
             content: { "application/json": { schema: resolver(PublicationRead.ListResult) } },
           },
-            ...errors(400),
+          ...operatorAccess.responses,
+          ...errors(400),
         },
       }),
       validator("query", HttpPublicationListQuery),
+      operatorAccess.require,
       (c) => c.json(PublicationRead.list(c.req.valid("query"))),
     )
     .get(
       "/publication/source",
       describeRoute({
         summary: "Read durable publication evidence",
+        description: "Requires authenticated server operator access. Returns the original stored bytes without redaction.",
         operationId: "global.publication.read",
+        security: operatorAccess.security,
         responses: {
           200: {
             description: "Original stored source bytes and paged delivery facts",
             content: { "application/json": { schema: resolver(PublicationRead.Result) } },
           },
-            ...errors(400, 404),
+          ...operatorAccess.responses,
+          ...errors(400, 404),
         },
       }),
       validator("query", HttpPublicationReadQuery),
+      operatorAccess.require,
       (c) => c.json(PublicationRead.read(c.req.valid("query"))),
     )
     .get(

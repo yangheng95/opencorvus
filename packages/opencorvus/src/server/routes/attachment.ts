@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { selectProjectDirectory } from "../directory"
-import { BAD_REQUEST_SCHEMA, badRequestBody, errors } from "../error"
+import { BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -12,6 +12,8 @@ import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { Filesystem } from "@/util/filesystem"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { NotFoundError } from "@/storage/db"
+import { operatorAccess } from "./global-conversations"
 import { formatContentDisposition } from "../content-disposition"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import {
@@ -289,6 +291,48 @@ export const AttachmentRoutes = lazy(() =>
         const mime = rawMime === "*/*" ? binaryMediaType : rawMime
         const reference = await AttachmentStore.writeUserUpload(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentUploadReceipt.parse(reference))
+      },
+    )
+    .delete(
+      "/:projectID/:name",
+      describeRoute({
+        summary: "Delete an unreferenced published attachment",
+        description:
+          "Requires authenticated operator access and the owning project directory. Retry the same request for pending cleanup.",
+        operationId: "attachment.delete",
+        security: operatorAccess.security,
+        responses: {
+          200: {
+            description: "Physical deletion receipt or retryable cleanup with the blocked phase and bytes freed",
+            content: { "application/json": { schema: resolver(AttachmentStore.DeletionReceipt) } },
+          },
+          ...operatorAccess.responses,
+          ...errors(400, 404),
+          409: namedErrorResponse(
+            "A durable reference, concurrent binding or project deletion prevents removal",
+            AttachmentStore.ReferencedError.Schema,
+            Project.DurableAdmissionClosedError.Schema,
+          ),
+          500: attachmentStorageFailure,
+        },
+      }),
+      operatorAccess.require,
+      async (c) => {
+        const { projectID, name } = c.req.param()
+        const active = Instance.current()
+        if (!active || active.project.id !== projectID) throw new NotFoundError({ message: "Attachment not found" })
+        try {
+          return c.json(await AttachmentStore.deletePublished({
+            projectID,
+            generation: active.projectGeneration,
+            worktree: active.project.worktree,
+            name,
+            signal: c.req.raw.signal,
+          }))
+        } catch (error) {
+          if (error instanceof AttachmentStore.ReferencedError) return c.json(error.toObject(), 409)
+          throw error
+        }
       },
     )
     .get(
