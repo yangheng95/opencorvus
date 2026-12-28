@@ -5,7 +5,7 @@ import { findInteraction } from "@/engine/store"
 import { Instance } from "@/project/instance"
 import { ProjectTable } from "@/project/project.sql"
 import { Database, and, eq } from "@/storage/db"
-import { ChannelDeliveryTable as delivery } from "../channel.sql"
+import { ChannelDeliveryRejectionTable, ChannelDeliveryTable as delivery } from "../channel.sql"
 import { MessageStore } from "@/session/message-store"
 import { SessionTable, MessageTable } from "@/session/session.sql"
 import { polishText } from "@opencorvus-ai/channel-config"
@@ -228,8 +228,19 @@ export function operateDelivery({
       .update(delivery)
       .set({ ...change, time_updated })
       .where(and(owner, id, eq(delivery.status, "ambiguous"), eq(delivery.attempt, command.attempt)))
-      .returning({ id: delivery.id })
+      .returning({
+        delivery_id: delivery.id,
+        project_id: delivery.project_id,
+        project_generation: delivery.project_generation,
+        platform: delivery.platform,
+      })
       .get()
-    return updated ? { status: change.status, parts: [] } : conflict
+    if (!updated) return conflict
+    if (command.kind === "rejected") {
+      db.insert(ChannelDeliveryRejectionTable)
+        .values({ ...updated, attempt: command.attempt, evidence: command.evidence, time_created: time_updated })
+        .run()
+    }
+    return { status: change.status, parts: [] }
   })
 }

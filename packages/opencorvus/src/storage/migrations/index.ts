@@ -1,4 +1,8 @@
 import {
+  STRUCTURAL_INTEGRITY_AND_DELIVERY_V37_DDL,
+  migrateStructuralIntegrityAndDeliveryV37,
+} from "./structural-integrity-and-delivery-v37"
+import {
   PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
   migrateProviderUnmeasuredAttemptV34,
 } from "./provider-unmeasured-attempt-v34"
@@ -55,7 +59,7 @@ import type { SchemaMigration } from "../schema-migration"
  * `legacy-backups/` and cleanly rebuilt in-place from SCHEMA_DDL on open.
  * Future evolutions from OCV2 v1 onward append lightweight incremental `sql` revisions here.
  */
-export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
+const throughV36: readonly SchemaMigration[] = [
   { version: 1, name: "Clean OCV2 SQLite baseline", ddl: OCV2_BASELINE_DDL },
   { version: 2, name: "Index task activation messages", sql: MESSAGE_ACTIVATION_INDEX_DDL },
   { version: 3, name: "Scope inbox wake requests to the current prompt owner", sql: INBOX_WAKE_DDL },
@@ -228,5 +232,16 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Record distinct target_archived automation dispositions and reconcile dangling side-chat inherited message IDs",
     sql: AUTOMATION_ARCHIVE_AND_SIDE_CHAT_INHERITED_V36_DDL,
     migrate: migrateAutomationArchiveAndSideChatInheritedV36,
+  },
+]
+
+export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
+  ...throughV36,
+  {
+    version: 37,
+    name: "Enforce memory ownership, consolidate revision indexes, and retain delivery rejections",
+    // Build the declarative target from shipped definitions, independent of the live Drizzle registry.
+    ddl: [...throughV36.map((step) => step.ddl ?? step.sql), STRUCTURAL_INTEGRITY_AND_DELIVERY_V37_DDL].join("\n;\n"),
+    migrate: migrateStructuralIntegrityAndDeliveryV37,
   },
 ]

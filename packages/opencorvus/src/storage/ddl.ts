@@ -1,3 +1,4 @@
+import { CHANNEL_DELIVERY_REJECTION_V37_DDL } from "./migrations/structural-integrity-and-delivery-v37"
 import { PROVIDER_UNMEASURED_ATTEMPT_V34_DDL } from "./migrations/provider-unmeasured-attempt-v34"
 import { USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL } from "./migrations/usage-attribution-dimensions-v35"
 import { PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL } from "./migrations/provider-usage-project-attribution-v33"
@@ -231,6 +232,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.WelcomeSuggestionCacheTable,
   ApplicationSchema.RsiOperationTable,
   ApplicationSchema.ChannelDeliveryTable,
+  ApplicationSchema.ChannelDeliveryRejectionTable,
   ApplicationSchema.RsiConversationMessageTable,
   ApplicationSchema.RsiConversationRevisionTable,
   ApplicationSchema.RsiActivationTable,
@@ -365,4 +367,5 @@ export const SCHEMA_DDL = [
   PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
   PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
   USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL,
+  CHANNEL_DELIVERY_REJECTION_V37_DDL,
 ].join("\n\n")

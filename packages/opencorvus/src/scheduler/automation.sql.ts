@@ -40,7 +40,6 @@ export const AutomationTable = sqliteTable(
   },
   (table) => [
     uniqueIndex("automation_definition_revision_idx").on(table.definition_id, table.revision),
-    index("automation_definition_latest_idx").on(table.definition_id, table.revision),
     index("automation_session_delay_frontier_idx").on(
       table.session_id,
       table.kind,
@@ -78,7 +77,6 @@ export const AutomationDefinitionTombstoneTable = sqliteTable(
   },
   (table) => [
     uniqueIndex("automation_definition_tombstone_revision_idx").on(table.definition_id, table.revision),
-    index("automation_definition_tombstone_latest_idx").on(table.definition_id, table.revision),
     uniqueIndex("automation_definition_tombstone_tool_occurrence_idx")
       .on(table.tool_part_id)
       .where(sql`${table.tool_part_id} IS NOT NULL`),

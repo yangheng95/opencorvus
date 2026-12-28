@@ -68,7 +68,6 @@ export const EventJobDefinitionTombstoneTable = sqliteTable(
   },
   (table) => [
     uniqueIndex("event_job_definition_tombstone_revision_idx").on(table.definition_id, table.revision),
-    index("event_job_definition_tombstone_latest_idx").on(table.definition_id, table.revision),
     uniqueIndex("event_job_definition_tombstone_tool_occurrence_idx")
       .on(table.tool_part_id)
       .where(sql`${table.tool_part_id} IS NOT NULL`),

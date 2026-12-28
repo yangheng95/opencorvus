@@ -118,7 +118,12 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
       throw new Error(`${input.label} tool initialization requires its exact turn-resolved skill surface.`)
     }
     const mounted = surface.skills
-    const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
+    const compatible = mounted.filter((row) => surface.tool_available && row.enabled).map((row) => row.skill)
+    const emptyReason = !surface.tool_available
+      ? `${input.id} is unavailable for ${surface.agent} this turn (skill_tool_unavailable).`
+      : compatible.length === 0
+        ? `No enabled skills are mounted for ${surface.agent} this turn (${mounted.length} disabled, ${surface.unmounted_pool_count} unmounted).`
+        : undefined
 
     const description = `Load an exact ${input.label} for missing or changed instructions or an explicit directive. Reuse project memory. Skip search when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Only supporting text files accept offset, column or limit. Current agent: ${surface.agent}.`
 
@@ -131,7 +136,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
           const query = params.query?.trim()
           return {
             title: query ? `Skill search: ${query}` : "Skill list",
-            output: renderSkillSearch(matches, compatible.length, query),
+            output: renderSkillSearch(matches, compatible.length, query, emptyReason),
             metadata: {
               query: query ?? "",
               count: matches.length,
@@ -145,12 +150,14 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
           }
         }
 
-        const skill = compatible.find((item) => item.name === params.name)
-
-        if (!skill) {
-          const available = compatible.map((x) => x.name).join(", ")
-          throw new Error(`Skill "${params.name}" not found or not allowed. Compatible skills: ${available || "none"}`)
+        const mount = mounted.find((row) => row.name === params.name)
+        if (mount && !mount.enabled) {
+          const reason = mount.reason ? ` (${mount.reason})` : ""
+          throw new Error(`Skill "${params.name}" is disabled for ${surface.agent} this turn${reason}.`)
         }
+        if (emptyReason) throw new Error(emptyReason)
+        if (!mount) throw new Error(`Skill "${params.name}" is not mounted for ${surface.agent} this turn.`)
+        const skill = mount.skill
 
         const location =
           surface.family === "mission" ? await MissionSkillCatalog.materialize(skill) : await Skill.materialize(skill)
@@ -318,13 +325,13 @@ function skillSearchFields(skill: Skill.Info): DiscoverySearchField[] {
   ]
 }
 
-function renderSkillSearch(skills: Skill.Info[], total: number, query: string | undefined): string {
+function renderSkillSearch(skills: Skill.Info[], total: number, query: string | undefined, emptyReason?: string): string {
   const header = [
     "<skill_search>",
     query ? `<query>${escapeXml(query)}</query>` : "<query></query>",
     `<matched>${skills.length}</matched>`,
     `<total_compatible>${total}</total_compatible>`,
-    "Use the exact <name> value with this tool to load full instructions.",
+    emptyReason ? `<diagnostic>${escapeXml(emptyReason)}</diagnostic>` : "Use the exact <name> value with this tool to load full instructions.",
     "<skills>",
   ]
   const rows = skills.flatMap((skill) => [

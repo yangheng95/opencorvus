@@ -9,7 +9,12 @@ import {
   BusPublicationOwnerTable,
   BusPublicationPhaseReceiptTable,
 } from "../bus/bus.sql"
-import { ChannelDeliveryTable, ChannelIngressAcceptedTable, ChannelIngressOutcomeTable } from "../channel/channel.sql"
+import {
+  ChannelDeliveryRejectionTable,
+  ChannelDeliveryTable,
+  ChannelIngressAcceptedTable,
+  ChannelIngressOutcomeTable,
+} from "../channel/channel.sql"
 import {
   SessionTable,
   MessageTable,
@@ -147,6 +152,7 @@ export const ApplicationSchema = {
   BusPublicationOutboxTable,
   BusPublicationOwnerTable,
   ChannelDeliveryTable,
+  ChannelDeliveryRejectionTable,
   ChannelIngressAcceptedTable,
   ChannelIngressOutcomeTable,
   SessionTable,

@@ -13,7 +13,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { AutomationProjectTargetTable, AutomationTable } from "@/scheduler/automation.sql"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
-import { ChannelDeliveryTable, ChannelIngressAcceptedTable } from "@/channel/channel.sql"
+import { ChannelDeliveryRejectionTable, ChannelDeliveryTable, ChannelIngressAcceptedTable } from "@/channel/channel.sql"
 import {
   EngineArtifactTable,
   EngineTaskRootIngressTable,
@@ -41,6 +41,7 @@ import {
 } from "@/rsi/rsi.sql"
 import { SessionPromptOwnerTable, SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { ProviderUnmeasuredAttemptTable, ProviderUsageEventTable } from "@/usage/usage.sql"
 import { WorkspaceLifecycleAdmissionTable, WorkspaceTable } from "@/workspace/workspace.sql"
 import { ProjectRuntimePaths } from "./runtime-paths"
 import { ProjectTable, registeredProject } from "./project.sql"
@@ -113,8 +114,17 @@ export namespace ProjectIdentityConvergence {
     },
     mutableDomain("artifact_space_pin", ArtifactSpacePinTable),
     mutableDomain("engine_task", EngineTaskTable),
-    mutableDomain("memory_chunk", MemoryChunkTable),
     mutableDomain("memory_file", MemoryFileTable),
+    {
+      name: "memory_chunk",
+      referencedRows: (db, projectIDs) => referencedRows(db, MemoryChunkTable, projectIDs),
+      migrate(db, canonicalProjectID, projectIDs) {
+        // File ownership cascades to the chunks. Only the search projection needs an explicit move.
+        for (const id of projectIDs) {
+          db.run(sql`UPDATE memory_fts SET project_id = ${canonicalProjectID} WHERE project_id = ${id}`)
+        }
+      },
+    },
     {
       name: "memory_rollout_summary",
       referencedRows(db, projectIDs) {
@@ -173,6 +183,7 @@ export namespace ProjectIdentityConvergence {
   const IMMUTABLE_DOMAIN_MAPPINGS = [
     { name: "bus_publication_outbox", label: "durable publication outbox", table: BusPublicationOutboxTable },
     { name: "channel_delivery", label: "Channel delivery history", table: ChannelDeliveryTable },
+    { name: "channel_delivery_rejection", label: "Channel rejection receipts", table: ChannelDeliveryRejectionTable },
     { name: "channel_ingress_accepted", label: "immutable Channel ingress facts", table: ChannelIngressAcceptedTable },
     { name: "permission_ledger", label: "append-only permission ledger", table: PermissionLedgerTable },
     { name: "automation", label: "immutable Automation definitions", table: AutomationTable },
@@ -190,6 +201,8 @@ export namespace ProjectIdentityConvergence {
     { name: "event_job", label: "immutable Event definitions", table: EventJobTable },
     { name: "event_occurrence", label: "immutable Event occurrences", table: EventOccurrenceTable },
     { name: "protocol_event", label: "append-only Protocol events", table: ProtocolEventTable },
+    { name: "provider_usage_event", label: "Provider usage receipts", table: ProviderUsageEventTable },
+    { name: "provider_unmeasured_attempt", label: "Unmeasured Provider attempts", table: ProviderUnmeasuredAttemptTable },
     { name: "rsi_audit_log", label: "append-only RSI audit log", table: RsiAuditLogTable },
     { name: "rsi_friction_event", label: "immutable RSI friction events", table: RsiFrictionEventTable },
     { name: "rsi_genome_generation", label: "immutable RSI genome generations", table: RsiGenomeGenerationTable },
@@ -472,7 +485,6 @@ export namespace ProjectIdentityConvergence {
           .where(eq(ProjectTable.id, canonicalProjectID))
           .run()
         for (const duplicateProjectID of duplicateProjectIDs) {
-          db.run(sql`UPDATE memory_fts SET project_id = ${canonicalProjectID} WHERE project_id = ${duplicateProjectID}`)
           db.delete(ProjectTable).where(eq(ProjectTable.id, duplicateProjectID)).run()
         }
         releaseProjectMaintenanceFencesInTransaction(db, { operationID: maintenanceOperationID })

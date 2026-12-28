@@ -2,12 +2,12 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { afterEach, expect, test } from "bun:test"
 import { ChannelRuntime, DeliveryRejectedError, type ChannelAdapter } from "@opencorvus-ai/channel-runtime"
 import { ChannelIngress } from "@/channel/ingress"
-import { ChannelDeliveryTable } from "@/channel/channel.sql"
+import { ChannelDeliveryRejectionTable, ChannelDeliveryTable } from "@/channel/channel.sql"
 import { enqueueParts } from "@/channel/ingress/outbound"
 import { operateDelivery, conversationRoot } from "@/channel/ingress/delivery"
 import { Server } from "@/server/server"
 import { Instance } from "@/project/instance"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 import { copyFixtureGit } from "./fixture/fixture"
 import { Session } from "@/session"
@@ -26,6 +26,8 @@ afterEach(async () => {
 })
 const destination = { platform: "discord" as const, channel: "room", thread: "root" }
 const rows = () => Database.use((db) => db.select().from(ChannelDeliveryTable).orderBy(ChannelDeliveryTable.id).all())
+const rejections = () => Database.use((db) => db.select().from(ChannelDeliveryRejectionTable)
+  .orderBy(ChannelDeliveryRejectionTable.delivery_id, ChannelDeliveryRejectionTable.attempt).all())
 async function project() {
   const directory = await memoryDirectory()
   await copyFixtureGit(directory.path, "committed")
@@ -215,6 +217,11 @@ test("a pending interaction and idle settlement retain the task creation binding
         }),
       )
       expect(rows()[0]).toMatchObject({ ...destination, occurrence: interaction, status: "pending" })
+      const first = rows()[0]!
+      const attempt = operateDelivery({ platform: "discord", command: { kind: "begin", id: first.id } }).attempt!
+      expect(operateDelivery({
+        platform: "discord", command: { kind: "rejected", id: first.id, attempt, evidence: "unreachable" },
+      }).status).toBe("pending")
       const answer = await ChannelIngress.message({
         ...destination,
         request_id: "answer",
@@ -231,8 +238,8 @@ test("a pending interaction and idle settlement retain the task creation binding
         result_id: settlement.dispositionID,
         status: "pending",
       })
-      const first = rows()[0]!
       expect(operateDelivery({ platform: "discord", command: { kind: "begin", id: first.id } }).status).toBe("conflict")
+      expect(rejections()).toMatchObject([{ delivery_id: first.id, attempt, evidence: "unreachable" }])
       const id = rows()[0]!.id
       const claim = operateDelivery({ platform: "discord", command: { kind: "begin", id } })
       expect(claim.status).toBe("claimed")
@@ -394,10 +401,82 @@ test("restart inspects the exact ambiguous attempts and settles them with eviden
     expect((await runtime.resolveAmbiguous("discord", {
       kind: "rejected", ...claims[1]!, evidence: "provider-rejected",
     })).status).toBe("pending")
+    expect(rejections()).toMatchObject([{
+      delivery_id: claims[1]!.id, attempt: claims[1]!.attempt, evidence: "provider-rejected",
+    }])
     expect(sent).toEqual(["confirmed/1", "rejected/2000", "rejected/1"])
     expect((await runtime.inspectAmbiguous("discord")).parts).toMatchObject([{ ...claims[2], thread: "unknown" }])
   } finally {
     await runtime.stop()
     await server.stop(true)
   }
+}, 90000)
+
+test("rejection receipts survive repeated attempts, confirmation and reopening with their original owner", async () => {
+  await using dir = await project()
+  const history = await Instance.provide({
+    directory: dir.path,
+    fn: async () => {
+      const owner = { project_id: Instance.project.id, project_generation: Instance.projectGeneration, platform: destination.platform }
+      Database.immediateTransaction((db) => enqueueParts(db, {
+        ...destination, ...owner, occurrence: "retry", result_id: "result", reply_to: "root",
+      }, "Retry this part"))
+      const id = rows()[0]!.id
+      const begin = () => operateDelivery({ platform: "discord", command: { kind: "begin", id } }).attempt!
+      const reject = (attempt: string, evidence: string) => operateDelivery({
+        platform: "discord", command: { kind: "rejected", id, attempt, evidence },
+      })
+      const first = begin()
+      const retired = Database.immediateTransaction((db) => {
+        const part = db.select().from(ChannelDeliveryTable).get()!
+        return db.insert(ChannelDeliveryTable).values({
+          ...part, id: undefined, project_generation: crypto.randomUUID(), attempt: "retired-attempt",
+        }).returning().get()
+      })
+      expect(operateDelivery({
+        platform: "discord", command: { kind: "rejected", id: retired.id, attempt: "retired-attempt", evidence: "stale" },
+      }).status).toBe("conflict")
+      expect(rows()[1]).toEqual(retired)
+      // Exercise the writer directly to force a database constraint failure after the guarded update.
+      expect(() => reject(first, " ")).toThrow(/channel_delivery_rejection_evidence/)
+      expect(rows()[0]).toMatchObject({ id, status: "ambiguous", attempt: first })
+      expect(reject(first, "rate limited").status).toBe("pending")
+      const second = begin()
+      expect(reject(first, "stale").status).toBe("conflict")
+      expect(operateDelivery({
+        platform: "slack", command: { kind: "rejected", id, attempt: second, evidence: "other platform" },
+      }).status).toBe("conflict")
+      expect(rows()[0]).toMatchObject({ id, status: "ambiguous", attempt: second })
+      expect(reject(second, "quota exceeded").status).toBe("pending")
+      const confirmed = begin()
+      expect(operateDelivery({
+        platform: "discord", command: { kind: "confirmed", id, attempt: confirmed, receipt: "accepted" },
+      }).status).toBe("confirmed")
+      const receipts = rejections()
+      expect(receipts).toHaveLength(2)
+      expect(receipts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ...owner, delivery_id: id, attempt: first, evidence: "rate limited" }),
+        expect.objectContaining({ ...owner, delivery_id: id, attempt: second, evidence: "quota exceeded" }),
+      ]))
+      return receipts
+    },
+  })
+  await Instance.disposeAll()
+  await Database.awaitEffectIdle(10000)
+  Database.close()
+  expect(rows()[0]).toMatchObject({ status: "confirmed", receipt: "accepted" })
+  for (const mutation of [
+    sql`UPDATE channel_delivery_rejection SET evidence='changed'`,
+    sql`DELETE FROM channel_delivery_rejection`,
+    sql`INSERT OR REPLACE INTO channel_delivery_rejection SELECT * FROM channel_delivery_rejection`,
+  ]) {
+    let failure: unknown
+    try {
+      Database.immediateTransaction((db) => db.run(mutation))
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toMatchObject({ cause: { message: "channel_delivery_rejection: immutable receipt" } })
+  }
+  expect(rejections()).toEqual(history)
 }, 90000)

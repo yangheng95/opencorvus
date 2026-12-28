@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 
 export type ChannelIngressEffect =
   | { kind: "control"; taskID?: string }
@@ -83,5 +83,25 @@ export const ChannelDeliveryTable = sqliteTable(
     index("channel_delivery_pending").on(t.project_id, t.project_generation, t.platform, t.status, t.id),
     index("channel_delivery_order").on(t.project_id, t.project_generation, t.platform, t.channel, t.thread, t.id),
     index("channel_delivery_reply").on(t.project_id, t.project_generation, t.platform, t.channel, t.provider_id),
+  ],
+)
+
+// Answered interactions retire pending parts. Keep their rejection evidence and original
+// owner independently of the queue row, whose AUTOINCREMENT identity is never reused.
+export const ChannelDeliveryRejectionTable = sqliteTable(
+  "channel_delivery_rejection",
+  {
+    delivery_id: integer().notNull(),
+    attempt: text().notNull(),
+    project_id: text().notNull(),
+    project_generation: text().notNull(),
+    platform: text().notNull(),
+    evidence: text().notNull(),
+    time_created: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.delivery_id, table.attempt] }),
+    index("channel_delivery_rejection_owner_idx").on(table.project_id, table.project_generation, table.platform),
+    check("channel_delivery_rejection_evidence", sql`length(trim(${table.evidence})) > 0`),
   ],
 )

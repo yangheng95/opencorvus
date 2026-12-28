@@ -1015,7 +1015,7 @@ describe("scheduler immutable definition and fire identity", () => {
         ORDER BY candidate.scheduled_due_at DESC,candidate.time_created DESC,candidate.id DESC
         LIMIT 1
       `))
-      expect(plan.some((entry) => entry.detail.includes("automation_definition_latest_idx"))).toBe(true)
+      expect(plan.some((entry) => entry.detail.includes("automation_definition_revision_idx"))).toBe(true)
       expect(plan.some((entry) => entry.detail.includes("automation_fire_revision_frontier_idx"))).toBe(true)
       const definitionPlan = Database.use((db) => db.all<{ detail: string }>(sql`
         EXPLAIN QUERY PLAN
@@ -1039,8 +1039,8 @@ describe("scheduler immutable definition and fire identity", () => {
         ORDER BY current.definition_id,current.revision DESC,current.id DESC
         LIMIT 65
       `))
-      expect(definitionPlan.some((entry) => entry.detail.includes("automation_definition_latest_idx"))).toBe(true)
-      expect(definitionPlan.some((entry) => entry.detail.includes("automation_definition_tombstone_latest_idx")))
+      expect(definitionPlan.some((entry) => entry.detail.includes("automation_definition_revision_idx"))).toBe(true)
+      expect(definitionPlan.some((entry) => entry.detail.includes("automation_definition_tombstone_revision_idx")))
         .toBe(true)
       retireSyntheticAutomationDefinitions(definitionIDs)
     } })

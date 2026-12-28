@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, primaryKey } from "drizzle-orm/sqlite-core"
+import { sqliteTable, text, integer, index, primaryKey, foreignKey, uniqueIndex } from "drizzle-orm/sqlite-core"
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "../session/session.sql"
 import { Timestamps } from "@/storage/schema.sql"
@@ -24,6 +24,7 @@ export const MemoryFileTable = sqliteTable(
     ...Timestamps,
   },
   (table) => [
+    uniqueIndex("memory_file_owner_idx").on(table.id, table.project_id),
     index("memory_file_project_idx").on(table.project_id),
     index("memory_file_kind_idx").on(table.kind),
     index("memory_file_key_idx").on(table.key),
@@ -34,17 +35,20 @@ export const MemoryChunkTable = sqliteTable(
   "memory_chunk",
   {
     id: text().primaryKey(),
-    file_id: text()
-      .notNull()
-      .references(() => MemoryFileTable.id, { onDelete: "cascade" }),
-    project_id: text()
-      .notNull()
-      .references(() => ProjectTable.id, { onDelete: "cascade" }),
+    file_id: text().notNull(),
+    project_id: text().notNull(),
     content: text().notNull(),
     token_count: integer().notNull(),
     ...Timestamps,
   },
-  (table) => [index("memory_chunk_file_idx").on(table.file_id), index("memory_chunk_project_idx").on(table.project_id)],
+  (table) => [
+    foreignKey({
+      columns: [table.file_id, table.project_id],
+      foreignColumns: [MemoryFileTable.id, MemoryFileTable.project_id],
+    }).onDelete("cascade").onUpdate("cascade"),
+    index("memory_chunk_file_idx").on(table.file_id),
+    index("memory_chunk_project_idx").on(table.project_id),
+  ],
 )
 
 export const MemoryRolloutSummaryTable = sqliteTable(
