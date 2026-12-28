@@ -226,6 +226,15 @@ export function SessionLifecycleRoutes() {
         summary: "Create session",
         description: "Create a new OpenCorvus session for interacting with AI assistants and managing conversations.",
         operationId: "session.create",
+        parameters: [
+          {
+            name: "x-opencorvus-request-id",
+            in: "header",
+            required: false,
+            description: "Optional idempotency key for safely retrying standalone session creation with matching semantics.",
+            schema: { type: "string", minLength: 1 },
+          },
+        ],
         responses: {
           400: {
             description: "Invalid session creation payload or disallowed managed session kind",
@@ -236,7 +245,20 @@ export function SessionLifecycleRoutes() {
             },
           },
           ...errors(404),
-          409: MissionSessionAuthorityConflict,
+          409: namedErrorResponse(
+            "Session creation conflicts with managed ownership or an existing request ID",
+            "PublicSessionOperationAuthorityError",
+            "SessionCreateReplayConflictError",
+            "PublicSessionPromptIdentityConflictError",
+          ),
+          410: {
+            description: "Previously created session for this request ID was deleted",
+            content: {
+              "application/json": {
+                schema: resolver(ProjectConversationCreationUnavailableError.Schema),
+              },
+            },
+          },
           200: {
             description: "Successfully created session",
             content: { "application/json": { schema: resolver(Session.Info) } },

@@ -689,8 +689,18 @@ export function updatePartRow(
       }
     }
     if (existingPart) {
-      const current = existingPart.data as { type?: string }
-      if (!(["text", "reasoning"].includes(current.type ?? "") && current.type === part.type)) {
+      const current = existingPart.data as { type?: string; snapshot?: unknown }
+      const isStepFinishSnapshotAttachment =
+        current.type === "step-finish" &&
+        part.type === "step-finish" &&
+        current.snapshot === undefined &&
+        typeof part.snapshot === "string" &&
+        part.snapshot.length > 0 &&
+        jsonEquivalent({ ...current, snapshot: part.snapshot }, data)
+      if (
+        !isStepFinishSnapshotAttachment &&
+        !(["text", "reasoning"].includes(current.type ?? "") && current.type === part.type)
+      ) {
         throw new ImmutableContentError(`Non-streaming Part ${id} is immutable`)
       }
     }

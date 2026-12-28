@@ -624,14 +624,13 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
               write: input.assistantMessage.tokens.cache.write + usage.tokens.cache.write,
             },
           }
-          acceptStepFinish({
+          await acceptStepFinish({
             reason: input.assistantMessage.finish,
             tokens: usage.tokens,
             cost: usage.cost,
             billing: usage.billing,
             ...(stepTiming ? { timing: stepTiming } : {}),
           })
-          if (!pendingBatchToolCalls.size) await settleStepFinish(false)
           await processorSession.updateMessage(input.assistantMessage)
           if (activeStepState === currentStepState) {
             activeStepState = undefined

@@ -426,7 +426,7 @@ export function SessionMessageRoutes() {
       ),
       validator(
         "query",
-        z.object({
+        z.strictObject({
           limit: HttpQueryLimit.optional(),
         }),
       ),

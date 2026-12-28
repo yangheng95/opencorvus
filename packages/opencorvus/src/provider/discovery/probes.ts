@@ -122,14 +122,14 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
               ? sha256Text("opencorvus.discovery.env-val.v1", processEnv[matchedEnvVar]!.trim())
               : null,
           firstModel: firstModel.id,
-          count: sortedModels.length,
+          count: allModels.length,
         }),
       ),
       action: {
         kind: "use_model",
         defaultModelID: firstModel.id,
         defaultModelName: firstModel.name || firstModel.id,
-        modelCount: sortedModels.length,
+        modelCount: allModels.length,
         sampleModels,
       },
     })
@@ -161,12 +161,12 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
           kind: "activate",
           targetID,
           credentialKind: "api_key",
-          ...(sortedModels.length > 0 ? { modelCount: sortedModels.length, sampleModels } : {}),
+          ...(allModels.length > 0 ? { modelCount: allModels.length, sampleModels } : {}),
         },
         activation: {
           targetID,
           credentialKind: "api_key",
-          modelCount: sortedModels.length,
+          modelCount: allModels.length,
           sampleModels,
           auth: {
             type: "api",
@@ -264,12 +264,12 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
             kind: "activate",
             targetID,
             credentialKind: "api_key",
-            ...(sortedModels.length > 0 ? { modelCount: sortedModels.length, sampleModels } : {}),
+            ...(allModels.length > 0 ? { modelCount: allModels.length, sampleModels } : {}),
           },
           activation: {
             targetID,
             credentialKind: "api_key",
-            modelCount: sortedModels.length,
+            modelCount: allModels.length,
             sampleModels,
             auth: {
               type: "api",

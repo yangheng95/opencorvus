@@ -55,6 +55,15 @@ export function literalSessionSearchCondition(search: string, field: SQL = sql`$
   return sql`${field} GLOB ${unicodeCaseInsensitiveGlob(search.trim())}`
 }
 
+/** Shared search predicate for session lists advertising title, ID, and directory matching. */
+export function literalSessionFieldsSearchCondition(
+  search: string,
+  fields: readonly SQL[] = [sql`${SessionTable.title}`, sql`${SessionTable.id}`, sql`${SessionTable.directory}`],
+): SQL {
+  const glob = unicodeCaseInsensitiveGlob(search.trim())
+  return or(...fields.map((field) => sql`${field} GLOB ${glob}`))!
+}
+
 export function* list(input?: {
   directory?: string
   roots?: boolean
@@ -132,7 +141,7 @@ export function* listGlobal(input?: {
   }
   const searchTerm = input?.search?.trim()
   if (searchTerm) {
-    conditions.push(literalSessionSearchCondition(searchTerm))
+    conditions.push(literalSessionFieldsSearchCondition(searchTerm))
   }
   if (!input?.archived) {
     conditions.push(isNull(SessionTable.time_archived))

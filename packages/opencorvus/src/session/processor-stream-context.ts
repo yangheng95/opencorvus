@@ -32,7 +32,7 @@ export interface StreamContext extends BatchContext {
   options?: { beforeRequest(request: LLM.PreparedRequest): Promise<boolean> }
   admit(): Promise<void> | undefined
   activePhase1ToolAdmission: Admission
-  acceptStepFinish(finish: StepFinish): void
+  acceptStepFinish(finish: StepFinish): Promise<void>
   needsCompaction: boolean
   readonly parkAfterToolResult: boolean
   readonly coordinationHandoff: Extract<ToolResultControl, { kind: "handoff_drain" }> | undefined

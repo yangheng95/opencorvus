@@ -14,7 +14,7 @@ export const ConversationHydrationQuery = z.strictObject({
   tail_limit: decimalPositiveInteger(z.number().int().min(1).max(2000)).optional(),
 })
 
-export const ConversationHistoryFields = z.object({
+export const ConversationHistoryFields = z.strictObject({
   before: decimalPositiveInteger(z.number().positive()).optional(),
   before_order_key: z.string().min(1).optional(),
   before_id: z.string().optional(),

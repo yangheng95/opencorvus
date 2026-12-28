@@ -99,7 +99,7 @@ function mutationBatches(parts: readonly MutationBoundary[], records: readonly F
     patch = undefined
   }
   function closeStep() {
-    if (finish || patch) collect((finish?.time ?? patch!.time) + 1)
+    if (finish || patch) collect(Math.max(finish?.time ?? 0, patch?.time ?? 0) + 1)
   }
   for (const part of parts) {
     if (part.type === "step-start") {

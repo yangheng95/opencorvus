@@ -103,25 +103,34 @@ export async function runProviderStep(
         count: number
       }
     | undefined
-  let acceptedFinish: StepFinish | undefined
-  let published = false
+  let acceptedFinish: { partID: string; finish: StepFinish } | undefined
+  let snapshotSettled = false
+  const persistAcceptedStepFinish = async (finish: StepFinish) => {
+    const partID = Identifier.ascending("part")
+    acceptedFinish = { partID, finish }
+    snapshotSettled = false
+    await processorSession.updatePart({
+      id: partID,
+      messageID: input.assistantMessage.id,
+      sessionID: input.assistantMessage.sessionID,
+      type: "step-finish",
+      ...finish,
+    })
+  }
   const settleStepFinish = async (withSnapshot = true) => {
-    if (!acceptedFinish || published) return
-    published = true
-    const accepted = acceptedFinish
-    let snapshot: string | undefined
-    try {
-      if (withSnapshot) snapshot = await captureStepEnd()
-    } finally {
-      await processorSession.updatePart({
-        id: Identifier.ascending("part"),
-        messageID: input.assistantMessage.id,
-        sessionID: input.assistantMessage.sessionID,
-        type: "step-finish",
-        ...accepted,
-        ...(snapshot ? { snapshot } : {}),
-      })
-    }
+    if (!acceptedFinish || snapshotSettled) return
+    snapshotSettled = true
+    if (!withSnapshot) return
+    const snapshot = await captureStepEnd()
+    if (!snapshot) return
+    await processorSession.updatePart({
+      id: acceptedFinish.partID,
+      messageID: input.assistantMessage.id,
+      sessionID: input.assistantMessage.sessionID,
+      type: "step-finish",
+      ...acceptedFinish.finish,
+      snapshot,
+    })
   }
   const speculativeStepExecutions = new Map<string, SpeculativeToolExecution>()
   const { stagedCalls, retireStagedPhase1Calls, commitStagedPhase1ToolParts } = createStagedCalls(
@@ -291,8 +300,7 @@ export async function runProviderStep(
         requestDeferred = value
       },
       acceptStepFinish(finish) {
-        acceptedFinish = finish
-        published = false
+        return persistAcceptedStepFinish(finish)
       },
       get activePhase1ToolAdmission() {
         return state.activePhase1ToolAdmission

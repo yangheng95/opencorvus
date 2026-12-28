@@ -10,7 +10,7 @@ import {
   ProjectConversationCreationUnavailableError,
 } from "@/session/deletion-cleanup"
 import { SessionTable } from "@/session/session.sql"
-import { literalSessionSearchCondition } from "@/session/session-queries"
+import { literalSessionFieldsSearchCondition } from "@/session/session-queries"
 import { Database, NotFoundError, and, desc, eq, isNull, or, sql, type SQL } from "@/storage/db"
 import {
   RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE,
@@ -203,12 +203,7 @@ export async function listRightSidebarConversationSessions(
   while (visible.length <= visibleLimit) {
     const conditions = baseConditions()
     if (search) {
-      conditions.push(
-        or(
-          literalSessionSearchCondition(search, sql`${SessionTable.title}`),
-          literalSessionSearchCondition(search, sql`${SessionTable.id}`),
-        )!,
-      )
+      conditions.push(literalSessionFieldsSearchCondition(search))
     }
     if (cursorUpdated !== undefined) {
       conditions.push(

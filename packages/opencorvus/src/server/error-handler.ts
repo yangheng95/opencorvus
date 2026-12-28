@@ -128,6 +128,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["RequestOriginForbiddenError", 403],
   ["InvalidInitGitParameterError", 400],
   ["OwnedPromptControllersError", 409],
+  ["SessionCreateReplayConflictError", 409],
   ["SessionProvisionReplayConflictError", 409],
   ["PublicSessionExecutionBusyError", 409],
   ["PublicSessionPromptIdentityConflictError", 409],

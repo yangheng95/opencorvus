@@ -8,6 +8,7 @@ import {
 } from "@/mission/caller-participant"
 import { isRightSidebarConversationSession } from "@/chat/identity"
 import type { SessionKind } from "@/session/session.sql"
+import { validateSessionMessageRole } from "@/session/message-role-invariant"
 
 // ── Overlay rendering metadata ──
 //
@@ -105,12 +106,20 @@ export function overlayMeta(
     )
   }
   const { parentID } = sessionRow
-  const isRoot = (!!rootSessionID && sessionID === rootSessionID) || (!rootSessionID && kind === "root" && !parentID)
+  const roleViolation = validateSessionMessageRole({
+    sessionID,
+    kind,
+    parentID,
+    rootSessionID,
+    role,
+    author,
+  })
+  if (roleViolation) {
+    throw new Error(`overlayMeta: ${roleViolation}`)
+  }
 
+  const isRoot = (!!rootSessionID && sessionID === rootSessionID) || (!rootSessionID && kind === "root" && !parentID)
   if (isRoot) {
-    if (role !== "user") {
-      throw new Error(`overlayMeta: root session ${sessionID} requires role=user; got role=${role} author=${author}`)
-    }
     // Root user messages are addressed to an agent, so the author and target
     // agent are intentionally independent identities. For example, an
     // operator reply is authored by `user` and addressed to `orchestrator`.
@@ -122,16 +131,8 @@ export function overlayMeta(
       ...(parentID ? { parentSessionID: parentID } : {}),
     }
   }
-
   if (kind === "root") {
-    throw new Error(
-      `overlayMeta: child session ${sessionID} has kind="root" (only the ` +
-        `task's session_id should be a root). Probably a Session.createNext ` +
-        `call passed kind="root" with a parentID.`,
-    )
-  }
-  if (role === "assistant" && author === "user") {
-    throw new Error(`overlayMeta: assistant message on session ${sessionID} has non-agent author ${author}`)
+    throw new Error(`overlayMeta: child session ${sessionID} has kind="root"`)
   }
   const occurrenceInputMessageID = role === "user" ? String(info.id || "").trim() : String(info.parentID || "").trim()
   if (!occurrenceInputMessageID) throw new Error(`overlayMeta: message on session ${sessionID} has no execution input`)

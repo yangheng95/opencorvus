@@ -55,6 +55,7 @@ import * as tree from "./session-tree"
 import * as mutations from "./message-mutations"
 import * as config from "./session-config"
 import * as sessionMutations from "./session-mutations"
+import { validateSessionMessageRole } from "./message-role-invariant"
 
 const { normalizeMetadataOverlay } = config
 
@@ -103,6 +104,17 @@ export namespace Session {
 
   export const ProvisionReplayConflictError = NamedError.create(
     "SessionProvisionReplayConflictError",
+    z
+      .object({
+        message: z.string(),
+        sessionID: z.string(),
+        requestID: z.string(),
+      })
+      .strict(),
+  )
+
+  export const CreateReplayConflictError = NamedError.create(
+    "SessionCreateReplayConflictError",
     z
       .object({
         message: z.string(),
@@ -221,7 +233,11 @@ export namespace Session {
       try {
         const live = readLiveInTransaction(db, { sessionID: id, projectID })
         if (live.kind !== parsed.kind || live.parentID !== parsed.parentID || live.directory !== directory) {
-          throw new Error(`Session request ID ${requestID} is already bound to different session creation semantics`)
+          throw new CreateReplayConflictError({
+            sessionID: id,
+            requestID,
+            message: `Session request ID ${requestID} is already bound to different session creation semantics`,
+          })
         }
         return live
       } catch (error) {
@@ -516,6 +532,30 @@ export namespace Session {
       }),
       attachments: z.array(SessionSnapshotAttachment).optional(),
       artifacts: z.array(InteractiveArtifactRecord).optional(),
+    }).superRefine((snapshot, ctx) => {
+      if (snapshot.info.kind === "root" && snapshot.info.parentID) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["info", "parentID"],
+          message: `Child session ${snapshot.info.id} cannot have kind="root"`,
+        })
+      }
+      for (const [index, { info }] of snapshot.messages.entries()) {
+        const violation = validateSessionMessageRole({
+          sessionID: snapshot.info.id,
+          kind: snapshot.info.kind,
+          parentID: snapshot.info.parentID,
+          role: info.role,
+          author: info.author,
+        })
+        if (violation) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["messages", index, "info", "role"],
+            message: violation,
+          })
+        }
+      }
     }),
     async (input) => {
       assertSupportedSnapshotSchemaVersion(input.schemaVersion)

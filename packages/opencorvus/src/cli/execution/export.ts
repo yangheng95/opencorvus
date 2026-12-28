@@ -53,6 +53,18 @@ async function exportSnapshotAttachments(
   return attachments
 }
 
+/** Serialize literal source inside a CommonMark fenced code block that cannot be closed early by embedded fences. */
+export function formatMarkdownFencedBlock(source: string, language = ""): string {
+  let maxBackticks = 0
+  for (const match of source.matchAll(/`+/g)) {
+    if (match[0].length > maxBackticks) maxBackticks = match[0].length
+  }
+  const fence = "`".repeat(Math.max(3, maxBackticks + 1))
+  const info = language.replace(/[`\r\n]/g, "").trim()
+  const body = source.endsWith("\n") ? source.slice(0, -1) : source
+  return `${fence}${info}\n${body}\n${fence}`
+}
+
 export async function exportSession(
   target: Target,
   sessionID: string,
@@ -129,11 +141,11 @@ export async function exportSession(
       return `${header}\n\n${content.markdown}`
     }
     if (content.renderer === "code@1") {
-      const body = md ? `\`\`\`${content.language}\n${content.source}\n\`\`\`` : content.source
+      const body = md ? formatMarkdownFencedBlock(content.source, content.language) : content.source
       return `${header}\n\n${body}`
     }
     if (content.renderer === "diagram@1") {
-      const body = md ? `\`\`\`mermaid\n${content.source}\n\`\`\`` : content.source
+      const body = md ? formatMarkdownFencedBlock(content.source, "mermaid") : content.source
       return `${header}\n\n${body}`
     }
     if (content.renderer === "presentation@1") {

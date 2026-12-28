@@ -20,7 +20,7 @@ import { LLM } from "./llm"
 import { HabitGuardReviewSchema, type HabitGuardReview, Message } from "./message"
 import { MissionID } from "@/mission/schema"
 import { Identifier } from "@/id/id"
-import { SessionTable } from "./session.sql"
+import { SessionTable, MessageTable } from "./session.sql"
 import { MessageStore } from "./message-store"
 import { acceptedTurnMembership, verificationOutcome } from "./accepted-turn"
 
@@ -159,10 +159,93 @@ type ToolFact = {
   filePath: string | null
 }
 
+const MissionProcessRecoveryWakeReason = z.object({
+  source: z.literal("mission.process_recovery"),
+  missionID: MissionID.optional(),
+  interruptedAssistantMessageIDs: z.array(Identifier.schema("message")).min(1),
+})
+
+function resolveRecoveredDeliveryLineage(
+  sessionID: string,
+  currentInputs: readonly Message.Info[],
+): Message.Info[] {
+  const missionID = Database.use((db) => {
+    const row = db
+      .select({ kind: SessionTable.kind, metadata: SessionTable.metadata })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, sessionID))
+      .get()
+    if (row?.kind !== "mission" || !isRecord(row.metadata?.mission)) return undefined
+    return MissionID.safeParse(row.metadata.mission.id).data
+  })
+
+  const currentIDs = new Set(currentInputs.map((info) => info.id))
+  const seenAssistants = new Set<string>()
+  const seenRecoveredInputs = new Set<string>()
+  const recoveredInputs: Message.User[] = []
+  const queue: Message.Info[] = [...currentInputs]
+
+  while (queue.length > 0) {
+    const input = queue.shift()!
+    if (input.role !== "user") continue
+    const wakeReason = MissionProcessRecoveryWakeReason.safeParse(input.extra?.wake_reason).data
+    if (!wakeReason) continue
+    if (missionID && wakeReason.missionID && wakeReason.missionID !== missionID) continue
+
+    for (const assistantID of wakeReason.interruptedAssistantMessageIDs) {
+      if (seenAssistants.has(assistantID)) continue
+      seenAssistants.add(assistantID)
+      const assistantRow = Database.use((db) =>
+        db
+          .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
+          .from(MessageTable)
+          .where(eq(MessageTable.id, assistantID))
+          .get(),
+      )
+      if (!assistantRow || assistantRow.sessionID !== sessionID) continue
+      const parsedAssistant = Message.Assistant.safeParse({
+        ...assistantRow.data,
+        id: assistantRow.id,
+        sessionID: assistantRow.sessionID,
+      })
+      if (!parsedAssistant.success) continue
+      for (const ancestorID of Message.acceptedInputMessageIDs(parsedAssistant.data)) {
+        if (currentIDs.has(ancestorID) || seenRecoveredInputs.has(ancestorID)) continue
+        const ancestorRow = Database.use((db) =>
+          db
+            .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
+            .from(MessageTable)
+            .where(eq(MessageTable.id, ancestorID))
+            .get(),
+        )
+        if (!ancestorRow || ancestorRow.sessionID !== sessionID) continue
+        const parsedUser = Message.User.safeParse({
+          ...ancestorRow.data,
+          id: ancestorRow.id,
+          sessionID: ancestorRow.sessionID,
+        })
+        if (!parsedUser.success) continue
+        seenRecoveredInputs.add(ancestorID)
+        recoveredInputs.push(parsedUser.data)
+        queue.push(parsedUser.data)
+      }
+    }
+  }
+
+  if (recoveredInputs.length === 0) return [...currentInputs]
+  recoveredInputs.sort((a, b) => a.time.created - b.time.created || a.id.localeCompare(b.id))
+  return [...recoveredInputs, ...currentInputs]
+}
+
 function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const turn = acceptedTurnMembership(message)
-  const { inputs, blocks } = acceptedTurn(message.sessionID, source, turn.inputs)
+  const { inputs: currentInputs, blocks } = acceptedTurn(message.sessionID, source, turn.inputs)
+  const inputs = resolveRecoveredDeliveryLineage(message.sessionID, currentInputs)
+  const lineageTurn =
+    inputs.length === currentInputs.length
+      ? turn
+      : acceptedTurnMembership({ parentID: message.parentID, acceptedInputMessageIDs: inputs.map((info) => info.id) })
   // Aggregate from request/outcome facts without opening persisted tool outputs.
   const tools = Database.use(db => db.all<ToolFact>(sql`
     SELECT m.id messageID, q.id, json_extract(q.data,'$.tool') tool,
@@ -170,7 +253,7 @@ function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
       json_extract(q.data,'$.input.command') command, json_extract(q.data,'$.input.filePath') filePath
     FROM message m JOIN tool_part_request q ON q.message_id=m.id
     LEFT JOIN tool_part_outcome o ON o.request_part_id=q.id
-    WHERE m.session_id=${message.sessionID} AND ${turn.assistant(sql`m.data`)}
+    WHERE m.session_id=${message.sessionID} AND ${lineageTurn.assistant(sql`m.data`)}
       AND m.time_created >= ${Math.min(...inputs.map(info => info.time.created))}
       AND (m.time_created,m.id) <= (SELECT time_created,id FROM message WHERE id=${message.id})
     ORDER BY m.time_created,m.id,q.time_created,q.id`))

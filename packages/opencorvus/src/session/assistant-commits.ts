@@ -130,19 +130,30 @@ function settleRecoveredAssistant(
     .where(eq(ProviderActivityRequestTable.assistant_message_id, info.id))
     .all()
   const providerFailure = providerOutcomes.find(({ data }) => data.outcome !== "done")
+  const allProviderActivitiesDone =
+    abandoned.length === 0 && providerOutcomes.length > 0 && providerFailure === undefined
+  const interruptionPhase = allProviderActivitiesDone
+    ? ("post_provider_finalization" as const)
+    : ("provider_stream" as const)
   if (providerFailure && !info.error) {
-    const error = new Error(providerFailure.data.error?.message ?? `Provider activity ${providerFailure.data.outcome}`)
-    error.name = providerFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
-    info.error = Message.fromError(error, { providerID: info.providerID })
+    const failureName = providerFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
+    const failureMessage = providerFailure.data.error?.message ?? `Provider activity ${providerFailure.data.outcome}`
+    if (failureName === "ProcessExecutionInterruptedError") {
+      info.error = new Message.ProcessExecutionInterruptedError({
+        message: failureMessage,
+        phase: "provider_stream",
+      }).toObject()
+    } else {
+      const error = new Error(failureMessage)
+      error.name = failureName
+      info.error = Message.fromError(error, { providerID: info.providerID })
+    }
   }
   const openTimedParts = db
     .select({ id: PartTable.id, data: PartTable.data })
     .from(PartTable)
     .where(eq(PartTable.message_id, info.id))
     .all()
-  const hasPersistedStepFinish = openTimedParts.some((partRow) => partRow.data.type === "step-finish")
-  const allProviderActivitiesDone =
-    abandoned.length === 0 && providerOutcomes.length > 0 && providerFailure === undefined
   const coordinationSettled = tools.some(({ request, outcome }) =>
     request.tool === "respond_agent_coordination" &&
     (outcome?.outcome === "completed" ||
@@ -155,17 +166,13 @@ function settleRecoveredAssistant(
     disposition = "park"
   }
   if (!info.error && turn && !coordinationSettled && disposition === "continue") {
-    const phase =
-      allProviderActivitiesDone && (info.finish === "stop" || hasPersistedStepFinish)
-        ? ("post_provider_finalization" as const)
-        : ("provider_stream" as const)
     const interruption = new Message.ProcessExecutionInterruptedError(
       {
         message:
-          phase === "post_provider_finalization"
+          interruptionPhase === "post_provider_finalization"
             ? `${turn.interruption.message} (provider step already completed; finalization interrupted)`
             : turn.interruption.message,
-        phase,
+        phase: interruptionPhase,
       },
       { cause: turn.interruption },
     )
