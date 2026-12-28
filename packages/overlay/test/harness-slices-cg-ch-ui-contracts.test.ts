@@ -59,6 +59,17 @@ describe("Slices CH overlay pure UI contract helpers", () => {
     expect(points[1]?.label).toBe("Route: AX104, Trips: 37")
     expect(points[1]?.clientX).toBe(100 + 40 + 5 + 200)
 
+    // Vega view.scenegraph().root is a SceneGroup item (no top-level marktype)
+    const runtimeRootGroup = {
+      x: 0,
+      y: 0,
+      mark: { marktype: "group", role: "scope" },
+      items: [sceneRoot],
+    }
+    const runtimePoints = extractScenegraphMarkPoints(runtimeRootGroup, { left: 100, top: 50, paddingLeft: 5, paddingTop: 5 })
+    expect(runtimePoints).toHaveLength(2)
+    expect(runtimePoints[1]?.tooltipFields).toEqual({ Route: "AX104", Trips: "37" })
+
     expect(extractVegaTooltipFields(undefined, { route: "AX104", trips: 37, _internal: "skip" })).toEqual({
       route: "AX104",
       trips: "37",

@@ -216,13 +216,39 @@ export function createEditorCore(props: CodeEditorProps) {
     syncSelectionAndLineEndings(view.state)
     if (initialSearchQuery) view.dispatch({ effects: setSearchQuery.of(new SearchQuery(initialSearchQuery)) })
     const editor = view
-    let lastScrollSize = { width: editor.scrollDOM.clientWidth, height: editor.scrollDOM.clientHeight }
+    const activeScroller = () => {
+      const inner = editor.scrollDOM
+      if (inner.clientHeight > 0 && inner.scrollHeight > inner.clientHeight + 2) {
+        const overflowY = getComputedStyle(inner).overflowY
+        if (overflowY === "auto" || overflowY === "scroll") return inner
+      }
+      if (host && host.clientHeight > 0) {
+        const overflowY = getComputedStyle(host).overflowY
+        if (overflowY === "auto" || overflowY === "scroll") return host
+      }
+      return inner
+    }
+    const readViewportSize = () => {
+      const scroller = activeScroller()
+      return { width: scroller.clientWidth, height: scroller.clientHeight }
+    }
+    let lastScrollSize = readViewportSize()
     let caretWasVisible = true
     let caretResizeFrame: number | undefined
     const isCaretVisibleNow = () => {
-      const scroller = editor.scrollDOM
+      const scroller = activeScroller()
       if (!scroller.isConnected || scroller.clientHeight <= 0) return false
       const head = editor.state.selection.main.head
+      const coords = editor.coordsAtPos(head)
+      if (coords) {
+        const scrollerRect = scroller.getBoundingClientRect()
+        return isViewportRangeVisible({
+          scrollTop: scrollerRect.top,
+          clientHeight: scrollerRect.height,
+          itemTop: coords.top,
+          itemBottom: coords.bottom,
+        })
+      }
       const block = editor.lineBlockAt(head)
       const padTop = editor.documentPadding.top
       return isViewportRangeVisible({
@@ -232,14 +258,30 @@ export function createEditorCore(props: CodeEditorProps) {
         itemBottom: block.bottom + padTop,
       })
     }
+    const centerCaretInScroller = () => {
+      const head = editor.state.selection.main.head
+      editor.dispatch({
+        effects: EditorView.scrollIntoView(head, { y: "center" }),
+      })
+      const scroller = activeScroller()
+      if (scroller !== editor.scrollDOM && scroller.isConnected && scroller.clientHeight > 0) {
+        const coords = editor.coordsAtPos(head)
+        if (coords) {
+          const rect = scroller.getBoundingClientRect()
+          const caretOffsetInScroller = scroller.scrollTop + (coords.top - rect.top)
+          const targetTop = Math.max(0, Math.round(caretOffsetInScroller - scroller.clientHeight / 2))
+          scroller.scrollTop = targetTop
+        }
+      }
+    }
     const sampleCaretVisibility = () => {
       if (view !== editor) return
       editor.requestMeasure({
         read: () => {
-          const scroller = editor.scrollDOM
+          const size = readViewportSize()
           return {
-            width: scroller.clientWidth,
-            height: scroller.clientHeight,
+            width: size.width,
+            height: size.height,
             visible: isCaretVisibleNow(),
           }
         },
@@ -252,29 +294,26 @@ export function createEditorCore(props: CodeEditorProps) {
     }
     scheduleCaretVisibilitySample = sampleCaretVisibility
     const onEditorScroll = () => {
-      const scroller = editor.scrollDOM
+      const size = readViewportSize()
       if (
         lastScrollSize.width > 0 &&
         lastScrollSize.height > 0 &&
-        (Math.abs(scroller.clientWidth - lastScrollSize.width) > 2 ||
-          Math.abs(scroller.clientHeight - lastScrollSize.height) > 2)
+        (Math.abs(size.width - lastScrollSize.width) > 2 || Math.abs(size.height - lastScrollSize.height) > 2)
       ) {
         return
       }
       caretWasVisible = isCaretVisibleNow()
     }
-    const caretResizeObserver = new ResizeObserver(() => {
+    const onViewportResize = () => {
       if (view !== editor) return
-      const scroller = editor.scrollDOM
-      const nextWidth = scroller.clientWidth
-      const nextHeight = scroller.clientHeight
-      if (nextWidth <= 0 || nextHeight <= 0) return
+      const next = readViewportSize()
+      if (next.width <= 0 || next.height <= 0) return
       const prevSize = lastScrollSize
       const resized =
         prevSize.width > 0 &&
         prevSize.height > 0 &&
-        (Math.abs(nextWidth - prevSize.width) > 2 || Math.abs(nextHeight - prevSize.height) > 2)
-      lastScrollSize = { width: nextWidth, height: nextHeight }
+        (Math.abs(next.width - prevSize.width) > 2 || Math.abs(next.height - prevSize.height) > 2)
+      lastScrollSize = next
       if (!resized) return
       const wasVisible = caretWasVisible
       if (caretResizeFrame !== undefined) cancelAnimationFrame(caretResizeFrame)
@@ -284,8 +323,7 @@ export function createEditorCore(props: CodeEditorProps) {
         editor.requestMeasure({
           read: () => ({
             visibleNow: isCaretVisibleNow(),
-            width: editor.scrollDOM.clientWidth,
-            height: editor.scrollDOM.clientHeight,
+            ...readViewportSize(),
           }),
           write: ({ visibleNow, width, height }) => {
             if (view !== editor) return
@@ -299,9 +337,7 @@ export function createEditorCore(props: CodeEditorProps) {
                 nextHeight: height,
               })
             ) {
-              editor.dispatch({
-                effects: EditorView.scrollIntoView(editor.state.selection.main.head, { y: "center" }),
-              })
+              centerCaretInScroller()
               caretWasVisible = true
             } else {
               caretWasVisible = visibleNow
@@ -309,9 +345,12 @@ export function createEditorCore(props: CodeEditorProps) {
           },
         })
       })
-    })
+    }
+    const caretResizeObserver = new ResizeObserver(onViewportResize)
     editor.scrollDOM.addEventListener("scroll", onEditorScroll, { passive: true })
+    host.addEventListener("scroll", onEditorScroll, { passive: true })
     caretResizeObserver.observe(editor.scrollDOM)
+    caretResizeObserver.observe(host)
     const revealPanelFocus = (event: FocusEvent) => {
       const target = event.target
       if (!(target instanceof HTMLElement)) return
@@ -324,6 +363,7 @@ export function createEditorCore(props: CodeEditorProps) {
       if (caretResizeFrame !== undefined) cancelAnimationFrame(caretResizeFrame)
       caretResizeObserver.disconnect()
       editor.scrollDOM.removeEventListener("scroll", onEditorScroll)
+      host?.removeEventListener("scroll", onEditorScroll)
       editor.dom.removeEventListener("focusin", revealPanelFocus)
     })
     local.onNavigationReady?.({

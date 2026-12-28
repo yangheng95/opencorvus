@@ -160,6 +160,15 @@ export function extractScenegraphMarkPoints(
   const padTop = origin.paddingTop ?? 0
   const collected: Array<Omit<ChartKeyboardPoint, "index">> = []
 
+  const visitGroup = (group: SceneItemLike | undefined, offsetX: number, offsetY: number) => {
+    if (!group || !Array.isArray(group.items)) return
+    const gx = offsetX + (finiteNumber(group.x) ?? 0)
+    const gy = offsetY + (finiteNumber(group.y) ?? 0)
+    for (const childMark of group.items) {
+      visitMark(childMark as SceneMarkLike, gx, gy)
+    }
+  }
+
   const visitMark = (mark: SceneMarkLike | undefined, offsetX: number, offsetY: number) => {
     if (!mark || !Array.isArray(mark.items)) return
     const role = typeof mark.role === "string" ? mark.role : ""
@@ -168,15 +177,15 @@ export function extractScenegraphMarkPoints(
 
     if (marktype === "group") {
       for (const rawGroup of mark.items) {
-        const group = rawGroup as SceneItemLike
-        const gx = offsetX + (finiteNumber(group?.x) ?? 0)
-        const gy = offsetY + (finiteNumber(group?.y) ?? 0)
-        if (Array.isArray(group?.items)) {
-          for (const childMark of group.items) {
-            visitMark(childMark as SceneMarkLike, gx, gy)
-          }
-        }
+        visitGroup(rawGroup as SceneItemLike, offsetX, offsetY)
       }
+      return
+    }
+
+    // Vega's view.scenegraph().root is a SceneGroup item (whose mark.marktype
+    // is "group" and whose items are child SceneMarks) rather than a SceneMark.
+    if (!marktype) {
+      visitGroup(mark as unknown as SceneItemLike, offsetX, offsetY)
       return
     }
 
