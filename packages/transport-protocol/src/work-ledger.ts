@@ -151,11 +151,29 @@ export const WorkLedgerArchiveRow = z.discriminatedUnion("kind", [
   WorkLedgerChatRow,
 ])
 
+export const WorkLedgerRowKey = z
+  .string()
+  .refine(
+    (value) => {
+      const idx = value.indexOf(":")
+      if (idx <= 0) return false
+      const kind = value.slice(0, idx)
+      const id = value.slice(idx + 1)
+      if (!id) return false
+      if (kind === "project") return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)
+      if (kind === "mission") return WorkLedgerMissionID.safeParse(id).success
+      if (kind === "task") return taskBackingID.safeParse(id).success
+      if (kind === "chat") return sessionBackingID.safeParse(id).success
+      return false
+    },
+    "Expected a work ledger row key (project:<id>, mission:<id>, task:<id>, or chat:<id>)",
+  )
+
 export const WorkLedgerCursor = z
   .object({
     pinned: z.boolean(),
     updated: z.number(),
-    rowKey: z.string(),
+    rowKey: WorkLedgerRowKey,
   })
   .strict()
 

@@ -308,21 +308,28 @@ export async function importExpertSquadFolder(input: ExpertSquadImportFolderInpu
   const { authority } = input
   const sourceDirectory = input.sourceDirectory.trim()
   if (!sourceDirectory) throw new Error("importExpertSquadFolder: sourceDirectory is required")
-  const result = (await apiJson(
-    directoryScopedPath("expert-squad/import-folder", input.directory, "importExpertSquadFolder"),
-    {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sourceDirectory,
-        expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
-        installationScope: input.installationScope,
+  try {
+    const result = (await apiJson(
+      directoryScopedPath("expert-squad/import-folder", input.directory, "importExpertSquadFolder"),
+      serverSettledRequest({
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceDirectory,
+          expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+          installationScope: input.installationScope,
+        }),
       }),
-    },
-  )) as ExpertSquadImportResult
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
-  return result
+    )) as ExpertSquadImportResult
+    if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+    return result
+  } catch (error) {
+    if (isApiAuthorityCurrent(authority) && (!(error instanceof ApiError) || error.status >= 500)) {
+      markExpertSquadCatalogStale()
+    }
+    throw error
+  }
 }
 
 export async function importExpertSquadArchive(input: ExpertSquadImportFileInput): Promise<ExpertSquadImportResult> {
@@ -333,22 +340,29 @@ export async function importExpertSquadArchive(input: ExpertSquadImportFileInput
       input.filename ? `Archive "${input.filename}" is empty (0 bytes)` : "Selected archive file is empty (0 bytes)",
     )
   }
-  const result = (await apiJson(
-    directoryScopedPath("expert-squad/import-file", input.directory, "importExpertSquadArchive"),
-    {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        archiveBase64,
-        filename: input.filename,
-        expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
-        installationScope: input.installationScope,
+  try {
+    const result = (await apiJson(
+      directoryScopedPath("expert-squad/import-file", input.directory, "importExpertSquadArchive"),
+      serverSettledRequest({
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          archiveBase64,
+          filename: input.filename,
+          expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+          installationScope: input.installationScope,
+        }),
       }),
-    },
-  )) as ExpertSquadImportResult
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
-  return result
+    )) as ExpertSquadImportResult
+    if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+    return result
+  } catch (error) {
+    if (isApiAuthorityCurrent(authority) && (!(error instanceof ApiError) || error.status >= 500)) {
+      markExpertSquadCatalogStale()
+    }
+    throw error
+  }
 }
 
 export async function loadExpertSquadMarket(
@@ -391,12 +405,15 @@ export async function installExpertSquadMarketPackage(
   const requestPath = directoryScopedPath("expert-squad/install-payload", directory, "installExpertSquadMarketPackage")
   let outcome: ExpertSquadMarketInstallOutcome
   try {
-    const receipt = await apiJson<ExpertSquadMarketInstallResult>(requestPath, {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, installationScope }),
-    })
+    const receipt = await apiJson<ExpertSquadMarketInstallResult>(
+      requestPath,
+      serverSettledRequest({
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, installationScope }),
+      }),
+    )
     if (
       (receipt?.operation !== "installed" && receipt?.operation !== "unchanged") ||
       receipt.after?.id !== id ||
@@ -440,12 +457,15 @@ export async function updateExpertSquadPackage(
 ): Promise<ExpertSquadUpdateResult> {
   const id = expertSquadID.trim()
   if (!id) throw new Error("updateExpertSquadPackage: expertSquadID is required")
-  const result = (await apiJson(directoryScopedPath("expert-squad/update", directory, "updateExpertSquadPackage"), {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, installationScope, source, expectedCurrentPackageDigest }),
-  })) as ExpertSquadUpdateResult
+  const result = (await apiJson(
+    directoryScopedPath("expert-squad/update", directory, "updateExpertSquadPackage"),
+    serverSettledRequest({
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, installationScope, source, expectedCurrentPackageDigest }),
+    }),
+  )) as ExpertSquadUpdateResult
   if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
   return result
 }
@@ -460,12 +480,12 @@ export async function uninstallExpertSquadPackage(
   if (!id) throw new Error("uninstallExpertSquadPackage: expertSquadID is required")
   const result = (await apiJson(
     directoryScopedPath("expert-squad/uninstall", directory, "uninstallExpertSquadPackage"),
-    {
+    serverSettledRequest({
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, installationScope, replacementID: BASE_EXPERT_SQUAD_ID }),
-    },
+    }),
   )) as ExpertSquadUninstallResult
   if (isApiAuthorityCurrent(authority)) {
     markExpertSquadCatalogStale()
@@ -482,10 +502,13 @@ export async function exportExpertSquadArchive(
 ): Promise<ExpertSquadExportResult> {
   const id = expertSquadID.trim()
   if (!id) throw new Error("exportExpertSquadArchive: expertSquadID is required")
-  return (await apiJson(directoryScopedPath("expert-squad/export", directory, "exportExpertSquadArchive"), {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, installationScope }),
-  })) as ExpertSquadExportResult
+  return (await apiJson(
+    directoryScopedPath("expert-squad/export", directory, "exportExpertSquadArchive"),
+    serverSettledRequest({
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, installationScope }),
+    }),
+  )) as ExpertSquadExportResult
 }

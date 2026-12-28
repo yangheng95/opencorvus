@@ -118,7 +118,7 @@ describe("Round 17 Overlay pure-logic contracts (BP-01, BM-04)", () => {
     expect(partial.groups.find((group) => group.gitScope === "staged")?.changes[0]).toMatchObject({
       file: "src/staged.ts",
       status: "added",
-      evidence: { kind: "incomplete", reason: "path_only" },
+      evidence: { kind: "incomplete", reason: "vcs_diff_unavailable" },
     })
 
     const stagedOk = vcsDiffToChangeGroups(

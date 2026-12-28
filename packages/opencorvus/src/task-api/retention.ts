@@ -27,6 +27,7 @@ import { Instance } from "@/project/instance"
 import { Worktree } from "@/worktree"
 import { Question } from "@/question"
 import { Session } from "@/session"
+import { fromRow as sessionFromRow } from "@/session/session-model"
 import { assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import {
@@ -47,7 +48,7 @@ import {
   stageSessionDeletionCleanup,
 } from "@/session/deletion-cleanup"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import { assertBuildObservationCleanupsCompleteInTransaction, BuildObservationCleanupPendingError } from "@/engine/build-observation-cleanup"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -295,10 +296,19 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
               errorName: "SchedulerSourceDeletedError",
               message: `Source Session tree ${sessionID} was tombstoned.`,
             })
+            const deletedSessionInfos = db
+              .select()
+              .from(SessionTable)
+              .where(and(eq(SessionTable.project_id, root.projectID), inArray(SessionTable.id, ids)))
+              .all()
+              .map(sessionFromRow)
             const targets = sessionDeletionWorktrees(db, root.projectID, ids)
             for (const task of tasksForDelete) appendTaskDeletedBoundaryInTransaction(db, task)
             for (const id of ids) appendSessionDeletedBoundaryInTransaction(db, id)
-            publishSessionDeletionInTransaction(db, root)
+            const toPublish = deletedSessionInfos.length > 0 ? deletedSessionInfos : [root]
+            for (const deletedSession of toPublish) {
+              publishSessionDeletionInTransaction(db, deletedSession)
+            }
             return targets
           })
           break
@@ -402,6 +412,12 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
             now: Date.now(),
           }),
         )
+        const deletedSessionInfos = db
+          .select()
+          .from(SessionTable)
+          .where(and(eq(SessionTable.project_id, root.projectID), inArray(SessionTable.id, ids)))
+          .all()
+          .map(sessionFromRow)
         deleteSettledSessionTreeRows(db, {
           sessionID,
           projectID: root.projectID,
@@ -410,7 +426,10 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
         for (const boundary of deletionBoundaries) {
           ProtocolStore.appendPhysicalSessionDeletedInTransaction(boundary)
         }
-        publishSessionDeletionInTransaction(db, root)
+        const toPublish = deletedSessionInfos.length > 0 ? deletedSessionInfos : [root]
+        for (const deletedSession of toPublish) {
+          publishSessionDeletionInTransaction(db, deletedSession)
+        }
         Database.effect(() => Database.incrementalVacuum())
       })
       committed = true

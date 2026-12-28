@@ -518,10 +518,18 @@ const SessionListCommand = cmd({
   handler: async (args) => {
     const { Session } = await import("../../session")
     const { bootstrap } = await import("../bootstrap")
+    const directory = targetDirectory(args.dir)
     await bootstrap(
-      targetDirectory(args.dir),
+      directory,
       async () => {
-        const sessions = [...Session.list({ roots: true, limit: args.maxCount, archived: args.archived })]
+        const sessions = [
+          ...Session.list({
+            roots: true,
+            limit: args.maxCount,
+            archived: args.archived,
+            directory: args.dir === undefined ? undefined : directory,
+          }),
+        ]
         if (args.format === "json") {
           console.log(formatSessionJSON(sessions, Session.forkLineage))
           return

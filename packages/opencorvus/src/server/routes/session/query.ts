@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
+import { rejectDuplicateJsonObjectKeys } from "@/server/json-duplicate-key"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Session, SessionStatus } from "@/session"
@@ -283,6 +284,7 @@ export function SessionQueryRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      rejectDuplicateJsonObjectKeys,
       validator("json", Config.Overlay),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID

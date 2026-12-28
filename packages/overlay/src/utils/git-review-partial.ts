@@ -28,7 +28,7 @@ function statusOnlyFileChange(entry: ReviewedFile): FileChange {
     status,
     additions: null,
     deletions: null,
-    evidence: { kind: "incomplete", reason: "path_only", receipts: [] },
+    evidence: { kind: "incomplete", reason: "vcs_diff_unavailable", receipts: [] },
   }
 }
 

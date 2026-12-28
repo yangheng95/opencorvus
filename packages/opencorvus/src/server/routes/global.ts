@@ -1,6 +1,7 @@
 import { GlobalProviderRoutes } from "./global-provider-routes"
 import { describeRoute, resolver } from "hono-openapi"
 import { isAbsolute } from "node:path"
+import { rejectDuplicateJsonObjectKeys } from "../json-duplicate-key"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { GlobalBus } from "@/bus/global"
@@ -342,6 +343,7 @@ const globalRoutes = lazy(() =>
           503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
+      rejectDuplicateJsonObjectKeys,
       validator("json", z.record(z.string(), z.unknown())),
       async (c) => {
         const partial = c.req.valid("json") as Config.ProjectMergePatch

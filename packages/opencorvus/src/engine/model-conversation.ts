@@ -336,6 +336,7 @@ export const SessionProtocolEventType = z.enum([
   "question.expired",
   "question.abandoned",
   "session.diff",
+  "session.deleted",
   "session.error",
   "session.heartbeat",
   "session.inbox.updated",

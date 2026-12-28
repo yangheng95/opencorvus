@@ -174,7 +174,7 @@ const PROJECT_DIRECTORY_INTEGRITY_ERROR_SCHEMA = {
       type: "object",
       properties: {
         directory: { type: "string" },
-        reason: { type: "string", enum: ["missing", "not-directory"] },
+        reason: { type: "string", enum: ["missing", "not-directory", "reserved-internal"] },
         message: { type: "string" },
       },
       required: ["directory", "reason", "message"],

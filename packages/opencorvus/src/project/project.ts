@@ -111,8 +111,25 @@ export namespace Project {
 
     const discoverIdentity = () =>
       iife(async () => {
+        const dotgit = path.join(directory, ".git")
+        const repository = await discoverGitDirectory(directory)
         const registered = findByRegisteredSandbox(directory)
         if (registered) {
+          if (
+            repository &&
+            !samePath(repository.worktree, registered.project.worktree) &&
+            !(await sameFilesystemLocation(repository.worktree, registered.project.worktree))
+          ) {
+            const independentID = await SkillReadDiagnostics.phase("project.identity.resolve", () =>
+              identify(repository.common, repository.worktree),
+            )
+            const projectIDs = [...new Set([independentID, registered.project.id])].sort()
+            throw new RegisteredDirectoryConflictError({
+              directory: path.resolve(directory),
+              projectIDs,
+              message: `Directory ${path.resolve(directory)} is an independent Git repository (${independentID}), but is still registered as a sandbox of Project ${registered.project.id}`,
+            })
+          }
           await findExactWorktreeRow(registered.project.worktree)
           return {
             id: registered.project.id,
@@ -120,8 +137,6 @@ export namespace Project {
             worktree: registered.project.worktree,
           }
         }
-        const dotgit = path.join(directory, ".git")
-        const repository = await discoverGitDirectory(directory)
 
         // Note (W2-V32): a previous version auto-ran `git init` here when the
         // directory was a non-git subfolder of an existing parent repo (the old
@@ -135,6 +150,18 @@ export namespace Project {
         if (repository) {
           const { sandbox, worktree, common } = repository
           const id = await SkillReadDiagnostics.phase("project.identity.resolve", () => identify(common, worktree))
+          const existing = await findExactWorktreeRow(worktree)
+          if (existing && existing.id === id) {
+            const canonicalSandbox =
+              samePath(sandbox, existing.worktree) || (await sameFilesystemLocation(sandbox, existing.worktree))
+                ? existing.worktree
+                : sandbox
+            return {
+              id,
+              sandbox: canonicalSandbox,
+              worktree: existing.worktree,
+            }
+          }
 
           return {
             id,
@@ -143,7 +170,16 @@ export namespace Project {
           }
         }
 
-        return resolveNonGitDirectoryIdentity({ directory, dotgit })
+        const resolved = await resolveNonGitDirectoryIdentity({ directory, dotgit })
+        const existing = await findExactWorktreeRow(resolved.worktree)
+        if (existing && existing.id === resolved.id) {
+          return {
+            id: resolved.id,
+            sandbox: existing.worktree,
+            worktree: existing.worktree,
+          }
+        }
+        return resolved
       })
     const data = await SkillReadDiagnostics.phase("project.identity.initial", async () => {
       const registered = list().find((project) => samePath(project.worktree, directory))

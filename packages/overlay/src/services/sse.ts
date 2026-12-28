@@ -388,6 +388,10 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
             return
           }
           if (event.type === "task.heartbeat" || event.type === "session.heartbeat") return
+          if (event.type === "session.deleted") {
+            stopSSE()
+            return
+          }
           observeContinuousGoalRefresh({
             kind: source.kind === "task" ? "task" : source.sessionKind === "mission" ? "mission" : "chat",
             id: source.id,

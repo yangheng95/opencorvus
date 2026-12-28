@@ -74,10 +74,16 @@ type SessionDeletionCleanupClaim =
 
 export class SessionDeletionFenceError extends Error {
   override readonly name = "SessionDeletionFenceError"
+  toObject() {
+    return { name: this.name, data: { message: this.message } }
+  }
 }
 
 export class SessionDeletionRuntimeNotSettledError extends Error {
   override readonly name = "SessionDeletionRuntimeNotSettledError"
+  toObject() {
+    return { name: this.name, data: { message: this.message } }
+  }
 }
 
 export const ProjectConversationCreationUnavailableError = NamedError.create(

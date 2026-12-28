@@ -20,6 +20,7 @@ import {
   apportionIntegerTokens,
   buildContextComposition,
 } from "./context-composition"
+import { isAuthoredUserTurnMessage } from "./context-analysis"
 import { computeCacheHitRatePct, resolveSubagentsForSession } from "./context-subagents"
 
 const ToolOutputBreakdownSchema = z.object({
@@ -175,7 +176,9 @@ export function analyzeMessages(
 
   for (const msg of messages) {
     if (msg.info.role === "user") {
-      userMessages += 1
+      if (isAuthoredUserTurnMessage(msg, compositionOptions)) {
+        userMessages += 1
+      }
       for (const part of msg.parts) {
         if (part.type === "text") userTextChars += part.text.length
       }

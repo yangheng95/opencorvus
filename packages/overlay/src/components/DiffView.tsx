@@ -8,6 +8,7 @@ import { parseUnifiedHunks, buildSingleHunkPatch, type UnifiedHunk } from "../ut
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
+import { resolveDiffEmptyMessageKey } from "../utils/diff-empty-message"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 import { isImeKeyboardEvent } from "../utils/keyboard"
@@ -74,15 +75,7 @@ export function DiffView(props: DiffViewProps) {
       ? { before: item.before, after: item.after }
       : undefined
   })
-  const emptyMessage = createMemo(() => {
-    const it = props.item
-    if (it.evidence.kind === "incomplete") return t(`diff.incomplete.${it.evidence.reason}`)
-    if (it.isText === false) return t("diff.non_text")
-    if (typeof it.before === "string" && typeof it.after === "string" && it.before === it.after) {
-      return t("diff.empty_unchanged")
-    }
-    return t("diff.no_preview")
-  })
+  const emptyMessage = createMemo(() => t(resolveDiffEmptyMessageKey(props.item, props.gitScope)))
   const recordedFile = createMemo(() =>
     props.item.evidence.kind === "complete" ? props.item.afterAttachment : undefined,
   )

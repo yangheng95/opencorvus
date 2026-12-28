@@ -492,6 +492,31 @@ export function listRecentTaskMailboxMessages(
   })
 }
 
+export function mailboxCorrelationID(input: { sessionID: string; messageID: string; callID: string }): string {
+  return `mailbox:${input.sessionID}:${input.messageID}:${input.callID}`
+}
+
+export function findCommittedMailboxMessage(input: {
+  taskID: string
+  sessionID: string
+  correlationID: string
+}): { id: string; emittedAt: number; payload: MailboxAgentMessagePayloadType } | undefined {
+  const existing = Database.use((db) =>
+    ProtocolStore.findTaskScopedEventRowInTransaction(db, {
+      taskID: input.taskID,
+      type: MAILBOX_MESSAGE_EVENT_TYPE,
+      sessionID: input.sessionID,
+      correlationID: input.correlationID,
+    }),
+  )
+  if (!existing) return undefined
+  return {
+    id: existing.id,
+    emittedAt: existing.emitted_at,
+    payload: projectMailboxAgentMessagePayload(existing),
+  }
+}
+
 export function recordMailboxMessage(input: MailboxAgentMessagePayloadType & { correlationID: string }) {
   const { correlationID, ...payloadInput } = input
   const parsed = MailboxAgentMessagePayload.parse(payloadInput)

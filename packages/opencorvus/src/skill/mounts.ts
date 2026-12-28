@@ -479,9 +479,12 @@ export namespace SkillMount {
     const packageRevision = input?.sessionID ? taskPackageRevisionForSession(input.sessionID) : undefined
     const activeExpertSquadID = packageRevision?.id ?? PromptProfile.activeID(effectiveConfig)
     if (input?.sessionID && input.expertSquadID && input.expertSquadID !== activeExpertSquadID) {
-      throw new Error(
-        `Session skill mount matrix targets expert squad ${input.expertSquadID}, but the session is active on ${activeExpertSquadID}.`,
-      )
+      throw new PromptProfileResolver.SkillMountReferenceError({
+        expertSquadID: input.expertSquadID,
+        activeExpertSquadID,
+        reason: "session_squad_mismatch",
+        message: `Session skill mount matrix targets expert squad ${input.expertSquadID}, but the session is active on ${activeExpertSquadID}.`,
+      })
     }
     const projectionExpertSquadID = input?.expertSquadID ?? activeExpertSquadID
     const projectionConfig: Config.Info =

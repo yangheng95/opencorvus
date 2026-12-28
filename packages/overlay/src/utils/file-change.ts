@@ -19,6 +19,7 @@ export type FileChangeIncompleteReason =
   | "missing_endpoints"
   | "saved_session_flags_missing"
   | "path_only"
+  | "vcs_diff_unavailable"
   | "deferred"
   | "missing_message_facts"
   | "ambiguous_tool_step"

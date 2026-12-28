@@ -197,6 +197,41 @@ export const HOST_CONTROL_USER_AUTHORS = new Set<string>([
   "OpenCorvus runtime recovery",
 ])
 
+/**
+ * Determine whether a persisted role="user" message represents a real
+ * participant-authored turn rather than an internal host/orchestrator wake or
+ * system control envelope. Shared between context composition and turn-count
+ * diagnostics so session statistics never inflate turns for control wakes.
+ */
+export function isAuthoredUserTurnMessage(
+  msg: {
+    info: { role: string; author?: string; extra?: Record<string, unknown> }
+    parts: ReadonlyArray<{ type: string; kind?: unknown; source?: unknown }>
+  },
+  options?: { sessionIsDelegatedChild?: boolean },
+): boolean {
+  if (msg.info.role !== "user") return false
+  if (msg.info.extra && typeof msg.info.extra === "object" && "orchestrator_control_ingress" in msg.info.extra) {
+    return false
+  }
+  if (!options?.sessionIsDelegatedChild && msg.info.author && HOST_CONTROL_USER_AUTHORS.has(msg.info.author)) {
+    return false
+  }
+  if (msg.info.author === "subagent" || msg.info.author === "process") {
+    return false
+  }
+  if (
+    msg.parts.length > 0 &&
+    msg.parts.every(
+      (part) =>
+        part.type === "text" && (part.kind === "control" || part.source === "system"),
+    )
+  ) {
+    return false
+  }
+  return true
+}
+
 export const MAX_ACTIVE_TOOLS_REPORTED = 12
 
 export function round1(value: number): number {

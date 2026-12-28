@@ -515,7 +515,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
         }
       >
         <ol class="rsi-simple-guide" data-ui="rsi-simple-guide">
-          <li>{t("rsi.guide.work")}</li>
+          <li>{t("rsi.guide.work", { providers: t("cmdk.settings.providers") })}</li>
           <li>{t("rsi.guide.notice")}</li>
           <li>{t("rsi.guide.confirm")}</li>
         </ol>

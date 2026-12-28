@@ -3,10 +3,11 @@ import path from "path"
 import { and, Database, eq, notExists } from "../storage/db"
 import { ProjectMaintenanceFenceTable, ProjectTable, registeredProject } from "./project.sql"
 import { GlobalBus } from "@/bus/global"
+import { realpathSync } from "fs"
 import { readdir, stat } from "fs/promises"
 import { assertProjectDurableAdmissionOpen, ProjectDurableAdmissionClosedError } from "./deletion-registry"
 import { ProjectDirectoryAdmission } from "./directory-admission"
-import { comparePath, samePath, isMissingPathError } from "./project-identity"
+import { comparePath, discoverGitDirectory, sameFilesystemLocation, samePath, isMissingPathError } from "./project-identity"
 import { fromRow, Info, RegisteredDirectoryConflictError, Event } from "./project-contracts"
 
 export const DurableAdmissionClosedError = ProjectDurableAdmissionClosedError
@@ -96,6 +97,15 @@ export function registeredDirectories(): string[] {
   return directories
 }
 
+function physicalPathSync(value: string): string | undefined {
+  try {
+    return comparePath(realpathSync(value))
+  } catch (error) {
+    if (isMissingPathError(error)) return undefined
+    return undefined
+  }
+}
+
 function registeredDirectoryMatches(directory: string, projects: Info[]) {
   const target = path.resolve(directory)
   const matches = new Map<string, { project: Info; directory: string }>()
@@ -105,6 +115,22 @@ function registeredDirectoryMatches(directory: string, projects: Info[]) {
       continue
     }
     const sandbox = project.sandboxes.find((candidate) => samePath(candidate, target))
+    if (sandbox) matches.set(project.id, { project, directory: sandbox })
+  }
+  if (matches.size > 0) return [...matches.values()]
+
+  const targetPhysical = physicalPathSync(target)
+  if (!targetPhysical) return []
+  for (const project of projects) {
+    const worktreePhysical = physicalPathSync(project.worktree)
+    if (worktreePhysical && worktreePhysical === targetPhysical) {
+      matches.set(project.id, { project, directory: project.worktree })
+      continue
+    }
+    const sandbox = project.sandboxes.find((candidate) => {
+      const candidatePhysical = physicalPathSync(candidate)
+      return candidatePhysical !== undefined && candidatePhysical === targetPhysical
+    })
     if (sandbox) matches.set(project.id, { project, directory: sandbox })
   }
   return [...matches.values()]
@@ -228,7 +254,16 @@ export async function sandboxes(id: string) {
   const valid: string[] = []
   for (const dir of data.sandboxes) {
     const s = Filesystem.stat(dir)
-    if (s?.isDirectory()) valid.push(dir)
+    if (!s?.isDirectory()) continue
+    const repo = await discoverGitDirectory(dir).catch(() => undefined)
+    if (
+      repo &&
+      !samePath(repo.worktree, data.worktree) &&
+      !(await sameFilesystemLocation(repo.worktree, data.worktree))
+    ) {
+      continue
+    }
+    valid.push(dir)
   }
   return valid
 }

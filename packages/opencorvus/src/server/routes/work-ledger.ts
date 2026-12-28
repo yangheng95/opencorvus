@@ -19,6 +19,7 @@ import {
   WorkLedgerEvent,
   WorkLedgerItemPinKind,
   WorkLedgerList,
+  WorkLedgerRowKey,
   WorkLedgerConversationHandoffEvent,
   WorkLedgerMissionHandoffEvent,
   type WorkLedgerEvent as WorkLedgerEventValue,
@@ -78,14 +79,11 @@ const WorkLedgerListQuery = z
     cursorPinned: HttpQueryBoolean.optional().meta({
       description: compoundCursorDescription("Compound cursor pin state (true or false)", WORK_LEDGER_CURSOR_KEYS),
     }),
-    cursorRowKey: z
-      .string()
-      .refine(key => key.trim().length > 0, "Expected a work ledger row key")
-      .optional()
-      .meta({
-        description: compoundCursorDescription("Compound cursor work ledger row key", WORK_LEDGER_CURSOR_KEYS),
-      }),
+    cursorRowKey: WorkLedgerRowKey.optional().meta({
+      description: compoundCursorDescription("Compound cursor work ledger row key", WORK_LEDGER_CURSOR_KEYS),
+    }),
   })
+  .strict()
   .superRefine(compoundCursor(...WORK_LEDGER_CURSOR_KEYS))
 
 const WorkLedgerPinInput = z.object({ pinned: z.boolean() })

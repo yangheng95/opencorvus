@@ -2193,6 +2193,7 @@
   "diff.excerpt_totals": "文件总行数 {{before}} → {{after}}",
   "diff.incomplete.saved_session_flags_missing": "已保存的修改信息不足，无法提供可靠的文本预览。",
   "diff.incomplete.path_only": "仅记录了受影响的路径。请查看原始工具结果了解详情。",
+  "diff.incomplete.vcs_diff_unavailable": "暂无法加载该文件的 Git 差异预览。请点击上方“重试”重新加载工作区更改。",
   "diff.incomplete.deferred": "展开原始工具结果以加载已记录的修改。",
   "diff.incomplete.missing_message_facts": "无法可靠合并已记录的编辑。请分别查看原始工具结果。",
   "diff.incomplete.ambiguous_tool_step": "这些操作位于同一步骤，但先后顺序无法确认。请分别查看原始工具结果。",
@@ -5896,7 +5897,7 @@
   "rsi.feed.capabilities": "已学会的能力",
   "rsi.feed.history": "进化记录",
   "rsi.status.model_required_hint": "发起进化检查前，请先为此作用域配置默认模型。",
-  "rsi.guide.work": "平时正常对话与完成任务即可，被动积累经验不需要手动配置；发起检查或进化将使用「设置 → 模型与服务商」中配置的默认模型。",
+  "rsi.guide.work": "平时正常对话与完成任务即可，被动积累经验不需要手动配置；发起检查或进化将使用「设置 → {{providers}}」中配置的默认模型。",
   "rsi.guide.notice": "发现可复用的经验或反复出现的问题时，会自动提醒你。",
   "rsi.guide.confirm": "点击「确认进化」，就能在对话里查看进度和结果。",
   "rsi.capabilities.members": {

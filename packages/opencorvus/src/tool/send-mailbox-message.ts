@@ -1,7 +1,7 @@
 import z from "zod"
 import { EvidenceLocatorInputListSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { resolveTaskEvidenceLocators } from "@/engine/evidence-locator"
-import { recordMailboxMessage } from "@/engine/mailbox"
+import { mailboxCorrelationID, recordMailboxMessage } from "@/engine/mailbox"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Session } from "@/session"
 import { validateSessionRuntimeContractForContinuation } from "@/session/runtime-contract-validation"
@@ -77,7 +77,7 @@ async function executeSendMailboxMessage(params: SendMailboxMessageParams, ctx: 
     progress: input.progress,
     evidenceLocators,
     summary: `${input.subject}: ${input.body}`,
-    correlationID: `mailbox:${ctx.sessionID}:${ctx.messageID}:${ctx.callID}`,
+    correlationID: mailboxCorrelationID({ sessionID: ctx.sessionID, messageID: ctx.messageID, callID: ctx.callID }),
   })
 
   return {

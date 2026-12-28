@@ -7,6 +7,7 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { Identifier } from "@/id/id"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { PersistedProjectContext } from "../persisted-project-context"
 import { Config } from "@/config/config"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
@@ -85,7 +86,7 @@ async function assertRightSidebarConversationSession(
   const session = await Session.assertLineageInProject({ sessionID, projectID: owner.project.id })
   if (
     session.projectID !== owner.project.id ||
-    session.directory !== owner.directory ||
+    !(await Project.sameFilesystemLocation(session.directory, owner.directory)) ||
     !isRightSidebarConversationSession(session) ||
     rightSidebarConversationExperience(session) !== experience
   ) {

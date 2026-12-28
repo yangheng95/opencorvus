@@ -8,6 +8,7 @@ import { fn } from "@opencorvus-ai/util/fn"
 import { awaitWithAbort } from "@/util/abort"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { PermissionLedgerTable, PermissionPolicyTable } from "./permission.sql"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { SessionTable } from "@/session/session.sql"
 import { SessionEventLog } from "@/session/event-log"
 import { releaseControlLeaseInTransaction, sameControlLeaseAuthority } from "@/engine/control-lease"
@@ -324,11 +325,44 @@ export function reconcileInterruptedAttempts(): number {
         const current = readEffectLease(db, attempt)
         if (!sameControlLeaseAuthority(current, observed)) return false
         const now = Date.now()
-        appendEvent(request, "outcome_unknown", {
-          attempt_id: attempt, outcome_slot: attempt, source_event_id: start.id,
-          reason: "The exact execution process ended before a terminal Tool outcome was recorded",
-          time_created: now,
-        })
+        const committedMailboxEvent =
+          currentStart.tool_name === "send_mailbox_message" &&
+          currentStart.task_id &&
+          currentStart.session_id &&
+          currentStart.message_id &&
+          currentStart.tool_call_id
+            ? db
+                .select({ id: ProtocolEventTable.id })
+                .from(ProtocolEventTable)
+                .where(
+                  and(
+                    eq(ProtocolEventTable.aggregate_type, "task"),
+                    eq(ProtocolEventTable.aggregate_id, currentStart.task_id),
+                    eq(ProtocolEventTable.type, "mailbox.message"),
+                    eq(ProtocolEventTable.session_id, currentStart.session_id),
+                    eq(
+                      ProtocolEventTable.correlation_id,
+                      `mailbox:${currentStart.session_id}:${currentStart.message_id}:${currentStart.tool_call_id}`,
+                    ),
+                  ),
+                )
+                .get()
+            : undefined
+        if (committedMailboxEvent) {
+          appendEvent(request, "execution_succeeded", {
+            attempt_id: attempt,
+            outcome_slot: attempt,
+            source_event_id: start.id,
+            reason: `Committed mailbox message ${committedMailboxEvent.id} reconciled after process interruption`,
+            time_created: now,
+          })
+        } else {
+          appendEvent(request, "outcome_unknown", {
+            attempt_id: attempt, outcome_slot: attempt, source_event_id: start.id,
+            reason: "The exact execution process ended before a terminal Tool outcome was recorded",
+            time_created: now,
+          })
+        }
         // Recovery compares the original dead owner, not a still-valid
         // execution fence. Natural expiry remains its original stored fact.
         if (current.lease.expires_at > now) releaseControlLeaseInTransaction(db, {

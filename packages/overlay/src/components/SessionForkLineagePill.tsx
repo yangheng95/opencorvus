@@ -246,6 +246,9 @@ export function SessionForkLineagePill(props: {
               <span class="session-fork-lineage__label">
                 {childrenCountLabel()}
               </span>
+              <span class="session-fork-lineage__count" aria-hidden="true">
+                {formattedCount()}
+              </span>
               <Icon name="chevron-down" size="compact" />
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>

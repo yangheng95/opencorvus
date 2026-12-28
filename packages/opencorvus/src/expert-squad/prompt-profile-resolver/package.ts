@@ -227,6 +227,7 @@ export const SkillMountReferenceError = NamedError.create(
   "SkillMountReferenceError",
   z.object({
     expertSquadID: z.string(),
+    activeExpertSquadID: z.string().optional(),
     agentID: z.string().optional(),
     defaultSkillRef: z.string().optional(),
     reason: z.enum([
@@ -236,6 +237,7 @@ export const SkillMountReferenceError = NamedError.create(
       "missing_default_skill",
       "builtin_collision",
       "manifest_mismatch",
+      "session_squad_mismatch",
     ]),
     message: z.string(),
   }),

@@ -127,8 +127,8 @@
   white-space: nowrap;
 }
 
-@container (width < 760px) {
-  /* breakpoint: --ui-breakpoint-md */
+@container (width < 56em) {
+  /* Scale-aware medium breakpoint: tighten spacing and hide active goal objective snippet. */
   .oc-composer-dock,
   .oc-global-dock {
     gap: var(--ui-gap-sm);
@@ -151,8 +151,16 @@
   }
 }
 
-@container (width < 520px) {
-  /* breakpoint: --ui-breakpoint-sm */
+@container (width < 48em) {
+  /* Collapse optional throughput rate before clipping essential labels or counts. */
+  .oc-composer-dock .oc-stat-pill__speed,
+  .oc-global-dock .oc-stat-pill__speed {
+    display: none;
+  }
+}
+
+@container (width < 40em) {
+  /* Collapse optional cache-hit readout and secondary idle counts before squeezing labels. */
   .oc-composer-dock .oc-stat-pill__cache,
   .oc-composer-dock [data-running="true"] .oc-stat-pill__counts,
   .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"][data-running="false"],
@@ -167,16 +175,12 @@
   }
 }
 
-@container (width < 420px) {
-  /* breakpoint: --ui-breakpoint-xs */
-  .oc-composer-dock .oc-stat-pill__speed,
-  .oc-composer-dock .oc-goal-pill__progress-group,
-  .oc-global-dock .oc-stat-pill__speed {
+@container (width < 32em) {
+  /* Switch idle Goal trigger cleanly to icon-only (accessible aria-label preserved) and hide progress suffix. */
+  .oc-composer-dock .oc-goal-pill__progress-group {
     display: none;
   }
-}
 
-@container (width < 340px) {
   .oc-composer-dock .oc-goal-hud:has(.oc-goal-pill[data-has-goal="false"]),
   .oc-composer-dock .oc-goal-pill[data-has-goal="false"] {
     flex: 0 0 auto;
@@ -191,7 +195,7 @@
   }
 }
 
-@container (width < 220px) {
+@container (width < 22em) {
   .oc-composer-dock .oc-goal-pill .oc-goal-pill__label {
     display: none;
   }

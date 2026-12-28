@@ -2193,6 +2193,7 @@
   "diff.excerpt_totals": "Lines in file {{before}} → {{after}}",
   "diff.incomplete.saved_session_flags_missing": "This saved change does not provide enough information for a reliable text preview.",
   "diff.incomplete.path_only": "Only the affected path was recorded. Inspect the original tool result for details.",
+  "diff.incomplete.vcs_diff_unavailable": "Git diff preview is temporarily unavailable for this file. Use Retry above to reload working tree changes.",
   "diff.incomplete.deferred": "Expand the original tool result to load its recorded change.",
   "diff.incomplete.missing_message_facts": "The recorded edits cannot be combined reliably. Inspect their individual tool results.",
   "diff.incomplete.ambiguous_tool_step": "These operations share a step without a verified order. Inspect their individual tool results.",
@@ -5896,7 +5897,7 @@
   "rsi.feed.capabilities": "Learned skills and squads",
   "rsi.feed.history": "Evolution history",
   "rsi.status.model_required_hint": "Configure a default model before running an evolution check.",
-  "rsi.guide.work": "Chat and finish tasks as usual — passive observation needs no setup. Running a check or evolution uses the default model in Settings → Providers.",
+  "rsi.guide.work": "Chat and finish tasks as usual — passive observation needs no setup. Running a check or evolution uses the default model in Settings → {{providers}}.",
   "rsi.guide.notice": "You’ll get a suggestion when a useful pattern or recurring issue appears.",
   "rsi.guide.confirm": "Select “Confirm evolution” to follow the run and see its results.",
   "rsi.capabilities.members": {

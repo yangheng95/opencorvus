@@ -47,8 +47,8 @@
 .chat-title-group {
   display: flex;
   align-items: center;
-  flex: 0 1 auto;
-  min-width: calc(24px * var(--ui-scale));
+  flex: 1 1 0;
+  min-width: calc(48px * var(--ui-scale));
   overflow: hidden;
   gap: var(--ui-gap-xs);
 }
@@ -171,9 +171,13 @@
   display: inline-flex;
   align-items: center;
   min-width: calc(36px * var(--ui-scale));
-  flex: 0 2 auto;
-  overflow: hidden;
+  flex: 0 1 auto;
+  overflow: visible;
   gap: var(--ui-gap-xs);
+}
+
+.session-fork-lineage:has([data-ui="session-fork-parent-link"]):has([data-ui="session-fork-children-trigger"]) {
+  flex: 0 0 auto;
 }
 
 .session-fork-lineage:has([data-ui="session-fork-worktree-badge"]) {
@@ -224,6 +228,11 @@
   text-overflow: clip;
 }
 
+.session-fork-lineage__count {
+  display: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .session-fork-lineage__pill.oc-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   --oc-button-bg: var(--surface-hover);
   --oc-button-border: var(--oc-border-width) solid var(--border-hover);
@@ -249,11 +258,11 @@
   white-space: nowrap;
 }
 
-@container chat-header (max-width: 520px) {
+@container chat-header (max-width: 52em) {
   .session-fork-lineage,
   .session-fork-lineage:has([data-ui="session-fork-worktree-badge"]) {
     min-width: calc(28px * var(--ui-scale));
-    flex: 0 1 auto;
+    flex: 0 0 auto;
   }
 
   .session-fork-lineage__pill[data-ui="session-fork-parent-link"],
@@ -266,6 +275,34 @@
 
   .session-fork-lineage__pill[data-ui="session-fork-parent-link"] .session-fork-lineage__label {
     display: none;
+  }
+
+  .session-fork-lineage:has([data-ui="session-fork-parent-link"]) .session-fork-lineage__children-trigger.oc-button {
+    --oc-button-padding-x: var(--ui-gap-sm);
+    padding: 0 var(--ui-gap-sm);
+  }
+
+  .session-fork-lineage:has([data-ui="session-fork-parent-link"]) .session-fork-lineage__children-trigger .session-fork-lineage__label {
+    display: none;
+  }
+
+  .session-fork-lineage:has([data-ui="session-fork-parent-link"]) .session-fork-lineage__children-trigger .session-fork-lineage__count {
+    display: inline;
+  }
+}
+
+@container chat-header (max-width: 34em) {
+  .session-fork-lineage__children-trigger.oc-button {
+    --oc-button-padding-x: var(--ui-gap-sm);
+    padding: 0 var(--ui-gap-sm);
+  }
+
+  .session-fork-lineage__children-trigger .session-fork-lineage__label {
+    display: none;
+  }
+
+  .session-fork-lineage__children-trigger .session-fork-lineage__count {
+    display: inline;
   }
 }
 

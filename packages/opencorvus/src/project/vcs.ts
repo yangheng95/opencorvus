@@ -401,6 +401,12 @@ export namespace Vcs {
           message: "Unmerged files must be resolved before creating a stash.",
         })
       }
+      if (!(await hasHead(cwd))) {
+        throw new PrerequisiteError({
+          reason: "unborn_head",
+          message: "vcs stash requires a committed HEAD",
+        })
+      }
       const beforeTip = await currentStashTip(cwd)
       const excludePathspecs = await nonIgnoredRuntimeExclusionPathspecs(cwd)
       const args = [
@@ -523,6 +529,11 @@ export namespace Vcs {
     })
   }
 
+  async function hasMergeHead(cwd: string): Promise<boolean> {
+    const result = await git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { cwd, timeoutProfile: "default" })
+    return result.exitCode === 0
+  }
+
   export async function commit(message: string, expectedBranch: string | null, options?: { stageAll?: boolean }): Promise<CommitResult> {
     const requested = message.trim()
     if (!requested) throw new Error("vcs commit requires a non-empty message")
@@ -530,13 +541,17 @@ export namespace Vcs {
       const current = await info()
       requireConfirmedBranch(expectedBranch, current.branch)
       if (current.conflicts) requireConflictResolution((await statusRows()).filter(row => row.conflicted).map(row => row.path))
-      if (!current.dirty) {
+      const mergeInProgress =
+        !current.dirty || (!current.staged && options?.stageAll === false) ? await hasMergeHead(directory) : false
+      if (!current.dirty && !mergeInProgress) {
         throw new PrerequisiteError({ reason: "nothing_to_commit", message: "vcs commit requires working-tree changes" })
       }
-      if (!current.staged && options?.stageAll === false) {
+      if (!current.staged && options?.stageAll === false && !mergeInProgress) {
         throw new PrerequisiteError({ reason: "nothing_to_commit", message: "vcs commit with stageAll=false requires staged changes" })
       }
-      if (options?.stageAll ?? !current.staged) await stageGitSourceEntries({ cwd: directory, timeoutProfile: "default" })
+      if ((options?.stageAll ?? !current.staged) && current.dirty) {
+        await stageGitSourceEntries({ cwd: directory, timeoutProfile: "default" })
+      }
       await gitText(
         git(["commit", "-m", requested, "--"], { cwd: directory, timeoutProfile: "default" }),
         "vcs commit",

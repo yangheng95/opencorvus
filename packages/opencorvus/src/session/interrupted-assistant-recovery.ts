@@ -2,6 +2,7 @@ import type { ToolExecutionOptions } from "ai"
 import { findAgentCoordinationRequest } from "@/engine/agent-coordination"
 import { AgentCoordinationActionSupersededError } from "@/engine/agent-coordination-errors"
 import { findDispatchLineageByToolExecution, hasDispatchLineageForToolExecution } from "@/engine/dispatch-lineage"
+import { findCommittedMailboxMessage, mailboxCorrelationID } from "@/engine/mailbox"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
   recoverInterruptedDispatchAgentsPart,
@@ -76,6 +77,65 @@ async function recoverInterruptedAgentCoordinationPart(input: {
     },
   } as ToolExecutionOptions<Record<string, unknown>>)
   return normalizeToolResult(raw)
+}
+
+function recoverCommittedMailboxMessagePart(input: {
+  taskID: string | undefined
+  sessionID: string
+  messageID: string
+  part: Message.ToolPart
+}): {
+  title: string
+  output: string
+  metadata: Record<string, unknown>
+  completedAt: number
+} | undefined {
+  if (!input.taskID || input.part.tool !== "send_mailbox_message" || input.part.state.status !== "running") {
+    return undefined
+  }
+  const correlationID = mailboxCorrelationID({
+    sessionID: input.sessionID,
+    messageID: input.messageID,
+    callID: input.part.callID,
+  })
+  const committed = findCommittedMailboxMessage({
+    taskID: input.taskID,
+    sessionID: input.sessionID,
+    correlationID,
+  })
+  if (!committed) return undefined
+  const persisted = input.part.state.input as Record<string, unknown>
+  if (
+    committed.payload.taskID !== input.taskID ||
+    committed.payload.sessionID !== input.sessionID ||
+    (typeof persisted.category === "string" && committed.payload.category !== persisted.category) ||
+    (typeof persisted.subject === "string" && committed.payload.subject !== persisted.subject) ||
+    (typeof persisted.body === "string" && committed.payload.body !== persisted.body) ||
+    (typeof persisted.attention === "boolean" && committed.payload.attention !== persisted.attention) ||
+    (typeof persisted.progress === "number" && committed.payload.progress !== persisted.progress)
+  ) {
+    return undefined
+  }
+  return {
+    title: "mailbox message",
+    output: JSON.stringify({
+      message_id: committed.id,
+      task_id: input.taskID,
+      session_id: input.sessionID,
+      category: committed.payload.category,
+      replayed: true,
+      orchestrator_wake: "not_dispatched",
+      message:
+        "Mailbox message recorded. It is visible to the operator and to the orchestrator on its next natural wake.",
+    }),
+    metadata: {
+      messageID: committed.id,
+      taskID: input.taskID,
+      sessionID: input.sessionID,
+      category: committed.payload.category,
+    },
+    completedAt: committed.emittedAt,
+  }
 }
 
 /**
@@ -249,6 +309,26 @@ export async function terminalizeRecoveredIncompleteAssistant(
       }
       if (await recoverCompletedToolResult(part)) continue
       if (await recoverDeniedToolPermission(part, writeOutcome)) continue
+      const recoveredMailbox = recoverCommittedMailboxMessagePart({
+        taskID,
+        sessionID,
+        messageID: candidate.info.id,
+        part,
+      })
+      if (recoveredMailbox) {
+        writeOutcome({
+          ...part,
+          state: {
+            status: "completed",
+            input: part.state.input,
+            title: recoveredMailbox.title,
+            output: recoveredMailbox.output,
+            metadata: recoveredMailbox.metadata,
+            time: Message.completedToolTime(part.state.time.start, recoveredMailbox.completedAt),
+          },
+        })
+        continue
+      }
       const recoveredPanelCreation = await requireControlPlaneToolLoaders().recoverPanelCreation({
         sessionID,
         messageID: candidate.info.id,
