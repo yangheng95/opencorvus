@@ -1,3 +1,4 @@
+import { Info as ConfigInfo } from "@/config/schema"
 import { ArchiveTargetChangedError } from "@/session/archive-target"
 import { resolver } from "hono-openapi"
 import z from "zod"
@@ -15,27 +16,39 @@ import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflic
 
 export const archiveTargetChangedStatus = [ArchiveTargetChangedError.name, 409] as const
 
-function namedErrorSchema(name: string) {
-  return resolver(
-    z
-      .object({
-        name: z.literal(name),
-        data: z.record(z.string(), z.any()),
-      })
-      .meta({ ref: name }),
-  )
+type NamedErrorBranch = string | z.ZodType
+
+function namedErrorBranch(entry: NamedErrorBranch) {
+  if (typeof entry !== "string") return entry
+  if (entry === ArchiveTargetChangedError.name) return ArchiveTargetChangedError.Schema
+  return z.object({
+    name: z.literal(entry),
+    data: z.record(z.string(), z.unknown()),
+  })
 }
 
-function namedErrorUnionSchema(first: string, ...rest: string[]) {
-  const branch = (name: string) =>
-    name === ArchiveTargetChangedError.name
-      ? ArchiveTargetChangedError.Schema
-      : z.object({
-          name: z.literal(name),
-          data: z.record(z.string(), z.any()),
-        })
-  if (rest.length === 0) return resolver(branch(first))
-  return resolver(z.union([branch(first), ...rest.map(branch)]))
+function namedErrorSchema(name: string) {
+  return resolver(namedErrorBranch(name).meta({ ref: name }))
+}
+
+function namedErrorUnionSchema(first: NamedErrorBranch, ...rest: NamedErrorBranch[]) {
+  const schema = namedErrorBranch(first)
+  if (rest.length === 0) return resolver(schema)
+  return resolver(z.union([schema, ...rest.map(namedErrorBranch)]))
+}
+
+export function committedConfigReceiptSchema<
+  Name extends "GlobalConfigCommittedReconcileError" | "ProjectConfigCommittedReconcileError",
+>(name: Name) {
+  return z.object({
+    name: z.literal(name),
+    data: z.object({
+      committed: z.literal(true),
+      config: ConfigInfo,
+      message: z.string(),
+      failures: z.array(z.string()),
+    }),
+  })
 }
 
 const BAD_REQUEST_ISSUE_SCHEMA = z
@@ -188,7 +201,7 @@ export function badRequestBody(message: string, issues: readonly RequestIssue[] 
   }
 }
 
-export function namedErrorResponse(description: string, first: string, ...rest: string[]) {
+export function namedErrorResponse(description: string, first: NamedErrorBranch, ...rest: NamedErrorBranch[]) {
   return {
     description,
     content: {
@@ -300,24 +313,10 @@ export const SessionForkConflict = {
 
 export function badRequestOrNamedErrorResponse(
   description: string,
-  first: string | z.ZodType,
-  ...rest: (string | z.ZodType)[]
+  first: NamedErrorBranch,
+  ...rest: NamedErrorBranch[]
 ) {
-  const branch = (entry: string | z.ZodType) =>
-    typeof entry === "string"
-      ? z.object({
-          name: z.literal(entry),
-          data: z.record(z.string(), z.any()),
-        })
-      : entry
-  return {
-    description,
-    content: {
-      "application/json": {
-        schema: resolver(z.union([BAD_REQUEST_SCHEMA, branch(first), ...rest.map(branch)])),
-      },
-    },
-  }
+  return namedErrorResponse(description, BAD_REQUEST_SCHEMA, first, ...rest)
 }
 
 const OPERATOR_STEER_400_RESPONSE = badRequestOrNamedErrorResponse(

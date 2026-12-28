@@ -25,6 +25,7 @@ import {
   OwnedPromptControllersResponse,
   badRequestBody,
   badRequestOrNamedErrorResponse,
+  committedConfigReceiptSchema,
   errors,
   namedErrorResponse,
 } from "../error"
@@ -340,7 +341,7 @@ const globalRoutes = lazy(() =>
             "Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation",
             "NonCanonicalConfigFileError",
             "ConfigJsonError",
-            "GlobalConfigCommittedReconcileError",
+            committedConfigReceiptSchema("GlobalConfigCommittedReconcileError"),
           ),
           503: ConfigOrAuthReadUnavailableResponse,
         },

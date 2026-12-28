@@ -207,7 +207,7 @@ export function SessionQueryRoutes() {
       describeRoute({
         summary: "Get session status",
         description:
-          "Retrieve the current status of sessions in the selected Project, including active, idle, and completed states.",
+          "Retrieve current session statuses in the selected Project, keyed by session ID. Status types are idle, retry, streaming, and terminal. Terminal observations include the settlement reason.",
         operationId: "session.status",
         responses: {
           200: {

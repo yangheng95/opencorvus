@@ -16,7 +16,7 @@ import { ChannelRegistry } from "@/channel/registry"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelAttachment } from "@/channel/attachment"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { badRequestOrNamedErrorResponse, errors } from "../error"
+import { badRequestOrNamedErrorResponse, committedConfigReceiptSchema, errors, namedErrorResponse } from "../error"
 import { formatContentDisposition } from "../content-disposition"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
@@ -248,24 +248,10 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
-          409: {
-            description: "Channel runtime failed to reconcile against the committed project configuration",
-            content: {
-              "application/json": {
-                schema: resolver(
-                  z.object({
-                    name: z.literal("ProjectConfigCommittedReconcileError"),
-                    data: z.object({
-                      committed: z.literal(true),
-                      config: Config.Info,
-                      message: z.string(),
-                      failures: z.array(z.string()),
-                    }),
-                  }),
-                ),
-              },
-            },
-          },
+          409: namedErrorResponse(
+            "Channel runtime failed to reconcile against the committed project configuration",
+            committedConfigReceiptSchema("ProjectConfigCommittedReconcileError"),
+          ),
         },
       }),
       async (c) => {

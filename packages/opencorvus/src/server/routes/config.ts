@@ -16,7 +16,16 @@ import { ConversationCapability } from "@/conversation/capability"
 import { Provider } from "../../provider/provider"
 import { PromptCatalog } from "../../config/prompt-catalog"
 import { mapValues } from "remeda"
-import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, ConfigOrAuthReadUnavailableResponse, errors, namedErrorResponse } from "../error"
+import {
+  AuthReadUnavailableResponse,
+  BAD_REQUEST_SCHEMA,
+  badRequestBody,
+  badRequestOrNamedErrorResponse,
+  committedConfigReceiptSchema,
+  ConfigOrAuthReadUnavailableResponse,
+  errors,
+  namedErrorResponse,
+} from "../error"
 import { Log } from "../../util/log"
 import { Flag } from "../../flag/flag"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -128,17 +137,13 @@ export const ConfigRoutes = lazy(() =>
             "Invalid configuration patch or unknown model reference",
             "ProviderModelNotFoundError",
           ),
-          409: {
-            description: "Configuration location, syntax, environment baseline or post-write reconciliation conflict",
-            content: { "application/json": { schema: resolver(z.union([
-              ProjectEnvironmentConflict.Schema,
-              z.object({ name: z.literal("NonCanonicalConfigFileError"), data: z.record(z.string(), z.unknown()) }),
-              z.object({ name: z.literal("ConfigJsonError"), data: z.object({ path: z.string(), message: z.string().optional() }) }),
-              z.object({ name: z.literal("ProjectConfigCommittedReconcileError"), data: z.object({
-                committed: z.literal(true), config: Config.Info, message: z.string(), failures: z.array(z.string()),
-              }) }),
-            ])) } },
-          },
+          409: namedErrorResponse(
+            "Configuration location, syntax, environment baseline or post-write reconciliation conflict",
+            ProjectEnvironmentConflict.Schema,
+            "NonCanonicalConfigFileError",
+            z.object(Config.JsonError.Schema.shape),
+            committedConfigReceiptSchema("ProjectConfigCommittedReconcileError"),
+          ),
           503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
@@ -231,7 +236,7 @@ export const ConfigRoutes = lazy(() =>
             description: "Prompt catalog entries",
             content: {
               "application/json": {
-                schema: resolver(z.array(z.unknown())),
+                schema: resolver(z.array(PromptCatalog.EntrySchema)),
               },
             },
           },

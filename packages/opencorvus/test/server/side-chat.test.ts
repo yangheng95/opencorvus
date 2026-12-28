@@ -25,6 +25,7 @@ import { Provider } from "../../src/provider/provider"
 import { controlledProviderDefinition } from "../fixture/controlled-streaming-provider"
 import { Database } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { conforms, operation, request } from "../fixture/openapi"
 import { persistNaturalTaskReply } from "../fixture/task-root-reply"
 
 const Conversation = z.object({
@@ -122,6 +123,40 @@ describe("source-scoped side conversations", () => {
       await expect(pending).rejects.toMatchObject({ name: "SideChatSourceError", data: { sessionID, reason: "archived" } })
     } })
   }, 90_000)
+
+  test("F-36: project status reports idle, retry, streaming and terminal execution observations", async () => {
+    await using project = await memoryProject("side-status-variants")
+    const statuses: SessionStatus.Info[] = [
+      { type: "idle" },
+      { type: "retry", attempt: 2, message: "Retrying the request", next: Date.now() + 30_000 },
+      { type: "streaming" },
+      { type: "terminal", reason: "completed" },
+      { type: "terminal", reason: "coordinated" },
+      { type: "terminal", reason: "error", error: "Request failed" },
+      { type: "terminal", reason: "aborted" },
+    ]
+    const expected: Record<string, SessionStatus.Info> = {}
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        for (const status of statuses) {
+          const { id } = await Session.create({ kind: "assistant", title: `Status ${status.type}` })
+          const inputMessageID = await input(id, "Check this session's status")
+          expected[id] = status
+          SessionStatus.beginExecutionOccurrence(id, inputMessageID)
+          await SessionStatus.set(id, status, { inputMessageID })
+        }
+      } })
+      const actual = await request(project.path, "GET", "/session/status")
+      expect(actual).toEqual({ status: 200, body: expected })
+      const spec = await Server.openapi()
+      conforms(spec, "session.status", actual)
+      const description = operation(spec, "session.status").value.description
+      for (const type of new Set(statuses.map((status) => status.type))) expect(description).toContain(type)
+      expect(description).toContain("settlement reason")
+    } finally {
+      for (const id of Object.keys(expected)) SessionStatus.release(id)
+    }
+  })
 
   test("cold status reads retain each Project's exact terminal map with an unavailable model", async () => {
     await using first = await memoryProject("side-status-first")

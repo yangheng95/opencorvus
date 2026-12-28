@@ -4,6 +4,12 @@ import path from "node:path"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "./fixture/fixture"
 import { currentTestChildEnvironment } from "./fixture/current-test-child-environment"
+import { conforms, operation, request } from "./fixture/openapi"
+import { generateOpenApiSpec } from "../src/cli/cmd/generate"
+import { PromptCatalog } from "../src/config/prompt-catalog"
+import { createGitCommitPlumbing, GenomeRepository } from "../src/rsi/genome-repo"
+import { persistGenomePin } from "../src/rsi/session-pin"
+import { GenomeTreeCache } from "../src/rsi/tree-cache"
 import { Server } from "../src/server/server"
 import { Instance } from "../src/project/instance"
 import { Database, eq } from "../src/storage/db"
@@ -217,6 +223,81 @@ describe("Harness Slices BK-BL Astra remediation positive contracts", () => {
       })
     } finally {
       handleSpy.mockRestore()
+      await cleanupInstances()
+      removeProjectRowsForPaths([tmp.path])
+    }
+  })
+
+  test("F-130: OpenAPI describes project prompts and the session's pinned prompts and overrides", async () => {
+    await using tmp = await tmpdir({ git: true, config: { prompt: { core_header: "" } } })
+    try {
+      const spec = await generateOpenApiSpec()
+      expect(operation(spec, "config.prompt").value.responses?.[200]).toMatchObject({
+        content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/PromptCatalogEntry" } } } },
+      })
+      expect(spec.components?.schemas?.PromptCatalogEntry).toMatchObject({
+        required: [
+          "scope", "key", "label", "group", "prompt", "editable_prompt", "effective_prompt", "active_profile",
+          "profile_prompt", "configured_prompt", "default_prompt", "genome_prompt", "genome_source", "source",
+          "inherits_core", "prompt_mode",
+        ],
+        properties: {
+          genome_source: { enum: ["factory", "global", "model_slice", "project"] },
+          source: { enum: ["factory", "global", "model_slice", "project", "config"] },
+        },
+      })
+      async function catalog(route: string) {
+        const actual = await request(tmp.path, "GET", route)
+        expect(actual.status).toBe(200)
+        conforms(spec, "config.prompt", actual)
+        const entries = PromptCatalog.EntrySchema.array().parse(actual.body)
+        return new Map(entries.map((entry) => [entry.key, entry]))
+      }
+
+      const project = await catalog("/config/prompt")
+      expect(project.get("core_header")).toMatchObject({
+        scope: "system", prompt_mode: "override", genome_source: "factory", source: "config",
+        configured_prompt: "", profile_prompt: null, prompt: "", editable_prompt: "", effective_prompt: "",
+      })
+      expect(project.get("title")).toMatchObject({
+        scope: "agent", source: "factory", genome_source: "factory", configured_prompt: null, profile_prompt: null,
+      })
+      const mission = project.get("mission")!
+      expect(mission).toMatchObject({
+        prompt_mode: "append", source: "factory", configured_prompt: null, editable_prompt: "",
+        effective_prompt: mission.default_prompt,
+      })
+
+      const append = "Report the remaining milestones."
+      const sessionID = await Instance.provide({ directory: tmp.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Pinned catalog" })
+        await Session.mergeMetadata({
+          sessionID: session.id,
+          patch: { configOverlay: { agent: { mission: { prompt_append: append } } } },
+        })
+        const projectID = Instance.project.id
+        const genome = await GenomeRepository.ensureInitialized({ scope: "project", projectID })
+        const projectCommit = createGitCommitPlumbing({
+          repoDir: genome.repoPath, parentCommits: [], message: "Project title prompt",
+          tree: new Map([["prompts/modes/title.txt", "Use the project title."]]),
+        })
+        Database.immediateTransaction((db) => persistGenomePin(db, session.id, {
+          projectID, projectCommit, globalCommit: "factory", modelFamily: "general",
+          factoryRevision: GenomeTreeCache.factoryRevision(),
+        }))
+        return session.id
+      } })
+      const session = await catalog(`/config/prompt?sessionID=${sessionID}`)
+      expect(session.get("title")).toMatchObject({
+        source: "project", genome_source: "project", configured_prompt: null,
+        genome_prompt: "Use the project title.", effective_prompt: "Use the project title.",
+      })
+      expect(session.get("mission")).toMatchObject({
+        prompt_mode: "append", genome_source: "factory", source: "config",
+        prompt: append, configured_prompt: append, editable_prompt: append,
+        effective_prompt: `${mission.default_prompt}\n${append}`,
+      })
+    } finally {
       await cleanupInstances()
       removeProjectRowsForPaths([tmp.path])
     }

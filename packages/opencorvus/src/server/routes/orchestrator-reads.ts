@@ -249,7 +249,8 @@ export function orchestratorReads() {
         summary: "Get task status",
         description:
           "Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. " +
-          'The Task `status` field is normalized to "running" or "inactive"; each Goal detail independently exposes exact activity and review associations.',
+          'Task `status` reports execution activity as "running" or "inactive". Archived Tasks expose the archive timestamp in `time.archived` independently of execution activity. ' +
+          "Each Goal detail exposes exact activity and review associations.",
         operationId: "task.status",
         responses: {
           200: {

@@ -38,11 +38,7 @@ export const TaskStatusDetail = z.object({
   executionProjection: TaskBoard.shape.executionProjection,
   requirements: TaskBoard.shape.requirements,
   goals: TaskStatusGoalDetail.array(),
-  time: z.object({
-    created: z.number(),
-    updated: z.number(),
-    started: z.number(),
-  }),
+  time: TaskBoard.shape.task.shape.time,
 })
 
 const MissionTaskCounts = z.object({

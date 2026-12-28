@@ -31,6 +31,7 @@ import { WorkLedgerEvent } from "@opencorvus-ai/transport-protocol"
 import { Database, eq } from "@/storage/db"
 import { joinAll } from "@/util/queue"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { conforms, operation, request } from "./fixture/openapi"
 import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
 
@@ -192,6 +193,75 @@ test("Task, Mission and ledger project park, descendant work and a new input fro
     },
   })
 }, 30_000)
+
+test("F-62: archive time follows the Task Board while active Mission membership follows archive and restore", async () => {
+  await using project = await memoryProject("task-archive-status")
+  const { missionID, taskID } = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const mission = await ensureMissionSession({
+        missionID: "archive-projection",
+        defaultCwd: project.path,
+        productPillar: "work",
+        heldExpertSquadIDs: ["base"],
+      })
+      const { taskID } = await createTask(mission)
+      return { missionID: mission.missionID, taskID }
+    },
+  })
+  const spec = await Server.openapi()
+  const published = operation(spec, "task.status").value
+  expect(published.description).toContain("time.archived")
+  expect(published.responses?.[200]).toMatchObject({
+    content: {
+      "application/json": {
+        schema: {
+          properties: {
+            status: { enum: ["running", "inactive"] },
+            time: { required: ["created", "updated", "started"], properties: { archived: { type: "number" } } },
+          },
+        },
+      },
+    },
+  })
+  const task = `/task/${taskID}`
+  async function check(archived: boolean) {
+    const row = requireTask(taskID)
+    if (archived) expect(row.time_archived).toBeGreaterThan(0)
+    else expect(row.time_archived).toBeNull()
+    const time = {
+      created: row.time_created,
+      updated: row.time_updated,
+      started: row.time_started,
+      ...(archived && { archived: row.time_archived }),
+    }
+    const board = await request(project.path, "GET", task + "/board")
+    const status = await request(project.path, "GET", task + "/status")
+    expect(board.status).toBe(200)
+    expect(board.body.task.time).toStrictEqual(time)
+    expect(status.status).toBe(200)
+    expect(status.body.time).toStrictEqual(board.body.task.time)
+    expect(status.body).toMatchObject({ taskID, status: "inactive", activity: { total: 1, running: 0, inactive: 1 } })
+    conforms(spec, "task.status", status)
+
+    const mission = await request(project.path, "GET", `/mission/${missionID}/status`)
+    expect(mission.status).toBe(200)
+    const total = archived ? 0 : 1
+    expect(mission.body.taskCounts).toEqual({ total, running: 0, inactive: total })
+    expect(mission.body.tasks).toHaveLength(total)
+    if (!archived) expect(mission.body.tasks[0]).toMatchObject({ taskID, status: "inactive", time })
+    conforms(spec, "mission.status", mission)
+  }
+  await check(false)
+  const archive = await request(project.path, "PATCH", task + "/archive", {
+    archived: true, surface: "api", reason: "Archive the settled task",
+  })
+  expect(archive).toEqual({ status: 200, body: true })
+  await check(true)
+  const restore = await request(project.path, "PATCH", task + "/archive", { archived: false })
+  expect(restore).toEqual({ status: 200, body: true })
+  await check(false)
+})
 
 test("a retried worker uses its committed role, parent and Task after a creation rollback", async () => {
   await using project = await memoryProject("worker-creation-rollback")

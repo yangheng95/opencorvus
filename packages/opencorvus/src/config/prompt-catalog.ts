@@ -1,30 +1,36 @@
+import z from "zod"
 import { Config } from "./config"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { AgentRoleContract } from "@/agent/role-contract"
 import { PromptProfile } from "@/agent/prompt-profile"
+import { RsiAssetFileEntrySchema } from "@/rsi/contracts/inventory"
 import { resolveCoreHeader } from "./prompt-resolution"
 
 export namespace PromptCatalog {
-  export interface Entry {
-    scope: "system" | "agent"
-    key: string
-    label: string
-    group: string
-    prompt: string
-    editable_prompt: string
-    effective_prompt: string
-    active_profile: string
-    profile_prompt: string | null
-    configured_prompt: string | null
-    default_prompt: string
-    genome_prompt: string
-    genome_source: ReturnType<typeof resolveCoreHeader>["genome_source"]
-    source: ReturnType<typeof resolveCoreHeader>["source"]
-    inherits_core: boolean
-    prompt_mode: "override" | "append"
-    description?: string
-  }
+  const genomeSource = RsiAssetFileEntrySchema.shape.effectiveSource
+  export const EntrySchema = z
+    .object({
+      scope: z.enum(["system", "agent"]),
+      key: z.string(),
+      label: z.string(),
+      group: z.string(),
+      prompt: z.string(),
+      editable_prompt: z.string(),
+      effective_prompt: z.string(),
+      active_profile: z.string(),
+      profile_prompt: z.string().nullable(),
+      configured_prompt: z.string().nullable(),
+      default_prompt: z.string(),
+      genome_prompt: z.string(),
+      genome_source: genomeSource,
+      source: z.enum([...genomeSource.options, "config"]),
+      inherits_core: z.boolean(),
+      prompt_mode: z.enum(["override", "append"]),
+      description: z.string().optional(),
+    })
+    .meta({ ref: "PromptCatalogEntry" })
+  export type Entry = z.infer<typeof EntrySchema>
 
   export interface ListInput {
     config?: Config.Info

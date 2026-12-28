@@ -26,7 +26,8 @@ import { BAD_REQUEST_SCHEMA } from "@/server/error"
 import { readTaskArtifactBytes, readTaskArtifact } from "@/artifact-catalog"
 import { listTaskArtifactSnapshots } from "@/task-artifact/store"
 import { createTask, publishResources } from "./fixture/conversation-artifact"
-import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { conforms, operation, request as projectRequest } from "./fixture/openapi"
 
 const prefs = path.join(Global.Path.data, "provider-discovery-state.json")
 
@@ -220,7 +221,7 @@ test("P1-05 project language uses a single authority generation for model and SD
         },
       })
       const model = await Provider.getModel("owned", "selected", { config })
-      using reads = spyOn(Auth, "generations")
+      using reads = spyOn(Auth, "snapshotWithIssues")
       const language = await Provider.getLanguage(model, { config })
       expect(language).toMatchObject({ modelId: "selected" })
       expect(reads.mock.calls.length).toBe(1)
@@ -367,10 +368,11 @@ test("P2-06 P2-07 P2-08 strict authored schema, timeout minimum and canonical re
 })
 
 test("P1-08 P1-09 peer installation refreshes all inventories and uninstall resumes from a durable intent", async () => {
-  await using project = await memoryDirectory()
+  await using project = await memoryProject("wave31-squad-uninstall")
   const projectDirectory = project.path
+  const projectID = await Instance.provide({ directory: projectDirectory, fn: () => Instance.project.id })
   const id = "frontend-replica"
-  const input = { projectDirectory, installationScope: "project" as const, id }
+  const input = { projectDirectory, projectID, installationScope: "project" as const, id }
   const observe = async () => ({
     available: (await ExpertSquadRegistry.discoverAvailable(projectDirectory)).items.map((item) => item.id),
     count: (await PromptProfileResolver.settingsInventory(projectDirectory)).installation_count,
@@ -484,8 +486,28 @@ async function request(url: string, method: string, body: unknown) {
   return { status: response.status, body: reply.parse(await response.json()) }
 }
 
-test("P2-09 a committed global mutation returns a documented 409 receipt", async () => {
-  await using project = await memoryDirectory()
+test("P2-09 F-170 global, project and channel reconciliation failures return typed, redacted 409 receipts", async () => {
+  await using project = await memoryProject("committed-config-receipts")
+  const spec = await Server.openapi()
+  const conflict = operation(spec, "global.config.update").value.responses?.[409] as {
+    content: Record<string, { schema: { anyOf: { properties: { name: { const: string }; data: unknown } }[] } }>
+  }
+  const branches = conflict.content["application/json"].schema.anyOf.map((branch) => branch.properties)
+  expect(branches.map((branch) => branch.name.const).sort()).toEqual([
+    "ConfigJsonError", "GlobalConfigCommittedReconcileError", "NonCanonicalConfigFileError",
+  ])
+  const committed = branches.find((branch) => branch.name.const === "GlobalConfigCommittedReconcileError")
+  expect(committed?.data).toMatchObject({
+    type: "object",
+    required: ["committed", "config", "message", "failures"],
+    properties: {
+      committed: { const: true },
+      config: { $ref: "#/components/schemas/Config" },
+      message: { type: "string" },
+      failures: { type: "array", items: { type: "string" } },
+    },
+  })
+
   await Instance.provide({ directory: project.path, fn: () => Config.get() })
   const fail = (event: { directory?: string; payload: { type?: string } }) => {
     if (event.directory === project.path && event.payload.type === Config.Event.ProjectChanged.type)
@@ -493,22 +515,44 @@ test("P2-09 a committed global mutation returns a documented 409 receipt", async
   }
   GlobalBus.on("event", fail)
   try {
-    const result = await request("/global/config", "PATCH", { username: "committed" })
+    const result = await request("/global/config", "PATCH", {
+      username: "committed",
+      provider: { receipts: { options: { apiKey: crypto.randomUUID() } } },
+    })
+    const redacted = { receipts: { options: { apiKey: "<redacted>" } } }
+    expect(JSON.parse(await fs.readFile(Config.globalConfigFile(), "utf8")).username).toBe("committed")
+    conforms(spec, "global.config.update", result)
     expect(result).toMatchObject({
       status: 409,
       body: {
         name: "GlobalConfigCommittedReconcileError",
-        data: { committed: true, config: { username: "committed" } },
+        data: {
+          committed: true,
+          config: { username: "committed", provider: redacted },
+          message: expect.stringContaining("Global configuration committed"),
+          failures: [expect.stringContaining("Project configuration committed")],
+        },
       },
     })
+    const update = await projectRequest(project.path, "PATCH", "/config", { username: "project-committed" })
+    const restart = await projectRequest(project.path, "POST", "/channel/runtime/restart")
+    for (const [id, actual] of [["config.update", update], ["channel.runtime.restart", restart]] as const) {
+      expect(actual.status, id).toBe(409)
+      conforms(spec, id, actual)
+      expect(actual.body).toMatchObject({
+        name: "ProjectConfigCommittedReconcileError",
+        data: {
+          committed: true,
+          config: { username: "project-committed", provider: redacted },
+          message: expect.stringContaining("Project configuration committed"),
+          failures: ["1 global bus listener(s) failed"],
+        },
+      })
+    }
   } finally {
     GlobalBus.off("event", fail)
+    await Instance.provide({ directory: project.path, fn: () => Config.getForProjectRuntime() })
   }
-  const spec = await Server.openapi()
-  const schema = spec.paths["/global/config"]!.patch!.responses["409"] as {
-    content: Record<string, { schema: { anyOf: unknown[] } }>
-  }
-  expect(schema.content["application/json"].schema.anyOf).toHaveLength(2)
 }, 90000)
 
 test("P2-10 inherited global execution mode errors satisfy the common validation response", async () => {
