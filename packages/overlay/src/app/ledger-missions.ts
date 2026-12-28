@@ -1,4 +1,12 @@
-import { type WorkLedgerMissionRow, distinctProjectDirectories, workLedgerProjectDirectories } from "../services/work-ledger"
+import {
+  type WorkLedgerMissionRow,
+  distinctProjectDirectories,
+  workLedgerArchiveLabel,
+  workLedgerPresentationStatus,
+  workLedgerProjectDirectories,
+  workLedgerSessionExecution,
+} from "../services/work-ledger"
+import { captureArchiveFocusIntent, scheduleArchivedComposerFocus } from "./ledger-item-actions"
 import {
   type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
   focusReadyComposerForSelection,
@@ -277,6 +285,29 @@ export async function renameWorkLedgerMission(
 
 export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
   const authority = captureApiAuthority()
+  const focusIntent = captureArchiveFocusIntent()
+  const latest = workLedgerSessionExecution(row.sessionID)
+  const isRunning =
+    workLedgerPresentationStatus(row) === "active" ||
+    (latest?.kind === "mission" && workLedgerPresentationStatus(latest) === "active")
+  if (isRunning) {
+    const returnTarget =
+      focusIntent.headerTrigger?.isConnected
+        ? focusIntent.headerTrigger
+        : focusIntent.activeBefore instanceof HTMLElement && focusIntent.activeBefore.isConnected
+          ? focusIntent.activeBefore
+          : null
+    const confirmation = await showAppDialog({
+      title: t("work_ledger.stop_confirm.title", { kind: t("work_ledger.kind.mission") }),
+      message: t("work_ledger.stop_confirm.message", { title: row.title || row.missionID }),
+      cancel: true,
+      okLabel: workLedgerArchiveLabel(row),
+      okTone: "danger",
+      openingGuard: () => isApiAuthorityCurrent(authority),
+      returnFocusTarget: () => (returnTarget?.isConnected ? returnTarget : null),
+    })
+    if (!confirmation.confirmed || !isApiAuthorityCurrent(authority)) return
+  }
   const selection = captureArchiveSelection({
     kind: "mission", sessionID: row.sessionID, directory: row.directory, authority,
   })
@@ -290,7 +321,9 @@ export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promi
   )
   if (!isApiAuthorityCurrent(authority)) return
   if (selection.cleanupEpoch() !== undefined) {
-    void selectTask("", { selectionEpoch: beginWorkspaceSelection(), authority }).catch((error) => {
+    const nextEpoch = beginWorkspaceSelection()
+    scheduleArchivedComposerFocus(focusIntent, nextEpoch, authority)
+    void selectTask("", { selectionEpoch: nextEpoch, authority }).catch((error) => {
       runPostCommitUiEffect(
         { id: `mission:archive-selection-cleanup:${row.missionID}`, title: t("committed.archive_mission") },
         () =>

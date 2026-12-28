@@ -437,6 +437,13 @@ export function AutomationDetail(props: {
                               size="mini"
                               tone="neutral"
                               data-ui="automation-open-session"
+                              aria-label={[
+                                session().title || session().id,
+                                runProjectLabel(run()),
+                                occurrenceLabel(),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                               aria-disabled={(Boolean(busyAction()) && runningAutomationID() !== automation().id) || undefined}
                               onClick={() => {
                                 if (!busyAction() || runningAutomationID() === automation().id) {

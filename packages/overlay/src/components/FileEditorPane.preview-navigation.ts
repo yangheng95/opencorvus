@@ -81,7 +81,20 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     if (previewRevealedRevision === revision) return false
     previewRevealedRevision = revision
     const active = document.activeElement
-    return active === revealFocusOrigin() || active === document.body || active === preview
+    const origin = revealFocusOrigin()
+    const activeTabTrigger =
+      active instanceof HTMLElement &&
+      active.classList.contains("right-dock-tab") &&
+      active.dataset.tab === props.tabID
+    return (
+      active === origin ||
+      active === document.body ||
+      active === preview ||
+      (activeTabTrigger &&
+        (!origin?.isConnected ||
+          origin === active ||
+          Boolean(origin.closest('.right-dock-tabs, [role="menu"], [data-ui="right-dock-overflow-menu"]'))))
+    )
   }
   const revealPreview = createAnimationFrameScheduler(() => {
     if (previewVisible() && (target()?.markdownSection || target()?.documentPosition)) return

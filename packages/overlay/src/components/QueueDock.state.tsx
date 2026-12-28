@@ -65,17 +65,22 @@ export function createQueueState(props: QueueDockProps) {
     setBulkBusy(null)
     setErrorMessage(null)
     focusEditorID = undefined
+    clearFocusedQueueRow()
     clearPendingDrainFocus()
     clearPendingBulkFocus()
   })
   let disposed = false
   let pendingFocus: AbortController | undefined
+  let focusedQueueRow: { owner: string; itemID: string; priorIndex: number; doc: Document } | undefined
   let pendingDrainFocus:
     | { owner: string; itemID: string; priorIndex: number; doc: Document; intent: AbortController }
     | undefined
   let pendingBulkFocus:
     | { owner: string; doc: Document; intent: AbortController; kind: "resume" | "clear" }
     | undefined
+  function clearFocusedQueueRow() {
+    focusedQueueRow = undefined
+  }
   function clearPendingDrainFocus() {
     pendingDrainFocus?.intent.abort()
     pendingDrainFocus = undefined
@@ -84,9 +89,31 @@ export function createQueueState(props: QueueDockProps) {
     pendingBulkFocus?.intent.abort()
     pendingBulkFocus = undefined
   }
+  const onDocumentFocusIn = (event: FocusEvent) => {
+    if (disposed || !list?.isConnected) return
+    const target = event.target instanceof Element ? event.target : null
+    const rowEl = target?.closest<HTMLElement>("[data-queue-item-id]")
+    if (rowEl && list.contains(rowEl) && rowEl.dataset.queueItemId) {
+      const allRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]"))
+      const idx = allRows.indexOf(rowEl)
+      focusedQueueRow = {
+        owner: occurrence(),
+        itemID: rowEl.dataset.queueItemId,
+        priorIndex: idx >= 0 ? idx : 0,
+        doc: list.ownerDocument,
+      }
+      return
+    }
+    if (target && target !== document.body && target !== document.documentElement) {
+      clearFocusedQueueRow()
+    }
+  }
+  document.addEventListener("focusin", onDocumentFocusIn, true)
   onCleanup(() => {
     disposed = true
+    document.removeEventListener("focusin", onDocumentFocusIn, true)
     pendingFocus?.abort()
+    clearFocusedQueueRow()
     clearPendingDrainFocus()
     clearPendingBulkFocus()
   })
@@ -224,6 +251,28 @@ export function createQueueState(props: QueueDockProps) {
           const nowActive = pending.doc.activeElement
           if (nowActive && nowActive !== pending.doc.body && nowActive.isConnected && !nowActive.matches(":disabled")) return
           focusQueueFallback(pending.doc, pending.priorIndex)
+        })
+      }
+    }
+    const tracked = focusedQueueRow
+    if (tracked) {
+      if (occurrence() !== tracked.owner) {
+        clearFocusedQueueRow()
+      } else if (currentTotal === 0 || !currentEntries.some((entry) => entry.id === tracked.itemID)) {
+        clearFocusedQueueRow()
+        queueMicrotask(() => {
+          window.requestAnimationFrame(() => {
+            if (disposed || occurrence() !== tracked.owner) return
+            const nowActive = tracked.doc.activeElement
+            const lostFocus =
+              !nowActive ||
+              nowActive === tracked.doc.body ||
+              nowActive === tracked.doc.documentElement ||
+              !nowActive.isConnected ||
+              nowActive.matches(":disabled")
+            if (!lostFocus) return
+            focusQueueFallback(tracked.doc, tracked.priorIndex)
+          })
         })
       }
     }

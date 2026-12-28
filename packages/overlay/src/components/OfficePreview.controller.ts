@@ -17,28 +17,68 @@ import { readSelectedCell } from "./SpreadsheetCellBar"
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
-function localizeXlsxNavButtons(container: HTMLElement | undefined) {
+function syncXlsxNavButtons(container: HTMLElement | undefined) {
   if (!container) return
+  const tabStrip = container.querySelector<HTMLElement>(".xlsx-tab-strip")
+  const hasScrollBounds = Boolean(tabStrip && tabStrip.clientWidth > 0)
+  const atStart = hasScrollBounds && tabStrip ? tabStrip.scrollLeft <= 0.5 : undefined
+  const atEnd =
+    hasScrollBounds && tabStrip ? tabStrip.scrollLeft + tabStrip.clientWidth >= tabStrip.scrollWidth - 1 : undefined
+  const buttons: Partial<Record<"prev" | "next", HTMLButtonElement>> = {}
   for (const button of container.querySelectorAll<HTMLButtonElement>("button")) {
     let role = button.dataset.ocXlsxNav
     if (!role) {
-      const label = (button.getAttribute("aria-label") ?? "").trim().toLowerCase()
-      if (label === "scroll tabs left") {
-        role = "prev"
+      const explicit = button.dataset.xlsxTabNav
+      if (explicit === "prev" || explicit === "next") {
+        role = explicit
         button.dataset.ocXlsxNav = role
-      } else if (label === "scroll tabs right") {
-        role = "next"
-        button.dataset.ocXlsxNav = role
+      } else {
+        const label = (button.getAttribute("aria-label") ?? "").trim().toLowerCase()
+        if (label === "scroll tabs left") {
+          role = "prev"
+          button.dataset.ocXlsxNav = role
+        } else if (label === "scroll tabs right") {
+          role = "next"
+          button.dataset.ocXlsxNav = role
+        }
       }
     }
-    if (role === "prev") {
-      button.setAttribute("aria-label", t("artifact.office.scroll_tabs_left"))
-      button.setAttribute("title", t("artifact.office.scroll_tabs_left_hint"))
-    } else if (role === "next") {
-      button.setAttribute("aria-label", t("artifact.office.scroll_tabs_right"))
-      button.setAttribute("title", t("artifact.office.scroll_tabs_right_hint"))
+    if (role === "prev" || role === "next") {
+      buttons[role] = button
+      const nextLabel = t(role === "prev" ? "artifact.office.scroll_tabs_left" : "artifact.office.scroll_tabs_right")
+      const nextTitle = t(
+        role === "prev" ? "artifact.office.scroll_tabs_left_hint" : "artifact.office.scroll_tabs_right_hint",
+      )
+      if (button.getAttribute("aria-label") !== nextLabel) button.setAttribute("aria-label", nextLabel)
+      if (button.getAttribute("title") !== nextTitle) button.setAttribute("title", nextTitle)
     }
   }
+  const applyBoundary = (role: "prev" | "next") => {
+    const button = buttons[role]
+    if (!button) return
+    const bound = role === "prev" ? atStart : atEnd
+    const disabled = bound ?? button.style.pointerEvents === "none"
+    if (disabled && button.ownerDocument.activeElement === button) {
+      const sibling = role === "prev" ? buttons.next : buttons.prev
+      const siblingBound = role === "prev" ? atEnd : atStart
+      const siblingEnabled = sibling && !(siblingBound ?? sibling.style.pointerEvents === "none")
+      const fallback =
+        (siblingEnabled ? sibling : undefined) ??
+        tabStrip?.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+        undefined
+      fallback?.focus({ preventScroll: true })
+    }
+    if (button.disabled !== disabled) button.disabled = disabled
+    if (disabled) {
+      if (button.getAttribute("aria-disabled") !== "true") button.setAttribute("aria-disabled", "true")
+      if (button.tabIndex !== -1) button.tabIndex = -1
+    } else {
+      if (button.hasAttribute("aria-disabled")) button.removeAttribute("aria-disabled")
+      if (button.tabIndex !== 0) button.tabIndex = 0
+    }
+  }
+  applyBoundary("prev")
+  applyBoundary("next")
 }
 
 export function createOfficePreview(props: {
@@ -54,16 +94,27 @@ export function createOfficePreview(props: {
     const mount = sheetMount()
     if (!mount) return
     localeTag()
-    localizeXlsxNavButtons(mount)
+    syncXlsxNavButtons(mount)
   })
   createEffect(() => {
     const mount = sheetMount()
     if (!mount) return
-    const observer = new MutationObserver(() => {
-      if (sheetMount() === mount) localizeXlsxNavButtons(mount)
+    const sync = () => {
+      if (sheetMount() === mount) syncXlsxNavButtons(mount)
+    }
+    const observer = new MutationObserver(sync)
+    observer.observe(mount, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] })
+    const onScroll = () => sync()
+    mount.addEventListener("scroll", onScroll, { capture: true, passive: true })
+    const resizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(sync)
+    resizeObserver?.observe(mount)
+    const raf = requestAnimationFrame(sync)
+    onCleanup(() => {
+      cancelAnimationFrame(raf)
+      observer.disconnect()
+      mount.removeEventListener("scroll", onScroll, { capture: true })
+      resizeObserver?.disconnect()
     })
-    observer.observe(mount, { childList: true, subtree: true })
-    onCleanup(() => observer.disconnect())
   })
   let searchRevision = 0
   let fittingSheet = false

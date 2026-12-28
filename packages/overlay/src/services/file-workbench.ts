@@ -153,7 +153,7 @@ export const {
   fileEditorAdmissionPhase, fileEditorReserved, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
   clearBlockedFileNavigation, approveDestructiveDeleteTabs,
 } = admission
-const { fileEditorRevealRevision } = admission
+const { fileEditorRevealRevision, bumpFileEditorRevealRevision } = admission
 export const {
   fileEditorSplitOpenRequest, openFileEditor, openStoredDocument, openFileReference, returnToFileDocument,
   currentFileDocumentEntry, openSourceFileEditor,
@@ -329,6 +329,15 @@ export {
 export function selectFileTab(tabID: string): boolean {
   if (!openFileTabs().some((tab) => tab.id === tabID)) return false
   setActiveFileTabID(tabID)
+  return true
+}
+
+export function revealFileTab(tabID: string): boolean {
+  if (!openFileTabs().some((tab) => tab.id === tabID)) return false
+  batch(() => {
+    setActiveFileTabID(tabID)
+    bumpFileEditorRevealRevision()
+  })
   return true
 }
 

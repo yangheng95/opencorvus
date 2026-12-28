@@ -34,6 +34,7 @@ export function QueueDock(props: QueueDockProps) {
     id: string
     icon: IconName
     label: string
+    ariaLabel?: string
     hint?: string
     title?: string
     accent?: boolean
@@ -60,7 +61,7 @@ export function QueueDock(props: QueueDockProps) {
           tone={action.accent ? "accent" : "neutral"}
           class="oc-queue-dock__action"
           data-ui={action.id}
-          aria-label={action.label}
+          aria-label={action.ariaLabel ?? action.label}
           title={action.title}
           disabled={unavailable()}
           aria-disabled={busy() || undefined}
@@ -139,6 +140,17 @@ export function QueueDock(props: QueueDockProps) {
     })
     const fileNames = createMemo(() => files().map((file) => file.displayLabel).filter(Boolean).join(t("card.meta_separator")))
     const preview = () => entry.textPreview || fileNames() || t("queue.attachment_only_preview")
+    const actionTargetSummary = createMemo(() => {
+      const text = preview().replace(/\s+/g, " ").trim()
+      const duplicateCount = entries().filter(
+        (candidate) => (candidate.textPreview || "").replace(/\s+/g, " ").trim() === text,
+      ).length
+      if (duplicateCount > 1) {
+        return `${text} (${(index() + 1).toLocaleString(localeTag(), { useGrouping: false })})`
+      }
+      return text
+    })
+    const rowActionAriaLabel = (label: string) => `${label}: ${actionTargetSummary()}`
     const images = createMemo(() => files().filter((part) =>
       isImageFilePart(part) && typeof part.url === "string" && isStoredAttachmentUrl(part.url),
     ))
@@ -300,6 +312,7 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-move-up"
                       icon="chevron-up"
                       label={t("queue.move_up")}
+                      ariaLabel={rowActionAriaLabel(t("queue.move_up"))}
                       disabled={moveIndex() === 0}
                       busy={anyActionBusy()}
                       onClick={() => moveBy(-1)}
@@ -308,6 +321,7 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-move-down"
                       icon="chevron-down"
                       label={t("queue.move_down")}
+                      ariaLabel={rowActionAriaLabel(t("queue.move_down"))}
                       disabled={moveIndex() >= movable().length - 1}
                       busy={anyActionBusy()}
                       onClick={() => moveBy(1)}
@@ -319,6 +333,7 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-edit"
                       icon="edit"
                       label={t("queue.edit")}
+                      ariaLabel={rowActionAriaLabel(t("queue.edit"))}
                       title={!entry.editable ? t("queue.edit_unsupported") : undefined}
                       disabled={!entry.editable}
                       busy={anyActionBusy()}
@@ -336,6 +351,7 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-steer"
                       icon="arrow-up-right"
                       label={t(notice() ? "queue.steer_notice" : "queue.steer_now")}
+                      ariaLabel={rowActionAriaLabel(t(notice() ? "queue.steer_notice" : "queue.steer_now"))}
                       hint={t(notice() ? "queue.steer_notice_hint" : "queue.steer_now_hint")}
                       accent
                       busy={anyActionBusy()}
@@ -361,6 +377,7 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-send-now"
                       icon="run"
                       label={t(totalCount() > 1 ? "queue.send_now_hint" : "queue.send_now")}
+                      ariaLabel={rowActionAriaLabel(t(totalCount() > 1 ? "queue.send_now_hint" : "queue.send_now"))}
                       accent
                       disabled={props.parkedEditPending}
                       busy={anyActionBusy()}
@@ -385,6 +402,7 @@ export function QueueDock(props: QueueDockProps) {
                     id="queue-dock-remove"
                     icon="delete"
                     label={t(notice() ? "queue.remove_notice" : "queue.remove")}
+                    ariaLabel={rowActionAriaLabel(t(notice() ? "queue.remove_notice" : "queue.remove"))}
                     busy={anyActionBusy()}
                     onClick={() => {
                       const restoreFocus = queue.captureRowActionFocus(entry.id, "queue-dock-remove")
@@ -408,6 +426,7 @@ export function QueueDock(props: QueueDockProps) {
                 id="queue-dock-edit-save"
                 icon="check"
                 label={t("queue.save_edit")}
+                ariaLabel={rowActionAriaLabel(t("queue.save_edit"))}
                 accent
                 disabled={!(editing()?.text.trim())}
                 busy={anyActionBusy()}

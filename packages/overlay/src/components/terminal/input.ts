@@ -10,6 +10,7 @@ export function createTerminalInput(options: {
   disposed: () => boolean
   running: () => boolean
   accepting?: () => boolean
+  beforeWrite?: () => Promise<void> | void
   onError: (error: unknown) => void
 }) {
   const { activeSession, disposed, running } = options
@@ -32,6 +33,16 @@ export function createTerminalInput(options: {
     const generation = inputGeneration
     inputWriteTail = inputWriteTail
       .then(async () => {
+        if (
+          disposed() ||
+          !running() ||
+          generation !== inputGeneration ||
+          activeSession() !== target ||
+          !isApiAuthorityCurrent(target.authority)
+        ) {
+          return
+        }
+        await options.beforeWrite?.()
         if (
           disposed() ||
           !running() ||

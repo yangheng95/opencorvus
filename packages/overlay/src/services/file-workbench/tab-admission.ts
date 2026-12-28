@@ -324,9 +324,14 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     }
   }
 
+  function bumpFileEditorRevealRevision(): void {
+    setFileEditorRevealRevision((value) => value + 1)
+  }
+
   return {
     prepareFileTabsAdmission, runTabAdmission, assertFileEditorAvailable, fileEditorReserved,
-    fileEditorAdmissionPhase, fileEditorRevealRevision, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
+    fileEditorAdmissionPhase, fileEditorRevealRevision, bumpFileEditorRevealRevision,
+    fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
     clearBlockedFileNavigation, approveDestructiveDeleteTabs,
   }
 }

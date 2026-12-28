@@ -71,6 +71,7 @@ export function createPaneState(
   let outputStream: StreamHandle | undefined
   let startController: AbortController | undefined
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
+  let pendingResizePromise: Promise<void> | undefined
   let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined
   let sessionGeneration = 0
   let disposed = false
@@ -107,6 +108,7 @@ export function createPaneState(
     disposed: () => disposed,
     running: () => status() === "running",
     accepting: () => status() === "starting" || status() === "running",
+    beforeWrite: () => flushPendingResize(),
     onError(error) {
       setErrorKey("terminal.stream_error")
       setErrorDetails(formatErrorDetails(error))
@@ -285,10 +287,10 @@ export function createPaneState(
     target: { ptyID: string; directory: string; authority: ApiAuthority },
     cols: number,
     rows: number,
-  ) {
-    if (disposed || activeSessionRef !== target || !isApiAuthorityCurrent(target.authority)) return
+  ): Promise<void> {
+    if (disposed || activeSessionRef !== target || !isApiAuthorityCurrent(target.authority)) return Promise.resolve()
     const generation = ++resizeGeneration
-    void terminalReceipt("resize", () =>
+    const request = terminalReceipt("resize", () =>
       resizePtySession({
         directory: target.directory,
         ptyID: target.ptyID,
@@ -300,6 +302,26 @@ export function createPaneState(
       if (activeSessionRef === target && generation === resizeGeneration && isApiAuthorityCurrent(target.authority))
         publishReceipt(receipt)
     })
+    const tracked: Promise<void> = request.finally(() => {
+      if (pendingResizePromise === tracked) pendingResizePromise = undefined
+    })
+    pendingResizePromise = tracked
+    return tracked
+  }
+
+  function flushPendingResize(): Promise<void> {
+    const target = activeSessionRef
+    if (!target || !pane.terminal || status() !== "running") return Promise.resolve()
+    if (resizeTimer) {
+      clearTimeout(resizeTimer)
+      resizeTimer = undefined
+      const cols = pane.terminal.cols
+      const rows = pane.terminal.rows
+      if (cols >= 2 && rows >= 1) {
+        return sendRemoteResize(target, cols, rows)
+      }
+    }
+    return pendingResizePromise ?? Promise.resolve()
   }
 
   function scheduleRemoteResize(immediate = false) {
@@ -313,12 +335,12 @@ export function createPaneState(
       resizeTimer = undefined
     }
     if (immediate) {
-      sendRemoteResize(target, cols, rows)
+      void sendRemoteResize(target, cols, rows)
       return
     }
     resizeTimer = setTimeout(() => {
       resizeTimer = undefined
-      sendRemoteResize(target, cols, rows)
+      void sendRemoteResize(target, cols, rows)
     }, 100)
   }
 
@@ -363,6 +385,7 @@ export function createPaneState(
       clearTimeout(resizeTimer)
       resizeTimer = undefined
     }
+    pendingResizePromise = undefined
     outputStream?.close("consumer-dispose")
     outputStream = undefined
     resetInput()

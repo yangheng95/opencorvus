@@ -72,11 +72,19 @@ export function createMarketModel() {
     if (!value) return null
     return "cause" in value ? formatExpertSquadImportError(value.cause) : { message: feedbackText(value) }
   }
+  let pendingLocalFeedbackReveal = false
+  const scrollLocalImportFeedbackIntoView = () => {
+    if (refs.localImportFeedback?.isConnected) {
+      refs.localImportFeedback.scrollIntoView({ block: "nearest", behavior: "auto" })
+    }
+  }
   const revealLocalImportFeedback = () => {
+    pendingLocalFeedbackReveal = true
     queueMicrotask(() => {
-      if (refs.localImportFeedback?.isConnected) {
-        refs.localImportFeedback.scrollIntoView({ block: "nearest", behavior: "smooth" })
-      }
+      scrollLocalImportFeedbackIntoView()
+      window.requestAnimationFrame(() => {
+        if (!disposed) scrollLocalImportFeedbackIntoView()
+      })
     })
   }
   const [galleryQuery, setGalleryQuery] = createSignal("")
@@ -207,9 +215,29 @@ export function createMarketModel() {
   })
   const currentMarketRead = createMemo(() => {
     const source = marketSource()
-    if (!source || marketRead.state === "unresolved" || marketRead.state === "pending") return undefined
+    if (!source || marketRead.state === "unresolved") return undefined
     const result = marketRead.latest
-    return result?.source === source && isApiAuthorityCurrent(source.authority) ? result : undefined
+    if (!result || !isApiAuthorityCurrent(source.authority)) return undefined
+    if (result.source === source) return result
+    // Retain same-filter gallery rows while catalog invalidation refreshes after a
+    // local install/uninstall so the gallery does not collapse and reset scrollTop.
+    if (
+      (marketRead.state === "pending" || marketRead.state === "refreshing") &&
+      result.source.directory === source.directory &&
+      result.source.query === source.query &&
+      result.source.productPillar === source.productPillar
+    ) {
+      return result
+    }
+    return undefined
+  })
+  createEffect(() => {
+    const result = currentMarketRead()
+    if (!pendingLocalFeedbackReveal || !result || marketRead.state === "pending" || marketRead.state === "refreshing") return
+    pendingLocalFeedbackReveal = false
+    window.requestAnimationFrame(() => {
+      if (!disposed) scrollLocalImportFeedbackIntoView()
+    })
   })
   const marketEntries = createMemo<ExpertSquadMarketIndexItem[]>(() => {
     const result = currentMarketRead()

@@ -170,6 +170,18 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
     return parts.filter(Boolean).join(" · ")
   }
 
+  const pinActionAriaLabel = createMemo(() => {
+    const action = t(props.item.pinned ? "space.action.unpin" : "space.action.pin")
+    const qualifiers = [
+      ownerTitle(),
+      forkCopyLabel(),
+      props.item.archived !== null ? t("space.badge.archived") : null,
+    ].filter((value): value is string => Boolean(value && value !== props.item.title))
+    return qualifiers.length > 0
+      ? `${action}: ${props.item.title} (${qualifiers.join(" · ")})`
+      : `${action}: ${props.item.title}`
+  })
+
   return (
     <Show
       when={props.layout === "list"}
@@ -194,7 +206,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               aria-pressed={props.item.pinned}
               aria-disabled={props.pinBusy || undefined}
               title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
-              aria-label={`${t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}: ${props.item.title}`}
+              aria-label={pinActionAriaLabel()}
               onClick={(event) => {
                 event.stopPropagation()
                 if (!props.pinBusy) props.onTogglePin(props.item)
@@ -300,7 +312,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             aria-pressed={props.item.pinned}
             aria-disabled={props.pinBusy || undefined}
             title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
-            aria-label={`${t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}: ${props.item.title}`}
+            aria-label={pinActionAriaLabel()}
             onClick={() => {
               if (!props.pinBusy) props.onTogglePin(props.item)
             }}

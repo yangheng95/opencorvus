@@ -214,7 +214,9 @@ export function WorkspaceHtmlPreview(props: {
     props.refresh
     const controller = new AbortController()
     const { signal } = controller
+    let readyFrameRaf = 0
     onCleanup(() => {
+      if (readyFrameRaf) cancelAnimationFrame(readyFrameRaf)
       // Retire the previous action immediately, without shifting the live
       // form on every disk notification in a multi-file update.
       setPendingPage(page => page ? "checking" : undefined)
@@ -238,7 +240,12 @@ export function WorkspaceHtmlPreview(props: {
     const focusFrameOnReady = (allowLinkReturn: boolean) => {
       if (!current() || !frame) return
       const run = () => {
+        readyFrameRaf = 0
         if (!current() || !frame || !props.active || !ready()) return
+        if (frame.inert || frame.clientWidth <= 0 || frame.clientHeight <= 0) {
+          readyFrameRaf = requestAnimationFrame(run)
+          return
+        }
         restoreScrollIfNeeded()
         if (allowLinkReturn && returnEntry === target) {
           returnEntry = undefined
@@ -254,8 +261,9 @@ export function WorkspaceHtmlPreview(props: {
           frame.focus({ preventScroll: true })
         }
       }
-      if (frame.clientWidth > 0 && frame.clientHeight > 0) run()
-      else requestAnimationFrame(run)
+      if (readyFrameRaf) cancelAnimationFrame(readyFrameRaf)
+      // Defer past pointerdown->mousedown default button focus on direct tab clicks.
+      readyFrameRaf = requestAnimationFrame(run)
     }
     if (target.sourceAbsolutePath || target.attachment) {
       if (displayed) replaceDocument()
@@ -318,8 +326,14 @@ export function WorkspaceHtmlPreview(props: {
     if (rev === undefined || !props.active || !ready()) return
     const currentFrame = frame
     if (!currentFrame) return
+    let raf = 0
     const run = () => {
+      raf = 0
       if (!props.active || !ready() || frame !== currentFrame || !currentFrame.isConnected) return
+      if (currentFrame.inert || currentFrame.clientWidth <= 0 || currentFrame.clientHeight <= 0) {
+        raf = requestAnimationFrame(run)
+        return
+      }
       if (channel && savedScroll && (savedScroll.x > 0 || savedScroll.y > 0)) {
         channel.postMessage({ restoreScroll: savedScroll })
       }
@@ -327,8 +341,10 @@ export function WorkspaceHtmlPreview(props: {
         currentFrame.focus({ preventScroll: true })
       }
     }
-    if (currentFrame.clientWidth > 0 && currentFrame.clientHeight > 0) run()
-    else requestAnimationFrame(run)
+    raf = requestAnimationFrame(run)
+    onCleanup(() => {
+      if (raf) cancelAnimationFrame(raf)
+    })
   })
 
   return (

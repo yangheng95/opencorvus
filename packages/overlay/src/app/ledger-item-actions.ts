@@ -127,8 +127,13 @@ export async function renameWorkLedgerChat(
   })
 }
 
-export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<void> {
-  const authority = captureApiAuthority()
+export type ArchiveFocusIntent = {
+  activeBefore: Element | null
+  headerTrigger: HTMLElement | null
+  focusMayDrop: boolean
+}
+
+export function captureArchiveFocusIntent(): ArchiveFocusIntent {
   const activeBefore = document.activeElement
   const headerTrigger = document.querySelector<HTMLElement>('[data-ui="chat-title-more"]')
   const focusMayDrop =
@@ -143,48 +148,68 @@ export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<voi
           activeBefore.dataset.ui === "chat-title-archive" ||
           activeBefore.dataset.ui === "chat-title-more",
       ))
+  return { activeBefore, headerTrigger, focusMayDrop }
+}
+
+export function scheduleArchivedComposerFocus(
+  intent: ArchiveFocusIntent,
+  expectedEpoch: number,
+  authority: ReturnType<typeof captureApiAuthority>,
+  expectedAdmissionSequence?: number,
+): void {
+  if (!intent.focusMayDrop) return
+  const startedAt = Date.now()
+  const restoreComposerFocus = () => {
+    if (
+      !isApiAuthorityCurrent(authority) ||
+      boardStore.selectEpoch !== expectedEpoch ||
+      (expectedAdmissionSequence !== undefined && workspaceAdmissionSequence !== expectedAdmissionSequence) ||
+      boardStore.selectedSource !== null
+    ) {
+      return
+    }
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+    if (hasBlockingModalLayer()) {
+      if (Date.now() - startedAt < 1500) window.requestAnimationFrame(restoreComposerFocus)
+      return
+    }
+    const active = document.activeElement
+    const lostOrHeader =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !active.isConnected ||
+      active === intent.headerTrigger ||
+      active === intent.activeBefore
+    if (!lostOrHeader) return
+    const composer = document.querySelector<HTMLTextAreaElement>(
+      '#chatTextarea:not(:disabled), #solidChatComposer textarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled)',
+    )
+    if (
+      composer?.isConnected &&
+      !composer.disabled &&
+      composer.getClientRects().length &&
+      !composer.closest('[inert], [hidden], [aria-hidden="true"]')
+    ) {
+      composer.focus({ preventScroll: true })
+      return
+    }
+    if (Date.now() - startedAt < 1500) window.requestAnimationFrame(restoreComposerFocus)
+  }
+  window.requestAnimationFrame(restoreComposerFocus)
+}
+
+export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<void> {
+  const authority = captureApiAuthority()
+  const focusIntent = captureArchiveFocusIntent()
   const receipt = await setConversationSessionArchived(
     { sessionID: row.sessionID, directory: row.directory, experience: row.experience, authority },
     true,
   )
   if (!receipt.settled || !isApiAuthorityCurrent(authority)) return
-  const scheduleComposerFocus = (expectedEpoch: number) => {
-    if (!focusMayDrop) return
-    const startedAt = Date.now()
-    const restoreComposerFocus = () => {
-      if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== expectedEpoch ||
-          workspaceAdmissionSequence !== receipt.admissionSequence || boardStore.selectedSource !== null) return
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-      if (hasBlockingModalLayer()) {
-        if (Date.now() - startedAt < 1500) window.requestAnimationFrame(restoreComposerFocus)
-        return
-      }
-      const active = document.activeElement
-      const lostOrHeader =
-        !active ||
-        active === document.body ||
-        active === document.documentElement ||
-        !active.isConnected ||
-        active === headerTrigger ||
-        active === activeBefore
-      if (!lostOrHeader) return
-      const composer = document.querySelector<HTMLTextAreaElement>(
-        '#chatTextarea:not(:disabled), #solidChatComposer textarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled)',
-      )
-      if (
-        composer?.isConnected &&
-        !composer.disabled &&
-        composer.getClientRects().length &&
-        !composer.closest('[inert], [hidden], [aria-hidden="true"]')
-      ) {
-        composer.focus({ preventScroll: true })
-        return
-      }
-      if (Date.now() - startedAt < 1500) window.requestAnimationFrame(restoreComposerFocus)
-    }
-    window.requestAnimationFrame(restoreComposerFocus)
+  if (receipt.cleanupEpoch !== undefined) {
+    scheduleArchivedComposerFocus(focusIntent, receipt.cleanupEpoch, authority, receipt.admissionSequence)
   }
-  if (receipt.cleanupEpoch !== undefined) scheduleComposerFocus(receipt.cleanupEpoch)
   runPostCommitUiEffect({ id: `chat:archive-refresh:${row.sessionID}`, title: t("committed.archive_chat") }, () =>
     refreshWorkLedgerViews({
       sessionID: row.sessionID,

@@ -1,5 +1,5 @@
 .file-editor-pane {
-  container-type: inline-size;
+  container-type: size;
   container-name: file-editor-pane;
   flex: 1 1 0;
   min-width: 0;
@@ -357,6 +357,68 @@
   .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
     border-top: 0;
     border-inline-start: var(--oc-border-width) solid var(--divider-soft);
+  }
+}
+
+@container file-editor-pane (max-height: 380px) {
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) {
+    overflow-y: hidden;
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-header {
+    gap: 0;
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-meta {
+    padding-bottom: 0;
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-breadcrumbs {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-text-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: var(--ui-gap-xs);
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-text-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .file-editor-text-toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .markdown-writing,
+  .file-editor-pane:has(.file-editor-body[data-md-split="true"]) .markdown-stats {
+    display: none;
+  }
+
+  .file-editor-body[data-md-split="true"],
+  .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"] {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .file-editor-body[data-md-split="true"]:has(.cm-search),
+  .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search) {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows:
+      minmax(calc(126px * var(--ui-scale)), 1.55fr)
+      minmax(calc(64px * var(--ui-scale)), 1fr);
+  }
+
+  .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
 }
 

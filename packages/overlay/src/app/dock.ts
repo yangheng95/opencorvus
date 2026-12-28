@@ -1,7 +1,7 @@
 import { type Quotation } from "../services/quotation"
 import { type SideChatRequest } from "../components/SideChatPanel"
 import {
-  fileEditorReserved, cancelFileExplorerFolderReveal, selectFileTab, openSourceFileEditor, openFileEditor,
+  fileEditorReserved, cancelFileExplorerFolderReveal, selectFileTab, revealFileTab, openSourceFileEditor, openFileEditor,
 } from "../services/file-workbench"
 import {
   sideChatSource, setSideChatRequest, setBrowserPreviewTabUrls, setPrimaryWorkspaceSurface,
@@ -551,7 +551,7 @@ function rightDockViewElement(tabID: string): HTMLElement | null {
 
 export function activateRightDockTab(tabID: string): void {
   if (!selectRightDockTab(tabID)) return
-  if (tabID.startsWith("file:")) selectFileTab(tabID)
+  if (tabID.startsWith("file:")) revealFileTab(tabID)
   scheduleRightDockReveal(tabID)
 }
 
