@@ -41,7 +41,6 @@ import {
   compactionRequestControlID,
   compactionRequestKey,
   compactionRequests,
-  readCompactionRequestHeader,
   log,
   MissionSessionAuthorityConflict,
 } from "./shared"
@@ -563,7 +562,9 @@ export function SessionLifecycleRoutes() {
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
         const { clearInbox, stopBackground, expectedInputMessageID } = abortBody
-        const compactionRequestID = readCompactionRequestHeader(c.req.header("x-opencorvus-compaction-request"))
+        const rawCompactionRequestID = c.req.header("x-opencorvus-compaction-request")
+        const compactionRequestID = rawCompactionRequestID?.trim() || undefined
+        if (rawCompactionRequestID !== undefined && !compactionRequestID) return c.json(false)
         const pending = compactionRequestID
           ? compactionRequests.get(compactionRequestKey(sessionID, compactionRequestID))
           : undefined
