@@ -1,6 +1,8 @@
 import { mcpConfigIdentity, redactRemoteUrlSummary } from "./identity"
 import * as DiscoveryContracts from "./discovery-contracts"
 import { stat } from "node:fs/promises"
+import { statSync } from "node:fs"
+import { resolveExecutableFile } from "@/util/which"
 import path from "node:path"
 import z from "zod"
 import { isConversationMcpRef } from "@opencorvus-ai/util/conversation-mcp-ref"
@@ -140,6 +142,38 @@ export function redactCommandPreview(command: readonly string[]): string {
 
 export { redactRemoteUrlSummary }
 
+export const LocalCommandIssue = z.strictObject({
+  code: z.enum(["missing_executable", "invalid_executable", "missing_resource", "invalid_resource"]),
+  argumentIndex: z.number().int().nonnegative(),
+})
+
+/** Inspect literal local paths without executing a command or exposing its arguments. */
+export function localCommandIssues(command: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
+  const issues: z.infer<typeof LocalCommandIssue>[] = []
+  for (const [argumentIndex, argument] of command.entries()) {
+    const executable = argumentIndex === 0
+    const value = executable ? argument : argument.replace(/^--?[^=]+=/, "")
+    if (isEnvReferenceTemplate(value) || /^[\\/]{2}/.test(value)) continue
+    const explicit = path.isAbsolute(value) || /^\.\.?[\\/]/.test(value)
+    if (!executable && !explicit) continue
+    const resource = explicit ? path.resolve(cwd, value) : value
+    try {
+      if (executable && resolveExecutableFile(resource, env)) continue
+      const entry = explicit ? statSync(resource, { throwIfNoEntry: false }) : undefined
+      if (executable) {
+        issues.push({ argumentIndex, code: entry ? "invalid_executable" : "missing_executable" })
+      } else if (!entry) {
+        issues.push({ argumentIndex, code: "missing_resource" })
+      } else if (!entry.isFile() && !entry.isDirectory()) {
+        issues.push({ argumentIndex, code: "invalid_resource" })
+      }
+    } catch {
+      issues.push({ argumentIndex, code: executable ? "invalid_executable" : "invalid_resource" })
+    }
+  }
+  return issues
+}
+
 export function detectNativeEquivalent(
   name: string,
   packageOrCommandHints: readonly string[],
@@ -274,6 +308,15 @@ export function normalizeCandidateSpec(
     const fingerprint = canonicalDigestSource("mcp-discovery-fingerprint-v2", { id }).sha256
     const issue = partial.config && credentialIssue(partial.config, recommendedTargetScope)
     if (issue) partial = { transport: partial.transport, summary: partial.summary, status: "unsupported", reason: issue }
+    if (partial.config?.type === "local") {
+      const resources = localCommandIssues(partial.config.command, input.projectDir ?? path.dirname(raw.sourcePath), {
+        ...input.env, ...partial.config.environment,
+      })
+      if (resources.length) partial.reason = [
+        partial.reason,
+        ...resources.map(item => "command[" + item.argumentIndex + "] " + item.code),
+      ].filter(Boolean).join(", ")
+    }
     return {
       id,
       fingerprint,

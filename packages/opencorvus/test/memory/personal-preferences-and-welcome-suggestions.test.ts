@@ -226,6 +226,45 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
     }
   })
 
+  test("Welcome cache projects the active lease, backoff deadline and recovery for each project and locale", async () => {
+    const restore = stubMemoryModel()
+    await using project = await memoryProject("welcome-backoff")
+    await using other = await memoryProject("welcome-other")
+    const target = { directory: project.path, locale: "en-US" }
+    const observed: WelcomeResponse[] = []
+    using stream = spyOn(LLM, "stream").mockImplementation(async () => {
+      observed.push(await WelcomeSuggestions.get(target))
+      if (observed.length === 1) throw new Error("Synthesis unavailable")
+      return welcomeStream()
+    })
+    try {
+      await Instance.provide({ directory: other.path, fn: async () => Session.create({ kind: "assistant", title: "Other" }) })
+      await Instance.provide({ directory: project.path, fn: async () => {
+        GlobalUserMemory.updateContent({ content: "Review the deployment before release", expectedRevision: 0 })
+        const table = WelcomeSuggestionCacheTable
+        const key = eq(table.scope_key, `project:${Instance.project.id}`)
+        const failed = await WelcomeSuggestions.refresh(target)
+        expect(observed[0]).toMatchObject({ refreshState: "refreshing", leaseExpiresAt: expect.any(Number) })
+        const cached = Database.use(db => db.select().from(table).where(key).get())!
+        expect(cached.retry_after).toBeGreaterThan(Date.now())
+        expect(failed).toMatchObject({ source: "starter", stale: true, refreshState: "backoff", nextRetryAt: cached.retry_after })
+        expect(await WelcomeSuggestions.refresh(target)).toEqual(failed)
+        expect(await WelcomeSuggestions.get({ ...target, locale: "zh-CN" })).toMatchObject({ locale: "zh-CN", refreshState: "idle" })
+        expect(await WelcomeSuggestions.get({ ...target, directory: other.path })).toMatchObject({ scope: "project", refreshState: "idle" })
+        const leaseExpiresAt = Date.now() + 30_000
+        Database.immediateTransaction(db => db.update(table).set({
+          retry_after: Date.now() - 1, lease_id: "another-owner", lease_expires_at: leaseExpiresAt,
+        }).where(key).run())
+        expect(await WelcomeSuggestions.refresh(target)).toMatchObject({ refreshState: "leased", leaseExpiresAt })
+        Database.immediateTransaction(db => db.update(table).set({ lease_expires_at: Date.now() - 1 }).where(key).run())
+        expect(await WelcomeSuggestions.refresh(target)).toMatchObject({ source: "personalized", stale: false, refreshState: "idle" })
+        expect(observed).toHaveLength(2)
+      } })
+    } finally {
+      restore()
+    }
+  })
+
   test("clearing welcome evidence revokes cached and in-flight suggestions", async () => {
     const restore = stubMemoryModel()
     let replace = false
@@ -1041,6 +1080,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
       expect(alphaRefreshRes.status).toBe(200)
       const alphaPayload = (await alphaRefreshRes.json()) as WelcomeResponse
       expect(alphaPayload.scope).toBe("project")
+      expect(alphaPayload.refreshState).toBe("idle")
       expect(alphaPayload.source).toBe("personalized")
       expect(alphaPayload.stale).toBe(false)
       expect(alphaPayload.items.map((item) => item.id)).toEqual([
@@ -1058,6 +1098,7 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
       expect(alphaCachedRes.status).toBe(200)
       const alphaCached = (await alphaCachedRes.json()) as WelcomeResponse
       expect(alphaCached.source).toBe("personalized")
+      expect(alphaCached.refreshState).toBe("idle")
       expect(alphaCached.stale).toBe(false)
       expect(alphaCached.items.map((item) => item.id)).toEqual([
         "continue-alpha-webhook",

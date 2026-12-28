@@ -29,6 +29,16 @@ export type SkillDisabledReason =
   | "platform_incompatible"
   | "missing_required_tool"
 
+/** An undeclared dependency list is advisory. Admission remains policy-owned. */
+export function skillPrerequisiteWarnings(skill: Pick<Skill.Info, "name" | "external_ecosystem" | "required_tools">) {
+  if (!skill.external_ecosystem || skill.required_tools.length > 0) return []
+  return [{
+    code: "undeclared_external_prerequisites" as const,
+    skillName: skill.name,
+    ecosystem: skill.external_ecosystem,
+  }]
+}
+
 class SkillProjectionContractError extends Error {
   readonly code: "skill_loader_unprojected" | "skill_required_tool_unprojected"
   constructor(

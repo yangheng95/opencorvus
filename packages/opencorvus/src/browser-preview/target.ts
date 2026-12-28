@@ -2,11 +2,11 @@ import path from "node:path"
 import z from "zod"
 import { browserPreviewPortError, isBrowserPreviewTargetVisible } from "./liveness"
 import {
-  latestBrowserPreviewEvidenceIDs,
   findRecentBrowserPreviewTargets,
   findBrowserPreviewTargetByID,
   type PersistedBrowserPreviewTarget,
 } from "./persist"
+import { BrowserPreviewComparisonEvidence, latestBrowserPreviewEvidence } from "./persist.read"
 import { BrowserPreviewViewport, BrowserPreviewViewportID, normalizeBrowserPreviewViewports } from "./viewport"
 
 export const BrowserPreviewCandidate = z.object({
@@ -22,6 +22,8 @@ export type BrowserPreviewCandidate = z.infer<typeof BrowserPreviewCandidate>
 export const BrowserPreviewTarget = z.object({
   id: z.string().optional(),
   taskID: z.string().optional(),
+  latestComparisonEvidence: BrowserPreviewComparisonEvidence.array().optional()
+    .describe("Latest reference comparison per target revision, viewport, state and region, including failed comparisons"),
   latestEvidenceIDs: z
     .object({
       desktop: z.string().optional(),
@@ -77,11 +79,11 @@ async function resolvePersistedBrowserPreviewTarget(
 ): Promise<BrowserPreviewTarget> {
   const { projectRoot, signal } = input
   const { id, taskID, url, viewports } = selected
-  const latestEvidenceIDs = await latestBrowserPreviewEvidenceIDs({
+  const evidence = await latestBrowserPreviewEvidence({
     projectRoot, taskID, targetID: id, targetLocator: selected.locator, viewports, signal,
   })
   const common = {
-    projectRoot, taskID, id, url, viewports, latestEvidenceIDs,
+    projectRoot, taskID, id, url, viewports, ...evidence,
     candidates: browserPreviewCandidates(candidates, id),
   }
   const portError = browserPreviewPortError(url)
@@ -105,6 +107,7 @@ export function taskBrowserPreviewTarget(input: {
   url: string
   viewports: BrowserPreviewViewport[]
   latestEvidenceIDs?: Partial<Record<BrowserPreviewViewportID, string>>
+  latestComparisonEvidence?: BrowserPreviewTarget["latestComparisonEvidence"]
   diagnostics: string[]
   candidates?: BrowserPreviewCandidate[]
 }): BrowserPreviewTarget {
@@ -112,6 +115,7 @@ export function taskBrowserPreviewTarget(input: {
     id: input.id,
     taskID: input.taskID,
     latestEvidenceIDs: input.latestEvidenceIDs,
+    latestComparisonEvidence: input.latestComparisonEvidence,
     kind: "task-url",
     status: "ready",
     projectRoot: path.resolve(input.projectRoot),

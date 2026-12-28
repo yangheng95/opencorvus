@@ -88,6 +88,10 @@ export type NativeRemoteDebuggingDiscovery = {
   available: boolean
   activeBrowser: NativeRemoteDebuggingBrowser | null
   browsers: NativeRemoteDebuggingBrowser[]
+  profiles: Array<{
+    id: NativeRemoteDebuggingBrowserId
+    reason: "profile_absent" | "profile_unreadable" | "profile_invalid" | "stale_endpoint" | "reachable"
+  }>
 }
 
 export type DevToolsActivePortInfo = {
@@ -301,32 +305,36 @@ export async function discoverNativeRemoteDebugging(input?: {
 }): Promise<NativeRemoteDebuggingDiscovery> {
   const candidates = input?.candidates ?? resolveDefaultBrowserUserDataDirs(input)
   const checked = await Promise.all(
-    candidates.map(async (candidate): Promise<NativeRemoteDebuggingBrowser | undefined> => {
-      const raw = await fs.readFile(path.join(candidate.userDataDir, "DevToolsActivePort"), "utf8").catch(() => "")
+    candidates.map(async (candidate): Promise<NativeRemoteDebuggingDiscovery["profiles"][number] & { browser?: NativeRemoteDebuggingBrowser }> => {
+      const { id } = candidate
+      let raw: string
+      try {
+        raw = await fs.readFile(path.join(candidate.userDataDir, "DevToolsActivePort"), "utf8")
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        return { id, reason: code === "ENOENT" || code === "ENOTDIR" ? "profile_absent" : "profile_unreadable" }
+      }
       const base = parseDevToolsActivePort(raw)
-      if (!base) return undefined
+      if (!base) return { id, reason: "profile_invalid" }
       let host: "127.0.0.1" | "[::1]" = "127.0.0.1"
       if (input?.probePort) {
-        if (!(await input.probePort(base.port))) return undefined
+        if (!(await input.probePort(base.port))) return { id, reason: "stale_endpoint" }
       } else {
         const reachable = await probeLoopbackHost(base.port)
-        if (!reachable) return undefined
+        if (!reachable) return { id, reason: "stale_endpoint" }
         host = reachable
       }
       const parsed = parseDevToolsActivePort(raw, host)
-      if (!parsed) return undefined
+      if (!parsed) return { id, reason: "profile_invalid" }
       return {
-        id: candidate.id,
-        name: candidate.name,
-        inspectUrl: candidate.inspectUrl,
-        port: parsed.port,
-        endpointURL: parsed.endpointURL,
-        userDataDir: candidate.userDataDir,
+        id, reason: "reachable",
+        browser: { ...candidate, port: parsed.port, endpointURL: parsed.endpointURL },
       }
     }),
   )
-  const browsers = checked.filter((item): item is NativeRemoteDebuggingBrowser => item !== undefined)
+  const browsers = checked.flatMap(({ browser }) => browser ? [browser] : [])
   return {
+    profiles: checked.map(({ id, reason }) => ({ id, reason })),
     available: browsers.length > 0,
     activeBrowser: browsers[0] ?? null,
     browsers,

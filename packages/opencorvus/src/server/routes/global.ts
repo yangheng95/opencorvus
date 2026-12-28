@@ -32,7 +32,7 @@ import {
   namedErrorResponse,
 } from "../error"
 import { ImplicitProject } from "@/project/implicit-project"
-import { WelcomeSuggestionLaunchModeSchema, WelcomeSuggestions, WelcomeSuggestionsResponseSchema } from "@/memory/welcome-suggestions"
+import { WelcomeSuggestionLaunchModeSchema, WelcomeSuggestions } from "@/memory/welcome-suggestions"
 import { SkillManager } from "@/skill/manager"
 import { probeWebEmbedUrl, WebEmbedProbeInvalidUrlError, WebEmbedProbeResultSchema } from "../web-embed-probe"
 import { createRsiRoutes } from "./rsi"
@@ -387,7 +387,7 @@ const globalRoutes = lazy(() =>
             description: "Instant cached personalized or curated starter welcome suggestions",
             content: {
               "application/json": {
-                schema: resolver(WelcomeSuggestionsResponseSchema),
+                schema: resolver(WelcomeSuggestions.ResponseSchema),
               },
             },
           },
@@ -425,7 +425,7 @@ const globalRoutes = lazy(() =>
             description: "Refreshed welcome suggestions",
             content: {
               "application/json": {
-                schema: resolver(WelcomeSuggestionsResponseSchema),
+                schema: resolver(WelcomeSuggestions.ResponseSchema),
               },
             },
           },

@@ -668,6 +668,11 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     )
 
     expect(compactedReport.composition.calibrated).toBe(false)
+    expect(compactedReport).toMatchObject({
+      latestStep: { totalPromptTokens: 14_000, source: "step_finish" },
+      latestCompactionStep: { messageID: "msg_summary", totalPromptTokens: 180_000, source: "assistant_usage" },
+      composition: { completeness: "complete", provenance: { source: "prefix_estimate", checkpointMessageID: "msg_summary" } },
+    })
     expect(compactedReport.composition.totalTokens).toBeLessThan(2_000)
     const compactionCat = compactedReport.composition.categories.find((cat) => cat.key === "compaction")
     expect(compactionCat).toBeDefined()
@@ -1457,6 +1462,14 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
       },
     )
     expect(immediateReport.compactionCount).toBe(1)
+    expect(SessionContextDiagnostics.ReportSchema.parse(immediateReport)).toMatchObject({
+      latestStep: { messageID: "msg_0002_tail", totalPromptTokens: 334_629, source: "step_finish" },
+      latestCompactionStep: { messageID: "msg_0003_summary", totalPromptTokens: 338_294, source: "assistant_usage" },
+      composition: {
+        completeness: "partial", calibrated: false, hasActivePrefix: false,
+        provenance: { source: "message_estimate", checkpointMessageID: "msg_0003_summary" },
+      },
+    })
     expect(immediateReport.composition.totalTokens).toBeGreaterThan(0)
     expect(immediateReport.composition.totalTokens).toBeLessThan(5_000)
 
@@ -1525,6 +1538,17 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     // Calibrates pre-step prompt to 50,354 and adds postCompactionStep's own 11-token reply text (50,365),
     // rather than anchoring on preCompactionRetainedTail's stale 334,629 prompt tokens.
     expect(calibratedReport.composition.totalTokens).toBe(50_365)
+    expect(SessionContextDiagnostics.ReportSchema.parse(calibratedReport)).toMatchObject({
+      latestStep: { messageID: "msg_0004_post", totalPromptTokens: 50_354, source: "step_finish" },
+      latestCompactionStep: immediateReport.latestCompactionStep,
+      composition: {
+        completeness: "complete", calibrated: true,
+        provenance: {
+          source: "request_calibrated", checkpointMessageID: "msg_0003_summary",
+          anchorMessageID: "msg_0004_post", anchorPromptTokens: 50_354,
+        },
+      },
+    })
   })
 
   test("splits personal preferences from project memory in systemDetail while preserving Hamilton sum invariants", () => {

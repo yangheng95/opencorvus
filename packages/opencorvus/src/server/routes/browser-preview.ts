@@ -70,7 +70,7 @@ export const BrowserPreviewRoutes = lazy(() =>
       describeRoute({
         summary: "Resolve task browser preview target",
         description:
-          "Return the task-scoped browser preview target. Saved EngineArtifact target records are the only preview target source.",
+          "Resolve the saved Task target with verified page captures in latestEvidenceIDs and separate revision-scoped region results in latestComparisonEvidence.",
         operationId: "browserPreview.taskTarget",
         responses: {
           200: {

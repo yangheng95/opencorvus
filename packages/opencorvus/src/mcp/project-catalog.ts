@@ -23,6 +23,8 @@ import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
 import { toolDefinitionDigest } from "./tool-binding"
 import { createHash } from "node:crypto"
+import { Env } from "@/runtime/env"
+import { LocalCommandIssue, localCommandIssues } from "./discovery-candidate"
 
 function liveHostSessionCatalogEntry(
   serverName: string,
@@ -100,35 +102,62 @@ export async function status() {
 export const DiscoveredToolSummary = z.object({
   name: z.string(),
   description: z.string().optional(),
+  equivalentServerIDs: z.array(z.string()).optional().describe("Other servers exposing the same complete tool definitions"),
+  commandIssues: z.array(LocalCommandIssue).optional(),
 })
 export type DiscoveredToolSummary = z.infer<typeof DiscoveredToolSummary>
+
+type ObservedInventory = {
+  serverID: string
+  tools: readonly MCPToolDef[]
+  commandIssues: z.infer<typeof LocalCommandIssue>[]
+}
+
+/** Compare whole inventories independent of listing order. Bindings, policy
+ * and transport ownership continue to use each configured server identity. */
+export function describeToolInventories(inventories: ObservedInventory[]): Record<string, DiscoveredToolSummary[]> {
+  const groups = new Map<string, string[]>()
+  const observed = inventories.map(inventory => {
+    const key = JSON.stringify(inventory.tools.map(toolDefinitionDigest).sort())
+    const group = groups.get(key) ?? []
+    group.push(inventory.serverID)
+    groups.set(key, group)
+    return { ...inventory, group }
+  })
+  return Object.fromEntries(observed.map(({ serverID, tools, commandIssues, group }) => {
+    const equivalentServerIDs = group.filter(id => id !== serverID).sort(compareCanonicalStrings)
+    return [serverID, tools.map(tool => ({
+      name: tool.name,
+      ...(tool.description && { description: tool.description }),
+      ...(equivalentServerIDs.length && { equivalentServerIDs }),
+      ...(commandIssues.length && { commandIssues }),
+    }))]
+  }))
+}
 
 export async function discoveredTools(): Promise<Record<string, DiscoveredToolSummary[]>> {
   return runInOwningProject(async () => {
     const s = await state()
     const config = (await Config.get()).mcp ?? {}
-    const result: Record<string, DiscoveredToolSummary[]> = {}
+    const inventories: ObservedInventory[] = []
     for (const [key, configuredMcp] of entries(config)) {
       const mcp = effectiveRuntimeMcp(s, key, configuredMcp)
       if (!isMcpConfigured(mcp) || mcp.enabled === false) continue
       const connection = s.connections[key]
-      if (connection && connection.configIdentity === mcpConfigIdentity(mcp)) {
-        result[key] = connection.capabilitySnapshot.tool_definitions.map((tool) => ({
-          name: tool.name,
-          ...(tool.description ? { description: tool.description } : {}),
-        }))
-        continue
-      }
-      const statusEntry = s.statusIdentity[key] === mcpConfigIdentity(mcp) ? s.status[key] : undefined
-      if (statusEntry?.status === "disabled") continue
-      const live = liveHostSessionCatalogEntry(key, mcpConfigDigest(key, mcp), s.projectID)
-      if (!live) continue
-      result[key] = live.inventory.tool_definitions.map((tool) => ({
-        name: tool.name,
-        ...(tool.description ? { description: tool.description } : {}),
-      }))
+      const identity = mcpConfigIdentity(mcp)
+      const active = connection?.configIdentity === identity ? connection : undefined
+      if (!active && s.statusIdentity[key] === identity && s.status[key]?.status === "disabled") continue
+      const inventory = active ? active.capabilitySnapshot : liveHostSessionCatalogEntry(key, mcpConfigDigest(key, mcp), s.projectID)?.inventory
+      if (!inventory) continue
+      inventories.push({
+        serverID: key,
+        tools: inventory.tool_definitions,
+        commandIssues: mcp.type === "local"
+          ? localCommandIssues(mcp.command, active?.cwd ?? Instance.directory, { ...Env.snapshot(), ...mcp.environment })
+          : [],
+      })
     }
-    return result
+    return describeToolInventories(inventories)
   })
 }
 

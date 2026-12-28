@@ -8,6 +8,7 @@ import { RequestBudget } from "./request-budget"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { SessionRuntimeContext } from "./runtime-context"
 import type { SystemPrompt } from "./system"
+import { ExternalSkillEcosystem } from "@/util/external-homes"
 
 const ContextCategoryKeySchema = z.enum([
   "system",
@@ -67,6 +68,13 @@ const SubagentContextBreakdownSchema = z.object({
 })
 
 export const SessionContextCompositionSchema = z.object({
+  completeness: z.enum(["complete", "partial"]).describe("A partial estimate lacks both the active prefix and a current-window prompt measurement."),
+  provenance: z.object({
+    source: z.enum(["message_estimate", "prefix_estimate", "request_calibrated"]),
+    checkpointMessageID: z.string().optional(),
+    anchorMessageID: z.string().optional(),
+    anchorPromptTokens: z.number().int().positive().optional(),
+  }),
   totalTokens: z.number().int().nonnegative(),
   rawEstimatedTokens: z.number().int().nonnegative(),
   calibrated: z.boolean(),
@@ -92,6 +100,11 @@ export const SessionContextCompositionSchema = z.object({
     reasoningTokens: z.number().int().nonnegative(),
   }),
   skillDetail: z.object({
+    prerequisiteWarnings: z.array(z.object({
+      code: z.literal("undeclared_external_prerequisites"),
+      skillName: z.string(),
+      ecosystem: ExternalSkillEcosystem,
+    })).describe("Prerequisites unverified in the current catalog for visible external Skills"),
     mountedSkills: z.number().int().nonnegative(),
     loadedSkillsCount: z.number().int().nonnegative(),
     catalogTokens: z.number().int().nonnegative(),
@@ -154,6 +167,7 @@ export interface ContextCompositionAnalysisInput {
   readonly activePrefix?: SystemPrompt.ActivePrefixSnapshot
   /** First admitted catalog for the active assistant and loader in this window. */
   readonly skillBaseline?: SessionRuntimeContext.PersistedSkillSurfaceBaseline & { toolID: string }
+  readonly skillWarnings?: SessionContextComposition["skillDetail"]["prerequisiteWarnings"]
   /** Authoritative model capacity limits when resolved from the provider catalog + effective config. */
   readonly modelLimits?: {
     readonly contextLimitTokens: number | null

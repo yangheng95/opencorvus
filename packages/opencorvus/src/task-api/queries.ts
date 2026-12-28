@@ -54,7 +54,9 @@ async function requireSessionTraceTaskInCurrentProject(sessionID: string): Promi
   else await Session.get(sessionID)
 
   const taskID = taskIDForSession(sessionID)
-  if (!taskID) throw new NotFoundError({ message: `Session ${sessionID} is not bound to a task trace` })
+  if (!taskID) throw new NotFoundError({
+    message: `AgentTrace is unavailable for standalone session ${sessionID}. Read session event evidence via GET /session/${sessionID}/events.`,
+  })
   requireTaskInCurrentProject(taskID)
   return taskID
 }
@@ -229,12 +231,7 @@ export async function getGlobalTaskBoard(opts?: GlobalTaskListFilter) {
   return { summary, tasks }
 }
 
-/** Surface the per-session AgentTrace event stream so the overlay's debug
- *  panel can render llm_request / agent_turn bodies inline next to the
- *  session card. Read-only; reads JSONL straight from disk and parses each
- *  line. Returns `events: []` (200, not 404) when the trace file is absent,
- *  because "agent ran but trace was disabled / pre-trace session" is a
- *  legitimate state the UI distinguishes from "session not found". */
+/** A bound session with tracing disabled still has a valid, empty Task trace view. */
 export async function getSessionTrace(sessionID: string): Promise<{
   ok: true
   events: import("@/trace").AgentTrace.TraceEvent[]

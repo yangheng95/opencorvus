@@ -1,6 +1,6 @@
 import {
   type WelcomeSuggestionLaunchMode,
-  type WelcomeSuggestionsResponse,
+  WelcomeSuggestionsResponseSchema,
   normalizeWelcomeLocale,
   refreshLocks,
   SUGGESTION_LEASE_TTL_MS,
@@ -23,6 +23,31 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Instance } from "@/project/instance"
 import { memoryDirectory } from "../global-source"
 import { ProjectTable } from "@/project/project.sql"
+import z from "zod"
+
+export const ResponseSchema = WelcomeSuggestionsResponseSchema.extend({
+  refreshState: z.enum(["idle", "refreshing", "backoff", "leased"]),
+  nextRetryAt: z.number().int().positive().optional(),
+  leaseExpiresAt: z.number().int().positive().optional(),
+})
+type WelcomeSuggestionsResponse = z.infer<typeof ResponseSchema>
+
+// Lease IDs are opaque to other processes. Only the owner can report active
+// synthesis, including when a different process already holds the same key.
+const leaseOwner = randomUUID() + ":"
+function refreshState(cached?: typeof WelcomeSuggestionCacheTable.$inferSelect) {
+  const now = Date.now()
+  if (cached?.lease_expires_at && cached.lease_expires_at > now) {
+    return {
+      refreshState: cached.lease_id?.startsWith(leaseOwner) ? "refreshing" as const : "leased" as const,
+      leaseExpiresAt: cached.lease_expires_at,
+    }
+  }
+  if (cached?.retry_after && cached.retry_after > now) {
+    return { refreshState: "backoff" as const, nextRetryAt: cached.retry_after }
+  }
+  return { refreshState: "idle" as const }
+}
 
 export async function get(input?: {
   directory?: string | null
@@ -34,7 +59,7 @@ export async function get(input?: {
   const policy = await welcomePolicy(resolved)
   const evidence = collectWelcomeEvidence(resolved, locale, policy)
 
-  if (!evidence.hasPersonalizationSignal) return starterResponse(evidence, input?.launchMode)
+  if (!evidence.hasPersonalizationSignal) return { ...starterResponse(evidence, input?.launchMode), refreshState: "idle" }
   const cached = Database.use((db) =>
     db
       .select()
@@ -58,11 +83,12 @@ export async function get(input?: {
       stale,
       hasPersonalizationSignal: evidence.hasPersonalizationSignal,
       updatedAt: cached.time_updated,
+      ...refreshState(cached),
       items: storedItems,
     }
   }
 
-  return starterResponse(evidence, input?.launchMode)
+  return { ...starterResponse(evidence, input?.launchMode), ...refreshState(cached) }
 }
 
 export async function refresh(input?: {
@@ -83,10 +109,10 @@ export async function refresh(input?: {
       input?.abort?.throwIfAborted()
       const policy = await welcomePolicy(resolved)
       const evidence = collectWelcomeEvidence(resolved, locale, policy)
-      if (!evidence.hasPersonalizationSignal) return starterResponse(evidence, input?.launchMode)
+      if (!evidence.hasPersonalizationSignal) return { ...starterResponse(evidence, input?.launchMode), refreshState: "idle" as const }
 
       const now = Date.now()
-      const leaseID = randomUUID()
+      const leaseID = leaseOwner + randomUUID()
       const table = WelcomeSuggestionCacheTable
 
       const claim = Database.immediateTransaction((db) => {

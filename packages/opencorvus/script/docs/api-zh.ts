@@ -153,6 +153,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
       "vcs.get": "读取版本控制信息",
       "vcs.switchBranch": "切换本地分支",
       "vcs.createBranch": "创建并切换到 Git 分支",
+      "vcs.branch.delete": "删除已核验且已合并的本地 Git 分支",
       "vcs.branches": "列出本地分支",
       "vcs.commit": "提交当前更改",
       "vcs.commitMessage.stream": "流式生成 Git 提交说明",
@@ -302,7 +303,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
       "session.createSideChat": "打开旁支对话",
       "session.summarize": "生成会话摘要",
       "session.todo": "读取会话待办事项",
-      "session.trace": "获取会话助手跟踪事件",
+      "session.trace": "获取绑定任务的会话助手跟踪事件",
       "session.turnArtifacts": "将使命子任务产物关联到所属轮次",
       "session.usage": "读取会话用量",
     },
@@ -388,6 +389,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
     title: "专家团",
     summaries: {
       "expertSquad.catalog": "解析当前专家团的能力投影",
+      "expertSquad.capabilities": "检查单个专家团角色及其技能前置依赖",
       "expertSquad.configuration.get": "获取专家团配置",
       "expertSquad.configuration.update": "更新专家团配置",
       "expertSquad.diagnostics": "分页读取专家团发现诊断",
@@ -493,7 +495,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
   "computer": {
     title: "桌面控制",
     summaries: {
-      "computer.health": "检查原生桌面驱动状态及系统权限",
+      "computer.health": "检查计算机控制发现、截屏与控制就绪度",
       "computer.return": "将桌面控制权交还助手",
       "computer.status": "获取桌面控制权归属",
       "computer.takeover": "接管当前桌面",

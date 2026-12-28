@@ -152,6 +152,39 @@ test("branch switching retains the live branch owner before returning current in
   } })
 }, 30_000)
 
+test("branch deletion requires a reviewed, merged local tip outside every worktree", async () => {
+  await using project = await memoryProject("vcs-reviewed-delete")
+  await using linked = await tmpdir()
+  const base = await git(project.path, ["rev-parse", "HEAD"])
+  const next = await git(project.path, ["commit-tree", "HEAD^{tree}", "-p", base, "-m", "Independent work"])
+  await git(project.path, ["branch", "topic/merged", base])
+  await git(project.path, ["branch", "topic/ahead", next])
+  await git(project.path, ["worktree", "add", "-b", "topic/linked", linked.path, base])
+  const remove = async (name: string, expectedTip: string) => {
+    const response = await runOutsideInstanceContext(() => Server.App().request("/vcs/branch/delete", {
+      method: "POST",
+      headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
+      body: JSON.stringify({ name, expectedTip }),
+    }))
+    return { status: response.status, body: await response.json() }
+  }
+  for (const [name, expectedTip, reason, actual] of [
+    ["topic/merged", next, "branch_changed", base],
+    ["topic/linked", base, "invalid_branch", base],
+    ["topic/ahead", next, "git_operation_failed", next],
+  ] as const) {
+    expect(await remove(name, expectedTip)).toMatchObject({
+      status: 412, body: { name: "VcsPrerequisiteError", data: { reason } },
+    })
+    expect(await git(project.path, ["rev-parse", "refs/heads/" + name])).toBe(actual)
+  }
+  expect(await remove("topic/merged", base.slice(0, 8))).toMatchObject({ status: 400 })
+  const shortHead = await git(project.path, ["rev-parse", "--short", "HEAD"])
+  expect(await remove("topic/merged", base)).toMatchObject({ status: 200, body: { commit: shortHead } })
+  expect(await git(project.path, ["for-each-ref", "--format=%(refname)", "refs/heads/topic"]))
+    .toBe("refs/heads/topic/ahead\nrefs/heads/topic/linked")
+}, 60_000)
+
 test("commit and push use the confirmed branch after a real checkout change", async () => {
   await using project = await memoryProject("vcs-confirmed-branch")
   await using remote = await tmpdir()

@@ -118,6 +118,56 @@ function assertOk(operation: string, result: ToolResult): ToolResult {
 }
 
 type ToolDriver = Pick<CuaDriverLike, "callTool">
+const NativeChecks = z.array(z.object({ name: z.string(), status: z.string() }))
+export const ComputerHealthReport = z.object({
+  schema_version: z.string(),
+  driver_version: z.string(),
+  platform: z.string(),
+  overall: z.string(),
+  build: z.object({ version: z.string(), git_sha: z.string(), exe_sha256: z.string() }),
+  checks: z.array(NativeChecks.element.extend({ message: z.string() })),
+  readiness: z.object({ discovery: z.boolean(), capture: z.boolean(), control: z.boolean() }),
+}).meta({ ref: "ComputerHealthReport" })
+
+function remediation(name: string, platform: string, identityMissing: boolean) {
+  if (name === "bundle_identity" || (identityMissing && ["tcc_accessibility", "tcc_screen_recording", "ax_capability", "windowserver_connection"].includes(name))) {
+    return "OpenCorvus could not verify the executing bundle identity. Launch the signed OpenCorvus installation and recheck its identity before granting permissions."
+  }
+  if (name === "tcc_accessibility" || (name === "ax_capability" && platform === "darwin")) {
+    return "Enable Accessibility for the executing OpenCorvus bundle in System Settings > Privacy & Security, then reopen OpenCorvus."
+  }
+  if (name === "tcc_screen_recording" || (name === "screen_capture_capability" && platform === "darwin")) {
+    return "Enable Screen Recording for the executing OpenCorvus bundle in System Settings > Privacy & Security, then reopen OpenCorvus."
+  }
+  if (name === "windowserver_connection") return "Open OpenCorvus in the active macOS desktop session and recheck window control."
+  if (name === "screen_capture_capability") return "Allow screen capture for OpenCorvus in the active desktop session and recheck display access."
+  if (name === "ax_capability") return "Allow OpenCorvus to control applications in the active desktop session."
+  return `Recheck ${name} in the active OpenCorvus installation.`
+}
+
+/** The embedded driver reports standalone-app advice in both text and data.
+ * Only typed diagnostic facts cross the OpenCorvus health boundary. */
+export function normalizeComputerHealth(report: Record<string, unknown>) {
+  const checks = NativeChecks.parse(report.checks)
+  const blocked = new Set(checks.filter(check => check.status !== "pass" && check.status !== "skip").map(check => check.name))
+  const ready = (...names: string[]) => names.every(name => !blocked.has(name)) &&
+    checks.some(check => names.includes(check.name) && check.status === "pass")
+  const identityMissing = blocked.has("bundle_identity")
+  const discovery = ready("binary_version", "window_discovery")
+  return ComputerHealthReport.parse({
+    ...report,
+    readiness: {
+      discovery,
+      capture: discovery && !identityMissing && ready("tcc_screen_recording", "screen_capture_capability"),
+      control: discovery && !identityMissing && !blocked.has("windowserver_connection") && ready("tcc_accessibility", "ax_capability"),
+    },
+    checks: checks.map(({ name, status }) => ({
+      name, status,
+      message: blocked.has(name) ? remediation(name, String(report.platform), identityMissing) : `${name}: ${status}`,
+    })),
+  })
+}
+
 async function driverHealthReport(driver: ToolDriver) {
   const result = assertOk("health_report", await driver.callTool("health_report", "{}"))
   return z.looseObject({ checks: z.array(z.looseObject({ name: z.string(), status: z.string() })) }).parse(structured(result))
@@ -423,7 +473,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
   }
 
   async healthReport() {
-    return nativeHealth.read((await this.ensureDriver()).driver)
+    return normalizeComputerHealth(await nativeHealth.read((await this.ensureDriver()).driver))
   }
 
   async listWindows(input: { pid?: number; onScreenOnly?: boolean } = {}): Promise<RawWindowRecord[]> {

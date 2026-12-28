@@ -278,7 +278,9 @@ export function orchestratorControl() {
     .get(
       "/session/:sessionID/trace",
       describeRoute({
-        summary: "Get session AgentTrace events",
+        summary: "Get AgentTrace events for a Task-bound session",
+        description:
+          "Filters the Task trace by session. Standalone conversations have no Task trace. Read their session evidence via GET /session/{sessionID}/events.",
         operationId: "session.trace",
         responses: {
           200: {
@@ -289,7 +291,8 @@ export function orchestratorControl() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(400),
+          404: namedErrorResponse("Session not found or Task trace unavailable for a standalone session", "NotFoundError"),
           409: TaskProjectConflict,
         },
       }),

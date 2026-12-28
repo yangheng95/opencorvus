@@ -24,6 +24,8 @@ import { and, eq, desc } from "drizzle-orm"
 import { readTaskArtifactRef } from "@/task-artifact/store"
 import { requireTask } from "@/engine/store"
 import { canonicalBrowserPreviewUrl } from "./url-identity"
+import { browserPreviewRegionIdentityKey } from "./region-schema"
+import { BrowserPreviewViewportID } from "./viewport"
 
 function browserPreviewEvidenceCorruption(
   input: { taskID: string; evidenceID?: string; id?: string },
@@ -147,14 +149,6 @@ function findBrowserPreviewEvidenceRowByID(input: {
       .limit(1)
       .get(),
   )
-}
-
-async function findReadableBrowserPreviewEvidenceByID(input: {
-  projectRoot: string
-  taskID: string
-  evidenceID: string
-}): Promise<PersistedBrowserPreviewEvidence | undefined> {
-  return (await readBrowserPreviewEvidenceByID(input))?.evidence
 }
 
 type ReadableBrowserPreviewEvidence = {
@@ -325,22 +319,39 @@ function resolveBrowserPreviewTargetCanonicalUrl(
   return canonicalBrowserPreviewUrl((payload as Record<string, unknown>).url)
 }
 
-export async function latestBrowserPreviewEvidenceIDs(input: {
+export const BrowserPreviewComparisonEvidence = z.strictObject({
+  targetRevision: z.number().int().positive(),
+  viewportID: BrowserPreviewViewportID,
+  stateID: z.string().min(1),
+  regionID: z.string().min(1),
+  evidenceID: z.string(),
+  status: z.enum(["passed", "failed"]),
+})
+
+type EvidenceScope = {
   projectRoot: string
   taskID: string
   targetID: string
   targetLocator: EngineArtifactLocator
   viewports: readonly import("./viewport").BrowserPreviewViewport[]
   signal?: AbortSignal
-}): Promise<Partial<Record<string, string>>> {
+}
+
+export async function latestBrowserPreviewEvidenceIDs(input: EvidenceScope): Promise<Partial<Record<string, string>>> {
+  return (await latestBrowserPreviewEvidence(input, false)).latestEvidenceIDs
+}
+
+export async function latestBrowserPreviewEvidence(input: EvidenceScope, includeComparisons = true) {
+  const latest: Partial<Record<string, string>> = {}
+  const comparisons = new Map<string, z.infer<typeof BrowserPreviewComparisonEvidence>>()
   const currentTargetUrl = resolveBrowserPreviewTargetCanonicalUrl(input.taskID, input.targetLocator)
-  if (!currentTargetUrl) return {}
+  if (!currentTargetUrl) return { latestEvidenceIDs: latest, latestComparisonEvidence: [] }
   const targetUrlByRevision = new Map<string, string | undefined>([
     [`${input.targetLocator.catalog_revision}:${input.targetLocator.expected_sha256}`, currentTargetUrl],
   ])
   const rows = Database.use((db) =>
     db
-      .select({ id: EngineArtifactTable.id, payload: EngineArtifactTable.payload })
+      .select()
       .from(EngineArtifactTable)
       .where(
         and(eq(EngineArtifactTable.task_id, input.taskID), eq(EngineArtifactTable.kind, BROWSER_PREVIEW_EVIDENCE_KIND)),
@@ -348,11 +359,28 @@ export async function latestBrowserPreviewEvidenceIDs(input: {
       .orderBy(desc(EngineArtifactTable.time_created), desc(EngineArtifactTable.id))
       .all(),
   )
-  const latest: Partial<Record<string, string>> = {}
   for (const row of rows) {
     input.signal?.throwIfAborted()
     const meta = sqlEvidenceMeta(row.payload)
     if (meta?.targetID !== input.targetID) continue
+    if (meta.operation === "reference-comparison") {
+      // Comparisons describe the exact target revision. Unlike a page capture,
+      // an identical URL and viewport on a later revision cannot qualify.
+      if (!includeComparisons || meta.targetLocator.catalog_revision !== input.targetLocator.catalog_revision ||
+          meta.targetLocator.expected_sha256 !== input.targetLocator.expected_sha256 || !meta.regionID) continue
+      const viewport = input.viewports.find(item => item.id === meta.viewportID)
+      if (!viewport) continue
+      const stateID = meta.stateID ?? "default"
+      const key = browserPreviewRegionIdentityKey({ viewport_id: viewport.id, state_id: stateID, region_id: meta.regionID })
+      if (comparisons.has(key)) continue
+      const { evidence } = await readBrowserPreviewEvidenceByRow({ projectRoot: input.projectRoot, row })
+      if (evidence.operationKind !== "reference-comparison") continue
+      comparisons.set(key, {
+        targetRevision: meta.targetLocator.catalog_revision,
+        viewportID: viewport.id, stateID, regionID: meta.regionID, evidenceID: row.id, status: evidence.status,
+      })
+      continue
+    }
     if (latest[meta.viewportID]) continue
     const revisionKey = `${meta.targetLocator.catalog_revision}:${meta.targetLocator.expected_sha256}`
     let recordedTargetUrl: string | undefined
@@ -363,12 +391,8 @@ export async function latestBrowserPreviewEvidenceIDs(input: {
       targetUrlByRevision.set(revisionKey, recordedTargetUrl)
     }
     if (recordedTargetUrl !== currentTargetUrl) continue
-    const readable = await findReadableBrowserPreviewEvidenceByID({
-      projectRoot: input.projectRoot,
-      taskID: input.taskID,
-      evidenceID: row.id,
-    })
-    if (!readable || readable.operationKind !== "preview-capture" || browserPreviewVerificationLevel(readable) !== "verification") continue
+    const { evidence: readable } = await readBrowserPreviewEvidenceByRow({ projectRoot: input.projectRoot, row })
+    if (readable.operationKind !== "preview-capture" || browserPreviewVerificationLevel(readable) !== "verification") continue
     // The immutable capture contract is target identity + canonical URL + named
     // viewport dimensions. Display labels and unrelated viewports do not invalidate it.
     const preset = input.viewports.find((item) => item.id === meta.viewportID)
@@ -386,18 +410,23 @@ export async function latestBrowserPreviewEvidenceIDs(input: {
       continue
     latest[meta.viewportID] = row.id
   }
-  return latest
+  return { latestEvidenceIDs: latest, latestComparisonEvidence: [...comparisons.values()] }
 }
 
 function sqlEvidenceMeta(payload: unknown) {
   const envelope = EngineArtifactEnvelopeSchema.safeParse(payload)
   if (!envelope.success || envelope.data.artifact_type !== BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE) return undefined
   const record = envelope.data.payload as Record<string, unknown>
-  if (record.operation_kind !== "preview-capture") return undefined
+  const operation = record.operation_kind
+  if (operation !== "preview-capture" && operation !== "reference-comparison") return undefined
   const targetID = typeof record.target_id === "string" ? record.target_id : undefined
   const viewportID = typeof record.viewport_id === "string" ? record.viewport_id : undefined
   if (!targetID || !viewportID) return undefined
   const [source] = envelope.data.source_artifact_locators
   if (source?.source !== "engine_artifact" || source.artifact_id !== targetID) return undefined
-  return { targetID, viewportID, targetLocator: source }
+  return {
+    targetID, viewportID, targetLocator: source, operation,
+    regionID: typeof record.region_id === "string" ? record.region_id : undefined,
+    stateID: typeof record.state_id === "string" ? record.state_id : undefined,
+  }
 }

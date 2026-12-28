@@ -5,8 +5,8 @@ import { PermissionLedgerTable } from "./permission.sql"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 import { activeGrantRequest, appendEvent, type LedgerRow } from "./authority-ledger"
 
-export async function history(projectID = Instance.project.id): Promise<LedgerRow[]> {
-  return Database.use((db) =>
+export async function history(projectID = Instance.project.id) {
+  const rows = Database.use((db) =>
     db
       .select()
       .from(PermissionLedgerTable)
@@ -14,6 +14,42 @@ export async function history(projectID = Instance.project.id): Promise<LedgerRo
       .orderBy(desc(sql`rowid`))
       .all(),
   )
+  // Resolve sparse deltas from this one project-scoped read. A migration
+  // index is a locator for a grant use, never the decision itself.
+  const events = new Map(rows.map(row => [row.id, row]))
+  const requests = new Map<string, LedgerRow>()
+  const decisions = new Map<string, LedgerRow>()
+  for (const row of rows) {
+    if (row.event_type === "requested") requests.set(row.request_id, row)
+    if (row.decision_slot !== row.request_id) continue
+    const authority = row.event_type === "grant_decision_indexed" ? events.get(row.source_event_id!) : row
+    if (authority?.request_id === row.request_id) decisions.set(row.request_id, authority)
+  }
+  return rows.map(row => {
+    const request = requests.get(row.request_id)!
+    const decision = decisions.get(row.request_id)
+    const retired = row.event_type === "stale" && row.decision_slot === null &&
+      decision !== undefined && row.source_event_id === decision.id
+    return {
+      ...row,
+      facts: {
+        kind: retired ? "retirement" as const : row.event_type,
+        projectID: request.project_id,
+        sessionID: request.session_id,
+        taskID: request.task_id,
+        messageID: request.message_id,
+        toolCallID: request.tool_call_id,
+        toolName: request.tool_name,
+        summary: request.summary,
+        mode: request.mode,
+        effectClass: request.effect_class,
+        decision: decision && {
+          id: decision.id, type: decision.event_type, scope: decision.decision_scope,
+          actorID: decision.actor_id, reason: decision.reason,
+        },
+      },
+    }
+  })
 }
 
 export async function grants(projectID = Instance.project.id): Promise<LedgerRow[]> {

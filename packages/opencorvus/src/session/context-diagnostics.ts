@@ -3,6 +3,8 @@ import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { resolveStepThroughput, summarizeStepThroughputs, type ResolvedStepThroughput } from "@opencorvus-ai/util/token-throughput"
 import { EffectiveConfig } from "@/config/effective"
 import { ProjectInstanceContext } from "@/project/instance-context"
+import { skillPrerequisiteWarnings } from "@/skill/eligibility"
+import { Skill } from "@/skill/skill"
 import { Provider } from "@/provider/provider"
 import { CompactionHandoff } from "./compaction-handoff"
 import { ContextBudget } from "./context-budget"
@@ -55,6 +57,17 @@ const SessionThroughputSchema = z.object({
   latest: LatestStepThroughputSchema,
 })
 
+const RequestMeasurement = z.object({
+  messageID: z.string(),
+  providerID: z.string(),
+  modelID: z.string(),
+  finish: z.string().nullable(),
+  totalPromptTokens: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheHitRatePct: z.number(),
+  source: z.enum(["step_finish", "assistant_usage"]),
+})
+
 const SessionContextDiagnosticsReportSchema = z.object({
   sessionID: z.string(),
   messageCount: z.number().int().nonnegative(),
@@ -70,17 +83,8 @@ const SessionContextDiagnosticsReportSchema = z.object({
     totalPromptTokens: z.number().int().nonnegative(),
     cacheHitRatePct: z.number(),
   }),
-  latestStep: z
-    .object({
-      messageID: z.string(),
-      providerID: z.string(),
-      modelID: z.string(),
-      finish: z.string().nullable(),
-      totalPromptTokens: z.number().int().nonnegative(),
-      cacheRead: z.number().int().nonnegative(),
-      cacheHitRatePct: z.number(),
-    })
-    .optional(),
+  latestStep: RequestMeasurement.optional().describe("Latest measured ordinary request across all windows"),
+  latestCompactionStep: RequestMeasurement.optional().describe("Latest measured compaction request, independent of active occupancy"),
   throughput: SessionThroughputSchema.optional(),
   payloadChars: z.object({
     userTextChars: z.number().int().nonnegative(),
@@ -126,6 +130,7 @@ export function analyzeMessages(
   let failedToolCalls = 0
 
   let latestStep: SessionContextDiagnosticsReport["latestStep"]
+  let latestCompactionStep: SessionContextDiagnosticsReport["latestCompactionStep"]
   const measuredStepThroughputs: Array<
     ResolvedStepThroughput & { messageID: string; providerID: string; modelID: string }
   > = []
@@ -148,10 +153,11 @@ export function analyzeMessages(
     return projected
   }
 
-  function recordStep(info: Message.Assistant, singleReq: Message.Assistant["tokens"]) {
+  function recordStep(info: Message.Assistant, singleReq: Message.Assistant["tokens"], source: z.infer<typeof RequestMeasurement>["source"]) {
     const stepCache = computeCacheHitRatePct(singleReq.input, singleReq.cache.read, singleReq.cache.write)
     // Summaries and missing usage break continuity even when the route stays the same.
-    const measured = !info.summary && stepCache.totalPromptTokens > 0
+    const ordinary = isOrdinaryAssistantInfo(info)
+    const measured = ordinary && stepCache.totalPromptTokens > 0
     if (
       measured && latestStep && previousAgent && previousAgent === info.agent &&
       latestStep.providerID === info.providerID && latestStep.modelID === info.modelID
@@ -164,7 +170,9 @@ export function analyzeMessages(
       ) stalledCacheSteps++
     }
     previousAgent = measured ? info.agent : undefined
-    latestStep = {
+    if (stepCache.totalPromptTokens <= 0) return
+    const measurement = {
+      source,
       messageID: info.id,
       providerID: info.providerID,
       modelID: info.modelID,
@@ -173,6 +181,8 @@ export function analyzeMessages(
       cacheRead: singleReq.cache.read,
       cacheHitRatePct: stepCache.cacheHitRatePct,
     }
+    if (ordinary) latestStep = measurement
+    else latestCompactionStep = measurement
   }
 
   for (const msg of messages) {
@@ -200,8 +210,8 @@ export function analyzeMessages(
     let hasStep = false
     for (const part of msg.parts) {
       if (part.type === "step-finish") {
-        recordStep(msg.info, part.tokens)
-        if (!msg.info.summary) {
+        recordStep(msg.info, part.tokens, "step_finish")
+        if (isOrdinaryAssistantInfo(msg.info)) {
           const resolved = resolveStepThroughput(part.tokens, part.timing)
           if (resolved) {
             measuredStepThroughputs.push({
@@ -235,7 +245,7 @@ export function analyzeMessages(
         byTool.set(part.tool, stats)
       }
     }
-    if (!hasStep) recordStep(msg.info, t)
+    if (!hasStep) recordStep(msg.info, t, "assistant_usage")
   }
 
   const aggCache = computeCacheHitRatePct(inputTokens, cacheRead, cacheWrite)
@@ -284,6 +294,7 @@ export function analyzeMessages(
       cacheHitRatePct: aggCache.cacheHitRatePct,
     },
     ...(latestStep ? { latestStep } : {}),
+    ...(latestCompactionStep ? { latestCompactionStep } : {}),
     ...(throughput ? { throughput } : {}),
     payloadChars: {
       userTextChars,
@@ -360,6 +371,15 @@ async function inspect(sessionID: string): Promise<SessionContextDiagnosticsRepo
   const agent = activeMessages.findLast(({ info }) => isOrdinaryAssistantInfo(info))?.info.agent
   const toolID = agent === "mission" ? "mission_skill" : "skill"
   const baseline = agent && SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, agent, toolID)
+  const skillBaseline = baseline ? { ...baseline, toolID } : undefined
+  const visibleSkills = skillBaseline && SessionRuntimeContext.visibleContext(activeMessages, skillBaseline).skills
+  const skillWarnings = visibleSkills?.length && ProjectInstanceContext.tryUse()
+    ? await Skill.withCatalogState(({ skills }) => visibleSkills.flatMap(entry => {
+        const skill = skills[entry.name]
+        if (!skill?.external_ecosystem || SessionRuntimeContext.normalizeSkillCatalogEntries([skill])[0]?.description !== entry.description) return []
+        return skillPrerequisiteWarnings(skill)
+      }))
+    : []
   const { seeds: subagents, toolTargets: subagentToolTargets } = session
     ? resolveSubagentsForSession(session, activeMessages)
     : { seeds: [], toolTargets: new Map<string, readonly string[]>() }
@@ -375,7 +395,8 @@ async function inspect(sessionID: string): Promise<SessionContextDiagnosticsRepo
   return analyzeMessages(sessionID, allMessages, {
     activeMessages,
     activePrefix,
-    skillBaseline: baseline ? { ...baseline, toolID } : undefined,
+    skillBaseline,
+    skillWarnings,
     modelLimits,
     sessionIsDelegatedChild,
     subagents,
@@ -395,7 +416,7 @@ function formatReport(report: SessionContextDiagnosticsReport): string {
   const lines = [
     `Session Context Diagnostics: ${report.sessionID}`,
     `Messages: ${report.messageCount} (user=${report.userMessages}, assistant=${report.assistantMessages}, compactions=${report.compactionCount})`,
-    `Active context: ~${comp.totalTokens.toLocaleString()}${limitLabel} tokens (${comp.calibrated ? "calibrated" : "estimated"})`,
+    `Active context: ~${comp.totalTokens.toLocaleString()}${limitLabel} tokens (${comp.calibrated ? "calibrated" : "estimated"}, ${comp.completeness})`,
     `Tokens: prompt=${report.tokens.totalPromptTokens.toLocaleString()} (input=${report.tokens.input.toLocaleString()}, cache_read=${report.tokens.cacheRead.toLocaleString()}, cache_write=${report.tokens.cacheWrite.toLocaleString()}, hit_rate=${hitRate(report.tokens)}) | output=${report.tokens.output.toLocaleString()} | reasoning=${report.tokens.reasoning.toLocaleString()}`,
     `Payload chars: user=${report.payloadChars.userTextChars.toLocaleString()}, assistant=${report.payloadChars.assistantTextChars.toLocaleString()}, tool_in=${report.payloadChars.toolInputChars.toLocaleString()}, tool_out=${report.payloadChars.toolOutputChars.toLocaleString()} (calls=${report.payloadChars.totalToolCalls}, errors=${report.payloadChars.failedToolCalls})`,
     `Cache health: status=${report.cacheHealth.status} (multi_turn_steps=${report.cacheHealth.multiTurnSteps}, stalled=${report.cacheHealth.stalledCacheSteps}, uncached_input=${report.cacheHealth.uncachedInputTokens.toLocaleString()})`,
@@ -404,6 +425,10 @@ function formatReport(report: SessionContextDiagnosticsReport): string {
     lines.push(
       `Latest step: ${report.latestStep.messageID} (${report.latestStep.providerID}/${report.latestStep.modelID}, finish=${report.latestStep.finish ?? "open"}, prompt=${report.latestStep.totalPromptTokens.toLocaleString()}, hit_rate=${hitRate(report.latestStep)})`,
     )
+  }
+  if (report.latestCompactionStep) {
+    const step = report.latestCompactionStep
+    lines.push(`Latest compaction request: ${step.messageID} (prompt=${step.totalPromptTokens.toLocaleString()})`)
   }
   if (report.throughput) {
     const latest = report.throughput.latest

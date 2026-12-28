@@ -8,7 +8,7 @@ import { builtinGuidance } from "@/skill/builtin-guidance"
 import { withKeyedLock } from "@/util/lock"
 import { withPhysicalDesktop } from "./desktop-coordination"
 import { ComputerActParamsSchema, ComputerDiscoverParamsSchema, ComputerObserveParamsSchema, ComputerSessionParamsSchema, ComputerUseConfigSchema, ComputerUseError, DEFAULT_COMPUTER_USE_CONFIG, type ComputerActParams, type WindowId, type ComputerDiscoverParams, type ComputerObserveParams, type ComputerSessionParams, type ComputerUseConfig } from "./protocol"
-import { NativeCuaComputerBackend, NativeSessionCleanupError, type ComputerBackend } from "./backend"
+import { ComputerHealthReport, NativeCuaComputerBackend, NativeSessionCleanupError, type ComputerBackend } from "./backend"
 import { Log } from "@/util/log"
 import { ComputerControl, type ComputerSessionEntry, type ComputerToolResult, invalidateObservations, discoverTargets, readObservation } from "./observation-reader"
 const log = Log.create({ service: "computer-use" })
@@ -60,6 +60,11 @@ export class ComputerUseService {
   private shutdown?: Promise<void>
 
   constructor(private readonly backend: ComputerBackend = new NativeCuaComputerBackend()) {}
+
+  async health() {
+    const result = await this.session("health-probe", { action: "health" })
+    return ComputerHealthReport.parse(JSON.parse(result.output))
+  }
 
   private async run<T>(
     ownerID: string,

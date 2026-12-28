@@ -1,10 +1,13 @@
 import { afterEach, beforeAll, expect, test } from "bun:test"
 import { eq, sql } from "drizzle-orm"
 import { Bus } from "@/bus"
+import { normalizeComputerHealth } from "@/computer-use/backend"
 import { settledTaskStopProjection } from "@/engine/cancellation-projection"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import fs from "node:fs/promises"
 import { ProjectTable } from "@/project/project.sql"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
@@ -52,6 +55,7 @@ test("project preparation rejects missing directories, malformed init-git and no
 
 test("task activity and replay queries return field-specific HTTP 400 errors before opening a stream", async () => {
   await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => Session.create({ kind: "assistant", title: "Query validation" }) })
   const id = Identifier.ascending("task")
   for (const [api, url, field] of [
     ["task.list", "/tasks?status=runnning", "status"],
@@ -190,7 +194,31 @@ test("concurrent task cancellation and recovery converge on the same durable sto
   })
 })
 
-test("task metadata, archive and delete return the documented literal true", async () => {
+test("Task deletion distinguishes a transaction failure from committed residue and a clean replay", async () => {
+  await using project = await memoryDirectory()
+  const taskID = await insertTask(project.path)
+  const remove = async () => {
+    const result = await request(project.path, "DELETE", `/task/${taskID}`, { surface: "api", reason: "Delete Task" })
+    conforms(document, "task.delete", result)
+    return result
+  }
+  Database.use(db => db.run(sql`CREATE TEMP TRIGGER fail_task_commit BEFORE INSERT ON protocol_event
+    WHEN NEW.type = 'task.deleted' BEGIN SELECT RAISE(ABORT, 'controlled transaction failure'); END`))
+  try {
+    expect(await remove()).toMatchObject({ status: 500, body: { name: "UnknownError" } })
+  } finally {
+    Database.use(db => db.run(sql`DROP TRIGGER fail_task_commit`))
+  }
+  const path = ProjectRuntimePaths.decisionLogPaths(project.path, taskID).absolute
+  await fs.mkdir(path, { recursive: true })
+  const residue = { status: 200, body: { taskID, outcome: "deleted_with_residue", committed: true, residuePaths: [path] } }
+  expect(await remove()).toMatchObject(residue)
+  expect(await remove()).toMatchObject(residue)
+  await fs.rmdir(path)
+  expect(await remove()).toEqual({ status: 200, body: { taskID, outcome: "deleted", committed: true } })
+}, 60_000)
+
+test("task metadata and archive return true and deletion returns the documented commitment", async () => {
   await using project = await memoryDirectory()
   const id = await insertTask(project.path)
   const origin = { surface: "api", reason: "Archive test task" }
@@ -201,9 +229,10 @@ test("task metadata, archive and delete return the documented literal true", asy
     ["task.delete", "DELETE", "", origin],
   ] as const) {
     const actual = await request(project.path, method, `/task/${id}${suffix}`, body)
-    expect({ api, ...actual }).toEqual({ api, status: 200, body: true })
+    const expected = api === "task.delete" ? { taskID: id, committed: true, outcome: "deleted" } : true
+    expect({ api, ...actual }).toEqual({ api, status: 200, body: expected })
     conforms(document, api, actual)
-    expect(operation(document, api).value.responses?.[200]).toMatchObject({
+    if (expected === true) expect(operation(document, api).value.responses?.[200]).toMatchObject({
       content: { "application/json": { schema: { const: true, type: "boolean" } } },
     })
   }
@@ -234,8 +263,27 @@ test("computer.health returns the native driver's structured read-only health re
     body: {
       platform: process.platform,
       driver_version: expect.any(String),
+      readiness: { discovery: expect.any(Boolean), capture: expect.any(Boolean), control: expect.any(Boolean) },
       checks: expect.arrayContaining([expect.objectContaining({ name: "binary_version", status: expect.any(String) })]),
     },
+  })
+})
+
+test.each([
+  ["tcc_accessibility", true, false, "Enable Accessibility for the executing OpenCorvus bundle"],
+  ["tcc_screen_recording", false, true, "Enable Screen Recording for the executing OpenCorvus bundle"],
+  ["bundle_identity", false, false, "OpenCorvus could not verify the executing bundle identity"],
+  ["windowserver_connection", true, false, "Open OpenCorvus in the active macOS desktop session"],
+] as const)("computer health separates %s from window discovery", (failure, capture, control, guidance) => {
+  const result = normalizeComputerHealth({
+    schema_version: "1", driver_version: "1", platform: "darwin", overall: "degraded",
+    build: { version: "1", git_sha: "", exe_sha256: "" },
+    checks: ["binary_version", "bundle_identity", "tcc_accessibility", "tcc_screen_recording", "ax_capability", "windowserver_connection"]
+      .map(name => ({ name, status: name === failure ? "fail" : "pass", message: "Standalone advice", data: { fix: "Vendor advice" } })),
+  })
+  expect(result.readiness).toEqual({ discovery: true, capture, control })
+  expect(result.checks.find(check => check.name === failure)).toEqual({
+    name: failure, status: "fail", message: expect.stringContaining(guidance),
   })
 })
 
@@ -263,7 +311,10 @@ test("attachment.get sends the published bytes, headers and the documented JSON 
   const invalid = await request(project.path, "GET", file.url + "?download=foo&variant=image-display")
   expect(invalid.status).toBe(400)
   conforms(document, "attachment.get", invalid)
-  const missing = await Server.App().request(file.url + "?variant=missing")
+  const invalidVariant = await request(project.path, "GET", file.url + "?variant=missing")
+  expect(invalidVariant).toMatchObject({ status: 400, body: { error: [{ path: ["variant"] }] } })
+  conforms(document, "attachment.get", invalidVariant)
+  const missing = await Server.App().request(file.url + ".missing")
   expect([missing.status, await missing.text()]).toEqual([404, "Not found"])
   expect(declared?.[404]).toMatchObject({ content: { "text/plain": { schema: { const: "Not found" } } } })
 })

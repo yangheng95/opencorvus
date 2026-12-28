@@ -18,7 +18,9 @@ import { Identifier } from "@/id/id"
  */
 const ExportSessionResponseSchema = z
   .object({
-    session: Session.Info.pick({ id: true, title: true, time: true }).strict(),
+    session: Session.Info.pick({ id: true, title: true, time: true }).extend({
+      lastSettledAt: z.number().int().positive().optional().describe("Latest completed non-summary assistant message, in Unix milliseconds"),
+    }).strict(),
     messages: Message.WithParts.array(),
     artifacts: InteractiveArtifactRecord.array().optional(),
   })
@@ -54,7 +56,13 @@ export const ExportRoutes = lazy(() =>
       const messages = await Session.messages({ sessionID })
       const artifacts: InteractiveArtifactRecord[] = []
       const seenArtifacts = new Set<string>()
-      for (const { parts } of messages) {
+      let lastSettledAt: number | undefined
+      for (const { info, parts } of messages) {
+        // Apply the Work Ledger settlement rule to this exact exported transcript.
+        if (info.role === "assistant" && !info.summary && info.time.completed !== undefined) {
+          const settledAt = Math.trunc(info.time.completed)
+          if (Number.isFinite(settledAt) && settledAt > (lastSettledAt ?? 0)) lastSettledAt = settledAt
+        }
         for (const part of parts) {
           if (part.type !== "interactive-artifact" || seenArtifacts.has(part.artifactID)) continue
           seenArtifacts.add(part.artifactID)
@@ -72,6 +80,7 @@ export const ExportRoutes = lazy(() =>
           id: session.id,
           title: session.title,
           time: session.time,
+          lastSettledAt,
         },
         messages,
         ...(artifacts.length > 0 ? { artifacts } : {}),

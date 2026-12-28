@@ -262,6 +262,21 @@ export function VcsRoutes(log: Log.Logger) {
       },
     )
     .post(
+      "/vcs/branch/delete",
+      describeRoute({
+        summary: "Delete a reviewed, merged local Git branch",
+        description: "Requires the exact local name and full commit ID. Git refuses unmerged branches and branches checked out in any worktree.",
+        operationId: "vcs.branch.delete",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Local branch deletion prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", Vcs.DeleteBranchInput),
+      async (c) => c.json(await Vcs.deleteBranch(c.req.valid("json"))),
+    )
+    .post(
       "/vcs/commit",
       describeRoute({
         summary: "Commit current VCS changes",

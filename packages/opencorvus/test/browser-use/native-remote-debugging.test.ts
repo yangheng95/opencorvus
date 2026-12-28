@@ -145,6 +145,7 @@ test("discoverNativeRemoteDebugging distinguishes live TCP listeners from stale 
       ],
     })
     expect(discovered).toEqual({
+      profiles: [{ id: "chrome", reason: "stale_endpoint" }, { id: "edge", reason: "reachable" }],
       available: true,
       activeBrowser: {
         id: "edge",
@@ -170,6 +171,7 @@ test("discoverNativeRemoteDebugging distinguishes live TCP listeners from stale 
     process.env.OPENCORVUS_BROWSER_REMOTE_DEBUGGING_USER_DATA_DIR = edgeDir
     const liveStatus = await (await fetch(`${server.url.origin}/global/browser-extension/status`)).json()
     expect(liveStatus.nativeRemoteDebugging).toEqual({
+      profiles: [{ id: "chrome", reason: "reachable" }],
       available: true,
       activeBrowser: {
         id: "chrome",
@@ -190,10 +192,20 @@ test("discoverNativeRemoteDebugging distinguishes live TCP listeners from stale 
     process.env.OPENCORVUS_BROWSER_REMOTE_DEBUGGING_USER_DATA_DIR = chromeDir
     const staleStatus = await (await fetch(`${server.url.origin}/global/browser-extension/status`)).json()
     expect(staleStatus.nativeRemoteDebugging).toEqual({
+      profiles: [{ id: "chrome", reason: "stale_endpoint" }],
       available: false,
       activeBrowser: null,
       browsers: [],
     })
+    process.env.OPENCORVUS_BROWSER_REMOTE_DEBUGGING_USER_DATA_DIR = tempRoot
+    const missing = await (await fetch(`${server.url.origin}/global/browser-extension/status`)).json()
+    expect(missing).toMatchObject({
+      currentMode: "isolated", extensionState: "disconnected",
+      nativeRemoteDebugging: { profiles: [{ id: "chrome", reason: "profile_absent" }] },
+    })
+    await fs.writeFile(path.join(tempRoot, "DevToolsActivePort"), "invalid")
+    const invalid = await (await fetch(`${server.url.origin}/global/browser-extension/status`)).json()
+    expect(invalid.nativeRemoteDebugging.profiles).toEqual([{ id: "chrome", reason: "profile_invalid" }])
   } finally {
     if (previousOverride === undefined) delete process.env.OPENCORVUS_BROWSER_REMOTE_DEBUGGING_USER_DATA_DIR
     else process.env.OPENCORVUS_BROWSER_REMOTE_DEBUGGING_USER_DATA_DIR = previousOverride

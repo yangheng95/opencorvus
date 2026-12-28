@@ -11,6 +11,7 @@ import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionHandoff } from "./compaction-handoff"
 import { Message } from "./message"
+import { isOrdinaryAssistantInfo } from "./message-schema"
 
 import { RequestBudget } from "./request-budget"
 
@@ -70,7 +71,7 @@ export function buildContextComposition(input: {
   let anchorPromptTokens: number | undefined
   for (let i = activeMessages.length - 1; i >= 0; i -= 1) {
     const msg = activeMessages[i]!
-    if (!isPostCompactionAssistantStep(msg, activeCheckpoint)) continue
+    if (!isPostCompactionAssistantStep(msg, activeCheckpoint) || !isOrdinaryAssistantInfo(msg.info)) continue
     const request = lastFinishedRequest(msg)
     const reqTokens = request?.tokens ?? msg.info.tokens
     const promptTok = reqTokens.input + reqTokens.cache.read + reqTokens.cache.write
@@ -672,6 +673,12 @@ export function buildContextComposition(input: {
       : null
 
   return {
+    completeness: hasActivePrefix || calibrated ? "complete" : "partial",
+    provenance: {
+      source: calibrated ? "request_calibrated" : hasActivePrefix ? "prefix_estimate" : "message_estimate",
+      ...(activeCheckpoint && { checkpointMessageID: activeCheckpoint.info.id }),
+      ...(hasAnchor && { anchorMessageID: activeMessages[anchorAssistantIndex]!.info.id, anchorPromptTokens }),
+    },
     totalTokens,
     rawEstimatedTokens,
     calibrated,
@@ -697,6 +704,7 @@ export function buildContextComposition(input: {
       reasoningTokens: assistantReasoningTokens,
     },
     skillDetail: {
+      prerequisiteWarnings: options?.skillWarnings ?? [],
       mountedSkills,
       loadedSkillsCount: skillEntries.length,
       catalogTokens: skillCatalogTokens,

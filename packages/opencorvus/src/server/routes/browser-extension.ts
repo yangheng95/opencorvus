@@ -37,6 +37,10 @@ const NativeRemoteDebuggingStatus = z
     available: z.boolean(),
     activeBrowser: NativeRemoteDebuggingBrowser.nullable(),
     browsers: NativeRemoteDebuggingBrowser.array(),
+    profiles: z.array(z.strictObject({
+      id: NativeRemoteDebuggingBrowser.shape.id,
+      reason: z.enum(["profile_absent", "profile_unreadable", "profile_invalid", "stale_endpoint", "reachable"]),
+    })),
   })
   .meta({ ref: "BrowserNativeRemoteDebuggingStatus" })
 
@@ -57,6 +61,7 @@ const Status = z
     relayUrl: z.string(),
     storeUrl: z.string().nullable(),
     currentMode: BrowserModeSchema,
+    extensionState: z.enum(["connected", "disconnected", "paused"]),
     detectedBrowsers: DetectedBrowser.array(),
     nativeRemoteDebugging: NativeRemoteDebuggingStatus,
   })
@@ -67,11 +72,7 @@ async function status(relay: BrowserExtensionRelay) {
     Config.getGlobal(),
     ExtensionBundle.installed(),
     detectInstalledBrowsers(),
-    BrowserRuntime.discoverNativeRemoteDebugging().catch(() => ({
-      available: false,
-      activeBrowser: null,
-      browsers: [],
-    })),
+    BrowserRuntime.discoverNativeRemoteDebugging(),
   ])
   const current = relay.status(config.browser)
   const store = Flag.OPENCORVUS_BROWSER_EXTENSION_STORE_URL
@@ -91,11 +92,13 @@ async function status(relay: BrowserExtensionRelay) {
     relayUrl: extensionAddresses(relay.port).relayUrl,
     storeUrl: store && URL.canParse(store) && new URL(store).protocol === "https:" ? store : null,
     currentMode: config.browser?.mode ?? "isolated",
+    extensionState: !current.connected ? "disconnected" : current.paused ? "paused" : "connected",
     detectedBrowsers,
     nativeRemoteDebugging: {
       available: publicNativeBrowsers.length > 0,
       activeBrowser: publicNativeBrowsers[0] ?? null,
       browsers: publicNativeBrowsers,
+      profiles: nativeRemoteDebugging.profiles,
     },
   })
 }

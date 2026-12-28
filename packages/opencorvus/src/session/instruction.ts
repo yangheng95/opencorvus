@@ -74,18 +74,24 @@ function projectInstructionDirectories(file?: string, known?: ReadonlySet<string
   return dirs.reverse()
 }
 
-async function firstGlobalInstructionFile(): Promise<string | undefined> {
-  const roots: Array<{ dir: string; files?: string[] }> = []
+type LocalInstructionSource = { filepath: string; ecosystem?: "Claude" | "Codex" | "DSH" }
+
+function automaticSource(filepath: string, ecosystem?: LocalInstructionSource["ecosystem"]): LocalInstructionSource {
+  return { filepath, ecosystem: path.basename(filepath).toLowerCase() === "claude.md" ? "Claude" : ecosystem }
+}
+
+async function firstGlobalInstructionFile(): Promise<LocalInstructionSource | undefined> {
+  const roots: Array<{ dir: string; files?: string[]; ecosystem?: LocalInstructionSource["ecosystem"] }> = []
   if (Flag.OPENCORVUS_CONFIG_DIR) roots.push({ dir: Flag.OPENCORVUS_CONFIG_DIR })
   roots.push({ dir: Global.Path.config })
   if (!Flag.OPENCORVUS_DISABLE_CLAUDE_CODE_PROMPT) {
     roots.push({ dir: claudeHome(), files: ["CLAUDE.md"] })
   }
-  roots.push({ dir: codexHome(), files: AGENT_FILES })
-  roots.push({ dir: dshHome(), files: AGENT_FILES })
+  roots.push({ dir: codexHome(), files: AGENT_FILES, ecosystem: "Codex" })
+  roots.push({ dir: dshHome(), files: AGENT_FILES, ecosystem: "DSH" })
   for (const root of roots) {
     const match = await findNamedFile(root.dir, root.files)
-    if (match) return match
+    if (match) return automaticSource(match, root.ecosystem)
   }
 }
 
@@ -137,11 +143,11 @@ export namespace InstructionPrompt {
   type RemoteInstruction = { url: string }
 
   async function systemSources(config: Config.Info) {
-    const sources = new Map<string, string | RemoteInstruction>()
-    const addPath = (candidate: string) => {
-      const resolved = path.resolve(candidate)
+    const sources = new Map<string, LocalInstructionSource | RemoteInstruction>()
+    const addPath = (candidate: LocalInstructionSource) => {
+      const resolved = path.resolve(candidate.filepath)
       const key = Filesystem.normalizeForCompare(resolved)
-      if (!sources.has(key)) sources.set(key, resolved)
+      if (!sources.has(key)) sources.set(key, { ...candidate, filepath: resolved })
     }
 
     const globalFile = await firstGlobalInstructionFile()
@@ -150,7 +156,7 @@ export namespace InstructionPrompt {
     const directories = projectInstructionDirectories()
     for (const dir of directories) {
       const selected = await find(dir)
-      if (selected) addPath(selected)
+      if (selected) addPath(automaticSource(selected))
     }
 
     if (!config.instructions?.length) return sources.values()
@@ -171,7 +177,7 @@ export namespace InstructionPrompt {
       }
       for (const cwd of absolute ? [undefined] : roots) {
         const matches = await Glob.scan(pattern, { cwd, absolute: true, include: "file", dot: !absolute })
-        for (const file of matches.sort()) addPath(file)
+        for (const file of matches.sort()) addPath({ filepath: file })
       }
     }
 
@@ -181,7 +187,7 @@ export namespace InstructionPrompt {
   export async function systemPaths(config: Config.Info) {
     const paths = new Set<string>()
     for (const source of await systemSources(config)) {
-      if (typeof source === "string") paths.add(source)
+      if ("filepath" in source) paths.add(source.filepath)
     }
     return paths
   }
@@ -281,14 +287,20 @@ export namespace InstructionPrompt {
     const ordered: (string | RemoteInstruction)[] = []
     for (const source of await systemSources(config)) {
       owner.throwIfAborted()
-      if (typeof source !== "string") {
+      if ("url" in source) {
         sources.push(new URL(source.url).origin)
         ordered.push(source)
         continue
       }
       const rendered: Instruction[] = []
-      await renderInstructionFile(source, files, rendered)
-      sources.push(...rendered.map(item => item.filepath))
+      await renderInstructionFile(source.filepath, files, rendered)
+      // Annotate only automatically discovered sources. Explicit configuration
+      // and referenced files keep their own paths and do not share the flag.
+      const origin = source.ecosystem === "Claude"
+        ? "Claude, automatic discovery, OPENCORVUS_DISABLE_CLAUDE_CODE_PROMPT=1 to disable"
+        : source.ecosystem && `${source.ecosystem}, automatic discovery`
+      sources.push(...rendered.map(item => origin && item.filepath === source.filepath
+        ? `${item.filepath} [${origin}]` : item.filepath))
       if (rendered.length) ordered.push(rendered.map((item) => item.content).join("\n"))
     }
     if (ordered.every((item) => typeof item === "string")) return { sections: ordered, files, sources }

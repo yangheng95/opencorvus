@@ -375,6 +375,44 @@ export namespace Vcs {
     })
   }
 
+  export const DeleteBranchInput = z.strictObject({
+    name: Branch.shape.name.min(1),
+    expectedTip: z.string().length(40).regex(/^[0-9a-f]{40}$/i),
+  })
+
+  export function deleteBranch(input: z.infer<typeof DeleteBranchInput>) {
+    const parsed = DeleteBranchInput.safeParse(input)
+    return withGitWrite("branches", async (cwd) => {
+      if (!parsed.success || parsed.data.name.startsWith("-") || parsed.data.name.includes("\0")) {
+        throw new PrerequisiteError({ reason: "invalid_branch", message: "Expected a local branch name and a full 40-hex commit ID" })
+      }
+      const { name, expectedTip } = parsed.data
+      const ref = `refs/heads/${name}`
+      const valid = await git(["check-ref-format", ref], { cwd, timeoutProfile: "fast" })
+      if (valid.exitCode !== 0) {
+        throw new PrerequisiteError({ reason: "invalid_branch", message: "Invalid local branch name" })
+      }
+      // Full refnames avoid tag ambiguity. A pattern can also match descendants,
+      // so require the exact direct ref before handing the name to Git.
+      const listing = await runWrite(cwd, [
+        "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)", ref,
+      ])
+      const [actual, tip, symbolic, checkout] = listing.split(/\r?\n/, 1)[0]!.split("\0")
+      if (actual !== ref || symbolic) {
+        throw new PrerequisiteError({ reason: "branch_missing", message: `Expected an exact local branch at ${ref}` })
+      }
+      if (tip !== expectedTip.toLowerCase()) {
+        throw new PrerequisiteError({ reason: "branch_changed", message: `The reviewed tip of ${ref} has changed` })
+      }
+      if (checkout) {
+        throw new PrerequisiteError({ reason: "invalid_branch", message: `${ref} is checked out in a worktree` })
+      }
+      // Git repeats the worktree check and enforces the upstream/HEAD merge rule.
+      await runWrite(cwd, ["branch", "-d", "--", name])
+      return info()
+    })
+  }
+
   type ReviewedStash = { ref: string; expectedOid: string }
   async function verifyStash(cwd: string, { ref, expectedOid }: ReviewedStash) {
     if (!StashRef.safeParse(ref).success || !ObjectID.safeParse(expectedOid).success) {
