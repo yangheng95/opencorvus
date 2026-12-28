@@ -151,14 +151,16 @@ const TaskCreateCommand = cmd({
     const accepted = await server.result(
       "task create",
       server.client.task.create({
-        productPillar: args.pillar,
-        promptProfile: args.expertSquad,
-        request: args.request,
-        title: args.title,
-        model: args.model,
-        priority: args.priority,
-        source: args.source,
-        requestID: args.requestId,
+        body: {
+          productPillar: args.pillar,
+          promptProfile: args.expertSquad,
+          request: args.request,
+          title: args.title,
+          model: args.model,
+          priority: args.priority,
+          source: args.source,
+          requestID: args.requestId,
+        },
       }),
     )
     printAttachedResult(
@@ -304,10 +306,12 @@ const TaskMessageCommand = cmd({
       "task message",
       server.client.task.message({
         taskID: args.taskID,
-        requestID: args.requestId ?? randomUUID(),
-        text: args.text,
-        source: args.source,
-        model: args.model,
+        body: {
+          requestID: args.requestId ?? randomUUID(),
+          text: args.text,
+          source: args.source,
+          model: args.model,
+        },
       }),
     )
     printAttachedResult(
