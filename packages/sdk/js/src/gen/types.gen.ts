@@ -19703,7 +19703,7 @@ export type GatewayControlActionData = {
           }
         }
         /**
-         * Absolute execution repository for the new Task. Sessions, tools, artifacts, and git operations use this directory while Task storage remains in the caller project.
+         * Absolute execution directory for the new Task. Must belong to the caller project (its primary worktree or a worktree/directory not registered to another project); directories already owned by a different project are rejected. Sessions, tools, artifacts, and git operations use this directory while Task storage remains in the caller project.
          */
         directory?: string
         /**
