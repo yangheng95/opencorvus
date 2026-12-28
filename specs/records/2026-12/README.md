@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 第二十一轮 Astra 实机深度审计（Slices CG–CJ，端口 18601–18615，Wave 165 后端 13 项含 P1 冷恢复权限归档/中止收敛与重复键校验、Wave 166 界面 13 项含统一设置草稿保留与 Kobalte 菜单焦点交接，26/26 零冲突根治及 13 图可见 Chromium 实机复核）与源码优化方案](2026-12-28-round21-harness-slices-cg-cj-ports-18601-18614-audit-and-optimization.md)
 - [OpenCorvus 0.3.14 正式版发布](2026-12-28-release-0.3.14.md)
 - [OpenCorvus Harness 深度实机审计（Project Registration Boundary / Strict Mission List & Skill Mounts / CLI Search Parity / Mission Bound-Task Retention / Cold-Recovered Permission Cancellation Settlement / Operator Steer Mailbox Attribution / Deleted Task Stream Termination / Expanded Document Quote Focus / Keyboard Vega Chart Inspection / Diagram Expand-Collapse Anchor / Code Caret Collapse Reveal / Narrow CSV Cancel Horizontal Restore / Live HTML Draft Indicator & Space Size Parity，Slices CG–CH + CG-2）源码优化与实机复验方案](2026-12-28-harness-slices-cg-ch-project-registration-strict-list-mounts-mission-retention-cold-cancel-mailbox-stream-workbench-audit.md)
 - [OpenCorvus Harness 第二十轮 Astra 实机深度审计（Slices CC–CF，端口 18571–18584，Wave 163 后端 9 项含 P1 工作树墓碑持有泄漏/ACP 422 校验对齐与 Wave 164 界面 14 项零冲突根因修复及 14/14 可见 Chromium 实机复验）与源码优化方案](2026-12-28-round20-harness-slices-cc-cf-ports-18571-18584-audit-and-optimization.md)
