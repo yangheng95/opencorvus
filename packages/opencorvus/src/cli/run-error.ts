@@ -34,12 +34,20 @@ const SUBCOMMAND_VALUE_FLAGS = new Set([
   "--format",
   "--output-format",
 ])
+const EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL = new Map<string, string>()
 const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, option]) => {
   if (option.type !== "boolean") return []
+  EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.set(name, name)
   const aliases = "alias" in option ? (Array.isArray(option.alias) ? option.alias : [option.alias]) : []
-  return [name, ...aliases.filter((alias) => alias.length > 1)]
+  const longAliases = aliases.filter((alias) => alias.length > 1)
+  for (const alias of longAliases) {
+    EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.set(alias, name)
+  }
+  return [name, ...longAliases]
 })
+const GLOBAL_BOOLEAN_FLAGS = new Set(["print-logs", "help", "version"])
 const STRICT_BOOLEAN_FLAGS = new Set([
+  ...GLOBAL_BOOLEAN_FLAGS,
   ...EXECUTION_BOOLEAN_FLAGS,
   "json",
   "network",
@@ -71,45 +79,201 @@ const NON_BOOLEAN_FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
 }
 
 const ROOT_VALUE_FLAGS = new Set(["--log-level", "--profile"])
+const EXECUTION_COMMANDS = new Set(["run", "exec", "fork", "resume", "review"])
 
-function resolveLeadingSubcommand(args: string[]): string | undefined {
+type ScannedCliInvocation = {
+  command?: string
+  subcommand?: string
+  isRun: boolean
+  printSpan?: { start: number; end: number; enabled: boolean }
+  format?: string
+  formatCount: number
+  sawFormatJson: boolean
+  json: boolean
+  jsonCount: number
+  sawJsonFlag: boolean
+}
+
+function parseInlineBooleanFlag(arg: string): { rawName: string; canonical: string; negated: boolean; value?: string } | undefined {
+  if (!arg.startsWith("--") || arg === "--") return undefined
+  const eqIdx = arg.indexOf("=")
+  const rawName = eqIdx > 2 ? arg.slice(2, eqIdx) : arg.slice(2)
+  if (!rawName) return undefined
+  const negated = rawName.startsWith("no-")
+  const canonical = negated ? rawName.slice(3) : rawName
+  return {
+    rawName,
+    canonical,
+    negated,
+    ...(eqIdx > 2 ? { value: arg.slice(eqIdx + 1) } : {}),
+  }
+}
+
+function scanCliArgs(args: string[]): ScannedCliInvocation {
+  let command: string | undefined
+  let subcommand: string | undefined
+  let printSpan: { start: number; end: number; enabled: boolean } | undefined
+  let format: string | undefined
+  let formatCount = 0
+  let sawFormatJson = false
+  let json = false
+  let jsonCount = 0
+  let sawJsonFlag = false
+
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
-    if (ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg)) {
-      if (args[i + 1] !== undefined && !args[i + 1]!.startsWith("-")) i++
+    if (arg === "--format" || arg === "--output-format") {
+      if (args[i + 1] === "--") break
+      format = args[++i]
+      formatCount++
+      if (format === "json") sawFormatJson = true
       continue
     }
-    if (arg.startsWith("-")) continue
-    return arg
+    if (arg.startsWith("--format=") || arg.startsWith("--output-format=")) {
+      format = arg.slice(arg.indexOf("=") + 1)
+      formatCount++
+      if (format === "json") sawFormatJson = true
+      continue
+    }
+    if (arg === "--json" || arg === "--no-json") {
+      const negated = arg === "--no-json"
+      const next = args[i + 1]
+      if (next === "true" || next === "false") {
+        i++
+        json = negated ? next !== "true" : next === "true"
+      } else {
+        json = !negated
+      }
+      jsonCount++
+      if (json) sawJsonFlag = true
+      continue
+    }
+    if (arg.startsWith("--json=")) {
+      const value = arg.slice(arg.indexOf("=") + 1)
+      if (value === "true" || value === "false") {
+        json = value === "true"
+        jsonCount++
+        if (json) sawJsonFlag = true
+      }
+      continue
+    }
+
+    if (command === undefined && printSpan === undefined) {
+      if (arg === "-p") {
+        const next = args[i + 1]
+        if (next === "true" || next === "false") {
+          printSpan = { start: i, end: i + 2, enabled: next === "true" }
+          i++
+        } else {
+          printSpan = { start: i, end: i + 1, enabled: true }
+        }
+        continue
+      }
+      const parsedPrint = parseInlineBooleanFlag(arg)
+      if (parsedPrint?.canonical === "print") {
+        if (parsedPrint.value !== undefined) {
+          if (parsedPrint.value === "true" || parsedPrint.value === "false") {
+            const enabled = parsedPrint.negated ? parsedPrint.value !== "true" : parsedPrint.value === "true"
+            printSpan = { start: i, end: i + 1, enabled }
+          }
+          continue
+        }
+        const next = args[i + 1]
+        if (next === "true" || next === "false") {
+          const enabled = parsedPrint.negated ? next !== "true" : next === "true"
+          printSpan = { start: i, end: i + 2, enabled }
+          i++
+        } else {
+          printSpan = { start: i, end: i + 1, enabled: !parsedPrint.negated }
+        }
+        continue
+      }
+    }
+
+    const parsedBool = parseInlineBooleanFlag(arg)
+    if (parsedBool && parsedBool.value === undefined) {
+      const nonBoolean = command ? NON_BOOLEAN_FLAGS_BY_COMMAND[command] : undefined
+      const isBooleanOption =
+        GLOBAL_BOOLEAN_FLAGS.has(parsedBool.canonical) ||
+        (STRICT_BOOLEAN_FLAGS.has(parsedBool.canonical) && !nonBoolean?.has(parsedBool.canonical))
+      if (isBooleanOption) {
+        const next = args[i + 1]
+        if (next === "true" || next === "false") i++
+        continue
+      }
+    }
+
+    if (command === undefined && !printSpan?.enabled) {
+      if ((ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg)) && !args[i + 1]?.startsWith("-")) i++
+      else if (!arg.startsWith("-")) command = arg
+    } else if (command !== undefined && subcommand === undefined && !printSpan?.enabled) {
+      if (
+        (ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg) || SUBCOMMAND_VALUE_FLAGS.has(arg)) &&
+        !args[i + 1]?.startsWith("-")
+      ) {
+        i++
+      } else if (!arg.startsWith("-")) {
+        subcommand = arg
+      }
+    }
   }
-  return undefined
+
+  const isRun =
+    Boolean(printSpan?.enabled) ||
+    command === undefined ||
+    !explicit.has(command) ||
+    EXECUTION_COMMANDS.has(command)
+
+  return {
+    command,
+    subcommand,
+    isRun,
+    printSpan,
+    format,
+    formatCount,
+    sawFormatJson,
+    json,
+    jsonCount,
+    sawJsonFlag,
+  }
 }
 
 /** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */
 export function assertValidCliBooleanFlags(args: string[]): void {
-  const command = resolveLeadingSubcommand(args)
-  const nonBoolean = command ? NON_BOOLEAN_FLAGS_BY_COMMAND[command] : undefined
+  const scanned = scanCliArgs(args)
+  const nonBoolean = scanned.command ? NON_BOOLEAN_FLAGS_BY_COMMAND[scanned.command] : undefined
   const isStrictBoolean = (name: string) => STRICT_BOOLEAN_FLAGS.has(name) && !nonBoolean?.has(name)
+  const canonicalKey = (name: string) =>
+    scanned.isRun ? (EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.get(name) ?? name) : name
   const seen = new Map<string, boolean>()
   const record = (name: string, value: boolean) => {
-    const previous = seen.get(name)
+    const key = canonicalKey(name)
+    const previous = seen.get(key)
     if (previous !== undefined && previous !== value) {
-      throw new TypeError(`Conflicting --${name} values: specify true or false, not both`)
+      throw new TypeError(`Conflicting --${key} values: specify true or false, not both`)
     }
-    seen.set(name, value)
+    seen.set(key, value)
   }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
+    if (arg === "-p" && scanned.isRun) {
+      const next = args[i + 1]
+      if (next === "true" || next === "false") {
+        i++
+        record("print", next === "true")
+      } else {
+        record("print", true)
+      }
+      continue
+    }
     if (!arg.startsWith("--")) continue
-    const eqIdx = arg.indexOf("=")
-    if (eqIdx > 2) {
-      const rawName = arg.slice(2, eqIdx)
-      const value = arg.slice(eqIdx + 1)
-      const negated = rawName.startsWith("no-")
-      const canonical = negated ? rawName.slice(3) : rawName
-      if (!isStrictBoolean(canonical)) continue
+    const parsed = parseInlineBooleanFlag(arg)
+    if (!parsed) continue
+    const { rawName, canonical, negated, value } = parsed
+    if (!isStrictBoolean(canonical)) continue
+    if (value !== undefined) {
       if (value !== "true" && value !== "false") {
         throw new TypeError(`Invalid --${rawName} value "${value}": must be true or false`)
       }
@@ -117,10 +281,6 @@ export function assertValidCliBooleanFlags(args: string[]): void {
       record(canonical, effective)
       continue
     }
-    const rawName = arg.slice(2)
-    const negated = rawName.startsWith("no-")
-    const canonical = negated ? rawName.slice(3) : rawName
-    if (!isStrictBoolean(canonical)) continue
     const next = args[i + 1]
     if (next === "true" || next === "false") {
       i++
@@ -163,66 +323,16 @@ export function resolveDbOutputFormat(input: { format?: string; json?: boolean }
 
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
-  let command: string | undefined
-  let subcommand: string | undefined
-  let print = -1
-  let format: string | undefined
-  let formatCount = 0
-  let sawFormatJson = false
-  let json = false
-  let jsonCount = 0
-  let sawJsonFlag = false
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!
-    if (arg === "--") break
-    if (arg === "--format" || arg === "--output-format") {
-      if (args[i + 1] === "--") break
-      format = args[++i]
-      formatCount++
-      if (format === "json") sawFormatJson = true
-    } else if (arg.startsWith("--format=") || arg.startsWith("--output-format=")) {
-      format = arg.slice(arg.indexOf("=") + 1)
-      formatCount++
-      if (format === "json") sawFormatJson = true
-    } else if (arg === "--json" || arg === "--no-json") {
-      const negated = arg === "--no-json"
-      const next = args[i + 1]
-      if (next === "true" || next === "false") {
-        i++
-        json = negated ? next !== "true" : next === "true"
-      } else {
-        json = !negated
-      }
-      jsonCount++
-      if (json) sawJsonFlag = true
-    } else if (arg.startsWith("--json=")) {
-      const value = arg.slice(arg.indexOf("=") + 1)
-      if (value === "true" || value === "false") {
-        json = value === "true"
-        jsonCount++
-        if (json) sawJsonFlag = true
-      }
-    } else if (command === undefined && print < 0) {
-      if (arg === "-p" || arg === "--print") print = i
-      else if ((ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg)) && !args[i + 1]?.startsWith("-")) i++
-      else if (!arg.startsWith("-")) command = arg
-    } else if (command !== undefined && subcommand === undefined && print < 0) {
-      if ((ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg) || SUBCOMMAND_VALUE_FLAGS.has(arg)) && !args[i + 1]?.startsWith("-")) i++
-      else if (!arg.startsWith("-")) subcommand = arg
-    }
-  }
-  const run =
-    print >= 0 ||
-    command === undefined ||
-    !explicit.has(command) ||
-    ["run", "exec", "fork", "resume", "review"].includes(command)
+  const scanned = scanCliArgs(args)
+  const { command, subcommand, isRun, printSpan, format, formatCount, sawFormatJson, json, jsonCount, sawJsonFlag } =
+    scanned
   const effectiveFormatJson =
     formatCount > 1
       ? sawFormatJson
       : formatCount === 0 && command !== undefined && DEFAULT_JSON_COMMANDS.has(command)
         ? true
         : format === "json"
-  const formatJson = effectiveFormatJson && (run || supportsFormatJson(command, subcommand))
+  const formatJson = effectiveFormatJson && (isRun || supportsFormatJson(command, subcommand))
   const effectiveFlagJson = jsonCount > 1 ? sawJsonFlag : json
   const flagJson = effectiveFlagJson && supportsJsonFlag(command, subcommand)
   let effectiveJson = formatJson || flagJson
@@ -238,7 +348,9 @@ export function executionInvocation(args: string[]) {
     }
   }
   return {
-    args: print < 0 ? args : ["run", ...args.slice(0, print), ...args.slice(print + 1)],
+    args: printSpan?.enabled
+      ? ["run", ...args.slice(0, printSpan.start), ...args.slice(printSpan.end)]
+      : args,
     json: effectiveJson,
   }
 }

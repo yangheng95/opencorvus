@@ -450,18 +450,14 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       stopRequestedPub = Bus.publishOwnedInTransaction(Event.TaskStopRequested, payload)
       return requested
     })
+    const stopDrainKey = `task-stop:${taskID}`
+    if (stopRequestedPub) {
+      Bus.trackPendingPublicationDrain(stopDrainKey, stopRequestedPub)
+    }
     const joined = onRequestCommitted(cancellationRequest.id)
     if (joined) return joined
     await stopRequestedPub
-    if (stopRequestedPub) {
-      await Promise.race([
-        Bus.waitForPendingPublication(stopRequestedPub),
-        new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 250)
-          timer.unref?.()
-        }),
-      ]).catch(() => undefined)
-    }
+    await Bus.waitForNamedPublicationDrain(stopDrainKey)
     const parsedCancellation = findPendingTaskCancellationRequestEvent(taskID)
     if (!parsedCancellation || parsedCancellation.requested.id !== cancellationRequest.id) {
       // Another process may have already settled this stop wave.

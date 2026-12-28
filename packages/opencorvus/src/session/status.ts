@@ -642,6 +642,9 @@ export namespace SessionStatus {
           statuses: [...ancestors, parsedStatus],
           initial: !readTerminal && occurrence?.owner && !occurrence.status ? occurrence : undefined,
         }, async () => {
+          if (options?.taskID && parsedStatus.type === "terminal") {
+            await Bus.waitForNamedPublicationDrain(`task-stop:${options.taskID}`)
+          }
           await Bus.publish(Event.Status, {
             sessionID,
             inputMessageID,

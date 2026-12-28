@@ -10,7 +10,8 @@ import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { Database, NotFoundError, and, eq, or, sql } from "@/storage/db"
-import { sessionNotDeletedSql } from "@/session/retention-read"
+import { assertSessionExecutionNotArchivedInTransaction } from "@/session/archive-target"
+import { activeSessionDeletionFenceInTransaction } from "@/session/deletion-cleanup"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "./message-schema"
@@ -19,7 +20,7 @@ import { Bus } from "@/bus"
 import { Log } from "@/util/log"
 import { Instance } from "@/project/instance"
 import { ChannelId } from "@/channel/catalog"
-import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { createExecutionCancellationOrigin, isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { ProjectMemory } from "@/memory/project-memory"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -49,6 +50,30 @@ export const ControlProviderError = NamedError.create(
       errorName: z.string(),
       statusCode: z.number().int().optional(),
       isRetryable: z.boolean().optional(),
+    })
+    .strict(),
+)
+
+export const ControlMessageOwnerDeletedError = NamedError.create(
+  "ControlMessageOwnerDeletedError",
+  z
+    .object({
+      requestID: z.string(),
+      surface: z.string(),
+      sessionID: z.string(),
+      message: z.string(),
+    })
+    .strict(),
+)
+
+export const ControlExecutionInterruptedError = NamedError.create(
+  "ControlExecutionInterruptedError",
+  z
+    .object({
+      message: z.string(),
+      sessionID: z.string(),
+      reason: z.enum(["aborted", "process_interrupted"]),
+      errorName: z.string(),
     })
     .strict(),
 )
@@ -168,46 +193,81 @@ export namespace ControlMessage {
       signal?.throwIfAborted()
       if ("accepted" in inspected) return inspected.accepted
       const { reusable, requestedModel } = inspected
-      const session = reusable?.info ?? Session.prepareRootNext({
-        kind: "assistant", directory: Instance.directory, title: `Panel control (${input.surface})`,
+      const deterministicSessionID = !reusable && identity ? deterministicControlSessionID(identity) : undefined
+      const targetDirectory = reusable?.info.directory ?? Instance.directory
+      return await provideInitializedProjectExecution({
+        directory: targetDirectory,
+        signal,
+        fn: async () => {
+          signal?.throwIfAborted()
+          const session = reusable?.info ?? Session.prepareRootNext({
+            id: deterministicSessionID,
+            kind: "assistant",
+            directory: Instance.directory,
+            title: `Panel control (${input.surface})`,
+          })
+          const inputID = Identifier.ascending("message")
+          if (reusable) {
+            Database.use((db) => assertSessionExecutionNotArchivedInTransaction(db, session.id, inputID))
+          }
+          SessionPromptState.assertLocalPromptIdle(session.id)
+          const prompt = SessionPrompt.PromptInput.parse({
+            sessionID: session.id, messageID: inputID, agent: "control", author: "user",
+            model: requestedModel, byteMaterializationProjectID: session.projectID,
+            extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
+            parts: buildUserParts(input),
+          })
+          const layers = await EffectiveConfig.layers(reusable ? { sessionID: session.id } : undefined)
+          const config = await layers.effective()
+          const agent = await resolveSessionMessageIdentity({ session, requestedAgentID: prompt.agent, config })
+          const modelPreflight = await preflightUserMessageModel({ prompt, config, layers, identity: agent })
+          if (!reusable && !config.model) {
+            session.metadata = {
+              ...session.metadata,
+              configOverlay: Config.Overlay.parse({
+                model: `${modelPreflight.model.providerID}/${modelPreflight.model.modelID}`,
+              }),
+            }
+          }
+          const prepared = preparedUserMessageFromPreflight({ prompt, config, identity: agent, modelPreflight, session })
+          using _claim = claimPreparedUserMessageRuntime(prepared)
+          const message = await materializeUserMessage(prompt, {
+            prepared, signal, ...(!reusable && {
+              executionAuthorityResolution: { expected: { kind: "conversation" }, pendingSession: session },
+            }),
+          })
+          const bound = identity ? bindMaterializedUserMessagePersistenceAuthority(message, {
+            extra: { ...message.info.extra, controlRequest: identity }, inputFingerprint: message.inputFingerprint,
+          }) : message
+          Database.immediateTransaction(db => {
+            signal?.throwIfAborted()
+            if (reusable) {
+              assertSessionExecutionNotArchivedInTransaction(db, session.id, inputID)
+            } else if (deterministicSessionID && identity) {
+              if (activeSessionDeletionFenceInTransaction(db, deterministicSessionID)) {
+                throw new ControlMessageRequestConflictError({
+                  requestID: identity.requestID,
+                  surface: identity.surface,
+                  sessionID: deterministicSessionID,
+                  message: "Deletion of the accepted control conversation is in progress.",
+                })
+              }
+              if (Session.deletedInTransaction(db, deterministicSessionID)) {
+                throw new ControlMessageOwnerDeletedError({
+                  requestID: identity.requestID,
+                  surface: identity.surface,
+                  sessionID: deterministicSessionID,
+                  message: "The accepted control conversation for this request ID was deleted.",
+                })
+              }
+            }
+            SessionPromptState.assertLocalPromptIdle(session.id)
+            if (!reusable) Session.persistPreparedNextInTransaction(db, session, signal)
+            persistMaterializedUserMessageBatchInTransaction([bound], () => ({ signal }))
+          })
+          return { input, control: reusable ?? { info: session, created: true }, inputID } satisfies Admission
+        },
       })
-      SessionPromptState.assertLocalPromptIdle(session.id)
-      const inputID = Identifier.ascending("message")
-      const prompt = SessionPrompt.PromptInput.parse({
-        sessionID: session.id, messageID: inputID, agent: "control", author: "user",
-        model: requestedModel, byteMaterializationProjectID: session.projectID,
-        extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
-        parts: buildUserParts(input),
-      })
-      const layers = await EffectiveConfig.layers(reusable ? { sessionID: session.id } : undefined)
-      const config = await layers.effective()
-      const agent = await resolveSessionMessageIdentity({ session, requestedAgentID: prompt.agent, config })
-      const modelPreflight = await preflightUserMessageModel({ prompt, config, layers, identity: agent })
-      if (!reusable && !config.model) {
-        session.metadata = {
-          ...session.metadata,
-          configOverlay: Config.Overlay.parse({
-            model: `${modelPreflight.model.providerID}/${modelPreflight.model.modelID}`,
-          }),
-        }
-      }
-      const prepared = preparedUserMessageFromPreflight({ prompt, config, identity: agent, modelPreflight, session })
-      using _claim = claimPreparedUserMessageRuntime(prepared)
-      const message = await materializeUserMessage(prompt, {
-        prepared, signal, ...(!reusable && {
-          executionAuthorityResolution: { expected: { kind: "conversation" }, pendingSession: session },
-        }),
-      })
-      const bound = identity ? bindMaterializedUserMessagePersistenceAuthority(message, {
-        extra: { ...message.info.extra, controlRequest: identity }, inputFingerprint: message.inputFingerprint,
-      }) : message
-      Database.immediateTransaction(db => {
-        signal?.throwIfAborted()
-        SessionPromptState.assertLocalPromptIdle(session.id)
-        if (!reusable) Session.persistPreparedNextInTransaction(db, session, signal)
-        persistMaterializedUserMessageBatchInTransaction([bound], () => ({ signal }))
-      })
-      return { input, control: reusable ?? { info: session, created: true }, inputID } satisfies Admission
     }
     if (!identity) return accept()
     const key = createHash("sha256").update(identity.key).digest("hex")
@@ -299,12 +359,17 @@ function buildControlRequestIdentity(
   return { key, requestID, surface: input.surface, fingerprint }
 }
 
+function deterministicControlSessionID(identity: ControlRequestIdentity): string {
+  return Identifier.deterministic("session", JSON.stringify(["control-message-session-v1", identity.key]))
+}
+
 function lookupDurableControlRequest(
   projectID: string,
   identity: ControlRequestIdentity,
+  hasExplicitSession: boolean,
 ): { sessionID: string; messageID: string; fingerprint: string } | undefined {
-  const rows = Database.use((db) =>
-    db
+  return Database.use((db) => {
+    const rows = db
       .select({
         sessionID: MessageTable.session_id,
         messageID: MessageTable.id,
@@ -315,7 +380,6 @@ function lookupDurableControlRequest(
       .where(
         and(
           eq(SessionTable.project_id, projectID),
-          sessionNotDeletedSql(SessionTable.id),
           sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
           sql`json_extract(${MessageTable.data}, '$.copySources') IS NULL`,
           sql`json_extract(${MessageTable.data}, '$.agent') = 'control'`,
@@ -323,15 +387,60 @@ function lookupDurableControlRequest(
           sql`json_extract(${MessageTable.data}, '$.extra.controlRequest.key') = ${identity.key}`,
         ),
       )
-      .limit(2).all(),
-  )
-  const [row] = rows
-  if (rows.length > 1 || (row && row.fingerprint !== identity.fingerprint))
-    throw new ControlMessageRequestConflictError({
-      requestID: identity.requestID, surface: identity.surface, sessionID: row.sessionID,
-      message: rows.length > 1 ? "Multiple original control request owners" : "Control request ID already has a different payload",
-    })
-  return row
+      .limit(2)
+      .all()
+    const [row] = rows
+    if (rows.length > 1 || (row && row.fingerprint !== identity.fingerprint)) {
+      throw new ControlMessageRequestConflictError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: row.sessionID,
+        message:
+          rows.length > 1
+            ? "Multiple original control request owners"
+            : "Control request ID already has a different payload",
+      })
+    }
+    if (row) {
+      if (activeSessionDeletionFenceInTransaction(db, row.sessionID)) {
+        throw new ControlMessageRequestConflictError({
+          requestID: identity.requestID,
+          surface: identity.surface,
+          sessionID: row.sessionID,
+          message: "Deletion of the accepted control conversation is in progress.",
+        })
+      }
+      if (Session.deletedInTransaction(db, row.sessionID)) {
+        throw new ControlMessageOwnerDeletedError({
+          requestID: identity.requestID,
+          surface: identity.surface,
+          sessionID: row.sessionID,
+          message: "The accepted control conversation for this request ID was deleted.",
+        })
+      }
+      return row
+    }
+    if (!hasExplicitSession) {
+      const deterministicID = deterministicControlSessionID(identity)
+      if (activeSessionDeletionFenceInTransaction(db, deterministicID)) {
+        throw new ControlMessageRequestConflictError({
+          requestID: identity.requestID,
+          surface: identity.surface,
+          sessionID: deterministicID,
+          message: "Deletion of the accepted control conversation is in progress.",
+        })
+      }
+      if (Session.deletedInTransaction(db, deterministicID)) {
+        throw new ControlMessageOwnerDeletedError({
+          requestID: identity.requestID,
+          surface: identity.surface,
+          sessionID: deterministicID,
+          message: "The accepted control conversation for this request ID was deleted.",
+        })
+      }
+    }
+    return undefined
+  })
 }
 
 async function inspectAdmission(input: Admission["input"], identity?: ControlRequestIdentity): Promise<
@@ -340,7 +449,7 @@ async function inspectAdmission(input: Admission["input"], identity?: ControlReq
   assertTaskBindingAuthority(input)
   controlPromptContextForMessage(input)
   const reusable = await resolveReusableSession(input)
-  const existing = identity && lookupDurableControlRequest(Instance.project.id, identity)
+  const existing = identity && lookupDurableControlRequest(Instance.project.id, identity, Boolean(input.sessionID))
   if (!existing) return { reusable, requestedModel: await validateRequestedModel(input) }
   const info = await Session.getInProject({ sessionID: existing.sessionID, projectID: Instance.project.id })
   assertPublicSessionOperationAuthority(info, "session.prompt")
@@ -474,6 +583,20 @@ async function runOwned(
     return { type: "completed", result: output } satisfies RunResult
   } catch (error) {
     if (signal?.aborted) return { type: "aborted" } satisfies RunResult
+    if (isExecutionCancellationError(error)) {
+      const interrupted = new ControlExecutionInterruptedError({
+        message: "Control execution was aborted.",
+        sessionID: control.info.id,
+        reason: "aborted",
+        errorName: "MessageAbortedError",
+      })
+      log.info("panel request aborted locally", {
+        input: payload,
+        panel_session_id: control.info.id,
+        source: error.origin.source,
+      })
+      throw interrupted
+    }
     log.error("panel request failed", {
       input: payload,
       panel_session_id: control?.info.id,
@@ -536,9 +659,25 @@ function rethrowAssistantError(message: Message.WithParts): void {
   if (Provider.ModelNotFoundError.isInstance(error)) {
     throw new Provider.ModelNotFoundError(error.data)
   }
+  const errObj = message.info.error
+  if (errObj.name === "MessageAbortedError") {
+    throw new ControlExecutionInterruptedError({
+      message: "Control execution was aborted.",
+      sessionID: message.info.sessionID,
+      reason: "aborted",
+      errorName: errObj.name,
+    })
+  }
+  if (errObj.name === "ProcessExecutionInterruptedError") {
+    throw new ControlExecutionInterruptedError({
+      message: "Control execution was interrupted by a process restart.",
+      sessionID: message.info.sessionID,
+      reason: "process_interrupted",
+      errorName: errObj.name,
+    })
+  }
   const providerError = assistantErrorText(message)
   if (providerError) {
-    const errObj = message.info.error
     const data = errObj.data as Record<string, unknown>
     const statusCode =
       typeof data.statusCode === "number" && Number.isInteger(data.statusCode) ? data.statusCode : undefined

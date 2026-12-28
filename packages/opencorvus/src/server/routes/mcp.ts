@@ -7,7 +7,13 @@ import { McpDiscovery } from "../../mcp/discovery"
 import { oauthPageLocale } from "../../mcp/oauth-callback"
 import { Config } from "../../config/config"
 import { redactConfigForDiagnostics } from "../../config/core"
-import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import {
+  badRequestBody,
+  badRequestOrNamedErrorResponse,
+  errors,
+  namedErrorResponse,
+  projectConfigWriteBadRequestResponse,
+} from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
@@ -64,7 +70,10 @@ export const McpRoutes = lazy(() => {
                 },
               },
             },
-            400: badRequestOrNamedErrorResponse("Invalid MCP server configuration", "ConfigCandidateValidationError"),
+            400: projectConfigWriteBadRequestResponse(
+              "Invalid MCP server configuration or project configuration disabled",
+              "ConfigCandidateValidationError",
+            ),
           },
         }),
         validator("query", HttpEmptyQuery),
@@ -141,7 +150,10 @@ export const McpRoutes = lazy(() => {
               description: "Updated project configuration",
               content: { "application/json": { schema: resolver(Config.Info) } },
             },
-            ...errors(400, 404, 500),
+            ...errors(404, 500),
+            400: projectConfigWriteBadRequestResponse(
+              "Invalid MCP server removal request or project configuration disabled",
+            ),
           },
         }),
         validator("query", HttpEmptyQuery),

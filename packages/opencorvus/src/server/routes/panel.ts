@@ -3,7 +3,12 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamProjectSSE } from "../sse"
 import z from "zod"
-import { ControlMessage, ControlProviderError } from "@/control/message"
+import {
+  ControlExecutionInterruptedError,
+  ControlMessage,
+  ControlMessageOwnerDeletedError,
+  ControlProviderError,
+} from "@/control/message"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
 import { PanelCapabilityQuery, PanelCapabilityResponse, panelCapabilities } from "@/panel/capability"
 import { Memory } from "@/memory"
@@ -23,16 +28,23 @@ const MissionSessionAuthorityConflict = namedErrorResponse(
 )
 const PanelMessagePreAdmissionErrors = {
   400: badRequestOrNamedErrorResponse(
-    "Invalid panel message request, model configuration, or unavailable provider model",
+    "Invalid panel message request, archived session, missing execution directory, or unavailable provider model",
     "ProviderModelNotFoundError",
     "ConfigCandidateValidationError",
     "MissingModelConfigError",
+    "SessionInboxEditUnsupportedError",
+    "ProjectDirectoryIntegrityError",
   ),
   404: namedErrorResponse("Session or Task not found in the current project", "NotFoundError"),
   409: namedErrorResponse(
-    "Mission execution authority or control request_id conflict",
+    "Mission execution authority, control request_id conflict, or local execution interruption",
     "MissionSessionAuthorityError",
     "ControlMessageRequestConflictError",
+    ControlExecutionInterruptedError.Schema,
+  ),
+  410: namedErrorResponse(
+    "Accepted control conversation for this request_id was deleted",
+    ControlMessageOwnerDeletedError.Schema,
   ),
   502: namedErrorResponse(
     "Upstream provider failed while handling control message",
@@ -134,16 +146,28 @@ export function PanelRoutes() {
                 error: error instanceof Error ? error.message : String(error),
               })
             })
-            // Never pass provider exceptions to Hono's raw error emitter. A shared
-            // execution can also end without a result if its owner disconnected.
+            // Never pass provider exceptions to Hono's raw error emitter. Preserve
+            // sanitized local cancellation/interruption outcomes distinctly.
+            let localStreamError: string | undefined
             const result = await ControlMessage.executeStream(
               admission,
               bind((event) => { void writer.write(JSON.stringify(event)) }),
               { signal },
-            ).catch(() => undefined)
+            ).catch((error) => {
+              if (ControlExecutionInterruptedError.isInstance(error)) {
+                localStreamError = error.data.message
+              }
+              return undefined
+            })
             if (!signal.aborted) {
               if (!result) stream.markFailed()
-              const terminal = PanelMessageStreamEvent.parse(result ? { type: "done", result } : publicUnknownStreamError())
+              const terminal = PanelMessageStreamEvent.parse(
+                result
+                  ? { type: "done", result }
+                  : localStreamError
+                    ? { type: "error", error: localStreamError }
+                    : publicUnknownStreamError(),
+              )
               void writer.write(JSON.stringify(terminal))
             }
             await writer.idle()

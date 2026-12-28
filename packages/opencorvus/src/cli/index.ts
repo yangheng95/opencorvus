@@ -61,7 +61,8 @@ export async function runCli(args = process.argv.slice(2)) {
   }
   const startedAt = Date.now()
   const { assertValidCliBooleanFlags, executionInvocation, writeRunError } = await import("./run-error")
-  const invocation = executionInvocation(args)
+  const rawArgs = args
+  const invocation = executionInvocation(rawArgs)
   args = invocation.args
   const { default: yargs } = await import("yargs")
   let reportFailure: ((error: unknown) => Promise<string>) | undefined
@@ -98,7 +99,7 @@ export async function runCli(args = process.argv.slice(2)) {
   })
 
   try {
-    assertValidCliBooleanFlags(args)
+    assertValidCliBooleanFlags(rawArgs)
     await cli.parseAsync()
   } catch (error) {
     if (error && typeof error === "object" && "name" in error && error.name === "UICancelledError") return

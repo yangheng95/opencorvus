@@ -24,6 +24,7 @@ const {
 } = subscriptions
 const { requiresControl } = deliveryPhases
 const transactionDurablePublications = new WeakMap<object, string[]>()
+const pendingNamedDrains = new Map<string, Promise<void>>()
 
 export namespace Bus {
   export type Causation = subscriptions.Causation
@@ -50,6 +51,25 @@ export namespace Bus {
   export const resumeDurablePublications = durable.resumeDurablePublications
   export function waitForPendingPublication(pub: Publication): Promise<void> {
     return durable.waitForPendingDurableDrain(pub.occurrenceID)
+  }
+  export function trackPendingPublicationDrain(key: string, pub: Publication): Promise<void> {
+    const pending = durable.waitForPendingDurableDrain(pub.occurrenceID)
+    pendingNamedDrains.set(key, pending)
+    void pending.finally(() => {
+      if (pendingNamedDrains.get(key) === pending) pendingNamedDrains.delete(key)
+    })
+    return pending
+  }
+  export async function waitForNamedPublicationDrain(key: string, maxWaitMs = 5_000): Promise<void> {
+    const pending = pendingNamedDrains.get(key)
+    if (!pending) return
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, maxWaitMs)
+        timer.unref?.()
+      }),
+    ]).catch(() => undefined)
   }
   export import TestHooks = durable.TestHooks
 

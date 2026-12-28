@@ -233,6 +233,8 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["SessionSecurityTransitionConflict", 409],
   ["TaskPromptProfileImmutableError", 409],
   ["MissingModelConfigError", 400],
+  ["ControlMessageOwnerDeletedError", 410],
+  ["ControlExecutionInterruptedError", 409],
   ["ControlProviderError", 502],
   ["NonCanonicalConfigFileError", 409],
   ["PtyCreateFailedError", 400],

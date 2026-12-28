@@ -18,6 +18,7 @@ import {
   badRequestOrNamedErrorResponse,
   errors,
   namedErrorResponse,
+  projectConfigWriteBadRequestResponse,
 } from "../error"
 
 async function assertInputSessionInActiveProject(input: object): Promise<void> {
@@ -53,8 +54,8 @@ const SkillMountBadRequest = badRequestOrNamedErrorResponse(
   "SkillMountReferenceError",
 )
 
-const SkillMountMutationBadRequest = badRequestOrNamedErrorResponse(
-  "Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference",
+const SkillMountMutationBadRequest = projectConfigWriteBadRequestResponse(
+  "Invalid skill mount, unavailable skill selection, unknown prompt profile/reference, or project configuration disabled",
   SkillManager.SelectionError.Schema,
   "PromptProfileNotFoundError",
   "SkillMountReferenceError",
@@ -382,14 +383,11 @@ export function SkillRoutes() {
               },
             },
           },
-          400: {
-            description: "Invalid dropped Skill source or archive",
-            content: {
-              "application/json": {
-                schema: resolver(z.union([BAD_REQUEST_SCHEMA, SkillImportError.Schema, SkillInvalidErrorSchema])),
-              },
-            },
-          },
+          400: projectConfigWriteBadRequestResponse(
+            "Invalid dropped Skill source/archive or project configuration disabled",
+            SkillImportError.Schema,
+            SkillInvalidErrorSchema,
+          ),
           409: {
             description: "Skill installation target ownership conflict",
             content: {

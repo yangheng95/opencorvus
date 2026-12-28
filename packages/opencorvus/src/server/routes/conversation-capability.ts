@@ -3,7 +3,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
-import { badRequestBody, errors } from "../error"
+import { badRequestBody, errors, projectConfigWriteBadRequestResponse } from "../error"
 
 function harnessLabel(experience: ConversationAgentID): string {
   return experience === "chat" ? "Chat" : "Work"
@@ -41,7 +41,10 @@ export function ConversationCapabilityRoutes(experience: ConversationAgentID) {
             description: `Updated native ${label} capability settings`,
             content: { "application/json": { schema: resolver(settingsSchema) } },
           },
-          ...errors(400, 500),
+          ...errors(500),
+          400: projectConfigWriteBadRequestResponse(
+            `Invalid ${label} capability assignment or project configuration disabled`,
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),

@@ -21,6 +21,7 @@ import { ProjectMemory } from "@/memory/project-memory"
 import { conversationExecutionPrompt } from "@/chat/identity"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { resolveIdempotentRequestID } from "@/server/error-handler"
+import { HttpEmptyQuery } from "@/server/query-schema"
 import { getActiveProjectSession } from "@/server/active-project-session"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { Identifier } from "@/id/id"
@@ -87,6 +88,7 @@ export function SessionInboxRoutes() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator(
         "json",
@@ -224,6 +226,7 @@ export function SessionInboxRoutes() {
           503: ExecutionUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validateEmptyOptionalJsonBody,
       async (c) => {
@@ -266,6 +269,7 @@ export function SessionInboxRoutes() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -338,6 +342,7 @@ export function SessionInboxRoutes() {
           409: namedErrorResponse("Queued item is no longer pending", "SessionInboxItemNotPendingError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -377,6 +382,7 @@ export function SessionInboxRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validateEmptyOptionalJsonBody,
       async (c) => {

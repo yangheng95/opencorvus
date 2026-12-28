@@ -319,6 +319,13 @@ export function badRequestOrNamedErrorResponse(
   return namedErrorResponse(description, BAD_REQUEST_SCHEMA, first, ...rest)
 }
 
+export function projectConfigWriteBadRequestResponse(
+  description: string,
+  ...extra: NamedErrorBranch[]
+) {
+  return badRequestOrNamedErrorResponse(description, "ProjectConfigDisabledError", ...extra)
+}
+
 const OPERATOR_STEER_400_RESPONSE = badRequestOrNamedErrorResponse(
   "Operator steer target or request body rejected",
   "OperatorSteerTargetError",

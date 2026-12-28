@@ -213,9 +213,11 @@ export function SessionLifecycleRoutes() {
           412: WorktreeNotGitResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", z.object({ requestID: z.string().trim().min(1), title: Session.TitleSchema.optional() }).strict()),
       async (c) => {
-        const { requestID, title } = c.req.valid("json")
+        const { requestID: bodyRequestID, title } = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, bodyRequestID) ?? bodyRequestID
         return c.json(await Session.provisionWorktree({ requestID, title }))
       },
     )
@@ -378,6 +380,7 @@ export function SessionLifecycleRoutes() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -529,6 +532,7 @@ export function SessionLifecycleRoutes() {
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, body.requestID)
         const session = await assertActiveProjectSession(sessionID)
         if (body.purpose !== "side-chat") {
           assertPublicSessionOperationAuthority(session, "session.fork")
@@ -537,7 +541,7 @@ export function SessionLifecycleRoutes() {
         const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
-          ...(body.requestID ? { requestID: body.requestID } : {}),
+          ...(requestID ? { requestID } : {}),
           ...(body.messageID ? { messageID: body.messageID } : {}),
           ...(body.throughMessageID ? { throughMessageID: body.throughMessageID } : {}),
           ...(body.purpose ? { purpose: body.purpose } : {}),
@@ -670,18 +674,20 @@ export function SessionLifecycleRoutes() {
           410: deletedForkResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const sideChatBody = await validateOptionalJsonRequestBody(c.req.raw, SideChatCreateBody, {
           invalidMessage: "Invalid side conversation request payload",
         })
+        const requestID = resolveIdempotentRequestID(c, sideChatBody.requestID)
         await assertActiveProjectSession(sessionID)
         const port = await Plugin.openHarnessPort(sessionID)
         const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
-          ...(sideChatBody.requestID ? { requestID: sideChatBody.requestID } : {}),
+          ...(requestID ? { requestID } : {}),
           purpose: "side-chat",
         })
         return c.json(receipt.detail?.session as Session.Info)
