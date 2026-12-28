@@ -100,6 +100,48 @@
 
 ---
 
-## 五、交付台账（实施与复验完成后回填）
+## 五、交付台账（实施与复验结果）
 
-> 待全部提交、实机验证、高清审图与推送完成后回填精确提交哈希、验证结果与截图清单。
+### 5.1 提交清单
+
+| 阶段 | 提交哈希 | 说明 |
+| --- | --- | --- |
+| 方案落盘与索引注册 | `253b268ce` | 写入 Slices CO–CP + CO-2 方案规格并登记于 `specs/README.md` 与 `specs/records/2026-12/README.md` |
+| 后端、协议、恢复与 CLI 修复（9 项） | `ad2dc8de5` | 19 文件（`CO-01`–`CO-05`、`CO2-01`–`CO2-03`、`CP-05` + `step-finish` 写一次 `snapshot` 附着与 `FileCheckpoints.mutationBatches` 上界修复 + 正向契约测试） |
+| 前端桌面工作台修复（7 项） | `68d5597f2` | 13 文件（`CP-01`–`CP-04`、`CP-06`–`CP-08` + 纯逻辑单元测试） |
+| OpenAPI / JS SDK / API 文档同步 | `1a6c9cebe` | 5 文件（`packages/sdk/openapi.json`、`packages/sdk/js/src/gen/{sdk,types}.gen.ts`、中英文 `api.mdx`） |
+| `CP-03` 实机视觉复核精修 | `45b51e762` | 4 文件（保留 `136px` 最小表格可视高度、粘性底部 `Previous/Next` 分页栏与翻页时外层滚动同步对齐至表头与首行顶部 + 单元测试） |
+
+### 5.2 自动化校验与构建结果
+
+- **后端正向契约与关联回归测试**：`bun test --cwd packages/opencorvus test/harness-slices-co-cp-backend-remediation.test.ts test/harness-slices-cc-cd-backend-remediation.test.ts test/provider/provider-discovery.test.ts test/session/habit-guard.test.ts` — **38 pass, 0 fail（215 expect() calls）**。
+- **模块拓扑检查**：`bun run check:module-topology` — **通过（2,146 模块，12,644 静态边，0 静态环，0 动态环，11 clean imports）**。
+- **前端纯逻辑正向单元测试与国际化校验**：`bun test --cwd packages/overlay test/harness-slices-by-bz-ui-contracts.test.ts test/harness-slices-co-cp-ui-contracts.test.ts` — **10 pass, 0 fail（49 expect() calls）**；`bun run --cwd packages/overlay check:i18n` — **通过（2 locales, 6,052 top-level keys）**。
+- **类型检查、OpenAPI/SDK 与 Overlay 构建（干净 `HEAD` 快照）**：
+  - `packages/opencorvus typecheck`：0 错误；
+  - `packages/sdk/js build` + `packages/sdk/js typecheck`：通过；
+  - `bun run docs:api` + `bun run api:routes-check`（7 rules, 73 files, 14 streams）+ `bun run docs:check`（483 ops, 29 groups）：全部通过；
+  - `packages/overlay typecheck` + `packages/overlay build`（最终产物 `assets/main-CT23i8E3.js`，`renderer public surface check passed`）：全部通过。
+
+### 5.3 端口 `18687` 实机后端与可见 GUI Chromium（`headless: false`）复验结果
+
+- **复验脚本与报告**：`scratch/slices-co-cp/verify-18687.mjs` → `verify-18687-report.json`；服务端由干净 `HEAD` 快照直接提供构建产物 `http://127.0.0.1:18687/ui/`（实际加载 `assets/main-CT23i8E3.js`，未启动 Vite），隔离副本 `verify-home-cp`（`AUTH_FILES=0`，零 LLM 调用），退出 `POST /shutdown` 返回 `200 ok`、退出码 `0`，浏览器 `pageErrors=0`、`consoleErrors=0`。
+- **后端实机验证**：
+  - `CO-01`：CLI `import` 拒绝含 assistant 消息的 `root` 快照（`exitCode=1`，返回 `requires role=user`）；
+  - `CO-02`：`POST /session` 同 `x-opencorvus-request-id` 重放一致载荷返回 `200` 且同一 ID，冲突 `kind` 返回 `409 SessionCreateReplayConflictError`；
+  - `CO-03`：`/session/global?search=<id>` 与 `?search=atlas-desk` 分别精确命中（`byIdFound=true`, `byDirCount=5`）；
+  - `CO-05`：`/conversation/history?tail_limit=2`、`/message?tail_limit=2`、`/message?before=...&limit=2` 均返回 `400`，合法 `/message?limit=2` 返回 `200`；
+  - `CP-05`：`/provider` 与 `/provider/discovery` 对 Google 均报告 `38 models`（`match=true`）。
+- **高清人工视觉审图清单（全部 9 张视口 PNG + 2 份真实下载 2× 图表 PNG 均已高清逐张复核）**：
+  - `CP-01`：`verify-shots-cp/verify-cp01-tide-png.png`（下载 `Atlas tide.png`，`108,766` 字节，真实 `\x89PNG` 文件头，高清已检视）、`verify-shots-cp/verify-cp01-wind-png.png`（下载 `Atlas wind.png`，`71,016` 字节，真实 `\x89PNG` 文件头，高清已检视），零 `Action failed` 提示；
+  - `CP-02` & `CP-08`：`verify-shots-cp/verify-cp02-cp08-network-dark.png`（选中 `Station A1` 展开底部详情条后，`Station A1`–`D2` 全部 8 站名完整无裁切，且 `Station A1` 外围显示清晰同心暗隙 + 高亮白环）；
+  - `CP-03`：`verify-shots-cp/verify-cp03-csv-page2.png`（`1280×720` 深色 `110%` 右侧分屏 `191.5px` 窄窗内滚动至底部点击 `Next` 后，表头 `Station..Rainfall`、首行 `Harbor-051` 及粘性底部 `Previous 2 / 2 Next` 立即同屏完整可见，零人工回滚）；
+  - `CP-04`：`verify-shots-cp/verify-cp04-provider-esc.png`（搜索 `google` → `ArrowDown` → `Enter` 展开后单次按 `Escape`，Settings 保持打开、Google 折叠收回且焦点精准返回搜索输入框）；
+  - `CP-05`：`verify-shots-cp/verify-cp05-provider-counts.png`（搜索 `gemini-3.1-flash-lite-preview`，`Local Environment Discovery` 与 `Available providers` 两处 Google 同显 `38 models`）；
+  - `CP-06`：`verify-shots-cp/verify-cp06-mermaid-flow-dark.png`（`zh-CN` 深色 `110%`，`.edgeLabel rect` `opacity=1`、`fill=rgb(25, 25, 28)`）与 `verify-shots-cp/verify-cp06-mermaid-flow-light.png`（`en-US` 浅色 `110%`，`opacity=1`、`fill=rgb(255, 255, 255)`），`Valid`/`Invalid` 均无连接线穿透；
+  - `CP-07`：`verify-shots-cp/verify-cp07-mission-focus-dark.png` 与 `verify-shots-cp/verify-cp07-mission-focus-light.png`（`Harbor telemetry · Morning watch` 键盘焦点框沿 `17.6px` 圆角四角连续完整，零断裂）。
+
+### 5.4 清理与隔离核验
+
+- 临时快照与复验目录（`head-snapshot`、`verify-home-cp`、`verify-tmp-cp`）已清理，保留三路审计报告、原始截图 `shots-cp/`、复验截图 `verify-shots-cp/` 与 `verify-18687-report.json`。
+- 全复验范围 `AUTH_FILES=0`，端口 `18681`–`18687` 监听数为 `0`，并发兄弟工作区文件 100% 保持原样未触碰。
