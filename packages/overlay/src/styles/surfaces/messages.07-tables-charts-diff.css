@@ -151,10 +151,26 @@
 }
 
 .msg-artifact-vega {
+  position: relative;
   padding: var(--ui-gap-2xl) var(--ui-gap-2xl);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
+.msg-artifact-vega:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
+.msg-artifact-vega__kbd-highlight {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--focus-ring, var(--accent));
+  border-radius: var(--radius-xs, 3px);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent);
+  z-index: 2;
 }
 
 .msg-artifact-vega.vega-embed {
@@ -235,6 +251,20 @@
 
 .msg-artifact-code__toolbar {
   border-bottom: var(--oc-border-width) solid var(--border);
+}
+
+.msg-artifact-code__modified-badge,
+.artifact-space-badge--modified {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--ui-gap-sm);
+  border-radius: var(--radius-pill, 999px);
+  font-size: var(--ui-font-caption);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--accent-text, var(--accent));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  white-space: nowrap;
 }
 
 .msg-artifact-code {

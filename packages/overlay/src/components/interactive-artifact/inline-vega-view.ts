@@ -11,6 +11,11 @@ import { artifactLabelFilename } from "../../services/artifact-export"
 import { artifactVisualTheme, type ArtifactVisualTheme } from "./theme-color"
 import { INLINE_VEGA_EMBED_OPTIONS } from "./vega-embed-policy"
 import { LocalizedVegaView } from "./localized-vega-view"
+import {
+  extractScenegraphMarkPoints,
+  resolveNextChartPointIndex,
+  type ChartKeyboardPoint,
+} from "./chart-keyboard"
 import { localeTag, sanitizeLocale, t } from "../../utils/i18n"
 import { hasBlockingModalLayer, isReadingViewportVisible, topLayerPortalMount } from "../../utils/top-layer"
 import { captureApiAuthority } from "../../services/api-state"
@@ -140,6 +145,114 @@ export function createInlineVegaView(input: {
   let intersection: IntersectionObserver | undefined
   let stopTheme: (() => void) | undefined
   let stopActionsEscape: (() => void) | undefined
+  let stopKeyboardInspect: (() => void) | undefined
+  let keyboardIndex = -1
+  let keyboardHighlight: HTMLDivElement | undefined
+  let keyboardStatus: HTMLDivElement | undefined
+
+  type VegaTooltipHandler = (handler: unknown, event: MouseEvent, item: unknown, value: unknown) => void
+  type InspectableVegaView = {
+    tooltip?: () => VegaTooltipHandler | undefined
+    scenegraph?: () => { root?: unknown } | undefined
+    padding?: () => number | { left?: number; top?: number } | undefined
+  }
+
+  function inspectableView(): InspectableVegaView | undefined {
+    return current?.view as unknown as InspectableVegaView | undefined
+  }
+
+  function ensureKeyboardChrome(host: HTMLDivElement) {
+    host.tabIndex = 0
+    host.setAttribute("role", "region")
+    host.setAttribute("aria-label", input.label())
+    if (!keyboardHighlight || keyboardHighlight.parentElement !== host) {
+      keyboardHighlight = host.ownerDocument.createElement("div")
+      keyboardHighlight.className = "msg-artifact-vega__kbd-highlight"
+      keyboardHighlight.dataset.ui = "vega-keyboard-highlight"
+      keyboardHighlight.setAttribute("aria-hidden", "true")
+      keyboardHighlight.hidden = true
+      host.appendChild(keyboardHighlight)
+    }
+    if (!keyboardStatus || keyboardStatus.parentElement !== host) {
+      keyboardStatus = host.ownerDocument.createElement("div")
+      keyboardStatus.className = "sr-only"
+      keyboardStatus.setAttribute("role", "status")
+      keyboardStatus.setAttribute("aria-live", "polite")
+      keyboardStatus.dataset.ui = "vega-keyboard-status"
+      host.appendChild(keyboardStatus)
+    }
+  }
+
+  function currentMarkPoints(host: HTMLDivElement): { points: ChartKeyboardPoint[]; surfaceRect: DOMRect } | undefined {
+    if (!current || !currentReady) return undefined
+    const view = inspectableView()
+    const surface = host.querySelector<Element>("svg, canvas")
+    if (!surface) return undefined
+    const surfaceRect = surface.getBoundingClientRect()
+    if (surfaceRect.width <= 0 || surfaceRect.height <= 0) return undefined
+    const pad = typeof view?.padding === "function" ? view.padding() : undefined
+    const paddingLeft = typeof pad === "number" ? pad : typeof pad?.left === "number" ? pad.left : 0
+    const paddingTop = typeof pad === "number" ? pad : typeof pad?.top === "number" ? pad.top : 0
+    const scene = typeof view?.scenegraph === "function" ? view.scenegraph() : undefined
+    const root = scene && typeof scene === "object" && "root" in scene ? scene.root : scene
+    const points = extractScenegraphMarkPoints(root, {
+      left: surfaceRect.left,
+      top: surfaceRect.top,
+      paddingLeft,
+      paddingTop,
+    })
+    return { points, surfaceRect }
+  }
+
+  function hideKeyboardPoint() {
+    keyboardIndex = -1
+    if (keyboardHighlight) keyboardHighlight.hidden = true
+    if (keyboardStatus) keyboardStatus.textContent = ""
+    const view = inspectableView()
+    const handler = typeof view?.tooltip === "function" ? view.tooltip() : undefined
+    if (handler) {
+      handler(view, new MouseEvent("mousemove", { clientX: 0, clientY: 0 }), null, null)
+    }
+  }
+
+  function showKeyboardPoint(host: HTMLDivElement, index: number): boolean {
+    const resolved = currentMarkPoints(host)
+    if (!resolved || resolved.points.length === 0) {
+      hideKeyboardPoint()
+      return false
+    }
+    const clamped = Math.max(0, Math.min(index, resolved.points.length - 1))
+    const point = resolved.points[clamped]!
+    keyboardIndex = clamped
+    ensureKeyboardChrome(host)
+    mountTooltip()
+    const hostRect = host.getBoundingClientRect()
+    if (keyboardHighlight) {
+      const boxLeft = resolved.surfaceRect.left - hostRect.left + host.scrollLeft + point.box.x1
+      const boxTop = resolved.surfaceRect.top - hostRect.top + host.scrollTop + point.box.y1
+      const boxWidth = Math.max(8, point.box.x2 - point.box.x1)
+      const boxHeight = Math.max(8, point.box.y2 - point.box.y1)
+      keyboardHighlight.style.left = `${Math.round(boxLeft)}px`
+      keyboardHighlight.style.top = `${Math.round(boxTop)}px`
+      keyboardHighlight.style.width = `${Math.round(boxWidth)}px`
+      keyboardHighlight.style.height = `${Math.round(boxHeight)}px`
+      keyboardHighlight.hidden = false
+    }
+    if (keyboardStatus) {
+      keyboardStatus.textContent = point.label
+    }
+    const view = inspectableView()
+    const handler = typeof view?.tooltip === "function" ? view.tooltip() : undefined
+    if (handler) {
+      const synthetic = new MouseEvent("mousemove", {
+        bubbles: false,
+        clientX: Math.round(point.clientX),
+        clientY: Math.round(point.clientY),
+      })
+      handler(view, synthetic, point.rawItem, point.rawTooltip ?? point.tooltipFields)
+    }
+    return true
+  }
 
   function mountTooltip() {
     const host = input.host()
@@ -275,6 +388,12 @@ export function createInlineVegaView(input: {
       await current.view.resize().runAsync()
       if (!disposed) {
         currentReady = true
+        ensureKeyboardChrome(host)
+        if (keyboardIndex >= 0 && host.ownerDocument.activeElement === host) {
+          showKeyboardPoint(host, keyboardIndex)
+        } else {
+          hideKeyboardPoint()
+        }
         input.error("")
         input.onViewChange?.(current.view)
         input.ready?.(host, true)
@@ -337,6 +456,48 @@ export function createInlineVegaView(input: {
       }
       host.addEventListener("keydown", onEscape)
       stopActionsEscape = () => host.removeEventListener("keydown", onEscape)
+      const onChartKeyDown = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+        if (event.target !== host) return
+        if (event.key === "Escape") {
+          if (keyboardIndex >= 0) {
+            event.preventDefault()
+            event.stopPropagation()
+            hideKeyboardPoint()
+          }
+          return
+        }
+        const resolved = currentMarkPoints(host)
+        if (!resolved || resolved.points.length === 0) return
+        const nextIndex = resolveNextChartPointIndex(keyboardIndex, resolved.points.length, event.key)
+        if (nextIndex === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        showKeyboardPoint(host, nextIndex)
+      }
+      const onChartFocus = () => {
+        if (!currentReady) return
+        if (host.matches(":focus-visible")) {
+          showKeyboardPoint(host, keyboardIndex >= 0 ? keyboardIndex : 0)
+        }
+      }
+      const onChartBlur = () => hideKeyboardPoint()
+      const onChartPointerMove = () => {
+        if (keyboardIndex >= 0) {
+          keyboardIndex = -1
+          if (keyboardHighlight) keyboardHighlight.hidden = true
+        }
+      }
+      host.addEventListener("keydown", onChartKeyDown)
+      host.addEventListener("focus", onChartFocus)
+      host.addEventListener("blur", onChartBlur)
+      host.addEventListener("pointermove", onChartPointerMove)
+      stopKeyboardInspect = () => {
+        host.removeEventListener("keydown", onChartKeyDown)
+        host.removeEventListener("focus", onChartFocus)
+        host.removeEventListener("blur", onChartBlur)
+        host.removeEventListener("pointermove", onChartPointerMove)
+      }
     }
   })
   onCleanup(() => {
@@ -347,6 +508,8 @@ export function createInlineVegaView(input: {
     intersection?.disconnect()
     stopTheme?.()
     stopActionsEscape?.()
+    stopKeyboardInspect?.()
+    hideKeyboardPoint()
     tooltipOwner?.removeEventListener("toggle", mountTooltip)
     if (currentReady && current && source && data) {
       setArtifactVegaPosition(owner.id, { source, data, state: artifactVegaInteractionState(current) }, owner.authority)

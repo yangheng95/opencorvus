@@ -29,6 +29,7 @@ import {
   convertCodeEditorLineEndingEffects,
 } from "./code-editor-line-endings"
 import { createEditorReveal } from "./editor-reveal"
+import { isViewportRangeVisible, shouldRevealCaretAfterResize } from "./editor-layout-preserve"
 import { overlayCodeEditorExtensions, revealLinesEffect } from "./code-editor-theme"
 
 import {
@@ -141,6 +142,7 @@ export function createEditorCore(props: CodeEditorProps) {
 
   onMount(() => {
     if (!host) return
+    let scheduleCaretVisibilitySample: (() => void) | undefined
     const onGoToLineShortcut = local.onGoToLineShortcut
     const onAddToChatShortcut = local.onAddToChatShortcut
     const initialSearchQuery = local.initialSearchQuery
@@ -202,6 +204,9 @@ export function createEditorCore(props: CodeEditorProps) {
           if (update.selectionSet || update.docChanged || update.startState.field(codeEditorLineEndings) !== update.state.field(codeEditorLineEndings)) {
             syncSelectionAndLineEndings(update.state)
           }
+          if (update.selectionSet || update.docChanged) {
+            scheduleCaretVisibilitySample?.()
+          }
           if (applyingExternalValue) return
           if (!update.docChanged && update.startState.field(codeEditorLineEndings) === update.state.field(codeEditorLineEndings)) return
           local.onValueChange(codeEditorValue(update.state))
@@ -211,6 +216,102 @@ export function createEditorCore(props: CodeEditorProps) {
     syncSelectionAndLineEndings(view.state)
     if (initialSearchQuery) view.dispatch({ effects: setSearchQuery.of(new SearchQuery(initialSearchQuery)) })
     const editor = view
+    let lastScrollSize = { width: editor.scrollDOM.clientWidth, height: editor.scrollDOM.clientHeight }
+    let caretWasVisible = true
+    let caretResizeFrame: number | undefined
+    const isCaretVisibleNow = () => {
+      const scroller = editor.scrollDOM
+      if (!scroller.isConnected || scroller.clientHeight <= 0) return false
+      const head = editor.state.selection.main.head
+      const block = editor.lineBlockAt(head)
+      const padTop = editor.documentPadding.top
+      return isViewportRangeVisible({
+        scrollTop: scroller.scrollTop,
+        clientHeight: scroller.clientHeight,
+        itemTop: block.top + padTop,
+        itemBottom: block.bottom + padTop,
+      })
+    }
+    const sampleCaretVisibility = () => {
+      if (view !== editor) return
+      editor.requestMeasure({
+        read: () => {
+          const scroller = editor.scrollDOM
+          return {
+            width: scroller.clientWidth,
+            height: scroller.clientHeight,
+            visible: isCaretVisibleNow(),
+          }
+        },
+        write: ({ width, height, visible }) => {
+          if (view !== editor || width <= 0 || height <= 0) return
+          lastScrollSize = { width, height }
+          caretWasVisible = visible
+        },
+      })
+    }
+    scheduleCaretVisibilitySample = sampleCaretVisibility
+    const onEditorScroll = () => {
+      const scroller = editor.scrollDOM
+      if (
+        lastScrollSize.width > 0 &&
+        lastScrollSize.height > 0 &&
+        (Math.abs(scroller.clientWidth - lastScrollSize.width) > 2 ||
+          Math.abs(scroller.clientHeight - lastScrollSize.height) > 2)
+      ) {
+        return
+      }
+      caretWasVisible = isCaretVisibleNow()
+    }
+    const caretResizeObserver = new ResizeObserver(() => {
+      if (view !== editor) return
+      const scroller = editor.scrollDOM
+      const nextWidth = scroller.clientWidth
+      const nextHeight = scroller.clientHeight
+      if (nextWidth <= 0 || nextHeight <= 0) return
+      const prevSize = lastScrollSize
+      const resized =
+        prevSize.width > 0 &&
+        prevSize.height > 0 &&
+        (Math.abs(nextWidth - prevSize.width) > 2 || Math.abs(nextHeight - prevSize.height) > 2)
+      lastScrollSize = { width: nextWidth, height: nextHeight }
+      if (!resized) return
+      const wasVisible = caretWasVisible
+      if (caretResizeFrame !== undefined) cancelAnimationFrame(caretResizeFrame)
+      caretResizeFrame = requestAnimationFrame(() => {
+        caretResizeFrame = undefined
+        if (view !== editor || !editor.scrollDOM.isConnected) return
+        editor.requestMeasure({
+          read: () => ({
+            visibleNow: isCaretVisibleNow(),
+            width: editor.scrollDOM.clientWidth,
+            height: editor.scrollDOM.clientHeight,
+          }),
+          write: ({ visibleNow, width, height }) => {
+            if (view !== editor) return
+            if (
+              shouldRevealCaretAfterResize({
+                wasCaretVisible: wasVisible,
+                isCaretVisibleNow: visibleNow,
+                previousWidth: prevSize.width,
+                previousHeight: prevSize.height,
+                nextWidth: width,
+                nextHeight: height,
+              })
+            ) {
+              editor.dispatch({
+                effects: EditorView.scrollIntoView(editor.state.selection.main.head, { y: "center" }),
+              })
+              caretWasVisible = true
+            } else {
+              caretWasVisible = visibleNow
+            }
+          },
+        })
+      })
+    })
+    editor.scrollDOM.addEventListener("scroll", onEditorScroll, { passive: true })
+    caretResizeObserver.observe(editor.scrollDOM)
     const revealPanelFocus = (event: FocusEvent) => {
       const target = event.target
       if (!(target instanceof HTMLElement)) return
@@ -219,7 +320,12 @@ export function createEditorCore(props: CodeEditorProps) {
     }
     editor.dom.addEventListener("focusin", revealPanelFocus)
     observeHover(editor, host)
-    onCleanup(() => editor.dom.removeEventListener("focusin", revealPanelFocus))
+    onCleanup(() => {
+      if (caretResizeFrame !== undefined) cancelAnimationFrame(caretResizeFrame)
+      caretResizeObserver.disconnect()
+      editor.scrollDOM.removeEventListener("scroll", onEditorScroll)
+      editor.dom.removeEventListener("focusin", revealPanelFocus)
+    })
     local.onNavigationReady?.({
       history: action => view === editor && !local.readOnly && !editor.composing &&
         (action === "undo" ? undo(editor) : redo(editor)),

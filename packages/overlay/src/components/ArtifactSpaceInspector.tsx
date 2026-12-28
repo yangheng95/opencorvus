@@ -18,6 +18,8 @@ import { fullStampWithRelative } from "../utils/time"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
+import { interactiveArtifactReaderStateKey, resolveArtifactSpaceDisplayedBytes } from "../services/artifact-quote"
+import { artifactCodeLocalDraft } from "../store/conversation-ui"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
 import { ArtifactExternalDownloadContext } from "./interactive-artifact/ArtifactFrame"
 import { PreviewableImage } from "./ImagePreview"
@@ -181,13 +183,39 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
     }
   })
 
+  const localCodeDraft = createMemo(() => {
+    if (props.item.locator.kind !== "interactive") return undefined
+    const authority = captureApiAuthority()
+    const stateKey = interactiveArtifactReaderStateKey({
+      authorityRevision: authority.revision,
+      directory: props.item.directory,
+      sessionID: props.item.locator.sessionID,
+      artifactID: props.item.locator.artifactID,
+    })
+    return artifactCodeLocalDraft(stateKey, authority)
+  })
+
+  const displayedBytes = createMemo(() =>
+    resolveArtifactSpaceDisplayedBytes({
+      publishedBytes: props.item.byteSize,
+      localDraftSource: localCodeDraft()?.source,
+    }),
+  )
+
   const metaSummary = () => {
+    const bytes = displayedBytes()
+    const sizeLabel =
+      bytes !== null
+        ? localCodeDraft()
+          ? `${artifactByteCount(bytes)} (${t("artifact.code.modified")})`
+          : artifactByteCount(bytes)
+        : ""
     const parts = [
       artifactSpaceSubtitle(props.item),
       artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName),
       t(artifactSpaceOwnerKindLabelKey(props.item.ownerKind)),
       formatLocalizedSessionTitle(props.item.ownerTitle),
-      props.item.byteSize !== null ? artifactByteCount(props.item.byteSize) : "",
+      sizeLabel,
     ]
     return parts.filter(Boolean).join(" · ")
   }
@@ -208,6 +236,11 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
           <span class="artifact-space-badge">{categoryLabel()}</span>
           <Show when={showFormatBadge()}>
             <span class="artifact-space-badge artifact-space-badge--muted">{formatBadge()}</span>
+          </Show>
+          <Show when={localCodeDraft()}>
+            <span class="artifact-space-badge artifact-space-badge--modified" data-ui="space-inspector-modified-badge">
+              {t("artifact.code.modified")}
+            </span>
           </Show>
           <Show when={props.item.archived !== null}>
             <span class="artifact-space-badge artifact-space-badge--archived" data-ui="space-inspector-archived-badge">

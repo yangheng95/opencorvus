@@ -7,7 +7,12 @@ import { ArtifactFrame } from "./ArtifactFrame"
 import { randomUUID } from "../../utils/random-id"
 import { artifactVisualTheme } from "./theme-color"
 import { mermaidPieThemeVariables } from "./diagram-theme"
-import { resolveDiagramDisplayMetrics } from "./diagram-layout"
+import {
+  captureDiagramScrollAnchor,
+  resolveDiagramDisplayMetrics,
+  resolveDiagramResizeScroll,
+  type DiagramScrollAnchor,
+} from "./diagram-layout"
 import { artifactExports, artifactLabelFilename, type ArtifactExport } from "../../services/artifact-export"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -23,8 +28,12 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   let stopThemeObserver: (() => void) | undefined
   let renderGeneration = 0
   let viewportFrame: number | undefined
-  let restoreObserver: ResizeObserver | undefined
+  let resizeFrame: number | undefined
+  let viewportObserver: ResizeObserver | undefined
   let activeRenderHost: HTMLDivElement | undefined
+  let scrollAnchor: DiagramScrollAnchor | undefined
+  let lastViewportSize: { width: number; height: number } | undefined
+  let applyingResizeAnchor = false
 
   const cleanupRenderHost = (host?: HTMLDivElement) => {
     const target = host ?? activeRenderHost
@@ -47,26 +56,80 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       dimensions: dimensions(),
     })
 
+  const updateAnchorFromViewport = (target: HTMLDivElement) => {
+    if (!naturalSize() || !renderedSVG() || target.clientWidth <= 0 || target.clientHeight <= 0) return
+    scrollAnchor = captureDiagramScrollAnchor({
+      scrollLeft: target.scrollLeft,
+      scrollTop: target.scrollTop,
+      clientWidth: target.clientWidth,
+      clientHeight: target.clientHeight,
+      scrollWidth: target.scrollWidth,
+      scrollHeight: target.scrollHeight,
+    })
+  }
+
   const restoreViewport = () => {
-    if (!position || !viewport || !renderedSVG()) return
-    if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
+    if (!viewport || !renderedSVG()) return
     const target = viewport
+    if (position) {
+      if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
+      const generation = renderGeneration
+      viewportFrame = requestAnimationFrame(() => {
+        viewportFrame = undefined
+        if (!position || target !== viewport || !target.isConnected || generation !== renderGeneration) return
+        if (target.clientWidth <= 0 || target.clientHeight <= 0) return
+        applyingResizeAnchor = true
+        target.scrollTo({ left: position.left, top: position.top })
+        position = undefined
+        lastViewportSize = { width: target.clientWidth, height: target.clientHeight }
+        updateAnchorFromViewport(target)
+        requestAnimationFrame(() => {
+          applyingResizeAnchor = false
+        })
+      })
+      return
+    }
+    if (target.clientWidth <= 0 || target.clientHeight <= 0) return
+    const nextSize = { width: target.clientWidth, height: target.clientHeight }
+    const resized =
+      lastViewportSize !== undefined &&
+      (Math.abs(nextSize.width - lastViewportSize.width) > 2 || Math.abs(nextSize.height - lastViewportSize.height) > 2)
+    lastViewportSize = nextSize
+    if (!resized) {
+      if (naturalSize() && !scrollAnchor) updateAnchorFromViewport(target)
+      return
+    }
+    if (!naturalSize() || !scrollAnchor) return
+    const anchor = scrollAnchor
+    if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
     const generation = renderGeneration
-    viewportFrame = requestAnimationFrame(() => {
-      viewportFrame = undefined
-      if (!position || target !== viewport || !target.isConnected || generation !== renderGeneration) return
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = undefined
+      if (target !== viewport || !target.isConnected || generation !== renderGeneration || !naturalSize()) return
       if (target.clientWidth <= 0 || target.clientHeight <= 0) return
-      target.scrollTo({ left: position.left, top: position.top })
-      position = undefined
-      restoreObserver?.disconnect()
+      const nextScroll = resolveDiagramResizeScroll({
+        anchor,
+        clientWidth: target.clientWidth,
+        clientHeight: target.clientHeight,
+        scrollWidth: target.scrollWidth,
+        scrollHeight: target.scrollHeight,
+      })
+      applyingResizeAnchor = true
+      target.scrollTo({ left: nextScroll.left, top: nextScroll.top })
+      lastViewportSize = { width: target.clientWidth, height: target.clientHeight }
+      requestAnimationFrame(() => {
+        applyingResizeAnchor = false
+      })
     })
   }
 
   const toggleSize = () => {
     position = undefined
-    restoreObserver?.disconnect()
+    scrollAnchor = undefined
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
+    if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
     viewportFrame = undefined
+    resizeFrame = undefined
     const natural = !naturalSize()
     setNaturalSize(natural)
     if (!viewport) return
@@ -77,11 +140,18 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       if (target !== viewport || !target.isConnected || generation !== renderGeneration || naturalSize() !== natural) {
         return
       }
+      applyingResizeAnchor = true
       if (natural) {
         target.scrollTo({ left: Math.max(0, (target.scrollWidth - target.clientWidth) / 2), top: 0 })
+        lastViewportSize = { width: target.clientWidth, height: target.clientHeight }
+        updateAnchorFromViewport(target)
       } else {
         target.scrollTo({ left: 0, top: 0 })
+        lastViewportSize = { width: target.clientWidth, height: target.clientHeight }
       }
+      requestAnimationFrame(() => {
+        applyingResizeAnchor = false
+      })
     })
   }
 
@@ -160,11 +230,30 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   }
 
   onMount(() => {
-    if (position && viewport) {
-      restoreObserver = new ResizeObserver(restoreViewport)
-      restoreObserver.observe(viewport)
+    const target = viewport
+    const onScroll = () => {
+      if (!target || applyingResizeAnchor || !naturalSize()) return
+      if (!lastViewportSize) {
+        lastViewportSize = { width: target.clientWidth, height: target.clientHeight }
+      }
+      // Ignore layout-driven scroll clamping emitted while viewport dimensions are changing.
+      if (
+        Math.abs(target.clientWidth - lastViewportSize.width) > 2 ||
+        Math.abs(target.clientHeight - lastViewportSize.height) > 2
+      ) {
+        return
+      }
+      updateAnchorFromViewport(target)
+    }
+    if (target) {
+      target.addEventListener("scroll", onScroll, { passive: true })
+      viewportObserver = new ResizeObserver(restoreViewport)
+      viewportObserver.observe(target)
     }
     stopThemeObserver = observeAppliedTheme(render)
+    onCleanup(() => {
+      target?.removeEventListener("scroll", onScroll)
+    })
   })
 
   onCleanup(() => {
@@ -176,8 +265,9 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     renderGeneration += 1
     cleanupRenderHost()
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
+    if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
     stopThemeObserver?.()
-    restoreObserver?.disconnect()
+    viewportObserver?.disconnect()
   })
 
   return (

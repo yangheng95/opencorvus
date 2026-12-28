@@ -32,6 +32,16 @@ function markdownCodeFence(source: string): string {
   return "`".repeat(Math.max(3, longest + 1))
 }
 
+export function resolveArtifactSpaceDisplayedBytes(input: {
+  publishedBytes: number | null
+  localDraftSource?: string
+}): number | null {
+  if (input.localDraftSource !== undefined) {
+    return new TextEncoder().encode(input.localDraftSource).byteLength
+  }
+  return input.publishedBytes
+}
+
 export function formatArtifactSpaceQuoteForChat(input: {
   item: Pick<ArtifactSpaceItem, "title" | "locator" | "sourceDownload">
   localCodeDraft?: {

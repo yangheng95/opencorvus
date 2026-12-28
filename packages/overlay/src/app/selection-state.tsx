@@ -49,6 +49,7 @@ import { dialogStore } from "../store/dialog"
 import { archiveRowKey } from "../services/archive-row-key"
 import type { WorkspaceSettingsDismissal } from "./navigation"
 import { closeConfigDialog } from "../services/config-dialog-control"
+import { closeArtifactWorkspace } from "../utils/top-layer"
 import { runUserNavigation, runMainAsync } from "./diagnostics"
 import { selectWorkLedgerTask, openWorkLedgerMission, openWorkLedgerChat } from "./work-ledger-actions"
 import { foregroundStop, messageStore } from "../store/messages"
@@ -532,6 +533,13 @@ export function createSelectionState() {
       if (!writableComposer()) return false
       const key = panelComposerDraftKey()
       setComposerDraft(key, appendToDraftText(composerDraftText(key), formatted))
+      const openWorkspaces = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-artifact-workspace]:popover-open"),
+      )
+      for (const workspace of openWorkspaces) {
+        workspace.dataset.artifactFocusHandoff = "composer"
+        closeArtifactWorkspace(workspace)
+      }
       const wasExpanded = rightDockExpanded()
       if (wasExpanded) setRightDockExpanded(false)
       const compactSingle =
@@ -546,8 +554,14 @@ export function createSelectionState() {
           textarea.selectionEnd = textarea.value.length
         }
       }
-      if (wasExpanded || compactSingle) requestAnimationFrame(focusComposer)
-      else queueMicrotask(focusComposer)
+      if (openWorkspaces.length > 0 && !wasExpanded && !compactSingle) {
+        focusComposer()
+        requestAnimationFrame(focusComposer)
+      } else if (wasExpanded || compactSingle || openWorkspaces.length > 0) {
+        requestAnimationFrame(focusComposer)
+      } else {
+        queueMicrotask(focusComposer)
+      }
       return true
     }, chatTarget),
   )

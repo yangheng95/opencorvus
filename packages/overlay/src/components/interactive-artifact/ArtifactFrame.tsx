@@ -83,8 +83,10 @@ export function ArtifactFrame(props: {
     const nextImmersive = open && frame.hasAttribute("data-artifact-workspace")
     setImmersive(nextImmersive)
     if (!open) {
+      const handedOffToComposer = frame.dataset.artifactFocusHandoff === "composer"
+      delete frame.dataset.artifactFocusHandoff
       closeArtifactWorkspace(frame)
-      if (wasImmersive) {
+      if (wasImmersive && !handedOffToComposer) {
         const active = document.activeElement
         const shouldRestore = !active || active === document.body || frame.contains(active)
         if (shouldRestore) {

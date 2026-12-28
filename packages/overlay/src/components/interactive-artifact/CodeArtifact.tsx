@@ -53,6 +53,11 @@ export function CodeArtifact(props: {
       kind="Code"
       headerActions={
         <>
+          <Show when={props.payload.editable && modified()}>
+            <span class="msg-artifact-code__modified-badge" data-ui="code-artifact-modified" role="status">
+              {t("artifact.code.modified")}
+            </span>
+          </Show>
           <Show when={isHtmlPreviewable()}>
             <SegmentedControl
               size="sm"
@@ -95,9 +100,6 @@ export function CodeArtifact(props: {
               <p class="msg-artifact-code__note">{t("artifact.code.local_edits")}</p>
             </Show>
           </div>
-          <Show when={props.payload.editable && modified()}>
-            <span>{t("artifact.code.modified")}</span>
-          </Show>
         </div>
         <CodeEditor
           class="msg-artifact-code"

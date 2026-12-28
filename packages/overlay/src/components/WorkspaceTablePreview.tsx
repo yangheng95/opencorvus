@@ -8,7 +8,13 @@ import {
   type DelimitedDocument, type TableCell, type TableEdit, type TableOwner,
 } from "../utils/delimited-text-edit"
 import { graphemePrefix } from "../utils/document-selection"
-import { computeScrollRevealLeft, computeScrollRevealTop, resolveTablePostCommitTarget, type TableCommitAction } from "../utils/table-navigation"
+import {
+  computeScrollRevealLeft,
+  computeScrollRevealTop,
+  resolveTableCancelScrollLeft,
+  resolveTablePostCommitTarget,
+  type TableCommitAction,
+} from "../utils/table-navigation"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
@@ -53,6 +59,7 @@ export function WorkspaceTablePreview(props: {
   let previewRef: HTMLDivElement | undefined
   let input: HTMLTextAreaElement | undefined
   let lastFocusedCell: { sourceRecord: string; column: string; file: string; loadGeneration: number } | undefined
+  let preEditScrollLeft: number | undefined
   let buffer = ""
   let composing = false
 
@@ -71,8 +78,17 @@ export function WorkspaceTablePreview(props: {
     region: HTMLElement | null | undefined,
     committed: { sourceRecord: string; column: string } | undefined,
     action: TableCommitAction,
+    restoreScrollLeft?: number,
   ) {
     if (!committed || !region?.isConnected) return
+    const nextScrollLeft = resolveTableCancelScrollLeft({
+      action,
+      preEditScrollLeft: restoreScrollLeft,
+      currentScrollLeft: region.scrollLeft,
+    })
+    if (nextScrollLeft !== region.scrollLeft) {
+      region.scrollLeft = nextScrollLeft
+    }
     const visibleCells = Array.from(
       region.querySelectorAll<HTMLElement>("td[data-source-record][data-column][tabindex]"),
     )
@@ -189,6 +205,7 @@ export function WorkspaceTablePreview(props: {
   }
   function cancel() {
     input = undefined
+    preEditScrollLeft = undefined
     buffer = ""
     composing = false
     setFailure("")
@@ -236,6 +253,8 @@ export function WorkspaceTablePreview(props: {
     begin(cell) {
       const doc = document()
       if (doc instanceof Error || !editor.ready) return
+      const region = previewRef?.querySelector<HTMLElement>('[role="region"]')
+      preEditScrollLeft = region ? region.scrollLeft : undefined
       props.selection.clear()
       setFailure("")
       buffer = cell.originalValue
@@ -348,6 +367,7 @@ export function WorkspaceTablePreview(props: {
               return
             }
             const { region, committed } = captureEditCellTarget(el)
+            const restoreScrollLeft = preEditScrollLeft
             const action: TableCommitAction = isEscape
               ? "escape"
               : isTab
@@ -357,7 +377,7 @@ export function WorkspaceTablePreview(props: {
                 : "enter"
             if (isEscape) cancel()
             else if (!commit()) return
-            focusPostEditTarget(region, committed, action)
+            focusPostEditTarget(region, committed, action, restoreScrollLeft)
           }} />
         <Button
           type="button"
@@ -379,8 +399,9 @@ export function WorkspaceTablePreview(props: {
           tone="neutral"
           onClick={(event) => {
             const { region, committed } = captureEditCellTarget(input ?? event.currentTarget)
+            const restoreScrollLeft = preEditScrollLeft
             cancel()
-            focusPostEditTarget(region, committed, "escape")
+            focusPostEditTarget(region, committed, "escape", restoreScrollLeft)
           }}
         >
           {t("common.cancel")}

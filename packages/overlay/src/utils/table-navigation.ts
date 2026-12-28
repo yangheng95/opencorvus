@@ -77,3 +77,19 @@ export function computeScrollRevealLeft(input: {
 }): number {
   return revealOffset(input.scrollLeft, input.clientWidth, input.itemLeft, input.itemRight, 0, input.padding ?? 4)
 }
+
+/**
+ * Resolve the horizontal scroll offset to restore when exiting an inline cell
+ * editor: Escape/Cancel restores the pre-edit pan before minimal cell reveal
+ * runs so compact left-hand identifier columns are not left clipped.
+ */
+export function resolveTableCancelScrollLeft(input: {
+  action: TableCommitAction
+  preEditScrollLeft: number | undefined
+  currentScrollLeft: number
+}): number {
+  if (input.action === "escape" && input.preEditScrollLeft !== undefined && Number.isFinite(input.preEditScrollLeft)) {
+    return Math.max(0, Math.round(input.preEditScrollLeft))
+  }
+  return input.currentScrollLeft
+}
