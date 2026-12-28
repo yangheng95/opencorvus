@@ -4,6 +4,24 @@ import { CapabilityRules } from "@/capability/rules"
 import type { Skill } from "./skill"
 import { SkillPlatform } from "./platform"
 import { parseStrictExpirationTimestamp } from "./definition"
+import type { SkillManager } from "./manager"
+
+export function recommendedPolicy(trust: SkillManager.Installed["trust"]): CapabilityRules.Action {
+  return trust === "builtin" ? "allow" : "deny"
+}
+
+// Only automatic ecosystem discovery requires an opt-in. Explicit sources
+// keep their normal assignment defaults. A resolved inventory entry carries
+// the operator's decision even when a caller has no policy table of its own.
+export function skillAdmission(
+  skill: Pick<Skill.Info, "name" | "external_ecosystem"> & Partial<Pick<SkillManager.Installed, "policy" | "recommended_policy">>,
+  rules: CapabilityRules.Ruleset,
+): CapabilityRules.Action {
+  const defaultAction = skill.policy ?? (skill.external_ecosystem !== undefined
+    ? skill.recommended_policy ?? recommendedPolicy("external")
+    : "allow")
+  return CapabilityRules.evaluate("skill", skill.name, [{ permission: "skill", pattern: "*", action: defaultAction }], rules).action
+}
 
 export type SkillDisabledReason =
   | "skill_tool_unavailable"
@@ -63,11 +81,7 @@ export function skillDisabledReason(input: {
     if (Number.isNaN(deadline) || deadline <= (input.now ?? Date.now())) return "permission_denied"
   }
   if (!input.toolAvailable) return "skill_tool_unavailable"
-  if (
-    input.skillPolicy &&
-    CapabilityRules.evaluate("skill", input.skill.name, CapabilityRules.fromConfig({ skill: input.skillPolicy }))
-      .action === "deny"
-  ) {
+  if (skillAdmission(input.skill, CapabilityRules.fromConfig({ skill: input.skillPolicy ?? {} })) === "deny") {
     return "permission_denied"
   }
   if (CapabilityRules.evaluate("skill", input.skill.name, input.runtime.permission).action === "deny") {

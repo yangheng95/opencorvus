@@ -235,6 +235,7 @@ export async function executeBatch(
     await retireStagedPhase1Calls("Phase-1 stream deferred or produced zero local batch calls")
     await abortSpeculativeExecutions(speculativeStepExecutions)
   } else {
+    let observedWorkspace = false
     try {
       await commitStagedPhase1ToolParts(input.abort)
 
@@ -285,7 +286,11 @@ export async function executeBatch(
               })
               return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
             }
-            await observeWorkspaceAccess(call.toolName, call.input)
+            const observation = observeWorkspaceAccess(call.toolName, call.input)
+            if (observation) {
+              await observation
+              observedWorkspace = true
+            }
             admitted.add(call)
           },
           onCompleted: async (call, rawOutput) => {
@@ -364,10 +369,13 @@ export async function executeBatch(
       }
     } finally {
       await settleStepFinish()
-    }
-
-    if (await publishSnapshotPatch()) {
-      await SessionSummary.summarize({ sessionID: input.sessionID })
+      const published = await publishSnapshotPatch()
+      if (published || observedWorkspace) {
+        await SessionSummary.summarize({
+          sessionID: input.sessionID,
+          checkpointOwner: published ? undefined : input.assistantMessage.id,
+        })
+      }
     }
   }
 }

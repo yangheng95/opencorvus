@@ -22,7 +22,7 @@ import { SessionStatus } from "./status"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { SessionPromptLoopFinishedError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
-import { isExecutionCancellationError } from "./prompt/cancellation"
+import { isExecutionCancellationError, type ExecutionCancellationError } from "./prompt/cancellation"
 import { runSessionPrompt } from "./prompt/run"
 import { muteAISdkWarnings } from "@/runtime/ai-sdk-warnings"
 import type { Config } from "@/config/config"
@@ -108,6 +108,19 @@ const { projectMemoryContext } = turn
 type SummaryTarget = compactionControl.SummaryTarget
 
 muteAISdkWarnings()
+
+// An attempt to close an incomplete assistant can itself hit the stop
+// fence. Preserve that request even when publication joins both failures.
+function activationCancellation(error: unknown): ExecutionCancellationError | undefined {
+  if (isExecutionCancellationError(error) && error.source === "dispatch_preparation" &&
+    error.origin.causationEventID && error.origin.wakeID) return error
+  if (error instanceof AggregateError) {
+    for (const cause of error.errors) {
+      const stop = activationCancellation(cause)
+      if (stop) return stop
+    }
+  }
+}
 
 export { visibleChatSkillNames }
 
@@ -426,7 +439,19 @@ export namespace SessionLoop {
     let terminalPublished = false
     let failureStatus: Extract<SessionStatus.Info, { type: "terminal" }> | undefined
     const publishTerminal = async (error: unknown) => {
-      if (isExecutionCancellationError(error) || isExecutionCancellationError(abort.reason)) return true
+      // A locally cancelled prompt already has a receipt and a settlement owner.
+      if (isExecutionCancellationError(abort.reason)) return true
+      const stop = activationCancellation(error)
+      if (isExecutionCancellationError(error) && !stop) return true
+      if (stop) {
+        const occurrence = SessionStatus.executionOccurrence(sessionID)
+        if (occurrence?.owner !== abort) return true
+        log.info("Task stop fenced active execution", { sessionID, diagnostic: stop.diagnostic })
+        await SessionStatus.set(sessionID, { type: "terminal", reason: "aborted", error: stop.origin.reason }, {
+          promptGenerationOwner: abort, inputMessageID: occurrence.inputMessageID, taskID: stop.origin.taskID,
+        })
+        return true
+      }
       failureStatus ??= {
         type: "terminal",
         reason: abort.aborted ? "aborted" : "error",
@@ -498,13 +523,18 @@ export namespace SessionLoop {
                 if (outcome.type === "stop" && !outcome.finalized && (await finalizePrompt())) continue
                 return outcome
               }
-            } catch (error) {
+            } catch (caught) {
+              let error = activationCancellation(caught) ?? caught
               SessionPromptState.beginTermination(sessionID, abort, directory)
               try {
                 await terminalizeIncompleteAssistant({
                   sessionID,
                   owner: abort,
                   error,
+                }).catch(failure => {
+                  const stop = activationCancellation(failure)
+                  if (!stop) throw failure
+                  error = stop
                 })
                 try {
                   terminalPublished = await publishTerminal(error)
@@ -542,11 +572,12 @@ export namespace SessionLoop {
             break
           }
         }
-      } catch (e) {
+      } catch (caught) {
+        const e = activationCancellation(caught) ?? caught
         SessionPromptState.beginTermination(sessionID, abort, directory)
         if (state(directory)[sessionID]?.abort.signal === abort)
           SessionRuntimeContractStore.failConsumedWake(sessionID, e)
-        if (!terminalPublished && !isExecutionCancellationError(e) && !isExecutionCancellationError(abort.reason)) {
+        if (!terminalPublished) {
           try {
             if (!(await lifecycle.reenter({ directory, fn: () => publishTerminal(e) }))) {
               log.error("session prompt terminal status could not re-enter released instance", {

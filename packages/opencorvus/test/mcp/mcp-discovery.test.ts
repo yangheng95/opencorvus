@@ -150,7 +150,8 @@ describe.serial("External cross-ecosystem MCP static discovery and controlled im
           ecosystem: "claude",
           transport: "streamable-http",
           summary: "https://mcp.context7.example/mcp",
-          status: "importable",
+          status: "unsupported",
+          reason: "Global MCP imports cannot store static credentials. Use project scope or an environment reference.",
         })
 
         expect(byName.get("codex_sqlite")).toMatchObject({
@@ -159,7 +160,8 @@ describe.serial("External cross-ecosystem MCP static discovery and controlled im
           transport: "stdio",
           summary: "npx -y @modelcontextprotocol/server-sqlite --token=<redacted>",
           envVarNames: ["SQLITE_TOKEN"],
-          status: "importable",
+          status: "unsupported",
+          reason: "Static command or environment credentials require environment references.",
         })
 
         expect(byName.get("linear_remote")).toMatchObject({

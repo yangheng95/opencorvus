@@ -165,6 +165,7 @@ test.each(["user", "mission"] as const)(
           requestID: origin.requestID,
           reason: origin.reason,
           taskID: target.taskID,
+          wakeID: target.ingress.id,
           causationEventID: event.id,
           ...(origin.missionID ? { missionID: origin.missionID } : {}),
         }
@@ -230,7 +231,7 @@ test("a settled stop wave fences the stopped activation while allowing a newer f
             now: Date.now(),
           }),
         ),
-      ).toThrow(TaskRootActivationSupersededError)
+      ).toThrow(ExecutionCancellationError)
     },
   })
 })

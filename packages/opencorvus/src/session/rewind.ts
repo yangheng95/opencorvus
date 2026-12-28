@@ -1,7 +1,6 @@
 import { FrictionCollector } from "@/rsi/friction-collector"
 import { Database as RewindDatabase, and, eq, sql } from "@/storage/db"
 import { RsiFrictionEventTable } from "@/rsi/rsi.sql"
-import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
 import { NotFoundError } from "@/storage/db"
@@ -12,6 +11,7 @@ import { sha256 } from "@/snapshot/rewind-target"
 import {
   FileCheckpoints,
   type FileCheckpointRecord,
+  type MutationBoundary,
   type RewindFile,
   type RewindReceipt,
   type RewindRestoredEntry,
@@ -178,44 +178,22 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   const offsets = new Map<string, number>()
   let patchCount = 0
   for (const msg of local) {
-    const records = byMessage.get(msg.info.id) ?? []
-    let index = 0
-    // A patch describes the whole tool batch, including any intermediate
-    // checkpoints. The next batch can change the same path independently.
-    function collect(until: number, covered?: Set<string>) {
-      while (index < records.length && records[index]!.createdAt < until) {
-        const record = records[index++]!
-        const files = covered ? record.files.filter(file =>
-          !normalizedPathKeys(file.filePath, worktree).some(key => covered.has(key)),
-        ) : record.files
-        if (files.length) steps.push({ ...record, files })
-      }
-    }
-    let end: { snapshot?: string; time: number } | undefined
+    const boundaries: MutationBoundary[] = []
     for (const part of msg.parts) {
       if (part.type !== "step-start" && part.type !== "step-finish" && part.type !== "patch") continue
       const { timeCreated: time } = requireTimelineEntityOrderKey(part.orderKey, "part", part.id)
-      if (part.type === "step-start") {
-        collect(time)
-        end = undefined
-      } else if (part.type === "step-finish") {
-        end = { snapshot: part.snapshot, time }
-      } else {
-        const covered = new Set<string>()
-        for (const file of part.files) {
-          affectedFiles.add(file)
-          const [key, canonical] = normalizedPathKeys(file, worktree)
-          gitPaths.set(key, file)
-          covered.add(key)
-          if (canonical) covered.add(canonical)
-        }
-        collect((end?.time ?? time) + 1, covered)
-        steps.push({ partID: part.id, hash: part.hash, files: part.files, after: end?.snapshot })
-        patchCount++
-        end = undefined
-      }
+      boundaries.push({ ...part, time })
     }
-    collect(Infinity)
+    for (const { checkpoints, patch, to } of FileCheckpoints.mutationBatches(boundaries, byMessage.get(msg.info.id) ?? [])) {
+      steps.push(...FileCheckpoints.uncovered(checkpoints, patch?.files ?? [], worktree))
+      if (!patch) continue
+      for (const file of patch.files) {
+        affectedFiles.add(file)
+        gitPaths.set(Filesystem.normalizeForCompare(path.resolve(worktree, file)), file)
+      }
+      steps.push({ partID: patch.id, hash: patch.hash, files: patch.files, after: to })
+      patchCount++
+    }
     offsets.set(msg.info.id, steps.length)
   }
 
@@ -226,7 +204,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
       const key = Filesystem.normalizeForCompare(filePath)
       const file = gitPaths.get(key)
       if (file) mixed.set(key, file)
-      else affectedFiles.add(formatRewindDisplayPath(filePath, worktree))
+      else affectedFiles.add(FileCheckpoints.displayPath(filePath, worktree))
     }
   }
 
@@ -326,27 +304,6 @@ async function inspectRewindPendingState(
     }
   }
   return { pendingAffectedFiles, affectedFileOperations, pathObservations }
-}
-
-function formatRewindDisplayPath(file: string, baseDir: string): string {
-  const resolved = path.isAbsolute(file) ? path.resolve(file) : path.resolve(baseDir, file)
-  const resolvedBase = path.resolve(baseDir)
-  const rel = path.relative(resolvedBase, resolved)
-  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-    return rel.replaceAll("\\", "/")
-  }
-  return file
-}
-
-function normalizedPathKeys(file: string, baseDir: string): [string] | [string, string] {
-  const resolved = path.isAbsolute(file) ? path.resolve(file) : path.resolve(baseDir, file)
-  const lexical = Filesystem.normalizeForCompare(resolved)
-  try {
-    const canonical = Filesystem.normalizeForCompare(fs.realpathSync.native(resolved))
-    return canonical === lexical ? [lexical] : [lexical, canonical]
-  } catch {
-    return [lexical]
-  }
 }
 
 function publishRewind(receipt: RewindReceipt) {
@@ -454,7 +411,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
     })
     const skipped = skippedFiles.map((file) =>
       path.isAbsolute(file)
-        ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? formatRewindDisplayPath(file, worktree)
+        ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? FileCheckpoints.displayPath(file, worktree)
         : file.replaceAll("\\", "/"),
     )
     return { applied: revertedFiles.length > 0, skippedFiles: skipped.sort(), forkedSession }

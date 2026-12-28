@@ -309,7 +309,17 @@ export async function loadSkillCatalog<Warning extends object>(
       return
     }
     const containmentRoot = scope === "project" ? (projectScope?.worktree ?? root) : undefined
+    // A definition owns its entire resource tree, independent of glob order,
+    // the names of its subdirectories or whether that definition parses.
+    const roots = new Set(matches.map(match => Filesystem.normalizeForCompare(path.dirname(match))))
+    function nested(match: string) {
+      for (let dir = path.dirname(match); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+        if (roots.has(Filesystem.normalizeForCompare(path.dirname(dir)))) return true
+      }
+      return false
+    }
     for (const match of matches.sort()) {
+      if (nested(match)) continue
       const candidate = await readExternalCandidate(match, scope, ecosystem, containmentRoot)
       if (candidate) out.push(candidate)
     }

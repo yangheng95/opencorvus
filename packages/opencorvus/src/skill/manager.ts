@@ -18,13 +18,13 @@ import { PackageUpdateClient } from "@/package-update/client"
 import { withSkillCatalogMutation, withSkillSourceMutation, withSkillSourceMutations } from "./reference-lock"
 import { SkillMarket } from "./market"
 import { SkillReadDiagnostics } from "./read-diagnostics"
+import { recommendedPolicy, skillAdmission } from "./eligibility"
 import {
   MANIFEST,
   SkillOwnershipError,
   assertPhysicalSkillPath,
   resolveSource,
   trustForSource,
-  recommendedPolicy,
   readManifest,
   managedRoot as managedRootImpl,
   type InventoryInput,
@@ -275,7 +275,7 @@ export namespace SkillManager {
     return Installed.array().parse(
       entries.map((skill) => ({
         ...skill,
-        policy: CapabilityRules.evaluate("skill", skill.name, rules).action,
+        policy: skillAdmission(skill, rules),
       })),
     )
   }
@@ -416,7 +416,9 @@ export namespace SkillManager {
           },
         ],
       }
-      return { targetDir, root: rootWithManifest }
+      // A definition alone conveys no replacement authority over supporting files.
+      const createOnly = root.files.every(file => file.relativePath === "SKILL.md" || file.relativePath === MANIFEST)
+      return { targetDir, root: rootWithManifest, createOnly }
     })
     if (new Set(targets.map((item) => item.targetDir)).size !== targets.length) {
       throw new ImportError({

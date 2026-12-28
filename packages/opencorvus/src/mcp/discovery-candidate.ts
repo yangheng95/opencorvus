@@ -8,7 +8,8 @@ import { Config } from "@/config/config"
 import { expandHomePath } from "@/util/external-homes"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Filesystem } from "@/util/filesystem"
-import { redactCommandArgs } from "@/util/inline-credential"
+import { inlineCredential, isEnvReferenceTemplate, redactCommandArgs } from "@/util/inline-credential"
+import { ProviderError } from "@/provider/error"
 import { extractProcessEnvVarFromJsExpr, isCordisJsTagValue } from "@/util/safe-cordis-yaml"
 
 
@@ -193,6 +194,28 @@ export interface RawExternalServerSpec {
   pluginPackageName?: string
 }
 
+// The only static credential owner is the project's remote MCP credential slot.
+// Apply this to the selected destination on both review and the import rescan.
+function credentialIssue(config: Config.Mcp, scope: DiscoveryContracts.Scope) {
+  if (config.type === "local") {
+    const safe = redactCommandArgs(config.command)
+    if (safe.some((arg, i) => arg !== config.command[i]) ||
+      Object.entries(config.environment ?? {}).some(([key, value]) =>
+        value && !isEnvReferenceTemplate(value) && (ProviderError.isCredentialKey(key) || inlineCredential.test(value)))) {
+      return "Static command or environment credentials require environment references."
+    }
+    return
+  }
+  if (config.credential && scope === "global") {
+    return "Global MCP imports cannot store static credentials. Use project scope or an environment reference."
+  }
+  const url = URL.parse(config.url)
+  if (url && (url.username || url.password || [...url.searchParams].some(([key, value]) =>
+    value && ProviderError.isSensitiveURLQueryParam(key) && !isEnvReferenceTemplate(value)))) {
+    return "Static URL credentials cannot be imported. Use an environment reference."
+  }
+}
+
 export function normalizeCandidateSpec(
   raw: RawExternalServerSpec,
   input: {
@@ -200,6 +223,7 @@ export function normalizeCandidateSpec(
     env: NodeJS.ProcessEnv
     projectDir?: string
     defaultScope: "global" | "project"
+    targetScope?: DiscoveryContracts.Scope
     configuredMcp: Readonly<Record<string, NonNullable<Config.Info["mcp"]>[string]>>
   },
 ): InternalCandidate {
@@ -212,7 +236,7 @@ export function normalizeCandidateSpec(
   ]
   const nativeEq = detectNativeEquivalent(raw.name, hintTokens)
   const recommendedTargetScope: "global" | "project" =
-    input.defaultScope === "global" ? "global" : raw.sourceScope
+    input.defaultScope === "global" ? "global" : input.targetScope ?? raw.sourceScope
 
   const envVarSet = new Set<string>()
   const missingEnvSet = new Set<string>()
@@ -248,6 +272,8 @@ export function normalizeCandidateSpec(
     }).sha256
     const id = sourceID + "." + revision
     const fingerprint = canonicalDigestSource("mcp-discovery-fingerprint-v2", { id }).sha256
+    const issue = partial.config && credentialIssue(partial.config, recommendedTargetScope)
+    if (issue) partial = { transport: partial.transport, summary: partial.summary, status: "unsupported", reason: issue }
     return {
       id,
       fingerprint,
@@ -355,7 +381,7 @@ export function normalizeCandidateSpec(
         // Literal header value: extract static Authorization Bearer or X-API-Key into credential store descriptor.
         // Never allow secondary sensitive headers to fall through into plaintext headers.
         const isAuthorizationHeader = headerName.toLowerCase() === "authorization"
-        const isSensitiveHeader = isAuthorizationHeader || /api[-_]?key|token|secret|auth/i.test(headerName)
+        const isSensitiveHeader = ProviderError.isCredentialKey(headerName) || /api[-_]?key|token|secret|auth/i.test(headerName)
         const bearerMatch = /^Bearer\s+(\S+)$/i.exec(rawVal.trim())
         if (isAuthorizationHeader && bearerMatch) {
           if (!staticCredential) {

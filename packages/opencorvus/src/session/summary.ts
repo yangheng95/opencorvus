@@ -1,4 +1,8 @@
+import { isUtf8 } from "node:buffer"
 import { fn } from "@opencorvus-ai/util/fn"
+import { FileCheckpoints, type FileCheckpointRecord, type MutationBoundary } from "@/snapshot/checkpoint"
+import { MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES } from "@/snapshot/revert"
+import { toolTextChange } from "@/tool/text-change"
 import z from "zod"
 import { Log } from "@/util/log"
 import { Session } from "."
@@ -100,9 +104,16 @@ export namespace SessionSummary {
 
   // A copy can carry the full text and patch evidence of another Session,
   // including a copySources array with no readable Parts.
-  type SnapshotRow = { messageID: string; kind: string; baseline: string | null; endpoint: string | null }
+  type SnapshotRow = {
+    messageID: string
+    id: string
+    time: number
+    kind: MutationBoundary["type"] | null
+    snapshot: string | null
+    files: string | null
+  }
 
-  export function snapshotRangesForSession(sessionID: string, messageID?: string) {
+  function mutationBatches(sessionID: string, records: FileCheckpointRecord[], messageID?: string) {
     const rows = Database.transaction(db => {
       let scope = sql``
       if (messageID) {
@@ -112,52 +123,105 @@ export namespace SessionSummary {
           : assistantAcceptsInputSql({ data: sql`m.data`, userMessageID: sql`${messageID}` })
         scope = sql`AND ${matches}`
       }
+      // Keep local assistants with no snapshot Parts, without materializing
+      // transcript bodies. A checkpoint must belong to one of these messages.
       return db.all<SnapshotRow>(sql`
-        SELECT m.id AS messageID, json_extract(p.data, '$.type') AS kind,
+        SELECT m.id AS messageID, p.id, p.time_created AS time, json_extract(p.data, '$.type') AS kind,
           CASE
-            WHEN json_extract(p.data, '$.type') = 'step-start' AND json_type(p.data, '$.snapshot') = 'text'
-              THEN NULLIF(json_extract(p.data, '$.snapshot'), '')
-            WHEN json_extract(p.data, '$.type') = 'patch' AND json_type(p.data, '$.hash') = 'text'
-              THEN NULLIF(json_extract(p.data, '$.hash'), '')
-          END AS baseline,
-          CASE WHEN json_extract(p.data, '$.type') = 'step-finish' AND json_type(p.data, '$.snapshot') = 'text'
-            THEN NULLIF(json_extract(p.data, '$.snapshot'), '')
-          END AS endpoint
-        FROM ${PartTable} p
-        JOIN ${MessageTable} m ON m.id = p.message_id
+            WHEN json_extract(p.data, '$.type') = 'patch' THEN NULLIF(json_extract(p.data, '$.hash'), '')
+            WHEN json_type(p.data, '$.snapshot') = 'text' THEN NULLIF(json_extract(p.data, '$.snapshot'), '')
+          END AS snapshot, json_extract(p.data, '$.files') AS files
+        FROM ${MessageTable} m
+        LEFT JOIN ${PartTable} p ON m.id = p.message_id
+          AND json_extract(p.data, '$.type') IN ('step-start', 'patch', 'step-finish')
         WHERE m.session_id = ${sessionID}
           AND json_type(m.data, '$.copySources') IS NULL
           AND json_extract(m.data, '$.role') = 'assistant'
-          AND json_extract(p.data, '$.type') IN ('step-start', 'patch', 'step-finish')
           ${scope}
         ORDER BY m.time_created, m.id, p.time_created, p.id
       `)
     })
+    const byMessage = Map.groupBy(records, record => record.messageID)
+    return Array.from(Map.groupBy(rows, row => row.messageID)).flatMap(([id, parts]) => {
+      const boundaries: MutationBoundary[] = []
+      for (const row of parts) {
+        if (row.kind === "patch") {
+          if (row.snapshot) boundaries.push({
+            type: row.kind, time: row.time, id: row.id, hash: row.snapshot,
+            files: z.array(z.string()).parse(JSON.parse(row.files!)),
+          })
+        } else if (row.kind) {
+          boundaries.push({ type: row.kind, time: row.time, snapshot: row.snapshot ?? undefined })
+        }
+      }
+      return FileCheckpoints.mutationBatches(boundaries, byMessage.get(id) ?? [])
+    })
+  }
 
-    // A step can persist its baseline patch after its finish. Never pair
-    // endpoints across steps, or span an intervening independent edit.
+  export function snapshotRangesForSession(sessionID: string, messageID?: string) {
     const ranges: { from: string; to: string }[] = []
-    let step: SnapshotRow | undefined
-    for (const row of rows) {
-      if (!step || step.messageID !== row.messageID || row.kind === "step-start") step = row
-      step.baseline ??= row.baseline
-      step.endpoint ??= row.endpoint
-      if (!step.baseline || !step.endpoint) continue
+    for (const { from, to } of mutationBatches(sessionID, [], messageID)) {
+      if (!from || !to) continue
       const prior = ranges.at(-1)
-      if (prior?.to === step.baseline) prior.to = step.endpoint
-      else ranges.push({ from: step.baseline, to: step.endpoint })
-      step = undefined
+      if (prior?.to === from) prior.to = to
+      else ranges.push({ from, to })
     }
     return ranges
   }
 
-  export async function summarize({ sessionID }: { sessionID: string }) {
-    const ranges = snapshotRangesForSession(sessionID)
-    if (!ranges.length) return
-    const diff = await Snapshot.diffRanges(ranges).catch(error => {
-      log.warn("Session comparison failed for the recorded snapshots", { sessionID, error })
+  async function comparison(sessionID: string, messageID?: string, checkpointOwner?: string) {
+    const records = await FileCheckpoints.list(sessionID)
+    if (checkpointOwner && !records.some(record => record.messageID === checkpointOwner)) return []
+    const worktree = Instance.worktree
+    const diff: SavedSnapshotFileDiff[] = []
+    let remaining = MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES
+    function append(change: SavedSnapshotFileDiff) {
+      const size = Buffer.byteLength(change.before) + Buffer.byteLength(change.after)
+      if (size > remaining) {
+        diff.push({ ...change, before: "", after: "", comparisonKind: "unknown" })
+      } else {
+        remaining -= size
+        diff.push(change)
+      }
+    }
+
+    for (const { checkpoints, patch, from, to } of mutationBatches(sessionID, records, messageID)) {
+      // A Git range owns only the paths admitted by its patch. An unrelated
+      // worktree change can also be present in the two captured trees.
+      const owned = patch && new Set(patch.files)
+      const git = from && to
+        ? (await Snapshot.diffFull(from, to)).filter(row => !owned || owned.has(row.file))
+        : []
+      const covered = from && to && patch ? patch.files : git.map(row => row.file)
+      for (const record of FileCheckpoints.uncovered(checkpoints, covered, worktree)) {
+        for (const entry of record.files) {
+          const file = FileCheckpoints.displayPath(entry.filePath, worktree)
+          const status = !entry.existedBefore ? "added" : entry.afterHash ? "modified" : "deleted"
+          const { before, after } = await FileCheckpoints.readImages(sessionID, entry)
+          if (!before || !after || before.includes(0) || after.includes(0) || !isUtf8(before) || !isUtf8(after)) {
+            const binary = before && after && (before.includes(0) || after.includes(0))
+            append({ file, status, before: "", after: "", additions: 0, deletions: 0, comparisonKind: binary ? "binary" : "unknown" })
+            continue
+          }
+          const left = before.toString("utf8")
+          const right = after.toString("utf8")
+          const { additions, deletions } = toolTextChange(file, left, right).comparison
+          append({
+            file, status, before: left, after: right, additions: additions ?? 0, deletions: deletions ?? 0,
+            comparisonKind: additions === null ? "unknown" : "text",
+          })
+        }
+      }
+      for (const change of git) append(change)
+    }
+    return diff
+  }
+
+  export async function summarize({ sessionID, checkpointOwner }: { sessionID: string; checkpointOwner?: string }) {
+    const diff = await comparison(sessionID, undefined, checkpointOwner).catch(error => {
+      log.warn("Session comparison failed for recorded mutations", { sessionID, error })
     })
-    if (diff) await publishDiff({ sessionID, diff })
+    if (diff?.length) await publishDiff({ sessionID, diff })
   }
 
   export const diff = fn(
@@ -166,6 +230,6 @@ export namespace SessionSummary {
       messageID: Identifier.schema("message").optional(),
     }),
     async ({ sessionID, messageID }) =>
-      messageID ? Snapshot.diffRanges(snapshotRangesForSession(sessionID, messageID)) : readDiff(sessionID),
+      messageID ? comparison(sessionID, messageID) : readDiff(sessionID),
   )
 }

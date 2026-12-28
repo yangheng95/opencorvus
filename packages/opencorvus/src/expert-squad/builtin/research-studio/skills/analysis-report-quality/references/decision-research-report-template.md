@@ -1,85 +1,47 @@
 # Decision Research Report Template
 
-This is the required information architecture for a substantial Work or Research Studio report. Preserve the section order and required fields, and validate the completed model against `decision-research-report.schema.json` before rendering. Omit a section only when its applicability is explicitly recorded in the report model; do not replace it with an invented section.
+Use one `report` object with `template_id: "decision-research-report/v1"`, a nonempty `title`, `report_kind`, `primary_surface` and `stage`. Validate it against `decision-research-report.schema.json` with a Draft 2020-12 validator. Choose the writing responsibility and medium independently.
 
-## Report model
+## Content before rendering
 
-Populate these fields before rendering:
+At `stage: "content"`, supply the narrative and applicable evidence. Leave delivery resources for the delivered revision.
 
-```yaml
-report:
-  title: ""
-  decision_question: ""
-  audience: ""
-  publication_date: ""
-  template_id: "decision-research-report/v1"
-  primary_surface: "standalone_html | markdown"
-  section_applicability: {}
-  scope:
-    population: ""
-    geography: ""
-    period: ""
-    currency_and_units: ""
-    exclusions: []
-  data_vintage: ""
-  executive_answer: ""
-  decision_bullets: []
-  confidence: "high | medium | low"
-  analysis_modes: ["transaction | time_series | other"]
-  transaction_analysis:
-    taxonomy:
-      merchandise: {}
-      return: {}
-      shipping: {}
-      discount: {}
-      fee: {}
-      voucher: {}
-      bad_debt_accounting_adjustment: {}
-      unknown: {}
-    primary_population_rule: ""
-    unresolved_rows: []
-    sensitivity_results: []
-    reconciliation: ""
-  time_series_analysis:
-    date_support:
-      observed_activity: []
-      structural_non_operating: []
-      confirmed_zero_activity: []
-      data_gap: []
-    business_calendar_evidence: []
-    anomaly_validation:
-      parameters: ""
-      sensitivity_results: []
-      known_event_recovery: ""
-      false_positive_review: ""
-  kpis: []
-  findings: []
-  evidence_modules: []
-  comparisons: []
-  recommendations: []
-  limitations: []
-  methods: []
-  sources: []
-  reproducibility_resources: []
-```
+- `direct-writing` requires a faithful `body` and `sources` with a title and precise pointer to each supplied passage. Preserve the requested structure, wording constraints, attribution and uncertainty. Derive the presentations directly from this prose. The decision sequence below is specific to research.
+- `decision-research` requires the decision question, audience, publication date, scope, data vintage, executive answer, confidence, analysis modes, section applicability and the evidence-backed sections below. Scope names the population, period and exclusions, with geography when relevant and currency and units for quantitative work.
 
-`template_id` and the fixed page sequence are immutable renderer inputs. All sections except comparative evidence are required for a substantial report; comparative evidence needs either `required` or a concrete `not_applicable_reason`. The declared `analysis_modes` determine which structured quality object is mandatory. A non-applicable transaction or time-series object contains only `not_applicable_reason`; it cannot replace the required taxonomy or date-support evidence when that mode is declared. `decision_bullets` contains three to five bounded decisions or implications. `kpis` contains four to eight decision metrics, and `findings` contains three to seven ranked findings. Every KPI requires `label`, `value`, `unit`, `period`, `definition`, `claim_id`, `evidence_ref`, and `change_context`. Every finding requires `headline`, `claim_id`, `evidence_ref`, `interpretation`, `confidence`, `decision_implication`, and either one `evidence_module_ref` or an explicit `no_visual_reason`.
+Use `primary_surface: "markdown"` for text reports of any depth. Use `standalone_html` only when the requested delivery is browser-visible. The same content supplies the archive, inline document and any browser report.
+
+## Decision research evidence
+
+Set `section_applicability` in the sequence below. Mark each applicable section `required`. For an inapplicable scorecard or comparison, record `{"not_applicable_reason": "..."}` explaining why. Use an empty `comparisons` array when comparison is inapplicable.
+
+- Use `analysis_modes: ["qualitative"]` for interpretive synthesis. Explain why the scorecard is inapplicable. Keep sources, method and limitations concrete.
+- For quantitative analysis, choose the applicable modes from `transaction`, `time_series` and `quantitative` (other calculations). Supply the verified key performance indicators (KPIs) in `kpis`. Each needs a label, numeric value, unit, period, definition, claim identifier, evidence reference and change context. Supply `transaction_analysis` and `time_series_analysis` only for their respective modes.
+- Each finding states the headline, claim identifier, evidence reference, interpretation, confidence and decision implication. Link it to a real `evidence_module_ref` or state an explicit `no_visual_reason`. Use `evidence_modules: []` when all findings are better supported in prose.
 
 Every transaction class records evidence, primary-population treatment, record count, and amount. The classification object must close merchandise, returns, shipping, discounts, fees, vouchers, bad-debt/accounting adjustments, and unknown rows, then state the primary rule, unresolved rows, sensitivity results, and source-total reconciliation. Time-series analysis must classify the date support and record business-calendar evidence plus anomaly parameters, sensitivity, known-event recovery, and false-positive review.
 
-`evidence_modules` is the single typed plan for chart and table evidence used by every renderer. Each module declares its stable `module_id`, `kind`, `data_ref`, conclusion-led `title`, contextual `subtitle`, population, period, unit, claim identifiers, source note, takeaway, and `presentation`. The presentation records the analytical `form`, encodings, direct annotation or decision-row emphasis, color semantics, and an accessibility description. A renderer may change implementation details for its medium, but it must not invent a second evidence plan or silently change these semantics. Every recommendation requires `action`, `evidence_claim_ids`, `expected_effect`, `owner_or_decision_maker`, `priority`, `time_horizon`, and `risk_or_tradeoff`. For standalone HTML, resource roles include exactly one primary report, report model, and Markdown archive plus reproducibility and visual-review evidence.
+`evidence_modules` is the single typed plan for chart and table evidence used by every renderer. Each module declares its stable `module_id`, `kind`, `data_ref`, conclusion-led `title`, contextual `subtitle`, population, period, unit, claim identifiers, source note, takeaway, and `presentation`. The presentation records the analytical `form`, encodings, direct annotation or decision-row emphasis, color semantics, and an accessibility description. A renderer may change implementation details for its medium, but it must not invent a second evidence plan or silently change these semantics. Every recommendation requires `action`, `evidence_claim_ids`, `expected_effect`, `owner_or_decision_maker`, `priority`, `time_horizon`, and `risk_or_tradeoff`.
 
-## Fixed page sequence
+## Decision research reading order
 
-1. **Report masthead** — title, decision question, audience, data period, publication date, and confidence badge.
-2. **Executive answer** — one bounded answer paragraph followed by three to five decision bullets. Never open with methodology.
-3. **KPI scorecard** — four to eight decision-relevant metrics, each with definition and comparison context; numbers without a denominator or period are invalid.
-4. **Critical findings** — three to seven ranked finding modules. Each module pairs a concise conclusion and evidence explanation with its chart or table, then states the decision implication.
-5. **Comparative evidence** — the small number of segments, cohorts, alternatives, or periods required to understand the findings. Use a formatted table when exact lookup matters.
+1. **Report masthead** — title, decision question, audience, data period, publication date and confidence.
+2. **Executive answer** — one bounded answer paragraph and one to five supported decisions or implications.
+3. **KPI scorecard** — for quantitative work, one to eight decision-relevant metrics with definitions and context. Include only supported measures.
+4. **Critical findings** — one to seven ranked findings with evidence, interpretation, applicable visual and decision implication.
+5. **Comparative evidence** — when required, show the segments, cohorts, alternatives or periods needed to interpret the findings.
 6. **Recommended actions** — a priority-ordered action matrix tied to accepted claim identifiers, expected effect, owner, horizon, and tradeoff.
 7. **Risks, limitations, and unresolved questions** — separate data limits, method sensitivity, contrary evidence, and decisions still requiring judgment.
-8. **Method and reproducibility** — source population, transformations, formulas or algorithms, validation, canonical tables, and runnable resources.
+8. **Method and reproducibility** — inputs, transformations and validation. For calculations include formulas or algorithms, canonical tables and runnable resources.
 9. **Source notes** — direct source pointers, retrieval dates for volatile facts, and claim mappings.
+
+## Delivery evidence
+
+After rendering, reread the actual outputs. For browser delivery, inspect real captures and correct defects first. Keep the narrative unchanged when adding evidence. Validate the same model at `stage: "delivery"` with `reproducibility_resources`.
+
+- Record each file by `role`, project-relative `path` and `description`. Include exactly one `report_model` and one `markdown_archive`. The archive is primary for Markdown.
+- Quantitative research also requires `reproducibility` resources covering executed analysis and canonical result tables. Include other delivered media as `supporting_evidence`.
+- Only for browser-visible delivery, include exactly one `primary_report` pointing to the standalone HTML file and at least one `visual_review`. Each review records the exact `browser_preview_capture` evidence locator in `capture_locator` and the Writer's inspection notes in `description`. Keep the locator intact with its source, artifact identity, catalog revision and digest. The Orchestrator inspects fresh images independently after publication and records its verdict against that revision.
 
 ## Chart grammar
 

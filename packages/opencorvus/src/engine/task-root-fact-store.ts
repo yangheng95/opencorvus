@@ -23,7 +23,7 @@ import {
   type TaskRootIngressProjection,
 } from "./task-root-ingress-reducer"
 import { listTaskStopWavesInTransaction, taskStopCoversIngress } from "./task-stop-fence"
-import { taskCancellationAuthorityExecutionErrorInTransaction } from "./cancellation-projection"
+import { taskStopExecutionError } from "./cancellation-projection"
 import { TaskRootActivationSupersededError, TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
 import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
 import { requireExecutableTask } from "./task"
@@ -202,11 +202,10 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
   if (taskDeletedInTransaction(db, ingress.task_id)) throw new TaskDeletedError(ingress.task_id)
   requireExecutableTask(db, ingress.task_id)
   const stops = listTaskStopWavesInTransaction(db, ingress.task_id)
-  const stoppedIngress = stops.some(
-    (wave) =>
-      wave.settledEventID !== undefined &&
-      taskStopCoversIngress(wave, { executionEpoch: ingress.execution_epoch, sequence: ingress.sequence }),
-  )
+  // Later stop waves also cover older prefixes. Keep the first request
+  // that actually stopped this ingress, even after its lease was handed back.
+  const frontier = { executionEpoch: ingress.execution_epoch, sequence: ingress.sequence }
+  const settledStop = stops.find(wave => wave.settledEventID && taskStopCoversIngress(wave, frontier))
   const pendingStop = stops.find((wave) => !wave.settledEventID)
   const policy = db
     .select({ absoluteDeadline: EngineTaskRootIngressPolicyTable.absolute_deadline })
@@ -237,21 +236,18 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
       policy.absoluteDeadline !== null &&
       input.now >= policy.absoluteDeadline) ||
     activationConsumed ||
-    stoppedIngress ||
+    settledStop ||
     (pendingStop !== undefined && !input.allowAcceptedActivitySettlement)
   ) {
-    const permanent = activationConsumed || stoppedIngress || latest?.lease.id !== lease.id || latest.released
+    const superseded = activationConsumed || latest?.lease.id !== lease.id
+    const stop = settledStop ?? pendingStop
+    if (!superseded && stop && stop.requestEventID !== stop.settledEventID && taskStopCoversIngress(stop, frontier)) {
+      throw taskStopExecutionError(ingress.task_id, stop, `Task-root activation ${input.activationID}`, ingress.id)
+    }
+    const permanent = superseded || settledStop !== undefined || latest.released
     const detail =
       `Task-root activation fence rejected ${input.activationID}; ` +
-      `latest=${latest?.lease.id ?? "none"} released=${latest?.released} expiry=${lease.expires_at} deadline=${policy.absoluteDeadline ?? "none"} consumed=${activationConsumed} stopped=${stoppedIngress} pendingStop=${pendingStop?.requestEventID ?? "none"}`
-    if (!permanent) {
-      const cancellation = taskCancellationAuthorityExecutionErrorInTransaction(
-        db,
-        ingress.task_id,
-        `Task-root activation ${input.activationID}`,
-      )
-      if (cancellation) throw cancellation
-    }
+      `latest=${latest?.lease.id ?? "none"} released=${latest?.released} expiry=${lease.expires_at} deadline=${policy.absoluteDeadline ?? "none"} consumed=${activationConsumed} stopped=${Boolean(settledStop)} pendingStop=${pendingStop?.requestEventID ?? "none"}`
     throw permanent ? new TaskRootActivationSupersededError(ingress.id, detail) : new Error(detail)
   }
   return {

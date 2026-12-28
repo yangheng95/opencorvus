@@ -14,6 +14,9 @@ import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { isProjectedWorkerRuntimeContract, sessionRuntimeToolOwner, SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { runtimeToolOwnerIDs } from "@/session/runtime-tool-owner"
 import { SkillManager } from "@/skill/manager"
+import { ConversationCapability } from "@/conversation/capability"
+import { skillAdmission } from "@/skill/eligibility"
+import { CapabilityRules } from "@/capability/rules"
 import { ToolCapabilityInventory } from "@/tool/capability-inventory"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityCatalogCache, type CapabilityCatalogSnapshot } from "@/capability/catalog"
@@ -196,11 +199,19 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
         }),
       ...projectedRefs.filter((ref) => ref.kind.startsWith("mcp_")).map((ref) => descriptorForProjectedRef(ref)),
     ]
+    const skillRules = CapabilityRules.fromConfig({ skill: input.config.skill_policy ?? {} })
     const taskViews = taskDescriptors
       .filter((entry) => projectedDiscoverableRefKeys.has(CapabilityRefCodec.encode(entry.ref)))
       .map((entry) => {
         if ((entry.ref.kind === "tool" || entry.ref.kind === "mcp_tool") && !visibleToolIDs.has(entry.ref.local_ref)) {
           return undefined
+        }
+        const skill = entry.ref.kind === "skill" && skillByRef.get(entry.ref.local_ref)
+        if (skill && skillAdmission(skill, skillRules) === "deny") {
+          return view({
+            descriptor: entry, caller, availability: "denied",
+            nextOwner: { kind: "unavailable", reason: "permission_denied" },
+          })
         }
         if (!entry.ref.kind.startsWith("mcp_")) {
           return view({ descriptor: entry, caller, availability: "visible" })
@@ -372,6 +383,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
       }),
     )
     const installedByName = new Map(installed.skills.map((skill) => [skill.name, skill]))
+    const hasSkillOwner = ConversationCapability.isAgentID(input.agentID)
     addPublication(publications, {
       ownerRef: "skill-manager",
       // Expiry and project discovery can change the inventory between durable publications.
@@ -382,6 +394,12 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
       descriptors: skillDescriptors,
       views: skillDescriptors.map((entry) => {
         const policy = installedByName.get(entry.ref.local_ref)!.policy
+        if (!hasSkillOwner) {
+          return view({
+            descriptor: entry, caller, availability: "unavailable",
+            nextOwner: { kind: "unavailable", reason: `Native ${input.agentID} has no Skill assignment owner.` },
+          })
+        }
         const projected = projectedSkillNames.has(entry.ref.local_ref)
         return view({
           descriptor: entry,

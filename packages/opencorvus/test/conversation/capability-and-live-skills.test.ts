@@ -20,7 +20,7 @@ import * as SkillSummary from "@/skill/catalog-summary"
 import { SkillManager } from "@/skill/manager"
 import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
+import { controlledProviderRequestKind, startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 
 interface CapturedChatRequest {
   system: string
@@ -387,6 +387,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
         fn: async () => {
           // Configure real local streaming provider & disable built-in MCP servers in this focused skill streaming test.
           await Config.updateProjectPatch({
+            skill_policy: { "worker-audit": "allow", "ledger-review": "allow", "external-boundary": "allow" },
             provider: {
               "local-live-skills": {
                 name: "Local Live Skills Provider",
@@ -428,7 +429,9 @@ describe("Phase 2: independent capability configuration & live replacement skill
             model: modelRef,
             parts: [{ type: "text", text: "Turn 1 baseline" }],
           })
-          const turn1System = providerServer.requests[0]!.system
+          // Compare the authorized Skill catalog on conversation requests only.
+          const turns = () => providerServer.requests.filter(request => controlledProviderRequestKind(request.messages) === "prompt")
+          const turn1System = turns()[0]!.system
           expect(turn1System).toContain("- research-report:")
           expect(turn1System).toContain("- custom-audit: Custom audit version one.")
           expect(turn1System).toContain(`- worker-audit: ${externalDescription}`)
@@ -452,7 +455,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
             model: modelRef,
             parts: [{ type: "text", text: "Turn 2 after disabling research-report" }],
           })
-          const turn2Req = providerServer.requests[1]!
+          const turn2Req = turns()[1]!
           expect(turn2Req.system).toBe(turn1System)
 
           const messagesAfterTurn2 = await Session.messages({ sessionID: session.id })
@@ -489,7 +492,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
             model: modelRef,
             parts: [{ type: "text", text: "Turn 3 unchanged" }],
           })
-          expect(providerServer.requests[2]!.system).toBe(turn1System)
+          expect(turns()[2]!.system).toBe(turn1System)
           const catalogPartsTurn3 = (await Session.messages({ sessionID: session.id }))
             .flatMap((m) => m.parts)
             .filter(
@@ -514,7 +517,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
             model: modelRef,
             parts: [{ type: "text", text: "Turn 4 description updated" }],
           })
-          expect(providerServer.requests[3]!.system).toBe(turn1System)
+          expect(turns()[3]!.system).toBe(turn1System)
           const catalogPartsTurn4 = (await Session.messages({ sessionID: session.id }))
             .flatMap((m) => m.parts)
             .filter(
@@ -542,7 +545,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
             model: modelRef,
             parts: [{ type: "text", text: "Turn 5 empty skill catalog" }],
           })
-          expect(providerServer.requests[4]!.system).toBe(turn1System)
+          expect(turns()[4]!.system).toBe(turn1System)
           const catalogPartsTurn5 = (await Session.messages({ sessionID: session.id }))
             .flatMap((m) => m.parts)
             .filter(
@@ -569,7 +572,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
             model: modelRef,
             parts: [{ type: "text", text: "Turn 6 re-enable research-report" }],
           })
-          expect(providerServer.requests[5]!.system).toBe(turn1System)
+          expect(turns()[5]!.system).toBe(turn1System)
           const catalogPartsTurn6 = (await Session.messages({ sessionID: session.id }))
             .flatMap((m) => m.parts)
             .filter(

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { randomUUID } from "node:crypto"
+import { realpathSync } from "node:fs"
 import { lstat, mkdir, open, readdir, readFile, rm, unlink } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -66,6 +67,84 @@ const checkpointManifest = z.array(z.object({
 
 type FileCheckpointEntry = z.infer<typeof checkpointEntry>
 export type FileCheckpointRecord = z.infer<typeof checkpointManifest>[number]
+
+export type MutationBoundary =
+  | { type: "step-start" | "step-finish"; time: number; snapshot?: string }
+  | { type: "patch"; time: number; id: string; hash: string; files: string[] }
+
+type MutationBatch = {
+  checkpoints: FileCheckpointRecord[]
+  patch?: Extract<MutationBoundary, { type: "patch" }>
+  from?: string
+  to?: string
+}
+
+// Parts and checkpoint records are separate ordered streams. A finish can
+// precede its patch. Its timestamp still closes the batch, inclusively.
+function mutationBatches(parts: readonly MutationBoundary[], records: readonly FileCheckpointRecord[]) {
+  const batches: MutationBatch[] = []
+  let index = 0
+  let start: string | undefined
+  let finish: { time: number; snapshot?: string } | undefined
+  let patch: MutationBatch["patch"]
+  function collect(until: number) {
+    const first = index
+    while (index < records.length && records[index]!.createdAt < until) index++
+    const checkpoints = records.slice(first, index)
+    if (checkpoints.length || patch || (start && finish?.snapshot)) {
+      batches.push({ checkpoints, patch, from: patch?.hash ?? start, to: finish?.snapshot })
+    }
+    start = undefined
+    finish = undefined
+    patch = undefined
+  }
+  function closeStep() {
+    if (finish || patch) collect((finish?.time ?? patch!.time) + 1)
+  }
+  for (const part of parts) {
+    if (part.type === "step-start") {
+      closeStep()
+      collect(part.time)
+      start = part.snapshot
+    } else if (part.type === "patch") {
+      if (patch) closeStep()
+      patch = part
+    } else {
+      if (finish) closeStep()
+      finish = part
+    }
+    if (finish && patch) closeStep()
+  }
+  closeStep()
+  collect(Infinity)
+  return batches
+}
+
+function displayPath(file: string, baseDir: string) {
+  const relative = path.relative(baseDir, path.resolve(baseDir, file))
+  return relative && relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+    ? relative.replaceAll("\\", "/") : file
+}
+
+function pathKeys(file: string, baseDir: string) {
+  const resolved = path.resolve(baseDir, file)
+  const lexical = Filesystem.normalizeForCompare(resolved)
+  try {
+    const canonical = Filesystem.normalizeForCompare(realpathSync.native(resolved))
+    return canonical === lexical ? [lexical] : [lexical, canonical]
+  } catch {
+    return [lexical]
+  }
+}
+
+function uncovered(records: FileCheckpointRecord[], paths: readonly string[], worktree: string) {
+  if (!records.length || !paths.length) return records
+  const covered = new Set(paths.flatMap(file => pathKeys(file, worktree)))
+  return records.flatMap(record => {
+    const files = record.files.filter(file => !pathKeys(file.filePath, worktree).some(key => covered.has(key)))
+    return files.length ? [{ ...record, files }] : []
+  })
+}
 
 class FileCheckpointIntegrityError extends Error {
   override readonly name = "FileCheckpointIntegrityError"
@@ -142,6 +221,18 @@ async function storeBlob(sessionID: string, bytes: Uint8Array): Promise<string |
   const existing = await smallRegularFile(target)
   if (!existing?.equals(bytes)) await Filesystem.writeAtomic(target, bytes)
   return hash
+}
+
+async function readImages(sessionID: string, file: FileCheckpointEntry) {
+  const read = async (hash: string | undefined) => {
+    if (!hash) return
+    const bytes = await smallRegularFile(blobPath(sessionID, blobHash.parse(hash)))
+    return bytes && sha256(bytes) === hash ? bytes : undefined
+  }
+  return {
+    before: file.existedBefore ? await read(file.beforeHash) : Buffer.alloc(0),
+    after: file.afterHash ? await read(file.afterHash) : file.existedBefore ? Buffer.alloc(0) : undefined,
+  }
 }
 
 async function readManifest(sessionID: string): Promise<z.infer<typeof manifestV2>> {
@@ -710,6 +801,10 @@ async function clearSessionCheckpoints(sessionID: string): Promise<void> {
 }
 
 export const FileCheckpoints = {
+  mutationBatches,
+  displayPath,
+  uncovered,
+  readImages,
   MAX_CHECKPOINTS_PER_SESSION,
   MAX_SINGLE_FILE_BYTES,
   afterImage,

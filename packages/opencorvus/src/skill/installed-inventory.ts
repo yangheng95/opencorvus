@@ -14,6 +14,7 @@ import { isExternalSkillLocation } from "@/util/external-homes"
 import { createInstanceState } from "@/project/instance-state"
 import { Context } from "@/util/context"
 import { SkillReadDiagnostics } from "./read-diagnostics"
+import { recommendedPolicy } from "./eligibility"
 import type { SkillManager } from "./manager"
 
 export const MANIFEST = ".opencorvus-skill-source.json"
@@ -207,13 +208,6 @@ async function riskFor(dir: string, trust: z.infer<typeof SkillManager.Trust>) {
   } as const
 }
 
-export function recommendedPolicy(trust: z.infer<typeof SkillManager.Trust>, risk: z.infer<typeof SkillManager.Risk>) {
-  if (trust === "builtin") return "allow" as const
-  if (risk.level === "high") return "deny" as const
-  if (trust === "community" || trust === "unknown" || trust === "external") return "deny" as const
-  return "deny" as const
-}
-
 export async function readManifest(dir: string, root: string) {
   if (!Filesystem.contains(root, dir)) return undefined
   let current = dir
@@ -278,7 +272,7 @@ export const installedInventoryState = createInstanceState(
               market_hash: manifest?.kind === "market" ? manifest.hash : undefined,
               trust,
               risk,
-              recommended_policy: recommendedPolicy(trust, risk),
+              recommended_policy: recommendedPolicy(trust),
               managed: !!dir && Filesystem.contains(root, dir),
               writable: skill.external_ecosystem === undefined && !remoteSource && !!dir &&
                 !Filesystem.contains(root, dir) &&

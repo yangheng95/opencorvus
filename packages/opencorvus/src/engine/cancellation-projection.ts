@@ -11,7 +11,7 @@ import {
   ExecutionCancellationError,
   createExecutionCancellationOrigin,
 } from "@/session/prompt/cancellation"
-import { findPendingTaskStopWaveInTransaction } from "./task-stop-fence"
+import { findPendingTaskStopWaveInTransaction, type TaskStopWaveFact } from "./task-stop-fence"
 
 export function taskCancellationAuthorityExecutionError(
   taskID: string,
@@ -27,12 +27,23 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
 ): ExecutionCancellationError | undefined {
   const pending = findPendingTaskStopWaveInTransaction(db, taskID)
   if (!pending) return undefined
-  const request = requireTaskCancellationRequestEvent(taskID, pending.requestEventID)
-  const origin = request.origin
+  return taskStopExecutionError(taskID, pending, operation)
+}
+
+export function taskStopExecutionError(
+  taskID: string,
+  wave: TaskStopWaveFact,
+  operation: string,
+  wakeID?: string,
+): ExecutionCancellationError {
+  const request = requireTaskCancellationRequestEvent(taskID, wave.requestEventID)
+  const origin = wave.settledEventID
+    ? projectTaskStopSettledChain(taskID, ProtocolStore.requireEvent(wave.settledEventID), request.event)
+    : request.origin
   return new ExecutionCancellationError({
     source: "dispatch_preparation",
     message: origin.reason,
-    diagnostic: `${operation} is inapplicable under Task ${taskID} stop ${pending.requestEventID}`,
+    diagnostic: `${operation} is inapplicable under Task ${taskID} stop ${wave.requestEventID}`,
     origin: createExecutionCancellationOrigin({
       actor: origin.actor,
       source: origin.source,
@@ -40,11 +51,12 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
       requestID: origin.requestID,
       reason: origin.reason,
       taskID,
+      ...(wakeID ? { wakeID } : {}),
       ...(origin.missionID ? { missionID: origin.missionID } : {}),
       ...(origin.messageID ? { messageID: origin.messageID } : {}),
       ...(origin.toolCallID ? { toolCallID: origin.toolCallID } : {}),
       ...(origin.toolPartID ? { toolPartID: origin.toolPartID } : {}),
-      causationEventID: pending.requestEventID,
+      causationEventID: wave.requestEventID,
     }),
   })
 }

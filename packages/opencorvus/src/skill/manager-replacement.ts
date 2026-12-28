@@ -51,7 +51,7 @@ export async function replaceSkillDirectory(targetDir: string, root: ParsedSkill
 
 export async function replaceSkillDirectories(
   entries: readonly (
-    | { targetDir: string; root: ParsedSkillRoot }
+    | { targetDir: string; root: ParsedSkillRoot; createOnly?: boolean }
     | { targetDir: string; repository: string; policy?: z.infer<typeof CapabilityRules.Action> }
   )[],
   requireExisting = false,
@@ -73,6 +73,9 @@ export async function replaceSkillDirectories(
         const staging = replacementStaging(target, operationID, index)
         const backup = replacementBackup(target, operationID, index)
         const before = await skillTreeState(target)
+        if ("root" in entry && entry.createOnly && before.kind !== "absent") {
+          throw new SkillOwnershipError(target, "A standalone Skill definition cannot replace an existing installation.")
+        }
         if (requireExisting && before.kind === "absent") {
           throw new Error(`Skill update target is not a regular directory: ${target}`)
         }

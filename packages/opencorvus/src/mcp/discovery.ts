@@ -41,6 +41,7 @@ export namespace McpDiscovery {
 
   async function scanInternal(input: {
     scope: Scope
+    targetScope?: Scope
     probe?: McpDiscoveryProbeEnv
   }): Promise<{ candidates: InternalCandidate[]; issues: Array<{ sourcePath: string; message: string }> }> {
     const home = input.probe?.home ?? Global.Path.home
@@ -75,6 +76,7 @@ export namespace McpDiscovery {
         env,
         projectDir,
         defaultScope: input.scope,
+        targetScope: input.targetScope,
         configuredMcp,
       })
       if (seenIds.has(normalized.id)) continue
@@ -165,7 +167,9 @@ export namespace McpDiscovery {
   async function importUnderOwner(input: ImportOptions): Promise<ImportResult> {
     const parsedRequest = ImportInput.parse(input.request)
     await readStateFile()
-    const { candidates } = await scanInternal({ scope: input.scope, probe: input.probe })
+    const { candidates } = await scanInternal({
+      scope: input.scope, targetScope: parsedRequest.targetScope, probe: input.probe,
+    })
     const byId = new Map(candidates.map((item) => [item.id, item]))
 
     // Validate every requested targetID upfront before mutating configuration.
@@ -217,10 +221,7 @@ export namespace McpDiscovery {
         continue
       }
 
-      const desiredScope: Scope =
-        input.scope === "global"
-          ? "global"
-          : (parsedRequest.targetScope ?? candidate.recommendedTargetScope)
+      const desiredScope = candidate.recommendedTargetScope
 
       const baseTargetName = reqItem.targetName
         ? sanitizeSafeName(reqItem.targetName)
@@ -245,28 +246,7 @@ export namespace McpDiscovery {
       allocated.add(finalName)
 
       if (desiredScope === "global") {
-        // When writing to user-global config, if a remote static secret was extracted without a user-scoped McpAuth project key,
-        // store it safely in the user-private global config headers (with oauth: false) so global MCP works across all projects.
-        let globalConfigEntry: Config.Mcp = candidate.config
-        if (
-          candidate.config.type === "remote" &&
-          candidate.config.credential &&
-          candidate.extractedStaticSecret
-        ) {
-          const restoredHeaders: Record<string, string> = { ...(candidate.config.headers ?? {}) }
-          if (candidate.config.credential.type === "bearer") {
-            restoredHeaders.Authorization = `Bearer ${candidate.extractedStaticSecret}`
-          } else if (candidate.config.credential.type === "header") {
-            restoredHeaders[candidate.config.credential.name] = candidate.extractedStaticSecret
-          }
-          const { credential: _cred, ...restRemote } = candidate.config
-          globalConfigEntry = {
-            ...restRemote,
-            headers: restoredHeaders,
-            oauth: false,
-          }
-        }
-        globalPatchMcp[finalName] = globalConfigEntry
+        globalPatchMcp[finalName] = candidate.config
         imported.push({ targetID: candidate.id, name: finalName, targetScope: "global" })
         committedFingerprints.push(candidate.fingerprint)
       } else {
