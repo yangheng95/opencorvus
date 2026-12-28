@@ -504,14 +504,14 @@ export namespace SessionHarnessDriver {
 
           case "subagent": {
             if (op.action === "list") {
-              const runs = SubagentRuntime.listManagedRuns(sessionID)
+              const page = SubagentRuntime.listManagedRunPage(sessionID)
               return {
                 submissionID,
                 sessionID,
                 opType: op.type,
                 acceptedAt,
                 latestSeq: SessionEventLog.latestSeq(sessionID),
-                detail: { count: runs.length, runs },
+                detail: { count: page.total, ...page },
               }
             }
             if (op.action === "wait") {

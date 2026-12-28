@@ -1,7 +1,6 @@
 import { Log } from "../util/log"
 
 export const log = Log.create({ service: "worktree" })
-export const caseInsensitiveCache = new Map<string, boolean>()
 
 export const DIRECTORY_REMOVE_TIMEOUT_MS = 15_000
 export const DIRECTORY_REMOVE_RETRY_DELAY_MS = 250

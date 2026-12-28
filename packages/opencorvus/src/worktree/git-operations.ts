@@ -5,7 +5,6 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import path from "path"
 import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import fs from "fs/promises"
-import { caseInsensitiveCache } from "./lifecycle-hooks"
 
 // One filesystem lease serializes every repository mutation across this
 // process and sibling OpenCorvus processes. proper-lockfile owns renewal;
@@ -61,7 +60,7 @@ export async function canonical(input: string) {
   const abs = path.resolve(input)
   const real = (await ProjectDirectoryAdmission.resolve(abs)).physicalPath
   const normalized = path.normalize(real)
-  const insensitive = await isCaseInsensitiveFilesystem(normalized)
+  const insensitive = process.platform === "darwin" ? await probeDarwinVolume(normalized) : process.platform === "win32"
   return insensitive ? normalized.toLowerCase() : normalized
 }
 
@@ -75,37 +74,58 @@ export async function directoryNamespaceMissing(directory: string): Promise<bool
   }
 }
 
-async function isCaseInsensitiveFilesystem(target: string) {
-  if (process.platform === "win32") return true
-  if (process.platform !== "darwin") return false
-
-  const absolute = path.resolve(target)
-  const root = path.parse(absolute).root || "/"
-  const cached = caseInsensitiveCache.get(root)
-  if (cached !== undefined) return cached
-
-  const dir = await fs.realpath(path.dirname(absolute)).catch(() => path.dirname(absolute))
-  const parent = path.dirname(dir)
-  const base = path.basename(dir)
-  const index = base.search(/[a-zA-Z]/)
-  if (index < 0 || parent === dir) {
-    caseInsensitiveCache.set(root, false)
-    return false
+// Admission resolved all existing components. A file or an unpublished
+// worktree belongs to the nearest existing directory's volume.
+async function locateProbeDirectory(physicalPath: string): Promise<{ directory: string; dev?: bigint } | undefined> {
+  let directory = physicalPath
+  while (true) {
+    try {
+      const info = await fs.stat(directory, { bigint: true })
+      if (info.isDirectory()) return { directory, dev: info.dev }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+    const parent = path.dirname(directory)
+    if (parent === directory) return
+    directory = parent
   }
-
-  const toggled =
-    base.slice(0, index) +
-    (base[index] === base[index].toLowerCase() ? base[index].toUpperCase() : base[index].toLowerCase()) +
-    base.slice(index + 1)
-  const probe = path.join(parent, toggled)
-
-  const insensitive = await Promise.all([
-    fs.stat(dir).catch(() => undefined),
-    fs.stat(probe).catch(() => undefined),
-  ]).then(([original, variant]) =>
-    Boolean(original && variant && original.dev === variant.dev && original.ino === variant.ino),
-  )
-
-  caseInsensitiveCache.set(root, insensitive)
-  return insensitive
 }
+
+// Test a name inside the directory. The spelling of a mount point itself
+// is resolved by its parent volume. Keep worktree reads free of probe files.
+async function probeDirectoryCase(directory: string): Promise<boolean | undefined> {
+  for await (const { name } of await fs.opendir(directory)) {
+    const toggled = name.replace(/[a-zA-Z]/, c => c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())
+    if (toggled === name) continue
+    const variant = await fs.lstat(path.join(directory, toggled), { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error
+    })
+    // A missing variant is evidence only if the listed name still exists.
+    const original = await fs.lstat(path.join(directory, name), { bigint: true })
+    if (!variant || original.dev !== variant.dev || original.ino !== variant.ino) return false
+    // Two hard links can also share an inode on a case-sensitive volume.
+    if (original.isDirectory() || original.nlink === 1n) return true
+  }
+}
+
+export function createDarwinCaseProbe(probe = probeDirectoryCase, locate = locateProbeDirectory) {
+  const cache = new Map<bigint | string, boolean>()
+  return async (physicalPath: string) => {
+    try {
+      const volume = await locate(physicalPath)
+      if (!volume) return
+      const key = volume.dev ?? volume.directory
+      const cached = cache.get(key)
+      if (cached !== undefined) return cached
+
+      const insensitive = await probe(volume.directory)
+      if (insensitive !== undefined) cache.set(key, insensitive)
+      return insensitive
+    } catch {
+      // Failed lookups leave the original spelling intact and allow a retry.
+      return undefined
+    }
+  }
+}
+
+const probeDarwinVolume = createDarwinCaseProbe()
