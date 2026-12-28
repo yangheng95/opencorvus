@@ -234,7 +234,7 @@ export function createFileDraftActions(
     }
   }
 
-  function showContainingFolder(origin: HTMLButtonElement, folderPath?: string): void {
+  function showContainingFolder(origin: HTMLElement, folderPath?: string): void {
     const file = folderTarget()
     if (!file || isBusy() || fileEditorReserved()) return
     requestFileExplorerFolder({

@@ -159,6 +159,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
             resourceID={page().resourceID}
             authority={page().authority}
             claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, fileEditorRevealRevision())}
+            revealRevision={fileEditorRevealRevision()}
             refresh={previewRevision()}
             dependencies={htmlDependencies}
             read={readFileContent}

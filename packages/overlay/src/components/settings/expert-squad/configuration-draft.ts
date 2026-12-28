@@ -1,4 +1,5 @@
 import type { ExpertSquadConfiguration } from "../../../services/expert-squad"
+import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 
 type ConfigurationField = ExpertSquadConfiguration["fields"][number]
 
@@ -90,6 +91,10 @@ export function mergeSquadConfigurationDraft(
 
 const retainedSquadConfigDrafts = new Map<string, RetainedSquadConfigDraft>()
 
+function syncSquadConfigExitGuard(): void {
+  setUnsavedExitGuardState("settings:expert-squad-config", retainedSquadConfigDrafts.size > 0)
+}
+
 function retainedSquadConfigDraftKey(identity: string, selection: string): string {
   return `${identity}\u0000${selection}`
 }
@@ -105,6 +110,7 @@ export function getRetainedSquadConfigDraft(
   if (!entry) return undefined
   if (entry.revision !== revision) {
     retainedSquadConfigDrafts.delete(key)
+    syncSquadConfigExitGuard()
     return undefined
   }
   return entry
@@ -117,22 +123,30 @@ export function setRetainedSquadConfigDraft(
 ): void {
   if (!identity || !selection) return
   retainedSquadConfigDrafts.set(retainedSquadConfigDraftKey(identity, selection), draft)
+  syncSquadConfigExitGuard()
 }
 
 export function clearRetainedSquadConfigDraft(identity: string, selection: string): void {
   if (!identity || !selection) return
   retainedSquadConfigDrafts.delete(retainedSquadConfigDraftKey(identity, selection))
+  syncSquadConfigExitGuard()
 }
 
 export function clearAllRetainedSquadConfigDrafts(): void {
   retainedSquadConfigDrafts.clear()
+  syncSquadConfigExitGuard()
 }
 
 export function hasRetainedSquadConfigDrafts(revision?: number): boolean {
   if (revision !== undefined) {
+    let pruned = false
     for (const [key, entry] of retainedSquadConfigDrafts.entries()) {
-      if (entry.revision !== revision) retainedSquadConfigDrafts.delete(key)
+      if (entry.revision !== revision) {
+        retainedSquadConfigDrafts.delete(key)
+        pruned = true
+      }
     }
+    if (pruned) syncSquadConfigExitGuard()
   }
   return retainedSquadConfigDrafts.size > 0
 }

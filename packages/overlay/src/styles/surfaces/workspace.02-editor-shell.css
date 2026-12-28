@@ -322,12 +322,18 @@
   overflow: hidden;
 }
 
+.right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"] {
+  flex: 1 0 auto;
+  min-height: calc(192px * var(--ui-scale));
+}
+
 .file-editor-body[data-md-split="true"] > * {
   min-height: 0;
 }
 
 @container file-editor-pane (max-width: 399.98px) {
-  .file-editor-body[data-md-split="true"]:has(.cm-search) {
+  .file-editor-body[data-md-split="true"]:has(.cm-search),
+  .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search) {
     grid-template-rows:
       minmax(calc(112px * var(--ui-scale)), 1.15fr)
       minmax(calc(92px * var(--ui-scale)), 1fr);

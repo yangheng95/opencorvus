@@ -264,11 +264,27 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           link.focus({ preventScroll: true, focusVisible: true })
         }
       }
+      let scrollFrame = 0
+      addEventListener("scroll", () => {
+        if (window.innerWidth <= 0 || window.innerHeight <= 0 || scrollFrame) return
+        scrollFrame = requestAnimationFrame(() => {
+          scrollFrame = 0
+          if (window.innerWidth <= 0 || window.innerHeight <= 0) return
+          port1.postMessage({ scroll: { x: window.scrollX, y: window.scrollY } })
+        })
+      }, { passive: true })
       addEventListener("focus", restoreLinkFocus)
       port1.onmessage = ({ data }) => {
         if (data === "returnToLink" && returnLink) {
           returnLink.requested = true
           restoreLinkFocus()
+          return
+        }
+        if (data && typeof data === "object" && !Array.isArray(data) && data.restoreScroll) {
+          const x = Number(data.restoreScroll.x) || 0
+          const y = Number(data.restoreScroll.y) || 0
+          window.scrollTo(x, y)
+          requestAnimationFrame(() => window.scrollTo(x, y))
           return
         }
         if (!Array.isArray(data)) return

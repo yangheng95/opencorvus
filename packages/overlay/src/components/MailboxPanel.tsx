@@ -449,7 +449,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                         undefined
                                       }
                                       title={t("mailbox.open_task")}
-                                      aria-label={t("mailbox.open_task")}
+                                      aria-label={`${t("mailbox.open_task")}: ${item().subject}${item().taskTitle && item().taskTitle !== item().subject ? ` (${item().taskTitle})` : ""}`}
                                       onClick={() => {
                                         if (openingMessageID() === null && !mailboxActionPending(item().id, "read") && !deletePending()) {
                                           runOpenTask(item())
@@ -474,7 +474,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       }
                                       aria-busy={deletingMessageIDs().has(item().id) || undefined}
                                       title={t("mailbox.delete")}
-                                      aria-label={t("mailbox.delete")}
+                                      aria-label={`${t("mailbox.delete")}: ${item().subject}${item().taskTitle && item().taskTitle !== item().subject ? ` (${item().taskTitle})` : ""}`}
                                       onClick={() => {
                                         if (!deletePending() && openingMessageID() !== item().id && !mailboxActionPending(item().id, "read")) {
                                           void confirmDeleteMessages([item()])

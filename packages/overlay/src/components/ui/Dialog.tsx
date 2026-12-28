@@ -329,9 +329,25 @@ export function Dialog(rawProps: DialogProps) {
   }
 
   function handleOpenAutoFocus(event: Event) {
-    const opener = local.returnFocusTarget ? undefined : captureModalOpener()
-    if (opener && !dialogRef?.contains(opener)) {
-      focusReturnTarget = opener
+    if (!local.returnFocusTarget) {
+      const active =
+        document.activeElement instanceof HTMLElement ? dialogOpeningFocusTarget(document.activeElement) : null
+      const activeParentDialog = active?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')
+      const insideLivingParentDialog = Boolean(
+        active &&
+          activeParentDialog &&
+          activeParentDialog !== dialogRef &&
+          openModalDialogStack.some(
+            (openDialog) =>
+              openDialog !== dialogRef &&
+              openDialog.isConnected &&
+              (openDialog === activeParentDialog || openDialog.contains(active) || activeParentDialog.contains(openDialog)),
+          ),
+      )
+      const opener = insideLivingParentDialog ? active : captureModalOpener()
+      if (opener && !dialogRef?.contains(opener)) {
+        focusReturnTarget = opener
+      }
     }
     local.onOpenAutoFocus?.(event)
   }
@@ -347,7 +363,13 @@ export function Dialog(rawProps: DialogProps) {
     focusReturnTarget = undefined
     local.onCloseAutoFocus?.(event)
     if (event.defaultPrevented || !target?.isConnected) return
-    if (hasActiveModalDialog()) {
+    const topParentDialog = [...openModalDialogStack].reverse().find((dialog) => dialog !== dialogRef && dialog.isConnected)
+    const returningToLivingParent = Boolean(
+      topParentDialog &&
+        (topParentDialog.contains(target) ||
+          target.closest('[role="dialog"], [role="alertdialog"]')?.contains(topParentDialog)),
+    )
+    if (hasActiveModalDialog() && !returningToLivingParent) {
       handoffClosingModalOpener(target)
       event.preventDefault()
       return

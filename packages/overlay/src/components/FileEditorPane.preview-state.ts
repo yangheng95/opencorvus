@@ -189,7 +189,7 @@ export function createPreviewState(props: FileEditorPaneProps) {
     if (loaded && sameFileResourceTarget(file, loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
         !loading() && !loadFailure()) {
       if (!file.attachment && previewableFile() === "html" && textView() === "preview") {
-        return { target: file, authority: loaded.readerAuthority, resourceID: loaded.value.resourceID, active: true }
+        return { target: file, authority: loaded.readerAuthority, resourceID: loaded.value.resourceID, active: props.active() }
       }
       if (previous?.target === file && previewableFile() !== "html") return
     }

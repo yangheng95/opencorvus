@@ -484,6 +484,26 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   let lastObservedHostWidth = -1
   let lastObservedStripWidth = -1
   const findSheetTabStrip = () => host.querySelector('footer [data-u-comp="slide-tab-bar"]')
+  const findSheetArrowButtons = () => {
+    const arrowGroup = host.querySelector("footer > section > div:first-child > div:nth-child(3)")
+    if (!(arrowGroup instanceof HTMLElement)) return null
+    const buttons = Array.from(arrowGroup.querySelectorAll("button"))
+    if (buttons.length < 2) return null
+    return { arrowGroup, left: buttons[0], right: buttons[1] }
+  }
+  const syncSheetArrowState = () => {
+    if (retired || !host.isConnected) return
+    const strip = findSheetTabStrip()
+    const arrows = findSheetArrowButtons()
+    if (!(strip instanceof HTMLElement) || !arrows) return
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth)
+    const atStart = maxScroll <= 1 || strip.scrollLeft <= 1
+    const atEnd = maxScroll <= 1 || strip.scrollLeft >= maxScroll - 1
+    arrows.left.disabled = atStart
+    arrows.right.disabled = atEnd
+    arrows.left.setAttribute("aria-disabled", atStart ? "true" : "false")
+    arrows.right.setAttribute("aria-disabled", atEnd ? "true" : "false")
+  }
   const revealActiveSheetTab = () => {
     if (retired || !host.isConnected) return
     const strip = findSheetTabStrip()
@@ -494,7 +514,10 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     const tabRect = activeTab.getBoundingClientRect()
     if (stripRect.width <= 0 || tabRect.width <= 0) return
     const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth)
-    if (maxScroll <= 0) return
+    if (maxScroll <= 0) {
+      syncSheetArrowState()
+      return
+    }
     const margin = 4
     let nextScroll = strip.scrollLeft
     if (tabRect.left < stripRect.left + margin) {
@@ -511,6 +534,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       strip.scrollLeft = clamped
       strip.dispatchEvent(new Event("scroll"))
     }
+    syncSheetArrowState()
   }
   const scheduleRevealActiveSheetTab = () => {
     if (retired) return
@@ -524,13 +548,20 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       })
     })
   }
+  const handleStripScroll = () => {
+    syncSheetArrowState()
+  }
   const ensureStripObserver = () => {
     if (retired || !host.isConnected) return
     const strip = findSheetTabStrip()
     if (!(strip instanceof HTMLElement) || strip === observedStrip) return
+    if (observedStrip instanceof HTMLElement) {
+      observedStrip.removeEventListener("scroll", handleStripScroll)
+    }
     stripResizeObserver?.disconnect()
     observedStrip = strip
     lastObservedStripWidth = -1
+    strip.addEventListener("scroll", handleStripScroll, { passive: true })
     stripResizeObserver = new ResizeObserver(([entry]) => {
       const width = Math.round(entry?.contentRect.width ?? 0)
       if (width <= 0 || width === lastObservedStripWidth) return
@@ -542,29 +573,31 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   }
   const handleSheetArrowClick = (event) => {
     const target = event.target instanceof Element ? event.target.closest("button") : null
-    if (!(target instanceof HTMLButtonElement) || target.disabled) return
-    const arrowGroup = host.querySelector("footer > section > div:first-child > div:nth-child(3)")
-    if (!(arrowGroup instanceof HTMLElement) || !arrowGroup.contains(target)) return
-    const buttons = Array.from(arrowGroup.querySelectorAll("button"))
-    const direction = buttons[0] === target ? -1 : buttons[1] === target ? 1 : 0
+    if (!(target instanceof HTMLButtonElement)) return
+    const arrows = findSheetArrowButtons()
+    if (!arrows || !arrows.arrowGroup.contains(target)) return
+    const direction = arrows.left === target ? -1 : arrows.right === target ? 1 : 0
     if (direction === 0) return
+    // Single-owner paging: intercept capture-phase clicks so Univer's internal
+    // scrollbar state never conflicts with DOM scrollLeft or reverses at bounds.
+    event.preventDefault()
+    event.stopImmediatePropagation()
     const strip = findSheetTabStrip()
     if (!(strip instanceof HTMLElement)) return
     const before = strip.scrollLeft
     const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth)
-    if (maxScroll <= 0) return
-    window.requestAnimationFrame(() => {
-      if (retired || !strip.isConnected) return
-      const after = strip.scrollLeft
-      const step = Math.max(48, Math.floor(strip.clientWidth * 0.75))
-      if (direction > 0 && before < maxScroll - 1 && after <= before) {
-        strip.scrollLeft = Math.min(maxScroll, before + step)
-        strip.dispatchEvent(new Event("scroll"))
-      } else if (direction < 0 && before > 1 && after >= before) {
-        strip.scrollLeft = Math.max(0, before - step)
-        strip.dispatchEvent(new Event("scroll"))
-      }
-    })
+    if (maxScroll <= 0) {
+      syncSheetArrowState()
+      return
+    }
+    const step = Math.max(48, Math.floor(strip.clientWidth * 0.75))
+    const next =
+      direction > 0 ? Math.min(maxScroll, Math.round(before + step)) : Math.max(0, Math.round(before - step))
+    if (Math.abs(next - before) >= 1) {
+      strip.scrollLeft = next
+      strip.dispatchEvent(new Event("scroll"))
+    }
+    syncSheetArrowState()
   }
   const dispose = () => {
     if (retired) return
@@ -587,6 +620,9 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     accessoryObserver?.disconnect()
     hostResizeObserver?.disconnect()
     stripResizeObserver?.disconnect()
+    if (observedStrip instanceof HTMLElement) {
+      observedStrip.removeEventListener("scroll", handleStripScroll)
+    }
     observedStrip = undefined
     host.removeEventListener("click", handleSheetArrowClick, true)
     host.removeEventListener("pointerdown", activate, true)

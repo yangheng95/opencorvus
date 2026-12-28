@@ -44,6 +44,11 @@ export function SubagentConversationList(props: {
                 {formatNumber(statusCounts().pending)} {t("agent_rail.status.pending")}
               </span>
             </Show>
+            <Show when={statusCounts().idle > 0}>
+              <span data-status="idle">
+                {formatNumber(statusCounts().idle)} {t("agent_rail.status.idle")}
+              </span>
+            </Show>
             <Show when={statusCounts().completed > 0}>
               <span>
                 {formatNumber(statusCounts().completed)} {t("agent_rail.status.completed")}

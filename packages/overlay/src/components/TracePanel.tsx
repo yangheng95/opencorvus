@@ -19,7 +19,7 @@
 // (see Board.tsx for the rationale). Operators wanting cross-session
 // context dump JSON via the per-session Copy button instead.
 
-import { Index, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js"
+import { Index, Show, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, onMount } from "solid-js"
 import { captureApiAuthority } from "../services/api"
 import {
   fetchSessionTrace,
@@ -121,7 +121,8 @@ function traceEventBodyElementID(event: TraceEvent): string {
 
 function TraceEventRow(props: { event: TraceEvent; defaultOpen?: boolean }) {
   const [open, setOpen] = createSignal(!!props.defaultOpen)
-  const bodyElementID = () => traceEventBodyElementID(props.event)
+  const rowUID = createUniqueId()
+  const bodyElementID = () => `${traceEventBodyElementID(props.event)}-${rowUID}`
   return (
     <div class="trace-event" data-kind={props.event.kind} data-open={open() ? "true" : "false"}>
       <Button

@@ -26,6 +26,7 @@ export function WorkspaceHtmlPreview(props: {
   resourceID?: string
   authority: ApiAuthority
   claimReturnFocus: (frame: HTMLIFrameElement) => boolean
+  revealRevision?: number
   refresh: number
   dependencies: ReturnType<typeof createDocumentReads<FileContent>>
   read: (target: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal) => Promise<FileContent | null>
@@ -43,6 +44,7 @@ export function WorkspaceHtmlPreview(props: {
   let textEdited = false
   let revision = 0
   let channel: MessagePort | undefined
+  let savedScroll: { x: number; y: number } | undefined
   let returnEntry: FileEditorTarget | undefined
   let requestImage: ((index: ScriptImageKey) => void) | undefined
   let reportMissing: (() => void) | undefined
@@ -72,6 +74,7 @@ export function WorkspaceHtmlPreview(props: {
   function replaceDocument(page?: ProjectMarkup) {
     setPendingPage(undefined)
     textEdited = false
+    savedScroll = undefined
     returnEntry = undefined
     channel?.close()
     channel = undefined
@@ -130,6 +133,10 @@ export function WorkspaceHtmlPreview(props: {
         for (const index of requested.keys()) releaseImage(index)
       } else if (data?.textEdited === true) {
         textEdited = true
+      } else if (data?.scroll && typeof data.scroll.x === "number" && typeof data.scroll.y === "number") {
+        if (props.active && ready()) {
+          savedScroll = { x: data.scroll.x, y: data.scroll.y }
+        }
       } else if (Number.isSafeInteger(data?.link) || Number.isSafeInteger(data?.imageLink) || typeof data?.imageLink === "string") {
         const source = selectedFileTarget()
         const { authority, target } = props
@@ -223,21 +230,32 @@ export function WorkspaceHtmlPreview(props: {
     resourceID = input.resourceID
     setFailure(undefined)
     const current = () => !signal.aborted && isApiAuthorityCurrent(authority)
+    const restoreScrollIfNeeded = () => {
+      if (!current() || !channel || !savedScroll) return
+      if (savedScroll.x <= 0 && savedScroll.y <= 0) return
+      channel.postMessage({ restoreScroll: savedScroll })
+    }
     const focusFrameOnReady = (allowLinkReturn: boolean) => {
       if (!current() || !frame) return
-      if (allowLinkReturn && returnEntry === target) {
-        returnEntry = undefined
-        // Only this visit may reclaim focus. The retained document owns
-        // the actual link, including when several links open the same file.
-        if (channel && props.claimReturnFocus(frame)) {
-          frame.focus({ preventScroll: true })
-          if (frame.ownerDocument.activeElement === frame) channel.postMessage("returnToLink")
+      const run = () => {
+        if (!current() || !frame || !props.active || !ready()) return
+        restoreScrollIfNeeded()
+        if (allowLinkReturn && returnEntry === target) {
+          returnEntry = undefined
+          // Only this visit may reclaim focus. The retained document owns
+          // the actual link, including when several links open the same file.
+          if (channel && props.claimReturnFocus(frame)) {
+            frame.focus({ preventScroll: true })
+            if (frame.ownerDocument.activeElement === frame) channel.postMessage("returnToLink")
+          }
+          return
         }
-        return
+        if (props.claimReturnFocus(frame)) {
+          frame.focus({ preventScroll: true })
+        }
       }
-      if (props.claimReturnFocus(frame)) {
-        frame.focus({ preventScroll: true })
-      }
+      if (frame.clientWidth > 0 && frame.clientHeight > 0) run()
+      else requestAnimationFrame(run)
     }
     if (target.sourceAbsolutePath || target.attachment) {
       if (displayed) replaceDocument()
@@ -293,6 +311,24 @@ export function WorkspaceHtmlPreview(props: {
       else replaceDocument()
       setFailure(cause instanceof ProjectAssetError ? { names: [cause.path], cause: cause.cause } : { names: [target.path], cause })
     })
+  })
+
+  createEffect(() => {
+    const rev = props.revealRevision
+    if (rev === undefined || !props.active || !ready()) return
+    const currentFrame = frame
+    if (!currentFrame) return
+    const run = () => {
+      if (!props.active || !ready() || frame !== currentFrame || !currentFrame.isConnected) return
+      if (channel && savedScroll && (savedScroll.x > 0 || savedScroll.y > 0)) {
+        channel.postMessage({ restoreScroll: savedScroll })
+      }
+      if (props.claimReturnFocus(currentFrame)) {
+        currentFrame.focus({ preventScroll: true })
+      }
+    }
+    if (currentFrame.clientWidth > 0 && currentFrame.clientHeight > 0) run()
+    else requestAnimationFrame(run)
   })
 
   return (

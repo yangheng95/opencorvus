@@ -161,6 +161,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
   }
 
   createEffect(() => {
+    const paneActive = props.active()
     const visible = markdownPreviewVisible()
     const preview = markdownPreview()
     const nav = markdownNavigation()
@@ -169,13 +170,16 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       setActiveMarkdownFragment(undefined)
       return
     }
+    if (!paneActive) return
     const sections = nav.sections
     const availableFragments = sections.map((section) => section.fragment)
     if (explicitMarkdownFragment && !availableFragments.includes(explicitMarkdownFragment)) {
       explicitMarkdownFragment = undefined
     }
     const syncFromScroll = () => {
-      if (!preview.isConnected) return
+      if (!preview.isConnected || !props.active()) return
+      const containerRect = preview.getBoundingClientRect()
+      if (containerRect.height <= 0 || containerRect.width <= 0) return
       const headings = Array.from(preview.querySelectorAll<HTMLElement>("[data-markdown-heading]"))
       if (headings.length === 0) {
         setActiveMarkdownFragment((current) =>
@@ -188,7 +192,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
         )
         return
       }
-      const containerTop = preview.getBoundingClientRect().top
+      const containerTop = containerRect.top
       let activeIdx = 0
       for (let i = 0; i < headings.length && i < sections.length; i++) {
         if (headings[i]!.getBoundingClientRect().top <= containerTop + 40) {
@@ -213,6 +217,10 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(syncFromScroll)
     }
+    const resizeObserver = new ResizeObserver(() => {
+      onScroll()
+    })
+    resizeObserver.observe(preview)
     preview.addEventListener("scroll", onScroll, { passive: true })
     preview.addEventListener("wheel", clearExplicitTarget, { passive: true })
     preview.addEventListener("pointerdown", clearExplicitTarget, { passive: true })
@@ -220,6 +228,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     preview.addEventListener("keydown", clearExplicitTarget)
     onCleanup(() => {
       cancelAnimationFrame(frame)
+      resizeObserver.disconnect()
       preview.removeEventListener("scroll", onScroll)
       preview.removeEventListener("wheel", clearExplicitTarget)
       preview.removeEventListener("pointerdown", clearExplicitTarget)

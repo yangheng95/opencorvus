@@ -70,6 +70,8 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
     actions: { rebindDraft, reloading, saveStatus, save, reload, closeCurrentFile, revertDraft },
     refs,
   } = controller
+  let pendingShowFolderOrigin: HTMLElement | undefined
+  let showFolderMenuItem: HTMLElement | undefined
   return (
     <header class="file-editor-header" data-text-navigation={textContent() ? "" : undefined}>
       <Show when={detachedDraft() && !loading()}>
@@ -210,7 +212,14 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
               <Icon name={expanded() ? "restore" : "maximize"} size="compact" />
             </Button>
           </Show>
-          <DropdownMenu.Root placement="bottom-end" gutter={6} fitViewport>
+          <DropdownMenu.Root
+            placement="bottom-end"
+            gutter={6}
+            fitViewport
+            onOpenChange={(open) => {
+              if (open) pendingShowFolderOrigin = undefined
+            }}
+          >
             <DropdownMenu.Trigger
               as={Button}
               ref={refs.moreActionsTrigger}
@@ -226,7 +235,17 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
               <Icon name="more-horizontal" size="compact" />
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal mount={topLayerPortalMount(refs.moreActionsTrigger)}>
-              <DropdownMenu.Content class="file-editor-more-menu" data-ui="file-editor-more-menu">
+              <DropdownMenu.Content
+                class="file-editor-more-menu"
+                data-ui="file-editor-more-menu"
+                onCloseAutoFocus={(event) => {
+                  const origin = pendingShowFolderOrigin
+                  if (!origin) return
+                  pendingShowFolderOrigin = undefined
+                  event.preventDefault()
+                  queueMicrotask(() => showContainingFolder(origin))
+                }}
+              >
                 <Show when={writable()}>
                   <DropdownMenu.Item
                     data-ui="file-editor-compare"
@@ -248,9 +267,17 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                 </Show>
                 <Show when={folderTarget()}>
                   <DropdownMenu.Item
+                    ref={(el) => {
+                      showFolderMenuItem = el instanceof HTMLElement ? el : undefined
+                    }}
                     disabled={isBusy() || fileEditorReserved()}
                     onSelect={() => {
-                      if (refs.moreActionsTrigger) showContainingFolder(refs.moreActionsTrigger)
+                      pendingShowFolderOrigin =
+                        showFolderMenuItem ??
+                        (document.activeElement instanceof HTMLElement &&
+                        document.activeElement !== document.body
+                          ? document.activeElement
+                          : refs.moreActionsTrigger)
                     }}
                   >
                     <Icon name="folder-open" size="compact" />

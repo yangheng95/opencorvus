@@ -142,7 +142,7 @@ export function createFileDocuments(
         },
         authority,
         boundary,
-        reveal: openInSplit ? false : reveal,
+        reveal,
         blockedTabID: existing.id,
       })
     }
@@ -162,7 +162,7 @@ export function createFileDocuments(
       },
       authority,
       boundary,
-      reveal: openInSplit ? false : reveal,
+      reveal,
     })
   }
 

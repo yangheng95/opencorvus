@@ -43,6 +43,13 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     }
   }
   onCleanup(clearReleaseTimer)
+  let webCardRetryFocusOwned = false
+  let webCardRetryEpoch = 0
+  const handleWebCardRetryClick = () => {
+    webCardRetryFocusOwned = true
+    webCardRetryEpoch += 1
+    void refetchWebProbe()
+  }
   const handleLiveRetryClick = () => {
     clearReleaseTimer()
     retryFocusOwned = true
@@ -50,14 +57,45 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     retryLiveConnection()
   }
   const handleStageFocusOut = (event: FocusEvent) => {
-    if (!retryFocusOwned) return
+    if (!retryFocusOwned && !webCardRetryFocusOwned) return
     const next = event.relatedTarget
     if (next instanceof Node && stageNode?.contains(next)) return
     if (next instanceof HTMLElement && next !== document.body && next !== document.documentElement) {
       clearReleaseTimer()
       retryFocusOwned = false
+      webCardRetryFocusOwned = false
     }
   }
+  createEffect(
+    on(
+      () => [stageKind(), acceptedWebProbe()] as const,
+      ([kind, probe]) => {
+        if (!webCardRetryFocusOwned) return
+        const epoch = webCardRetryEpoch
+        if (kind === "web-loading") return
+        if (kind === "web-card" && probe) {
+          queueMicrotask(() => {
+            if (!webCardRetryFocusOwned || webCardRetryEpoch !== epoch || stageKind() !== "web-card") return
+            webCardRetryFocusOwned = false
+            const active = document.activeElement
+            if (
+              active &&
+              active !== document.body &&
+              active !== document.documentElement &&
+              active.isConnected &&
+              !stageNode?.contains(active)
+            ) {
+              return
+            }
+            const retryBtn = stageNode?.querySelector<HTMLButtonElement>('[data-ui="browser-web-card-retry-btn"]')
+            if (retryBtn?.isConnected) retryBtn.focus({ preventScroll: true })
+          })
+          return
+        }
+        webCardRetryFocusOwned = false
+      },
+    ),
+  )
   createEffect(
     on(
       stageKind,
@@ -435,7 +473,8 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                           variant="ghost"
                           size="sm"
                           tone="neutral"
-                          onClick={() => void refetchWebProbe()}
+                          data-ui="browser-web-card-retry-btn"
+                          onClick={handleWebCardRetryClick}
                         >
                           <Icon name="refresh" size="compact" />
                           <span>{t("common.retry")}</span>

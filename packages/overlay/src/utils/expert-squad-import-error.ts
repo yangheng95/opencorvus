@@ -13,7 +13,7 @@ export class ExpertSquadInvalidArchiveError extends Error {
 const MALFORMED_ZIP_ERROR_PATTERN =
   /end of central directory not found|file format is not recognized|invalid signature|unexpected eof|invalid zip|corrupt(?:ed)? zip|not a valid zip|unsupported zip/i
 
-type StructuredIssue = { path?: unknown; message?: unknown }
+type StructuredIssue = { code?: unknown; path?: unknown; message?: unknown }
 
 function extractStructuredIssues(input: unknown): StructuredIssue[] {
   if (Array.isArray(input)) {
@@ -51,6 +51,29 @@ function extractStructuredIssues(input: unknown): StructuredIssue[] {
   return []
 }
 
+function localizeManifestIssueMessage(rawMessage: string, code: string | undefined, zh: boolean): string {
+  if (!zh) return rawMessage
+  if (/kebab-case/i.test(rawMessage)) return "必须使用 kebab-case 格式（小写字母、数字和连字符）"
+  if (/semver/i.test(rawMessage)) return "必须符合 SemVer 版本号格式"
+  if (/unrecognized key/i.test(rawMessage) || code === "unrecognized_keys") return "包含未识别字段"
+  if (/invalid url/i.test(rawMessage)) return "URL 格式无效"
+  if (/duplicate/i.test(rawMessage)) return "存在重复项"
+  if (/received undefined|\brequired\b/i.test(rawMessage)) return "为必填项"
+  if (/invalid enum|invalid option|expected one of/i.test(rawMessage) || code === "invalid_enum_value") {
+    return "取值无效"
+  }
+  if (/too small|at least|>=1|must contain at least|cannot be empty|nonempty/i.test(rawMessage) || code === "too_small") {
+    return "不能为空或低于最小长度"
+  }
+  if (/too big|at most|<=|exceeds/i.test(rawMessage) || code === "too_big") {
+    return "超出允许长度或范围"
+  }
+  if (/invalid_type|expected\s+\w+,\s*received/i.test(rawMessage) || code === "invalid_type") {
+    return "字段类型不正确"
+  }
+  return "字段格式无效（详见详细信息）"
+}
+
 function formatIssueSummary(issues: readonly StructuredIssue[]): string {
   const first = issues[0]!
   const pathText =
@@ -58,9 +81,16 @@ function formatIssueSummary(issues: readonly StructuredIssue[]): string {
       ? first.path.map((segment) => String(segment)).join(".")
       : undefined
   const rawMessage = typeof first.message === "string" ? first.message.trim() : ""
-  const primary = pathText && rawMessage ? `${pathText}: ${rawMessage}` : rawMessage || pathText || ""
-  const extraCount = issues.length - 1
+  const code = typeof first.code === "string" ? first.code : undefined
   const zh = getLocale().toLowerCase().startsWith("zh")
+  const localizedMessage = rawMessage ? localizeManifestIssueMessage(rawMessage, code, zh) : ""
+  const primary =
+    pathText && localizedMessage
+      ? zh
+        ? `${pathText} ${localizedMessage}`
+        : `${pathText}: ${localizedMessage}`
+      : localizedMessage || pathText || ""
+  const extraCount = issues.length - 1
   const prefix = zh ? "专家团清单校验失败" : "Invalid squad manifest"
   if (!primary) return prefix
   if (extraCount > 0) {

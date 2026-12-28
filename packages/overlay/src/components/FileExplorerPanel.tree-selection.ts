@@ -340,8 +340,10 @@ export function createExplorerTreeSelection(
     pendingFocus = undefined
     const origin = request.origin
     const ownerDocument = origin.ownerDocument
-    const retiringSearchOrigin = origin.matches("[data-search-result]") ||
-      !!origin.closest(".file-explorer-context-menu")
+    const retiringMenuOrigin =
+      origin.matches('[role="menuitem"]') ||
+      !!origin.closest('[role="menu"], .file-explorer-context-menu')
+    const retiringSearchOrigin = origin.matches("[data-search-result]") || retiringMenuOrigin
     setQuery("")
     // Allow the source row or menu to unmount and the destination tab to render.
     await Promise.resolve()
@@ -350,8 +352,12 @@ export function createExplorerTreeSelection(
     const focused = ownerDocument.activeElement
     const retiringOrigin = retiringSearchOrigin ||
       !!origin.closest('#rightDock [data-workbench-view][data-active="false"]')
+    const focusedInInactiveWorkbenchView =
+      focused instanceof Element && !!focused.closest('#rightDock [data-workbench-view][data-active="false"]')
     if (searchInput && retiringOrigin &&
-      (focused === origin || (request.focusWasOnOrigin && (focused === ownerDocument.body || focused === searchInput)))) {
+      (focused === origin ||
+        ((request.focusWasOnOrigin || retiringMenuOrigin) &&
+          (focused === ownerDocument.body || focused === searchInput || focusedInInactiveWorkbenchView)))) {
       searchInput.focus({ preventScroll: true })
       if (ownerDocument.activeElement === searchInput) focusOrigin = searchInput
     }

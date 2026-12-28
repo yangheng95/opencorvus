@@ -314,6 +314,7 @@ export interface SubagentStatusCounts {
   total: number
   running: number
   pending: number
+  idle: number
   completed: number
   error: number
   skipped: number
@@ -551,6 +552,7 @@ export function summarizeSubagentStatuses(
     total: rows.length,
     running: 0,
     pending: 0,
+    idle: 0,
     completed: 0,
     error: 0,
     skipped: 0,
@@ -558,7 +560,8 @@ export function summarizeSubagentStatuses(
   for (const row of rows) {
     const status = row.activity.status
     if (status === "running") counts.running += 1
-    else if (status === "pending" || status === "idle") counts.pending += 1
+    else if (status === "pending") counts.pending += 1
+    else if (status === "idle") counts.idle += 1
     else if (status === "completed") counts.completed += 1
     else if (status === "error") counts.error += 1
     else if (status === "skipped") counts.skipped += 1
